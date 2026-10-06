@@ -268,7 +268,10 @@ class RuntimeTests(unittest.TestCase):
     def test_output_is_bounded_and_control_stays_responsive(self):
         session,_=self.launch('yes terminal-output')
         self.wait_state(session['id'],{'running'})
-        time.sleep(1)
+        # Produce more than the retained limit before stopping; slower hosts need longer than 1 s.
+        deadline=time.monotonic()+15
+        while not self.client.call('session.output',{'id':session['id'],'after':0})['truncated'] and time.monotonic()<deadline:
+            time.sleep(.2)
         start=time.monotonic();self.client.call('session.stop',{'id':session['id']})
         self.wait_state(session['id'],{'exited','stopped'})
         self.assertLess(time.monotonic()-start,4)

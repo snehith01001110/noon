@@ -662,6 +662,31 @@ class IntegrationMergeTests(unittest.TestCase):
         self.assertEqual(self.git('status', '--porcelain'), '')
         self.assertEqual(list((self.directory/'merges').iterdir()), [])
 
+    def test_quit_during_merge_leaves_it_running_for_recovery(self):
+        """Quitting Atlas sends a graceful shutdown. The merge keeps running, and the next
+        runtime waits for it rather than classifying it mid-flight."""
+        session, _ = self.agent_with_work()
+        self.hook('pre-merge-commit', f'touch "{self.root}/hook.started"; sleep 3')
+        self.hook('post-merge')
+        check = self.preflight(session)
+        params = self.request(session, check)
+        self.client.call('session.integration.merge', params)
+        started = self.root/'hook.started'
+        deadline = time.monotonic() + 20
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertTrue(started.exists())
+        self.client.close()  # the app's quit path: `shutdown`, then the runtime exits
+        self.assertEqual(self.git('rev-parse', 'main'), check['target_commit'], 'the merge finished before the quit')
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        row = self.wait_merge(params['request_id'])
+        tip = self.git('rev-parse', 'main')
+        self.assertEqual((row['state'], row['reason'], row['result_commit']), ('completed', 'recovered', tip), row)
+        self.assertEqual(self.git('rev-list', '--parents', '-n', '1', tip).split()[1:],
+                         [check['target_commit'], check['source_commit']])
+        self.assertEqual(self.hook_log(), ['pre-merge-commit', 'post-merge'])
+
     def test_recovery_runs_no_repository_program(self):
         """G13B-R2: startup recovery reads state with fsmonitor and filters disabled."""
         session, _ = self.agent_with_work()

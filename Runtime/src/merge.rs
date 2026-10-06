@@ -1009,7 +1009,7 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
             return Outcome::new(
                 "needs_attention",
                 "restore_unverified",
-                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Run `git merge --abort` or `git status` there.", target.worktree.display()),
+                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Run `git merge --abort` or `git status` there.{}", target.worktree.display(), leftover_locks(target)),
             );
         }
         return Outcome::new(
@@ -1022,6 +1022,32 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
         );
     }
     Outcome::new("failed", reason, format!("{why} {name} is unchanged."))
+}
+
+/// Git lock files a stopped merge can leave behind; they block the user's next Git
+/// command until removed, so they are named rather than guessed about.
+fn leftover_locks(target: &Target) -> String {
+    let Ok(reader) = GitReader::until(&target.worktree, Instant::now() + READ_DEADLINE) else {
+        return String::new();
+    };
+    let mut found: Vec<PathBuf> = ["index.lock", "HEAD.lock"]
+        .iter()
+        .filter_map(|name| git_path(&reader, name).ok())
+        .collect();
+    found.push(target.common.join(format!("{}.lock", target.target_ref)));
+    let found: Vec<String> = found
+        .into_iter()
+        .filter(|path| path.exists())
+        .map(|path| path.display().to_string())
+        .collect();
+    if found.is_empty() {
+        String::new()
+    } else {
+        format!(
+            " Git lock files remain from the stopped merge: {}. Remove them only if no Git command is running.",
+            found.join(", ")
+        )
+    }
 }
 
 fn quit(target: &Target) -> Result<()> {
@@ -1173,7 +1199,7 @@ fn recover_one(row: &Value, common: PathBuf, log: &Path) -> Outcome {
             return Outcome::new(
                 "needs_attention",
                 "interrupted",
-                format!("Atlas stopped while this merge was in progress.{stopped_note} {worktree} still has merge changes; finish or abort them in Git (`git merge --abort`)."),
+                format!("Atlas stopped while this merge was in progress.{stopped_note} {worktree} still has merge changes; finish or abort them in Git (`git merge --abort`).{}", leftover_locks(&target)),
             );
         }
         return Outcome::new(
@@ -1477,5 +1503,29 @@ mod tests {
         assert!(!waiter.join().unwrap().success());
         assert!(begun.elapsed() < Duration::from_secs(5));
         assert_eq!(process_started(pid), None);
+    }
+
+    #[test]
+    fn deadline_kill_that_leaves_a_git_lock_needs_attention() {
+        let (_dir, plan) = fixture();
+        // Git holds refs/heads/main.lock while reference-transaction runs `prepared`.
+        hook(
+            &plan,
+            "reference-transaction",
+            "[ \"$1\" = prepared ] && grep -q refs/heads/main && sleep 30; exit 0",
+        );
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(())).unwrap();
+        let root = &plan.target.worktree;
+        assert_eq!(
+            git(root, &["rev-parse", "main"]),
+            plan.target.expected_target
+        );
+        assert!(root.join(".git/refs/heads/main.lock").exists());
+        assert_eq!(
+            (outcome.state, outcome.reason),
+            ("needs_attention", Some("restore_unverified")),
+            "{outcome:?}"
+        );
+        assert!(outcome.detail.unwrap().contains("main.lock"));
     }
 }
