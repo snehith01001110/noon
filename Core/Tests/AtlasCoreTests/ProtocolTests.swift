@@ -180,4 +180,13 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
         #expect(!(try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: result, checkout: checkout))).canMerge)
     }
     #expect(try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", checkout: "linked_worktree")).canMerge)
+    // A dirty target worktree is known before confirmation; unknown (null) still lets the runtime decide.
+    func withDirty(_ value: String) throws -> IntegrationPreflight {
+        let json = String(decoding: preflightJSON(result: "clean"), as: UTF8.self)
+            .replacingOccurrences(of: #""merge_base":"b""#, with: #""merge_base":"b","target_worktree":"/repo","target_worktree_dirty":\#(value)"#)
+        return try JSONDecoder().decode(IntegrationPreflight.self, from: Data(json.utf8))
+    }
+    let dirty = try withDirty("true")
+    #expect(!dirty.canMerge && dirty.notes == ["/repo has uncommitted changes to tracked files. Commit or stash them, then check again to merge."])
+    #expect(try withDirty("false").canMerge && withDirty("null").canMerge)
 }

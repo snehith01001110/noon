@@ -11,5 +11,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@1.94.1
         with:
           components: clippy, rustfmt
+      - name: Show the Git and Xcode Atlas runs against
+        # The runtime always uses /usr/bin/git; Trace2 observation is pinned to Git 2.54.
+        run: /usr/bin/git --version; xcode-select -p; xcodebuild -version
       - name: Verify runtime, ISO, and Swift bridge
         run: ./scripts/verify.sh

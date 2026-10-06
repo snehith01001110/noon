@@ -118,6 +118,27 @@ fn checkout(
     Ok((found, found_path))
 }
 
+/// Advisory: tracked changes in the worktree where the target is checked out, which
+/// would make a merge refuse. `None` when filtered files make the answer unreliable.
+/// The merge re-checks with the user's own configuration before writing.
+fn target_dirty(worktree: &Path, deadline: Instant) -> Result<Option<bool>> {
+    let git = GitReader::until(worktree, deadline)?;
+    if git.has_filtered_tracked_files()? {
+        return Ok(None);
+    }
+    let (_, changes, truncated) = git.status_bytes(
+        &[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--untracked-files=no",
+            "--ignore-submodules=none",
+        ],
+        4096,
+    )?;
+    Ok(Some(truncated || !changes.is_empty()))
+}
+
 /// Committed work is what merges; report everything else as excluded, or `None`
 /// when it cannot be counted: disabled filters make the comparison unreliable, or
 /// HEAD has no commit (for example, the session branch was deleted while checked out).
@@ -354,6 +375,7 @@ pub fn inspect(
         "target_worktree": worktree.as_ref().filter(|_| checkout != "atlas_workspace")
             .map(|path| path.to_string_lossy()),
         "merge_base": null,
+        "target_worktree_dirty": null,
         "result": "unavailable",
         "reason": null,
         "conflicts": [],
@@ -465,6 +487,11 @@ pub fn inspect(
         });
     }
     response["result"] = result.into();
+    if result == "clean" {
+        if let Some(path) = worktree.as_ref().filter(|_| checkout != "atlas_workspace") {
+            response["target_worktree_dirty"] = target_dirty(path, deadline)?.into();
+        }
+    }
     Ok(Inspection {
         value: response,
         tree: tree.filter(|_| result == "clean"),

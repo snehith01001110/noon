@@ -687,6 +687,31 @@ class IntegrationMergeTests(unittest.TestCase):
                          [check['target_commit'], check['source_commit']])
         self.assertEqual(self.hook_log(), ['pre-merge-commit', 'post-merge'])
 
+    def test_clean_check_reports_a_dirty_target_worktree_read_only(self):
+        """The Changes tab hides Merge… before confirmation when the target worktree has
+        tracked changes; the check itself changes nothing and runs no fsmonitor."""
+        session, _ = self.agent_with_work()
+        self.assertIs(self.preflight(session)['target_worktree_dirty'], False)
+        log = self.root/'fsmonitor.log'
+        script = self.root/'fsmonitor.sh'
+        script.write_text(f'#!/bin/sh\necho ran >> "{log}"\nexit 1\n')
+        script.chmod(0o755)
+        (self.repo/'README.md').write_text('uncommitted user edit\n')
+        before = self.observed_state(self.repo)
+        # The fixture's own `git status` would run fsmonitor; enable it only for the check.
+        self.git('config', 'core.fsmonitor', str(script))
+        check = self.preflight(session)
+        self.assertFalse(log.exists(), 'the read-only check ran the repository fsmonitor program')
+        self.git('config', '--unset', 'core.fsmonitor')
+        self.assertEqual((check['result'], check['target_worktree_dirty']), ('clean', True))
+        self.assertEqual(self.observed_state(self.repo), before)
+        # Only untracked files: Git refuses to overwrite them itself, so they do not block.
+        self.run_git(self.repo, 'checkout', '--', 'README.md')
+        (self.repo/'scratch.txt').write_text('untracked\n')
+        self.assertIs(self.preflight(session)['target_worktree_dirty'], False)
+        # Not reported for results that cannot merge anyway.
+        self.assertIsNone(self.preflight(session, target_ref=session['branch'])['target_worktree_dirty'])
+
     def test_recovery_runs_no_repository_program(self):
         """G13B-R2: startup recovery reads state with fsmonitor and filters disabled."""
         session, _ = self.agent_with_work()

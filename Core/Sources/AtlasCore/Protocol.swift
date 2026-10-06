@@ -149,6 +149,9 @@ public struct IntegrationPreflight: Decodable, Sendable {
     public let sessionID: String; public let sourceRef: String; public let sourceCommit: String?
     public let baseCommit: String; public let targetRef: String?; public let targetCommit: String?
     public let targetCheckout: Checkout; public let targetWorktree: String?; public let mergeBase: String?
+    /// Advisory, for clean checks: the target worktree has uncommitted tracked changes, so a
+    /// merge would be refused. Absent from older runtimes; `nil` when it cannot be known.
+    public let targetWorktreeDirty: Bool?
     public let workspaceOnSessionBranch: Bool; public let excludedUncommitted: Int?
     public let result: Outcome; public let reason: String?
     public let conflicts: [Conflict]; public let conflictsTruncated: Bool; public let observedAt: Int64
@@ -190,7 +193,7 @@ public struct IntegrationPreflight: Decodable, Sendable {
     /// from; the runtime re-checks the exact commits before writing anything.
     public var canMerge: Bool {
         result == .clean && sourceCommit != nil && targetCommit != nil && targetRef != nil
-            && (targetCheckout == .projectRoot || targetCheckout == .linkedWorktree)
+            && (targetCheckout == .projectRoot || targetCheckout == .linkedWorktree) && targetWorktreeDirty != true
     }
     /// Notes that change what a merge would include, shown alongside any result.
     public var notes: [String] {
@@ -204,12 +207,16 @@ public struct IntegrationPreflight: Decodable, Sendable {
         }
         if !workspaceOnSessionBranch { notes.append("The workspace has switched away from its session branch; its other commits are not included.") }
         if targetCheckout == .atlasWorkspace { notes.append("The target branch is checked out in another agent's workspace.") }
+        if targetWorktreeDirty == true {
+            notes.append("\(targetWorktree ?? "The target worktree") has uncommitted changes to tracked files. Commit or stash them, then check again to merge.")
+        }
         return notes
     }
     enum CodingKeys: String, CodingKey {
         case result, reason, conflicts
         case sessionID = "session_id", sourceRef = "source_ref", sourceCommit = "source_commit", baseCommit = "base_commit"
         case targetRef = "target_ref", targetCommit = "target_commit", targetCheckout = "target_checkout", targetWorktree = "target_worktree", mergeBase = "merge_base"
+        case targetWorktreeDirty = "target_worktree_dirty"
         case workspaceOnSessionBranch = "workspace_on_session_branch", excludedUncommitted = "excluded_uncommitted"
         case conflictsTruncated = "conflicts_truncated", observedAt = "observed_at"
     }
