@@ -1,0 +1,183 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+@Test func framingSurvivesEveryByteBoundary() throws {
+    let source = "{\"text\":\"日本語 🌏\"}\n{\"second\":true}\n"
+    let bytes = Array(source.utf8)
+    for split in 0...bytes.count {
+        var framer = LineFramer()
+        let frames = try framer.append(Data(bytes[..<split])) + framer.append(Data(bytes[split...]))
+        #expect(frames.count == 2)
+        #expect(try JSONDecoder().decode(JSONValue.self, from: frames[0])["text"] == .string("日本語 🌏"))
+    }
+}
+@Test func framingRejectsOversizedPartialAndCompleteFrames() throws {
+    var partial = LineFramer(limit: 8)
+    #expect(throws: RuntimeFailure.self) { try partial.append(Data(repeating: 65, count: 9)) }
+    var complete = LineFramer(limit: 8)
+    #expect(throws: RuntimeFailure.self) { try complete.append(Data("123456789\n".utf8)) }
+}
+@Test func sessionDecodingFailsOnUnknownLifecycleState() throws {
+    let json = #"{"id":"a","project_id":"p","title":"t","provider":"Shell","program":"/bin/sh","args":[],"workspace":"/tmp/w","branch":"atlas/a","state":"future-state","created_at":0,"attention":false}"#
+    #expect(throws: (any Error).self) { try JSONDecoder().decode(SessionRecord.self, from: Data(json.utf8)) }
+}
+@Test func oldSessionsDecodeWithoutProviderOrReviewMetadata() throws {
+    let json = #"{"id":"a","project_id":"p","title":"t","provider":"Shell","program":"/bin/sh","args":[],"workspace":"/tmp/w","branch":"atlas/a","state":"running","created_at":0,"attention":false}"#
+    let value = try JSONDecoder().decode(SessionRecord.self, from: Data(json.utf8))
+    #expect(value.baseCommit == nil)
+    #expect(value.draftID == nil)
+    #expect(value.statusLabel == "Terminal open")
+}
+@Test func mapAttributesNestedFilesToTheMostSpecificArea() throws {
+    let json = #"{"project_id":"p","areas":[{"id":".","name":"Project","files":[]},{"id":"src","name":"Source","files":[]},{"id":"src/client","name":"Client","files":[]}],"file_count":0,"observed_at":0}"#
+    let map = try JSONDecoder().decode(ProjectMap.self, from: Data(json.utf8))
+    #expect(map.areaID(forPath: "src/client/app.js") == "src/client")
+    #expect(map.areaID(forPath: "src/root.js") == "src")
+    #expect(map.areaID(forPath: "README.md") == ".")
+    #expect(map.areaID(forPath: "src2/other.js") == nil)
+}
+@Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME to run the real bridge test")) func bridgeUsesBundledProtocolAndPersistsData() async throws {
+    guard let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] else { return }
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let client = try RuntimeClient(executable: URL(fileURLWithPath: binary), dataDirectory: directory)
+    try await client.handshake()
+    let snapshot = try await client.snapshot()
+    #expect(snapshot.projects.isEmpty)
+    let providers = try await client.request("providers").decode([ProviderDescriptor].self)
+    #expect(providers.contains { $0.name == "Shell" && $0.program != nil })
+    do { _ = try await client.request("unknown"); Issue.record("Unknown method succeeded") }
+    catch { #expect(error.localizedDescription.contains("unknown method")) }
+    try await client.shutdown()
+}
+
+@Test func unresponsiveRuntimeTimesOutAndRejectsFurtherRequests() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let executable = directory.appendingPathComponent("unresponsive-runtime")
+    try Data("#!/bin/sh\nexec /bin/sleep 30\n".utf8).write(to: executable)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    let client = try RuntimeClient(executable: executable, dataDirectory: directory.appendingPathComponent("state"))
+    do { _ = try await client.request("hello", timeout: 0.05); Issue.record("Missing response did not time out") }
+    catch { #expect(error.localizedDescription.contains("timed out")) }
+    do { _ = try await client.request("hello"); Issue.record("Closed connection accepted work") }
+    catch { #expect(error.localizedDescription.contains("disconnected")) }
+}
+
+@Test func delayedActivityCannotTerminateBridgeOrAccumulateRequestsAndLateReplyRecovers() async throws {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let executable = directory.appendingPathComponent("delayed-activity-runtime")
+    let script = #"""
+    #!/bin/sh
+    count=0
+    held=
+    while IFS= read -r line; do
+      id=$(printf '%s' "$line" | /usr/bin/sed -E 's/.*"id":"([^"]+)".*/\1/')
+      case "$line" in
+        *'"method":"activity.read"'*)
+          count=$((count + 1))
+          if [ "$count" -eq 1 ]; then held=$id; continue; fi ;;
+        *'"method":"release"'*)
+          printf '{"version":1,"id":"%s","result":{}}\n' "$held" ;;
+      esac
+      printf '{"version":1,"id":"%s","result":{"pid":%s,"activity_count":%s}}\n' "$id" "$$" "$count"
+      case "$line" in *'"method":"shutdown"'*) exit 0 ;; esac
+    done
+    """#
+    try Data((script + "\n").utf8).write(to: executable)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    let client = try RuntimeClient(executable: executable, dataDirectory: directory.appendingPathComponent("state"))
+    let before = try await client.request("ping")
+    do { _ = try await client.request("activity.read", timeout: 0.05); Issue.record("Activity should time out") }
+    catch { #expect(error.localizedDescription.contains("timed out")) }
+    for _ in 0..<40 {
+        do { _ = try await client.request("activity.read", timeout: 0.05); Issue.record("Outstanding activity was duplicated") }
+        catch { #expect(error.localizedDescription.contains("pending")) }
+    }
+    let during = try await client.request("ping")
+    #expect(during["pid"] == before["pid"] && during["activity_count"] == .number(1))
+    _ = try await client.request("release")
+    let recovered = try await client.request("activity.read")
+    #expect(recovered["pid"] == before["pid"] && recovered["activity_count"] == .number(2))
+    try await client.shutdown()
+}
+
+private func preflightJSON(result: String, reason: String? = nil, excluded: String = "0", onBranch: Bool = true,
+                           checkout: String = "project_root", conflicts: String = "[]", truncated: Bool = false) -> Data {
+    let reasonValue = reason.map { "\"\($0)\"" } ?? "null"
+    return Data(#"{"session_id":"s","source_ref":"refs/heads/atlas/s","source_commit":"aaaaaaaaaaaa","base_commit":"b","workspace_on_session_branch":\#(onBranch),"excluded_uncommitted":\#(excluded),"target_ref":"refs/heads/main","target_commit":"cccccccccccc","target_checkout":"\#(checkout)","merge_base":"b","result":"\#(result)","reason":\#(reasonValue),"conflicts":\#(conflicts),"conflicts_truncated":\#(truncated),"observed_at":1}"#.utf8)
+}
+@Test func integrationPreflightDecodesResultsAndLabels() throws {
+    let clean = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean"))
+    #expect(clean.result == .clean && clean.targetName == "main" && clean.summary == "Merges cleanly into main" && clean.notes.isEmpty)
+    let conflicts = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "conflicts",
+        conflicts: #"[{"id":"YQ==","path":"a","kinds":["contents"]}]"#))
+    #expect(conflicts.summary == "1 conflicting file with main" && conflicts.conflicts.first?.kinds == ["contents"])
+    let truncated = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "conflicts",
+        conflicts: #"[{"id":"YQ==","path":"a","kinds":[]}]"#, truncated: true))
+    #expect(truncated.summary == "1+ conflicting files with main")
+    for (result, expected) in [("up_to_date", IntegrationPreflight.Outcome.upToDate), ("no_commits", .noCommits), ("stale", .stale)] {
+        #expect(try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: result)).result == expected)
+    }
+    let unavailable = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "filtered_content"))
+    #expect(unavailable.summary.contains("content filter"))
+    let unknownReason = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "future"))
+    #expect(unknownReason.summary == "Integration check unavailable")
+}
+@Test func integrationPreflightNamesNonBranchTargetsAndDetectsMovedSource() throws {
+    let remote = try JSONDecoder().decode(IntegrationPreflight.self, from: Data(String(decoding: preflightJSON(result: "unavailable", reason: "target_not_local_branch"), as: UTF8.self)
+        .replacingOccurrences(of: "refs/heads/main", with: "refs/remotes/origin/main").utf8))
+    #expect(remote.summary == "The project checkout is on refs/remotes/origin/main, not a local branch")
+    let check = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean"))
+    #expect(check.sourceMoved(workspaceHead: "dddddddddddd", observedAt: 2))
+    #expect(!check.sourceMoved(workspaceHead: "aaaaaaaaaaaa", observedAt: 2))
+    #expect(!check.sourceMoved(workspaceHead: "dddddddddddd", observedAt: 1), "a review older than the check is not evidence")
+    #expect(!check.sourceMoved(workspaceHead: nil, observedAt: nil))
+    let offBranch = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", onBranch: false))
+    #expect(!offBranch.sourceMoved(workspaceHead: "dddddddddddd", observedAt: 2), "workspace HEAD is not the session branch")
+}
+@Test func integrationPreflightNotesAndFailClosedDecoding() throws {
+    let excluded = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", excluded: "2", onBranch: false, checkout: "atlas_workspace"))
+    #expect(excluded.notes.count == 3 && excluded.notes[0].hasPrefix("2 uncommitted files are not included"))
+    let unknownCount = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", excluded: "null"))
+    #expect(unknownCount.excludedUncommitted == nil && unknownCount.notes.first?.contains("could not be counted") == true)
+    let missing = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "source_missing", excluded: "null"))
+    #expect(missing.summary.contains("session branch is missing") && missing.notes.first?.contains("no commit") == true
+            && !missing.notes.contains { $0.contains("content filter") })
+    #expect(throws: (any Error).self) { try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "merged")) }
+    #expect(throws: (any Error).self) { try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", checkout: "elsewhere")) }
+}
+
+private func attemptJSON(state: String, skipHooks: Bool = false, extra: String = "") -> Data {
+    Data(#"{"request_id":"r","session_id":"s","project_id":"p","target_ref":"refs/heads/main","expected_source":"aaaaaaaaaaaa","expected_target":"cccccccccccc","skip_hooks":\#(skipHooks),"worktree":"/repo","state":"\#(state)","reason":null,"detail":null,"result_commit":"dddddddddddddddd","tree_matches_preflight":true,"output_truncated":false,"created_at":1,"updated_at":2\#(extra)}"#.utf8)
+}
+@Test func integrationAttemptStatesAndSummaries() throws {
+    let done = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "completed"))
+    #expect(done.state == .completed && !done.state.isPending && done.summary == "Merged into main as dddddddddd" && done.output == nil)
+    let merging = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "merging"))
+    #expect(merging.state.isPending && merging.summary.contains("running repository hooks"))
+    let skipping = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "merging", skipHooks: true))
+    #expect(!skipping.summary.contains("hooks"))
+    let attention = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "needs_attention", extra: #","output":"hook said no""#))
+    #expect(attention.state == .needsAttention && attention.output == "hook said no")
+    let future = try JSONDecoder().decode(IntegrationAttempt.self, from: attemptJSON(state: "a_future_state"))
+    #expect(future.state == .unknown && future.summary.contains("inspect main in Git"), "unrecognized states must not look successful")
+}
+@Test func snapshotsWithoutIntegrationsStillDecode() throws {
+    let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
+    #expect(old.integrations.isEmpty)
+    let current = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[],"integrations":[\#(String(decoding: attemptJSON(state: "completed"), as: UTF8.self))]}"#.utf8))
+    #expect(current.integrations.first?.state == .completed)
+}
+@Test func onlyCleanChecksOfCheckedOutBranchesCanMerge() throws {
+    let clean = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean"))
+    #expect(clean.canMerge && clean.targetWorktree == nil)
+    for (result, checkout) in [("conflicts", "project_root"), ("up_to_date", "project_root"), ("clean", "none"), ("clean", "atlas_workspace")] {
+        #expect(!(try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: result, checkout: checkout))).canMerge)
+    }
+    #expect(try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean", checkout: "linked_worktree")).canMerge)
+}

@@ -1,0 +1,364 @@
+#!/usr/bin/env python3
+"""Codex metadata contract fixtures; never launch an authenticated provider."""
+import base64
+import json
+from pathlib import Path
+import shlex
+import socket
+import subprocess
+import time
+import unittest
+import uuid
+
+import test_runtime as runtime
+
+BINARY = runtime.BINARY
+Client = runtime.Client
+
+
+class CodexActivityTests(unittest.TestCase):
+    setUp = runtime.RuntimeTests.setUp
+    tearDown = runtime.RuntimeTests.tearDown
+    git = runtime.RuntimeTests.git
+    launch = runtime.RuntimeTests.launch
+    state = runtime.RuntimeTests.state
+    wait_state = runtime.RuntimeTests.wait_state
+    output = runtime.RuntimeTests.output
+
+    def fake_provider(self, version='0.160.0', hooks=True):
+        fake = self.root / 'fake-codex'
+        body = fake.with_suffix('.py')
+        body.write_text('''import json, os, pathlib, shlex, subprocess, sys, tomllib, tty
+fixture = pathlib.Path(sys.argv.pop(1))
+fixture.with_suffix('.argv').write_text(json.dumps(sys.argv[1:]))
+hooks = {}
+for index, arg in enumerate(sys.argv):
+    if arg == '-c': hooks.update(tomllib.loads(sys.argv[index+1])['hooks'])
+if not hooks:
+    print('TERMINAL_FALLBACK', flush=True)
+    for line in sys.stdin: print('ECHO:'+line.strip(), flush=True)
+    sys.exit()
+tty.setcbreak(sys.stdin.fileno())
+fixture.with_suffix('.commands').write_text(json.dumps({k:v[0]['hooks'][0]['command'] for k,v in hooks.items()}))
+counter = 0
+def emit(event):
+    global counter
+    counter += 1
+    event.setdefault('session_id', 'provider-thread')
+    event.setdefault('turn_id', 'turn-one')
+    event.setdefault('cwd', os.getcwd())
+    command = hooks[event['hook_event_name']][0]['hooks'][0]['command']
+    result = subprocess.run(shlex.split(command), input=json.dumps(event).encode(), capture_output=True)
+    assert result.returncode == 0 and result.stdout == b'' and result.stderr == b'', result
+    print('ACK:'+str(counter)+':'+str(os.getpid())+':retained-marker', flush=True)
+emit({'hook_event_name':'SessionStart', 'source':'startup'})
+emit({'hook_event_name':'UserPromptSubmit'})
+print('PROMPT:'+sys.argv[-1], flush=True)
+for line in sys.stdin: emit(json.loads(line))
+''')
+        # Metadata probes do not pay Python interpreter/import startup costs.
+        fake.write_text('''#!/bin/sh
+case \"$*\" in
+  --version) echo 'codex-cli VERSION'; exit 0;;
+  --help) echo '--no-daemon --config [PROMPT]'; exit 0;;
+  'features list') echo 'hooks stable ENABLED'; exit 0;;
+esac
+exec python3 BODY \"$0\" \"$@\"
+'''.replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))))
+        fake.chmod(0o700)
+        return fake
+
+    def start_codex(self, fake=None, **overrides):
+        fake = fake or self.fake_provider()
+        args = dict(id=str(uuid.uuid4()), project_id=self.project,
+                    title='-literal $(touch injected)\nsecond line', provider='Codex',
+                    program=str(fake), args=[], integration='codex_hooks')
+        args.update(overrides)
+        session = self.client.call('session.start', args)
+        self.wait_state(session['id'], {'running'})
+        self.wait_agent(session, 'working')
+        return session, args
+
+    def wait_agent(self, session, expected):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            state = self.state(session['id'])
+            if state.get('agent_state') == expected:
+                return state
+            time.sleep(.02)
+        self.fail(f'expected {expected}: {state}')
+
+    def emit(self, session, name, **fields):
+        before = self.output(session['id']).count(b'ACK:')
+        raw = json.dumps(dict(hook_event_name=name, **fields)).encode() + b'\n'
+        self.client.call('session.input', {'id':session['id'], 'data':base64.b64encode(raw).decode()})
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            if self.output(session['id']).count(b'ACK:') > before:
+                # Drain the supervisor's bounded poll without assuming ACK order.
+                time.sleep(.05)
+                return
+            time.sleep(.02)
+        self.fail('hook fixture did not acknowledge: ' + name)
+
+    def events(self):
+        return self.client.call('activity.read')['events']
+
+    def test_literal_launch_trust_configuration_and_idempotency(self):
+        session, args = self.start_codex()
+        workspace = Path(session['workspace'])
+        argv = json.loads((self.root/'fake-codex.argv').read_text())
+        self.assertEqual(argv[-2:], ['--', args['title']])
+        self.assertEqual(argv[0], '--no-daemon')
+        self.assertEqual(len(argv), 17)
+        self.assertFalse(any('bypass' in s or 'sandbox_mode' in s or 'approval_policy' in s for s in argv))
+        self.assertIn(b'PROMPT:-literal $(touch injected)', self.output(session['id']))
+        self.assertFalse((workspace/'injected').exists())
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        first_pid = self.output(session['id']).split(b'ACK:1:')[1].split(b':')[0]
+        self.assertEqual(self.client.call('session.start', args)['id'], session['id'])
+        self.emit(session, 'PreToolUse', tool_name='Bash', tool_use_id='same-process')
+        self.assertIn(b'ACK:3:'+first_pid+b':retained-marker', self.output(session['id']))
+        self.assertNotIn('literal', json.dumps(self.events()))
+        wrong = dict(args, args=['--model', 'fixture'])
+        self.assertIn('different launch', self.client.call('session.start', wrong, error=True))
+
+    def test_concurrent_approvals_actors_unknown_results_and_turn_boundaries(self):
+        session, _ = self.start_codex()
+        for actor, call in [('', 'a'), ('', 'b'), ('child', 'a')]:
+            self.emit(session, 'PreToolUse', tool_name='Bash', tool_use_id=call, agent_id=actor)
+            self.emit(session, 'PermissionRequest', tool_name='Bash', agent_id=actor)
+        self.assertTrue(self.wait_agent(session, 'approval')['attention'])
+        self.emit(session, 'PostToolUse', tool_name='apply_patch', tool_use_id='a')
+        self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='a', agent_id='child')
+        self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='b')
+        self.assertEqual(self.state(session['id'])['agent_state'], 'approval')
+        self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='a', tool_response={'is_error':True})
+        self.assertFalse(self.wait_agent(session, 'working')['attention'])
+        self.emit(session, 'PermissionRequest', tool_name='mcp__fixture__unknown')
+        self.emit(session, 'PostToolUse', tool_name='mcp__fixture__unknown', tool_use_id='unseen', tool_response={'status':'success'})
+        self.assertEqual(self.state(session['id'])['agent_state'], 'approval')
+        self.emit(session, 'Stop', agent_id='child')
+        self.assertEqual(self.state(session['id'])['agent_state'], 'approval')
+        self.emit(session, 'Stop')
+        self.assertTrue(self.wait_agent(session, 'review')['attention'])
+        self.emit(session, 'PermissionRequest', tool_name='Bash', tool_use_id='late')
+        self.emit(session, 'UserPromptSubmit')
+        self.assertEqual(self.state(session['id'])['agent_state'], 'review')
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-two')
+        self.wait_agent(session, 'working')
+        self.emit(session, 'Stop')  # Previous turn.
+        self.assertEqual(self.state(session['id'])['agent_state'], 'working')
+        self.emit(session, 'Interrupt', turn_id='turn-two')
+        self.assertTrue(self.wait_agent(session, 'ready')['attention'])
+        self.assertEqual([e['kind'] for e in self.events() if e.get('call_id')=='a' and e['kind']=='tool_failed'], ['tool_failed'])
+
+    def test_metadata_privacy_no_file_or_shell_inference_and_duplicate_rejection(self):
+        session, _ = self.start_codex()
+        workspace = Path(session['workspace'])
+        outside = self.root/'outside'; outside.write_text('SECRET_OUTSIDE')
+        (workspace/'alias').symlink_to(outside)
+        for index, path in enumerate([workspace/'README.md', outside, workspace/'alias', workspace/'absent', workspace, workspace/'x/../README.md']):
+            self.emit(session, 'PostToolUse', tool_name='apply_patch', tool_use_id=f'path-{index}',
+                      tool_input={'file_path':str(path),'patch':'SECRET_PATCH'},
+                      tool_response={'output':'SECRET_OUTPUT', 'isError': index == 1},
+                      transcript_path='/SECRET_TRANSCRIPT', last_assistant_message='SECRET_RESPONSE')
+        self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='shell',
+                  tool_input={'command':'cat README.md; echo SECRET_COMMAND'}, tool_response={'exit_code':0})
+        self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='shell')
+        events = self.events()
+        observed = [e for e in events if e['source']=='codex_hooks']
+        self.assertFalse(any('file_id' in e or e['kind'] in {'read','search','edit'} for e in observed))
+        self.assertNotIn('SECRET_', json.dumps(events))
+        self.assertEqual(len([e for e in observed if e.get('call_id')=='shell']), 1)
+        self.assertEqual([e['kind'] for e in observed if e.get('call_id')=='path-1'], ['tool_failed'])
+        for fields in [dict(session_id='foreign'), dict(turn_id='other-turn'), dict(agent_id=123), dict(tool_use_id=False)]:
+            self.emit(session, 'PermissionRequest', tool_name='Bash', **fields)
+        self.assertEqual(self.state(session['id'])['agent_state'], 'working')
+        self.emit(session, 'SessionStart', source='compact')
+        self.assertEqual(self.state(session['id'])['agent_state'], 'working')
+
+    def test_live_shell_retains_unsent_input_pid_identity_and_marker_across_inspection(self):
+        shell, _ = self.launch('marker=second-live-shell; printf "SECOND_PID:%s\\n" "$$"; while IFS= read -r line; do printf "SECOND:%s:%s:%s\\n" "$$" "$marker" "$line"; done')
+        self.wait_state(shell['id'], {'running'})
+        before = self.state(shell['id'])
+        self.client.call('session.input', {'id':shell['id'], 'data':base64.b64encode(b'unsent-').decode()})
+        session, _ = self.start_codex()
+        for index in range(4):
+            self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id=f'inspect-{index}')
+            self.client.call('project.graph', {'id':self.project})
+            self.client.call('session.changes', {'id':session['id']})
+            self.events()
+        self.client.call('session.input', {'id':shell['id'], 'data':base64.b64encode(b'continuity\n').decode()})
+        deadline = time.monotonic()+5
+        while b':second-live-shell:unsent-continuity' not in self.output(shell['id']) and time.monotonic()<deadline:
+            time.sleep(.02)
+        output = self.output(shell['id'])
+        pid = output.split(b'SECOND_PID:')[1].split()[0]
+        self.assertIn(b'SECOND:'+pid+b':second-live-shell:unsent-continuity', output)
+        after = self.state(shell['id'])
+        for key in ['id','workspace','branch','base_commit','created_at']:
+            self.assertEqual(before[key], after[key])
+        self.assertEqual(after['state'], 'running')
+        self.assertFalse(any(e['session_id']==shell['id'] and e['value'] in {'stopping','stopped','interrupted'} for e in self.events()))
+        command = json.loads((self.root/'fake-codex.commands').read_text())['PermissionRequest']
+        self.client.call('session.stop', {'id':session['id']})
+        self.wait_state(session['id'], {'stopped','exited'})
+        cursor = self.client.call('activity.read')['next_cursor']
+        result = subprocess.run(shlex.split(command), input=json.dumps(dict(session_id='provider-thread', turn_id='turn-one', hook_event_name='PermissionRequest', tool_name='Bash')).encode(), capture_output=True)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0,b'',b''))
+        self.assertEqual(self.client.call('activity.read', {'cursor':cursor})['events'], [])
+
+    def test_capability_fallback_rejects_observation_but_keeps_terminal_available(self):
+        for version, hooks in [('0.161.0', True), ('0.160.0', False)]:
+            fake = self.fake_provider(version, hooks)
+            args = dict(id=str(uuid.uuid4()),project_id=self.project,title='fallback',provider='Codex',program=str(fake),args=[],integration='codex_hooks')
+            self.assertIn('supported matching provider', self.client.call('session.start', args, error=True))
+            args.pop('integration')
+            session = self.client.call('session.start', args)
+            self.wait_state(session['id'], {'running'})
+            self.client.call('session.input', {'id':session['id'], 'data':base64.b64encode(b'continuity\n').decode()})
+            deadline = time.monotonic()+5
+            while b'ECHO:continuity' not in self.output(session['id']) and time.monotonic()<deadline: time.sleep(.02)
+            self.assertIn(b'ECHO:continuity', self.output(session['id']))
+            self.assertIsNone(self.state(session['id']).get('agent_state'))
+            self.client.call('session.stop', {'id':session['id']})
+            self.wait_state(session['id'], {'stopped','exited'})
+        fake = self.fake_provider()
+        for overrides in [dict(args=['--model','fixture']), dict(provider='Shell')]:
+            args = dict(id=str(uuid.uuid4()),project_id=self.project,title='invalid',provider='Codex',program=str(fake),args=[],integration='codex_hooks')
+            args.update(overrides)
+            self.assertIn('supported matching provider', self.client.call('session.start', args, error=True))
+
+    def test_discovery_advertises_only_the_verified_metadata_and_trust_capabilities(self):
+        import os
+        fake = self.fake_provider()
+        (self.root/'codex').symlink_to(fake)
+        self.client.close()
+        previous_path = os.environ['PATH']
+        try:
+            os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
+            self.client = Client(self.directory)
+        finally:
+            os.environ['PATH'] = previous_path
+        provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
+        self.assertEqual(provider['program'], str(self.root/'codex'))
+        self.assertTrue(provider['structured_attention'])
+        self.assertTrue({'codex_hooks_v1','observed_tools','hook_trust_required'}.issubset(provider['capabilities']))
+        self.assertFalse(any('file' in cap for cap in provider['capabilities']))
+        self.fake_provider('0.161.0')
+        provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
+        self.assertFalse(provider['structured_attention'])
+        self.assertNotIn('initial_prompt', provider['capabilities'])
+        self.assertIn('terminal', provider['capabilities'])
+
+    def test_direct_helper_bounds_silence_and_exact_workspace_binding(self):
+        endpoint = self.root/'events.sock'
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as listener:
+            listener.bind(str(endpoint)); listener.settimeout(.1)
+            command = [str(BINARY), 'codex-event', str(endpoint), 'atlas-owner', str(self.repo)]
+            def run(raw):
+                result = subprocess.run(command, input=raw, capture_output=True, timeout=3)
+                self.assertEqual((result.returncode,result.stdout,result.stderr), (0,b'',b''))
+            event = dict(session_id='thread', turn_id='turn', hook_event_name='UserPromptSubmit', cwd=str(self.repo), prompt='SECRET_PROMPT')
+            run(json.dumps(event).encode())
+            packet = json.loads(listener.recv(2048))
+            self.assertTrue(packet['root_start'])
+            self.assertEqual(packet['owner'], 'atlas-owner')
+            self.assertNotIn('SECRET_', json.dumps(packet))
+            run(json.dumps(dict(event,cwd=str(self.root))).encode())
+            self.assertFalse(json.loads(listener.recv(2048))['root_start'])
+            for raw in [b'{malformed', b'x'*(1024*1024+1), json.dumps(dict(event,turn_id=123)).encode(),
+                        json.dumps(dict(event,hook_event_name='Unknown')).encode(),
+                        json.dumps(dict(event,session_id='x'*129)).encode()]:
+                run(raw)
+                with self.assertRaises(socket.timeout): listener.recv(2048)
+
+    def test_invalid_launch_is_rejected_before_executing_capability_probes(self):
+        import os
+        fake = self.fake_provider()
+        marker = fake.with_suffix('.probed')
+        fake.write_text(fake.read_text().replace('#!/bin/sh\n',
+            '#!/bin/sh\necho ran > '+shlex.quote(str(marker))+'\n', 1))
+        for fields in [dict(project_id=str(uuid.uuid4())),
+                       dict(program=os.path.relpath(fake, Path.cwd())),
+                       dict(draft_id=str(uuid.uuid4()))]:
+            with self.subTest(fields=fields):
+                marker.unlink(missing_ok=True)
+                args = dict(id=str(uuid.uuid4()), project_id=self.project, title='invalid launch',
+                            provider='Codex', program=str(fake), args=[], integration='codex_hooks')
+                args.update(fields)
+                self.client.call('session.start', args, error=True)
+                self.assertFalse(marker.exists(), 'invalid launch executed the selected program')
+
+    def test_ambiguous_approval_stays_visible_until_a_root_boundary(self):
+        session, _ = self.start_codex()
+        scenarios = [
+            [('PermissionRequest', {}), ('PreToolUse', {'tool_use_id':'known'}),
+             ('PermissionRequest', {}), ('PostToolUse', {'tool_use_id':'known'})],
+            [('PreToolUse', {'tool_use_id':'known'}), ('PermissionRequest', {'tool_use_id':'unknown'}),
+             ('PostToolUse', {'tool_use_id':'known'})],
+            [('PreToolUse', {'tool_use_id':'known'}), ('PreToolUse', {}),
+             ('PermissionRequest', {}), ('PostToolUse', {'tool_use_id':'known'})],
+            [('PreToolUse', {'tool_use_id':'known'}), ('PermissionRequest', {'tool_use_id':'known'}),
+             ('PreToolUse', {'tool_use_id':'known','tool_name':'apply_patch'}),
+             ('PostToolUse', {'tool_use_id':'known'})],
+        ]
+        for index, steps in enumerate(scenarios):
+            turn = 'turn-one' if index == 0 else f'turn-{index}'
+            if index:
+                self.emit(session, 'UserPromptSubmit', turn_id=turn)
+                self.assertFalse(self.wait_agent(session, 'working')['attention'])
+            for name, fields in steps:
+                self.emit(session, name, **dict({'turn_id':turn,'tool_name':'Bash'}, **fields))
+            self.assertTrue(self.wait_agent(session, 'approval')['attention'])
+            self.emit(session, 'Stop', turn_id=turn)
+            self.wait_agent(session, 'review')
+        gaps = [e for e in self.events() if e['kind']=='observer_gap']
+        self.assertEqual([e['value'] for e in gaps], ['correlation_conflict'])
+        self.emit(session, 'UserPromptSubmit', turn_id='recovered')
+        for call in ['unrelated','approved']:
+            self.emit(session, 'PreToolUse', turn_id='recovered',tool_name='Bash',tool_use_id=call)
+        self.emit(session, 'PermissionRequest', turn_id='recovered',tool_name='Bash',tool_use_id='approved')
+        self.wait_agent(session, 'approval')
+        self.emit(session, 'PostToolUse', turn_id='recovered',tool_name='Bash',tool_use_id='approved')
+        self.assertFalse(self.wait_agent(session, 'working')['attention'])
+        self.assertEqual(self.state(session['id'])['state'], 'running')
+
+    def test_existing_runtime_database_survives_additive_codex_journal_and_restart(self):
+        self.client.close()
+        import os
+        archive = os.environ.get('ATLAS_PREVIOUS_CODEX_RUNTIME')
+        if not archive:
+            self.client = Client(self.directory)
+            self.skipTest('set ATLAS_PREVIOUS_CODEX_RUNTIME to the actual pre-G11-C archive')
+        previous = Path(archive)
+        self.assertTrue(previous.is_file(), 'retain the actual pre-G11-C runtime archive')
+        self.directory = self.root/'old-state'
+        current_binary = runtime.BINARY
+        try:
+            runtime.BINARY = previous
+            old = Client(self.directory)
+            try:
+                old.call('hello')
+                self.project = old.call('project.add', {'path':str(self.repo)})['id']
+            finally:
+                old.close()
+        finally:
+            runtime.BINARY = current_binary
+        self.client = Client(self.directory)
+        session, _ = self.start_codex()
+        self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='persisted')
+        self.client.call('session.stop', {'id':session['id']})
+        before = self.wait_state(session['id'], {'stopped','exited'})
+        events = self.events()
+        self.client.close(); self.client = Client(self.directory)
+        after = self.state(session['id'])
+        for key in ['id','workspace','branch','base_commit','created_at','integration']:
+            self.assertEqual(before[key], after[key])
+        self.assertEqual(self.events(), events)
+        self.assertEqual(len([e for e in self.events() if e.get('call_id')=='persisted']), 1)
+
+
+if __name__ == '__main__':
+    unittest.main(verbosity=2)

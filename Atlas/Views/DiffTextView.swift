@@ -1,0 +1,87 @@
+import AppKit
+import SwiftUI
+
+/// Native selectable text supports copying across hunks without thousands of views.
+struct DiffTextView: NSViewRepresentable {
+    let text: String
+    let position: CGPoint
+    let onScroll: (CGPoint) -> Void
+
+    func makeNSView(context: Context) -> DiffScrollView { DiffScrollView() }
+    func updateNSView(_ scroll: DiffScrollView, context: Context) {
+        scroll.configure(text: text, position: position, onScroll: onScroll)
+    }
+    static func dismantleNSView(_ scroll: DiffScrollView, coordinator: ()) {
+        scroll.savePosition()
+        scroll.onScroll = nil
+    }
+}
+
+@MainActor
+final class DiffScrollView: NSScrollView {
+    var onScroll: ((CGPoint) -> Void)?
+    private var desiredPosition: CGPoint = .zero
+    private var restoring = false
+    private var pendingRestore = false
+    private let textView = NSTextView()
+
+    init() {
+        super.init(frame: .zero)
+        hasVerticalScroller = true; hasHorizontalScroller = true
+        textView.isEditable = false; textView.isSelectable = true; textView.isRichText = false
+        textView.isHorizontallyResizable = true; textView.isVerticallyResizable = true
+        textView.textContainer?.widthTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.maxSize = NSSize(width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        textView.backgroundColor = NSColor(AtlasTheme.background)
+        textView.textContainerInset = NSSize(width: 10, height: 10)
+        documentView = textView
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(text: String, position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
+        self.onScroll = onScroll
+        guard textView.string != text else { return }
+        desiredPosition = position; pendingRestore = true
+        restoring = true
+        let value = NSMutableAttributedString(string: text, attributes: [
+            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+            .foregroundColor: NSColor(AtlasTheme.text)
+        ])
+        (text as NSString).enumerateSubstrings(in: NSRange(location: 0, length: value.length), options: .byLines) { line, range, _, _ in
+            guard let line else { return }
+            let color: NSColor? = line.hasPrefix("+") ? NSColor(AtlasTheme.success) : line.hasPrefix("-") ? .systemRed : line.hasPrefix("@@") ? NSColor(AtlasTheme.blue) : nil
+            if let color { value.addAttribute(.foregroundColor, value: color, range: range) }
+        }
+        textView.textStorage?.setAttributedString(value)
+        restoring = false
+        needsLayout = true
+    }
+
+    override func layout() {
+        restoring = true
+        super.layout()
+        if let container = textView.textContainer, let manager = textView.layoutManager {
+            manager.ensureLayout(for: container)
+            let used = manager.usedRect(for: container)
+            textView.setFrameSize(NSSize(width: max(contentSize.width, used.maxX + 20), height: max(contentSize.height, used.maxY + 20)))
+        }
+        if pendingRestore, contentSize.height > 0, contentSize.width > 0 {
+            contentView.scroll(to: desiredPosition)
+            pendingRestore = false
+        }
+        reflectScrolledClipView(contentView)
+        restoring = false
+    }
+
+    override func reflectScrolledClipView(_ clipView: NSClipView) {
+        super.reflectScrolledClipView(clipView)
+        if !restoring, !pendingRestore { savePosition() }
+    }
+
+    func savePosition() {
+        guard !restoring, !pendingRestore else { return }
+        desiredPosition = contentView.bounds.origin
+        onScroll?(desiredPosition)
+    }
+}

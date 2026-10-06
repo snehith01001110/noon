@@ -1,0 +1,111 @@
+import AppKit
+import SwiftTerm
+
+/// Accessibility observes the retained emulator; it never replaces text or sends input.
+@MainActor
+final class AccessibleTerminalView: TerminalView {
+    private var visibleText: TerminalAccessibleText {
+        let terminal = getTerminal()
+        let dims = terminal.getDims()
+        var lines: [String] = []
+        var units = 0
+        for row in 0..<min(dims.rows, 256) {
+            guard let line = terminal.getLine(row: row) else { break }
+            guard let text = accessibleLine(line, terminal: terminal, columns: min(dims.cols, 512),
+                budget: 65_536 - units - (lines.isEmpty ? 0 : 1)) else { break }
+            let count = text.utf16.count + (lines.isEmpty ? 0 : 1)
+            lines.append(text); units += count
+        }
+        return TerminalAccessibleText(lines: lines)
+    }
+
+    private func accessibleLine(_ line: BufferLine, terminal: Terminal, columns: Int, budget: Int) -> String? {
+        guard budget >= 0 else { return nil }
+        var end = min(columns, line.count)
+        // Only inspect the admitted cells, including when trimming an oversized row.
+        while end > 0, line[end - 1].getCharacter() == "\u{0}" { end -= 1 }
+        var text = ""
+        var units = 0
+        for column in 0..<end {
+            let cell = line[column]
+            let isNull = cell.getCharacter() == "\u{0}"
+            if isNull, column > 0, line[column - 1].width == 2 { continue }
+            let part: String
+            if cell.attribute.style.contains(.invisible) {
+                part = String(repeating: " ", count: cell.width == 2 ? 2 : 1)
+            } else if isNull {
+                part = " "
+            } else {
+                part = String(terminal.getCharacter(for: cell))
+            }
+            // One cell can contain an arbitrarily long composed character. Bound
+            // inspection before concatenation, not after translating the whole row.
+            let count = part.utf16.prefix(budget - units + 1).count
+            guard count <= budget - units else { return nil }
+            text += part; units += count
+        }
+        return text
+    }
+
+    override func isAccessibilityElement() -> Bool { true }
+    override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
+    override func accessibilityLabel() -> String? { "Session terminal" }
+    override func accessibilityHelp() -> String? {
+        "Visible terminal output. Activate to focus the terminal, then type normally. Scroll to read earlier output. Exceptionally large screens may be truncated."
+    }
+    override func accessibilityValue() -> Any? { visibleText.text as String }
+    override func accessibilityNumberOfCharacters() -> Int { visibleText.text.length }
+    override func accessibilityVisibleCharacterRange() -> NSRange { NSRange(location: 0, length: visibleText.text.length) }
+    override func accessibilityString(for range: NSRange) -> String? { visibleText.substring(range) }
+    override func accessibilityAttributedString(for range: NSRange) -> NSAttributedString? {
+        visibleText.substring(range).map { NSAttributedString(string: $0) }
+    }
+    override func accessibilityRange(forLine line: Int) -> NSRange { visibleText.range(forLine: line) }
+    override func accessibilityLine(for index: Int) -> Int { visibleText.line(for: index) }
+    override func accessibilityRange(for index: Int) -> NSRange {
+        let text = visibleText.text
+        guard index >= 0, index < text.length else { return NSRange(location: NSNotFound, length: 0) }
+        return text.rangeOfComposedCharacterSequence(at: index)
+    }
+    override func isAccessibilityFocused() -> Bool { window?.firstResponder === self }
+    override func setAccessibilityFocused(_ focused: Bool) {
+        if focused { window?.makeFirstResponder(self) }
+        else if window?.firstResponder === self { window?.makeFirstResponder(nil) }
+    }
+    override func accessibilityPerformPress() -> Bool { window?.makeFirstResponder(self) ?? false }
+    override func isAccessibilitySelectorAllowed(_ selector: Selector) -> Bool {
+        if ["setAccessibilityValue:", "setAccessibilitySelectedText:", "setAccessibilitySelectedTextRange:",
+            "setAccessibilitySelectedTextRanges:"].contains(NSStringFromSelector(selector)) { return false }
+        return super.isAccessibilitySelectorAllowed(selector)
+    }
+}
+
+/// AppKit text offsets are UTF-16, including composed and wide terminal characters.
+private struct TerminalAccessibleText {
+    let text: NSString
+    let lines: [NSRange]
+
+    init(lines strings: [String]) {
+        text = strings.joined(separator: "\n") as NSString
+        var offset = 0
+        lines = strings.enumerated().map { index, string in
+            let length = string.utf16.count + (index < strings.count - 1 ? 1 : 0)
+            defer { offset += length }
+            return NSRange(location: offset, length: length)
+        }
+    }
+    func substring(_ range: NSRange) -> String? {
+        guard range.location >= 0, range.location <= text.length,
+              range.length >= 0, range.length <= text.length - range.location else { return nil }
+        return text.substring(with: range)
+    }
+    func range(forLine line: Int) -> NSRange {
+        guard lines.indices.contains(line) else { return NSRange(location: NSNotFound, length: 0) }
+        return lines[line]
+    }
+    func line(for index: Int) -> Int {
+        guard index >= 0, index <= text.length, !lines.isEmpty else { return NSNotFound }
+        if index == text.length { return lines.count - 1 }
+        return lines.firstIndex { NSLocationInRange(index, $0) } ?? NSNotFound
+    }
+}

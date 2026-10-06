@@ -1,0 +1,141 @@
+import AppKit
+import SwiftUI
+
+@main
+struct AtlasApp: App {
+    @NSApplicationDelegateAdaptor(AtlasApplicationDelegate.self) private var delegate
+    @StateObject private var store = AtlasStore()
+
+    var body: some Scene {
+        Window("Atlas", id: "atlas") {
+            ContentView()
+                .environmentObject(store)
+                .onAppear { delegate.store = store }
+                .preferredColorScheme(.dark)
+                .frame(minWidth: 1120, minHeight: 720)
+        }
+        #if DEBUG
+        .defaultSize(width: UserDefaults.standard.bool(forKey: "atlas.g04MinimumWindow") ? 1120 : 1360,
+                     height: UserDefaults.standard.bool(forKey: "atlas.g04MinimumWindow") ? 720 : 850)
+        #else
+        .defaultSize(width: 1360, height: 850)
+        #endif
+        .windowStyle(.titleBar)
+        .windowToolbarStyle(.unifiedCompact)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button("Add Project…") { store.addProject() }
+                    .keyboardShortcut("o", modifiers: .command)
+                Button("New Task…") { store.beginTask() }
+                    .keyboardShortcut("n", modifiers: .command)
+                    .disabled(!store.runtimeReady || store.projects.allSatisfy(\.isDemo))
+            }
+            AtlasWorkspaceCommands()
+        }
+
+        MenuBarExtra("Atlas", systemImage: "square.stack.3d.up") {
+            AtlasMenu()
+                .environmentObject(store)
+        }
+    }
+}
+
+struct AtlasWorkspaceActions {
+    let navigatorVisible: Bool
+    let hasInspector: Bool
+    let inspectorExpanded: Bool
+    let toggleNavigator: () -> Void
+    let find: () -> Void
+    let showTasks: () -> Void
+    let hasSession: Bool
+    let showTerminal: () -> Void
+    let showChanges: () -> Void
+    let showAttention: () -> Void
+    let toggleInspector: () -> Void
+    let closeInspector: () -> Void
+}
+
+private struct AtlasWorkspaceActionsKey: FocusedValueKey {
+    typealias Value = AtlasWorkspaceActions
+}
+extension FocusedValues {
+    var atlasWorkspaceActions: AtlasWorkspaceActions? {
+        get { self[AtlasWorkspaceActionsKey.self] }
+        set { self[AtlasWorkspaceActionsKey.self] = newValue }
+    }
+}
+struct AtlasWorkspaceCommands: Commands {
+    @FocusedValue(\.atlasWorkspaceActions) private var actions
+    var body: some Commands {
+        CommandGroup(after: .sidebar) {
+            Button(actions?.navigatorVisible == true ? "Hide Project Navigator" : "Show Project Navigator") { actions?.toggleNavigator() }
+                .keyboardShortcut("0", modifiers: .command).disabled(actions == nil)
+            Divider()
+            Button(actions?.inspectorExpanded == true ? "Restore Map Beside Details" : "Expand Details") { actions?.toggleInspector() }
+                .keyboardShortcut(.return, modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
+            Button("Close Details") { actions?.closeInspector() }
+                .keyboardShortcut("w", modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
+            Divider()
+            Button("Session Terminal") { actions?.showTerminal() }
+                .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
+            Button("Session Changes") { actions?.showChanges() }
+                .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
+            Button("Attention Inbox") { actions?.showAttention() }
+                .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(actions == nil)
+            Button("All Tasks…") { actions?.showTasks() }
+                .keyboardShortcut("a", modifiers: [.command, .shift]).disabled(actions == nil)
+        }
+        CommandGroup(after: .textEditing) {
+            Divider()
+            Button("Find in Workspace…") { actions?.find() }
+                .keyboardShortcut("f", modifiers: .command).disabled(actions == nil)
+            Button("Quick Open…") { actions?.find() }
+                .keyboardShortcut("p", modifiers: .command).disabled(actions == nil)
+        }
+    }
+}
+
+private struct AtlasMenu: View {
+    @Environment(\.openWindow) private var openWindow
+    @EnvironmentObject private var store: AtlasStore
+
+    var body: some View {
+        Text("Atlas · Local runtime")
+        Button("Open Atlas") {
+            openWindow(id: "atlas")
+            NSApp.activate(ignoringOtherApps: true)
+        }
+        Button("Add Project…") { store.addProject() }
+        Divider()
+        Text("\(store.activeSessionCount) active sessions")
+        Button("Quit Atlas") { NSApp.terminate(nil) }
+            .keyboardShortcut("q")
+    }
+}
+
+@MainActor
+final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
+    weak var store: AtlasStore?
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let store else { return .terminateNow }
+        if store.activeSessionCount > 0 {
+            let alert = NSAlert()
+            alert.messageText = "Keep your sessions running?"
+            alert.informativeText = "Atlas has \(store.activeSessionCount) active \(store.activeSessionCount == 1 ? "session" : "sessions"). Stopping retains their workspaces."
+            alert.addButton(withTitle: "Keep Atlas Running")
+            alert.addButton(withTitle: "Stop Sessions and Quit")
+            if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel }
+        }
+        Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
+        false
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if !flag { sender.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil) }
+        return true
+    }
+}

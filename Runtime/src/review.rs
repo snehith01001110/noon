@@ -1,0 +1,595 @@
+//! Read-only, bounded inspection of a retained workspace. Never refresh the index,
+//! run repository filters/drivers, or guess the baseline from a moving branch.
+use crate::database::Session;
+use anyhow::{bail, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::{OsStr, OsString},
+    fs::{File, OpenOptions},
+    io::{Read, Write},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
+    path::{Component, Path, PathBuf},
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+const LIST_LIMIT: usize = 4 * 1024 * 1024;
+const PATCH_LIMIT: usize = 256 * 1024;
+
+pub struct GitReader {
+    pub root: PathBuf,
+    overrides: Vec<OsString>,
+    disabled_filters: BTreeSet<String>,
+    preserve_config: bool,
+    deadline: Instant,
+}
+impl GitReader {
+    pub fn until(root: &Path, deadline: Instant) -> Result<Self> {
+        Self::with_config(root, deadline, false)
+    }
+    pub fn for_observation(root: &Path, deadline: Instant) -> Result<Self> {
+        Self::with_config(root, deadline, true)
+    }
+    fn with_config(root: &Path, deadline: Instant, preserve_config: bool) -> Result<Self> {
+        let mut reader = Self {
+            root: root
+                .canonicalize()
+                .context("Workspace is unavailable; its files have not been removed by Atlas")?,
+            overrides: vec![],
+            disabled_filters: BTreeSet::new(),
+            preserve_config,
+            deadline,
+        };
+        // --no-textconv does not disable clean filters. Override all configured
+        // clean/process filters as well, including required ones such as Git LFS.
+        let (keys, truncated) = reader.command(
+            &[
+                "config",
+                "--null",
+                "--name-only",
+                "--get-regexp",
+                r"^filter\..*\.(clean|process|required)$",
+            ],
+            LIST_LIMIT,
+            true,
+        )?;
+        if truncated {
+            bail!("Git filter configuration exceeds the inspection limit");
+        }
+        for key in keys.split(|b| *b == 0).filter(|k| !k.is_empty()) {
+            let key = std::str::from_utf8(key)?;
+            if let Some(name) = key.strip_prefix("filter.").and_then(|k| {
+                k.strip_suffix(".clean")
+                    .or_else(|| k.strip_suffix(".process"))
+            }) {
+                reader.disabled_filters.insert(name.into());
+            }
+            reader.overrides.push("-c".into());
+            reader.overrides.push(
+                format!(
+                    "{key}={}",
+                    if key.ends_with(".required") {
+                        "false"
+                    } else {
+                        ""
+                    }
+                )
+                .into(),
+            );
+        }
+        Ok(reader)
+    }
+    pub fn bytes(&self, args: &[&str]) -> Result<Vec<u8>> {
+        let (bytes, truncated) = self.command(args, LIST_LIMIT, false)?;
+        if truncated {
+            bail!("Repository listing exceeds 4 MiB; narrow the project before reviewing it");
+        }
+        Ok(bytes)
+    }
+    pub fn text(&self, args: &[&str]) -> Result<String> {
+        Ok(String::from_utf8(self.bytes(args)?)?
+            .trim_end_matches('\n')
+            .to_owned())
+    }
+    pub fn has_filtered_tracked_files(&self) -> Result<bool> {
+        if self.disabled_filters.is_empty() {
+            return Ok(false);
+        }
+        // Inspect all tracked paths: disabling a filter can produce either a
+        // false dirty result or a false clean result. Stdin preserves raw names
+        // without exceeding ARG_MAX; all reads share the same deadline.
+        let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
+        self.paths_use_disabled_filter(paths, None)
+    }
+    /// NUL-terminated raw paths; attributes come from `source` when given.
+    pub fn paths_use_disabled_filter(&self, paths: Vec<u8>, source: Option<&str>) -> Result<bool> {
+        if self.disabled_filters.is_empty() || paths.is_empty() {
+            return Ok(false);
+        }
+        let mut args = vec!["check-attr".to_owned(), "-z".into()];
+        if let Some(source) = source {
+            args.push(format!("--source={source}"));
+        }
+        args.extend(["--stdin".into(), "filter".into()]);
+        let (raw, truncated) = self.command_with_config(
+            &args,
+            LIST_LIMIT,
+            false,
+            self.preserve_config,
+            Some(paths.clone()),
+        )?;
+        let body = raw
+            .strip_suffix(&[0])
+            .context("Incomplete Git filter attributes")?;
+        let fields: Vec<_> = body.split(|b| *b == 0).collect();
+        let paths: Vec<_> = paths
+            .strip_suffix(&[0])
+            .context("Incomplete tracked paths")?
+            .split(|b| *b == 0)
+            .collect();
+        if truncated || fields.len() != paths.len() * 3 {
+            bail!("Incomplete Git filter attributes");
+        }
+        for (path, fields) in paths.iter().zip(fields.chunks_exact(3)) {
+            if fields[0] != *path || fields[1] != b"filter" {
+                bail!("Mismatched Git filter attributes");
+            }
+            if std::str::from_utf8(fields[2]).is_ok_and(|name| self.disabled_filters.contains(name))
+            {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    pub fn has_trace_configuration(&self) -> Result<bool> {
+        // Trace2 reads system/global configuration only. Local overrides and
+        // command-line config do not replace those targets. Honor explicit
+        // disabled targets as well as existing logging, including redirected
+        // global/system configuration inherited by the owned terminal.
+        for scope in ["--global", "--system"] {
+            let (bytes, truncated) = self.command_with_config(
+                &[
+                    "config",
+                    scope,
+                    "--includes",
+                    "--name-only",
+                    "--get-regexp",
+                    r"^trace2\.(eventtarget|normaltarget|perftarget|envvars)$",
+                ],
+                4096,
+                true,
+                true,
+                None,
+            )?;
+            if truncated {
+                bail!("Trace configuration exceeds observation limit");
+            }
+            if !bytes.is_empty() {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+    /// Names of configured keys matching `pattern`, read with the same scrubbed environment.
+    pub fn config_names(&self, pattern: &str) -> Result<Vec<String>> {
+        let (bytes, truncated) = self.command(
+            &["config", "--null", "--name-only", "--get-regexp", pattern],
+            65536,
+            true,
+        )?;
+        if truncated {
+            bail!("Git configuration exceeds the inspection limit");
+        }
+        bytes
+            .split(|b| *b == 0)
+            .filter(|k| !k.is_empty())
+            .map(|k| Ok(std::str::from_utf8(k)?.to_owned()))
+            .collect()
+    }
+    /// Exit status 1 is a result, not a failure: `Ok((true, ..))`. Other failures error.
+    pub fn status_bytes(&self, args: &[&str], limit: usize) -> Result<(bool, Vec<u8>, bool)> {
+        let (code, (bytes, truncated)) =
+            self.execute(args, limit, true, self.preserve_config, None)?;
+        Ok((code == 1, bytes, truncated))
+    }
+    fn command<S: AsRef<OsStr>>(
+        &self,
+        args: &[S],
+        limit: usize,
+        allow_one: bool,
+    ) -> Result<(Vec<u8>, bool)> {
+        self.command_with_config(args, limit, allow_one, self.preserve_config, None)
+    }
+    fn command_with_config<S: AsRef<OsStr>>(
+        &self,
+        args: &[S],
+        limit: usize,
+        allow_one: bool,
+        preserve_config: bool,
+        input: Option<Vec<u8>>,
+    ) -> Result<(Vec<u8>, bool)> {
+        self.execute(args, limit, allow_one, preserve_config, input)
+            .map(|(_, output)| output)
+    }
+    fn execute<S: AsRef<OsStr>>(
+        &self,
+        args: &[S],
+        limit: usize,
+        allow_one: bool,
+        preserve_config: bool,
+        input: Option<Vec<u8>>,
+    ) -> Result<(i32, (Vec<u8>, bool))> {
+        let mut command = Command::new("/usr/bin/git");
+        // Inherited Git variables can redirect a read into another repository.
+        for (key, _) in std::env::vars_os() {
+            let config_key = [
+                "GIT_CONFIG_GLOBAL",
+                "GIT_CONFIG_SYSTEM",
+                "GIT_CONFIG_NOSYSTEM",
+                "GIT_CONFIG_COUNT",
+                "GIT_CONFIG_PARAMETERS",
+            ]
+            .iter()
+            .any(|name| key == OsStr::new(name))
+                || key.as_bytes().starts_with(b"GIT_CONFIG_KEY_")
+                || key.as_bytes().starts_with(b"GIT_CONFIG_VALUE_");
+            if key.as_bytes().starts_with(b"GIT_") && !(preserve_config && config_key) {
+                command.env_remove(key);
+            }
+        }
+        command
+            .env("GIT_OPTIONAL_LOCKS", "0")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_LITERAL_PATHSPECS", "1")
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_TRACE2_EVENT", "0")
+            .env("GIT_TRACE2", "0")
+            .env("GIT_TRACE2_PERF", "0")
+            .args([
+                "--no-pager",
+                "-c",
+                "core.fsmonitor=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+                "-c",
+                "diff.submodule=short",
+                "-c",
+                "diff.ignoreSubmodules=none",
+            ])
+            .args(&self.overrides)
+            .arg("-C")
+            .arg(&self.root)
+            .args(args)
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        let mut child = command.spawn()?;
+        let writer = input.map(|bytes| {
+            let mut stdin = child.stdin.take().unwrap();
+            std::thread::spawn(move || stdin.write_all(&bytes))
+        });
+        let mut stdout = child.stdout.take().unwrap();
+        let mut stderr = child.stderr.take().unwrap();
+        let out = std::thread::spawn(move || drain(&mut stdout, limit));
+        let err = std::thread::spawn(move || drain(&mut stderr, 8192));
+        let deadline = self.deadline.min(Instant::now() + Duration::from_secs(5));
+        let status = loop {
+            match child.try_wait() {
+                Ok(Some(status)) => break Ok(status),
+                Err(error) => break Err(error.into()),
+                _ if Instant::now() >= deadline => {
+                    break Err(anyhow::anyhow!(
+                        "Git inspection timed out; refresh to try again"
+                    ))
+                }
+                _ => std::thread::sleep(Duration::from_millis(5)),
+            }
+        };
+        if status.is_err() {
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            let _ = child.wait();
+        }
+        let input_result = writer
+            .map(|writer| {
+                writer
+                    .join()
+                    .map_err(|_| anyhow::anyhow!("Git input writer failed"))?
+                    .map_err(anyhow::Error::from)
+            })
+            .transpose();
+        let output = out
+            .join()
+            .map_err(|_| anyhow::anyhow!("Git output reader failed"))??;
+        let diagnostic = err
+            .join()
+            .map_err(|_| anyhow::anyhow!("Git diagnostic reader failed"))??;
+        let status = status?;
+        if !(status.success() || allow_one && status.code() == Some(1)) {
+            bail!(
+                "Git inspection failed: {}",
+                String::from_utf8_lossy(&diagnostic.0)
+            );
+        }
+        input_result?;
+        Ok((status.code().unwrap_or(-1), output))
+    }
+}
+fn drain(pipe: &mut impl Read, limit: usize) -> Result<(Vec<u8>, bool)> {
+    let mut bytes = Vec::new();
+    let mut truncated = false;
+    let mut buffer = [0; 8192];
+    loop {
+        let n = pipe.read(&mut buffer)?;
+        if n == 0 {
+            break;
+        }
+        let keep = n.min(limit.saturating_sub(bytes.len()));
+        bytes.extend_from_slice(&buffer[..keep]);
+        truncated |= keep < n;
+    }
+    Ok((bytes, truncated))
+}
+
+pub fn creation_base(session: &Session, common: &Path) -> Result<String> {
+    if let Some(base) = &session.base_commit {
+        return validate_oid(base);
+    }
+    let file = File::open(common.join("atlas-iso/state.json")).context(
+        "The workspace's starting commit is unavailable; Atlas will not guess a comparison base",
+    )?;
+    let mut bytes = Vec::new();
+    file.take((LIST_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() > LIST_LIMIT {
+        bail!("ISO metadata exceeds review limit");
+    }
+    let value: Value = serde_json::from_slice(&bytes)?;
+    if value["schema_version"] != 2 {
+        bail!("Unsupported ISO metadata version");
+    }
+    let entry = value["active_worktrees"].as_object().context("Missing ISO workspace metadata")?
+        .values().find(|entry| entry["path"].as_str() == Some(&session.workspace) && entry["branch"].as_str() == Some(&session.branch))
+        .context("The workspace's starting commit is unavailable; Atlas will not compare against the current HEAD")?;
+    validate_oid(
+        entry["base_commit"]
+            .as_str()
+            .context("Missing starting commit")?,
+    )
+}
+fn validate_oid(oid: &str) -> Result<String> {
+    if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+        bail!("Invalid starting commit");
+    }
+    Ok(oid.to_owned())
+}
+
+#[derive(Serialize)]
+pub struct ChangedFile {
+    pub id: String,
+    pub path: String,
+    pub status: String,
+    pub additions: Option<u64>,
+    pub deletions: Option<u64>,
+    pub binary: bool,
+}
+pub struct Review {
+    git: GitReader,
+    base: String,
+    session: Session,
+}
+/// Fails closed unless `root` is its own top level and shares the registered common directory.
+pub fn verify_identity(git: &GitReader, common: &Path) -> Result<()> {
+    let top = PathBuf::from(git.text(&["rev-parse", "--show-toplevel"])?).canonicalize()?;
+    let actual =
+        PathBuf::from(git.text(&["rev-parse", "--path-format=absolute", "--git-common-dir"])?)
+            .canonicalize()?;
+    if top != git.root || actual != common.canonicalize()? {
+        bail!("Workspace repository identity changed; review refused");
+    }
+    Ok(())
+}
+/// The session's verified workspace reader and exact creation commit.
+pub fn owned_workspace(
+    session: &Session,
+    common: &Path,
+    deadline: Instant,
+) -> Result<(GitReader, String)> {
+    let git = GitReader::until(Path::new(&session.workspace), deadline)?;
+    verify_identity(&git, common)?;
+    let base = creation_base(session, common)?;
+    git.text(&["cat-file", "-t", &base]).and_then(|kind| {
+        if kind == "commit" {
+            Ok(())
+        } else {
+            bail!("Starting object is not a commit")
+        }
+    })?;
+    Ok((git, base))
+}
+impl Review {
+    pub fn new(session: Session, common: &Path) -> Result<Self> {
+        let (git, base) =
+            owned_workspace(&session, common, Instant::now() + Duration::from_secs(15))?;
+        Ok(Self { git, base, session })
+    }
+    fn diff_args<'a>(&'a self, format: &'a str) -> Vec<&'a str> {
+        vec![
+            "diff",
+            format,
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-renames",
+            "--ignore-submodules=none",
+            &self.base,
+            "--",
+        ]
+    }
+    pub fn files(&self) -> Result<Vec<ChangedFile>> {
+        let mut files: BTreeMap<Vec<u8>, ChangedFile> = BTreeMap::new();
+        let mut args = self.diff_args("--name-status");
+        args.insert(2, "-z");
+        let raw = self.git.bytes(&args)?;
+        let mut parts = raw.split(|b| *b == 0).filter(|p| !p.is_empty());
+        while let Some(status) = parts.next() {
+            let path = parts.next().context("Incomplete Git file listing")?;
+            files.insert(path.to_vec(), changed(path, std::str::from_utf8(status)?));
+        }
+        let mut args = self.diff_args("--numstat");
+        args.insert(2, "-z");
+        for record in self
+            .git
+            .bytes(&args)?
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+        {
+            let mut fields = record.splitn(3, |b| *b == b'\t');
+            let added = fields.next().context("Missing added count")?;
+            let removed = fields.next().context("Missing removed count")?;
+            let path = fields.next().context("Missing stat path")?;
+            if let Some(file) = files.get_mut(path) {
+                file.binary = added == b"-";
+                file.additions = std::str::from_utf8(added)?.parse().ok();
+                file.deletions = std::str::from_utf8(removed)?.parse().ok();
+            }
+        }
+        for path in self
+            .git
+            .bytes(&["ls-files", "--others", "--exclude-standard", "-z"])?
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+        {
+            // A staged deletion and an untracked replacement can share a path.
+            // Keep both operations reviewable rather than hiding the new content.
+            let mut key = path.to_vec();
+            key.push(0);
+            let mut file = changed(path, "?");
+            file.id = format!("untracked:{}", file.id);
+            files.insert(key, file);
+        }
+        for record in self
+            .git
+            .bytes(&["ls-files", "--unmerged", "-z"])?
+            .split(|b| *b == 0)
+            .filter(|p| !p.is_empty())
+        {
+            let path = record
+                .splitn(2, |b| *b == b'\t')
+                .nth(1)
+                .context("Missing conflict path")?;
+            files
+                .entry(path.to_vec())
+                .or_insert_with(|| changed(path, "U"))
+                .status = "U".into();
+        }
+        if files.len() > 10_000 {
+            bail!("More than 10,000 changed files; review in an external editor");
+        }
+        Ok(files.into_values().collect())
+    }
+    pub fn summary(&self) -> Result<Value> {
+        Ok(
+            json!({"session_id":self.session.id, "base_commit":self.base,
+            "head_commit":self.git.text(&["rev-parse", "HEAD"])?,
+            "files":self.files()?, "observed_at":crate::protocol::now()}),
+        )
+    }
+    pub fn patch(&self, id: &str) -> Result<Value> {
+        let file = self
+            .files()?
+            .into_iter()
+            .find(|f| f.id == id)
+            .context("File is no longer changed; refresh the review")?;
+        let path = STANDARD.decode(id.strip_prefix("untracked:").unwrap_or(id))?;
+        let (bytes, truncated) = if file.status == "?" {
+            self.untracked(&path)?
+        } else {
+            let mut args: Vec<OsString> = self
+                .diff_args("--patch")
+                .iter()
+                .map(OsString::from)
+                .collect();
+            args.insert(2, "--no-color".into());
+            args.push(OsStr::from_bytes(&path).to_owned());
+            self.git.command(&args, PATCH_LIMIT, false)?
+        };
+        let binary = file.binary || bytes.contains(&0);
+        Ok(
+            json!({"session_id":self.session.id, "file_id":id, "path":file.path,
+            "patch":if binary { String::new() } else { String::from_utf8_lossy(&bytes).into_owned() },
+            "binary":binary, "truncated":truncated, "observed_at":crate::protocol::now()}),
+        )
+    }
+    fn untracked(&self, raw: &[u8]) -> Result<(Vec<u8>, bool)> {
+        // Do not follow symlinks out of the workspace or block on FIFOs/devices.
+        let relative = Path::new(OsStr::from_bytes(raw));
+        let mut path = self.git.root.clone();
+        let components: Vec<_> = relative.components().collect();
+        for (i, part) in components.iter().enumerate() {
+            let Component::Normal(part) = part else {
+                bail!("Invalid relative path");
+            };
+            path.push(part);
+            let metadata = path.symlink_metadata()?;
+            if i + 1 < components.len() && !metadata.is_dir() {
+                bail!("File's parent changed; refresh the review");
+            }
+        }
+        let metadata = path.symlink_metadata()?;
+        let bytes = if metadata.file_type().is_symlink() {
+            std::fs::read_link(path)?.as_os_str().as_bytes().to_vec()
+        } else {
+            if !metadata.is_file() {
+                bail!("Preview is available for regular files and symlinks only");
+            }
+            let file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+                .open(path)?;
+            if !file.metadata()?.is_file() {
+                bail!("File type changed; refresh the review");
+            }
+            let mut bytes = Vec::new();
+            file.take((PATCH_LIMIT + 1) as u64)
+                .read_to_end(&mut bytes)?;
+            bytes
+        };
+        if bytes.contains(&0) {
+            return Ok((vec![0], bytes.len() > PATCH_LIMIT));
+        }
+        let truncated = bytes.len() > PATCH_LIMIT;
+        let text = String::from_utf8_lossy(&bytes[..bytes.len().min(PATCH_LIMIT)]);
+        let mut patch = format!("New file: {}\n", relative.display());
+        for line in text.split_inclusive('\n') {
+            patch.push('+');
+            patch.push_str(line);
+        }
+        if !text.is_empty() && !text.ends_with('\n') {
+            patch.push_str("\n\\ No newline at end of file\n");
+        }
+        // Added-line prefixes can double the size of a newline-heavy file.
+        let mut result = patch.into_bytes();
+        let truncated = truncated || result.len() > PATCH_LIMIT;
+        result.truncate(PATCH_LIMIT);
+        Ok((result, truncated))
+    }
+}
+fn changed(path: &[u8], status: &str) -> ChangedFile {
+    ChangedFile {
+        id: STANDARD.encode(path),
+        path: String::from_utf8_lossy(path).into_owned(),
+        status: status.to_owned(),
+        additions: None,
+        deletions: None,
+        binary: false,
+    }
+}

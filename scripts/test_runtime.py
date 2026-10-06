@@ -1,0 +1,829 @@
+#!/usr/bin/env python3
+"""Black-box tests: real Git repositories, ISO workspaces, PTYs, pipes, and crashes.
+No installed agent is invoked and no user repository is modified.
+"""
+import base64
+import errno
+import json
+import os
+from pathlib import Path
+import queue
+import signal
+import sqlite3
+import subprocess
+import tempfile
+import threading
+import time
+import unittest
+import uuid
+
+ROOT = Path(__file__).resolve().parents[1]
+BINARY = Path(os.environ.get('ATLAS_RUNTIME', ROOT / 'Runtime/target/debug/atlas-runtime'))
+
+def as_archived_schema(directory):
+    """Archived runtimes predate schema 5 and correctly refuse newer data. A directory the
+    current runtime created, with no merge attempts, holds what an archive would have
+    written plus the empty G13-B journal; remove it so the archive sees its own schema."""
+    path = Path(directory) / 'atlas.sqlite3'
+    if not path.exists():
+        return
+    db = sqlite3.connect(path)
+    try:
+        if db.execute('PRAGMA user_version').fetchone()[0] == 5:
+            assert db.execute('SELECT count(*) FROM integrations').fetchone()[0] == 0, 'merge journal is not empty'
+            db.execute('DROP TABLE integrations')
+            db.execute('PRAGMA user_version=4')
+            db.commit()
+    finally:
+        db.close()
+
+class Client:
+    def __init__(self, directory):
+        self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        self.messages = queue.Queue()
+        def receive():
+            for line in self.process.stdout:
+                self.messages.put(json.loads(line))
+            self.messages.put(None)
+        self.reader = threading.Thread(target=receive, daemon=True)
+        self.reader.start()
+        self.counter = 0
+    def call(self, method, params=None, version=1, error=False):
+        self.counter += 1
+        self.process.stdin.write(json.dumps(dict(version=version, id=str(self.counter), method=method, params=params or {})).encode() + b'\n')
+        self.process.stdin.flush()
+        response = self.messages.get(timeout=12)
+        if response is None:
+            raise AssertionError('runtime disconnected: ' + self.process.stderr.read().decode())
+        assert response['id'] == str(self.counter), response
+        if error:
+            assert 'error' in response, response
+            return response['error']['message']
+        assert 'error' not in response, response
+        return response['result']
+    def close(self):
+        if self.process.poll() is None:
+            try:
+                self.call('shutdown')
+            finally:
+                self.process.stdin.close()
+                self.process.wait(timeout=8)
+        for stream in (self.process.stdin,self.process.stdout,self.process.stderr):
+            stream.close()
+        self.reader.join(timeout=1)
+
+class RuntimeTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='atlas-foundation-')
+        self.root = Path(self.temp.name).resolve()
+        self.repo = self.root / 'project with spaces'
+        self.repo.mkdir()
+        self.git('init', '-q', '-b', 'main')
+        self.git('config', 'user.email', 'atlas-tests@example.invalid')
+        self.git('config', 'user.name', 'Atlas Tests')
+        (self.repo / 'README.md').write_text('fixture\n')
+        self.git('add', 'README.md')
+        self.git('commit', '-qm', 'fixture')
+        self.directory = self.root / 'state'
+        self.client = Client(self.directory)
+        self.client.call('hello')
+        self.project = self.client.call('project.add', {'path':str(self.repo)})['id']
+    def tearDown(self):
+        self.client.close()
+        self.temp.cleanup()
+    def git(self, *args):
+        return subprocess.check_output(['/usr/bin/git','-C',str(self.repo),*args], stderr=subprocess.STDOUT).decode().strip()
+    def launch(self, command='printf hello', identity=None):
+        args = dict(id=identity or str(uuid.uuid4()), project_id=self.project,title='Fixture task',provider='Shell',program='/bin/sh',args=['-c', command])
+        return self.client.call('session.start', args), args
+    def state(self, identity):
+        return next(s for s in self.client.call('snapshot')['sessions'] if s['id']==identity)
+    def wait_state(self, identity, states):
+        deadline = time.monotonic()+12
+        while time.monotonic()<deadline:
+            state=self.state(identity)
+            if state['state'] in states:
+                return state
+            time.sleep(.04)
+        self.fail(f'timed out: {state}')
+    def output(self, identity):
+        chunks=[]; after=0
+        while True:
+            page=self.client.call('session.output', {'id':identity,'after':after})
+            if not page['chunks']: break
+            for chunk in page['chunks']:
+                chunks.append(base64.b64decode(chunk['data'])); after=chunk['seq']
+        return b''.join(chunks)
+    def test_protocol_and_validation(self):
+        self.assertIn('unsupported protocol',self.client.call('hello',version=99,error=True))
+        self.assertIn('unknown method',self.client.call('not.real',error=True))
+        self.assertIn('Git',self.client.call('project.add',{'path':str(self.root)},error=True))
+        self.assertEqual(self.client.call('hello')['protocol_version'],1)
+    def test_session_removal_retains_identity_workspace_output_and_cursor(self):
+        other,_=self.launch('sleep 90')
+        self.wait_state(other['id'],{'running'})
+        ended,_=self.launch('printf retained-output; printf changed > created.txt')
+        before=self.wait_state(ended['id'],{'exited'})
+        cursor=self.client.call('activity.read')['next_cursor']
+        self.client.call('session.archive',{'id':ended['id'],'archived':True})
+        self.client.call('session.archive',{'id':ended['id'],'archived':True})
+        after=self.state(ended['id'])
+        for key in ('id','workspace','branch','base_commit','state','exit_code','created_at'):
+            self.assertEqual(before[key],after[key])
+        self.assertTrue(after['archived'])
+        self.assertFalse(after['attention'])
+        self.assertIn(b'retained-output',self.output(ended['id']))
+        self.assertEqual((Path(after['workspace'])/'created.txt').read_text(),'changed')
+        self.assertEqual(self.client.call('activity.read',{'cursor':cursor})['events'],[])
+        self.assertIn('Stop the session',self.client.call('session.archive',{'id':other['id'],'archived':True},error=True))
+        self.assertEqual(self.state(other['id'])['state'],'running')
+        self.assertFalse(self.state(other['id'])['archived'])
+        self.client.close();self.client=Client(self.directory)
+        self.assertTrue(self.state(ended['id'])['archived'])
+        self.client.call('session.archive',{'id':ended['id'],'archived':False})
+        self.assertFalse(self.state(ended['id'])['archived'])
+        self.assertEqual(before['base_commit'],self.state(ended['id'])['base_commit'])
+        self.assertIn('unknown field',self.client.call('session.archive',{'id':ended['id'],'archived':True,'delete_workspace':True},error=True))
+    def test_project_identity_normalizes_subfolder_symlink_and_linked_worktree(self):
+        (self.repo/'nested').mkdir()
+        alias=self.root/'alias';alias.symlink_to(self.repo)
+        linked=self.root/'linked'
+        self.git('worktree','add','-qb','linked',str(linked))
+        for path in (self.repo/'nested',alias,linked):
+            self.assertEqual(self.project,self.client.call('project.add',{'path':str(path)})['id'])
+        self.assertEqual(len(self.client.call('snapshot')['projects']),1)
+    def test_drafts_persist_with_foreign_key_protection(self):
+        draft={'id':str(uuid.uuid4()),'project_id':self.project,'title':'persist me','provider':'Codex'}
+        self.client.call('draft.save',draft)
+        self.client.call('draft.save',draft)
+        self.assertIn('drafts or session',self.client.call('project.remove',{'id':self.project},error=True))
+        self.client.close();self.client=Client(self.directory)
+        self.assertEqual(len(self.client.call('snapshot')['drafts']),1)
+    def test_activity_feed_has_real_lifecycle_no_terminal_inference_and_durable_cursor(self):
+        self.assertIn('activity_stream_v1',self.client.call('hello')['capabilities'])
+        initial=self.client.call('activity.read')
+        self.assertEqual(initial['events'],[])
+        session,_=self.launch('printf ACTIVITY_SECRET; sleep 90')
+        self.wait_state(session['id'],{'running'})
+        page=self.client.call('activity.read',{'cursor':initial['next_cursor'],'limit':1})
+        self.assertTrue(page['has_more'])
+        self.assertEqual(page['events'][0]['value'],'preparing')
+        rest=self.client.call('activity.read',{'cursor':page['next_cursor']})
+        self.assertEqual(rest['events'][0]['value'],'running')
+        self.assertEqual(rest['events'][0]['project_id'],self.project)
+        self.assertEqual(rest['events'][0]['session_id'],session['id'])
+        self.assertNotIn('ACTIVITY_SECRET',json.dumps(rest))
+        self.client.call('session.acknowledge',{'id':session['id']})
+        self.assertEqual(self.client.call('activity.read',{'cursor':rest['next_cursor']})['events'],[])
+        for params in ({'cursor':'invalid'}, {'limit':0}, {'limit':129}, {'session_id':session['id']}):
+            self.client.call('activity.read',params,error=True)
+        self.client.call('session.stop',{'id':session['id']})
+        self.wait_state(session['id'],{'stopped'})
+        final=self.client.call('activity.read',{'cursor':rest['next_cursor']})
+        self.assertEqual([e['value'] for e in final['events']],['stopping','stopped'])
+        self.client.close();self.client=Client(self.directory)
+        replay=self.client.call('activity.read',{'cursor':final['next_cursor']})
+        self.assertEqual(replay['events'],[])
+        self.assertFalse(replay['reset'])
+
+    def test_activity_v3_migration_preserves_session_and_terminal_history(self):
+        session,_=self.launch('printf MIGRATION_MARKER')
+        self.wait_state(session['id'],{'exited'})
+        before=self.state(session['id']); output=self.output(session['id'])
+        self.client.close()
+        db=sqlite3.connect(self.directory/'atlas.sqlite3')
+        # A genuine schema-3 database predates both the activity and merge journals.
+        db.execute('DROP TABLE integrations')
+        db.execute('DROP TABLE activity')
+        db.execute("DELETE FROM metadata WHERE key LIKE 'activity_%'")
+        db.execute('PRAGMA user_version=3');db.commit();db.close()
+        self.client=Client(self.directory)
+        self.assertEqual(self.state(session['id']),before)
+        self.assertEqual(self.output(session['id']),output)
+        self.assertEqual(self.client.call('activity.read')['events'],[])
+        self.assertTrue(Path(before['workspace']).is_dir())
+
+    def test_real_pty_exit_and_isolated_checkout(self):
+        session,_=self.launch('test -t 0 && test -t 1 && printf "tty-ok\\n"; printf workspace > new.txt; exit 7')
+        final=self.wait_state(session['id'],{'exited','failed'})
+        self.assertEqual(final['state'],'exited',final)
+        self.assertEqual(final['exit_code'],7)
+        self.assertTrue(final['attention'])
+        self.assertIn(b'tty-ok',self.output(session['id']))
+        self.assertTrue((Path(session['workspace'])/'new.txt').exists())
+        self.assertFalse((self.repo/'new.txt').exists())
+        self.assertIn('locked Atlas',self.git('worktree','list','--porcelain'))
+        self.client.call('session.acknowledge',{'id':session['id']})
+        self.assertFalse(self.state(session['id'])['attention'])
+    def test_input_resize_and_interrupt(self):
+        session,_=self.launch('stty -echo; read value; printf "reply:%s\\n" "$value"; stty size; sleep 30')
+        self.wait_state(session['id'],{'running'})
+        self.client.call('session.resize',{'id':session['id'],'rows':41,'cols':113})
+        self.client.call('session.input',{'id':session['id'],'data':base64.b64encode(b'answer\n').decode()})
+        deadline=time.monotonic()+5
+        while b'41 113' not in self.output(session['id']) and time.monotonic()<deadline:time.sleep(.05)
+        self.assertIn(b'reply:answer',self.output(session['id']))
+        self.assertIn(b'41 113',self.output(session['id']))
+        self.client.call('session.interrupt',{'id':session['id']})
+        self.wait_state(session['id'],{'exited','stopped'})
+    def test_duplicate_launch_is_idempotent_and_conflicting_reuse_rejected(self):
+        session,args=self.launch('sleep 30')
+        duplicate=self.client.call('session.start',args)
+        self.assertEqual(session['id'],duplicate['id'])
+        self.assertEqual(len(self.client.call('snapshot')['sessions']),1)
+        args['args']=['-c','echo another']
+        self.assertIn('different launch',self.client.call('session.start',args,error=True))
+        self.wait_state(session['id'],{'running'})
+        self.client.call('session.stop',{'id':session['id']})
+        self.wait_state(session['id'],{'exited','stopped'})
+    def test_stop_kills_descendant_and_preserves_workspace(self):
+        pidfile=self.root/'pids'
+        session,_=self.launch(f'trap "" TERM; sleep 90 & echo "$$ $!" > "{pidfile}"; wait')
+        self.wait_state(session['id'],{'running'})
+        self.wait_file(pidfile)
+        pids=list(map(int,pidfile.read_text().split()))
+        self.client.call('session.stop',{'id':session['id']})
+        self.wait_state(session['id'],{'exited','stopped'})
+        self.assert_dead(pids)
+        self.assertTrue(Path(session['workspace']).exists())
+    def test_runtime_crash_cleans_processes_and_restart_marks_interrupted(self):
+        pidfile=self.root/'pids'
+        session,_=self.launch(f'trap "" TERM; sleep 90 & echo "$$ $!" > "{pidfile}"; wait')
+        self.wait_state(session['id'],{'running'});self.wait_file(pidfile)
+        pids=list(map(int,pidfile.read_text().split()))
+        self.client.process.kill();self.client.process.wait(timeout=5)
+        self.assert_dead(pids)
+        self.client.close();self.client=Client(self.directory)
+        recovered=self.state(session['id'])
+        self.assertEqual(recovered['state'],'interrupted')
+        self.assertTrue(recovered['attention'])
+        self.assertTrue(Path(session['workspace']).exists())
+    def test_client_eof_stops_managed_processes(self):
+        pidfile=self.root/'pids'
+        session,_=self.launch(f'sleep 90 & echo "$$ $!" > "{pidfile}"; wait')
+        self.wait_state(session['id'],{'running'});self.wait_file(pidfile)
+        pids=list(map(int,pidfile.read_text().split()))
+        self.client.process.stdin.close();self.client.process.wait(timeout=8)
+        self.assert_dead(pids)
+    def test_output_is_bounded_and_control_stays_responsive(self):
+        session,_=self.launch('yes terminal-output')
+        self.wait_state(session['id'],{'running'})
+        time.sleep(1)
+        start=time.monotonic();self.client.call('session.stop',{'id':session['id']})
+        self.wait_state(session['id'],{'exited','stopped'})
+        self.assertLess(time.monotonic()-start,4)
+        self.assertLessEqual(len(self.output(session['id'])),1024*1024)
+        self.assertTrue(self.client.call('session.output',{'id':session['id'],'after':0})['truncated'])
+    def test_existing_workspace_path_is_never_removed(self):
+        identity=str(uuid.uuid4())
+        target=self.directory/'workspaces'/identity
+        target.mkdir();(target/'valuable.txt').write_text('retain me')
+        session,_=self.launch(identity=identity)
+        final=self.wait_state(session['id'],{'failed','exited'})
+        self.assertEqual(final['state'],'failed',final)
+        self.assertEqual((target/'valuable.txt').read_text(),'retain me')
+    def test_cancel_during_checkout_preserves_partial_workspace(self):
+        (self.repo/'.gitattributes').write_text('README.md filter=slow\n')
+        self.git('add','.gitattributes');self.git('commit','-qm','slow checkout fixture')
+        self.git('config','filter.slow.smudge','sleep 30; cat')
+        marker=self.root/'must-not-launch'
+        session,_=self.launch(f'touch "{marker}"')
+        workspace=Path(session['workspace'])
+        self.wait_file(workspace)
+        sentinel=workspace/'valuable.txt';sentinel.write_text('retain partial work')
+        self.client.call('session.stop',{'id':session['id']})
+        final=self.wait_state(session['id'],{'interrupted','failed'})
+        self.assertEqual(final['state'],'interrupted',final)
+        time.sleep(.1)
+        self.assertEqual(sentinel.read_text(),'retain partial work')
+        self.assertFalse(marker.exists())
+    def test_failed_iso_persistence_never_launches_agent(self):
+        state=self.repo/'.git/atlas-iso';state.mkdir()
+        (state/'state.json.tmp').mkdir()
+        marker=self.root/'must-not-run'
+        session,_=self.launch(f'touch "{marker}"')
+        final=self.wait_state(session['id'],{'failed','exited'})
+        self.assertEqual(final['state'],'failed',final)
+        self.assertFalse(marker.exists())
+        self.assertFalse(Path(session['workspace']).exists())
+    def test_corrupt_iso_state_is_preserved(self):
+        state=self.repo/'.git/atlas-iso';state.mkdir()
+        corrupted=state/'state.json';corrupted.write_text('{broken')
+        session,_=self.launch()
+        final=self.wait_state(session['id'],{'failed','exited'})
+        self.assertEqual(final['state'],'failed',final)
+        self.assertEqual(corrupted.read_text(),'{broken')
+    def test_data_directory_has_exclusive_runtime_owner(self):
+        other=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=5)
+        self.assertNotEqual(other.returncode,0)
+        self.assertIn(b'another Atlas runtime',other.stderr)
+        self.assertEqual(self.client.call('hello')['protocol_version'],1)
+    def test_future_schema_is_not_overwritten(self):
+        self.client.close()
+        db=sqlite3.connect(self.directory/'atlas.sqlite3');db.execute('PRAGMA user_version=99');db.close()
+        other=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=5)
+        self.assertIn(b'requires a newer Atlas',other.stderr)
+        db=sqlite3.connect(self.directory/'atlas.sqlite3');self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],99);db.close()
+    def test_corrupt_database_is_not_reset(self):
+        self.client.close()
+        path=self.directory/'atlas.sqlite3';path.write_bytes(b'corrupted database')
+        other=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=5)
+        self.assertNotEqual(other.returncode,0)
+        self.assertEqual(path.read_bytes(),b'corrupted database')
+    def test_schema_upgrade_retains_projects(self):
+        self.client.close()
+        db=sqlite3.connect(self.directory/'atlas.sqlite3')
+        db.execute('DROP TABLE integrations');db.execute('DROP TABLE output_status');db.execute('DROP TABLE graph_configuration');db.execute('DROP TABLE activity');db.execute("DELETE FROM metadata WHERE key LIKE 'activity_%'");db.execute('PRAGMA user_version=1');db.commit();db.close()
+        self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+        db=sqlite3.connect(self.directory/'atlas.sqlite3')
+        self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],5);db.close()
+    def test_graceful_shutdown_records_observed_stop(self):
+        session,_=self.launch('sleep 90')
+        self.wait_state(session['id'],{'running'})
+        self.client.close();self.client=Client(self.directory)
+        final=self.state(session['id'])
+        self.assertEqual(final['state'],'stopped')
+        self.assertFalse(final['attention'])
+    def test_parallel_sessions_have_distinct_workspaces(self):
+        first,_=self.launch('printf first > identity; printf ready; sleep 30')
+        second,_=self.launch('printf second > identity; printf ready; sleep 30')
+        self.wait_state(first['id'],{'running'});self.wait_state(second['id'],{'running'})
+        # Process startup does not guarantee that the shell has written its file.
+        for session in (first, second):
+            deadline=time.monotonic()+5
+            while b'ready' not in self.output(session['id']) and time.monotonic()<deadline:time.sleep(.02)
+            self.assertIn(b'ready',self.output(session['id']))
+        self.assertNotEqual(first['workspace'],second['workspace'])
+        self.assertEqual((Path(first['workspace'])/'identity').read_text(),'first')
+        self.assertEqual((Path(second['workspace'])/'identity').read_text(),'second')
+        self.assertFalse((self.repo/'identity').exists())
+    def test_oversized_frame_disconnects_without_allocating_unbounded_input(self):
+        self.client.process.stdin.write(b'x'*65537+b'\n');self.client.process.stdin.flush()
+        self.client.process.wait(timeout=6)
+        self.assertEqual(self.client.process.returncode,0)
+    def test_legacy_import_is_atomic(self):
+        legacy={'projects':[{'id':str(uuid.uuid4()),'name':'bad','path':str(self.root/'missing')}],'drafts':[]}
+        self.client.call('legacy.import',legacy,error=True)
+        self.assertEqual(len(self.client.call('snapshot')['projects']),1)
+        self.assertTrue(self.client.call('legacy.import',{'projects':[],'drafts':[]})['imported'])
+        self.assertFalse(self.client.call('legacy.import',{'projects':[],'drafts':[]})['imported'])
+    def test_shell_metacharacters_are_literal_arguments(self):
+        marker=self.root/'injection'
+        args=dict(id=str(uuid.uuid4()),project_id=self.project,title='literal',provider='generic',program='/bin/echo',args=[f'$(touch {marker})'])
+        session=self.client.call('session.start',args)
+        self.wait_state(session['id'],{'exited','stopped'})
+        self.assertIn(b'$(touch',self.output(session['id']))
+        self.assertFalse(marker.exists())
+    def review_fixture(self):
+        session, _ = self.launch('true')
+        self.wait_state(session['id'], {'exited'})
+        return session, Path(session['workspace'])
+    def workgit(self, workspace, *args):
+        return subprocess.check_output(['/usr/bin/git', '-C', str(workspace), *args], stderr=subprocess.STDOUT).decode().strip()
+    def changes(self, session):
+        return self.client.call('session.changes', {'id':session['id']})
+    def diff(self, session, file):
+        return self.client.call('session.diff', {'id':session['id'], 'file_id':file['id']})
+    def test_review_includes_committed_staged_unstaged_and_untracked_edits(self):
+        session, workspace = self.review_fixture()
+        base = self.git('rev-parse', 'HEAD')
+        (workspace/'README.md').write_text('committed edit\n')
+        self.workgit(workspace, 'commit', '-qam', 'agent edit')
+        (workspace/'staged.txt').write_text('staged\n')
+        self.workgit(workspace, 'add', 'staged.txt')
+        (workspace/'README.md').write_text('committed edit\nunstaged edit\n')
+        (workspace/'new.txt').write_text('untracked edit\n')
+        before = self.workgit(workspace, 'status', '--porcelain=v1')
+        index = Path(self.workgit(workspace, 'rev-parse', '--git-path', 'index'))
+        index_bytes = index.read_bytes()
+        review = self.changes(session)
+        self.assertEqual(review['base_commit'], base)
+        self.assertNotEqual(review['head_commit'], base)
+        files = {f['path']:f for f in review['files']}
+        self.assertEqual(set(files), {'README.md','staged.txt','new.txt'})
+        self.assertIn('+committed edit', self.diff(session, files['README.md'])['patch'])
+        self.assertIn('+unstaged edit', self.diff(session, files['README.md'])['patch'])
+        self.assertIn('+untracked edit', self.diff(session, files['new.txt'])['patch'])
+        self.assertEqual(files['README.md']['additions'], 2)
+        self.assertEqual(files['README.md']['deletions'], 1)
+        self.assertEqual(index.read_bytes(), index_bytes)
+        self.assertEqual(self.workgit(workspace, 'status', '--porcelain=v1'), before)
+        self.assertEqual(self.git('status','--porcelain'), '')
+        self.client.close(); self.client = Client(self.directory)
+        self.assertEqual(self.changes(session)['base_commit'], base)
+    def test_review_path_tokens_are_literal_and_handle_non_utf8_names(self):
+        session, workspace = self.review_fixture()
+        for name in ['space name\tline\n.txt', ':(glob)*', '-leading.txt', '日本語.txt']:
+            (workspace/name).write_text('only this file\n')
+        raw_name = b'bad-\xff.txt'
+        expected = 4
+        try:
+            fd = os.open(os.fsencode(workspace) + b'/' + raw_name, os.O_CREAT|os.O_WRONLY, 0o600)
+        except OSError as error:
+            if error.errno != errno.EILSEQ: raise  # APFS requires valid UTF-8.
+        else:
+            os.write(fd,b'non utf8 path\n'); os.close(fd); expected += 1
+        files = self.changes(session)['files']
+        self.assertEqual(len(files), expected)
+        for file in files:
+            patch = self.diff(session, file)
+            self.assertEqual(patch['file_id'], file['id'])
+            self.assertTrue(patch['patch'])
+        for name in [b'../../README.md', b'/etc/passwd']:
+            self.assertIn('no longer changed', self.client.call('session.diff', {'id':session['id'], 'file_id':base64.b64encode(name).decode()}, error=True))
+    def test_review_binary_large_symlink_and_ignored_files(self):
+        session, workspace = self.review_fixture()
+        (workspace/'binary').write_bytes(b'\x00\xffbinary')
+        (workspace/'huge').write_text('long line\n'*50000)
+        (workspace/'.gitignore').write_text('secret\n')
+        (workspace/'secret').write_text('must not list')
+        secret = self.root/'outside'; secret.write_text('must not read external contents')
+        (workspace/'link').symlink_to(secret)
+        files = {f['path']:f for f in self.changes(session)['files']}
+        self.assertNotIn('secret', files)
+        self.assertTrue(self.diff(session, files['binary'])['binary'])
+        large = self.diff(session, files['huge'])
+        self.assertTrue(large['truncated'])
+        self.assertLessEqual(len(large['patch'].encode()), 256*1024)
+        link = self.diff(session, files['link'])['patch']
+        self.assertIn(str(secret), link)
+        self.assertNotIn('must not read', link)
+    def test_review_never_runs_repository_filters_or_diff_drivers(self):
+        session, workspace = self.review_fixture()
+        marker = self.root/'should-not-run'
+        command = f'touch "{marker}"'
+        for key in ['filter.hostile.clean','filter.hostile.process','diff.hostile.command','diff.hostile.textconv','core.fsmonitor']:
+            self.git('config', key, command)
+        self.git('config', 'filter.hostile.required', 'true')
+        (workspace/'.gitattributes').write_text('README.md filter=hostile diff=hostile\n')
+        (workspace/'README.md').write_text('safe review\n')
+        files = {f['path']:f for f in self.changes(session)['files']}
+        self.assertIn('+safe review',self.diff(session,files['README.md'])['patch'])
+        self.assertFalse(marker.exists())
+    def test_review_deleted_and_untracked_replacement_are_both_visible(self):
+        session, workspace = self.review_fixture()
+        self.workgit(workspace,'rm','--cached','README.md')
+        (workspace/'README.md').write_text('replacement\n')
+        files = self.changes(session)['files']
+        self.assertEqual({f['status'] for f in files}, {'D','?'})
+        patches = [self.diff(session, file)['patch'] for file in files]
+        self.assertTrue(any('-fixture' in p for p in patches))
+        self.assertTrue(any('+replacement' in p for p in patches))
+    def test_review_conflicts_and_missing_workspace_surface_explicitly(self):
+        session, workspace = self.review_fixture()
+        (workspace/'README.md').write_text('agent side\n')
+        self.workgit(workspace,'commit','-qam','agent change')
+        (self.repo/'README.md').write_text('main side\n')
+        self.git('commit','-qam','main change')
+        merge = subprocess.run(['/usr/bin/git','-C',str(workspace),'merge','main'],capture_output=True)
+        self.assertNotEqual(merge.returncode, 0)
+        self.assertEqual(self.changes(session)['files'][0]['status'], 'U')
+        workspace.rename(workspace.with_name('moved'))
+        self.assertIn('unavailable',self.client.call('session.changes',{'id':session['id']},error=True))
+    def test_review_old_session_uses_iso_base_and_never_guesses_head(self):
+        session, workspace = self.review_fixture()
+        base = self.git('rev-parse','HEAD')
+        (workspace/'README.md').write_text('committed\n')
+        self.workgit(workspace,'commit','-qam','agent work')
+        self.client.close()
+        db = sqlite3.connect(self.directory/'atlas.sqlite3')
+        data = json.loads(db.execute('SELECT data FROM sessions WHERE id=?',(session['id'],)).fetchone()[0])
+        data.pop('base_commit'); data.pop('draft_id')
+        db.execute('UPDATE sessions SET data=? WHERE id=?',(json.dumps(data),session['id']));db.commit();db.close()
+        self.client = Client(self.directory)
+        self.assertEqual(self.changes(session)['base_commit'],base)
+        state_path = self.repo/'.git/atlas-iso/state.json'
+        state = json.loads(state_path.read_text()); state['active_worktrees'] = {}
+        state_path.write_text(json.dumps(state))
+        self.assertIn('starting commit is unavailable',self.client.call('session.changes',{'id':session['id']},error=True))
+    def test_slow_git_inspection_does_not_block_stop_and_has_a_deadline(self):
+        session, _ = self.launch('sleep 30')
+        self.wait_state(session['id'], {'running'})
+        fifo = self.root/'blocked-config'; os.mkfifo(fifo)
+        config = self.repo/'.git/config'; original = config.read_text()
+        config.write_text(original + '\n[include]\n\tpath = ' + str(fifo) + '\n')
+        try:
+            self.client.counter += 1; review_id = str(self.client.counter)
+            self.client.counter += 1; stop_id = str(self.client.counter)
+            for identity, method in [(review_id,'session.changes'),(stop_id,'session.stop')]:
+                self.client.process.stdin.write(json.dumps(dict(version=1,id=identity,method=method,params={'id':session['id']})).encode()+b'\n')
+            start = time.monotonic(); self.client.process.stdin.flush()
+            response = self.client.messages.get(timeout=2)
+            self.assertEqual(response['id'],stop_id,response)
+            self.assertIn('result',response)
+            self.assertLess(time.monotonic()-start,2)
+            response = self.client.messages.get(timeout=8)
+            self.assertEqual(response['id'],review_id,response)
+            self.assertIn('timed out',response['error']['message'])
+        finally: config.write_text(original)
+        self.wait_state(session['id'],{'stopped','exited'})
+    def test_draft_launch_has_durable_link_and_rejects_second_run(self):
+        draft = dict(id=str(uuid.uuid4()),project_id=self.project,title='linked task',provider='Shell')
+        self.client.call('draft.save',draft)
+        launch = dict(id=str(uuid.uuid4()),draft_id=draft['id'],project_id=self.project,title=draft['title'],provider='Shell',program='/bin/sh',args=['-c','true'])
+        session = self.client.call('session.start',launch)
+        self.assertEqual(session['draft_id'],draft['id'])
+        self.wait_state(session['id'],{'exited'})
+        self.assertEqual(self.client.call('session.start',launch)['id'],session['id'])
+        launch['id']=str(uuid.uuid4())
+        self.assertIn('already has a session',self.client.call('session.start',launch,error=True))
+    def test_project_map_indexes_real_folders_and_refreshes_ignored_and_deleted_paths(self):
+        for name in ['src/client/app.js','src/server/api.py','packages/ui/index.ts','README.md']:
+            file = self.repo/name; file.parent.mkdir(parents=True,exist_ok=True); file.write_text('fixture\n')
+        (self.repo/'.gitignore').write_text('node_modules/\n')
+        (self.repo/'node_modules').mkdir(); (self.repo/'node_modules/noise').write_text('ignored')
+        result = self.client.call('project.map',{'id':self.project})
+        areas = {area['id']:area for area in result['areas']}
+        self.assertEqual(set(areas), {'.','src/client','src/server','packages/ui'})
+        self.assertEqual(areas['src/client']['files'], ['src/client/app.js'])
+        (self.repo/'README.md').unlink()
+        (self.repo/'src/client/new.js').write_text('new\n')
+        result = self.client.call('project.map',{'id':self.project})
+        paths = [path for area in result['areas'] for path in area['files']]
+        self.assertNotIn('README.md', paths)
+        self.assertIn('src/client/new.js', paths)
+        self.assertEqual(result['file_count'],len(paths))
+    def test_claude_observer_submits_literal_prompt_and_reports_attention_events(self):
+        fake = self.root/'fake-claude'
+        fake.write_text('''#!/usr/bin/env python3
+import json, pathlib, subprocess, sys
+plugin = pathlib.Path(sys.argv[sys.argv.index('--plugin-dir')+1])
+identity = sys.argv[sys.argv.index('--session-id')+1]
+hooks = json.loads((plugin/'hooks/hooks.json').read_text())['hooks']
+print('PROMPT:'+sys.argv[-1], flush=True)
+def emit(event):
+    event.setdefault('session_id',identity)
+    name=event.get('hook_event_name','SessionStart')
+    command=hooks[name][0]['hooks'][0]['command']
+    result=subprocess.run(command,shell=True,input=json.dumps(event).encode(),capture_output=True)
+    assert result.returncode==0 and result.stdout==b'',result
+emit({'hook_event_name':'SessionStart'})
+emit({'hook_event_name':'UserPromptSubmit'})
+for line in sys.stdin:
+    emit(json.loads(line))
+''')
+        fake.chmod(0o700)
+        prompt = '-literal $(touch should-not-exist)\nsecond line'
+        session = self.client.call('session.start',dict(id=str(uuid.uuid4()),project_id=self.project,title=prompt,provider='Claude Code',program=str(fake),args=[],integration='claude_hooks'))
+        self.wait_state(session['id'],{'running'})
+        def wait_agent(expected):
+            deadline = time.monotonic()+5
+            while time.monotonic()<deadline:
+                state = self.state(session['id'])
+                if state.get('agent_state') == expected:return state
+                time.sleep(.03)
+            self.fail(f'agent did not reach {expected}: {state}')
+        def emit(name, **fields):
+            packet = json.dumps(dict(hook_event_name=name,**fields)).encode()+b'\n'
+            self.client.call('session.input',{'id':session['id'],'data':base64.b64encode(packet).decode()})
+        self.assertFalse(wait_agent('working')['attention'])
+        self.assertIn(b'PROMPT:-literal $(touch should-not-exist)',self.output(session['id']))
+        self.assertFalse((Path(session['workspace'])/'should-not-exist').exists())
+        emit('PermissionRequest',tool_name='Bash',tool_use_id='one')
+        self.assertTrue(wait_agent('approval')['attention'])
+        emit('PostToolUse',tool_name='Bash',tool_use_id='two')
+        time.sleep(.1); self.assertEqual(self.state(session['id'])['agent_state'],'approval')
+        emit('PostToolUse',tool_name='Bash',tool_use_id='one')
+        self.assertFalse(wait_agent('working')['attention'])
+        emit('PreToolUse',tool_name='AskUserQuestion',tool_use_id='question')
+        self.assertTrue(wait_agent('input')['attention'])
+        # Real PermissionRequest payloads omit tool_use_id; delayed generic
+        # notifications must not reclassify a visible question as an approval.
+        emit('PermissionRequest',tool_name='AskUserQuestion')
+        emit('Notification',notification_type='permission_prompt')
+        time.sleep(.1); self.assertEqual(self.state(session['id'])['agent_state'],'input')
+        emit('PostToolUse',tool_name='AskUserQuestion',tool_use_id='question')
+        wait_agent('working')
+        emit('PreToolUse',tool_name='Bash',tool_use_id='parallel-one')
+        emit('PreToolUse',tool_name='Bash',tool_use_id='parallel-two')
+        emit('PermissionRequest',tool_name='Bash')
+        wait_agent('approval')
+        emit('PostToolUse',tool_name='Bash',tool_use_id='parallel-one',agent_id='child')
+        emit('PostToolUse',tool_name='Bash',tool_use_id='parallel-two')
+        time.sleep(.1); self.assertEqual(self.state(session['id'])['agent_state'],'approval')
+        emit('PostToolUseFailure',tool_name='Bash',tool_use_id='parallel-one')
+        wait_agent('working')
+        emit('Stop')
+        self.assertTrue(wait_agent('review')['attention'])
+        self.client.call('session.acknowledge',{'id':session['id']})
+        self.assertFalse(self.state(session['id'])['attention'])
+        observations=self.client.call('activity.read')['events']
+        self.assertTrue({'working','approval','input','review'}.issubset({e['value'] for e in observations if e['kind']=='provider_state'}))
+        self.assertTrue(all(e['source']=='claude_hooks' for e in observations if e['kind']=='provider_state'))
+        self.assertFalse(any(e['kind'] in {'read','edit','search'} or 'file_id' in e for e in observations))
+        self.assertNotIn('literal',json.dumps(observations))
+        emit('UserPromptSubmit');wait_agent('working')
+        emit('Stop',session_id=str(uuid.uuid4()))
+        time.sleep(.1);self.assertEqual(self.state(session['id'])['agent_state'],'working')
+        emit('StopFailure',error='oauth_org_not_allowed',agent_id=123)
+        emit('Stop',agent_id=False)
+        emit('PermissionRequest',tool_name='Read',tool_use_id=123)
+        time.sleep(.1);self.assertEqual(self.state(session['id'])['agent_state'],'working')
+        self.assertFalse(any(e['kind']=='turn_failed' for e in self.client.call('activity.read')['events']))
+        emit('StopFailure',error='oauth_org_not_allowed',error_details='SECRET_AUTH_DETAIL',
+             last_assistant_message='SECRET_AUTH_RESPONSE',tool_input={'file_path':'/SECRET_PATH'})
+        failed = wait_agent('error')
+        self.assertTrue(failed['attention'])
+        self.assertEqual(failed['state'],'running')
+        self.assertEqual(failed['id'],session['id'])
+        emit('PostToolUse',tool_name='Read',tool_use_id='late')
+        emit('Notification',notification_type='idle_prompt')
+        time.sleep(.1);self.assertEqual(self.state(session['id'])['agent_state'],'error')
+        observations=self.client.call('activity.read')['events']
+        failures=[e for e in observations if e['kind']=='turn_failed']
+        self.assertEqual([e['value'] for e in failures],['oauth_org_not_allowed'])
+        self.assertFalse(any('SECRET_' in json.dumps(e) for e in observations))
+        self.assertTrue(all('file_id' not in e for e in failures))
+        emit('UserPromptSubmit');self.assertFalse(wait_agent('working')['attention'])
+        emit('StopFailure',error='SECRET_FUTURE_ERROR')
+        wait_agent('error')
+        self.assertEqual([e['value'] for e in self.client.call('activity.read')['events'] if e['kind']=='turn_failed'],
+                         ['oauth_org_not_allowed','unknown'])
+        emit('UserPromptSubmit');wait_agent('working')
+        self.client.call('session.stop',{'id':session['id']})
+        self.wait_state(session['id'],{'stopped','exited'})
+    def test_claude_activity_paths_privacy_concurrency_and_live_terminal_continuity(self):
+        fake = self.root/'activity-provider'
+        fake.write_text('''#!/usr/bin/env python3
+import json, os, pathlib, subprocess, sys, tty
+if sys.argv[1:]==['--version']:
+    print('2.1.289 (Claude Code)');sys.exit(0)
+tty.setcbreak(sys.stdin.fileno())
+plugin=pathlib.Path(sys.argv[sys.argv.index('--plugin-dir')+1])
+identity=sys.argv[sys.argv.index('--session-id')+1]
+hooks=json.loads((plugin/'hooks/hooks.json').read_text())['hooks']
+pathlib.Path(__file__).with_suffix('.hook').write_text(hooks['PostToolUse'][0]['hooks'][0]['command'])
+marker='retained-in-memory'
+def emit(event):
+    event.setdefault('session_id',identity)
+    name=event['hook_event_name']
+    result=subprocess.run(hooks[name][0]['hooks'][0]['command'],shell=True,input=json.dumps(event).encode(),capture_output=True)
+    assert result.returncode==0 and result.stdout==b'' and result.stderr==b'',result
+emit({'hook_event_name':'UserPromptSubmit'})
+for count,line in enumerate(sys.stdin,1):
+    event=json.loads(line)
+    action=event.pop('fixture_action',None)
+    if action=='read':pathlib.Path(event['tool_input']['file_path']).read_text()
+    if action=='write':pathlib.Path(event['tool_input']['file_path']).write_text(event['tool_input']['content'])
+    emit(event)
+    print(f'ACK:{count}:{os.getpid()}:{marker}',flush=True)
+''')
+        fake.chmod(0o700)
+        session = self.client.call('session.start',dict(id=str(uuid.uuid4()),project_id=self.project,
+            title='Activity fixture',provider='Claude Code',program=str(fake),args=[],integration='claude_hooks'))
+        self.wait_state(session['id'],{'running'})
+        other,_ = self.launch('marker=second-live-shell; printf "SECOND_PID:%s\\n" "$$"; while IFS= read -r line; do printf "SECOND:%s:%s:%s\\n" "$$" "$marker" "$line"; done')
+        self.wait_state(other['id'],{'running'})
+        workspace=Path(session['workspace']); owned=workspace/'README.md'
+        outside=self.root/'outside.txt';outside.write_text('external fixture')
+        (workspace/'alias').symlink_to(owned)
+        count=0; original_pid=None
+        def emit(name, **fields):
+            nonlocal count, original_pid
+            count+=1
+            packet=json.dumps(dict(hook_event_name=name,**fields)).encode()+b'\n'
+            self.client.call('session.input',{'id':session['id'],'data':base64.b64encode(packet).decode()})
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                text=self.output(session['id']).decode(errors='replace')
+                prefix=f'ACK:{count}:'
+                if prefix in text:
+                    pid=int(text.split(prefix)[-1].split(':')[0])
+                    if original_pid is None:original_pid=pid
+                    self.assertEqual(pid,original_pid)
+                    self.assertIn(prefix+str(pid)+':retained-in-memory',text)
+                    return
+                time.sleep(.02)
+            self.fail('fixture did not acknowledge hook')
+        def events():
+            return self.client.call('activity.read')['events']
+        def completed(call):
+            deadline=time.monotonic()+5
+            while time.monotonic()<deadline:
+                found=[e for e in events() if e.get('call_id')==call and e['kind'] not in {'tool_started','approval_requested','input_requested'}]
+                if found:return found
+                time.sleep(.02)
+            self.fail('observation not received: '+call)
+        emit('PreToolUse',tool_name='Read',tool_use_id='read',tool_input={'file_path':str(owned)})
+        self.assertFalse(any(e['kind']=='read' for e in events()))
+        emit('PostToolUse',tool_name='Read',tool_use_id='read',tool_input={'file_path':str(owned)},fixture_action='read',tool_response={'content':'SECRET_RESPONSE'})
+        self.assertEqual(completed('read')[0]['file_id'],base64.b64encode(b'README.md').decode())
+        emit('PostToolUse',tool_name='Read',tool_use_id='read',tool_input={'file_path':str(owned)})
+        time.sleep(.05);self.assertEqual(len(completed('read')),1)
+        emit('PostToolUse',tool_name='Read',tool_use_id='read',agent_id='child',tool_input={'file_path':str(owned)},fixture_action='read')
+        deadline=time.monotonic()+5
+        while len(completed('read'))<2 and time.monotonic()<deadline:time.sleep(.02)
+        self.assertEqual({e.get('actor_id') for e in completed('read')},{None,'child'})
+        emit('PostToolUse',tool_name='Write',tool_use_id='write',tool_input={'file_path':str(workspace/'new.txt'),'content':'SECRET_WRITE'},fixture_action='write')
+        self.assertEqual(completed('write')[0]['kind'],'edit')
+        self.assertEqual((workspace/'new.txt').read_text(),'SECRET_WRITE')
+        deep=workspace
+        for index in range(4):
+            deep=deep/(str(index)+'x'*209);deep.mkdir()
+        deep=deep/'file-long.txt';deep.write_text('fixture')
+        long_call='long-path'+'x'*503
+        emit('PostToolUse',tool_name='Read',tool_use_id=long_call,agent_id='child'+'x'*251,tool_input={'file_path':str(deep)},fixture_action='read')
+        self.assertEqual(completed(long_call)[0]['kind'],'read')
+        self.assertNotIn('file_id',completed(long_call)[0])
+        emit('PostToolUse',tool_name='Edit',tool_use_id='edit',tool_input={'file_path':str(owned),'old_string':'SECRET_OLD','new_string':'SECRET_NEW'})
+        self.assertEqual(completed('edit')[0]['kind'],'edit')
+        for call,path in [('outside',outside),('alias',workspace/'alias'),('missing',workspace/'missing'),('directory',workspace),('traversal',workspace/'x/../README.md'),('relative',Path('README.md'))]:
+            emit('PostToolUse',tool_name='Read',tool_use_id=call,tool_input={'file_path':str(path)})
+            self.assertNotIn('file_id',completed(call)[0])
+        emit('PostToolUseFailure',tool_name='Edit',tool_use_id='failed',tool_input={'file_path':str(owned)},error='SECRET_ERROR')
+        self.assertEqual(completed('failed')[0]['kind'],'tool_failed')
+        self.assertNotIn('file_id',completed('failed')[0])
+        emit('PostToolUse',tool_name='Read',tool_use_id='response-error',tool_input={'file_path':str(owned)},tool_response={'is_error':True,'content':'SECRET_FAILURE'})
+        self.assertEqual(completed('response-error')[0]['kind'],'tool_failed')
+        for call,tool,scope in [('directory-search','Grep',workspace),('file-search','Grep',owned),('glob','Glob',workspace)]:
+            emit('PostToolUse',tool_name=tool,tool_use_id=call,cwd=str(workspace),tool_input={'path':str(scope),'pattern':'SECRET_PATTERN'},tool_response={'matches':['README.md']})
+            result=completed(call)[0];self.assertEqual(result['kind'],'search')
+            self.assertEqual('file_id' in result,call=='file-search')
+        emit('PostToolUse',tool_name='Bash',tool_use_id='bash',tool_input={'command':'cat README.md; git status; SECRET_COMMAND'})
+        self.assertEqual(completed('bash')[0]['kind'],'tool_finished')
+        self.assertNotIn('file_id',completed('bash')[0])
+        emit('PreToolUse',tool_name='Read',tool_use_id='approve')
+        emit('PermissionRequest',tool_name='Read',tool_input={'file_path':str(owned)})
+        deadline=time.monotonic()+5
+        while self.state(session['id'])['agent_state']!='approval' and time.monotonic()<deadline:time.sleep(.02)
+        self.assertEqual(self.state(session['id'])['agent_state'],'approval')
+        self.assertTrue(any(e['kind']=='approval_requested' and e['value']=='Read' and 'call_id' not in e for e in events()))
+        emit('PostToolUse',tool_name='Read',tool_use_id='unrelated-child',agent_id='child',tool_input={'file_path':str(owned)})
+        self.assertEqual(self.state(session['id'])['agent_state'],'approval')
+        emit('PostToolUse',tool_name='Read',tool_use_id='approve',tool_input={'file_path':str(owned)})
+        completed('approve')
+        def wait_agent(expected):
+            deadline=time.monotonic()+5
+            while self.state(session['id'])['agent_state']!=expected and time.monotonic()<deadline:time.sleep(.02)
+            self.assertEqual(self.state(session['id'])['agent_state'],expected)
+        # Captured manual-denial sequence, with a synthetic documented batch
+        # boundary. Exercise the real forwarder/socket and retain both live PTYs.
+        emit('PreToolUse',tool_name='Read',tool_use_id='denied')
+        emit('PermissionRequest',tool_name='Read',tool_input={'file_path':'/SECRET_OUTSIDE'})
+        emit('Notification',notification_type='permission_prompt')
+        wait_agent('approval')
+        denied_batch=[dict(tool_name='Read',tool_use_id='denied',tool_input={'file_path':'/SECRET_OUTSIDE'},tool_response='SECRET_DENIAL')]
+        emit('PostToolBatch',tool_calls=denied_batch,session_id=str(uuid.uuid4()))
+        emit('PostToolBatch',tool_calls=denied_batch,agent_id=123)
+        emit('PostToolBatch',tool_calls=denied_batch,agent_id='child')
+        emit('PostToolBatch',tool_calls=[dict(tool_name='Edit',tool_use_id='denied')])
+        wait_agent('approval')
+        emit('PostToolBatch',tool_calls=denied_batch)
+        wait_agent('working')
+        emit('PreToolUse',tool_name='AskUserQuestion',tool_use_id='question')
+        emit('PermissionRequest',tool_name='AskUserQuestion')
+        emit('Notification',notification_type='permission_prompt')
+        wait_agent('input')
+        emit('PostToolBatch',tool_calls=denied_batch)
+        wait_agent('input')
+        emit('PostToolUse',tool_name='AskUserQuestion',tool_use_id='question')
+        wait_agent('working')
+        self.assertFalse(any(e.get('call_id')=='denied' and e['kind'] in {'read','edit','tool_finished','tool_failed'} for e in events()))
+        for _ in range(3):
+            self.client.call('project.graph',{'id':self.project})
+            self.client.call('session.changes',{'id':session['id']})
+            self.client.call('activity.read')
+        emit('PostToolUse',tool_name='Read',tool_use_id='after-inspection',tool_input={'file_path':str(owned)},fixture_action='read')
+        completed('after-inspection')
+        self.client.call('session.input',{'id':other['id'],'data':base64.b64encode(b'continuity\n').decode()})
+        deadline=time.monotonic()+5
+        while b':second-live-shell:continuity' not in self.output(other['id']) and time.monotonic()<deadline:time.sleep(.02)
+        second=self.output(other['id']).decode();pid=second.split('SECOND_PID:')[1].split()[0]
+        self.assertIn('SECOND:'+pid+':second-live-shell:continuity',second)
+        observed=events()
+        self.assertTrue(all(e['session_id']==session['id'] and e['project_id']==self.project for e in observed if e['source']=='claude_hooks'))
+        serialized=json.dumps(observed)
+        for secret in ['SECRET_',str(workspace),str(outside),'retained-in-memory']:
+            self.assertNotIn(secret,serialized)
+        before=max(e['seq'] for e in observed)
+        emit('PostToolUse',tool_name='Read',tool_use_id='foreign',session_id=str(uuid.uuid4()),tool_input={'file_path':str(owned)})
+        # Git observations from either live session can arrive concurrently.
+        # Reject the foreign provider callback without requiring a quiet journal.
+        time.sleep(.05)
+        self.assertFalse(any(e['seq']>before and e['source']=='claude_hooks' for e in events()))
+        self.client.call('session.stop',{'id':session['id']});self.wait_state(session['id'],{'stopped','exited'})
+        self.assertEqual(self.state(other['id'])['state'],'running')
+        cursor=self.client.call('activity.read')['next_cursor']
+        late=subprocess.run(fake.with_suffix('.hook').read_text(),shell=True,input=json.dumps(dict(
+            session_id=session['id'],hook_event_name='PostToolUse',tool_name='Read',tool_use_id='late',
+            tool_input={'file_path':str(owned)})).encode(),capture_output=True)
+        self.assertEqual((late.returncode,late.stdout,late.stderr),(0,b'',b''))
+        self.assertEqual(self.client.call('activity.read',{'cursor':cursor})['events'],[])
+
+    def wait_file(self,path):
+        deadline=time.monotonic()+5
+        while not path.exists() and time.monotonic()<deadline:time.sleep(.02)
+        self.assertTrue(path.exists())
+    def assert_dead(self,pids):
+        deadline=time.monotonic()+6
+        while time.monotonic()<deadline:
+            alive=[]
+            for pid in pids:
+                status=subprocess.run(['/bin/ps','-o','stat=','-p',str(pid)],capture_output=True,text=True).stdout.strip()
+                if status and not status.startswith('Z'):alive.append(pid)
+            if not alive:return
+            time.sleep(.05)
+        self.fail(f'processes survived cleanup: {alive}')
+
+if __name__=='__main__':unittest.main(verbosity=2)

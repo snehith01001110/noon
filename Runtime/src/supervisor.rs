@@ -1,0 +1,368 @@
+use crate::{database::Session, protocol::read_frame};
+use anyhow::{bail, Context, Result};
+use base64::Engine;
+use portable_pty::{native_pty_system, CommandBuilder, PtySize};
+use serde::{Deserialize, Serialize};
+use std::{
+    io::{BufReader, Read, Write},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Control {
+    Input { data: String },
+    Resize { rows: u16, cols: u16 },
+    Interrupt,
+    Stop,
+}
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Event {
+    Started,
+    Output {
+        data: String,
+    },
+    Exited {
+        code: u32,
+    },
+    Error {
+        message: String,
+    },
+    Agent {
+        state: String,
+    },
+    Activity {
+        observation: crate::provider::ClaudeActivity,
+    },
+    Git {
+        observation: crate::git_activity::Metadata,
+    },
+}
+
+struct OwnedChild {
+    child: Box<dyn portable_pty::Child + Send + Sync>,
+    pid: i32,
+    reaped: bool,
+    lifetime: Arc<Mutex<bool>>,
+    terminal_fd: i32,
+}
+impl OwnedChild {
+    fn signal(&self, signal: i32) {
+        // This PID is an owned, unreaped child: never a PID read from persisted state.
+        if !self.reaped {
+            signal_owned(self.pid, self.terminal_fd, &self.lifetime, signal);
+        }
+    }
+    fn exited(&self) -> Result<bool> {
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                self.pid as libc::id_t,
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        Ok(unsafe { info.si_pid() } != 0)
+    }
+    fn reap(&mut self) -> Result<u32> {
+        // Kill remaining members before reaping the group leader, preventing PID reuse races.
+        self.signal(libc::SIGKILL);
+        let mut reaped = self.lifetime.lock().unwrap();
+        let code = self.child.wait()?.exit_code();
+        self.reaped = true;
+        *reaped = true;
+        Ok(code)
+    }
+}
+impl Drop for OwnedChild {
+    fn drop(&mut self) {
+        if !self.reaped {
+            let _ = self.reap();
+        }
+    }
+}
+fn signal_owned(pid: i32, terminal_fd: i32, lifetime: &Mutex<bool>, signal: i32) {
+    let reaped = lifetime.lock().unwrap();
+    if !*reaped {
+        unsafe {
+            let foreground = libc::tcgetpgrp(terminal_fd);
+            if foreground > 0 && libc::getsid(foreground) == pid {
+                libc::kill(-foreground, signal);
+            }
+            libc::kill(-pid, signal);
+            libc::kill(pid, signal);
+        }
+    }
+}
+fn emit(event: Event) -> Result<()> {
+    let mut out = std::io::stdout().lock();
+    serde_json::to_writer(&mut out, &event)?;
+    writeln!(out)?;
+    out.flush()?;
+    Ok(())
+}
+enum Observer {
+    Claude(crate::provider::ClaudeObserver),
+    Codex(crate::codex::Observer),
+}
+impl Observer {
+    fn args(&self, prompt: &str) -> Result<Vec<String>> {
+        match self {
+            Self::Claude(o) => Ok(o.args(prompt)),
+            Self::Codex(o) => o.args(prompt),
+        }
+    }
+    fn poll(&mut self) -> Vec<crate::provider::Update> {
+        match self {
+            Self::Claude(o) => o.poll(),
+            Self::Codex(o) => o.poll(),
+        }
+    }
+}
+pub fn run() -> Result<()> {
+    let mut input = BufReader::new(std::io::stdin());
+    let first = read_frame(&mut input)?.context("missing session specification")?;
+    let session: Session = serde_json::from_slice(&first)?;
+    let spec: serde_json::Value = serde_json::from_slice(&first)?;
+    let mut git_observer = spec["git_common_dir"].as_str().and_then(|common| {
+        crate::git_activity::Observer::new(
+            std::path::Path::new(&session.workspace),
+            std::path::Path::new(common),
+        )
+        .ok()
+    });
+    let mut observer = if session.integration.as_deref() == Some("claude_hooks") {
+        Some(Observer::Claude(crate::provider::ClaudeObserver::new(
+            &session.id,
+            std::path::Path::new(&session.workspace),
+            crate::provider::batch_supported(std::path::Path::new(&session.program)),
+        )?))
+    } else if session.integration.as_deref() == Some("codex_hooks") {
+        crate::codex::Observer::new(&session.id, std::path::Path::new(&session.workspace))
+            .ok()
+            .map(Observer::Codex)
+    } else {
+        None
+    };
+    let pair = native_pty_system().openpty(PtySize {
+        rows: 30,
+        cols: 100,
+        pixel_width: 0,
+        pixel_height: 0,
+    })?;
+    let mut command = CommandBuilder::new(&session.program);
+    command.args(&session.args);
+    let prompt = session
+        .effective_prompt
+        .as_deref()
+        .unwrap_or(&session.title);
+    if let Some(observer) = &observer {
+        match observer.args(prompt) {
+            Ok(args) => command.args(args),
+            Err(_) if session.integration.as_deref() == Some("codex_hooks") => {
+                command.args(["--no-daemon", "--", prompt])
+            }
+            Err(e) => return Err(e),
+        }
+    } else if session.integration.as_deref() == Some("codex_hooks") {
+        command.args(["--no-daemon", "--", prompt]);
+    }
+    command.cwd(&session.workspace);
+    command.env("TERM", "xterm-256color");
+    command.env("ATLAS_SESSION_ID", &session.id);
+    if let Some((target, prefix)) = git_observer
+        .as_ref()
+        .and_then(|o| o.trace_environment.as_ref())
+    {
+        command.env("GIT_TRACE2_EVENT", target);
+        command.env("GIT_TRACE2_PARENT_SID", prefix);
+        command.env("GIT_TRACE2_ENV_VARS", crate::git_activity::TRACE_ENV_VARS);
+    }
+    for name in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+    ] {
+        command.env_remove(name);
+    }
+    let child = pair.slave.spawn_command(command)?;
+    let pid = child.process_id().context("PTY child has no PID")? as i32;
+    let lifetime = Arc::new(Mutex::new(false));
+    let terminal_fd = pair.master.as_raw_fd().context("PTY has no descriptor")?;
+    let mut owned = OwnedChild {
+        child,
+        pid,
+        reaped: false,
+        lifetime: Arc::clone(&lifetime),
+        terminal_fd,
+    };
+    drop(pair.slave);
+    let mut reader = pair.master.try_clone_reader()?;
+    let mut writer = pair.master.take_writer()?;
+    let disconnected = Arc::new(AtomicBool::new(false));
+    let closed = Arc::clone(&disconnected);
+    let (control_tx, control_rx) = mpsc::sync_channel(32);
+    std::thread::spawn(move || {
+        while let Ok(Some(frame)) = read_frame(&mut input) {
+            match serde_json::from_slice::<Control>(&frame) {
+                Ok(value) => {
+                    if control_tx.try_send(value).is_err() {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        closed.store(true, Ordering::SeqCst);
+        // Independent watchdog: stdout backpressure must not defeat parent-death cleanup.
+        signal_owned(pid, terminal_fd, &lifetime, libc::SIGTERM);
+        std::thread::sleep(Duration::from_millis(750));
+        signal_owned(pid, terminal_fd, &lifetime, libc::SIGKILL);
+    });
+    let (output_tx, output_rx) = mpsc::sync_channel(64);
+    std::thread::spawn(move || {
+        let mut buffer = [0; 8192];
+        loop {
+            match reader.read(&mut buffer) {
+                Ok(0) | Err(_) => break,
+                Ok(n) => {
+                    if output_tx.send(buffer[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            }
+        }
+    });
+    let (write_tx, write_rx) = mpsc::sync_channel::<Vec<u8>>(16);
+    std::thread::spawn(move || {
+        while let Ok(bytes) = write_rx.recv() {
+            if writer.write_all(&bytes).is_err() {
+                break;
+            }
+        }
+    });
+    emit(Event::Started)?;
+    if git_observer.is_none() {
+        emit(Event::Git {
+            observation: crate::git_activity::Metadata {
+                source: "git_status".into(),
+                kind: "observer_state".into(),
+                value: "unavailable".into(),
+                file_id: None,
+            },
+        })?;
+        emit(Event::Git {
+            observation: crate::git_activity::Metadata {
+                source: "git_trace2".into(),
+                kind: "observer_state".into(),
+                value: "unavailable".into(),
+                file_id: None,
+            },
+        })?;
+    }
+    let mut stopping: Option<Instant> = None;
+    let mut exit_code = None;
+    let mut drain_deadline = None;
+    loop {
+        if stopping.is_none() && exit_code.is_none() {
+            if let Some(observer) = &mut git_observer {
+                for observation in observer.poll() {
+                    emit(Event::Git { observation })?;
+                }
+            }
+        }
+        if let Some(observer) = &mut observer {
+            for update in observer.poll() {
+                match update {
+                    crate::provider::Update::State(state) => emit(Event::Agent { state })?,
+                    crate::provider::Update::Activity(observation) => {
+                        emit(Event::Activity { observation })?
+                    }
+                }
+            }
+        }
+        if disconnected.load(Ordering::SeqCst) && stopping.is_none() {
+            owned.signal(libc::SIGTERM);
+            stopping = Some(Instant::now());
+        }
+        for _ in 0..16 {
+            let Ok(control) = control_rx.try_recv() else {
+                break;
+            };
+            match control {
+                Control::Input { data } if stopping.is_none() => {
+                    let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
+                    if bytes.len() > 4096 {
+                        bail!("input exceeds 4096 bytes");
+                    }
+                    if write_tx.try_send(bytes).is_err() {
+                        emit(Event::Error {
+                            message: "Terminal input queue is full; input was not delivered".into(),
+                        })?;
+                    }
+                }
+                Control::Resize { rows, cols } => pair.master.resize(PtySize {
+                    rows: rows.clamp(1, 500),
+                    cols: cols.clamp(1, 500),
+                    pixel_width: 0,
+                    pixel_height: 0,
+                })?,
+                Control::Interrupt if stopping.is_none() => {
+                    // ETX targets the terminal's foreground job through the TTY driver.
+                    if write_tx.try_send(vec![3]).is_err() {
+                        emit(Event::Error {
+                            message: "Terminal input queue is full; interrupt was not delivered"
+                                .into(),
+                        })?;
+                    }
+                }
+                Control::Stop if stopping.is_none() => {
+                    owned.signal(libc::SIGTERM);
+                    stopping = Some(Instant::now());
+                }
+                _ => {}
+            }
+        }
+        if stopping.is_some_and(|at| at.elapsed() > Duration::from_millis(750)) {
+            owned.signal(libc::SIGKILL);
+        }
+        if exit_code.is_none() && owned.exited()? {
+            exit_code = Some(owned.reap()?);
+            drain_deadline = Some(Instant::now() + Duration::from_millis(500));
+        }
+        // Fairness: noisy output cannot starve stop/resize/parent-death handling.
+        for _ in 0..16 {
+            match output_rx.try_recv() {
+                Ok(bytes) => emit(Event::Output {
+                    data: base64::engine::general_purpose::STANDARD.encode(bytes),
+                })?,
+                Err(mpsc::TryRecvError::Disconnected) if exit_code.is_some() => {
+                    emit(Event::Exited {
+                        code: exit_code.unwrap(),
+                    })?;
+                    return Ok(());
+                }
+                Err(_) => break,
+            }
+        }
+        if drain_deadline.is_some_and(|at| Instant::now() >= at) {
+            emit(Event::Exited {
+                code: exit_code.unwrap(),
+            })?;
+            return Ok(());
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+}

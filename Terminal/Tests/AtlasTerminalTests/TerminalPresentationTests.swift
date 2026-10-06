@@ -1,0 +1,421 @@
+import AppKit
+import Foundation
+import Testing
+import AtlasCore
+import SwiftTerm
+@testable import AtlasTerminal
+
+@MainActor
+private final class FixtureTransport: TerminalTransport {
+    var chunks: [(Int64, Data)] = []
+    var inputs: [Data] = []
+    var sizes: [(Int, Int)] = []
+    var cursors: [Int64] = []
+    var inFlightOutput = 0
+    var maximumOutput = 0
+    var inputDelay: Duration = .milliseconds(1)
+    var droppedThrough: Int64 = 0
+    var holdNextOutput = false
+    var heldOutput: CheckedContinuation<Void, Never>?
+
+    func releaseOutput() { let continuation = heldOutput; heldOutput = nil; continuation?.resume() }
+
+    func append(_ text: String) { chunks.append(((chunks.last?.0 ?? droppedThrough) + 1, Data(text.utf8))) }
+    func output(sessionID: String, after: Int64) async throws -> OutputPage {
+        cursors.append(after); inFlightOutput += 1; maximumOutput = max(maximumOutput, inFlightOutput)
+        defer { inFlightOutput -= 1 }
+        try await Task.sleep(for: .milliseconds(2))
+        let page = try JSONValue.object([
+            "chunks": .array(chunks.filter { $0.0 > after }.prefix(32).map {
+                .object(["seq": .number(Double($0.0)), "data": .string($0.1.base64EncodedString())])
+            }), "first_available": chunks.first.map { .number(Double($0.0)) } ?? .null,
+            "retention_bytes": .number(1_048_576), "truncated": .bool(after < droppedThrough)
+        ]).decode(OutputPage.self)
+        if holdNextOutput {
+            holdNextOutput = false
+            await withCheckedContinuation { heldOutput = $0 }
+        }
+        return page
+    }
+    func input(sessionID: String, bytes: Data) async throws {
+        try await Task.sleep(for: inputDelay)
+        inputs.append(bytes)
+    }
+    func resize(sessionID: String, columns: Int, rows: Int) async throws { sizes.append((columns, rows)) }
+}
+
+@MainActor
+private func eventually(_ condition: () -> Bool, attempts: Int = 200) async throws {
+    for _ in 0..<attempts {
+        if condition() { return }
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    throw RuntimeFailure("Timed out waiting for terminal fixture")
+}
+
+@MainActor
+private func visibleHost() -> (NSWindow, TerminalHostView) {
+    _ = NSApplication.shared
+    let window = NSWindow(contentRect: NSRect(x: 50, y: 50, width: 640, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    let host = TerminalHostView(frame: window.contentView!.bounds)
+    window.contentView = host
+    window.orderFront(nil)
+    return (window, host)
+}
+
+@MainActor
+private func screen(_ value: TerminalPresentation) -> String {
+    String(decoding: value.terminalView.getTerminal().getBufferAsData(), as: UTF8.self)
+}
+
+@Suite(.serialized)
+@MainActor
+struct TerminalPresentationTests {
+    @Test func accessibilityPreservesBlankCellsAndConcealsInvisibleText() async throws {
+        let transport = FixtureTransport()
+        transport.append("\u{1b}[1;5HX\r\n\u{1b}[8mSECRET日本\u{1b}[28m visible")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "visible-cells", state: .running)
+        try await eventually { value.outputCursor == 1 }
+        let view = value.terminalView
+        let text = view.accessibilityValue() as? String
+        #expect(text?.hasPrefix("    X\n           visible") == true)
+        #expect(text?.contains("\u{0}") == false)
+        #expect(text?.contains("SECRET") == false)
+        #expect(text?.contains("日本") == false)
+        let line = view.accessibilityRange(forLine: 1)
+        #expect(view.accessibilityString(for: line)?.contains("SECRET") == false)
+        #expect(view.accessibilityAttributedString(for: line)?.string.contains("SECRET") == false)
+        #expect(transport.inputs.isEmpty)
+    }
+
+    @Test func accessibilityReadsVisibleUnicodeOutputWithoutChangingTerminal() async throws {
+        let transport = FixtureTransport()
+        transport.append((0..<120).map { "line \($0) 日本語 👩‍💻\r\n" }.joined())
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "accessible", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { value.outputCursor == 1 }
+        value.terminalView.scrollTo(row: 10)
+        let scroll = value.terminalView.scrollPosition
+        let text = value.terminalView.accessibilityValue() as? String
+        let role = value.terminalView.accessibilityRole()
+        #expect(role == .textArea)
+        #expect(text?.hasPrefix("line 10 日本語 👩‍💻") == true)
+        #expect(text?.contains("line 0 ") == false)
+        #expect(text?.contains("line 119 ") == false)
+        #expect(value.terminalView.scrollPosition == scroll)
+        #expect(value.outputCursor == 1)
+        #expect(transport.inputs.isEmpty)
+    }
+
+    @Test func accessibilityRangesUseUTF16AndRejectInvalidRequests() async throws {
+        let transport = FixtureTransport(); transport.append("A👩‍💻日本語\r\nsecond")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "ranges", state: .running)
+        try await eventually { value.outputCursor == 1 }
+        let view = value.terminalView
+        let first = view.accessibilityRange(forLine: 0)
+        let string = view.accessibilityString(for: first)
+        #expect(string == "A👩‍💻日本語\n")
+        let second = view.accessibilityRange(forLine: 1)
+        #expect(second.location == ("A👩‍💻日本語\n" as NSString).length)
+        let line = view.accessibilityLine(for: second.location)
+        #expect(line == 1)
+        let emoji = view.accessibilityRange(for: 2)
+        #expect(view.accessibilityString(for: emoji) == "👩‍💻")
+        #expect(view.accessibilityString(for: NSRange(location: NSNotFound, length: 1)) == nil)
+        #expect(view.accessibilityString(for: NSRange(location: 1, length: Int.max)) == nil)
+        #expect(view.accessibilityRange(forLine: -1).location == NSNotFound)
+        #expect(view.accessibilityLine(for: Int.max) == NSNotFound)
+        #expect(!view.isAccessibilitySelectorAllowed(NSSelectorFromString("setAccessibilityValue:")))
+        #expect(transport.inputs.isEmpty)
+    }
+
+    @Test func accessibilityActivationFocusesRetainedEmulatorWithoutInput() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "focus", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        window.makeFirstResponder(nil)
+        let activated = value.terminalView.accessibilityPerformPress()
+        #expect(activated)
+        #expect(window.firstResponder === value.terminalView)
+        value.terminalView.setAccessibilityFocused(false)
+        #expect(window.firstResponder !== value.terminalView)
+        let other = NSTextView(frame: host.bounds)
+        host.addSubview(other); window.makeFirstResponder(other)
+        value.terminalView.setAccessibilityFocused(false)
+        #expect(window.firstResponder === other)
+        #expect(transport.inputs.isEmpty)
+    }
+
+    @Test func accessibilityBoundsLargeScreensAndUsesActiveAlternateBuffer() async throws {
+        let transport = FixtureTransport(); transport.append("normal screen")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "bounded", state: .running)
+        try await eventually { value.outputCursor == 1 }
+        transport.append("\u{1b}[?1049hALTERNATE")
+        try await eventually { value.outputCursor == 2 }
+        let alternate = value.terminalView.accessibilityValue() as? String
+        #expect(alternate?.contains("ALTERNATE") == true)
+        #expect(alternate?.contains("normal screen") == false)
+        transport.append("\u{1b}[?1049l")
+        try await eventually { value.outputCursor == 3 }
+        let normal = value.terminalView.accessibilityValue() as? String
+        #expect(normal?.contains("normal screen") == true)
+        let terminal = value.terminalView.getTerminal()
+        terminal.resize(cols: 1_024, rows: 300)
+        transport.append("\u{1b}[2J\u{1b}[H" + (0..<299).map { _ in String(repeating: "x", count: 600) + "RIGHT-OF-CAP\r\n" }.joined())
+        try await eventually { value.outputCursor == 4 }
+        let bounded = value.terminalView.accessibilityValue() as? String
+        #expect(bounded != nil && bounded!.utf16.count <= 65_536)
+        #expect(bounded?.contains("RIGHT-OF-CAP") == false)
+        #expect(terminal.getDims().cols == 1_024)
+        #expect(terminal.getDims().rows == 300)
+        let oversizedCell = Character("e" + String(repeating: "\u{301}", count: 70_000))
+        terminal.getLine(row: 0)?[0] = terminal.makeCharData(attribute: .empty, char: oversizedCell, size: 1)
+        let oversizedText = value.terminalView.accessibilityValue() as? String
+        #expect(oversizedText == "") // Whole-row truncation, including a single oversized grapheme.
+        #expect(transport.inputs.isEmpty)
+    }
+
+    @Test func stalePresentationUpdatesCannotRewindSessionLifecycle() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "lifecycle", state: .running)
+        _ = registry.presentation(identity: transport, transport: transport, sessionID: "lifecycle", state: .preparing)
+        let afterStalePreparing = value.state
+        #expect(afterStalePreparing == .running)
+        value.update(state: .stopping)
+        _ = registry.presentation(identity: transport, transport: transport, sessionID: "lifecycle", state: .running)
+        let afterStaleRunning = value.state
+        #expect(afterStaleRunning == .stopping)
+        value.update(state: .stopped)
+        try await eventually { value.canEvict }
+        _ = registry.presentation(identity: transport, transport: transport, sessionID: "lifecycle", state: .running)
+        let afterStaleEnded = value.state
+        #expect(afterStaleEnded == .stopped)
+    }
+
+    @Test func resizeNeverSelectsDifferentTextAtOldCoordinates() async throws {
+        let transport = FixtureTransport()
+        transport.append(String(repeating: "x", count: 60) + "TARGET" + String(repeating: "y", count: 60))
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "resize", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { value.outputCursor == 1 }
+        let selection = value.terminalView.selection!
+        selection.setSelection(start: Position(col: 60, row: 0), end: Position(col: 66, row: 0))
+        let selectedBefore = selection.getSelectedText()
+        #expect(selectedBefore == "TARGET")
+        window.setContentSize(NSSize(width: 350, height: 400))
+        host.layoutSubtreeIfNeeded()
+        let selectedAfter = selection.active ? selection.getSelectedText() : nil
+        #expect(selectedAfter == nil || selectedAfter == "TARGET")
+    }
+
+    @Test func endedSessionDrainsOutputAfterAnOlderRequestFinishes() async throws {
+        let transport = FixtureTransport(); transport.append("first")
+        let registry = TerminalRegistry(); defer { transport.releaseOutput(); registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "ending", state: .running)
+        try await eventually { value.outputCursor == 1 }
+        transport.holdNextOutput = true
+        try await eventually { transport.heldOutput != nil }
+        transport.append("FINAL-OUTPUT")
+        value.update(state: .exited)
+        transport.releaseOutput()
+        try await eventually { value.canEvict }
+        let finalCursor = value.outputCursor
+        let finalScreen = screen(value)
+        #expect(finalCursor == 2)
+        #expect(finalScreen.contains("FINAL-OUTPUT"))
+    }
+
+    @Test func preparingPresentationRetainsStartupQueryUntilRunning() async throws {
+        let transport = FixtureTransport(); transport.append("\u{1b}[6n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "starting", state: .preparing)
+        try await Task.sleep(for: .milliseconds(150))
+        let preparingCursor = value.outputCursor
+        #expect(preparingCursor == 0)
+        #expect(transport.inputs.isEmpty)
+        value.update(state: .running)
+        try await eventually { !transport.inputs.isEmpty }
+        #expect(transport.inputs.count == 1)
+        #expect(String(decoding: transport.inputs[0], as: UTF8.self).hasSuffix("R"))
+        #expect(value.outputCursor == 1)
+    }
+
+    @Test func selectionFollowsTextWhenAnApplicationScrollsItsRegion() async throws {
+        let transport = FixtureTransport()
+        transport.append("\u{1b}[2J\u{1b}[3;1Hselected-text\u{1b}[4;1Hnext-line\u{1b}[2;5r")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "scrolling", state: .running)
+        try await eventually { value.outputCursor == 1 }
+        value.terminalView.selection.setSelection(start: Position(col: 0, row: 2), end: Position(col: 13, row: 2))
+        let initialSelection = value.terminalView.selection.getSelectedText()
+        #expect(initialSelection == "selected-text")
+        transport.append("\u{1b}[5;1H\n")
+        try await eventually { value.outputCursor == 2 }
+        let movedSelection = value.terminalView.selection.getSelectedText()
+        let movedRow = value.terminalView.selection.start.row
+        #expect(movedSelection == "selected-text")
+        #expect(movedRow == 1)
+        transport.append("\u{1b}[5;1H\n")
+        try await eventually { value.outputCursor == 3 }
+        let stillSelected = value.terminalView.selection.active
+        #expect(!stillSelected)
+    }
+
+    @Test func repeatedHostTransfersKeepEmulatorCursorScrollAndSelection() async throws {
+        let transport = FixtureTransport()
+        transport.append((0..<120).map { "line \($0)\r\n" }.joined())
+        let registry = TerminalRegistry()
+        defer { registry.dispose() }
+        let (window, host) = visibleHost()
+        defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { value.outputCursor == 1 }
+        value.terminalView.scrollTo(row: 10)
+        value.terminalView.selection.setSelection(start: Position(col: 0, row: 10), end: Position(col: 4, row: 10))
+        let scroll = value.terminalView.scrollPosition
+        let selection = value.terminalView.selection.getSelectedText()
+        for _ in 0..<20 {
+            host.detach()
+            let retained = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+            #expect(retained === value)
+            host.bind(retained); host.layoutSubtreeIfNeeded()
+        }
+        #expect(value.outputCursor == 1)
+        #expect(value.terminalView.scrollPosition == scroll)
+        #expect(value.terminalView.selection.active)
+        #expect(value.terminalView.selection.getSelectedText() == selection)
+        #expect(transport.maximumOutput == 1)
+        host.detach(); transport.append("background output\r\n")
+        try await eventually { value.outputCursor == 2 }
+        host.bind(value)
+        #expect(value.terminalView.selection.getSelectedText() == selection)
+    }
+
+    @Test func acceptedPasteDrainsOnceAfterDetach() async throws {
+        let transport = FixtureTransport(); transport.inputDelay = .milliseconds(20)
+        let registry = TerminalRegistry()
+        var errors: [String] = []; registry.onError = { errors.append($0) }
+        defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        host.bind(value)
+        let paste = Array(("\u{1b}[200~" + String(repeating: "paste 日本語\n", count: 700) + "\u{1b}[201~").utf8)
+        value.send(source: value.terminalView, data: paste[...])
+        host.detach()
+        try await eventually { transport.inputs.reduce(0) { $0 + $1.count } == paste.count }
+        #expect(transport.inputs.reduce(Data(), +) == Data(paste))
+        #expect(transport.inputs.count > 1)
+        #expect(errors.isEmpty)
+    }
+
+    @Test func exitDuringAnAcceptedPastePreventsLaterBatches() async throws {
+        let transport = FixtureTransport(); transport.inputDelay = .milliseconds(150)
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "paste-exit", state: .running)
+        host.bind(value)
+        value.send(source: value.terminalView, data: Array(String(repeating: "x", count: 12_000).utf8)[...])
+        try await Task.sleep(for: .milliseconds(30))
+        value.update(state: .exited)
+        try await eventually { !transport.inputs.isEmpty }
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(transport.inputs.count == 1)
+        #expect(transport.inputs[0].count == 4096)
+    }
+
+    @Test func liveTerminalQueryRepliesOnceWhileDetachedAndStoppedReplayDoesNotReply() async throws {
+        let transport = FixtureTransport()
+        transport.append("\u{1b}[6n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        try await eventually { !transport.inputs.isEmpty }
+        #expect(String(decoding: transport.inputs[0], as: UTF8.self).hasSuffix("R"))
+        for _ in 0..<20 { _ = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running) }
+        transport.append("new output")
+        try await eventually { value.outputCursor == 2 }
+        #expect(transport.inputs.count == 1)
+        let stopped = FixtureTransport(); stopped.append("retained\u{1b}[6n")
+        let history = registry.presentation(identity: stopped, transport: stopped, sessionID: "stopped", state: .stopped)
+        try await eventually { history.canEvict }
+        #expect(screen(history).contains("retained"))
+        #expect(stopped.inputs.isEmpty)
+    }
+
+    @Test func alternateScreenSurvivesDetachAndReturnsToNormalBuffer() async throws {
+        let transport = FixtureTransport(); transport.append("normal\u{1b}[?1049h\u{1b}[2J\u{1b}[Halternate")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        host.bind(value)
+        try await eventually { value.outputCursor == 1 }
+        #expect(screen(value).contains("alternate"))
+        host.detach(); host.bind(value)
+        #expect(screen(value).contains("alternate"))
+        transport.append("\u{1b}[?1049l")
+        try await eventually { value.outputCursor == 2 }
+        #expect(screen(value).contains("normal"))
+        #expect(!screen(value).contains("alternate"))
+    }
+
+    @Test func invisibleAndDetachedHostsNeverResizeAndOldHostCannotDetachNewHost() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 1 }
+        value.sizeChanged(source: value.terminalView, newCols: 100, newRows: 30)
+        try await eventually { transport.sizes.count == 2 }
+        #expect(transport.sizes[1].0 == 100 && transport.sizes[1].1 == 30)
+        value.sizeChanged(source: value.terminalView, newCols: 120, newRows: 40)
+        host.detach()
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(transport.sizes.count == 2)
+        let second = TerminalHostView(frame: .zero)
+        second.bind(value)
+        value.sizeChanged(source: value.terminalView, newCols: 0, newRows: 0)
+        value.sizeChanged(source: value.terminalView, newCols: 1, newRows: 1)
+        host.detach()
+        #expect(second.presentation === value)
+        #expect(value.terminalView.superview === second)
+        try await Task.sleep(for: .milliseconds(150))
+        #expect(transport.sizes.count == 2)
+    }
+
+    @Test func clientIdentitySeparatesSessionsAndStoppedCacheIsBounded() async throws {
+        let first = FixtureTransport(); let second = FixtureTransport()
+        let registry = TerminalRegistry(stoppedCacheLimit: 2); defer { registry.dispose() }
+        let active = registry.presentation(identity: first, transport: first, sessionID: "same", state: .running)
+        let other = registry.presentation(identity: second, transport: second, sessionID: "same", state: .running)
+        #expect(active !== other)
+        for index in 0..<5 {
+            let stopped = registry.presentation(identity: first, transport: first, sessionID: "stopped-\(index)", state: .stopped)
+            try await eventually { stopped.canEvict }
+        }
+        #expect(registry.presentationCount == 4)
+        #expect(registry.presentation(identity: first, transport: first, sessionID: "same", state: .running) === active)
+    }
+
+    @Test func trimmedHistoryIsMarkedOnceAndDuplicateChunksAreSkipped() async throws {
+        let transport = FixtureTransport(); transport.droppedThrough = 7; transport.append("PAYLOAD")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        try await eventually { value.outputCursor == 8 }
+        try await eventually { transport.cursors.count >= 3 }
+        #expect(screen(value).components(separatedBy: "Earlier terminal output").count == 2)
+        #expect(screen(value).components(separatedBy: "PAYLOAD").count == 2)
+        #expect(transport.cursors.dropFirst().allSatisfy { $0 == 8 })
+    }
+}

@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
+python3 scripts/check_swiftterm_vendor.py
+cargo fmt --manifest-path Runtime/Cargo.toml --check
+cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings
+cargo test --locked --manifest-path Runtime/Cargo.toml
+cargo test --locked --manifest-path Runtime/vendor/iso-code/Cargo.toml
+cargo build --locked --manifest-path Runtime/Cargo.toml
+python3 scripts/test_runtime.py
+python3 scripts/test_codex_activity.py
+python3 scripts/test_git_activity.py
+python3 scripts/test_integration.py
+python3 scripts/test_task_scope.py
+python3 scripts/test_graph.py
+python3 scripts/test_js_graph.py
+python3 scripts/test_web_graph.py
+python3 scripts/test_commonjs_graph.py
+python3 scripts/test_go_graph.py
+python3 scripts/test_rust_graph.py
+python3 scripts/test_python_graph.py
+python3 scripts/test_swift_graph.py
+python3 scripts/test_graph_index.py
+python3 scripts/test_graph_groups.py
+python3 scripts/test_repository_coverage.py
+python3 scripts/test_scope_coverage.py
+ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Core
+bash scripts/test_layout_workspace.sh
+bash scripts/test_graph_shell.sh
+bash scripts/test_session_inspector.sh
+ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_inspection_coordinator.sh
+ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Terminal

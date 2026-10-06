@@ -1,0 +1,306 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+private let stream = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+private func event(_ seq: Int64, project: String = "p", session: String = "s", file: Data? = nil, kind: String? = nil) -> JSONValue {
+    var value: [String: JSONValue] = ["seq": .number(Double(seq)), "session_id": .string(session), "project_id": .string(project),
+        "at": .number(1), "source": .string(file == nil ? "runtime" : "claude_hooks"),
+        "kind": .string(kind ?? (file == nil ? "process_state" : "read")), "value": .string(file == nil ? "running" : "Read")]
+    if let file { value["file_id"] = .string(file.base64EncodedString()) }
+    return .object(value)
+}
+private func activityPage(_ events: [JSONValue], requested: String? = nil, position: Int64, high: Int64? = nil,
+                          dropped: Int64 = 0, gap: Bool = false, reset: Bool = false, streamID: String = stream) throws -> ActivityPage {
+    try JSONValue.object(["schema_version": .number(1), "stream_id": .string(streamID),
+        "requested_cursor": requested.map(JSONValue.string) ?? .null, "next_cursor": .string("\(streamID):\(position)"),
+        "high_watermark": .number(Double(high ?? position)), "dropped_through": .number(Double(dropped)),
+        "gap": .bool(gap), "reset": .bool(reset), "has_more": .bool(position < (high ?? position)),
+        "events": .array(events), "retention_count": .number(4096), "retention_bytes": .number(8 * 1024 * 1024)
+    ]).decode(ActivityPage.self)
+}
+private func owner(_ id: String = "s", project: String = "p", integration: String? = "claude_hooks") throws -> SessionRecord {
+    try JSONValue.object(["id": .string(id), "project_id": .string(project), "title": .string("Fixture"), "provider": .string("Shell"),
+        "integration": integration.map(JSONValue.string) ?? .null, "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/\(id)"), "branch": .string("atlas/\(id)"),
+        "state": .string("running"), "created_at": .number(1), "attention": .bool(false)]).decode(SessionRecord.self)
+}
+private func member(_ path: Data) throws -> GraphFile {
+    try JSONValue.object(["id": .string(WorkspaceFileIdentity.graphFileID(projectID: "p", reviewFileID: path.base64EncodedString())!),
+                          "path": .string("not an identity"), "kind": .string("regular")]).decode(GraphFile.self)
+}
+
+@Test func codexMetadataRequiresExactIntegrationAndNeverEstablishesFileActivity() throws {
+    var fields: [String: JSONValue] = ["seq": .number(1), "session_id": .string("s"), "project_id": .string("p"),
+        "at": .number(1), "source": .string("codex_hooks"), "kind": .string("tool_finished"),
+        "value": .string("apply_patch"), "actor_id": .string("child"), "call_id": .string("call-one")]
+    let observation = try JSONValue.object(fields).decode(ActivityObservation.self)
+    var validTimeline = ActivityTimeline()
+    try validTimeline.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
+    let session = try owner(integration: "codex_hooks")
+    #expect(observation.belongs(to: session))
+    #expect(!observation.belongs(to: try owner()))
+    #expect(!observation.belongs(to: try owner("other", integration: "codex_hooks")))
+    let map = AgentMapActivity.observed([observation], sessions: [session])
+    #expect(map.readFiles.isEmpty && map.editedFiles.isEmpty)
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
+    #expect(timeline.observations.first?.actorID == "child")
+    #expect(timeline.observations.first?.callID == "call-one")
+    for kind in ["read", "search", "edit", "input_requested", "turn_failed"] {
+        fields["kind"] = .string(kind)
+        #expect(throws: RuntimeFailure.self) {
+            var invalid = ActivityTimeline()
+            try invalid.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
+        }
+    }
+    fields["kind"] = .string("tool_finished")
+    fields["file_id"] = .string(Data("README.md".utf8).base64EncodedString())
+    #expect(throws: RuntimeFailure.self) {
+        var invalid = ActivityTimeline()
+        try invalid.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
+    }
+}
+
+@Test func codexAttentionAndGapMetadataRemainValidWithoutTranscriptContent() throws {
+    var records: [JSONValue] = []
+    for (index, pair) in [("provider_state", "approval"), ("approval_requested", "Bash"),
+                          ("observer_gap", "tracking_limit"), ("observer_gap", "correlation_conflict"), ("provider_state", "review")].enumerated() {
+        records.append(.object(["seq": .number(Double(index + 1)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string("codex_hooks"), "kind": .string(pair.0), "value": .string(pair.1)]))
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage(records, position: 5), requestedCursor: nil)
+    #expect(timeline.observations.count == 5)
+    #expect(timeline.observations.allSatisfy { $0.fileID == nil })
+    let map = AgentMapActivity.observed(timeline.observations, sessions: [try owner(integration: "codex_hooks")])
+    #expect(map.readFiles.isEmpty && map.editedFiles.isEmpty)
+}
+
+@Test func codexWaitingAndReadyStatesNameTheObservedProvider() throws {
+    for (integration, name) in [("codex_hooks", "Codex"), ("claude_hooks", "Claude")] {
+        let encoded = try JSONEncoder().encode(owner(integration: integration))
+        guard case .object(var fields) = try JSONDecoder().decode(JSONValue.self, from: encoded) else { return }
+        fields["agent_state"] = .string("connecting")
+        #expect(try JSONValue.object(fields).decode(SessionRecord.self).statusLabel == "Waiting for \(name) status")
+        fields["agent_state"] = .string("ready")
+        #expect(try JSONValue.object(fields).decode(SessionRecord.self).statusLabel == "\(name) ready")
+    }
+}
+
+@Test func gitObservationsValidateStructuredValuesAndNeverBecomeProviderReadsOrEdits() throws {
+    let file = Data("src/main.js".utf8)
+    var records: [JSONValue] = []
+    for (index, pair) in [("git_status", "file_state", ".M"), ("git_status", "file_state", "clean"),
+                           ("git_trace2", "git_operation", "commit:started"), ("git_trace2", "git_operation", "commit:finished"),
+                           ("git_status", "observer_state", "unavailable"), ("git_trace2", "observer_gap", "queue_pressure")].enumerated() {
+        var fields: [String: JSONValue] = ["seq": .number(Double(index + 1)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string(pair.0), "kind": .string(pair.1), "value": .string(pair.2)]
+        if pair.1 == "file_state" { fields["file_id"] = .string(file.base64EncodedString()) }
+        records.append(.object(fields))
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage(records, position: 6), requestedCursor: nil)
+    let session = try owner(integration: nil)
+    #expect(timeline.observations.allSatisfy { $0.belongs(to: session) })
+    let map = AgentMapActivity.observed(timeline.observations, sessions: [session])
+    #expect(map.readFiles.isEmpty && map.editedFiles.isEmpty && map.searches == 0)
+    let targets = ActivityAttribution.resolve(timeline.observations, sessions: [session], projectID: "p", revision: "r1",
+        membership: ["src": [try member(file)]], membershipComplete: true)
+    #expect(targets[1]?.areaID == "src")
+    #expect(targets[3]?.areaID == nil)
+    #expect(ActivityAttribution.resolve(timeline.observations, sessions: [try owner(project: "foreign")], projectID: "p",
+        revision: "r1", membership: ["src": [try member(file)]], membershipComplete: true).isEmpty)
+}
+
+@Test func gitObservationsRejectArgumentsWrongSourcesAndToolCorrelation() throws {
+    let cases: [(String, String, String, String?)] = [("git_trace2", "git_operation", "commit -m secret", nil),
+        ("git_status", "file_state", "..", nil), ("git_status", "file_state", "?? secret", nil),
+        ("git_status", "git_operation", "commit:finished", nil), ("git_trace2", "file_state", ".M", nil),
+        ("git_trace2", "git_operation", "unknown:finished", nil), ("git_trace2", "git_operation", "commit:finished", "actor")]
+    for (source, kind, value, actor) in cases {
+        var fields: [String: JSONValue] = ["seq": .number(1), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string(source), "kind": .string(kind), "value": .string(value)]
+        if let actor { fields["actor_id"] = .string(actor) }
+        #expect(throws: RuntimeFailure.self) {
+            var timeline = ActivityTimeline()
+            try timeline.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
+        }
+    }
+}
+
+@Test func mapActivityRequiresExactOwnerAndCurrentMembershipAndKeepsReadsWithoutEdits() throws {
+    let file = Data("src/main.js".utf8)
+    let read = try event(1, file: file).decode(ActivityObservation.self)
+    let edit = try event(2, session: "foreign", file: file, kind: "edit").decode(ActivityObservation.self)
+    let session = try owner()
+    let target = ActivityTarget(sessionID: "s", projectID: "p", fileID: "file", areaID: "src", revision: "r1")
+    let node = GraphNodeID(projectID: "p", areaID: "src")
+    let value = AgentMapActivity.observed([read, edit, read], sessions: [session], targets: [1: target], area: node, revision: "r1")
+    #expect(value.readFiles.count == 1 && value.editedFiles.isEmpty)
+    #expect(value.summary == "Read 1")
+    #expect(AgentMapActivity.observed([read], sessions: [session], targets: [1: target], area: node, revision: "r2").latest == nil)
+    #expect(AgentMapActivity.observed([read], sessions: [session], area: node, revision: "r1").latest == nil)
+    #expect(AgentMapActivity.observed([read], sessions: [try owner(project: "other")]).latest == nil)
+    #expect(AgentMapActivity.observed([read], sessions: [try owner(integration: nil)]).latest == nil)
+    // A workspace observation is still useful when membership cannot place it on an area.
+    #expect(AgentMapActivity.observed([read], sessions: [session]).readFiles.count == 1)
+    let unscoped = try JSONValue.object(["seq": .number(3), "session_id": .string("s"), "project_id": .string("p"),
+        "at": .number(1), "source": .string("claude_hooks"), "kind": .string("read"), "value": .string("Read")]).decode(ActivityObservation.self)
+    #expect(AgentMapActivity.observed([unscoped], sessions: [session]).summary == "Read (unmapped)")
+    #expect(AgentMapActivity.observed([unscoped], sessions: [session], area: node, revision: "r1").latest == nil)
+}
+
+@Test func claudeTurnFailuresAcceptOnlyBoundedCategoriesAndDisplayProviderError() throws {
+    let fields: [String: JSONValue] = ["seq": .number(1), "session_id": .string("s"), "project_id": .string("p"),
+        "at": .number(1), "source": .string("claude_hooks"), "kind": .string("turn_failed"),
+        "value": .string("oauth_org_not_allowed")]
+    let page = try activityPage([.object(fields)], position: 1)
+    var timeline = ActivityTimeline()
+    try timeline.apply(page, requestedCursor: nil)
+    #expect(timeline.observations.first?.value == "oauth_org_not_allowed")
+    var invalid = fields
+    invalid["value"] = .string("private API response")
+    #expect(throws: RuntimeFailure.self) {
+        var rejected = ActivityTimeline()
+        try rejected.apply(activityPage([.object(invalid)], position: 1), requestedCursor: nil)
+    }
+    invalid = fields
+    invalid["file_id"] = .string(Data("a.js".utf8).base64EncodedString())
+    #expect(throws: RuntimeFailure.self) {
+        var rejected = ActivityTimeline()
+        try rejected.apply(activityPage([.object(invalid)], position: 1), requestedCursor: nil)
+    }
+    let data = try JSONEncoder().encode(owner())
+    var session = try JSONDecoder().decode(JSONValue.self, from: data)
+    if case .object(var values) = session {
+        values["agent_state"] = .string("error")
+        session = .object(values)
+    }
+    #expect(try session.decode(SessionRecord.self).statusLabel == "Provider error")
+}
+
+@Test func activityPagingAndReplayRejectStaleOrMissingObservationsAtomically() throws {
+    var timeline = ActivityTimeline()
+    let first = try activityPage([event(1)], position: 1, high: 2)
+    #expect(try timeline.apply(first, requestedCursor: nil) == false)
+    #expect(timeline.hasMore && !timeline.historyTruncated)
+    #expect(throws: RuntimeFailure.self) { try timeline.apply(first, requestedCursor: nil) }
+    let cursor = timeline.cursor
+    for page in [try activityPage([event(3)], requested: cursor, position: 3),
+                 try activityPage([event(1), event(2)], requested: cursor, position: 2),
+                 try activityPage([], requested: cursor, position: 1, high: 2),
+                 try activityPage([event(2)], requested: cursor, position: 2, gap: true),
+                 try activityPage([event(2)], requested: cursor, position: 2, reset: true)] {
+        #expect(throws: RuntimeFailure.self) { try timeline.apply(page, requestedCursor: cursor) }
+        #expect(timeline.cursor == cursor && timeline.observations.count == 1)
+    }
+    #expect(try timeline.apply(activityPage([event(2)], requested: cursor, position: 2), requestedCursor: cursor) == false)
+    #expect(timeline.observations.map(\.seq) == [1, 2] && !timeline.historyTruncated)
+}
+
+@Test func activityRetentionGapForeignStreamAndFutureCursorResetKeepOnlyRecoveredHistory() throws {
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage([event(1)], position: 1), requestedCursor: nil)
+    var cursor = timeline.cursor
+    #expect(try timeline.apply(activityPage([event(6)], requested: cursor, position: 6, dropped: 5, gap: true), requestedCursor: cursor))
+    #expect(timeline.observations.map(\.seq) == [6] && timeline.recoveryCount == 1 && timeline.historyTruncated)
+    cursor = timeline.cursor
+    let other = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    #expect(try timeline.apply(activityPage([event(1)], requested: cursor, position: 1, reset: true, streamID: other), requestedCursor: cursor))
+    #expect(timeline.observations.map(\.seq) == [1] && timeline.recoveryCount == 2)
+    cursor = timeline.cursor
+    #expect(try timeline.apply(activityPage([], requested: cursor, position: 0, reset: true, streamID: other), requestedCursor: cursor))
+    #expect(timeline.observations.isEmpty && timeline.recoveryCount == 3)
+}
+
+@Test func activityClientMemoryAndUntrustedRecordsAreBounded() throws {
+    var timeline = ActivityTimeline()
+    for batch in 0..<10 {
+        let start = Int64(batch * 64 + 1), end = start + 63
+        try timeline.apply(activityPage((start...end).map { event($0) }, requested: timeline.cursor, position: end), requestedCursor: timeline.cursor)
+    }
+    #expect(timeline.observations.count == 512 && timeline.historyTruncated)
+    #expect(timeline.observations.first?.seq == 129 && timeline.observations.last?.seq == 640)
+    let cursor = timeline.cursor
+    for raw in [Data("../outside".utf8), Data("/absolute".utf8), Data("a//b".utf8), Data("a\0b".utf8), Data()] {
+        #expect(throws: RuntimeFailure.self) {
+            try timeline.apply(activityPage([event(641, file: raw)], requested: cursor, position: 641), requestedCursor: cursor)
+        }
+    }
+    #expect(throws: RuntimeFailure.self) {
+        try timeline.apply(activityPage([event(641, kind: "fabricated")], requested: cursor, position: 641), requestedCursor: cursor)
+    }
+    #expect(throws: RuntimeFailure.self) {
+        try timeline.apply(activityPage((641...769).map { event($0) }, requested: cursor, position: 769), requestedCursor: cursor)
+    }
+    #expect(timeline.cursor == cursor && timeline.observations.count == 512)
+}
+
+@Test func activityAttributionRequiresExactOwnershipAndCompleteCurrentMembership() throws {
+    let path = Data([0x73, 0x72, 0x63, 0x2f, 0xff]), file = try member(path)
+    let events = try [event(1, file: path), event(2, project: "q", file: path), event(3, session: "unknown", file: path),
+                      event(4, file: Data("src/new.js".utf8)), event(5)].map { try $0.decode(ActivityObservation.self) }
+    let sessions = [try owner()]
+    let targets = ActivityAttribution.resolve(events, sessions: sessions, projectID: "p", revision: "r1", membership: ["old": [file]], membershipComplete: true)
+    #expect(targets[1]?.areaID == "old" && targets[1]?.revision == "r1")
+    #expect(targets[2] == nil && targets[3] == nil && targets[4]?.areaID == nil && targets[5]?.areaID == nil)
+    for (revision, membership, complete) in [(nil, ["old": [file]], true), ("r1", ["old": [file]], false),
+                                            ("r1", ["old": [file], "other": [file]], true), ("r2", ["old": []], true)] {
+        let result = ActivityAttribution.resolve(events, sessions: sessions, projectID: "p", revision: revision, membership: membership, membershipComplete: complete)
+        #expect(result[1]?.areaID == nil && result[1]?.revision == nil)
+    }
+    let regrouped = ActivityAttribution.resolve(events, sessions: sessions, projectID: "p", revision: "r2", membership: ["new": [file]], membershipComplete: true)
+    #expect(regrouped[1]?.areaID == "new" && regrouped[1]?.revision == "r2")
+    let wrongOwner = ActivityAttribution.resolve(events, sessions: [try owner(project: "q")], projectID: "p", revision: "r1", membership: ["old": [file]], membershipComplete: true)
+    #expect(wrongOwner.isEmpty)
+}
+
+@Test func activityByteLimitAndNonUTF8SlashHeavyIdentityUseWireEncoding() throws {
+    let raw = Data(repeating: 0xff, count: 2048)
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage((1...8).map { event(Int64($0), file: raw) }, position: 8), requestedCursor: nil)
+    #expect(timeline.observations.count == 8)
+    let cursor = timeline.cursor
+    #expect(throws: RuntimeFailure.self) {
+        try timeline.apply(activityPage((9...20).map { event(Int64($0), file: raw) }, requested: cursor, position: 20), requestedCursor: cursor)
+    }
+    #expect(timeline.cursor == cursor && timeline.observations.count == 8)
+}
+
+@Test func activityProviderProvenanceRequiresMatchingSessionIntegration() throws {
+    let raw = Data("a.js".utf8)
+    let record = try event(1, file: raw).decode(ActivityObservation.self)
+    let file = try member(raw)
+    for integration in [nil, "codex_hooks"] as [String?] {
+        let targets = ActivityAttribution.resolve([record], sessions: [try owner(integration: integration)],
+            projectID: "p", revision: "r", membership: ["a": [file]], membershipComplete: true)
+        #expect(targets.isEmpty)
+    }
+    #expect(record.belongs(to: try owner()))
+}
+
+@Test func claudeToolCorrelationAndAttentionObservationsRemainWorkspaceScoped() throws {
+    let kinds = ["tool_started", "tool_finished", "tool_failed", "approval_requested", "input_requested", "attention_notification", "observer_gap"]
+    func record(_ seq: Int64, kind: String, actor: String = "child", call: String = "call-1", file: String? = nil) -> JSONValue {
+        var fields: [String: JSONValue] = ["seq": .number(Double(seq)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string("claude_hooks"), "kind": .string(kind),
+            "value": .string(kind == "observer_gap" ? "tracking_limit" : kind == "attention_notification" ? "permission_prompt" : "Read"),
+            "actor_id": .string(actor), "call_id": .string(call)]
+        if let file { fields["file_id"] = .string(file) }
+        return .object(fields)
+    }
+    var timeline = ActivityTimeline()
+    let records = kinds.enumerated().map { record(Int64($0.offset + 1), kind: $0.element) }
+    try timeline.apply(activityPage(records, position: Int64(records.count)), requestedCursor: nil)
+    #expect(timeline.observations.allSatisfy { $0.actorID == "child" && $0.callID == "call-1" })
+    let targets = ActivityAttribution.resolve(timeline.observations, sessions: [try owner()], projectID: "p",
+        revision: "r", membership: [:], membershipComplete: true)
+    #expect(targets.count == kinds.count && targets.values.allSatisfy { $0.areaID == nil && $0.fileID == nil })
+    let cursor = timeline.cursor
+    for raw in [record(8, kind: "tool_started", file: Data("README.md".utf8).base64EncodedString()),
+                record(8, kind: "tool_finished", actor: "bad\nactor"),
+                record(8, kind: "tool_failed", call: String(repeating: "x", count: 513))] {
+        #expect(throws: RuntimeFailure.self) { try timeline.apply(activityPage([raw], requested: cursor, position: 8), requestedCursor: cursor) }
+        #expect(timeline.cursor == cursor)
+    }
+}

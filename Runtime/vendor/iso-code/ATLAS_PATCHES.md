@@ -1,0 +1,14 @@
+# Atlas snapshot provenance
+
+Source: ISO 0.1.1, commit `81c632cdd888ba69d8343e9a6ae7d07e7fc6d87c`, plus the existing local `.DS_Store` changes captured in `../provenance/local-iso-changes.patch`.
+
+Atlas then applied the patches in `../provenance/atlas-safety.patch`:
+
+- Fail on state read errors before workspace creation instead of falling back to a raw Git list.
+- Persist Creating intent successfully before creating a worktree; propagate Active persistence failure.
+- Never recursively remove a target after failed `git worktree add`.
+- Preserve and reject corrupt JSON rather than silently replacing it with empty state.
+- Fsync the containing directory after atomic state replacement.
+- Update the corruption regression test to require retained bytes and an error.
+
+The package is vendored for reproducible builds, preserving MIT/Apache licenses and tests. General-purpose ISO GC, adapters, deletion, and attachment have unresolved review findings and are not exposed by Atlas. See `../../../docs/ISO.md` (from the repository root, `docs/ISO.md`) for the restricted integration contract.

@@ -1,0 +1,25 @@
+# ISO integration
+
+Atlas uses a vendored snapshot of ISO 0.1.1 from commit `81c632cdd888ba69d8343e9a6ae7d07e7fc6d87c`, including the existing local `.DS_Store` fixes. The source checkout at `Documents/ISO` was left unchanged. The snapshot and licenses are under `Runtime/vendor/iso-code`; provenance and patch details are recorded there.
+
+## Active integration
+
+Only workspace creation is exposed by Atlas. Its wrapper:
+
+1. Discovers Git's root and common directory, including linked worktrees.
+2. Acquires a repository-wide Atlas operation lock before constructing ISO.
+3. Uses explicit `<git-common-dir>/atlas-iso` state, ignoring unrelated ISO home overrides.
+4. Checks state before any reconciliation and persists Atlas's launch intent first.
+5. Creates a unique UUID branch/path and atomically locks the checkout through Git.
+6. Disables ecosystem hooks, port allocation, attach, deletion, and GC.
+7. Runs preparation in a separate process with a 45-second deadline and preserves files on failure/cancellation.
+
+Atlas's vendored patches remove recursive path deletion after failed `git worktree add`, propagate Creating/Active persistence errors, stop list from falling back to raw Git on unreadable state, preserve corrupt JSON unchanged, and fsync the containing directory after atomic state rename. Tests cover the retained corruption contract and actual Atlas failure paths.
+
+## Outstanding upstream hardening
+
+The earlier review found additional defects in ISO's GC dry-run behavior, stale/active ownership bookkeeping, process-global setup environment, setup descendant timeouts, teardown loading, port availability, and forced locked deletion. Those general-purpose APIs have **not** been declared fixed. They are unreachable through Atlas's protocol. Do not expose them by simply adding RPC methods; first fix and test their contracts.
+
+Atlas workspaces stay locked and are not automatically garbage-collected, including completed sessions. A future explicit cleanup action needs fresh Git identity/dirty/merge checks, a live-session ownership check, and a separately reviewed deletion contract. Neither a stale PID nor a session's age is sufficient deletion authority.
+
+The existing ISO suite is retained in the vendor directory, including four opt-in stress tests. Atlas adds black-box regression coverage with temporary repositories. Passing these tests establishes the restricted integration's behavior; it is not a claim that every ISO feature is production-ready.

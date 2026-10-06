@@ -1,0 +1,111 @@
+import Foundation
+
+/// A bounded projection of retained observations, never live process or Git state.
+/// SessionRecord and creation-baseline review remain independently authoritative.
+public struct SessionActivityPresentation: Equatable, Sendable {
+    public struct Row: Equatable, Sendable, Identifiable {
+        public let id: Int64
+        public let at: Int64
+        public let title: String
+        public let detail: String?
+    }
+
+    public let providerSummary: String
+    public let fileSummary: String
+    public let gitSummary: String
+    public let gitStatusSummary: String
+    public let gitCommandSummary: String
+    public let notices: [String]
+    public let rows: [Row]
+
+    public init(session: SessionRecord, observations: [ActivityObservation],
+                historyTruncated: Bool = false, hasMore: Bool = false, feedError: String? = nil) {
+        // The timeline retains at most 512 records. Bound direct callers too, before
+        // sorting; reject malformed records and never join providers by display name.
+        let events = observations.suffix(512).filter {
+            !session.isArchived && $0.belongs(to: session) && (try? $0.validate()) != nil
+        }.sorted { $0.seq < $1.seq }
+        let provider = events.filter { ["claude_hooks", "codex_hooks"].contains($0.source) }
+        fileSummary = session.integration == "claude_hooks"
+            ? AgentMapActivity.observed(provider, sessions: [session]).summary
+            : "File activity unavailable"
+        let latestTool = provider.last { ["tool_started", "tool_finished", "tool_failed", "approval_requested", "input_requested", "turn_failed"].contains($0.kind) }
+        providerSummary = latestTool.map { "Observed: " + Self.title($0) } ?? fileSummary
+
+        let status = events.last { $0.source == "git_status" && $0.kind == "observer_state" }
+        gitStatusSummary = status.map { $0.value == "available" ? "Git status sampled" : "Last Git status unavailable" }
+            ?? "No Git status sample retained"
+        let operation = events.last { $0.source == "git_trace2" && $0.kind == "git_operation" }
+        let traceState = events.last { $0.source == "git_trace2" && $0.kind == "observer_state" }
+        gitCommandSummary = operation.map { "Observed: " + Self.title($0) }
+            ?? traceState.map { Self.title($0) } ?? "No Git command observed"
+        gitSummary = status?.value == "unavailable" ? "Git status unavailable"
+            : operation.map { "Observed: " + Self.title($0) } ?? gitStatusSummary
+
+        var messages: [String] = []
+        if feedError != nil { messages.append("Activity refresh unavailable; showing retained observations.") }
+        if hasMore { messages.append("Loading more recent observations.") }
+        if historyTruncated || observations.count > 512 { messages.append("Only part of this session’s history is retained.") }
+        if events.contains(where: { $0.kind == "observer_gap" }) {
+            messages.append("The observer reported missing activity; observations are incomplete.")
+        }
+        notices = messages
+        // A start is deliberately rendered in the past tense; a missing finish
+        // cannot establish a currently running tool or Git command.
+        rows = events.reversed().filter { $0.source != "runtime" }.prefix(20).map {
+            Row(id: $0.seq, at: $0.at, title: Self.title($0), detail: Self.detail($0))
+        }
+    }
+
+    private static func title(_ event: ActivityObservation) -> String {
+        if event.kind == "git_operation" {
+            let parts = event.value.split(separator: ":")
+            return "git \(parts[0]) \(parts[1])"
+        }
+        if event.kind == "file_state" {
+            if event.value == "clean" { return "Git file became clean" }
+            if event.value == "??" { return "Git: untracked file" }
+            if event.value == "D.+??" { return "Git: staged deletion + untracked file" }
+            if event.value.contains("U") || ["AA", "DD"].contains(event.value) { return "Git: conflicted file (\(event.value))" }
+            let states = Array(event.value)
+            let labels = [states[0] != "." ? "staged" : nil, states[1] != "." ? "unstaged" : nil].compactMap { $0 }
+            return "Git: \(labels.joined(separator: " + ")) (\(event.value))"
+        }
+        if event.kind == "observer_state" {
+            switch (event.source, event.value) {
+            case ("git_status", "available"): return "Git status sampled"
+            case ("git_status", _): return "Git status unavailable"
+            case (_, "enabled"): return "Git command observation enabled"
+            case (_, "preserved_target"): return "Git commands unavailable: existing tracing preserved"
+            default: return "Git command observation unavailable"
+            }
+        }
+        let name = event.source == "codex_hooks" ? "Codex" : event.source == "claude_hooks" ? "Claude" : "Git"
+        switch event.kind {
+        case "tool_started": return "\(event.value) started"
+        case "tool_finished": return "\(event.value) finished"
+        case "tool_failed": return "\(event.value) failed"
+        case "approval_requested": return "\(event.value) requested approval"
+        case "input_requested": return "\(event.value) requested input"
+        case "turn_failed": return "\(name) turn failed: \(event.value)"
+        case "provider_state": return "\(name) reported \(event.value)"
+        case "read": return "Claude read a file"
+        case "edit": return "Claude edited a file"
+        case "search": return "Claude searched"
+        case "observer_gap": return "\(name) observation gap: \(event.value)"
+        default: return "\(name): \(event.value)"
+        }
+    }
+
+    private static func detail(_ event: ActivityObservation) -> String? {
+        if let file = event.fileID, let bytes = Data(base64Encoded: file) {
+            // Escape controls for display only. Never use lossy text as identity.
+            return String(reflecting: String(decoding: bytes, as: UTF8.self))
+        }
+        if ["claude_hooks", "codex_hooks"].contains(event.source) {
+            let provider = event.source == "codex_hooks" ? "Codex" : "Claude"
+            return provider + (event.actorID.map { " · actor \($0)" } ?? "")
+        }
+        return nil
+    }
+}

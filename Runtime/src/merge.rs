@@ -1,0 +1,1481 @@
+//! G13-B explicit merge into a local branch, journaled for crash recovery.
+//!
+//! The merge is the one the user would run: `git merge --no-ff` in the clean worktree
+//! where the target branch is checked out, with the user's own configuration and hooks
+//! (`--no-verify` only when the user chose Skip hooks). Hooks can take minutes, so an
+//! attempt never runs on the control loop: one attempt at a time runs on its own thread
+//! under the repository's `atlas-operation.lock`. The journal row is durable before any
+//! Git write. Hooks and timestamps make the merge commit's OID unknowable in advance, so
+//! outcomes are classified by structure: the target's tip has exactly the parents
+//! `[expected_target, expected_source]`. Recovery never re-runs, aborts or resets a merge.
+//!
+//! Git outlives a runtime that crashes or quits mid-merge, so the attempt journals Git's
+//! exact process (PID and start time) before Git may start, and spools output to a file
+//! rather than a pipe that would break when the runtime exits. Startup recovery takes the
+//! repository lock and waits for that process, enforcing the attempt's original deadline,
+//! before it classifies anything.
+use crate::{
+    database::Session,
+    integration,
+    review::{self, GitReader},
+};
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::VecDeque,
+    fs::{self, File, OpenOptions},
+    io::{Read, Write},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Child, Command, ExitStatus, Stdio},
+    sync::{Arc, Mutex},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+};
+
+/// Upper bound for `git merge`, including the repository's hooks.
+pub const DEADLINE: Duration = Duration::from_secs(300);
+const RESTORE_DEADLINE: Duration = Duration::from_secs(60);
+const READ_DEADLINE: Duration = Duration::from_secs(30);
+const LOCK_TIMEOUT_MS: u64 = 5000;
+const OUTPUT_HEAD: usize = 16 * 1024;
+const OUTPUT_TAIL: usize = 48 * 1024;
+/// The spooled merge output is bounded too; a merge writing more is stopped.
+const SPOOL_LIMIT: u64 = 64 * 1024 * 1024;
+
+pub const SCHEMA: &str = "CREATE TABLE integrations(
+    request_id TEXT PRIMARY KEY,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    project_id TEXT NOT NULL REFERENCES projects(id),
+    target_ref TEXT NOT NULL,
+    expected_source TEXT NOT NULL,
+    expected_target TEXT NOT NULL,
+    skip_hooks INTEGER NOT NULL,
+    worktree TEXT,
+    state TEXT NOT NULL,
+    reason TEXT,
+    detail TEXT,
+    result_commit TEXT,
+    result_tree TEXT,
+    preflight_tree TEXT,
+    output TEXT,
+    output_truncated INTEGER NOT NULL DEFAULT 0,
+    output_sha256 TEXT,
+    created_at INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL,
+    git_pid INTEGER,
+    git_started INTEGER);
+CREATE INDEX integrations_session ON integrations(session_id, created_at);";
+
+/// Adds the process columns to schema-5 data written before the G13-B review added them.
+pub fn migrate(conn: &Connection) -> Result<()> {
+    for column in ["git_pid", "git_started"] {
+        let present: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('integrations') WHERE name=?1",
+            [column],
+            |r| r.get(0),
+        )?;
+        if present == 0 {
+            conn.execute_batch(&format!(
+                "ALTER TABLE integrations ADD COLUMN {column} INTEGER"
+            ))?;
+        }
+    }
+    Ok(())
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    /// Session ID.
+    pub id: String,
+    pub target_ref: String,
+    pub expected_source: String,
+    pub expected_target: String,
+    pub request_id: String,
+    #[serde(default)]
+    pub skip_hooks: bool,
+}
+impl Request {
+    /// Normalizes the target to `refs/heads/<name>` and rejects malformed identities.
+    pub fn validate(mut self) -> Result<Self> {
+        uuid::Uuid::parse_str(&self.request_id).context("request_id must be a UUID")?;
+        self.target_ref = integration::target_ref(&self.target_ref)?;
+        for oid in [&self.expected_source, &self.expected_target] {
+            if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
+                bail!("Expected commits must be full object IDs");
+            }
+        }
+        Ok(self)
+    }
+}
+
+const COLUMNS: &str =
+    "request_id,session_id,project_id,target_ref,expected_source,expected_target,\
+    skip_hooks,worktree,state,reason,detail,result_commit,result_tree,preflight_tree,output,\
+    output_truncated,output_sha256,created_at,updated_at";
+
+fn to_json(r: &rusqlite::Row) -> rusqlite::Result<Value> {
+    let result_tree: Option<String> = r.get(12)?;
+    let preflight_tree: Option<String> = r.get(13)?;
+    let matches = match (&result_tree, &preflight_tree) {
+        (Some(a), Some(b)) => Some(a == b),
+        _ => None,
+    };
+    Ok(json!({
+        "request_id": r.get::<_, String>(0)?,
+        "session_id": r.get::<_, String>(1)?,
+        "project_id": r.get::<_, String>(2)?,
+        "target_ref": r.get::<_, String>(3)?,
+        "expected_source": r.get::<_, String>(4)?,
+        "expected_target": r.get::<_, String>(5)?,
+        "skip_hooks": r.get::<_, bool>(6)?,
+        "worktree": r.get::<_, Option<String>>(7)?,
+        "state": r.get::<_, String>(8)?,
+        "reason": r.get::<_, Option<String>>(9)?,
+        "detail": r.get::<_, Option<String>>(10)?,
+        "result_commit": r.get::<_, Option<String>>(11)?,
+        "result_tree": result_tree,
+        "preflight_tree": preflight_tree,
+        "tree_matches_preflight": matches,
+        "output": r.get::<_, Option<String>>(14)?,
+        "output_truncated": r.get::<_, bool>(15)?,
+        "output_sha256": r.get::<_, Option<String>>(16)?,
+        "created_at": r.get::<_, i64>(17)?,
+        "updated_at": r.get::<_, i64>(18)?,
+    }))
+}
+
+pub fn row(conn: &Connection, request_id: &str) -> Result<Option<Value>> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT {COLUMNS} FROM integrations WHERE request_id=?1"),
+            [request_id],
+            to_json,
+        )
+        .optional()?)
+}
+
+/// Recent attempts without their output, newest first, for the session list label.
+pub fn recent(conn: &Connection) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS} FROM integrations ORDER BY created_at DESC, rowid DESC LIMIT 256"
+    ))?;
+    let rows = stmt.query_map([], to_json)?;
+    rows.map(|row| {
+        let mut value = row?;
+        if let Some(object) = value.as_object_mut() {
+            for key in ["output", "output_sha256", "detail"] {
+                object.remove(key);
+            }
+        }
+        Ok(value)
+    })
+    .collect()
+}
+
+/// Inserts the `requested` row, or returns the existing row for a repeated request ID.
+/// The boolean is true when a new attempt must start.
+pub fn begin(conn: &Connection, request: &Request, session: &Session) -> Result<(Value, bool)> {
+    let tx = conn.unchecked_transaction()?;
+    if let Some(existing) = row(&tx, &request.request_id)? {
+        let same = existing["session_id"] == request.id.as_str()
+            && existing["target_ref"] == request.target_ref.as_str()
+            && existing["expected_source"] == request.expected_source.as_str()
+            && existing["expected_target"] == request.expected_target.as_str()
+            && existing["skip_hooks"] == request.skip_hooks;
+        if !same {
+            bail!("This merge request ID was already used for a different merge");
+        }
+        return Ok((existing, false));
+    }
+    let now = crate::protocol::now();
+    tx.execute(
+        "INSERT INTO integrations(request_id,session_id,project_id,target_ref,expected_source,\
+         expected_target,skip_hooks,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,'requested',?8,?8)",
+        params![
+            request.request_id,
+            request.id,
+            session.project_id,
+            request.target_ref,
+            request.expected_source,
+            request.expected_target,
+            request.skip_hooks,
+            now
+        ],
+    )?;
+    let value = row(&tx, &request.request_id)?.context("Merge journal row missing")?;
+    tx.commit()?;
+    Ok((value, true))
+}
+
+/// Unfinished attempts that recovery must classify, with the journaled Git process.
+pub fn pending(conn: &Connection) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {COLUMNS},git_pid,git_started FROM integrations \
+         WHERE state IN ('requested','merging') ORDER BY created_at"
+    ))?;
+    let rows = stmt.query_map([], |r| {
+        let mut value = to_json(r)?;
+        value["git_pid"] = json!(r.get::<_, Option<i64>>(19)?);
+        value["git_started"] = json!(r.get::<_, Option<i64>>(20)?);
+        Ok(value)
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Where an attempt's combined Git and hook output is spooled until it is journaled.
+pub fn spool(database: &Path, request_id: &str) -> PathBuf {
+    database
+        .parent()
+        .unwrap_or(Path::new("."))
+        .join("merges")
+        .join(format!("{request_id}.log"))
+}
+
+/// The worker's own connection to the runtime database; the control loop keeps its own.
+fn journal(database: &Path) -> Result<Connection> {
+    let conn = Connection::open(database)?;
+    conn.busy_timeout(Duration::from_secs(10))?;
+    conn.pragma_update(None, "foreign_keys", "ON")?;
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    Ok(conn)
+}
+
+fn mark_merging(conn: &Connection, request_id: &str, plan: &Plan) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE integrations SET state='merging',worktree=?2,preflight_tree=?3,updated_at=?4 \
+         WHERE request_id=?1 AND state='requested'",
+        params![
+            request_id,
+            plan.target.worktree.to_string_lossy(),
+            plan.preflight_tree,
+            crate::protocol::now()
+        ],
+    )?;
+    if changed != 1 {
+        bail!("Merge journal row is no longer pending");
+    }
+    Ok(())
+}
+
+/// Journals Git's exact process before it may start, so a later runtime can find it.
+fn record_process(conn: &Connection, request_id: &str, pid: u32, started: u64) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE integrations SET git_pid=?2,git_started=?3,updated_at=?4 \
+         WHERE request_id=?1 AND state='merging'",
+        params![request_id, pid, started as i64, crate::protocol::now()],
+    )?;
+    if changed != 1 {
+        bail!("Merge journal row is no longer merging");
+    }
+    Ok(())
+}
+
+fn finish(conn: &Connection, request_id: &str, outcome: &Outcome) -> Result<()> {
+    let output = outcome.output.as_ref();
+    conn.execute(
+        "UPDATE integrations SET state=?2,reason=?3,detail=?4,result_commit=?5,result_tree=?6,\
+         output=?7,output_truncated=?8,output_sha256=?9,updated_at=?10 \
+         WHERE request_id=?1 AND state IN ('requested','merging')",
+        params![
+            request_id,
+            outcome.state,
+            outcome.reason,
+            outcome.detail,
+            outcome.result_commit,
+            outcome.result_tree,
+            output.map(|o| o.text.as_str()),
+            output.is_some_and(|o| o.truncated),
+            output.map(|o| o.sha256.as_str()),
+            crate::protocol::now()
+        ],
+    )?;
+    Ok(())
+}
+
+#[derive(Debug, Default)]
+pub struct Outcome {
+    pub state: &'static str,
+    pub reason: Option<&'static str>,
+    pub detail: Option<String>,
+    pub result_commit: Option<String>,
+    pub result_tree: Option<String>,
+    output: Option<Captured>,
+}
+impl Outcome {
+    fn new(state: &'static str, reason: &'static str, detail: impl Into<String>) -> Self {
+        Self {
+            state,
+            reason: Some(reason),
+            detail: Some(detail.into()),
+            ..Self::default()
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+struct Captured {
+    text: String,
+    truncated: bool,
+    sha256: String,
+}
+
+/// Where and what to merge, after every pre-merge check passed.
+#[derive(Debug, Clone)]
+pub struct Target {
+    pub worktree: PathBuf,
+    pub common: PathBuf,
+    pub target_ref: String,
+    pub expected_target: String,
+    pub expected_source: String,
+}
+#[derive(Debug)]
+pub struct Plan {
+    pub target: Target,
+    pub preflight_tree: Option<String>,
+    pub message: String,
+    pub skip_hooks: bool,
+    /// Combined Git and hook output, spooled to a file that survives the runtime.
+    pub log: PathBuf,
+}
+
+pub struct Job {
+    pub request: Request,
+    pub session: Session,
+    pub root: PathBuf,
+    pub common: PathBuf,
+    pub workspaces: Vec<PathBuf>,
+    pub database: PathBuf,
+}
+
+/// Runs one attempt to completion and records its final state. Never panics on Git
+/// failures: anything unexpected after the `merging` row is written becomes
+/// `needs_attention`, never a silent success.
+pub fn run(job: Job, deadline: Duration) {
+    let request_id = job.request.request_id.clone();
+    let result = (|| -> Result<()> {
+        let conn = journal(&job.database)?;
+        let lock = iso_code::lock::StateLock::acquire(
+            &job.common.join("atlas-operation.lock"),
+            LOCK_TIMEOUT_MS,
+        );
+        let outcome = match lock {
+            Err(_) => Outcome::new(
+                "rejected",
+                "repository_busy",
+                "Another Atlas operation is using this repository. Nothing was merged; try again.",
+            ),
+            Ok(_lock) => match prepare(&job) {
+                Err(error) => Outcome::new(
+                    "rejected",
+                    "check_failed",
+                    format!("Atlas could not verify the merge: {error:#}. Nothing was merged."),
+                ),
+                Ok(Err(outcome)) => outcome,
+                Ok(Ok(plan)) => {
+                    mark_merging(&conn, &request_id, &plan)?;
+                    let outcome = execute(&plan, deadline, |pid, started| {
+                        record_process(&conn, &request_id, pid, started)
+                    })?;
+                    // Finalize while the repository lock is still held.
+                    finish(&conn, &request_id, &outcome)?;
+                    let _ = fs::remove_file(&plan.log);
+                    return Ok(());
+                }
+            },
+        };
+        finish(&conn, &request_id, &outcome)
+    })();
+    if let Err(error) = result {
+        // The journal itself failed. Leave the row pending so startup recovery
+        // classifies it from Git state rather than guessing here.
+        eprintln!("merge {request_id}: {error:#}");
+    }
+}
+
+fn rejected(reason: &'static str, detail: impl Into<String>) -> Result<Result<Plan, Outcome>> {
+    Ok(Err(Outcome::new("rejected", reason, detail)))
+}
+
+fn branch_name(target_ref: &str) -> &str {
+    target_ref.strip_prefix("refs/heads/").unwrap_or(target_ref)
+}
+
+/// Re-runs the preflight for the exact commits the user confirmed and checks the
+/// target worktree. Read-only; any refusal leaves the repository untouched.
+fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
+    let request = &job.request;
+    let name = branch_name(&request.target_ref);
+    let inspection = integration::inspect(
+        job.session.clone(),
+        &job.root,
+        &job.common,
+        Some(request.target_ref.clone()),
+        job.workspaces.clone(),
+    )?;
+    let value = &inspection.value;
+    if value["source_commit"] != request.expected_source.as_str() {
+        return rejected(
+            "source_moved",
+            "The session branch has moved since you confirmed. Check again before merging.",
+        );
+    }
+    if value["target_commit"] != request.expected_target.as_str() {
+        return rejected(
+            "target_moved",
+            format!("{name} has moved since you confirmed. Check again before merging."),
+        );
+    }
+    let result = value["result"].as_str().unwrap_or_default();
+    if result != "clean" {
+        let reason = value["reason"]
+            .as_str()
+            .map(|r| format!(" ({r})"))
+            .unwrap_or_default();
+        return rejected(
+            "not_clean",
+            format!("The merge check is now {result}{reason}. Only a clean check can merge."),
+        );
+    }
+    match value["target_checkout"].as_str() {
+        Some("project_root" | "linked_worktree") => {}
+        Some("atlas_workspace") => {
+            return rejected(
+                "target_in_agent_workspace",
+                format!("{name} is checked out in an agent workspace. Atlas never moves a branch underneath an agent."),
+            )
+        }
+        _ => {
+            return rejected(
+                "target_not_checked_out",
+                format!("Check out {name} to merge. Git merges into a checked-out branch, so your repository's hooks can run."),
+            )
+        }
+    }
+    let worktree = inspection
+        .worktree
+        .context("Target worktree is unavailable")?;
+    let reader = GitReader::until(&worktree, Instant::now() + READ_DEADLINE)?;
+    if review::verify_identity(&reader, &job.common).is_err() {
+        return rejected(
+            "identity_changed",
+            "The target worktree no longer belongs to this project.",
+        );
+    }
+    if integration::symbolic_head(&reader)?.as_deref() != Some(request.target_ref.as_bytes())
+        || integration::commit(&reader, &request.target_ref)?.as_deref()
+            != Some(request.expected_target.as_str())
+    {
+        return rejected(
+            "head_mismatch",
+            format!(
+                "{} is no longer on {name} at the confirmed commit.",
+                worktree.display()
+            ),
+        );
+    }
+    for state in [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+    ] {
+        if git_path(&reader, state)?.exists() {
+            return rejected(
+                "operation_in_progress",
+                format!(
+                    "{} has a Git operation in progress ({state}). Finish or abort it first.",
+                    worktree.display()
+                ),
+            );
+        }
+    }
+    if dirty(&worktree)? {
+        return rejected(
+            "worktree_dirty",
+            format!("{} has uncommitted changes to tracked files. Commit or stash them first; nothing was changed.", worktree.display()),
+        );
+    }
+    let title: String = job
+        .session
+        .title
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(120)
+        .collect();
+    Ok(Ok(Plan {
+        target: Target {
+            worktree,
+            common: job.common.clone(),
+            target_ref: request.target_ref.clone(),
+            expected_target: request.expected_target.clone(),
+            expected_source: request.expected_source.clone(),
+        },
+        preflight_tree: inspection.tree,
+        message: format!(
+            "Merge Atlas session \"{}\" into {name}\n\nAtlas-Session: {}\nAtlas-Source: {}",
+            title.trim(),
+            job.session.id,
+            request.expected_source
+        ),
+        skip_hooks: request.skip_hooks,
+        log: spool(&job.database, &request.request_id),
+    }))
+}
+
+fn git_path(reader: &GitReader, name: &str) -> Result<PathBuf> {
+    Ok(PathBuf::from(reader.text(&[
+        "rev-parse",
+        "--path-format=absolute",
+        "--git-path",
+        name,
+    ])?))
+}
+
+/// Git as the user runs it: their configuration, filters and hooks. Inherited `GIT_*`
+/// variables are removed so nothing redirects the command to another repository, and
+/// nothing can wait for a terminal or editor.
+fn user_git(dir: &Path) -> Command {
+    let mut command = user_command("/usr/bin/git");
+    command.arg("-C").arg(dir);
+    command
+}
+
+fn user_command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    for (key, _) in std::env::vars_os() {
+        if key.as_bytes().starts_with(b"GIT_") {
+            command.env_remove(key);
+        }
+    }
+    command
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_EDITOR", "true")
+        .env("GIT_SEQUENCE_EDITOR", "true")
+        .env("GIT_MERGE_AUTOEDIT", "no")
+        .stdin(Stdio::null())
+        .process_group(0);
+    command
+}
+
+/// Tracked changes in the worktree, read with the user's configuration and without
+/// refreshing the index.
+fn dirty(worktree: &Path) -> Result<bool> {
+    let mut command = user_git(worktree);
+    command.env("GIT_OPTIONAL_LOCKS", "0").args([
+        "status",
+        "--porcelain=v2",
+        "-z",
+        "--untracked-files=no",
+        "--ignore-submodules=none",
+    ]);
+    let ran = capture(command, READ_DEADLINE)?;
+    if ran.stopped.is_some() || !ran.status.is_some_and(|s| s.success()) {
+        bail!("git status failed: {}", ran.output.text.trim());
+    }
+    Ok(!ran.raw_empty)
+}
+
+struct Ran {
+    status: Option<ExitStatus>,
+    /// Why Atlas stopped the command: `hook_timeout` or `output_limit`.
+    stopped: Option<&'static str>,
+    output: Captured,
+    raw_empty: bool,
+}
+
+#[derive(Default)]
+struct Pump {
+    head: Vec<u8>,
+    tail: VecDeque<u8>,
+    total: usize,
+    digest: Sha256,
+}
+impl Pump {
+    fn push(&mut self, bytes: &[u8]) {
+        self.digest.update(bytes);
+        self.total += bytes.len();
+        for &byte in bytes {
+            if self.head.len() < OUTPUT_HEAD {
+                self.head.push(byte);
+            } else {
+                if self.tail.len() == OUTPUT_TAIL {
+                    self.tail.pop_front();
+                }
+                self.tail.push_back(byte);
+            }
+        }
+    }
+    fn captured(&self) -> Captured {
+        let truncated = self.total > OUTPUT_HEAD + OUTPUT_TAIL;
+        let mut bytes = self.head.clone();
+        if truncated {
+            bytes.extend_from_slice(b"\n[... output truncated ...]\n");
+        }
+        bytes.extend(self.tail.iter());
+        Captured {
+            text: String::from_utf8_lossy(&bytes).into_owned(),
+            truncated,
+            sha256: format!("{:x}", self.digest.clone().finalize()),
+        }
+    }
+}
+
+/// The bounded summary of a spooled output file; `None` when there is none.
+fn read_spool(path: &Path) -> Option<Captured> {
+    let mut file = File::open(path).ok()?;
+    let mut pump = Pump::default();
+    let mut buffer = [0u8; 65536];
+    loop {
+        match file.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => pump.push(&buffer[..n]),
+            Err(_) => return None,
+        }
+    }
+    Some(pump.captured())
+}
+
+/// Start time of a live process in microseconds since the epoch; `None` when no such
+/// process is running. A PID with a different start time is a different process.
+fn process_started(pid: u32) -> Option<u64> {
+    const SZOMB: u32 = 5;
+    let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
+    let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
+    let read = unsafe {
+        libc::proc_pidinfo(
+            pid as i32,
+            libc::PROC_PIDTBSDINFO,
+            0,
+            &mut info as *mut _ as *mut libc::c_void,
+            size,
+        )
+    };
+    (read == size && info.pbi_status != SZOMB)
+        .then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+
+fn now_micros() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_micros() as u64)
+}
+
+fn spool_exceeded(path: &Path) -> bool {
+    fs::metadata(path).is_ok_and(|m| m.len() > SPOOL_LIMIT)
+}
+
+/// Runs `command` with combined, bounded output and kills its process group at the
+/// deadline. Background processes a hook starts may keep the pipe open; they are not
+/// waited for beyond a short grace period.
+fn capture(mut command: Command, deadline: Duration) -> Result<Ran> {
+    let (mut reader, writer) = std::io::pipe()?;
+    command.stdout(writer.try_clone()?).stderr(writer);
+    let mut child = command.spawn().context("could not start /usr/bin/git")?;
+    drop(command);
+    let pump = Arc::new(Mutex::new(Pump::default()));
+    let sink = Arc::clone(&pump);
+    let reading = std::thread::spawn(move || {
+        let mut buffer = [0u8; 8192];
+        while let Ok(n) = reader.read(&mut buffer) {
+            if n == 0 {
+                break;
+            }
+            sink.lock().unwrap().push(&buffer[..n]);
+        }
+    });
+    let end = Instant::now() + deadline;
+    let (status, stopped) = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break (Some(status), None),
+            Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
+            result => {
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
+                let _ = child.wait();
+                result?;
+                break (None, Some("hook_timeout"));
+            }
+        }
+    };
+    let grace = Instant::now() + Duration::from_secs(2);
+    while !reading.is_finished() && Instant::now() < grace {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let pump = pump.lock().unwrap();
+    Ok(Ran {
+        status,
+        stopped,
+        raw_empty: pump.total == 0,
+        output: pump.captured(),
+    })
+}
+
+/// What the repository shows for an attempt, read without changing anything.
+#[derive(Debug)]
+struct Observed {
+    /// The merge commit and its tree, when the target's tip is exactly that merge.
+    merged: Option<(String, String)>,
+    /// The target still points at `expected_target`.
+    unchanged: bool,
+    /// The worktree still has the target checked out.
+    on_target: bool,
+    merge_head: bool,
+    dirty: bool,
+    tip: Option<String>,
+}
+
+/// How tracked changes are read. A running attempt the user confirmed reads them as the
+/// user's Git would; startup recovery runs no repository program (fsmonitor, filters).
+#[derive(Clone, Copy)]
+enum Status {
+    User,
+    ReadOnly,
+}
+
+fn observe(target: &Target, status: Status) -> Result<Observed> {
+    let reader = GitReader::until(&target.worktree, Instant::now() + READ_DEADLINE)?;
+    review::verify_identity(&reader, &target.common)?;
+    let tip = integration::commit(&reader, &target.target_ref)?;
+    let mut merged = None;
+    if let Some(tip) = tip.as_deref().filter(|t| *t != target.expected_target) {
+        let parents = reader.text(&["rev-list", "--parents", "-n", "1", tip])?;
+        let parents: Vec<_> = parents.split(' ').skip(1).collect();
+        if parents
+            == [
+                target.expected_target.as_str(),
+                target.expected_source.as_str(),
+            ]
+        {
+            let tree = reader.text(&["rev-parse", &format!("{tip}^{{tree}}")])?;
+            merged = Some((tip.to_owned(), tree));
+        }
+    }
+    let dirty = match status {
+        Status::User => dirty(&target.worktree)?,
+        // With filters disabled a filtered file can read as clean or changed, so it
+        // counts as changed: recovery then asks for attention instead of guessing.
+        Status::ReadOnly => {
+            reader.has_filtered_tracked_files()? || {
+                let (_, changes, truncated) = reader.status_bytes(
+                    &[
+                        "status",
+                        "--porcelain=v2",
+                        "-z",
+                        "--untracked-files=no",
+                        "--ignore-submodules=none",
+                    ],
+                    4096,
+                )?;
+                truncated || !changes.is_empty()
+            }
+        }
+    };
+    Ok(Observed {
+        merged,
+        unchanged: tip.as_deref() == Some(target.expected_target.as_str()),
+        on_target: integration::symbolic_head(&reader)?.as_deref()
+            == Some(target.target_ref.as_bytes()),
+        merge_head: git_path(&reader, "MERGE_HEAD")?.exists(),
+        dirty,
+        tip,
+    })
+}
+
+/// Waits for the shell to read "go", then becomes `git merge` in the same process, so
+/// the PID journaled before "go" is Git's. If the runtime dies first, the shell reads
+/// end-of-file and exits without running Git.
+const HANDSHAKE: &str = r#"IFS= read -r go && [ "$go" = go ] && exec "$@" </dev/null"#;
+
+fn spawn_merge(plan: &Plan) -> Result<(Child, std::io::PipeWriter)> {
+    if let Some(parent) = plan.log.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let log = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&plan.log)
+        .context("could not create the merge output file")?;
+    let (go_reader, go_writer) = std::io::pipe()?;
+    let mut command = user_command("/bin/sh");
+    command
+        .args(["-c", HANDSHAKE, "atlas-merge", "/usr/bin/git", "-C"])
+        .arg(&plan.target.worktree)
+        .args(["merge", "--no-ff", "--no-edit", "-m", &plan.message]);
+    if plan.skip_hooks {
+        command.arg("--no-verify");
+    }
+    command
+        .arg(&plan.target.expected_source)
+        .stdin(go_reader)
+        .stdout(log.try_clone()?)
+        .stderr(log);
+    let child = command.spawn().context("could not start /usr/bin/git")?;
+    Ok((child, go_writer))
+}
+
+/// Waits for the merge process, stopping its process group at the deadline or when its
+/// output exceeds the spool limit.
+fn wait_merge(
+    child: &mut Child,
+    log: &Path,
+    end: Instant,
+) -> (Option<ExitStatus>, Option<&'static str>) {
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return (Some(status), None),
+            Ok(None) if Instant::now() < end && !spool_exceeded(log) => {
+                std::thread::sleep(Duration::from_millis(20))
+            }
+            result => {
+                let why = if result.is_ok() && spool_exceeded(log) {
+                    "output_limit"
+                } else {
+                    "hook_timeout"
+                };
+                unsafe {
+                    libc::kill(-(child.id() as i32), libc::SIGKILL);
+                }
+                let _ = child.wait();
+                return (None, Some(why));
+            }
+        }
+    }
+}
+
+/// Runs the merge and settles it: completed, restored (`failed`), or needs attention.
+/// `started` journals Git's process before Git may start; its error means nothing ran.
+pub fn execute(
+    plan: &Plan,
+    deadline: Duration,
+    started: impl FnOnce(u32, u64) -> Result<()>,
+) -> Result<Outcome> {
+    let not_started = |error: anyhow::Error| Ran {
+        status: None,
+        stopped: None,
+        raw_empty: true,
+        output: Captured {
+            text: format!("{error:#}"),
+            truncated: false,
+            sha256: String::new(),
+        },
+    };
+    let ran = match spawn_merge(plan) {
+        Err(error) => not_started(error),
+        Ok((mut child, mut go)) => {
+            let pid = child.id();
+            let journaled = process_started(pid)
+                .context("the merge process is not running")
+                .and_then(|start| started(pid, start));
+            if let Err(error) = journaled {
+                // Closing "go" unread makes the shell exit without running Git.
+                drop(go);
+                let _ = child.wait();
+                return Err(error);
+            }
+            let _ = go.write_all(b"go\n");
+            drop(go);
+            let (status, stopped) = wait_merge(&mut child, &plan.log, Instant::now() + deadline);
+            let output = read_spool(&plan.log).unwrap_or(Captured {
+                text: String::new(),
+                truncated: false,
+                sha256: String::new(),
+            });
+            Ran {
+                status,
+                stopped,
+                raw_empty: output.text.is_empty(),
+                output,
+            }
+        }
+    };
+    let mut outcome = settle(plan, &ran);
+    outcome.output = Some(ran.output);
+    Ok(outcome)
+}
+
+fn stop_reason(stopped: &str) -> String {
+    if stopped == "output_limit" {
+        format!(
+            "The merge wrote more than {} MiB of output and was stopped.",
+            SPOOL_LIMIT >> 20
+        )
+    } else {
+        format!(
+            "The merge did not finish within {} seconds and was stopped.",
+            DEADLINE.as_secs()
+        )
+    }
+}
+
+fn settle(plan: &Plan, ran: &Ran) -> Outcome {
+    let target = &plan.target;
+    let name = branch_name(&target.target_ref);
+    let succeeded = ran.stopped.is_none() && ran.status.is_some_and(|s| s.success());
+    let observed = match observe(target, Status::User) {
+        Ok(observed) => observed,
+        Err(error) => {
+            return Outcome::new(
+                "needs_attention",
+                "not_observed",
+                format!("Atlas could not read the result in {}: {error:#}. Check {name} in Git before continuing.", target.worktree.display()),
+            )
+        }
+    };
+    if let Some((commit, tree)) = observed.merged {
+        let mut notes = vec![];
+        if let Some(stopped) = ran.stopped {
+            notes.push(if stopped == "output_limit" {
+                "A hook exceeded the output limit and was stopped after the merge commit was created.".to_owned()
+            } else {
+                "A hook was still running at the deadline and was stopped after the merge commit was created.".to_owned()
+            });
+        } else if !succeeded {
+            notes.push(
+                "Git reported an error after creating the merge commit; see the output.".to_owned(),
+            );
+        }
+        if plan.preflight_tree.as_deref().is_some_and(|t| t != tree) {
+            notes.push(
+                "A hook changed the merged files: the commit differs from the checked result."
+                    .to_owned(),
+            );
+        }
+        if observed.merge_head {
+            // An interrupted post-merge hook leaves MERGE_HEAD behind a finished commit.
+            notes.push(match quit(target) {
+                Ok(()) => "Cleared Git's leftover merge state (git merge --quit).".to_owned(),
+                Err(_) => format!(
+                    "Git's merge state remains in {}; run `git merge --quit` there.",
+                    target.worktree.display()
+                ),
+            });
+        }
+        return Outcome {
+            state: "completed",
+            reason: None,
+            detail: (!notes.is_empty()).then(|| notes.join(" ")),
+            result_commit: Some(commit),
+            result_tree: Some(tree),
+            output: None,
+        };
+    }
+    if !observed.unchanged || !observed.on_target {
+        return Outcome::new(
+            "unknown",
+            "target_moved_during_merge",
+            format!(
+                "{name} is now at {} instead of the merge Atlas started. Inspect it in Git.",
+                observed.tip.as_deref().unwrap_or("an unreadable commit")
+            ),
+        );
+    }
+    if succeeded {
+        return Outcome::new(
+            "unknown",
+            "merge_not_found",
+            format!("Git reported success, but {name} did not move. Inspect it in Git."),
+        );
+    }
+    let reason = ran.stopped.unwrap_or("merge_failed");
+    let why = match ran.stopped {
+        Some(stopped) => stop_reason(stopped),
+        None => "Git or a repository hook stopped the merge; see the output.".to_owned(),
+    };
+    if observed.merge_head || observed.dirty {
+        // The worktree was verified clean, so these changes are the merge's own.
+        // `merge --abort` and `reset --merge` keep unrelated local edits and refuse
+        // rather than overwrite them; Atlas never uses `reset --hard`.
+        let restore = if observed.merge_head {
+            ["merge", "--abort"]
+        } else {
+            ["reset", "--merge"]
+        };
+        let mut command = user_git(&target.worktree);
+        command.args(restore);
+        let restored = capture(command, RESTORE_DEADLINE)
+            .ok()
+            .filter(|r| r.stopped.is_none() && r.status.is_some_and(|s| s.success()))
+            .and_then(|_| observe(target, Status::User).ok())
+            .is_some_and(|o| o.unchanged && o.on_target && !o.merge_head && !o.dirty);
+        if !restored {
+            return Outcome::new(
+                "needs_attention",
+                "restore_unverified",
+                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Run `git merge --abort` or `git status` there.", target.worktree.display()),
+            );
+        }
+        return Outcome::new(
+            "failed",
+            reason,
+            format!(
+                "{why} Atlas ran `git {}`; {name} is unchanged.",
+                restore.join(" ")
+            ),
+        );
+    }
+    Outcome::new("failed", reason, format!("{why} {name} is unchanged."))
+}
+
+fn quit(target: &Target) -> Result<()> {
+    let mut command = user_git(&target.worktree);
+    command.args(["merge", "--quit"]);
+    let ran = capture(command, RESTORE_DEADLINE)?;
+    if ran.stopped.is_some() || !ran.status.is_some_and(|s| s.success()) {
+        bail!("git merge --quit failed");
+    }
+    Ok(())
+}
+
+/// Classifies attempts left unfinished when Atlas stopped. It holds each repository's
+/// operation lock, waits for a merge the previous runtime left running, and stops one
+/// only at that attempt's original deadline, as the runtime would have. Otherwise
+/// read-only: it never re-runs, aborts or resets a merge.
+pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
+    let Ok(conn) = journal(database) else {
+        eprintln!("merge recovery: database unavailable");
+        return;
+    };
+    for (row, common) in rows {
+        let request_id = row["request_id"].as_str().unwrap_or_default().to_owned();
+        let log = spool(database, &request_id);
+        let _lock = hold(&common);
+        let mut outcome = recover_one(&row, common, &log);
+        if outcome.output.is_none() {
+            outcome.output = read_spool(&log);
+        }
+        match finish(&conn, &request_id, &outcome) {
+            Ok(()) => {
+                let _ = fs::remove_file(&log);
+            }
+            Err(error) => eprintln!("merge recovery {request_id}: {error:#}"),
+        }
+    }
+}
+
+/// The repository's operation lock, waiting while another Atlas operation holds it.
+/// Without a lock file (an unwritable repository) recovery still classifies read-only.
+fn hold(common: &Path) -> Option<iso_code::lock::StateLock> {
+    loop {
+        match iso_code::lock::StateLock::acquire(
+            &common.join("atlas-operation.lock"),
+            LOCK_TIMEOUT_MS,
+        ) {
+            Ok(lock) => return Some(lock),
+            Err(iso_code::error::WorktreeError::StateLockContention { .. }) => continue,
+            Err(_) => return None,
+        }
+    }
+}
+
+/// Waits for the journaled Git process, if it is still the same process. Returns why
+/// Atlas stopped it, when it had to.
+fn wait_orphan(pid: u32, started: u64, end: u64, log: &Path) -> Option<&'static str> {
+    let alive = || process_started(pid) == Some(started);
+    while alive() {
+        let why = if spool_exceeded(log) {
+            "output_limit"
+        } else if now_micros() >= end {
+            "hook_timeout"
+        } else {
+            std::thread::sleep(Duration::from_millis(50));
+            continue;
+        };
+        // The shell became Git in its own process group, so its PID is the group.
+        if alive() {
+            unsafe {
+                libc::kill(-(pid as i32), libc::SIGKILL);
+            }
+        }
+        let gone = Instant::now() + Duration::from_secs(5);
+        while alive() && Instant::now() < gone {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        return Some(why);
+    }
+    None
+}
+
+fn recover_one(row: &Value, common: PathBuf, log: &Path) -> Outcome {
+    let text = |key: &str| row[key].as_str().unwrap_or_default().to_owned();
+    let name = text("target_ref");
+    let name = branch_name(&name).to_owned();
+    if row["state"] == "requested" {
+        return Outcome::new(
+            "abandoned",
+            "interrupted_before_merge",
+            "Atlas stopped before this merge started. Nothing was merged.",
+        );
+    }
+    // A runtime that crashed or quit leaves Git and its hooks running.
+    let stopped = match (row["git_pid"].as_u64(), row["git_started"].as_u64()) {
+        (Some(pid), Some(started)) => wait_orphan(
+            pid as u32,
+            started,
+            started.saturating_add(DEADLINE.as_micros() as u64),
+            log,
+        ),
+        _ => None,
+    };
+    let stopped_note = stopped
+        .map(|why| format!(" {}", stop_reason(why)))
+        .unwrap_or_default();
+    let Some(worktree) = row["worktree"].as_str() else {
+        return Outcome::new(
+            "unknown",
+            "interrupted",
+            "Atlas stopped during this merge and its worktree is unrecorded.",
+        );
+    };
+    let target = Target {
+        worktree: PathBuf::from(worktree),
+        common,
+        target_ref: text("target_ref"),
+        expected_target: text("expected_target"),
+        expected_source: text("expected_source"),
+    };
+    let observed = match observe(&target, Status::ReadOnly) {
+        Ok(observed) => observed,
+        Err(error) => {
+            return Outcome::new(
+                "unknown",
+                "interrupted",
+                format!("Atlas stopped during this merge and cannot read {worktree}: {error:#}. Inspect {name} in Git."),
+            )
+        }
+    };
+    if let Some((commit, tree)) = observed.merged {
+        let mut detail =
+            format!("Recovered after Atlas stopped: the merge commit exists.{stopped_note}");
+        if observed.merge_head {
+            detail.push_str(&format!(
+                " Git's merge state remains in {worktree}; run `git merge --quit` there."
+            ));
+        }
+        return Outcome {
+            state: "completed",
+            reason: Some("recovered"),
+            detail: Some(detail),
+            result_commit: Some(commit),
+            result_tree: Some(tree),
+            output: None,
+        };
+    }
+    if observed.unchanged && observed.on_target {
+        if observed.merge_head || observed.dirty {
+            return Outcome::new(
+                "needs_attention",
+                "interrupted",
+                format!("Atlas stopped while this merge was in progress.{stopped_note} {worktree} still has merge changes; finish or abort them in Git (`git merge --abort`)."),
+            );
+        }
+        return Outcome::new(
+            "abandoned",
+            "interrupted",
+            format!("Atlas stopped during this merge before it committed.{stopped_note} {name} is unchanged."),
+        );
+    }
+    Outcome::new(
+        "unknown",
+        "interrupted",
+        format!(
+            "Atlas stopped during this merge, and {name} has since changed.{stopped_note} Inspect it in Git."
+        ),
+    )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn git(dir: &Path, args: &[&str]) -> String {
+        let out = Command::new("/usr/bin/git")
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            out.status.success(),
+            "{args:?}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        String::from_utf8(out.stdout).unwrap().trim().to_owned()
+    }
+
+    /// main and side diverge on separate files, so the merge is clean.
+    fn fixture() -> (tempfile::TempDir, Plan) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap().join("repo");
+        std::fs::create_dir(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(&root, &["config", "user.email", "fixture@example.invalid"]);
+        git(&root, &["config", "user.name", "Fixture"]);
+        std::fs::write(root.join("a"), "base\n").unwrap();
+        git(&root, &["add", "a"]);
+        git(&root, &["commit", "-qm", "base"]);
+        git(&root, &["checkout", "-qb", "side"]);
+        std::fs::write(root.join("s"), "side\n").unwrap();
+        git(&root, &["add", "s"]);
+        git(&root, &["commit", "-qm", "side"]);
+        git(&root, &["checkout", "-q", "main"]);
+        std::fs::write(root.join("m"), "main\n").unwrap();
+        git(&root, &["add", "m"]);
+        git(&root, &["commit", "-qm", "main"]);
+        let common = PathBuf::from(git(
+            &root,
+            &["rev-parse", "--path-format=absolute", "--git-common-dir"],
+        ))
+        .canonicalize()
+        .unwrap();
+        let plan = Plan {
+            target: Target {
+                worktree: root.clone(),
+                common,
+                target_ref: "refs/heads/main".into(),
+                expected_target: git(&root, &["rev-parse", "main"]),
+                expected_source: git(&root, &["rev-parse", "side"]),
+            },
+            preflight_tree: None,
+            message: "fixture merge".into(),
+            skip_hooks: false,
+            log: root.parent().unwrap().join("merges/fixture.log"),
+        };
+        (dir, plan)
+    }
+
+    fn hook(plan: &Plan, name: &str, body: &str) {
+        let path = plan.target.worktree.join(".git/hooks").join(name);
+        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn clean_merge_creates_two_parent_commit() {
+        let (_dir, plan) = fixture();
+        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(())).unwrap();
+        assert_eq!(outcome.state, "completed", "{outcome:?}");
+        let commit = outcome.result_commit.unwrap();
+        let parents = git(
+            &plan.target.worktree,
+            &["rev-list", "--parents", "-n", "1", &commit],
+        );
+        assert_eq!(
+            parents,
+            format!(
+                "{commit} {} {}",
+                plan.target.expected_target, plan.target.expected_source
+            )
+        );
+        assert_eq!(git(&plan.target.worktree, &["rev-parse", "main"]), commit);
+    }
+
+    #[test]
+    fn failing_hook_is_aborted_and_restored() {
+        let (_dir, plan) = fixture();
+        hook(
+            &plan,
+            "pre-merge-commit",
+            "echo fixture hook refused >&2; exit 1",
+        );
+        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(())).unwrap();
+        assert_eq!(
+            (outcome.state, outcome.reason),
+            ("failed", Some("merge_failed")),
+            "{outcome:?}"
+        );
+        assert!(outcome
+            .output
+            .unwrap()
+            .text
+            .contains("fixture hook refused"));
+        let root = &plan.target.worktree;
+        assert_eq!(
+            git(root, &["rev-parse", "main"]),
+            plan.target.expected_target
+        );
+        assert!(!root.join(".git/MERGE_HEAD").exists());
+        assert_eq!(git(root, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn hanging_hook_hits_the_deadline_and_is_restored() {
+        let (_dir, plan) = fixture();
+        hook(&plan, "pre-merge-commit", "sleep 30");
+        let started = Instant::now();
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(())).unwrap();
+        assert!(started.elapsed() < Duration::from_secs(20));
+        assert_eq!(
+            (outcome.state, outcome.reason),
+            ("failed", Some("hook_timeout")),
+            "{outcome:?}"
+        );
+        let root = &plan.target.worktree;
+        assert_eq!(
+            git(root, &["rev-parse", "main"]),
+            plan.target.expected_target
+        );
+        assert_eq!(git(root, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn hanging_post_merge_hook_still_completes_and_clears_merge_state() {
+        let (_dir, plan) = fixture();
+        hook(&plan, "post-merge", "sleep 30");
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(())).unwrap();
+        assert_eq!(outcome.state, "completed", "{outcome:?}");
+        assert!(outcome.detail.unwrap().contains("deadline"));
+        assert!(!plan.target.worktree.join(".git/MERGE_HEAD").exists());
+    }
+
+    #[test]
+    fn hook_that_changes_the_tree_is_reported() {
+        let (_dir, mut plan) = fixture();
+        plan.preflight_tree = Some("0".repeat(40));
+        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(())).unwrap();
+        assert_eq!(outcome.state, "completed");
+        assert!(outcome
+            .detail
+            .unwrap()
+            .contains("differs from the checked result"));
+    }
+
+    #[test]
+    fn output_is_bounded_and_digested() {
+        let mut command = Command::new("/bin/sh");
+        command.args([
+            "-c",
+            "head -c 200000 /dev/zero | tr '\\0' x; echo; echo END",
+        ]);
+        let ran = capture(command, Duration::from_secs(20)).unwrap();
+        assert!(ran.output.truncated);
+        assert!(ran.output.text.len() < OUTPUT_HEAD + OUTPUT_TAIL + 64);
+        assert!(ran.output.text.trim_end().ends_with("END"));
+        assert_eq!(ran.output.sha256.len(), 64);
+    }
+
+    #[test]
+    fn recovery_classifies_by_structure_and_never_merges() {
+        let (_dir, plan) = fixture();
+        let common = plan.target.common.clone();
+        let row = |state: &str| {
+            json!({"request_id":"r","state":state,"worktree":plan.target.worktree.to_string_lossy(),
+                "target_ref":plan.target.target_ref,"expected_target":plan.target.expected_target,
+                "expected_source":plan.target.expected_source})
+        };
+        assert_eq!(
+            recover_one(&row("requested"), common.clone(), &plan.log).state,
+            "abandoned"
+        );
+        assert_eq!(
+            recover_one(&row("merging"), common.clone(), &plan.log).state,
+            "abandoned"
+        );
+        let root = &plan.target.worktree;
+        assert_eq!(
+            git(root, &["rev-parse", "main"]),
+            plan.target.expected_target,
+            "recovery merged"
+        );
+        // Merge state present, nothing committed: needs attention, left as is.
+        hook(&plan, "commit-msg", "exit 1");
+        let _ = Command::new("/usr/bin/git")
+            .arg("-C")
+            .arg(root)
+            .args([
+                "merge",
+                "--no-ff",
+                "--no-edit",
+                &plan.target.expected_source,
+            ])
+            .output();
+        assert!(root.join(".git/MERGE_HEAD").exists());
+        assert_eq!(
+            recover_one(&row("merging"), common.clone(), &plan.log).state,
+            "needs_attention"
+        );
+        assert!(
+            root.join(".git/MERGE_HEAD").exists(),
+            "recovery aborted a merge"
+        );
+        git(root, &["merge", "--abort"]);
+        std::fs::remove_file(root.join(".git/hooks/commit-msg")).unwrap();
+        git(
+            root,
+            &[
+                "merge",
+                "--no-ff",
+                "--no-edit",
+                &plan.target.expected_source,
+            ],
+        );
+        let recovered = recover_one(&row("merging"), common.clone(), &plan.log);
+        assert_eq!(recovered.state, "completed");
+        assert_eq!(
+            recovered.result_commit.unwrap(),
+            git(root, &["rev-parse", "main"])
+        );
+        git(root, &["commit", "-q", "--allow-empty", "-m", "later"]);
+        assert_eq!(
+            recover_one(&row("merging"), common, &plan.log).state,
+            "unknown"
+        );
+    }
+
+    #[test]
+    fn journal_failure_before_go_runs_nothing() {
+        let (_dir, plan) = fixture();
+        hook(
+            &plan,
+            "pre-merge-commit",
+            "touch \"$GIT_DIR/../../hook-ran\"",
+        );
+        let error = execute(&plan, Duration::from_secs(60), |_, _| bail!("journal down"));
+        assert!(error.is_err());
+        let root = &plan.target.worktree;
+        assert_eq!(
+            git(root, &["rev-parse", "main"]),
+            plan.target.expected_target
+        );
+        assert_eq!(git(root, &["status", "--porcelain"]), "");
+        assert!(!root.parent().unwrap().join("hook-ran").exists());
+    }
+
+    #[test]
+    fn orphan_wait_checks_identity_and_enforces_the_original_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("orphan.log");
+        let mut child = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let pid = child.id();
+        let started = process_started(pid).unwrap();
+        // A different start time is a different process: never waited for or stopped.
+        assert_eq!(wait_orphan(pid, started + 1, u64::MAX, &log), None);
+        assert!(
+            child.try_wait().unwrap().is_none(),
+            "stopped another process"
+        );
+        // The same process past its original deadline is stopped, as the runtime would.
+        let begun = Instant::now();
+        // `wait_orphan` polls our own unreaped child, which stays a zombie until waited.
+        let waiter = std::thread::spawn(move || child.wait().unwrap());
+        assert_eq!(
+            wait_orphan(pid, started, now_micros(), &log),
+            Some("hook_timeout")
+        );
+        assert!(!waiter.join().unwrap().success());
+        assert!(begun.elapsed() < Duration::from_secs(5));
+        assert_eq!(process_started(pid), None);
+    }
+}

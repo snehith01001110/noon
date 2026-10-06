@@ -1,0 +1,252 @@
+import AppKit
+import AtlasCore
+import SwiftTerm
+
+@MainActor
+protocol TerminalTransport: AnyObject {
+    func output(sessionID: String, after: Int64) async throws -> OutputPage
+    func input(sessionID: String, bytes: Data) async throws
+    func resize(sessionID: String, columns: Int, rows: Int) async throws
+}
+
+/// An authoritative runtime snapshot, never an inference from a failed write.
+private struct TerminalControlEnded: Error {
+    let state: SessionState
+}
+
+@MainActor
+final class RuntimeTerminalTransport: TerminalTransport {
+    let client: RuntimeClient
+    init(_ client: RuntimeClient) { self.client = client }
+    func output(sessionID: String, after: Int64) async throws -> OutputPage {
+        try await client.request("session.output", params: .object(["id": .string(sessionID), "after": .number(Double(after))])).decode(OutputPage.self)
+    }
+    func input(sessionID: String, bytes: Data) async throws {
+        try await control("session.input", sessionID: sessionID, params: .object(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())]))
+    }
+    func resize(sessionID: String, columns: Int, rows: Int) async throws {
+        try await control("session.resize", sessionID: sessionID, params: .object(["id": .string(sessionID), "cols": .number(Double(columns)), "rows": .number(Double(rows))]))
+    }
+    private func control(_ method: String, sessionID: String, params: JSONValue) async throws {
+        do { _ = try await client.request(method, params: params) }
+        catch {
+            // A single read after a rejected control closes the exit/poll race.
+            // Do not retry input or hide transport failures, unknown sessions,
+            // or errors while the authoritative process is still active.
+            if !Task.isCancelled, let failure = error as? RuntimeFailure, failure.code == "operation_failed",
+               let snapshot = try? await client.snapshot(),
+               let session = snapshot.sessions.first(where: { $0.id == sessionID }), !session.state.isActive {
+                throw TerminalControlEnded(state: session.state)
+            }
+            throw error
+        }
+    }
+}
+
+/// One emulator, output cursor, input queue and resize coordinator per visited session.
+@MainActor
+public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewDelegate {
+    public let terminalView: TerminalView
+    public let sessionID: String
+    public private(set) var outputCursor: Int64 = 0
+    public private(set) var state: SessionState
+    private let transport: any TerminalTransport
+    private let onError: @MainActor (String) -> Void
+    private let onIdle: @MainActor () -> Void
+    private weak var host: TerminalHostView?
+    private var outputTask: Task<Void, Never>?
+    private var inputTask: Task<Void, Never>?
+    private var resizeTask: Task<Void, Never>?
+    private var queuedInput = Data()
+    private var feedingOutput = false
+    private var finishedOutput = false
+    private var outputFailed = false
+    private var disposed = false
+    private var gapReportedThrough: Int64 = -1
+    private var pendingSize: Size?
+    private var sentSize: Size?
+    private struct Size: Equatable { let columns: Int; let rows: Int }
+
+    var isAttached: Bool { host != nil }
+    var canEvict: Bool { !state.isActive && host == nil && inputTask == nil && outputTask == nil }
+
+    init(sessionID: String, state: SessionState, transport: any TerminalTransport,
+         onError: @escaping @MainActor (String) -> Void, onIdle: @escaping @MainActor () -> Void) {
+        self.sessionID = sessionID; self.state = state; self.transport = transport
+        self.onError = onError; self.onIdle = onIdle
+        terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 12, weight: .regular))
+        super.init()
+        terminalView.nativeBackgroundColor = NSColor(calibratedWhite: 0.055, alpha: 1)
+        terminalView.nativeForegroundColor = .textColor
+        terminalView.changeScrollback(10_000)
+        terminalView.terminalDelegate = self
+        startOutputIfNeeded()
+    }
+
+    func update(state: SessionState) {
+        guard !disposed else { return }
+        // View updates can carry an older snapshot than the registry already saw.
+        // Polling may skip forward over states, but must never rewind a retained
+        // presentation or enable input again after the runtime ended the session.
+        switch self.state {
+        case .preparing: break
+        case .running: guard state != .preparing else { return }
+        case .stopping: guard state != .preparing && state != .running else { return }
+        case .stopped, .exited, .failed, .interrupted: guard state == self.state else { return }
+        }
+        let wasRunning = self.state == .running
+        self.state = state
+        if state.isActive { finishedOutput = false }
+        startOutputIfNeeded()
+        if !wasRunning && state == .running { requestVisibleResize() }
+    }
+
+    func attach(to newHost: TerminalHostView) {
+        guard !disposed else { return }
+        if host === newHost { return }
+        // Transfer ownership before installation; an old host cannot detach the new one.
+        if let previous = host { pendingSize = nil; previous.remove(self) }
+        host = newHost
+        newHost.install(self)
+    }
+
+    func detach(from oldHost: TerminalHostView) {
+        guard host === oldHost else { return }
+        pendingSize = nil
+        oldHost.remove(self)
+        host = nil
+        onIdle()
+    }
+
+    private func startOutputIfNeeded() {
+        // A process can emit a query before the app receives its Running snapshot.
+        // Keep those bytes unread until replies can be delivered, or replay them
+        // without replies if preparation ends in failure.
+        guard !disposed, state != .preparing, !finishedOutput, !outputFailed, outputTask == nil else { return }
+        outputTask = Task { [weak self] in
+            guard let self else { return }
+            defer { outputTask = nil; onIdle() }
+            do {
+                while !Task.isCancelled {
+                    let requestedAfterEnd = !state.isActive
+                    let page = try await transport.output(sessionID: sessionID, after: outputCursor)
+                    guard !Task.isCancelled, !disposed else { return }
+                    if page.truncated {
+                        let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
+                        if dropped > gapReportedThrough {
+                            feed(Data("\r\n[Earlier terminal output was trimmed from the retained history.]\r\n".utf8))
+                            gapReportedThrough = dropped
+                        }
+                        outputCursor = max(outputCursor, dropped)
+                    }
+                    for chunk in page.chunks where chunk.seq > outputCursor {
+                        guard let bytes = Data(base64Encoded: chunk.data) else { throw RuntimeFailure("Invalid terminal output encoding") }
+                        feed(bytes)
+                        outputCursor = chunk.seq
+                    }
+                    // An in-flight page can predate the exit snapshot. Only a
+                    // request issued after observing the end can finish draining.
+                    if requestedAfterEnd && !state.isActive && page.chunks.count < 32 { finishedOutput = true; return }
+                    if page.chunks.count < 32 { try await Task.sleep(for: .milliseconds(100)) }
+                    else { await Task.yield() }
+                }
+            } catch is CancellationError { }
+            catch { if !Task.isCancelled && !disposed { outputFailed = true; onError(error.localizedDescription) } }
+        }
+    }
+
+    private func feed(_ bytes: Data) {
+        feedingOutput = true
+        let mouseReporting = terminalView.allowMouseReporting
+        // SwiftTerm clears selection at feed/linefeed when this view option is
+        // enabled. Disable it only during synchronous parsing so its selection
+        // service can move or invalidate anchors as buffer rows move. Mouse input
+        // outside this call keeps the original reporting policy.
+        terminalView.allowMouseReporting = false
+        defer { terminalView.allowMouseReporting = mouseReporting; feedingOutput = false }
+        let alternate = terminalView.getTerminal().isCurrentBufferAlternate
+        terminalView.feed(byteArray: Array(bytes)[...])
+        if alternate != terminalView.getTerminal().isCurrentBufferAlternate {
+            terminalView.selection.selectNone()
+        }
+    }
+
+    public func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        guard !disposed, state == .running else { return }
+        // Emulator replies follow output while detached. Keyboard/paste requires a host.
+        guard feedingOutput || host?.isVisibleHost == true else { return }
+        guard queuedInput.count + data.count <= 65_536 else { onError("Terminal input queue is full. Paste a smaller amount."); return }
+        queuedInput.append(contentsOf: data)
+        guard inputTask == nil else { return }
+        inputTask = Task { [weak self] in
+            guard let self else { return }
+            defer { inputTask = nil; onIdle() }
+            do {
+                while !queuedInput.isEmpty && !Task.isCancelled && state == .running {
+                    let bytes = Data(queuedInput.prefix(4096)); queuedInput.removeFirst(bytes.count)
+                    try await transport.input(sessionID: sessionID, bytes: bytes)
+                }
+                if state != .running { queuedInput.removeAll() }
+            } catch let ended as TerminalControlEnded {
+                queuedInput.removeAll(); pendingSize = nil
+                update(state: ended.state)
+            } catch { queuedInput.removeAll(); if !disposed { onError(error.localizedDescription) } }
+        }
+    }
+
+    func requestVisibleResize() {
+        let size = terminalView.getTerminal()
+        sizeChanged(source: terminalView, newCols: size.cols, newRows: size.rows)
+    }
+
+    public func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+        guard !disposed, state == .running, host?.isVisibleHost == true, newCols > 0, newRows > 0 else { return }
+        pendingSize = Size(columns: min(500, newCols), rows: min(500, newRows))
+        guard resizeTask == nil else { return }
+        resizeTask = Task { [weak self] in
+            guard let self else { return }
+            defer { resizeTask = nil }
+            do {
+                while pendingSize != nil && !Task.isCancelled {
+                    try await Task.sleep(for: .milliseconds(100))
+                    guard !disposed, state == .running, host?.isVisibleHost == true, let size = pendingSize else { pendingSize = nil; return }
+                    pendingSize = nil
+                    if size != sentSize {
+                        try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows)
+                        sentSize = size
+                    }
+                }
+            } catch is CancellationError { }
+            catch let ended as TerminalControlEnded {
+                pendingSize = nil; queuedInput.removeAll()
+                update(state: ended.state)
+            }
+            catch { if !disposed { onError(error.localizedDescription) } }
+        }
+    }
+
+    /// Called only for ended-history eviction or after the app's runtime shutdown.
+    func dispose() {
+        guard !disposed else { return }
+        disposed = true
+        if let host { detach(from: host) }
+        outputTask?.cancel(); outputTask = nil
+        inputTask?.cancel(); inputTask = nil
+        resizeTask?.cancel(); resizeTask = nil
+        queuedInput.removeAll()
+        terminalView.terminalDelegate = nil
+    }
+
+    public func setTerminalTitle(source: TerminalView, title: String) { }
+    public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) { }
+    public func scrolled(source: TerminalView, position: Double) { }
+    public func rangeChanged(source: TerminalView, startY: Int, endY: Int) { }
+    public func clipboardCopy(source: TerminalView, content: Data) {
+        // Preserve the existing policy for terminal-initiated clipboard access.
+    }
+    public func clipboardRead(source: TerminalView) -> Data? { nil }
+    public func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        guard host?.isVisibleHost == true, let url = URL(string: link), ["https", "http"].contains(url.scheme?.lowercased() ?? "") else { return }
+        NSWorkspace.shared.open(url)
+    }
+}

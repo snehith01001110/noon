@@ -1,0 +1,218 @@
+import Foundation
+
+private func activityWireSize<T: Encodable>(_ value: T) throws -> Int {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.withoutEscapingSlashes]
+    return try encoder.encode(value).count
+}
+
+public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
+    public var id: Int64 { seq }
+    public let seq: Int64
+    public let sessionID: String
+    public let projectID: String
+    public let at: Int64
+    public let source: String
+    public let kind: String
+    public let value: String
+    public let fileID: String?
+    public let actorID: String?
+    public let callID: String?
+    enum CodingKeys: String, CodingKey {
+        case seq, at, source, kind, value
+        case sessionID = "session_id", projectID = "project_id", fileID = "file_id", actorID = "actor_id", callID = "call_id"
+    }
+    func validate() throws {
+        guard seq > 0, at >= 0, !sessionID.isEmpty, sessionID.utf8.count <= 128,
+              !projectID.isEmpty, projectID.utf8.count <= 128, !value.isEmpty, value.utf8.count <= 128,
+              ![sessionID, projectID, value].contains(where: { $0.contains("\0") }) else {
+            throw RuntimeFailure("Invalid activity identity or value")
+        }
+        let valid: Bool
+        switch (source, kind) {
+        case ("runtime", "process_state"): valid = SessionState(rawValue: value) != nil
+        case ("runtime", "session_error"): valid = value == "reported"
+        case ("claude_hooks", "provider_state"), ("codex_hooks", "provider_state"): valid = ["ready", "working", "approval", "input", "review", "error"].contains(value)
+        case ("claude_hooks", "turn_failed"):
+            valid = ["rate_limit", "overloaded", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error", "unknown"].contains(value)
+        case ("claude_hooks", "tool_started"), ("claude_hooks", "tool_finished"), ("claude_hooks", "tool_failed"),
+             ("claude_hooks", "approval_requested"), ("claude_hooks", "input_requested"),
+             ("codex_hooks", "tool_started"), ("codex_hooks", "tool_finished"), ("codex_hooks", "tool_failed"), ("codex_hooks", "approval_requested"):
+            valid = Self.safeIdentifier(value, limit: 128)
+        case ("claude_hooks", "observer_gap"): valid = value == "tracking_limit"
+        case ("codex_hooks", "observer_gap"): valid = ["tracking_limit", "correlation_conflict"].contains(value)
+        case ("claude_hooks", "attention_notification"): valid = value == "permission_prompt"
+        case ("claude_hooks", "read"), ("claude_hooks", "search"), ("claude_hooks", "edit"): valid = true
+        case ("git_status", "file_state"):
+            valid = ["clean", "??", "D.+??"].contains(value) || (value.utf8.count == 2 && value != ".." && value.utf8.allSatisfy { ".MADTU".utf8.contains($0) })
+        case ("git_trace2", "git_operation"):
+            let parts = value.split(separator: ":", omittingEmptySubsequences: false)
+            valid = parts.count == 2 && ["add", "commit", "status", "diff", "checkout", "switch", "restore", "reset", "rm", "mv", "merge", "rebase", "cherry-pick", "revert", "stash", "fetch", "pull", "push", "branch", "log", "show"].contains(String(parts[0])) && ["started", "finished", "failed"].contains(String(parts[1]))
+        case ("git_status", "observer_state"): valid = ["available", "unavailable"].contains(value)
+        case ("git_trace2", "observer_state"): valid = ["enabled", "preserved_target", "unavailable"].contains(value)
+        case ("git_status", "observer_gap"), ("git_trace2", "observer_gap"): valid = ["tracking_limit", "queue_pressure", "packet_limit"].contains(value)
+        default: valid = false
+        }
+        guard valid else { throw RuntimeFailure("Unsupported activity source or kind") }
+        for (id, limit) in [(actorID, 256), (callID, 512)] {
+            if let id {
+                guard ["claude_hooks", "codex_hooks"].contains(source), Self.safeIdentifier(id, limit: limit) else {
+                    throw RuntimeFailure("Invalid activity tool correlation")
+                }
+            }
+        }
+        if let fileID {
+            guard ["read", "search", "edit", "file_state"].contains(kind),
+                  WorkspaceFileIdentity.isSafeRelativeFileID(fileID) else {
+                throw RuntimeFailure("Invalid activity file identity")
+            }
+        }
+        guard try activityWireSize(self) <= 4224 else { throw RuntimeFailure("Activity record exceeds byte budget") }
+    }
+    private static func safeIdentifier(_ value: String, limit: Int) -> Bool {
+        !value.isEmpty && value.utf8.count <= limit && value.utf8.allSatisfy {
+            (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0) || [45, 46, 58, 95].contains($0)
+        }
+    }
+    public func belongs(to session: SessionRecord) -> Bool {
+        guard session.id == sessionID, session.projectID == projectID else { return false }
+        switch source {
+        case "claude_hooks", "codex_hooks": return session.integration == source
+        default: return true
+        }
+    }
+}
+
+public struct ActivityPage: Codable, Sendable {
+    public let schemaVersion: Int
+    public let streamID: String
+    public let requestedCursor: String?
+    public let nextCursor: String
+    public let highWatermark: Int64
+    public let droppedThrough: Int64
+    public let gap: Bool
+    public let reset: Bool
+    public let hasMore: Bool
+    public let events: [ActivityObservation]
+    public let retentionCount: Int
+    public let retentionBytes: Int
+    enum CodingKeys: String, CodingKey {
+        case gap, reset, events
+        case schemaVersion = "schema_version", streamID = "stream_id", requestedCursor = "requested_cursor"
+        case nextCursor = "next_cursor", highWatermark = "high_watermark", droppedThrough = "dropped_through"
+        case hasMore = "has_more", retentionCount = "retention_count", retentionBytes = "retention_bytes"
+    }
+}
+
+/// One reducer per runtime connection, independent of source graph generations.
+/// Retained records are history; snapshots remain authoritative for live state.
+public struct ActivityTimeline: Sendable {
+    public private(set) var cursor: String?
+    public private(set) var observations: [ActivityObservation] = []
+    public private(set) var recoveryCount = 0
+    public private(set) var historyTruncated = false
+    public private(set) var hasMore = false
+    public init() { }
+
+    /// Validate the entire page before changing any state. A stale response with
+    /// a different requested cursor cannot move the stream backward.
+    @discardableResult
+    public mutating func apply(_ page: ActivityPage, requestedCursor: String?) throws -> Bool {
+        guard requestedCursor == cursor, page.requestedCursor == requestedCursor,
+              page.schemaVersion == 1, page.events.count <= 128,
+              page.retentionCount == 4096, page.retentionBytes == 8 * 1024 * 1024,
+              page.highWatermark >= 0, page.droppedThrough >= 0, page.droppedThrough <= page.highWatermark,
+              try activityWireSize(page) <= 32 * 1024 else {
+            throw RuntimeFailure("Invalid or stale activity page")
+        }
+        let next = try Self.position(page.nextCursor)
+        guard next.stream == page.streamID else { throw RuntimeFailure("Activity cursor stream mismatch") }
+        let previous = try requestedCursor.map(Self.position)
+        let expectedReset = previous.map { $0.stream != page.streamID || $0.seq > page.highWatermark } ?? false
+        let expectedGap = !expectedReset && (previous.map { $0.seq < page.droppedThrough } ?? false)
+        guard page.reset == expectedReset, page.gap == expectedGap else { throw RuntimeFailure("Activity recovery flags mismatch") }
+        let after = expectedReset || expectedGap ? page.droppedThrough : (previous?.seq ?? page.droppedThrough)
+        var position = after
+        for event in page.events {
+            try event.validate()
+            guard position < Int64.max, event.seq == position + 1, event.seq <= page.highWatermark else {
+                throw RuntimeFailure("Activity page is missing or repeating observations")
+            }
+            position = event.seq
+        }
+        guard next.seq == position, page.hasMore == (position < page.highWatermark),
+              !page.hasMore || !page.events.isEmpty else { throw RuntimeFailure("Activity page did not advance") }
+        let recover = page.gap || page.reset
+        var retained = recover ? [] : observations
+        retained.append(contentsOf: page.events)
+        let combinedCount = retained.count
+        // Also drop observations explicitly no longer retained by the runtime.
+        retained = Array(retained.filter { $0.seq > page.droppedThrough }.suffix(512))
+        // 512 records × 4224 bytes is a conservative serialized-size ceiling;
+        // additionally enforce a 2 MiB serialized budget (not an RSS claim).
+        var cost = 0
+        var count = 0
+        for event in retained.reversed() {
+            let size = try activityWireSize(event)
+            if cost + size > 2 * 1024 * 1024 { break }
+            cost += size; count += 1
+        }
+        observations = Array(retained.suffix(count)); cursor = page.nextCursor; hasMore = page.hasMore
+        historyTruncated = historyTruncated || recover || page.droppedThrough > 0 || count < combinedCount
+        if recover { recoveryCount += 1 }
+        return recover
+    }
+    private static func position(_ cursor: String) throws -> (stream: String, seq: Int64) {
+        let parts = cursor.split(separator: ":", omittingEmptySubsequences: false)
+        guard cursor.utf8.count <= 80, parts.count == 2, let stream = UUID(uuidString: String(parts[0])),
+              stream.uuidString.lowercased() == parts[0], let seq = Int64(parts[1]), seq >= 0,
+              String(seq) == parts[1] else { throw RuntimeFailure("Invalid activity cursor") }
+        return (String(parts[0]), seq)
+    }
+}
+
+public struct ActivityTarget: Equatable, Sendable {
+    public let sessionID: String
+    public let projectID: String
+    public let fileID: String?
+    public let areaID: String?
+    public let revision: String?
+}
+
+public enum ActivityAttribution {
+    /// No prefix/name matching. Unknown sessions cannot establish workspace ownership.
+    /// Partial, stale, missing and ambiguous membership never establishes an area.
+    public static func resolve(_ events: [ActivityObservation], sessions: [SessionRecord],
+                               projectID: String, revision: String?, membership: [String: [GraphFile]],
+                               membershipComplete: Bool) -> [Int64: ActivityTarget] {
+        let owners = Dictionary(grouping: sessions, by: \.id)
+        var areasByFile: [String: Set<String>] = [:]
+        if membershipComplete, revision != nil {
+            for (area, files) in membership {
+                for file in files { areasByFile[file.id, default: []].insert(area) }
+            }
+        }
+        var result: [Int64: ActivityTarget] = [:]
+        for event in events where event.projectID == projectID {
+            guard let records = owners[event.sessionID], records.count == 1,
+                  let owner = records.first, event.belongs(to: owner) else { continue }
+            // Source/kind validation also protects direct callers outside the timeline.
+            guard (try? event.validate()) != nil else { continue }
+            let graphID = event.fileID.flatMap { WorkspaceFileIdentity.graphFileID(projectID: projectID, reviewFileID: $0) }
+            let areas = graphID.flatMap { areasByFile[$0] } ?? []
+            let area = areas.count == 1 ? areas.first : nil
+            result[event.seq] = ActivityTarget(sessionID: event.sessionID, projectID: projectID,
+                                               fileID: graphID, areaID: area, revision: area == nil ? nil : revision)
+        }
+        return result
+    }
+}
+
+public protocol ActivityLoading: Sendable {
+    func activity(cursor: String?) async throws -> ActivityPage
+}
+public struct RuntimeActivityLoader: ActivityLoading {
+    public let client: RuntimeClient
+    public init(client: RuntimeClient) { self.client = client }
+    public func activity(cursor: String?) async throws -> ActivityPage { try await client.activity(cursor: cursor) }
+}

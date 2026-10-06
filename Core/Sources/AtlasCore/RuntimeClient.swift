@@ -1,0 +1,202 @@
+import Foundation
+import Darwin
+
+/// Thread safety: every mutable property is confined to `queue`. Pipe reads/writes use
+/// separate queues so backpressure cannot block request deadlines or the main actor.
+public final class RuntimeClient: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "dev.atlas.runtime.state")
+    private let writes = DispatchQueue(label: "dev.atlas.runtime.writes")
+    private let process = Process()
+    private let input = Pipe()
+    private let output = Pipe()
+    private let diagnostic = Pipe()
+    private var pending: [String: CheckedContinuation<JSONValue, any Error>] = [:]
+    private var framer = LineFramer()
+    private var closed = false
+    private var stderr = Data()
+    private var graphVersion = 1
+    private var graphConfigurationAvailable = false
+    private var graphCoverageAvailable = false
+    private var activityAvailable = false
+    private var integrationPreflightAvailable = false
+    private var integrationMergeAvailable = false
+    // Keep the wire slot even after an advisory timeout. A late response releases
+    // it; polling cannot pile up requests behind a delayed observation read.
+    private var activityRequestID: String?
+
+    public init(executable: URL, dataDirectory: URL) throws {
+        process.executableURL = executable
+        process.arguments = ["serve", "--data-dir", dataDirectory.path]
+        process.standardInput = input
+        process.standardOutput = output
+        process.standardError = diagnostic
+        // Finder launches have a minimal PATH. Preserve inherited credentials/HOME and
+        // add common installation directories without invoking a login shell.
+        var environment = ProcessInfo.processInfo.environment
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        environment["PATH"] = [environment["PATH"] ?? "/usr/bin:/bin", "\(home)/.local/bin", "\(home)/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin"].joined(separator: ":")
+        process.environment = environment
+        try process.run()
+        try? input.fileHandleForReading.close()
+        try? output.fileHandleForWriting.close()
+        try? diagnostic.fileHandleForWriting.close()
+        read(output.fileHandleForReading, isDiagnostic: false)
+        read(diagnostic.fileHandleForReading, isDiagnostic: true)
+    }
+
+    private func read(_ handle: FileHandle, isDiagnostic: Bool) {
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var buffer = [UInt8](repeating: 0, count: 8192)
+            while true {
+                let count = Darwin.read(handle.fileDescriptor, &buffer, buffer.count)
+                if count > 0 {
+                    let data = Data(buffer.prefix(count))
+                    self?.queue.async { [weak self] in self?.received(data, isDiagnostic: isDiagnostic) }
+                } else if count < 0 && errno == EINTR { continue }
+                else {
+                    if !isDiagnostic {
+                        self?.queue.async { [weak self] in
+                            guard let self else { return }
+                            self.fail(RuntimeFailure("Runtime disconnected. \(String(decoding: self.stderr, as: UTF8.self)) Workspaces retained."))
+                        }
+                    }
+                    break
+                }
+            }
+        }
+    }
+    private func received(_ data: Data, isDiagnostic: Bool) {
+        if isDiagnostic { stderr.append(data); if stderr.count > 8192 { stderr = Data(stderr.suffix(8192)) }; return }
+        guard !closed else { return }
+        do {
+            for frame in try framer.append(data) {
+                let response = try JSONDecoder().decode(RPCResponse.self, from: frame)
+                guard response.version == 1 else { throw RuntimeFailure("Incompatible runtime protocol \(response.version)") }
+                if response.id == activityRequestID { activityRequestID = nil }
+                guard let continuation = pending.removeValue(forKey: response.id) else { continue }
+                if let error = response.error { continuation.resume(throwing: RuntimeFailure(error.message, code: error.code)) }
+                else if let result = response.result { continuation.resume(returning: result) }
+                else { continuation.resume(throwing: RuntimeFailure("Runtime returned an empty response")) }
+            }
+        } catch { fail(error) }
+    }
+    private func fail(_ error: any Error) {
+        guard !closed else { return }
+        closed = true
+        let waiting = pending.values
+        pending.removeAll()
+        activityRequestID = nil
+        for continuation in waiting { continuation.resume(throwing: error) }
+        try? input.fileHandleForWriting.close()
+        if process.isRunning { process.terminate() }
+    }
+    public func request(_ method: String, params: JSONValue = .object([:]), timeout: TimeInterval = 15) async throws -> JSONValue {
+        let id = UUID().uuidString
+        var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
+        bytes.append(10)
+        guard bytes.count <= 65536 else { throw RuntimeFailure("Request exceeds 64 KiB") }
+        let frame = bytes
+        return try await withCheckedThrowingContinuation { continuation in
+            queue.async { [self] in
+                guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Restart Atlas to reconnect.")); return }
+                if method == "activity.read", activityRequestID != nil {
+                    continuation.resume(throwing: RuntimeFailure("Previous activity read is still pending.")); return
+                }
+                let expiredActivity = activityRequestID.map { pending[$0] == nil ? 1 : 0 } ?? 0
+                guard pending.count + expiredActivity < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                pending[id] = continuation
+                if method == "activity.read" { activityRequestID = id }
+                writes.async { [self] in
+                    do { try input.fileHandleForWriting.write(contentsOf: frame) }
+                    catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
+                }
+                queue.asyncAfter(deadline: .now() + timeout) { [self] in
+                    guard pending[id] != nil else { return }
+                    if method == "activity.read" {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Activity read timed out; waiting for its response. Terminal controls remain available."))
+                    } else {
+                        fail(RuntimeFailure("Runtime request '\(method)' timed out; connection closed and workspaces retained."))
+                    }
+                }
+            }
+        }
+    }
+    public func handshake() async throws {
+        let hello = try await request("hello")
+        guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Atlas runtime") }
+        let configurationAvailable: Bool
+        if case .array(let capabilities) = hello["capabilities"] { configurationAvailable = capabilities.contains(.string("project_graph_configuration")) } else { configurationAvailable = false }
+        let version: Int
+        if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("project_graph_generations")) { version = 2 } else { version = 1 }
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                graphVersion = version
+                graphConfigurationAvailable = configurationAvailable
+                if case .array(let capabilities) = hello["capabilities"] {
+                    activityAvailable = capabilities.contains(.string("activity_stream_v1"))
+                    integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
+                    integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
+                    graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
+                }
+                continuation.resume()
+            }
+        }
+    }
+    public func graphSchemaVersion() async -> Int {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: graphVersion) }
+        }
+    }
+    public func supportsGraphCoverage() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: graphCoverageAvailable) }
+        }
+    }
+    public func supportsIntegrationPreflight() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: integrationPreflightAvailable) }
+        }
+    }
+    public func supportsIntegrationMerge() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: integrationMergeAvailable) }
+        }
+    }
+    /// Journals and starts a merge; returns at once. Repeating `requestID` returns the
+    /// first attempt instead of merging again.
+    public func startMerge(sessionID: String, targetRef: String, expectedSource: String, expectedTarget: String,
+                           requestID: String, skipHooks: Bool) async throws -> IntegrationAttempt {
+        try await request("session.integration.merge", params: .object([
+            "id": .string(sessionID), "target_ref": .string(targetRef), "expected_source": .string(expectedSource),
+            "expected_target": .string(expectedTarget), "request_id": .string(requestID), "skip_hooks": .bool(skipHooks),
+        ]), timeout: 15).decode(IntegrationAttempt.self)
+    }
+    public func mergeStatus(requestID: String) async throws -> IntegrationAttempt {
+        try await request("session.integration.status", params: .object(["request_id": .string(requestID)]), timeout: 10)
+            .decode(IntegrationAttempt.self)
+    }
+    public func supportsGraphConfiguration() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: graphConfigurationAvailable) }
+        }
+    }
+    public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot").decode(RuntimeSnapshot.self) }
+    public func supportsActivity() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: activityAvailable) }
+        }
+    }
+    public func activity(cursor: String?) async throws -> ActivityPage {
+        var params: [String: JSONValue] = ["limit": .number(128)]
+        if let cursor { params["cursor"] = .string(cursor) }
+        return try await request("activity.read", params: .object(params), timeout: 5).decode(ActivityPage.self)
+    }
+    public func shutdown() async throws {
+        _ = try await request("shutdown", timeout: 30)
+        queue.async { [self] in fail(RuntimeFailure("Atlas shut down")) }
+    }
+    deinit {
+        try? input.fileHandleForWriting.close()
+        if process.isRunning { process.terminate() }
+    }
+}

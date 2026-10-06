@@ -1,0 +1,491 @@
+import AppKit
+import AtlasCore
+import AtlasTerminal
+import Combine
+import SwiftUI
+
+enum AtlasSection: String, CaseIterable, Identifiable {
+    case map = "Code map"
+    case agents = "Agents"
+    case changes = "Changes"
+    case plan = "Build plan"
+    var id: String { rawValue }
+    var icon: String {
+        switch self {
+        case .map: return "square.grid.2x2"
+        case .agents: return "terminal"
+        case .changes: return "arrow.triangle.branch"
+        case .plan: return "list.bullet.rectangle"
+        }
+    }
+}
+
+struct AtlasProject: Identifiable, Codable, Equatable {
+    let id: UUID
+    let name: String
+    let path: String
+    let isDemo: Bool
+
+    static let demo = AtlasProject(
+        id: UUID(uuidString: "A71A5000-0000-0000-0000-000000000001")!,
+        name: "payments", path: "Example project", isDemo: true
+    )
+}
+
+enum AgentState: String {
+    case working = "Working"
+    case attention = "Needs input"
+    case review = "Ready for review"
+    var color: Color {
+        switch self {
+        case .working: return AtlasTheme.accent
+        case .attention: return AtlasTheme.amber
+        case .review: return AtlasTheme.blue
+        }
+    }
+}
+
+struct AgentSession: Identifiable {
+    let id: String
+    let provider: String
+    let monogram: String
+    let task: String
+    let area: String
+    let state: AgentState
+    let detail: String
+    let workspace: String
+    let files: Int
+    let activity: [String]
+    let terminal: String
+}
+
+struct CodeArea: Identifiable {
+    let id: String
+    let name: String
+    let subtitle: String
+    let icon: String
+    let color: Color
+    let files: [String]
+    let fileCount: Int
+    let agentID: String?
+}
+
+struct TaskDraft: Identifiable, Codable {
+    let id: UUID
+    let projectID: UUID
+    let title: String
+    let provider: String
+    let createdAt: Date
+    let requestedScope: TaskScope?
+    init(id: UUID, projectID: UUID, title: String, provider: String, createdAt: Date, requestedScope: TaskScope? = nil) {
+        self.id = id; self.projectID = projectID; self.title = title; self.provider = provider; self.createdAt = createdAt; self.requestedScope = requestedScope
+    }
+}
+
+@MainActor
+final class AtlasStore: ObservableObject {
+    @Published var section: AtlasSection = .map
+    @Published var selectedProjectID = AtlasProject.demo.id {
+        didSet { workspace.focus(.project(selectedProjectID.uuidString.lowercased())) }
+    }
+    @Published var selectedAgentID = "claude-demo"
+    @Published var showNewTask = false
+    @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
+    func beginTask(projectID: String? = nil, areaID: String? = nil) {
+        newTaskContext = projectID.map { TaskCreationContext(projectID: $0, areaID: areaID) }
+            ?? TaskCreationContext.resolve(selection: workspace.state.selection, canvasScope: workspace.state.canvasScope)
+        showNewTask = true
+    }
+    @Published var showAttention = false
+    @Published var projects: [AtlasProject] = [.demo]
+    @Published var drafts: [TaskDraft] = []
+
+    let workspace = WorkspaceModel()
+    let terminalRegistry = TerminalRegistry()
+    let sessionReviews = SessionReviewModel()
+    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews)
+    private var workspaceObservation: AnyCancellable?
+    private var inspectionObservation: AnyCancellable?
+    private var reviewObservation: AnyCancellable?
+    var liveSessions: [SessionRecord] { workspace.sessions }
+    @Published var providers: [ProviderDescriptor] = []
+    @Published private(set) var terminalFocusRequest: UInt64 = 0
+    @Published private(set) var terminalFocusSessionID: String?
+    func focusTerminal(sessionID: String) {
+        guard liveSessions.contains(where: { $0.id == sessionID }) else { return }
+        workspace.select(.session(sessionID))
+        workspace.setDetailTab(.terminal, sessionID: sessionID)
+        terminalFocusSessionID = sessionID
+        terminalFocusRequest &+= 1
+    }
+    var selectedLiveSessionID: String? {
+        get { workspace.state.selection.sessionID }
+        set { workspace.select(newValue.map(WorkspaceSelection.session) ?? .none) }
+    }
+    @Published var runtimeError: String?
+    /// G13-B: latest merge attempt per session, completed targets per session, and
+    /// request errors that never reached the journal.
+    @Published private(set) var mergeAvailable = false
+    @Published private(set) var mergeAttempts: [String: IntegrationAttempt] = [:]
+    @Published private(set) var integratedTargets: [String: [String]] = [:]
+    @Published private(set) var mergeErrors: [String: String] = [:]
+    private var mergePolls: [String: Task<Void, Never>] = [:]
+    @Published var runtimeReady = false
+    @Published var busy = false
+    private(set) var client: RuntimeClient?
+    private var polling: Task<Void, Never>?
+    private var shuttingDown = false
+    private let defaults = UserDefaults.standard
+    private let projectsKey = "atlas.projects.v1"
+    private let draftsKey = "atlas.drafts.v1"
+
+    init() {
+        terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
+        workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        workspace.onPresentationChange = { [weak self] in self?.inspections.syncSelection() }
+        polling = Task { [weak self] in
+            guard let self else { return }
+            do {
+                guard let executable = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
+                    throw RuntimeFailure("The bundled Atlas runtime is missing. Rebuild Atlas using Xcode.")
+                }
+                var directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+                    .appendingPathComponent(Bundle.main.bundleIdentifier ?? "dev.thenoonlight.atlas", isDirectory: true)
+                var importPreferences = true
+                #if DEBUG
+                if let fixture = ProcessInfo.processInfo.environment["ATLAS_TEST_DATA_DIR"], fixture.hasPrefix("/") {
+                    directory = URL(fileURLWithPath: fixture, isDirectory: true)
+                    importPreferences = false
+                }
+                #endif
+                workspace.configureLayoutStorage(dataDirectory: directory)
+                if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
+                    selectedProjectID = projectID
+                }
+                let client = try RuntimeClient(executable: executable, dataDirectory: directory)
+                self.client = client
+                try await client.handshake()
+                self.providers = try await client.request("providers").decode([ProviderDescriptor].self)
+                do { if importPreferences { try await self.importLegacy(using: client) } }
+                catch { self.runtimeError = error.localizedDescription }
+                self.mergeAvailable = await client.supportsIntegrationMerge()
+                self.runtimeReady = true
+                self.inspections.start(client: client)
+                while !Task.isCancelled && !self.shuttingDown {
+                    try await self.refresh()
+                    try await Task.sleep(for: .seconds(1))
+                }
+            } catch is CancellationError { }
+            catch {
+                if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
+            }
+        }
+    }
+
+    var selectedProject: AtlasProject { projects.first { $0.id == selectedProjectID } ?? .demo }
+    var sessions: [AgentSession] { selectedProject.isDemo ? Self.demoSessions : [] }
+    var selectedAgent: AgentSession? { sessions.first { $0.id == selectedAgentID } }
+    var projectDrafts: [TaskDraft] {
+        drafts.filter { draft in
+            draft.projectID == selectedProjectID && WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: liveSessions)
+        }
+    }
+    var projectSessions: [SessionRecord] { liveSessions.filter { UUID(uuidString: $0.projectID) == selectedProjectID } }
+    var selectedLiveSession: SessionRecord? { workspace.selectedSession }
+    var dockSessions: [SessionRecord] { workspace.dockSessions }
+    var historySessions: [SessionRecord] { workspace.historySessions }
+    var attentionSessions: [SessionRecord] { liveSessions.filter { $0.attention && !$0.isArchived } }
+    var activeSessionCount: Int { liveSessions.filter { $0.state.isActive }.count }
+
+    func projectName(for session: SessionRecord) -> String {
+        projects.first { $0.id == UUID(uuidString: session.projectID) }?.name ?? "Unavailable project"
+    }
+    func selectAgent(_ id: String) {
+        selectedProjectID = AtlasProject.demo.id; selectedAgentID = id
+        workspace.select(.none)
+    }
+    func selectLiveSession(_ session: SessionRecord) {
+        selectedLiveSessionID = session.id
+        showAttention = false
+    }
+    func refresh() async throws {
+        guard let client else { return }
+        let activityRecovery = inspections.activityRecoveryToken
+        let snapshot = try await client.snapshot()
+        let records = try snapshot.projects.map { record in
+            guard let id = UUID(uuidString: record.id) else { throw RuntimeFailure("Invalid project identity in storage") }
+            return AtlasProject(id: id, name: record.name, path: record.path, isDemo: false)
+        }
+        let savedDrafts = try snapshot.drafts.map { record in
+            guard let id = UUID(uuidString: record.id), let projectID = UUID(uuidString: record.projectID) else { throw RuntimeFailure("Invalid draft identity in storage") }
+            return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope)
+        }
+        projects = [.demo] + records
+        drafts = savedDrafts
+        workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
+        inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
+        if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
+        terminalRegistry.update(client: client, sessions: snapshot.sessions)
+        absorb(snapshot.integrations)
+    }
+
+    // MARK: Merge (G13-B)
+
+    /// Starts an explicit merge of the exact commits a clean check reported. The runtime
+    /// re-checks them before writing; the request ID makes a lost reply safe to recover.
+    func merge(check: IntegrationPreflight, skipHooks: Bool) {
+        guard mergeAvailable, let client, check.canMerge, let source = check.sourceCommit,
+              let target = check.targetCommit, let targetRef = check.targetRef,
+              mergeAttempts[check.sessionID]?.state.isPending != true else { return }
+        let sessionID = check.sessionID
+        let requestID = UUID().uuidString.lowercased()
+        mergeErrors[sessionID] = nil
+        Task {
+            do {
+                publish(try await client.startMerge(sessionID: sessionID, targetRef: targetRef, expectedSource: source,
+                                                    expectedTarget: target, requestID: requestID, skipHooks: skipHooks))
+                track(requestID)
+            } catch {
+                // The attempt may have been journaled before the reply was lost; the same
+                // request ID finds it rather than starting a second merge.
+                if let attempt = try? await client.mergeStatus(requestID: requestID) {
+                    publish(attempt); track(requestID)
+                } else {
+                    mergeErrors[sessionID] = error.localizedDescription
+                }
+            }
+        }
+    }
+    /// Reads a finished attempt's detail and output, which snapshots omit.
+    func loadMergeDetails(sessionID: String) {
+        guard let attempt = mergeAttempts[sessionID], attempt.detail == nil, attempt.output == nil else { return }
+        track(attempt.requestID)
+    }
+    private func track(_ requestID: String) {
+        guard mergePolls[requestID] == nil, let client else { return }
+        mergePolls[requestID] = Task { [weak self] in
+            var failures = 0
+            while !Task.isCancelled, failures < 5 {
+                do {
+                    let attempt = try await client.mergeStatus(requestID: requestID)
+                    self?.publish(attempt)
+                    if !attempt.state.isPending { break }
+                    failures = 0
+                } catch { failures += 1 }
+                try? await Task.sleep(for: .milliseconds(500))
+            }
+            self?.mergePolls[requestID] = nil
+        }
+    }
+    private func publish(_ attempt: IntegrationAttempt) {
+        let previous = mergeAttempts[attempt.sessionID]
+        if let previous, previous.requestID != attempt.requestID, previous.createdAt > attempt.createdAt { return }
+        mergeAttempts[attempt.sessionID] = attempt
+        if attempt.state == .completed, !(integratedTargets[attempt.sessionID] ?? []).contains(attempt.targetName) {
+            integratedTargets[attempt.sessionID, default: []].append(attempt.targetName)
+        }
+        if previous?.requestID == attempt.requestID, previous?.state.isPending == true, !attempt.state.isPending {
+            // The old check described commits that may have moved; never offer it again.
+            sessionReviews.clearIntegration(sessionID: attempt.sessionID)
+            inspections.refreshReview(sessionID: attempt.sessionID)
+        }
+    }
+    private func absorb(_ attempts: [IntegrationAttempt]) {
+        var targets: [String: [String]] = [:]
+        var latest: [String: IntegrationAttempt] = [:]
+        for attempt in attempts {
+            if attempt.state == .completed, !(targets[attempt.sessionID] ?? []).contains(attempt.targetName) {
+                targets[attempt.sessionID, default: []].append(attempt.targetName)
+            }
+            if latest[attempt.sessionID].map({ $0.createdAt < attempt.createdAt }) ?? true { latest[attempt.sessionID] = attempt }
+        }
+        integratedTargets = targets
+        for (sessionID, attempt) in latest {
+            let current = mergeAttempts[sessionID]
+            // Keep detail/output from status reads for the same unchanged attempt.
+            guard current?.requestID != attempt.requestID || current?.state != attempt.state else { continue }
+            let changed = current?.requestID == attempt.requestID
+            publish(attempt)
+            if attempt.state.isPending || changed { track(attempt.requestID) }
+        }
+    }
+    private func importLegacy(using client: RuntimeClient) async throws {
+        let oldProjects = try defaults.data(forKey: projectsKey).map { try JSONDecoder().decode([AtlasProject].self, from: $0) } ?? []
+        let oldDrafts = try defaults.data(forKey: draftsKey).map { try JSONDecoder().decode([TaskDraft].self, from: $0) } ?? []
+        let projectValues: [JSONValue] = oldProjects.filter { !$0.isDemo }.map {
+            .object(["id": .string($0.id.uuidString.lowercased()), "name": .string($0.name), "path": .string($0.path)])
+        }
+        let draftValues: [JSONValue] = oldDrafts.filter { $0.projectID != AtlasProject.demo.id }.map {
+            .object(["id": .string($0.id.uuidString.lowercased()), "project_id": .string($0.projectID.uuidString.lowercased()), "title": .string($0.title), "provider": .string($0.provider), "created_at": .number($0.createdAt.timeIntervalSince1970 * 1000)])
+        }
+        _ = try await client.request("legacy.import", params: .object(["projects": .array(projectValues), "drafts": .array(draftValues)]), timeout: 60)
+        // Original preferences, including demo drafts, remain intact as a migration backup.
+    }
+    private func perform(_ operation: @escaping @MainActor (RuntimeClient) async throws -> Void) {
+        guard runtimeReady, let client, !busy else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do { try await operation(client); try await refresh() }
+            catch { runtimeError = error.localizedDescription }
+        }
+    }
+    func addProject() {
+        guard runtimeReady else { runtimeError = "The runtime is not connected."; return }
+        let panel = NSOpenPanel()
+        panel.title = "Add a Git project to Atlas"
+        panel.message = "Choose a local Git repository with an initial commit."
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
+        panel.prompt = "Add Project"
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        perform { client in
+            let result = try await client.request("project.add", params: .object(["path": .string(url.path)]))
+            if let value = result["id"].string, let id = UUID(uuidString: value) { self.selectedProjectID = id }
+            self.section = .agents
+        }
+    }
+    func saveDraft(title: String, provider: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil) {
+        let destination = requestedProjectID ?? selectedProjectID
+        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo else { runtimeError = "Choose a registered Git project."; return }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        do { try requestedScope?.validate(projectID: destination.uuidString.lowercased()) }
+        catch { runtimeError = error.localizedDescription; return }
+        let projectID = destination.uuidString.lowercased()
+        perform { client in
+            _ = try await client.request("draft.save", params: .object(["id": .string(UUID().uuidString.lowercased()), "project_id": .string(projectID), "title": .string(title), "provider": .string(provider), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null]))
+            self.showNewTask = false; self.section = .agents
+        }
+    }
+    func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil) {
+        let destination = requestedProjectID ?? selectedProjectID
+        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, let program = providers.first(where: { $0.name == "Claude Code" })?.program else { return }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        do { try requestedScope?.validate(projectID: destination.uuidString.lowercased()) }
+        catch { runtimeError = error.localizedDescription; return }
+        let projectID = destination.uuidString.lowercased()
+        let draftID = UUID().uuidString.lowercased()
+        let sessionID = UUID().uuidString.lowercased()
+        perform { client in
+            _ = try await client.request("draft.save", params: .object([
+                "id": .string(draftID), "project_id": .string(projectID), "title": .string(title), "provider": .string("Claude Code"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
+            ]))
+            self.showNewTask = false; self.section = .agents
+            let result = try await client.request("session.start", params: .object([
+                "id": .string(sessionID), "project_id": .string(projectID), "draft_id": .string(draftID),
+                "title": .string(title), "provider": .string("Claude Code"), "program": .string(program),
+                "args": .array([]), "integration": .string("claude_hooks"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
+            ]))
+            self.selectedLiveSessionID = result["id"].string
+        }
+    }
+    func removeProject(_ project: AtlasProject) {
+        guard !project.isDemo else { return }
+        perform { client in
+            _ = try await client.request("project.remove", params: .object(["id": .string(project.id.uuidString.lowercased())]))
+            if self.selectedProjectID == project.id { self.selectedProjectID = AtlasProject.demo.id }
+        }
+    }
+    func removeDraft(_ id: UUID) {
+        perform { client in _ = try await client.request("draft.remove", params: .object(["id": .string(id.uuidString.lowercased())])) }
+    }
+    func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false) {
+        perform { client in
+            let result = try await client.request("session.start", params: .object([
+                "id": .string(launchID.uuidString.lowercased()), "project_id": .string(draft.projectID.uuidString.lowercased()),
+                "draft_id": .string(draft.id.uuidString.lowercased()),
+                "integration": observeClaude ? .string("claude_hooks") : observeCodex ? .string("codex_hooks") : .null,
+                "title": .string(draft.title), "provider": .string(provider), "program": .string(program), "args": .array(args.map(JSONValue.string)),
+                "requested_scope": try draft.requestedScope.map(JSONValue.encode) ?? .null
+            ]))
+            self.selectedLiveSessionID = result["id"].string
+            self.section = .agents
+        }
+    }
+    func control(_ method: String, id: String) {
+        perform { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
+    }
+    func restoreSession(_ session: SessionRecord) {
+        perform { client in
+            _ = try await client.request("session.archive", params: .object(["id": .string(session.id), "archived": .bool(false)]))
+        }
+    }
+    func removeSession(_ session: SessionRecord) {
+        guard runtimeReady, !busy else { return }
+        if session.state.isActive {
+            let alert = NSAlert()
+            alert.messageText = "Stop and remove this session?"
+            alert.informativeText = "“\(session.title)” still has a live process. Only this session will stop. Its workspace, changes and history will be kept; restore it from Removed in the Agents sidebar."
+            alert.addButton(withTitle: "Stop and Remove")
+            alert.addButton(withTitle: "Cancel")
+            alert.alertStyle = .warning
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        perform { client in
+            // Recheck the authoritative identity; navigation never invokes this path.
+            var snapshot: RuntimeSnapshot = try await client.request("snapshot").decode(RuntimeSnapshot.self)
+            if let current = snapshot.sessions.first(where: { $0.id == session.id }), current.state.isActive {
+                if current.state != .stopping {
+                    _ = try await client.request("session.stop", params: .object(["id": .string(session.id)]))
+                }
+                for _ in 0..<100 {
+                    try await Task.sleep(for: .milliseconds(100))
+                    snapshot = try await client.request("snapshot").decode(RuntimeSnapshot.self)
+                    if snapshot.sessions.first(where: { $0.id == session.id })?.state.isActive != true { break }
+                }
+            }
+            _ = try await client.request("session.archive", params: .object(["id": .string(session.id), "archived": .bool(true)]))
+            if self.selectedLiveSessionID == session.id { self.workspace.closeInspector() }
+        }
+    }
+    func shutdown() async {
+        guard !shuttingDown else { return }
+        workspace.persistLayout()
+        shuttingDown = true; runtimeReady = false; polling?.cancel()
+        inspections.shutdown()
+        do { try await client?.shutdown() }
+        catch { runtimeError = error.localizedDescription }
+        terminalRegistry.dispose()
+        sessionReviews.reconcile(sessionIDs: [])
+    }
+
+    func openDocumentation() {
+        if let url = Bundle.main.url(forResource: "README", withExtension: "md") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    static let demoSessions: [AgentSession] = [
+        AgentSession(id: "claude-demo", provider: "Claude Code", monogram: "C",
+                     task: "Fix duplicate payment retries", area: "Payments", state: .attention,
+                     detail: "Should a retry reuse the original idempotency key?", workspace: "fix/payment-retries",
+                     files: 3, activity: ["Read billing/retry.py", "Edited billing/stripe.py", "Asked for your input"],
+                     terminal: "$ claude\n› Fix duplicate payment retries\n\nRead billing/retry.py\nRead billing/stripe.py\n\n? Should a retry reuse the original\n  idempotency key?\n\nWaiting for your response…"),
+        AgentSession(id: "codex-demo", provider: "Codex", monogram: "O",
+                     task: "Validate webhook signatures", area: "API", state: .working,
+                     detail: "Running webhook tests", workspace: "fix/webhook-signatures",
+                     files: 2, activity: ["Read api/webhooks.py", "Added a regression test", "Running pytest tests/test_webhooks.py"],
+                     terminal: "$ pytest tests/test_webhooks.py\n\ncollected 12 items\n\ntests/test_webhooks.py ........\n\nRunning tests…"),
+        AgentSession(id: "gemini-demo", provider: "Gemini CLI", monogram: "G",
+                     task: "Cover expired session tokens", area: "Accounts", state: .review,
+                     detail: "Changes ready for your review", workspace: "test/expired-tokens",
+                     files: 2, activity: ["Read auth/session.py", "Updated tests/test_session.py", "8 tests passed"],
+                     terminal: "$ pytest tests/test_session.py\n\ncollected 8 items\ntests/test_session.py ........\n\n8 passed in 0.42s\n\nReady for review.")
+    ]
+
+    static let areas: [CodeArea] = [
+        CodeArea(id: "payments", name: "Payments", subtitle: "Charges, retries & billing", icon: "creditcard",
+                 color: AtlasTheme.amber, files: ["billing/retry.py", "billing/stripe.py", "tests/test_retry.py"], fileCount: 14, agentID: "claude-demo"),
+        CodeArea(id: "api", name: "API", subtitle: "Routes & webhooks", icon: "arrow.left.arrow.right",
+                 color: AtlasTheme.accent, files: ["api/routes.py", "api/webhooks.py", "api/schemas.py"], fileCount: 9, agentID: "codex-demo"),
+        CodeArea(id: "accounts", name: "Accounts", subtitle: "Identity & sessions", icon: "person.crop.circle",
+                 color: AtlasTheme.blue, files: ["auth/session.py", "auth/tokens.py", "tests/test_session.py"], fileCount: 11, agentID: "gemini-demo"),
+        CodeArea(id: "data", name: "Data", subtitle: "Models & persistence", icon: "externaldrive",
+                 color: AtlasTheme.purple, files: ["db/models.py", "db/connection.py", "db/migrations/"], fileCount: 8, agentID: nil),
+        CodeArea(id: "interface", name: "Interface", subtitle: "Screens & components", icon: "rectangle.on.rectangle",
+                 color: AtlasTheme.blue, files: ["app/dashboard.tsx", "app/checkout.tsx", "ui/components/"], fileCount: 18, agentID: nil),
+        CodeArea(id: "shared", name: "Shared", subtitle: "Infrastructure & utilities", icon: "square.stack.3d.up",
+                 color: AtlasTheme.muted, files: ["utils/logger.py", "config/settings.py", "scripts/check.sh"], fileCount: 7, agentID: nil)
+    ]
+}

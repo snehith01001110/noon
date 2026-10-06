@@ -1,0 +1,843 @@
+//! Codex 0.160.0 structured metadata. No transcript, shell or patch inference.
+use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
+use anyhow::{bail, Result};
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+use std::{
+    collections::{BTreeMap, BTreeSet, VecDeque},
+    io::Read,
+    os::unix::{net::UnixDatagram, process::CommandExt},
+    path::Path,
+    process::{Command, Stdio},
+    time::{Duration, Instant},
+};
+
+const PACKET_BYTES: usize = 2048;
+const TRACKING_LIMIT: usize = 256;
+const EVENTS: [&str; 7] = [
+    "SessionStart",
+    "UserPromptSubmit",
+    "PreToolUse",
+    "PermissionRequest",
+    "PostToolUse",
+    "Stop",
+    "Interrupt",
+];
+
+// A known contract is required, rather than treating newer version numbers as
+// compatible. These probes never start an agent or change its configuration.
+pub fn supported(program: &Path) -> bool {
+    let deadline = Instant::now() + Duration::from_millis(450);
+    probe(program, &["--version"], deadline).is_some_and(|s| s.trim() == "codex-cli 0.160.0")
+        && probe(program, &["--help"], deadline).is_some_and(|s| {
+            s.contains("--no-daemon") && s.contains("--config") && s.contains("[PROMPT]")
+        })
+        && probe(program, &["features", "list"], deadline).is_some_and(|s| {
+            s.lines().any(|line| {
+                let fields: Vec<_> = line.split_whitespace().collect();
+                fields == ["hooks", "stable", "true"]
+            })
+        })
+}
+pub(crate) fn probe(program: &Path, args: &[&str], deadline: Instant) -> Option<String> {
+    use std::os::fd::AsRawFd;
+    if Instant::now() >= deadline {
+        return None;
+    }
+    let mut child = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .process_group(0)
+        .spawn()
+        .ok()?;
+    let Some(mut stdout) = child.stdout.take() else {
+        stop_probe(&mut child);
+        return None;
+    };
+    let fd = stdout.as_raw_fd();
+    let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
+    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+        stop_probe(&mut child);
+        return None;
+    }
+    let mut bytes = Vec::new();
+    loop {
+        let mut buf = [0; 4096];
+        match stdout.read(&mut buf) {
+            Ok(n) => bytes.extend_from_slice(&buf[..n]),
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {}
+            Err(_) => {
+                stop_probe(&mut child);
+                return None;
+            }
+        }
+        if bytes.len() > 16 * 1024 || Instant::now() >= deadline {
+            // Still an owned, unreaped process: also clean up probe descendants.
+            stop_probe(&mut child);
+            return None;
+        }
+        // Observe exit without reaping: the leader PID/process-group ID must
+        // remain ours until any inherited descendants have been terminated.
+        let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+        let result = unsafe {
+            libc::waitid(
+                libc::P_PID,
+                child.id(),
+                &mut info,
+                libc::WEXITED | libc::WNOHANG | libc::WNOWAIT,
+            )
+        };
+        if result != 0 {
+            stop_probe(&mut child);
+            return None;
+        }
+        if unsafe { info.si_pid() } != 0 {
+            unsafe {
+                libc::kill(-(child.id() as i32), libc::SIGKILL);
+            }
+            let status = child.wait().ok()?;
+            // Drain buffered output after exit without waiting on inherited pipes.
+            loop {
+                match stdout.read(&mut buf) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => {
+                        bytes.extend_from_slice(&buf[..n]);
+                        if bytes.len() > 16 * 1024 {
+                            return None;
+                        }
+                    }
+                }
+            }
+            return status
+                .success()
+                .then(|| String::from_utf8(bytes).ok())
+                .flatten();
+        }
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn stop_probe(child: &mut std::process::Child) {
+    // Only used while the child has not been reaped, so its process group is owned.
+    unsafe {
+        libc::kill(-(child.id() as i32), libc::SIGKILL);
+    }
+    let _ = child.wait();
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Packet {
+    owner: String,
+    thread: String,
+    event: String,
+    tool: String,
+    actor: String,
+    call: Option<String>,
+    turn: Option<String>,
+    root_start: bool,
+    failed: bool,
+}
+impl Packet {
+    fn valid(&self) -> bool {
+        safe_id(&self.owner, 128)
+            && safe_id(&self.thread, 128)
+            && EVENTS.contains(&self.event.as_str())
+            && (self.actor.is_empty() || safe_id(&self.actor, 256))
+            && self.call.as_ref().is_none_or(|s| safe_id(s, 512))
+            && self.turn.as_ref().is_none_or(|s| safe_id(s, 128))
+            && (if matches!(
+                self.event.as_str(),
+                "PreToolUse" | "PermissionRequest" | "PostToolUse"
+            ) {
+                safe_tool(&self.tool)
+            } else {
+                self.tool.is_empty()
+            })
+            && (self.event == "SessionStart" || self.turn.is_some())
+    }
+}
+
+#[derive(Default)]
+struct PendingApproval {
+    candidates: BTreeSet<String>,
+    // An uncorrelated request cannot acquire proof from a later request.
+    unresolved: bool,
+}
+
+pub struct Observer {
+    directory: tempfile::TempDir,
+    socket: UnixDatagram,
+    owner: String,
+    workspace: std::path::PathBuf,
+    thread: Option<String>,
+    turn: Option<String>,
+    seen_turns: VecDeque<String>,
+    closed: bool,
+    state: String,
+    active: BTreeMap<(String, String), String>,
+    uncorrelated: BTreeSet<(String, String)>,
+    pending: BTreeMap<(String, String), PendingApproval>,
+    recent: VecDeque<(String, String, String, String, String)>,
+    gap: bool,
+    gap_reason: &'static str,
+    gap_reported: bool,
+}
+impl Observer {
+    pub fn new(owner: &str, workspace: &Path) -> Result<Self> {
+        let directory = tempfile::Builder::new()
+            .prefix("atlas-codex-")
+            .tempdir_in("/tmp")?;
+        let socket = UnixDatagram::bind(directory.path().join("events.sock"))?;
+        socket.set_nonblocking(true)?;
+        Ok(Self {
+            directory,
+            socket,
+            owner: owner.into(),
+            workspace: workspace.canonicalize()?,
+            thread: None,
+            turn: None,
+            seen_turns: VecDeque::new(),
+            closed: true,
+            state: "connecting".into(),
+            active: BTreeMap::new(),
+            uncorrelated: BTreeSet::new(),
+            pending: BTreeMap::new(),
+            recent: VecDeque::new(),
+            gap: false,
+            gap_reason: "tracking_limit",
+            gap_reported: false,
+        })
+    }
+    pub fn args(&self, prompt: &str) -> Result<Vec<String>> {
+        let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+        let executable = std::env::current_exe()?;
+        let command = format!(
+            "{} codex-event {} {} {}",
+            quote(&executable.to_string_lossy()),
+            quote(&self.directory.path().join("events.sock").to_string_lossy()),
+            quote(&self.owner),
+            quote(&self.workspace.to_string_lossy())
+        );
+        let command = toml::Value::String(command).to_string();
+        let mut args = vec!["--no-daemon".into()];
+        for event in EVENTS {
+            // Codex gathers hook sources per config layer; this invocation layer
+            // adds hooks alongside existing lower-layer hooks. Trust stays normal.
+            args.extend(["-c".into(),format!("hooks.{event}=[{{matcher=\"\",hooks=[{{type=\"command\",command={command},timeout=2}}]}}]")]);
+        }
+        args.extend(["--".into(), prompt.into()]);
+        Ok(args)
+    }
+    pub fn poll(&mut self) -> Vec<Update> {
+        let mut result = Vec::new();
+        let mut bytes = [0; PACKET_BYTES + 1];
+        for _ in 0..16 {
+            let n = match self.socket.recv(&mut bytes) {
+                Ok(n) if n <= PACKET_BYTES => n,
+                Ok(_) => continue,
+                Err(_) => break,
+            };
+            let Ok(p) = serde_json::from_slice::<Packet>(&bytes[..n]) else {
+                continue;
+            };
+            result.extend(self.accept(p));
+        }
+        result
+    }
+    fn accept(&mut self, p: Packet) -> Vec<Update> {
+        if !p.valid() || p.owner != self.owner {
+            return vec![];
+        }
+        if self.thread.is_none() {
+            // UserPromptSubmit permits observation after the user trusts hooks
+            // during an already-open CLI. Tools can never establish the owner.
+            if !p.root_start
+                || !p.actor.is_empty()
+                || !matches!(p.event.as_str(), "SessionStart" | "UserPromptSubmit")
+            {
+                return vec![];
+            }
+            self.thread = Some(p.thread.clone());
+        }
+        if self.thread.as_ref() != Some(&p.thread) {
+            return vec![];
+        }
+        let previous = self.state.clone();
+        if p.event == "SessionStart" {
+            if self.state == "connecting" && p.root_start && p.actor.is_empty() {
+                self.state = "ready".into();
+            }
+            return if previous != self.state {
+                vec![Update::State(self.state.clone())]
+            } else {
+                vec![]
+            };
+        }
+        let turn = p.turn.as_ref().unwrap();
+        if p.event == "UserPromptSubmit" {
+            if !p.root_start || !p.actor.is_empty() || self.seen_turns.contains(turn) {
+                return vec![];
+            }
+            if self.seen_turns.len() == TRACKING_LIMIT {
+                // Never forget an old root turn and later accept its replay.
+                // Stop observing after the lifetime bound; the PTY is independent.
+                self.closed = true;
+                self.turn = None;
+                self.active.clear();
+                self.uncorrelated.clear();
+                self.pending.clear();
+                if !self.gap_reported {
+                    self.gap_reported = true;
+                    return vec![Update::Activity(ClaudeActivity {
+                        kind: "observer_gap".into(),
+                        value: "tracking_limit".into(),
+                        file_id: None,
+                        actor_id: None,
+                        call_id: None,
+                    })];
+                }
+                return vec![];
+            }
+            self.seen_turns.push_back(turn.clone());
+            self.turn = Some(turn.clone());
+            self.closed = false;
+            self.active.clear();
+            self.uncorrelated.clear();
+            self.pending.clear();
+            self.recent.clear();
+            self.gap = false;
+            self.gap_reason = "tracking_limit";
+            self.gap_reported = false;
+            self.state = "working".into();
+        } else if self.turn.as_ref() != Some(turn) || self.closed {
+            return vec![];
+        }
+        let mut out = Vec::new();
+        if let Some(call) = &p.call {
+            let key = (
+                turn.clone(),
+                p.actor.clone(),
+                call.clone(),
+                p.event.clone(),
+                p.tool.clone(),
+            );
+            if self.recent.contains(&key) {
+                return vec![];
+            }
+            if self.recent.len() == TRACKING_LIMIT {
+                self.recent.pop_front();
+            }
+            self.recent.push_back(key);
+        }
+        let mut kind = None;
+        match p.event.as_str() {
+            "PreToolUse" => {
+                kind = Some("tool_started");
+                if let Some(call) = &p.call {
+                    let key = (p.actor.clone(), call.clone());
+                    if let Some(tool) = self.active.get(&key) {
+                        // Reusing an in-flight ID for a different tool must not
+                        // abandon its pending candidates or grow stale sets.
+                        if tool != &p.tool && !self.gap {
+                            self.gap = true;
+                            self.gap_reason = "correlation_conflict";
+                        }
+                    } else if self.active.len() < TRACKING_LIMIT {
+                        self.active.insert(key, p.tool.clone());
+                    } else {
+                        self.gap = true;
+                    }
+                } else {
+                    let key = (p.actor.clone(), p.tool.clone());
+                    if self.uncorrelated.len() < TRACKING_LIMIT || self.uncorrelated.contains(&key)
+                    {
+                        self.uncorrelated.insert(key);
+                    } else {
+                        self.gap = true;
+                    }
+                }
+            }
+            "PermissionRequest" => {
+                kind = Some("approval_requested");
+                let key = (p.actor.clone(), p.tool.clone());
+                if self.pending.len() < TRACKING_LIMIT || self.pending.contains_key(&key) {
+                    let candidates: BTreeSet<_> = self
+                        .active
+                        .iter()
+                        .filter_map(|((actor, call), tool)| {
+                            (actor == &p.actor
+                                && tool == &p.tool
+                                && p.call.as_ref().is_none_or(|id| id == call))
+                            .then_some(call.clone())
+                        })
+                        .collect();
+                    let unresolved = candidates.is_empty()
+                        || (p.call.is_none() && self.uncorrelated.contains(&key));
+                    let candidate_count: usize =
+                        self.pending.values().map(|p| p.candidates.len()).sum();
+                    let pending = self.pending.entry(key).or_default();
+                    pending.unresolved |= unresolved;
+                    let additions = candidates.difference(&pending.candidates).count();
+                    if candidate_count + additions <= TRACKING_LIMIT {
+                        pending.candidates.extend(candidates);
+                    } else {
+                        pending.unresolved = true;
+                        self.gap = true;
+                    }
+                } else {
+                    self.gap = true;
+                }
+                self.state = "approval".into();
+            }
+            "PostToolUse" => {
+                // A return is not a claim of success. No result text is inspected.
+                kind = Some(if p.failed {
+                    "tool_failed"
+                } else {
+                    "tool_finished"
+                });
+                if let Some(call) = &p.call {
+                    let active_key = (p.actor.clone(), call.clone());
+                    if self.active.get(&active_key) == Some(&p.tool) {
+                        self.active.remove(&active_key);
+                        let key = (p.actor.clone(), p.tool.clone());
+                        if let Some(pending) = self.pending.get_mut(&key) {
+                            let known = pending.candidates.remove(call);
+                            if known
+                                && pending.candidates.is_empty()
+                                && !pending.unresolved
+                                && !self.gap
+                            {
+                                self.pending.remove(&key);
+                            }
+                        }
+                    }
+                }
+                if self.pending.is_empty() && !self.gap {
+                    self.state = "working".into();
+                }
+            }
+            "Stop" | "Interrupt" if p.actor.is_empty() => {
+                self.closed = true;
+                self.active.clear();
+                self.uncorrelated.clear();
+                self.pending.clear();
+                self.gap = false;
+                self.state = if p.event == "Stop" { "review" } else { "ready" }.into();
+            }
+            _ => {}
+        }
+        if let Some(kind) = kind {
+            out.push(Update::Activity(ClaudeActivity {
+                kind: kind.into(),
+                value: p.tool,
+                file_id: None,
+                actor_id: (!p.actor.is_empty()).then_some(p.actor),
+                call_id: p.call,
+            }));
+        }
+        if self.gap && !self.gap_reported {
+            self.gap_reported = true;
+            out.push(Update::Activity(ClaudeActivity {
+                kind: "observer_gap".into(),
+                value: self.gap_reason.into(),
+                file_id: None,
+                actor_id: None,
+                call_id: None,
+            }));
+        }
+        if self.state != previous {
+            out.push(Update::State(self.state.clone()));
+        }
+        out
+    }
+}
+
+pub fn forward_hook() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    if args.len() != 5 {
+        bail!("invalid hook arguments");
+    }
+    let mut bytes = Vec::new();
+    std::io::stdin()
+        .take(1024 * 1024 + 1)
+        .read_to_end(&mut bytes)?;
+    if bytes.len() > 1024 * 1024 {
+        return Ok(());
+    }
+    let value: Value = serde_json::from_slice(&bytes)?;
+    let event = value["hook_event_name"].as_str().unwrap_or("");
+    let actor = match value.get("agent_id") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(s)) => s,
+        _ => return Ok(()),
+    };
+    let optional = |name: &str| match value.get(name) {
+        None | Some(Value::Null) => Some(None),
+        Some(Value::String(s)) => Some(Some(s.clone())),
+        _ => None,
+    };
+    let Some(call) = optional("tool_use_id") else {
+        return Ok(());
+    };
+    let Some(turn) = optional("turn_id") else {
+        return Ok(());
+    };
+    let root_start = actor.is_empty()
+        && value["cwd"]
+            .as_str()
+            .and_then(|s| Path::new(s).canonicalize().ok())
+            .zip(Path::new(&args[4]).canonicalize().ok())
+            .is_some_and(|(cwd, root)| cwd == root)
+        && (event == "UserPromptSubmit" || event == "SessionStart" && value["source"] == "startup");
+    let packet = Packet {
+        owner: args[3].clone(),
+        thread: value["session_id"].as_str().unwrap_or("").into(),
+        event: event.into(),
+        tool: value["tool_name"].as_str().unwrap_or("").into(),
+        actor: actor.into(),
+        call,
+        turn,
+        root_start,
+        failed: event == "PostToolUse"
+            && (value["tool_response"]["isError"] == true
+                || value["tool_response"]["is_error"] == true),
+    };
+    if !packet.valid() {
+        return Ok(());
+    }
+    let bytes = serde_json::to_vec(&packet)?;
+    if bytes.len() > PACKET_BYTES {
+        return Ok(());
+    }
+    let socket = UnixDatagram::unbound()?;
+    socket.set_write_timeout(Some(Duration::from_millis(50)))?;
+    let _ = socket.send_to(&bytes, &args[2]);
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    fn packet(event: &str, actor: &str, call: Option<&str>) -> Packet {
+        Packet {
+            owner: "atlas-owner".into(),
+            thread: "provider-thread".into(),
+            event: event.into(),
+            tool: if matches!(event, "PreToolUse" | "PostToolUse" | "PermissionRequest") {
+                "Bash"
+            } else {
+                ""
+            }
+            .into(),
+            actor: actor.into(),
+            call: call.map(str::to_owned),
+            turn: Some("turn-one".into()),
+            root_start: actor.is_empty(),
+            failed: false,
+        }
+    }
+    fn observer() -> (tempfile::TempDir, Observer) {
+        let workspace = tempfile::tempdir().unwrap();
+        let observer = Observer::new("atlas-owner", workspace.path()).unwrap();
+        (workspace, observer)
+    }
+    fn working() -> (tempfile::TempDir, Observer) {
+        let (workspace, mut o) = observer();
+        o.accept(packet("UserPromptSubmit", "", None));
+        (workspace, o)
+    }
+    fn activities(updates: &[Update]) -> Vec<&str> {
+        updates
+            .iter()
+            .filter_map(|u| match u {
+                Update::Activity(a) => Some(a.kind.as_str()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn only_root_start_binds_and_foreign_threads_cannot_change_attention() {
+        let (_workspace, mut o) = observer();
+        for p in [
+            packet("PreToolUse", "", Some("a")),
+            packet("SessionStart", "child", None),
+        ] {
+            assert!(o.accept(p).is_empty());
+            assert!(o.thread.is_none());
+        }
+        let mut wrong_cwd = packet("SessionStart", "", None);
+        wrong_cwd.root_start = false;
+        assert!(o.accept(wrong_cwd).is_empty());
+        o.accept(packet("SessionStart", "", None));
+        assert_eq!(o.state, "ready");
+        o.accept(packet("UserPromptSubmit", "", None));
+        let mut foreign = packet("PermissionRequest", "", None);
+        foreign.thread = "other-thread".into();
+        assert!(o.accept(foreign).is_empty());
+        let mut foreign = packet("Stop", "", None);
+        foreign.owner = "other-owner".into();
+        assert!(o.accept(foreign).is_empty());
+        assert_eq!(o.state, "working");
+    }
+
+    #[test]
+    fn concurrent_actor_calls_and_wrong_tool_returns_preserve_approval() {
+        let (_workspace, mut o) = working();
+        for (actor, call) in [("", "a"), ("", "b"), ("child", "a")] {
+            o.accept(packet("PreToolUse", actor, Some(call)));
+            o.accept(packet("PermissionRequest", actor, None));
+        }
+        let mut wrong = packet("PostToolUse", "", Some("a"));
+        wrong.tool = "apply_patch".into();
+        o.accept(wrong);
+        assert_eq!(o.active.len(), 3);
+        o.accept(packet("PostToolUse", "", Some("a")));
+        o.accept(packet("PostToolUse", "child", Some("a")));
+        assert_eq!(o.state, "approval");
+        o.accept(packet("PostToolUse", "", Some("b")));
+        assert_eq!(o.state, "working");
+        assert!(o.pending.is_empty());
+    }
+
+    #[test]
+    fn uncorrelated_approval_waits_for_root_turn_boundary() {
+        let (_workspace, mut o) = working();
+        o.accept(packet("PermissionRequest", "", None));
+        o.accept(packet("PostToolUse", "", Some("unseen")));
+        o.accept(packet("PostToolUse", "", None));
+        o.accept(packet("Stop", "child", None));
+        assert_eq!(o.state, "approval");
+        o.accept(packet("Stop", "", None));
+        assert_eq!(o.state, "review");
+    }
+
+    #[test]
+    fn duplicate_late_compaction_and_old_turn_events_do_not_reopen_turns() {
+        let (_workspace, mut o) = working();
+        assert_eq!(
+            activities(&o.accept(packet("PreToolUse", "", Some("a")))),
+            ["tool_started"]
+        );
+        assert!(o.accept(packet("PreToolUse", "", Some("a"))).is_empty());
+        let mut compact = packet("SessionStart", "", None);
+        compact.root_start = false;
+        assert!(o.accept(compact).is_empty());
+        o.accept(packet("Interrupt", "", None));
+        assert_eq!(o.state, "ready");
+        assert!(o.accept(packet("PostToolUse", "", Some("a"))).is_empty());
+        assert!(o.accept(packet("UserPromptSubmit", "", None)).is_empty());
+        let mut next = packet("UserPromptSubmit", "", None);
+        next.turn = Some("turn-two".into());
+        o.accept(next);
+        assert!(o.accept(packet("Stop", "", None)).is_empty());
+        assert_eq!(o.state, "working");
+        let mut outside = packet("UserPromptSubmit", "", None);
+        outside.turn = Some("outside-turn".into());
+        outside.root_start = false;
+        assert!(o.accept(outside).is_empty());
+    }
+
+    #[test]
+    fn tracking_pressure_reports_once_and_cannot_clear_untracked_approvals() {
+        let (_workspace, mut o) = working();
+        let mut gaps = 0;
+        for n in 0..TRACKING_LIMIT + 20 {
+            let updates = o.accept(packet("PreToolUse", "", Some(&format!("call-{n}"))));
+            gaps += activities(&updates)
+                .iter()
+                .filter(|s| **s == "observer_gap")
+                .count();
+        }
+        assert_eq!(gaps, 1);
+        assert_eq!(o.active.len(), TRACKING_LIMIT);
+        assert_eq!(o.recent.len(), TRACKING_LIMIT);
+        o.accept(packet("PermissionRequest", "", None));
+        for n in 0..TRACKING_LIMIT {
+            o.accept(packet("PostToolUse", "", Some(&format!("call-{n}"))));
+        }
+        assert_eq!(o.state, "approval");
+        o.accept(packet("Stop", "", None));
+        assert_eq!(o.state, "review");
+    }
+
+    #[test]
+    fn helper_arguments_are_literal_additive_configs_without_permission_overrides() {
+        let (_workspace, o) = observer();
+        let prompt = "-literal $(touch injected)\nsecond line";
+        let args = o.args(prompt).unwrap();
+        assert_eq!(args.first().unwrap(), "--no-daemon");
+        assert_eq!(&args[args.len() - 2..], ["--", prompt]);
+        assert_eq!(args.len(), 17);
+        for pair in args[1..15].chunks(2) {
+            assert_eq!(pair[0], "-c");
+            let config: toml::Value = pair[1].parse().unwrap();
+            let root = config.as_table().unwrap();
+            assert_eq!(root.len(), 1);
+            let hooks = root["hooks"].as_table().unwrap();
+            assert_eq!(hooks.len(), 1);
+            let entry = hooks.values().next().unwrap()[0]["hooks"][0]
+                .as_table()
+                .unwrap();
+            assert_eq!(entry["type"].as_str(), Some("command"));
+            assert_eq!(entry["timeout"].as_integer(), Some(2));
+            assert!(entry["command"].as_str().unwrap().contains(" codex-event "));
+        }
+        assert!(!args.iter().any(|s| s.contains("bypass")
+            || s.contains("approval_policy")
+            || s.contains("sandbox_mode")));
+    }
+
+    #[test]
+    fn capability_probes_fail_closed_and_bound_time_and_output() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("codex");
+        let write = |body: &str| {
+            std::fs::write(&fake, format!("#!/bin/sh\n{body}\n")).unwrap();
+            std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        };
+        let known = "case \"$1\" in --version) echo 'codex-cli 0.160.0';; --help) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
+        write(known);
+        assert!(supported(&fake));
+        write(&known.replace("0.160.0", "0.161.0"));
+        assert!(!supported(&fake));
+        write(&known.replace("stable true", "stable false"));
+        assert!(!supported(&fake));
+        write("exec /bin/sleep 90");
+        let start = Instant::now();
+        assert!(!supported(&fake));
+        assert!(start.elapsed() < Duration::from_secs(2));
+        write("exec /usr/bin/yes x");
+        assert!(!supported(&fake));
+    }
+
+    #[test]
+    fn packet_schema_rejects_malformed_correlations_and_missing_turns() {
+        let mut p = packet("PostToolUse", "", Some("a"));
+        p.call = Some("SECRET with spaces".into());
+        assert!(!p.valid());
+        p.call = None;
+        p.turn = None;
+        assert!(!p.valid());
+        p.event = "StopFailure".into();
+        assert!(!p.valid());
+        let mut value = serde_json::to_value(packet("Stop", "", None)).unwrap();
+        value["private_output"] = Value::String("secret".into());
+        assert!(serde_json::from_value::<Packet>(value).is_err());
+    }
+
+    #[test]
+    fn lifetime_turn_bound_never_forgets_a_replayed_root() {
+        let (_workspace, mut o) = observer();
+        for n in 0..TRACKING_LIMIT {
+            let mut p = packet("UserPromptSubmit", "", None);
+            p.turn = Some(format!("turn-{n}"));
+            o.accept(p);
+        }
+        let mut overflow = packet("UserPromptSubmit", "", None);
+        overflow.turn = Some("overflow".into());
+        assert_eq!(activities(&o.accept(overflow)), ["observer_gap"]);
+        assert!(o.closed && o.turn.is_none());
+        let mut replay = packet("UserPromptSubmit", "", None);
+        replay.turn = Some("turn-0".into());
+        assert!(o.accept(replay).is_empty());
+        assert!(o.closed && o.turn.is_none());
+        assert_eq!(o.seen_turns.len(), TRACKING_LIMIT);
+    }
+
+    #[test]
+    fn review_unknown_approval_survives_later_correlated_same_tool_request() {
+        let (_workspace, mut o) = working();
+        o.accept(packet("PermissionRequest", "", None));
+        o.accept(packet("PreToolUse", "", Some("later")));
+        o.accept(packet("PermissionRequest", "", None));
+        o.accept(packet("PostToolUse", "", Some("later")));
+        assert_eq!(o.state, "approval");
+    }
+
+    #[test]
+    fn review_supplied_permission_call_cannot_borrow_another_active_call() {
+        let (_workspace, mut o) = working();
+        o.accept(packet("PreToolUse", "", Some("known")));
+        o.accept(packet("PermissionRequest", "", Some("unknown")));
+        o.accept(packet("PostToolUse", "", Some("known")));
+        assert_eq!(o.state, "approval");
+    }
+
+    #[test]
+    fn review_uncorrelated_tool_start_prevents_false_approval_clearance() {
+        let (_workspace, mut o) = working();
+        o.accept(packet("PreToolUse", "", Some("known")));
+        o.accept(packet("PreToolUse", "", None));
+        o.accept(packet("PermissionRequest", "", None));
+        o.accept(packet("PostToolUse", "", Some("known")));
+        assert_eq!(o.state, "approval");
+    }
+
+    #[test]
+    fn review_reused_call_ids_cannot_accumulate_unbounded_pending_candidates() {
+        let (_workspace, mut o) = working();
+        for n in 0..TRACKING_LIMIT + 20 {
+            let call = format!("call-{n}");
+            o.accept(packet("PreToolUse", "", Some(&call)));
+            o.accept(packet("PermissionRequest", "", None));
+            let mut conflicting = packet("PreToolUse", "", Some(&call));
+            conflicting.tool = "apply_patch".into();
+            o.accept(conflicting);
+            let mut returned = packet("PostToolUse", "", Some(&call));
+            returned.tool = "apply_patch".into();
+            o.accept(returned);
+        }
+        assert!(
+            o.pending
+                .values()
+                .map(|p| p.candidates.len())
+                .sum::<usize>()
+                <= TRACKING_LIMIT
+        );
+    }
+
+    #[test]
+    fn review_successful_probe_cleans_up_inherited_process_group() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("codex");
+        let marker = dir.path().join("leaked");
+        std::fs::write(&fake, format!("#!/bin/sh\n(/bin/sleep 0.1; echo leaked > '{}') >/dev/null 2>&1 &\necho codex-cli\n", marker.display())).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert_eq!(
+            probe(
+                &fake,
+                &["--version"],
+                Instant::now() + Duration::from_millis(450)
+            )
+            .as_deref(),
+            Some("codex-cli\n")
+        );
+        std::thread::sleep(Duration::from_millis(300));
+        assert!(
+            !marker.exists(),
+            "probe returned while its descendant kept executing"
+        );
+    }
+
+    #[test]
+    fn review_capability_stages_share_one_total_deadline() {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = dir.path().join("codex");
+        let known = "case \"$1\" in --version) /bin/sleep 0.2; echo 'codex-cli 0.160.0';; --help) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
+        std::fs::write(&fake, format!("#!/bin/sh\n{known}\n")).unwrap();
+        std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(supported(&fake), "a slow first stage fits the total budget");
+        let all_slow = known.replace("case", "/bin/sleep 0.2; case");
+        std::fs::write(&fake, format!("#!/bin/sh\n{all_slow}\n")).unwrap();
+        let start = Instant::now();
+        assert!(!supported(&fake));
+        assert!(start.elapsed() < Duration::from_secs(1));
+    }
+}

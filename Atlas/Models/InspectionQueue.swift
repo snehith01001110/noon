@@ -1,0 +1,183 @@
+import AtlasCore
+import Foundation
+
+struct GraphPageKey: Hashable, Sendable {
+    let projectID: String
+    let revision: String
+    let areaID: String
+    let cursor: String?
+}
+
+struct GraphEvidenceKey: Hashable, Sendable {
+    let projectID: String
+    let revision: String
+    let edgeID: String
+    let cursor: String?
+}
+
+enum InspectionKey: Hashable, Sendable {
+    case graph(String)
+    case changes(String)
+    case diff(sessionID: String, fileID: String)
+    /// On demand only; never scheduled by the refresh timer.
+    case integration(String)
+    case files(GraphPageKey)
+    case evidence(GraphEvidenceKey)
+}
+
+protocol InspectionLoading: Sendable {
+    func inspect(_ key: InspectionKey) async throws -> JSONValue
+    func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue
+}
+extension InspectionLoading {
+    func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue { try await inspect(key) }
+}
+
+struct RuntimeInspectionLoader: InspectionLoading {
+    let client: RuntimeClient
+    func inspect(_ key: InspectionKey) async throws -> JSONValue { try await inspect(key, refresh: false) }
+    func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue {
+        let version = await client.graphSchemaVersion()
+        let method: String
+        let params: JSONValue
+        switch key {
+        case .graph(let id):
+            method = "project.graph"; params = .object(["id": .string(id)])
+        case .changes(let id):
+            method = "session.changes"; params = .object(["id": .string(id)])
+        case .diff(let id, let fileID):
+            method = "session.diff"; params = .object(["id": .string(id), "file_id": .string(fileID)])
+        case .integration(let id):
+            method = "session.integration.preflight"; params = .object(["id": .string(id)])
+        case .evidence(let page):
+            method = "project.graph.evidence"
+            var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
+                "edge_id": .string(page.edgeID), "limit": .number(200)]
+            if let cursor = page.cursor { fields["cursor"] = .string(cursor) }
+            params = .object(fields)
+        case .files(let page):
+            method = "project.graph.files"
+            var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
+                                              "area_id": .string(page.areaID), "limit": .number(200)]
+            if let cursor = page.cursor { fields["cursor"] = .string(cursor) }
+            params = .object(fields)
+        }
+        var effective = params
+        if version == 2 && method.hasPrefix("project.graph"), case .object(var fields) = params {
+            fields["schema_version"] = .number(2)
+            if case .graph = key {
+                if refresh { fields["refresh"] = .bool(true) }
+                if await client.supportsGraphCoverage() { fields["coverage_version"] = .number(1) }
+            }
+            effective = .object(fields)
+        }
+        return try await client.request(method, params: effective, timeout: 25)
+    }
+}
+
+/// One app-wide admission queue. Cancellation never releases a slot while an RPC
+/// that ignores task cancellation is still executing in the runtime.
+@MainActor
+final class InspectionQueue {
+    enum Priority: Int { case background, selected }
+    private struct Job {
+        let key: InspectionKey
+        let projectID: String
+        let generation: UUID
+        let order: UInt64
+        var priority: Priority
+        var refresh: Bool
+    }
+    let maximumPending: Int
+    private var loader: (any InspectionLoading)?
+    private var pending: [InspectionKey: Job] = [:]
+    private var running: [InspectionKey: Job] = [:]
+    private var generations: [InspectionKey: UUID] = [:]
+    private var lastProjectStart: [String: UInt64] = [:]
+    private var sequence: UInt64 = 0
+    private var selectedStreak = 0
+    private var stopped = false
+    var onResult: ((InspectionKey, Result<JSONValue, any Error>) -> Void)?
+    private(set) var maximumObservedInFlight = 0
+
+    init(loader: (any InspectionLoading)? = nil, maximumPending: Int = 64) {
+        self.loader = loader; self.maximumPending = max(1, maximumPending)
+    }
+    var inFlightCount: Int { running.count }
+    var pendingCount: Int { pending.count }
+    func contains(_ key: InspectionKey) -> Bool { running[key] != nil || pending[key] != nil }
+    func isPending(_ key: InspectionKey) -> Bool { pending[key] != nil }
+    func configure(loader: any InspectionLoading) { self.loader = loader; pump() }
+
+    @discardableResult
+    func enqueue(_ key: InspectionKey, projectID: String, priority: Priority, force: Bool = false) -> Bool {
+        guard !stopped else { return false }
+        if var job = pending[key] {
+            job.priority = max(job.priority, priority); job.refresh = job.refresh || force; pending[key] = job
+            return false
+        }
+        if running[key] != nil, !force { return false }
+        guard pending.count < maximumPending else { return false }
+        sequence += 1
+        let generation = UUID()
+        generations[key] = generation
+        pending[key] = Job(key: key, projectID: projectID, generation: generation, order: sequence, priority: priority, refresh: force)
+        pump()
+        return true
+    }
+
+    func invalidate(where predicate: (InspectionKey) -> Bool) {
+        pending = pending.filter { !predicate($0.key) }
+        generations = generations.filter { !predicate($0.key) }
+        // Running operations finish occupying their slots; their results are discarded.
+    }
+    func retainProjects(_ projectIDs: Set<String>) {
+        lastProjectStart = lastProjectStart.filter { projectIDs.contains($0.key) }
+    }
+    func shutdown() {
+        stopped = true; pending.removeAll(); generations.removeAll(); onResult = nil
+    }
+
+    private func pump() {
+        guard !stopped, let loader else { return }
+        while running.count < 2 {
+            let available = pending.values.filter { running[$0.key] == nil }
+            let background = available.filter { $0.priority == .background }
+            let selected = available.filter { $0.priority == .selected }
+            let job: Job?
+            if !selected.isEmpty, selectedStreak < 3 || background.isEmpty {
+                job = selected.min { $0.order < $1.order }
+                selectedStreak += 1
+            } else {
+                job = background.min {
+                    let left = lastProjectStart[$0.projectID] ?? 0, right = lastProjectStart[$1.projectID] ?? 0
+                    return left == right ? $0.order < $1.order : left < right
+                }
+                selectedStreak = 0
+            }
+            guard let job else { return }
+            pending[job.key] = nil; running[job.key] = job
+            sequence += 1; lastProjectStart[job.projectID] = sequence
+            maximumObservedInFlight = max(maximumObservedInFlight, running.count)
+            Task { [weak self] in
+                let result: Result<JSONValue, any Error>
+                do { result = .success(try await loader.inspect(job.key, refresh: job.refresh)) }
+                catch { result = .failure(error) }
+                self?.finish(job, result: result)
+            }
+        }
+    }
+
+    private func finish(_ job: Job, result: Result<JSONValue, any Error>) {
+        running[job.key] = nil
+        if !stopped, generations[job.key] == job.generation {
+            generations[job.key] = nil
+            onResult?(job.key, result)
+        }
+        pump()
+    }
+}
+
+private func max(_ left: InspectionQueue.Priority, _ right: InspectionQueue.Priority) -> InspectionQueue.Priority {
+    left.rawValue > right.rawValue ? left : right
+}

@@ -1,0 +1,318 @@
+use crate::protocol::{now, OUTPUT_LIMIT};
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use std::path::Path;
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Session {
+    pub id: String,
+    pub project_id: String,
+    pub title: String,
+    pub provider: String,
+    pub program: String,
+    pub args: Vec<String>,
+    pub workspace: String,
+    pub branch: String,
+    pub state: String,
+    pub created_at: i64,
+    pub exit_code: Option<u32>,
+    pub error: Option<String>,
+    pub attention: bool,
+    #[serde(default)]
+    pub archived: bool,
+    #[serde(default)]
+    pub base_commit: Option<String>,
+    #[serde(default)]
+    pub draft_id: Option<String>,
+    #[serde(default)]
+    pub integration: Option<String>,
+    #[serde(default)]
+    pub agent_state: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_scope: Option<crate::task_scope::Scope>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub effective_prompt: Option<String>,
+}
+pub struct Database(pub Connection);
+impl Database {
+    pub fn open(path: &Path) -> Result<Self> {
+        let mut conn = Connection::open(path)
+            .context("open Atlas database (existing data has not been reset)")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
+        if version > 5 {
+            bail!("database schema {version} requires a newer Atlas; data preserved");
+        }
+        let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
+        if check != "ok" {
+            bail!("database integrity check failed: {check}; data preserved");
+        }
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "FULL")?;
+        if version == 0 {
+            let tx = conn.transaction()?;
+            tx.execute_batch("CREATE TABLE projects(id TEXT PRIMARY KEY, name TEXT NOT NULL, path TEXT NOT NULL, common_dir TEXT NOT NULL UNIQUE);
+                CREATE TABLE drafts(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT, title TEXT NOT NULL, provider TEXT NOT NULL, created_at INTEGER NOT NULL);
+                CREATE TABLE sessions(id TEXT PRIMARY KEY, project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE RESTRICT, data TEXT NOT NULL);
+                CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions(id), at INTEGER NOT NULL, state TEXT NOT NULL, detail TEXT);
+                CREATE TABLE output(seq INTEGER PRIMARY KEY AUTOINCREMENT, session_id TEXT NOT NULL REFERENCES sessions(id), bytes BLOB NOT NULL);
+                CREATE INDEX output_session ON output(session_id,seq);
+                CREATE TABLE output_status(session_id TEXT PRIMARY KEY REFERENCES sessions(id), dropped_through INTEGER NOT NULL);
+                CREATE TABLE metadata(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+                PRAGMA user_version=2;")?;
+            tx.commit()?;
+        }
+        if version == 1 {
+            let tx = conn.transaction()?;
+            tx.execute_batch("CREATE TABLE output_status(session_id TEXT PRIMARY KEY REFERENCES sessions(id), dropped_through INTEGER NOT NULL); PRAGMA user_version=2;")?;
+            tx.commit()?;
+        }
+        if version < 3 {
+            let tx = conn.transaction()?;
+            tx.execute_batch("CREATE TABLE graph_configuration(project_id TEXT PRIMARY KEY REFERENCES projects(id) ON DELETE CASCADE, revision INTEGER NOT NULL, data TEXT NOT NULL); PRAGMA user_version=3;")?;
+            tx.commit()?;
+        }
+        if version < 4 {
+            let tx = conn.transaction()?;
+            crate::activity::migrate(&tx)?;
+            tx.pragma_update(None, "user_version", 4)?;
+            tx.commit()?;
+        }
+        if version < 5 {
+            // G13-B merge journal; additive, existing records are untouched.
+            let tx = conn.transaction()?;
+            tx.execute_batch(crate::merge::SCHEMA)?;
+            tx.pragma_update(None, "user_version", 5)?;
+            tx.commit()?;
+        }
+        crate::merge::migrate(&conn)?;
+        let db = Self(conn);
+        for mut session in db.sessions()? {
+            if matches!(session.state.as_str(), "preparing" | "running" | "stopping") {
+                session.state = "interrupted".into();
+                session.error = Some("Atlas stopped before observing an exit. Workspace retained; this process will not be automatically restarted.".into());
+                session.attention = true;
+                session.agent_state = None;
+                db.save_session(&session)?;
+            }
+        }
+        Ok(db)
+    }
+    pub fn sessions(&self) -> Result<Vec<Session>> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT data FROM sessions ORDER BY rowid DESC")?;
+        let mut values = Vec::new();
+        for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
+            values.push(
+                serde_json::from_str(&row?).context("invalid session record; data preserved")?,
+            );
+        }
+        Ok(values)
+    }
+    pub fn session(&self, id: &str) -> Result<Session> {
+        let data: String = self
+            .0
+            .query_row("SELECT data FROM sessions WHERE id=?1", [id], |r| r.get(0))
+            .context("unknown session")?;
+        Ok(serde_json::from_str(&data)?)
+    }
+    pub fn save_session(&self, session: &Session) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        let previous: Option<String> = tx
+            .query_row(
+                "SELECT data FROM sessions WHERE id=?1",
+                [&session.id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        let old: Option<Session> = previous.map(|s| serde_json::from_str(&s)).transpose()?;
+        validate_transition(old.as_ref().map(|s| s.state.as_str()), &session.state)?;
+        tx.execute("INSERT INTO sessions(id,project_id,data) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
+            params![session.id,session.project_id,serde_json::to_string(session)?])?;
+        tx.execute(
+            "INSERT INTO events(session_id,at,state,detail) VALUES(?1,?2,?3,?4)",
+            params![session.id, now(), session.state, session.error],
+        )?;
+        let observation = |kind: &str, source: &str, value: &str| crate::activity::Observation {
+            session_id: session.id.clone(),
+            project_id: session.project_id.clone(),
+            at: now(),
+            kind: kind.into(),
+            source: source.into(),
+            value: value.into(),
+            file_id: None,
+            actor_id: None,
+            call_id: None,
+        };
+        if old.as_ref().map(|s| &s.state) != Some(&session.state) {
+            crate::activity::append(
+                &tx,
+                &observation("process_state", "runtime", &session.state),
+            )?;
+        }
+        if matches!(
+            session.integration.as_deref(),
+            Some("claude_hooks" | "codex_hooks")
+        ) && session.state == "running"
+            && old.as_ref().and_then(|s| s.agent_state.as_ref()) != session.agent_state.as_ref()
+        {
+            if let Some(state) = session
+                .agent_state
+                .as_deref()
+                .filter(|s| *s != "connecting")
+            {
+                crate::activity::append(
+                    &tx,
+                    &observation(
+                        "provider_state",
+                        session.integration.as_deref().unwrap(),
+                        state,
+                    ),
+                )?;
+            }
+        }
+        if session.error.is_some()
+            && old.as_ref().and_then(|s| s.error.as_ref()) != session.error.as_ref()
+        {
+            crate::activity::append(&tx, &observation("session_error", "runtime", "reported"))?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn snapshot(&self) -> Result<Value> {
+        let mut stmt = self
+            .0
+            .prepare("SELECT id,name,path FROM projects ORDER BY rowid")?;
+        let projects: Vec<Value> = stmt.query_map([], |r| Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"path":r.get::<_,String>(2)?})))?.collect::<Result<_,_>>()?;
+        let mut stmt = self.0.prepare(
+            "SELECT id,project_id,title,provider,created_at FROM drafts ORDER BY created_at DESC",
+        )?;
+        let rows = stmt.query_map([], |r| {
+            Ok((
+                r.get::<_, String>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, i64>(4)?,
+            ))
+        })?;
+        let mut drafts = Vec::new();
+        for row in rows {
+            let (id, project, title, provider, created) = row?;
+            let mut draft = json!({"id":id,"project_id":project,"title":title,"provider":provider,"created_at":created});
+            if let Some(scope) = self.draft_scope(&id)? {
+                draft["requested_scope"] = serde_json::to_value(scope)?;
+            }
+            drafts.push(draft);
+        }
+        Ok(
+            json!({"projects":projects,"drafts":drafts,"sessions":self.sessions()?,
+            "integrations":crate::merge::recent(&self.0)?}),
+        )
+    }
+    pub fn draft_scope(&self, id: &str) -> Result<Option<crate::task_scope::Scope>> {
+        let data: Option<String> = self
+            .0
+            .query_row(
+                "SELECT value FROM metadata WHERE key=?1",
+                [format!("draft_scope:{id}")],
+                |r| r.get(0),
+            )
+            .optional()?;
+        data.map(|value| {
+            serde_json::from_str(&value).context("Invalid saved task scope; data preserved")
+        })
+        .transpose()
+    }
+
+    pub fn append_output(&self, id: &str, bytes: &[u8]) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        tx.execute(
+            "INSERT INTO output(session_id,bytes) VALUES(?1,?2)",
+            params![id, bytes],
+        )?;
+        // Retain newest 1 MiB per session. Byte cursors make any gap explicit.
+        let cutoff: Option<i64> = tx.query_row("SELECT max(seq) FROM (SELECT seq, SUM(length(bytes)) OVER (ORDER BY seq DESC) AS total FROM output WHERE session_id=?1) WHERE total>?2", params![id,OUTPUT_LIMIT], |r|r.get(0))?;
+        if let Some(cutoff) = cutoff {
+            tx.execute(
+                "DELETE FROM output WHERE session_id=?1 AND seq<=?2",
+                params![id, cutoff],
+            )?;
+            tx.execute("INSERT INTO output_status(session_id,dropped_through) VALUES(?1,?2) ON CONFLICT(session_id) DO UPDATE SET dropped_through=excluded.dropped_through", params![id,cutoff])?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+    pub fn output(&self, id: &str, after: i64) -> Result<Value> {
+        use base64::Engine;
+        self.session(id)?;
+        let first: Option<i64> = self.0.query_row(
+            "SELECT min(seq) FROM output WHERE session_id=?1",
+            [id],
+            |r| r.get(0),
+        )?;
+        let mut stmt = self.0.prepare(
+            "SELECT seq,bytes FROM output WHERE session_id=?1 AND seq>?2 ORDER BY seq LIMIT 32",
+        )?;
+        let chunks: Vec<Value> = stmt.query_map(params![id,after], |r| {
+            let bytes: Vec<u8> = r.get(1)?;
+            Ok(json!({"seq":r.get::<_,i64>(0)?,"data":base64::engine::general_purpose::STANDARD.encode(bytes)}))
+        })?.collect::<Result<_,_>>()?;
+        let dropped: i64 = self
+            .0
+            .query_row(
+                "SELECT dropped_through FROM output_status WHERE session_id=?1",
+                [id],
+                |r| r.get(0),
+            )
+            .optional()?
+            .unwrap_or(0);
+        Ok(
+            json!({"chunks":chunks,"first_available":first,"retention_bytes":OUTPUT_LIMIT,"truncated":after<dropped}),
+        )
+    }
+}
+
+/// Lifecycle changes are validated inside the same transaction as the journal entry.
+fn validate_transition(old: Option<&str>, new: &str) -> Result<()> {
+    let valid = match old {
+        None => new == "preparing",
+        Some("preparing") => matches!(
+            new,
+            "preparing" | "running" | "stopping" | "failed" | "interrupted"
+        ),
+        Some("running") => matches!(
+            new,
+            "running" | "stopping" | "stopped" | "exited" | "failed" | "interrupted"
+        ),
+        Some("stopping") => matches!(
+            new,
+            "stopping" | "stopped" | "exited" | "failed" | "interrupted"
+        ),
+        Some("exited" | "stopped" | "failed" | "interrupted") => old == Some(new),
+        _ => false,
+    };
+    if !valid {
+        bail!("invalid session transition: {old:?} -> {new}");
+    }
+    Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn terminal_states_cannot_restart() {
+        for state in ["exited", "stopped", "failed", "interrupted"] {
+            assert!(validate_transition(Some(state), "running").is_err());
+            assert!(validate_transition(Some(state), state).is_ok());
+        }
+        assert!(validate_transition(None, "running").is_err());
+        assert!(validate_transition(Some("running"), "preparing").is_err());
+        assert!(validate_transition(Some("preparing"), "running").is_ok());
+        assert!(validate_transition(Some("stopping"), "exited").is_ok());
+    }
+}

@@ -1,0 +1,598 @@
+import AtlasCore
+import Foundation
+import SwiftUI
+
+struct GraphCacheState {
+    var snapshot: ProjectGraphSnapshot?
+    var error: String?
+    var cost = 0
+    var errorCost = 0
+}
+
+struct ProjectMembership {
+    let revision: String
+    var filesByArea: [String: [GraphFile]] = [:]
+    var completeAreas: Set<String> = []
+    var startedAreas: Set<String> = []
+    var nextCursors: [String: String] = [:]
+    var seenCursors: [String: Set<String>] = [:]
+    var errors: [String: String] = [:]
+    var limitError: String?
+    var cost = 0
+}
+
+struct SelectedGraphEvidence {
+    let projectID: String
+    let revision: String
+    let edgeID: String
+    var records: [GraphEvidence] = []
+    var total = 0
+    var nextCursor: String?
+    var seenCursors: Set<String> = []
+    var loaded = false
+    var error: String?
+    var cost = 0
+}
+
+/// All repository inspection work enters one queue. Snapshot, terminal I/O and
+/// control RPCs continue using the existing client directly.
+@MainActor
+final class InspectionCoordinator: ObservableObject {
+    @Published private(set) var graphs: [String: GraphCacheState] = [:]
+    @Published private(set) var memberships: [String: ProjectMembership] = [:]
+    @Published private(set) var attributions: [String: WorkspaceAttribution] = [:]
+    @Published private(set) var staleAttributionProjects: Set<String> = []
+    @Published private(set) var evidence: SelectedGraphEvidence?
+    @Published private(set) var activity = ActivityTimeline()
+    @Published private(set) var activityTargets: [Int64: ActivityTarget] = [:]
+    @Published private(set) var activityError: String?
+    @Published private(set) var integrationAvailable = false
+    private var activityLoader: (any ActivityLoading)?
+    private var activityInFlight = false
+    private var activityStopped = false
+    private var activityRecoveryGeneration: UInt64 = 0
+    private var recoveredActivityGeneration: UInt64 = 0
+    private var activityRecoveryJobs: [InspectionKey: String] = [:]
+    var activityRecoveryToken: UInt64? {
+        activityRecoveryGeneration > recoveredActivityGeneration ? activityRecoveryGeneration : nil
+    }
+    let queue: InspectionQueue
+    let reviews: SessionReviewModel
+    private let workspace: WorkspaceModel
+    private var projectIDs: [String] = []
+    private var sessions: [SessionRecord] = []
+    private var eligibleSessionIDs: Set<String> = []
+    private var finalRefreshIDs: Set<String> = []
+    private var attributionRevision: [String: String] = [:]
+    private var selectedSessionID: String?
+    private var selectedDiff: ReviewFileKey?
+    private var focusedProjectID: String?
+    private var expandedAreas: [String: Set<String>] = [:]
+    private var finishedAt: [InspectionKey: Date] = [:]
+    private var recency: [InspectionKey: UInt64] = [:]
+    private var serial: UInt64 = 0
+    private var projectCursor = 0
+    private var syncingSelection = false
+    private var ticker: Task<Void, Never>?
+    private(set) var graphByteLimit: Int
+    private(set) var reviewByteLimit: Int
+    private(set) var membershipByteLimit: Int
+    private let projectMembershipByteLimit: Int
+    private let maximumCachedProjects = 32
+    private let maximumCachedSessions = 16
+
+    init(workspace: WorkspaceModel, reviews: SessionReviewModel, loader: (any InspectionLoading)? = nil,
+         graphByteLimit: Int = 16 * 1024 * 1024, reviewByteLimit: Int = 16 * 1024 * 1024,
+         membershipByteLimit: Int = 24 * 1024 * 1024, projectMembershipByteLimit: Int = 8 * 1024 * 1024,
+         activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false) {
+        self.workspace = workspace; self.reviews = reviews
+        self.integrationAvailable = integrationAvailable
+        self.graphByteLimit = graphByteLimit; self.reviewByteLimit = reviewByteLimit
+        self.membershipByteLimit = membershipByteLimit; self.projectMembershipByteLimit = projectMembershipByteLimit
+        self.activityLoader = activityLoader
+        queue = InspectionQueue(loader: loader)
+        queue.onResult = { [weak self] key, result in self?.receive(key, result: result) }
+    }
+
+    func start(client: RuntimeClient) {
+        queue.configure(loader: RuntimeInspectionLoader(client: client))
+        ticker = Task { [weak self] in
+            if await client.supportsActivity() { self?.activityLoader = RuntimeActivityLoader(client: client) }
+            if await client.supportsIntegrationPreflight() { self?.integrationAvailable = true }
+            while !Task.isCancelled {
+                self?.tick()
+                await self?.pollActivity()
+                do { try await Task.sleep(for: .milliseconds(500)) } catch { return }
+            }
+        }
+    }
+    func shutdown() {
+        activityStopped = true; activityLoader = nil
+        activityRecoveryJobs.removeAll()
+        ticker?.cancel(); ticker = nil; queue.shutdown()
+    }
+
+    /// Bounded, one in-flight read; no graph scan or process control enters this path.
+    func pollActivity() async {
+        guard !activityStopped, !activityInFlight, let activityLoader else { return }
+        activityInFlight = true
+        defer { activityInFlight = false }
+        let cursor = activity.cursor
+        do {
+            let page = try await activityLoader.activity(cursor: cursor)
+            guard !activityStopped, !Task.isCancelled else { return }
+            if try activity.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
+            activityError = nil
+            rebuildActivityTargets()
+        } catch {
+            guard !activityStopped, !Task.isCancelled else { return }
+            activityError = String(error.localizedDescription.prefix(2048))
+        }
+    }
+
+    /// The caller captures this token BEFORE requesting a fresh snapshot, then
+    /// reconciles that snapshot through update before completing recovery. A gap
+    /// arriving while the snapshot is in flight still requires another snapshot.
+    func completeActivityRecovery(token: UInt64) {
+        guard !activityStopped, token > recoveredActivityGeneration, token <= activityRecoveryGeneration else { return }
+        recoveredActivityGeneration = token
+        for session in sessions where eligibleSessionIDs.contains(session.id) {
+            activityRecoveryJobs[.changes(session.id)] = session.projectID
+            if let selectedDiff, selectedDiff.sessionID == session.id {
+                activityRecoveryJobs[.diff(sessionID: session.id, fileID: selectedDiff.fileID)] = session.projectID
+            }
+        }
+        pumpActivityRecovery()
+    }
+
+    private func pumpActivityRecovery() {
+        guard !activityStopped else { return }
+        // At most the 16 eligible reviews plus one selected diff. Keep rejected
+        // admissions until there is queue capacity; coalesced pending jobs are
+        // safe because they have not started their repository observation yet.
+        activityRecoveryJobs = activityRecoveryJobs.filter { key, _ in
+            switch key {
+            case .changes(let id): return eligibleSessionIDs.contains(id)
+            case .diff(let id, let fileID): return selectedDiff == ReviewFileKey(sessionID: id, fileID: fileID)
+            default: return false
+            }
+        }
+        for (key, projectID) in activityRecoveryJobs {
+            if queue.enqueue(key, projectID: projectID, priority: .selected, force: true) || queue.isPending(key) {
+                activityRecoveryJobs[key] = nil
+            }
+        }
+    }
+
+    func update(projectIDs: Set<String>, sessions: [SessionRecord]) {
+        let previouslyActive = Set(self.sessions.filter { $0.state.isActive }.map(\.id))
+        finalRefreshIDs.formUnion(sessions.filter { previouslyActive.contains($0.id) && !$0.state.isActive }.map(\.id))
+        finalRefreshIDs.formIntersection(Set(sessions.map(\.id)))
+        if finalRefreshIDs.count > maximumCachedSessions { finalRefreshIDs = Set(finalRefreshIDs.sorted().prefix(maximumCachedSessions)) }
+        self.projectIDs = projectIDs.sorted(); self.sessions = sessions
+        reviews.reconcile(sessionIDs: Set(sessions.map(\.id)))
+        graphs = graphs.filter { projectIDs.contains($0.key) }
+        memberships = memberships.filter { projectIDs.contains($0.key) }
+        attributions = attributions.filter { projectIDs.contains($0.key) }
+        attributionRevision = attributionRevision.filter { projectIDs.contains($0.key) }
+        staleAttributionProjects.formIntersection(projectIDs)
+        expandedAreas = expandedAreas.filter { projectIDs.contains($0.key) }
+        queue.retainProjects(projectIDs)
+        syncSelection()
+        rebuildAttributions()
+    }
+
+    func syncSelection() {
+        guard !syncingSelection else { return }
+        syncingSelection = true
+        defer { syncingSelection = false }
+        selectedSessionID = workspace.selectedSession?.id
+        if let id = selectedSessionID, let changes = reviews.snapshot(sessionID: id).changes,
+           !changes.files.contains(where: { $0.id == workspace.state.selectedFileBySessionID[id] }) {
+            workspace.setSelectedFile(changes.files.first?.id, sessionID: id)
+        }
+        if case .project(let id) = workspace.state.canvasScope { focusedProjectID = id }
+        else { focusedProjectID = nil }
+        let nextDiff: ReviewFileKey?
+        if let id = selectedSessionID, workspace.state.detailTabBySessionID[id] == .changes,
+           let fileID = workspace.state.selectedFileBySessionID[id] {
+            nextDiff = ReviewFileKey(sessionID: id, fileID: fileID)
+        } else { nextDiff = nil }
+        if selectedDiff != nextDiff {
+            selectedDiff = nextDiff
+            queue.invalidate {
+                if case .diff(let id, let fileID) = $0 { return nextDiff != ReviewFileKey(sessionID: id, fileID: fileID) }
+                return false
+            }
+            if let nextDiff { reviews.prepareDiff(sessionID: nextDiff.sessionID, fileID: nextDiff.fileID) }
+        }
+        let ordered = sessions.filter { $0.state != .preparing && ($0.state.isActive || $0.attention || $0.id == selectedSessionID || finalRefreshIDs.contains($0.id)) }.sorted {
+            let left = preference($0), right = preference($1)
+            return left == right ? ($0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt) : left < right
+        }
+        eligibleSessionIDs = Set(ordered.prefix(maximumCachedSessions).map(\.id))
+        let knownSessions = Set(sessions.map(\.id)), knownProjects = Set(projectIDs)
+        queue.invalidate {
+            switch $0 {
+            case .graph(let id): !knownProjects.contains(id)
+            case .changes(let id): !eligibleSessionIDs.contains(id)
+            case .diff(let id, _), .integration(let id): !knownSessions.contains(id)
+            case .evidence(let page): !evidenceMatches(page)
+            case .files(let page): !knownProjects.contains(page.projectID) || graphs[page.projectID]?.snapshot?.revision != page.revision
+            }
+        }
+        finishedAt = finishedAt.filter {
+            switch $0.key {
+            case .graph(let id): knownProjects.contains(id)
+            case .changes(let id): eligibleSessionIDs.contains(id) || reviews.snapshots[id] != nil
+            case .diff(let id, let fileID): selectedDiff == ReviewFileKey(sessionID: id, fileID: fileID)
+            case .evidence, .integration: false
+            case .files(let page): graphs[page.projectID]?.snapshot?.revision == page.revision
+            }
+        }
+        recency = recency.filter {
+            switch $0.key {
+            case .graph(let id): knownProjects.contains(id)
+            case .changes(let id): eligibleSessionIDs.contains(id) || reviews.snapshots[id] != nil
+            case .diff, .integration: false
+            case .files, .evidence: false
+            }
+        }
+        syncEvidence()
+        trimCaches()
+        tick()
+    }
+
+    func refreshGraph(projectID: String) {
+        guard projectIDs.contains(projectID) else { return }
+        queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected, force: true)
+    }
+    func regroupGraph(projectID: String) {
+        guard projectIDs.contains(projectID) else { return }
+        queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected)
+    }
+    func refreshReview(sessionID: String) {
+        guard let session = sessions.first(where: { $0.id == sessionID }), session.state != .preparing else { return }
+        queue.enqueue(.changes(sessionID), projectID: session.projectID, priority: .selected, force: true)
+        if let selectedDiff, selectedDiff.sessionID == sessionID {
+            queue.enqueue(.diff(sessionID: sessionID, fileID: selectedDiff.fileID), projectID: session.projectID, priority: .selected, force: true)
+        }
+    }
+    /// Explicit user request only. Each check may add unreachable objects to the
+    /// repository, so the refresh timer never schedules it.
+    func checkIntegration(sessionID: String) {
+        guard integrationAvailable, let session = sessions.first(where: { $0.id == sessionID }), session.state != .preparing else { return }
+        queue.enqueue(.integration(sessionID), projectID: session.projectID, priority: .selected, force: true)
+        if queue.contains(.integration(sessionID)) { reviews.beginIntegration(sessionID: sessionID) }
+        else { reviews.failIntegration(sessionID: sessionID, error: RuntimeFailure("Inspection queue is full. Try again shortly.")) }
+    }
+    func isCheckingIntegration(sessionID: String) -> Bool { queue.contains(.integration(sessionID)) }
+    func setExpandedAreas(_ areas: Set<String>, projectID: String) {
+        expandedAreas[projectID] = areas
+        tick()
+    }
+
+    /// One timer calls this; redraws do not create tasks or queues.
+    func tick(now: Date = Date()) {
+        pumpActivityRecovery()
+        if let id = selectedSessionID, eligibleSessionIDs.contains(id), let session = sessions.first(where: { $0.id == id }) {
+            schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
+        }
+        if let file = selectedDiff, let session = sessions.first(where: { $0.id == file.sessionID }),
+           session.state != .preparing {
+            schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
+        }
+        if let id = focusedProjectID, projectIDs.contains(id) {
+            schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now)
+        }
+        guard !projectIDs.isEmpty else { return }
+        for offset in 0..<projectIDs.count {
+            let index = (projectCursor + offset) % projectIDs.count
+            let id = projectIDs[index]
+            schedule(.graph(id), projectID: id, priority: .background, interval: 5, now: now)
+            for session in sessions.filter({ $0.projectID == id && eligibleSessionIDs.contains($0.id) }).sorted(by: { $0.id < $1.id }) {
+                schedule(.changes(session.id), projectID: id, priority: .background, interval: 3, now: now)
+            }
+            scheduleMembership(projectID: id, now: now)
+            if queue.pendingCount >= queue.maximumPending { projectCursor = (index + 1) % projectIDs.count; return }
+        }
+        projectCursor = (projectCursor + 1) % projectIDs.count
+    }
+
+    private func schedule(_ key: InspectionKey, projectID: String, priority: InspectionQueue.Priority, interval: TimeInterval, now: Date) {
+        let missingSelected: Bool
+        switch key {
+        case .graph(let id): missingSelected = priority == .selected && graphs[id]?.snapshot == nil && graphs[id]?.error == nil
+        case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
+        case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
+        case .files, .evidence, .integration: missingSelected = false
+        }
+        guard missingSelected || now.timeIntervalSince(finishedAt[key] ?? .distantPast) >= interval else { return }
+        queue.enqueue(key, projectID: projectID, priority: priority)
+    }
+
+    private func scheduleMembership(projectID: String, now: Date) {
+        guard let graph = graphs[projectID]?.snapshot else { return }
+        let membership = memberships[projectID] ?? ProjectMembership(revision: graph.revision)
+        guard membership.limitError == nil else { return }
+        var wanted = expandedAreas[projectID] ?? []
+        let changes = sessions.filter { $0.projectID == projectID && eligibleSessionIDs.contains($0.id) }
+            .compactMap { reviews.snapshot(sessionID: $0.id).changes }
+        for value in changes {
+            for file in value.files {
+                if let hint = WorkspaceFileIdentity.directoryHint(projectID: projectID, reviewFileID: file.id) { wanted.insert(hint) }
+            }
+        }
+        if !changes.allSatisfy({ $0.files.isEmpty }) {
+            wanted.formUnion(graph.areas.map(\.id))
+        }
+        if activity.observations.contains(where: { event in
+            event.projectID == projectID && event.fileID != nil
+                && sessions.contains(where: { event.belongs(to: $0) })
+        }) {
+            wanted.formUnion(graph.areas.map(\.id))
+        }
+        for area in graph.areas where wanted.contains(area.id) && !membership.completeAreas.contains(area.id) {
+            let key = InspectionKey.files(GraphPageKey(projectID: projectID, revision: graph.revision, areaID: area.id,
+                                                       cursor: membership.nextCursors[area.id]))
+            if membership.errors[area.id] != nil, now.timeIntervalSince(finishedAt[key] ?? .distantPast) < 5 { continue }
+            let priority: InspectionQueue.Priority = expandedAreas[projectID]?.contains(area.id) == true ? .selected : .background
+            queue.enqueue(key, projectID: projectID, priority: priority)
+            if queue.pendingCount >= queue.maximumPending { return }
+        }
+    }
+
+    private func receive(_ key: InspectionKey, result: Result<JSONValue, any Error>) {
+        finishedAt[key] = Date(); serial += 1
+        switch key {
+        case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
+        case .files, .evidence: break
+        default: recency[key] = serial
+        }
+        do {
+            let json = try result.get()
+            let cost = try JSONEncoder().encode(json).count * 3
+            switch key {
+            case .graph(let id):
+                let graph = try json.decode(ProjectGraphSnapshot.self)
+                guard graph.projectID == id else { throw RuntimeFailure("Graph returned a different project identity.") }
+                guard cost <= graphByteLimit - min(6144, graphByteLimit / 8) else { throw RuntimeFailure("Graph exceeds the application cache budget.") }
+                let oldRevision = graphs[id]?.snapshot?.revision
+                let staleError = graph.indexState?.state == "stale" ? (graph.indexState?.error ?? "Index refresh failed; showing the last successful graph.") : nil
+                graphs[id] = GraphCacheState(snapshot: graph, error: staleError, cost: cost, errorCost: staleError.map { $0.utf8.count * 3 } ?? 0)
+                if oldRevision != graph.revision {
+                    memberships[id] = ProjectMembership(revision: graph.revision)
+                    queue.invalidate { if case .files(let page) = $0 { return page.projectID == id && page.revision != graph.revision }; return false }
+                    workspace.updateGraph(graph)
+                }
+            case .changes(let id):
+                finalRefreshIDs.remove(id)
+                let value = try json.decode(WorkspaceChanges.self)
+                guard cost + reviews.snapshot(sessionID: id).diffCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Workspace review exceeds the application cache budget.") }
+                try reviews.publishChanges(value, sessionID: id, cost: cost)
+                if selectedSessionID == id, !value.files.contains(where: { $0.id == workspace.state.selectedFileBySessionID[id] }) {
+                    workspace.setSelectedFile(value.files.first?.id, sessionID: id)
+                }
+            case .diff(let id, let fileID):
+                let value = try json.decode(FileDiff.self)
+                guard cost + reviews.snapshot(sessionID: id).changesCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Diff exceeds the application cache budget.") }
+                try reviews.publishDiff(value, sessionID: id, fileID: fileID, cost: cost)
+            case .integration(let id):
+                let value = try json.decode(IntegrationPreflight.self)
+                let other = reviews.snapshot(sessionID: id).changesCost + reviews.snapshot(sessionID: id).diffCost
+                guard cost + other <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Integration check exceeds the application cache budget.") }
+                try reviews.publishIntegration(value, sessionID: id, cost: cost)
+            case .evidence(let key):
+                try publishEvidence(json.decode(GraphEvidencePage.self), key: key, cost: cost)
+            case .files(let key):
+                try publishPage(json.decode(GraphFilesPage.self), key: key, cost: cost)
+            }
+        } catch {
+            if case .changes(let id) = key { finalRefreshIDs.remove(id) }
+            publishError(key, error: error)
+        }
+        syncEvidence()
+        trimCaches()
+        rebuildAttributions()
+    }
+
+    private func evidenceMatches(_ key: GraphEvidenceKey) -> Bool {
+        if case .dependency(let project, let edge) = workspace.state.selection {
+            return project == key.projectID && edge == key.edgeID && graphs[project]?.snapshot?.revision == key.revision
+        }
+        return false
+    }
+    private func syncEvidence() {
+        guard case .dependency(let project, let edge) = workspace.state.selection,
+              let graph = graphs[project]?.snapshot, graph.edges.contains(where: { $0.id == edge }) else {
+            evidence = nil
+            queue.invalidate { if case .evidence = $0 { return true }; return false }
+            return
+        }
+        if evidence?.projectID != project || evidence?.edgeID != edge || evidence?.revision != graph.revision {
+            evidence = SelectedGraphEvidence(projectID: project, revision: graph.revision, edgeID: edge)
+            queue.invalidate { if case .evidence(let key) = $0 { return !evidenceMatches(key) }; return false }
+        }
+        if evidence?.loaded == false && evidence?.error == nil { loadMoreEvidence() }
+    }
+    func loadMoreEvidence() {
+        guard let value = evidence, !value.loaded || value.nextCursor != nil, value.error == nil else { return }
+        let key = GraphEvidenceKey(projectID: value.projectID, revision: value.revision, edgeID: value.edgeID, cursor: value.nextCursor)
+        queue.enqueue(.evidence(key), projectID: value.projectID, priority: .selected)
+    }
+    func retryEvidence() { evidence?.error = nil; loadMoreEvidence() }
+    private func publishEvidence(_ page: GraphEvidencePage, key: GraphEvidenceKey, cost: Int) throws {
+        guard evidenceMatches(key), var value = evidence, page.projectID == key.projectID,
+              page.revision == key.revision, page.edgeID == key.edgeID, key.cursor == value.nextCursor else {
+            throw RuntimeFailure("Evidence returned a different owner, revision or cursor.")
+        }
+        guard page.evidence.count <= 200, page.totalCount >= page.evidence.count,
+              value.records.count + page.evidence.count <= page.totalCount,
+              !value.loaded || page.totalCount == value.total,
+              Set(page.evidence.map(\.id)).count == page.evidence.count,
+              Set(value.records.map(\.id)).isDisjoint(with: Set(page.evidence.map(\.id))),
+              page.evidence.allSatisfy({ $0.sourceFileID.hasPrefix("file:\(key.projectID):") && $0.targetFileID.hasPrefix("file:\(key.projectID):") }) else {
+            throw RuntimeFailure("Evidence page contains invalid or repeated records.")
+        }
+        guard value.records.count + page.evidence.count <= 2000, value.cost + cost <= 2 * 1024 * 1024 - 6144 else {
+            throw RuntimeFailure("Evidence preview limit reached. Narrow the relationship for further inspection.")
+        }
+        if let next = page.nextCursor {
+            guard !page.evidence.isEmpty, next != key.cursor, !value.seenCursors.contains(next) else {
+                throw RuntimeFailure("Evidence page cursor did not advance.")
+            }
+            value.seenCursors.insert(next)
+        } else if value.records.count + page.evidence.count != page.totalCount {
+            throw RuntimeFailure("Evidence ended before all records were returned.")
+        }
+        value.records.append(contentsOf: page.evidence); value.total = page.totalCount
+        value.nextCursor = page.nextCursor; value.loaded = true; value.error = nil; value.cost += cost
+        evidence = value
+    }
+
+    private func publishPage(_ page: GraphFilesPage, key: GraphPageKey, cost: Int) throws {
+        guard page.projectID == key.projectID, page.revision == key.revision, page.areaID == key.areaID,
+              graphs[key.projectID]?.snapshot?.revision == key.revision else { throw RuntimeFailure("Membership returned a different project, revision or area.") }
+        var membership = memberships[key.projectID] ?? ProjectMembership(revision: key.revision)
+        let previousErrorCost = (membership.errors[key.areaID]?.utf8.count ?? 0) * 3
+        guard page.files.count <= 200, page.totalCount <= 50_000, page.totalCount >= page.files.count,
+              membership.cost - previousErrorCost + cost <= projectMembershipByteLimit else {
+            membership.limitError = "Membership cache limit reached. Unmatched edits remain in the workspace area."
+            memberships[key.projectID] = membership
+            return
+        }
+        if let cursor = page.nextCursor, membership.seenCursors[key.areaID, default: []].contains(cursor) {
+            throw RuntimeFailure("Membership returned a repeated page cursor.")
+        }
+        let existing = membership.filesByArea[key.areaID] ?? []
+        guard Set(existing.map(\.id)).isDisjoint(with: Set(page.files.map(\.id))),
+              Set(page.files.map(\.id)).count == page.files.count,
+              page.files.allSatisfy({ $0.id.hasPrefix("file:\(key.projectID):") }),
+              existing.count + page.files.count <= page.totalCount else { throw RuntimeFailure("Membership contains invalid or repeated file identities.") }
+        membership.filesByArea[key.areaID, default: []].append(contentsOf: page.files)
+        membership.cost = membership.cost - previousErrorCost + cost
+        membership.startedAreas.insert(key.areaID); membership.errors[key.areaID] = nil
+        if let cursor = page.nextCursor {
+            guard !page.files.isEmpty else { throw RuntimeFailure("Membership did not advance its page.") }
+            membership.nextCursors[key.areaID] = cursor
+            membership.seenCursors[key.areaID, default: []].insert(cursor)
+        } else {
+            guard existing.count + page.files.count == page.totalCount else { throw RuntimeFailure("Membership ended before all files were returned.") }
+            membership.nextCursors[key.areaID] = nil; membership.completeAreas.insert(key.areaID)
+        }
+        memberships[key.projectID] = membership
+        if page.nextCursor != nil { finishedAt[.files(key)] = nil }
+    }
+
+    private func publishError(_ key: InspectionKey, error: any Error) {
+        let message = String(error.localizedDescription.prefix(2048))
+        switch key {
+        case .graph(let id):
+            var record = graphs[id] ?? GraphCacheState()
+            record.cost -= record.errorCost
+            record.error = message; record.errorCost = message.utf8.count * 3
+            record.cost += record.errorCost; graphs[id] = record
+        case .changes(let id): reviews.failChanges(sessionID: id, error: RuntimeFailure(message))
+        case .diff(let id, let fileID): reviews.failDiff(sessionID: id, fileID: fileID, error: RuntimeFailure(message))
+        case .integration(let id): reviews.failIntegration(sessionID: id, error: RuntimeFailure(message))
+        case .evidence(let page):
+            if evidenceMatches(page) { evidence?.error = message }
+        case .files(let page):
+            var membership = memberships[page.projectID] ?? ProjectMembership(revision: page.revision)
+            let previousErrorCost = (membership.errors[page.areaID]?.utf8.count ?? 0) * 3
+            let cost = membership.cost - previousErrorCost + message.utf8.count * 3
+            if cost <= projectMembershipByteLimit {
+                membership.errors[page.areaID] = message; membership.cost = cost
+            } else {
+                membership.limitError = "Membership error cache limit reached. Unmatched edits remain in the workspace area."
+            }
+            memberships[page.projectID] = membership
+        }
+    }
+
+    private func preference(_ session: SessionRecord) -> Int {
+        if session.id == selectedSessionID { return 0 }
+        if session.state.isActive { return 1 }
+        return 2
+    }
+    private func trimCaches() {
+        let graphOrder = graphs.keys.sorted {
+            if ($0 == focusedProjectID) != ($1 == focusedProjectID) { return $0 != focusedProjectID }
+            return (recency[.graph($0)] ?? 0) < (recency[.graph($1)] ?? 0)
+        }
+        for id in graphOrder where graphs.count > maximumCachedProjects || graphs.values.reduce(0, { $0 + $1.cost }) > graphByteLimit {
+            graphs[id] = nil; memberships[id] = nil; attributions[id] = nil
+            attributionRevision[id] = nil; staleAttributionProjects.remove(id)
+            workspace.removeGraphSnapshot(projectID: id)
+        }
+        let reviewOrder = reviews.snapshots.keys.sorted { left, right in
+            let a = sessions.first { $0.id == left }.map(preference) ?? 3
+            let b = sessions.first { $0.id == right }.map(preference) ?? 3
+            if a != b { return a > b }
+            let leftOrder = recency[.changes(left)] ?? 0, rightOrder = recency[.changes(right)] ?? 0
+            return leftOrder == rightOrder ? left < right : leftOrder < rightOrder
+        }
+        for id in reviewOrder where reviews.snapshots.count > maximumCachedSessions ||
+            reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost }) > reviewByteLimit {
+            reviews.evictSnapshot(sessionID: id)
+        }
+        for id in memberships.keys.sorted(by: {
+            if ($0 == focusedProjectID) != ($1 == focusedProjectID) { return $0 != focusedProjectID }
+            let left = recency[.graph($0)] ?? 0, right = recency[.graph($1)] ?? 0
+            return left == right ? $0 < $1 : left < right
+        })
+            where memberships.values.reduce(0, { $0 + $1.cost }) > membershipByteLimit {
+            memberships[id] = nil
+        }
+    }
+
+    private func rebuildAttributions() {
+        var next: [String: WorkspaceAttribution] = [:]
+        var stale: Set<String> = []
+        for id in projectIDs {
+            if graphs[id]?.error != nil { stale.insert(id) }
+            var changes: [String: WorkspaceChanges] = [:]
+            for session in sessions where session.projectID == id {
+                if let value = reviews.snapshot(sessionID: session.id).changes { changes[session.id] = value }
+            }
+            if !changes.isEmpty {
+                if let graph = graphs[id]?.snapshot, let previous = attributionRevision[id], previous != graph.revision,
+                   let old = attributions[id] {
+                    var needed: Set<String> = []
+                    for value in changes.values {
+                        for file in value.files {
+                            if let hint = WorkspaceFileIdentity.directoryHint(projectID: id, reviewFileID: file.id) { needed.insert(hint) }
+                        }
+                    }
+                    if changes.values.contains(where: { !$0.files.isEmpty }) { needed.formUnion(graph.areas.map(\.id)) }
+                    needed.formIntersection(Set(graph.areas.map(\.id)))
+                    if !needed.isSubset(of: memberships[id]?.completeAreas ?? []) {
+                        next[id] = old; stale.insert(id)
+                        continue
+                    }
+                }
+                next[id] = WorkspaceAttribution.build(projectID: id, changes: changes,
+                                                       membership: memberships[id]?.filesByArea ?? [:])
+                attributionRevision[id] = graphs[id]?.snapshot?.revision
+            }
+        }
+        if next != attributions { attributions = next }
+        if stale != staleAttributionProjects { staleAttributionProjects = stale }
+        rebuildActivityTargets()
+    }
+
+    private func rebuildActivityTargets() {
+        var next: [Int64: ActivityTarget] = [:]
+        for id in projectIDs {
+            let graph = graphs[id]?.snapshot
+            let membership = memberships[id]
+            let complete = graph != nil && membership?.revision == graph?.revision && graphs[id]?.error == nil
+                && Set(graph?.areas.map(\.id) ?? []).isSubset(of: membership?.completeAreas ?? [])
+                && membership?.limitError == nil && membership?.errors.isEmpty == true
+            next.merge(ActivityAttribution.resolve(activity.observations, sessions: sessions, projectID: id,
+                revision: graph?.revision, membership: membership?.filesByArea ?? [:], membershipComplete: complete),
+                       uniquingKeysWith: { first, _ in first })
+        }
+        if next != activityTargets { activityTargets = next }
+    }
+}

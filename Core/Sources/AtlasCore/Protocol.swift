@@ -1,0 +1,305 @@
+import Foundation
+
+public enum JSONValue: Codable, Sendable, Equatable {
+    case object([String: JSONValue]), array([JSONValue]), string(String), number(Double), bool(Bool), null
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.singleValueContainer()
+        if c.decodeNil() { self = .null }
+        else if let value = try? c.decode(Bool.self) { self = .bool(value) }
+        else if let value = try? c.decode(String.self) { self = .string(value) }
+        else if let value = try? c.decode(Double.self) { self = .number(value) }
+        else if let value = try? c.decode([String: JSONValue].self) { self = .object(value) }
+        else { self = .array(try c.decode([JSONValue].self)) }
+    }
+    public func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        switch self {
+        case .object(let v): try c.encode(v)
+        case .array(let v): try c.encode(v)
+        case .string(let v): try c.encode(v)
+        case .number(let v): try c.encode(v)
+        case .bool(let v): try c.encode(v)
+        case .null: try c.encodeNil()
+        }
+    }
+    public subscript(_ key: String) -> JSONValue { if case .object(let v) = self { return v[key] ?? .null }; return .null }
+    public var string: String? { if case .string(let v) = self { return v }; return nil }
+    public func decode<T: Decodable>(_ type: T.Type) throws -> T { try JSONDecoder().decode(type, from: JSONEncoder().encode(self)) }
+    public static func encode<T: Encodable>(_ value: T) throws -> JSONValue { try JSONDecoder().decode(Self.self, from: JSONEncoder().encode(value)) }
+}
+
+public struct RuntimeFailure: Error, LocalizedError, Sendable {
+    public let message: String
+    public let code: String?
+    public init(_ message: String, code: String? = nil) { self.message = message; self.code = code }
+    public var errorDescription: String? { message }
+}
+struct RPCRequest: Encodable { let version = 1; let id: String; let method: String; let params: JSONValue }
+struct RPCResponse: Decodable {
+    struct Failure: Decodable { let code: String; let message: String }
+    let version: Int; let id: String; let result: JSONValue?; let error: Failure?
+}
+
+/// Binary-safe newline framing. No UTF-8 conversion occurs until a whole frame exists.
+public struct LineFramer: Sendable {
+    private var pending = Data()
+    public let limit: Int
+    public init(limit: Int = 8 * 1024 * 1024) { self.limit = limit }
+    public mutating func append(_ data: Data) throws -> [Data] {
+        pending.append(data)
+        var frames: [Data] = []
+        while let newline = pending.firstIndex(of: 10) {
+            let length = pending.distance(from: pending.startIndex, to: newline)
+            guard length <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }
+            frames.append(Data(pending[..<newline]))
+            pending.removeSubrange(...newline)
+        }
+        guard pending.count <= limit else { throw RuntimeFailure("Runtime response exceeds framing limit") }
+        return frames
+    }
+}
+
+public enum SessionState: String, Codable, Sendable {
+    case preparing, running, stopping, stopped, exited, failed, interrupted
+    public var isActive: Bool { self == .preparing || self == .running || self == .stopping }
+    public var displayName: String {
+        switch self {
+        case .preparing: "Preparing workspace"
+        case .running: "Terminal open"
+        case .stopping: "Stopping"
+        case .stopped: "Stopped"
+        case .exited: "Process exited"
+        case .failed: "Launch failed"
+        case .interrupted: "Interrupted"
+        }
+    }
+}
+public struct ProjectRecord: Codable, Identifiable, Sendable { public let id: String; public let name: String; public let path: String }
+public struct DraftRecord: Codable, Identifiable, Sendable {
+    public let id: String; public let projectID: String; public let title: String; public let provider: String; public let createdAt: Int64
+    public let requestedScope: TaskScope?
+    public init(id: String, projectID: String, title: String, provider: String, createdAt: Int64, requestedScope: TaskScope? = nil) {
+        self.id = id; self.projectID = projectID; self.title = title; self.provider = provider; self.createdAt = createdAt; self.requestedScope = requestedScope
+    }
+    enum CodingKeys: String, CodingKey { case id, title, provider; case projectID = "project_id", createdAt = "created_at", requestedScope = "requested_scope" }
+}
+public struct SessionRecord: Codable, Identifiable, Sendable {
+    public let id: String; public let projectID: String; public let title: String; public let provider: String
+    public let program: String; public let args: [String]; public let workspace: String; public let branch: String
+    public let state: SessionState; public let createdAt: Int64; public let exitCode: UInt32?; public let error: String?; public let attention: Bool
+    public let baseCommit: String?; public let draftID: String?
+    public let integration: String?; public let agentState: String?
+    public let archived: Bool?
+    public let requestedScope: TaskScope?
+    public let effectivePrompt: String?
+    public var isArchived: Bool { archived == true }
+    public var statusLabel: String {
+        guard state == .running else { return state.displayName }
+        let observedProvider = integration == "codex_hooks" ? "Codex" : "Claude"
+        switch agentState {
+        case "connecting": return "Waiting for \(observedProvider) status"
+        case "ready": return "\(observedProvider) ready"
+        case "working": return "Working"
+        case "approval": return "Needs approval"
+        case "input": return "Needs input"
+        case "review": return "Response finished"
+        case "error": return "Provider error"
+        default: return state.displayName
+        }
+    }
+    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", effectivePrompt = "effective_prompt" }
+}
+public struct ChangedFile: Decodable, Identifiable, Sendable {
+    public let id: String; public let path: String; public let status: String
+    public let additions: Int?; public let deletions: Int?; public let binary: Bool
+    public var statusLabel: String {
+        switch status {
+        case "?": "New file"
+        case "A": "Added"
+        case "D": "Deleted"
+        case "T": "Type changed"
+        case "U": "Conflict"
+        default: "Modified"
+        }
+    }
+}
+public struct WorkspaceChanges: Decodable, Sendable {
+    public let sessionID: String; public let baseCommit: String; public let headCommit: String
+    public let files: [ChangedFile]; public let observedAt: Int64
+    enum CodingKeys: String, CodingKey { case files; case sessionID = "session_id", baseCommit = "base_commit", headCommit = "head_commit", observedAt = "observed_at" }
+}
+public struct FileDiff: Decodable, Sendable {
+    public let sessionID: String; public let fileID: String; public let path: String
+    public let patch: String; public let binary: Bool; public let truncated: Bool; public let observedAt: Int64
+    enum CodingKeys: String, CodingKey { case path, patch, binary, truncated; case sessionID = "session_id", fileID = "file_id", observedAt = "observed_at" }
+}
+/// Read-only `session.integration.preflight` answer, bound to the commits it reports.
+/// Advisory only: it is never authority for a later merge.
+public struct IntegrationPreflight: Decodable, Sendable {
+    public enum Outcome: String, Decodable, Sendable {
+        case clean, conflicts, stale, unavailable
+        case upToDate = "up_to_date", noCommits = "no_commits"
+    }
+    public enum Checkout: String, Decodable, Sendable {
+        case none, projectRoot = "project_root", linkedWorktree = "linked_worktree", atlasWorkspace = "atlas_workspace"
+    }
+    public struct Conflict: Decodable, Identifiable, Sendable {
+        public let id: String; public let path: String; public let kinds: [String]
+    }
+    public let sessionID: String; public let sourceRef: String; public let sourceCommit: String?
+    public let baseCommit: String; public let targetRef: String?; public let targetCommit: String?
+    public let targetCheckout: Checkout; public let targetWorktree: String?; public let mergeBase: String?
+    public let workspaceOnSessionBranch: Bool; public let excludedUncommitted: Int?
+    public let result: Outcome; public let reason: String?
+    public let conflicts: [Conflict]; public let conflictsTruncated: Bool; public let observedAt: Int64
+
+    public var targetName: String? { targetRef.map { $0.hasPrefix("refs/heads/") ? String($0.dropFirst(11)) : $0 } }
+    public var summary: String {
+        let target = targetName ?? "the target"
+        switch result {
+        case .clean: return "Merges cleanly into \(target)"
+        case .conflicts: return "\(conflicts.count)\(conflictsTruncated ? "+" : "") conflicting \(conflicts.count == 1 && !conflictsTruncated ? "file" : "files") with \(target)"
+        case .upToDate: return "\(target) already contains these commits"
+        case .noCommits: return "No commits to merge yet"
+        case .stale: return "A branch moved during the check. Check again."
+        case .unavailable: return reasonText
+        }
+    }
+    public var reasonText: String {
+        switch reason {
+        case "target_detached": "The project checkout is detached; no target branch to check"
+        case "target_not_local_branch": "The project checkout is on \(targetRef ?? "a ref"), not a local branch"
+        case "target_missing": "Target branch \(targetName ?? "") does not exist"
+        case "target_unborn": "Target branch has no commits"
+        case "target_is_session_branch": "The target is this session's own branch"
+        case "source_missing": "The session branch is missing; Atlas will not guess its commits"
+        case "no_merge_base": "The session and target share no history"
+        case "merge_driver_configured": "A custom merge driver is configured; Atlas does not run repository merge commands"
+        case "filtered_content": "Changed files use a content filter (such as Git LFS); the result would be unreliable"
+        default: "Integration check unavailable"
+        }
+    }
+    /// True when a newer workspace review shows the session branch at another commit than this
+    /// check used, so the displayed result no longer describes the session's work.
+    public func sourceMoved(workspaceHead: String?, observedAt: Int64?) -> Bool {
+        guard workspaceOnSessionBranch, let sourceCommit, let workspaceHead, let observedAt,
+              observedAt > self.observedAt else { return false }
+        return workspaceHead != sourceCommit
+    }
+    /// A clean check of a checked-out local branch is the only state a merge can start
+    /// from; the runtime re-checks the exact commits before writing anything.
+    public var canMerge: Bool {
+        result == .clean && sourceCommit != nil && targetCommit != nil && targetRef != nil
+            && (targetCheckout == .projectRoot || targetCheckout == .linkedWorktree)
+    }
+    /// Notes that change what a merge would include, shown alongside any result.
+    public var notes: [String] {
+        var notes: [String] = []
+        if let excluded = excludedUncommitted, excluded > 0 {
+            notes.append("\(excluded) uncommitted \(excluded == 1 ? "file is" : "files are") not included; only commits merge.")
+        } else if excludedUncommitted == nil {
+            notes.append(reason == "source_missing"
+                ? "Uncommitted files could not be counted because the workspace's branch has no commit."
+                : "Uncommitted files could not be counted: a content filter is configured or the workspace has no current commit.")
+        }
+        if !workspaceOnSessionBranch { notes.append("The workspace has switched away from its session branch; its other commits are not included.") }
+        if targetCheckout == .atlasWorkspace { notes.append("The target branch is checked out in another agent's workspace.") }
+        return notes
+    }
+    enum CodingKeys: String, CodingKey {
+        case result, reason, conflicts
+        case sessionID = "session_id", sourceRef = "source_ref", sourceCommit = "source_commit", baseCommit = "base_commit"
+        case targetRef = "target_ref", targetCommit = "target_commit", targetCheckout = "target_checkout", targetWorktree = "target_worktree", mergeBase = "merge_base"
+        case workspaceOnSessionBranch = "workspace_on_session_branch", excludedUncommitted = "excluded_uncommitted"
+        case conflictsTruncated = "conflicts_truncated", observedAt = "observed_at"
+    }
+}
+public struct ProjectMap: Decodable, Sendable {
+    public struct Area: Decodable, Identifiable, Sendable {
+        public let id: String; public let name: String; public let files: [String]
+    }
+    public let projectID: String; public let areas: [Area]; public let fileCount: Int; public let observedAt: Int64
+    public func areaID(forPath path: String) -> String? {
+        areas.filter { $0.id == "." ? !path.contains("/") : path.hasPrefix($0.id + "/") }
+            .max { $0.id.count < $1.id.count }?.id
+    }
+    enum CodingKeys: String, CodingKey { case areas; case projectID = "project_id", fileCount = "file_count", observedAt = "observed_at" }
+}
+public struct RuntimeSnapshot: Decodable, Sendable {
+    public let projects: [ProjectRecord]; public let drafts: [DraftRecord]; public let sessions: [SessionRecord]
+    /// Recent merge attempts without their output; absent before G13-B runtimes.
+    public let integrations: [IntegrationAttempt]
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        projects = try container.decode([ProjectRecord].self, forKey: .projects)
+        drafts = try container.decode([DraftRecord].self, forKey: .drafts)
+        sessions = try container.decode([SessionRecord].self, forKey: .sessions)
+        integrations = try container.decodeIfPresent([IntegrationAttempt].self, forKey: .integrations) ?? []
+    }
+    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations }
+}
+
+/// One journaled `session.integration.merge` attempt. Merges run on the runtime's merge
+/// worker; the app polls `session.integration.status` until the state is final.
+public struct IntegrationAttempt: Decodable, Identifiable, Sendable, Equatable {
+    public enum State: String, Sendable, Equatable {
+        case requested, merging, completed, failed, rejected, abandoned, unknown
+        case needsAttention = "needs_attention"
+        public var isPending: Bool { self == .requested || self == .merging }
+    }
+    public var id: String { requestID }
+    public let requestID: String; public let sessionID: String; public let projectID: String
+    public let targetRef: String; public let expectedSource: String; public let expectedTarget: String
+    public let skipHooks: Bool; public let worktree: String?
+    /// Unrecognized states decode as `.unknown`, which the app shows as "inspect in Git".
+    public let state: State
+    public let reason: String?; public let detail: String?
+    public let resultCommit: String?; public let treeMatchesPreflight: Bool?
+    public let output: String?; public let outputTruncated: Bool
+    public let createdAt: Int64; public let updatedAt: Int64
+
+    public var targetName: String { targetRef.hasPrefix("refs/heads/") ? String(targetRef.dropFirst(11)) : targetRef }
+    public var summary: String {
+        switch state {
+        case .requested: "Waiting to merge into \(targetName)…"
+        case .merging: skipHooks ? "Merging into \(targetName)…" : "Merging into \(targetName) and running repository hooks…"
+        case .completed: "Merged into \(targetName)\(resultCommit.map { " as \($0.prefix(10))" } ?? "")"
+        case .failed: "Merge into \(targetName) stopped; \(targetName) is unchanged"
+        case .rejected: "Not merged"
+        case .abandoned: "Merge into \(targetName) did not start before Atlas stopped; nothing was merged"
+        case .needsAttention: "Merge into \(targetName) needs your attention"
+        case .unknown: "Merge outcome unknown; inspect \(targetName) in Git"
+        }
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        requestID = try c.decode(String.self, forKey: .requestID); sessionID = try c.decode(String.self, forKey: .sessionID)
+        projectID = try c.decode(String.self, forKey: .projectID); targetRef = try c.decode(String.self, forKey: .targetRef)
+        expectedSource = try c.decode(String.self, forKey: .expectedSource); expectedTarget = try c.decode(String.self, forKey: .expectedTarget)
+        skipHooks = try c.decode(Bool.self, forKey: .skipHooks); worktree = try c.decodeIfPresent(String.self, forKey: .worktree)
+        state = State(rawValue: try c.decode(String.self, forKey: .state)) ?? .unknown
+        reason = try c.decodeIfPresent(String.self, forKey: .reason); detail = try c.decodeIfPresent(String.self, forKey: .detail)
+        resultCommit = try c.decodeIfPresent(String.self, forKey: .resultCommit)
+        treeMatchesPreflight = try c.decodeIfPresent(Bool.self, forKey: .treeMatchesPreflight)
+        output = try c.decodeIfPresent(String.self, forKey: .output)
+        outputTruncated = try c.decodeIfPresent(Bool.self, forKey: .outputTruncated) ?? false
+        createdAt = try c.decode(Int64.self, forKey: .createdAt); updatedAt = try c.decode(Int64.self, forKey: .updatedAt)
+    }
+    enum CodingKeys: String, CodingKey {
+        case worktree, state, reason, detail, output
+        case requestID = "request_id", sessionID = "session_id", projectID = "project_id", targetRef = "target_ref"
+        case expectedSource = "expected_source", expectedTarget = "expected_target", skipHooks = "skip_hooks"
+        case resultCommit = "result_commit", treeMatchesPreflight = "tree_matches_preflight"
+        case outputTruncated = "output_truncated", createdAt = "created_at", updatedAt = "updated_at"
+    }
+}
+public struct ProviderDescriptor: Decodable, Identifiable, Sendable {
+    public var id: String { name }
+    public let name: String; public let program: String?; public let capabilities: [String]; public let structuredAttention: Bool; public let resume: Bool
+    enum CodingKeys: String, CodingKey { case name, program, capabilities, resume; case structuredAttention = "structured_attention" }
+}
+public struct OutputPage: Decodable, Sendable {
+    public struct Chunk: Decodable, Sendable { public let seq: Int64; public let data: String }
+    public let chunks: [Chunk]; public let firstAvailable: Int64?; public let retentionBytes: Int; public let truncated: Bool
+    enum CodingKeys: String, CodingKey { case chunks, truncated; case firstAvailable = "first_available", retentionBytes = "retention_bytes" }
+}

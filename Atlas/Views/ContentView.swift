@@ -1,0 +1,534 @@
+import AppKit
+import AtlasCore
+import SwiftUI
+
+struct ContentView: View {
+    @EnvironmentObject private var store: AtlasStore
+    @AppStorage("atlas.navigator.visible") private var showRail = true
+    @State private var showSearch = false
+    @AppStorage("atlas.navigator.tab") private var navigatorTab = "projects"
+    @State private var agentQuery = ""
+    @State private var showRemoved = false
+    @State private var expandedNavigator: Set<String> = []
+    @State private var collapsed: Set<String> = []
+    @State private var launchDraft: TaskDraft?
+    @AppStorage("atlas.inspector.width") private var detailWidth = 440.0
+    @State private var resizeStart: Double?
+    private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
+    private var hasDetail: Bool { store.workspace.state.selection != .none }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                if showRail && !store.workspace.inspectorExpanded {
+                    navigator.frame(width: 256)
+                    Rectangle().fill(AtlasTheme.line).frame(width: 1)
+                }
+                GeometryReader { geometry in
+                    let width = min(max(340, detailWidth), max(340, geometry.size.width - 300))
+                    HStack(spacing: 0) {
+                        if !hasDetail || !store.workspace.inspectorExpanded {
+                            WorkspaceCanvasView(collapsed: $collapsed).frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
+                        if hasDetail {
+                            if !store.workspace.inspectorExpanded {
+                                Rectangle().fill(AtlasTheme.line).frame(width: 6)
+                                    .overlay { Capsule().fill(AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
+                                    .contentShape(Rectangle())
+                                    .gesture(DragGesture().onChanged { value in
+                                        if resizeStart == nil { resizeStart = width }
+                                        detailWidth = min(max(340, (resizeStart ?? width) - value.translation.width), max(340, geometry.size.width - 300))
+                                    }.onEnded { _ in resizeStart = nil })
+                                    .accessibilityLabel("Resize detail pane")
+                                    .help("Drag to resize details. Double-click to restore the default width.")
+                                    .onTapGesture(count: 2) { detailWidth = 440 }
+                                    .accessibilityAdjustableAction { direction in
+                                        switch direction {
+                                        case .increment: detailWidth = min(width + 40, geometry.size.width - 300)
+                                        case .decrement: detailWidth = max(340, width - 40)
+                                        @unknown default: break
+                                        }
+                                    }
+                            }
+                            inspector.frame(width: store.workspace.inspectorExpanded ? nil : width)
+                                .frame(maxWidth: store.workspace.inspectorExpanded ? .infinity : nil, maxHeight: .infinity)
+                        }
+                    }
+                }
+            }
+        }
+        .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.accent)
+        .toolbar { toolbar }
+        .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
+        .toolbarRole(.editor)
+        .focusedSceneValue(\.atlasWorkspaceActions, AtlasWorkspaceActions(
+            navigatorVisible: showRail && !store.workspace.inspectorExpanded, hasInspector: hasDetail, inspectorExpanded: store.workspace.inspectorExpanded,
+            toggleNavigator: toggleNavigator, find: { showSearch = true }, showTasks: { navigatorTab = "agents"; showRail = true; store.workspace.setInspectorExpanded(false) },
+            hasSession: store.selectedLiveSessionID != nil,
+            showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
+            showChanges: { if let id = store.selectedLiveSessionID { store.workspace.setDetailTab(.changes, sessionID: id) } },
+            showAttention: { store.showAttention = true },
+            toggleInspector: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
+            closeInspector: { store.workspace.closeInspector() }))
+        .onAppear {
+            if case .project(let id) = store.workspace.state.canvasScope { expandedNavigator.insert(id) }
+        }
+        .alert("Atlas", isPresented: Binding(get: { store.runtimeError != nil }, set: { if !$0 { store.runtimeError = nil } })) {
+            Button("OK") { store.runtimeError = nil }
+        } message: { Text(store.runtimeError ?? "") }
+        .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
+        .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store) }
+        .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store) }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .navigation) {
+            Button(action: toggleNavigator) { Image(systemName: "sidebar.left") }
+                .help("Toggle sidebar (⌘0)").accessibilityLabel("Toggle sidebar")
+        }
+        ToolbarItem(placement: .navigation) {
+            Picker("Project scope", selection: Binding(get: { store.workspace.state.canvasScope }, set: { store.workspace.focus($0) })) {
+                Text("All projects").tag(CanvasScope.allProjects)
+                ForEach(realProjects) { project in Text(project.name).tag(CanvasScope.project(project.id.uuidString.lowercased())) }
+            }.labelsHidden().frame(maxWidth: 230)
+        }
+        ToolbarItem(placement: .principal) {
+            Button { showSearch = true } label: { Label("Find in workspace", systemImage: "magnifyingglass") }
+                .labelStyle(.titleAndIcon)
+                .help("Find areas, relationships and sessions (⌘F or ⌘P)")
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            if !store.runtimeReady { Label("Disconnected", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+            Button { store.showAttention.toggle() } label: {
+                Label(store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge")
+                    .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
+            }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Questions, approvals and failures across projects")
+            Menu {
+                Button("Add project…") { store.addProject() }
+                Button("Refresh maps") { for project in realProjects { store.inspections.refreshGraph(projectID: project.id.uuidString.lowercased()) } }
+                Button("Open documentation") { store.openDocumentation() }
+            } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions")
+            Button { store.beginTask() } label: { Label("New task", systemImage: "plus") }
+                .labelStyle(.titleAndIcon)
+                .buttonStyle(.borderedProminent).tint(AtlasTheme.blue)
+                .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
+        }
+    }
+    private func toggleNavigator() {
+        if store.workspace.inspectorExpanded {
+            store.workspace.setInspectorExpanded(false); showRail = true
+        } else { showRail.toggle() }
+    }
+    private var navigator: some View {
+        VStack(spacing: 0) {
+            Picker("Sidebar", selection: $navigatorTab) {
+                Label("Projects", systemImage: "folder").tag("projects")
+                Label("Agents", systemImage: "terminal").tag("agents")
+            }.pickerStyle(.segmented).labelsHidden().padding(12)
+            if navigatorTab == "agents" { agentsRail } else { projectRail }
+        }.background(AtlasTheme.sidebar)
+    }
+    private var agentsRail: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("All agents").font(.headline)
+                Spacer()
+                Button { store.beginTask() } label: { Image(systemName: "plus") }
+                    .buttonStyle(.plain).help("New task").accessibilityLabel("New task in Agents")
+                    .disabled(!store.runtimeReady || realProjects.isEmpty)
+            }.padding(.horizontal, 14)
+            TextField("Search tasks or projects", text: $agentQuery)
+                .textFieldStyle(.roundedBorder).padding(.horizontal, 12)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 8) {
+                    agentSection("Live sessions", sessions: store.liveSessions.filter { !$0.isArchived && $0.state.isActive })
+                    agentSection("History", sessions: store.liveSessions.filter { !$0.isArchived && !$0.state.isActive })
+                    let drafts = store.drafts.filter { draft in
+                        WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: store.liveSessions)
+                            && (agentQuery.isEmpty || draft.title.localizedCaseInsensitiveContains(agentQuery)
+                                || (store.projects.first(where: { $0.id == draft.projectID })?.name.localizedCaseInsensitiveContains(agentQuery) == true))
+                    }
+                    if !drafts.isEmpty {
+                        Text("Drafts").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.top, 8)
+                        ForEach(drafts) { draft in
+                            Button { launchDraft = draft } label: {
+                                Label(draft.title, systemImage: "square.and.pencil").font(.system(size: 12))
+                                    .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                            }.buttonStyle(.plain)
+                        }
+                    }
+                    if store.liveSessions.allSatisfy(\.isArchived) && drafts.isEmpty {
+                        Text("Start a task to see an agent here and on its project map.")
+                            .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
+                    }
+                    if !agentQuery.isEmpty && drafts.isEmpty && !store.liveSessions.contains(where: {
+                        !$0.isArchived && ($0.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: $0).localizedCaseInsensitiveContains(agentQuery))
+                    }) {
+                        Text("No matching tasks. Try another search or check Removed.")
+                            .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
+                    }
+                    let removed = store.liveSessions.filter(\.isArchived)
+                    if !removed.isEmpty {
+                        DisclosureGroup("Removed (\(removed.count))", isExpanded: $showRemoved) {
+                            Text("Workspaces and history are kept. Restore a session to return it to History.")
+                                .font(.caption).foregroundStyle(AtlasTheme.muted).padding(.vertical, 6)
+                            agentSection("", sessions: removed)
+                        }.font(.caption).padding(.top, 12)
+                    }
+                }.padding(.horizontal, 10).padding(.bottom, 12)
+            }
+            Text("Across all projects · closing details keeps agents running")
+                .font(.caption).foregroundStyle(AtlasTheme.muted).padding(12)
+        }
+    }
+    @ViewBuilder private func agentSection(_ title: String, sessions: [SessionRecord]) -> some View {
+        let filtered = sessions.filter { agentQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: $0).localizedCaseInsensitiveContains(agentQuery) }
+            .sorted { $0.attention != $1.attention ? $0.attention : $0.createdAt > $1.createdAt }
+        if !filtered.isEmpty {
+            if !title.isEmpty { Text("\(title) · \(filtered.count)").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.top, 6) }
+            // LazyVStack flattens these sections. A session moving from Live
+            // to History must not reuse a row carrying its old status/actions.
+            // Terminal presentation identity remains owned by TerminalRegistry.
+            ForEach(filtered) { session in agentRow(session).id("\(title):\(session.id)") }
+        }
+    }
+    /// Derived from the merge journal; the session record itself never changes.
+    private func integratedLabel(_ session: SessionRecord) -> String? {
+        store.integratedTargets[session.id].map { "Integrated into \($0.joined(separator: ", "))" }
+    }
+    private func agentRow(_ session: SessionRecord) -> some View {
+        let item = dockItem(session)
+        let selected = store.selectedLiveSessionID == session.id
+        return HStack(alignment: .top, spacing: 4) {
+            Button { store.selectLiveSession(session) } label: {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(session.title).font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                    Text("\(item.project) · \(session.provider)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                    Label(session.statusLabel, systemImage: item.symbol).font(.system(size: 10))
+                        .foregroundStyle(item.isFailure || session.attention ? AtlasTheme.amber : session.agentState == "working" ? AtlasTheme.accent : AtlasTheme.muted).lineLimit(1)
+                    if let integrated = integratedLabel(session) {
+                        Label(integrated, systemImage: "arrow.triangle.merge").font(.system(size: 10)).foregroundStyle(AtlasTheme.success).lineLimit(1)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain).accessibilityLabel("\(session.title), \(item.project) · \(session.provider) · \(session.statusLabel)\(integratedLabel(session).map { " · \($0)" } ?? "")").accessibilityAddTraits(selected ? .isSelected : [])
+            Button {
+                if session.isArchived { store.restoreSession(session) } else { store.removeSession(session) }
+            } label: { Image(systemName: session.isArchived ? "arrow.uturn.backward" : "trash").font(.system(size: 11)).frame(width: 22, height: 24) }
+                .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).disabled(store.busy || !store.runtimeReady)
+                .accessibilityLabel(session.isArchived ? "Restore \(session.title)" : "Remove \(session.title)")
+                .help(session.isArchived ? "Restore session" : session.state.isActive ? "Stop and remove…" : "Remove session; workspace and history are kept")
+        }.padding(9)
+            .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).stroke(selected ? AtlasTheme.blue : .clear))
+            .contextMenu {
+                Button("Show project on map") { store.workspace.focus(.project(session.projectID)) }
+                Button("Open workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
+                if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: session.id) } }
+                Divider()
+                if session.isArchived { Button("Restore session") { store.restoreSession(session) } }
+                else { Button(session.state.isActive ? "Stop and remove…" : "Remove session", role: .destructive) { store.removeSession(session) } }
+            }
+    }
+    private var projectRail: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Project navigator").font(.system(size: 12, weight: .semibold)); Spacer()
+                Button { store.addProject() } label: { Image(systemName: "plus") }
+                    .buttonStyle(.plain).accessibilityLabel("Add project").help("Add a Git project (⌘O)")
+            }.padding(.horizontal, 14).padding(.top, 14)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 5) {
+                    Button { store.workspace.focus(.allProjects) } label: {
+                        Label("All projects", systemImage: "square.grid.2x2")
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(9)
+                    }.buttonStyle(.plain)
+                        .background(store.workspace.state.canvasScope == .allProjects ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
+                        .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
+                    ForEach(realProjects) { project in
+                        let id = project.id.uuidString.lowercased()
+                        let graph = store.inspections.graphs[id]
+                        VStack(alignment: .leading, spacing: 5) {
+                            HStack(spacing: 6) {
+                                Button { if expandedNavigator.contains(id) { expandedNavigator.remove(id) } else { expandedNavigator.insert(id) } } label: {
+                                    Image(systemName: expandedNavigator.contains(id) ? "chevron.down" : "chevron.right")
+                                        .font(.system(size: 10, weight: .semibold)).frame(width: 14, height: 24)
+                                }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") areas in \(project.name)")
+                                Button { store.workspace.focus(.project(id)) } label: {
+                                    Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
+                            }.padding(.horizontal, 7).padding(.vertical, 4)
+                                .background(store.workspace.state.canvasScope == .project(id) ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
+                                .contextMenu {
+                                    Button(collapsed.contains(id) ? "Expand on map" : "Collapse on map") {
+                                        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+                                    }
+                                    Button("Refresh map") { store.inspections.refreshGraph(projectID: id) }
+                                    Button("Open source project") { NSWorkspace.shared.open(URL(fileURLWithPath: project.path)) }
+                                    Button("Remove from Atlas", role: .destructive) { store.removeProject(project) }
+                                        .disabled(store.drafts.contains { $0.projectID == project.id } || store.liveSessions.contains { $0.projectID == id })
+                                }
+                            if let error = graph?.error { Text(error).font(.caption).foregroundStyle(AtlasTheme.amber).lineLimit(3).padding(.leading, 24) }
+                            else if graph?.snapshot == nil { Text("Loading map…").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.leading, 24) }
+                            if expandedNavigator.contains(id), let snapshot = graph?.snapshot {
+                                ForEach(snapshot.areas.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { area in
+                                    let selected = store.workspace.state.selection == .area(projectID: id, areaID: area.id)
+                                    Button {
+                                        collapsed.remove(id); store.workspace.focus(.project(id))
+                                        store.workspace.select(.area(projectID: id, areaID: area.id))
+                                    } label: {
+                                        HStack(spacing: 7) {
+                                            Image(systemName: area.kind == .logical ? "square.stack.3d.up" : "folder").foregroundStyle(AtlasTheme.muted)
+                                            Text(area.name).lineLimit(1).truncationMode(.middle)
+                                            Spacer(minLength: 2)
+                                            Text("\(area.fileCount)").font(.system(size: 10, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
+                                        }.padding(.vertical, 6).padding(.leading, 26).padding(.trailing, 8)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5))
+                                    }.buttonStyle(.plain).accessibilityLabel("\(area.name), \(project.name), \(area.fileCount) \(area.fileCount == 1 ? "file" : "files")")
+                                        .accessibilityAddTraits(selected ? .isSelected : []).help(area.parentPath.map { area.name.hasPrefix($0 + "/") ? area.name : $0 + "/" + area.name } ?? area.name)
+                                }
+                            }
+                            if store.inspections.attributions[id]?.unmatchedFilesBySession.values.contains(where: { !$0.isEmpty }) == true {
+                                Button("Workspace-only changes") { store.workspace.select(.area(projectID: id, areaID: "workspace-only")) }
+                                    .buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.blue).padding(.leading, 24)
+                            }
+                        }
+                    }
+                }.font(.system(size: 12)).padding(.horizontal, 8)
+            }
+            if let error = store.workspace.layoutError { Text(error).font(.caption).foregroundStyle(AtlasTheme.amber).padding(12) }
+            Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
+                .font(.system(size: 11)).foregroundStyle(store.runtimeReady ? AtlasTheme.muted : AtlasTheme.amber).padding(14)
+        }.background(AtlasTheme.sidebar)
+    }
+    @ViewBuilder private var inspector: some View {
+        switch store.workspace.state.selection {
+        case .session(let id): SessionInspector(sessionID: id)
+        case .area(let project, let area): GraphInspector(projectID: project, areaID: area, edgeID: nil).id("\(project):\(area)")
+        case .dependency(let project, let edge): GraphInspector(projectID: project, areaID: nil, edgeID: edge).id("\(project):\(edge)")
+        case .declaredRelationship, .none: EmptyView()
+        }
+    }
+    private func dockItem(_ session: SessionRecord) -> GlobalAgentDockItem {
+        let outside: Bool
+        if case .project(let id) = store.workspace.state.canvasScope { outside = id != session.projectID } else { outside = false }
+        let review = store.sessionReviews.snapshot(sessionID: session.id)
+        return GlobalAgentDockItem(session: session, project: store.projectName(for: session), outsideFocusedProject: outside,
+                                   changedFileCount: review.changes?.files.count, changesStale: review.changesError != nil)
+    }
+    private var attentionInbox: some View { AttentionInboxView().environmentObject(store) }
+}
+
+/// A focused list keeps attention actionable without requiring canvas or pointer input.
+private struct AttentionInboxView: View {
+    @EnvironmentObject private var store: AtlasStore
+    @State private var query = ""
+    @State private var selectedID: String?
+    @FocusState private var focused: Bool
+    private var sessions: [SessionRecord] {
+        store.attentionSessions.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
+            || store.projectName(for: $0).localizedCaseInsensitiveContains(query) }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                Text("Attention inbox").font(.headline)
+                Spacer()
+                Button("Done") { store.showAttention = false }.keyboardShortcut(.cancelAction)
+            }
+            TextField("Find attention request", text: $query).textFieldStyle(.roundedBorder).focused($focused)
+                .onSubmit { if let session = sessions.first(where: { $0.id == selectedID }) ?? sessions.first { open(session) } }
+                .onKeyPress(.downArrow) { move(1); return .handled }
+                .onKeyPress(.upArrow) { move(-1); return .handled }
+            if sessions.isEmpty { Text(store.attentionSessions.isEmpty ? "No observed attention requests." : "No matching attention requests.").foregroundStyle(AtlasTheme.muted) }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(alignment: .leading, spacing: 8) {
+                        ForEach(sessions) { session in
+                            Button { open(session) } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(session.title).fontWeight(.semibold)
+                                    Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(AtlasTheme.muted)
+                                }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                    .background(selectedID == session.id ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                            }.buttonStyle(.plain).id(session.id)
+                                .accessibilityLabel("\(session.title), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
+                                .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
+                        }
+                    }
+                }.onChange(of: selectedID) { _, value in if let value { proxy.scrollTo(value) } }
+            }
+        }.font(.system(size: 12)).padding(18).frame(width: 380, height: 350).background(AtlasTheme.sidebar)
+            .onAppear { focused = true; selectedID = sessions.first?.id }
+            .onChange(of: query) { _, _ in selectedID = sessions.first?.id }
+            .onChange(of: sessions.map(\.id)) { _, ids in if !ids.contains(selectedID ?? "") { selectedID = ids.first } }
+    }
+    private func move(_ offset: Int) {
+        guard !sessions.isEmpty else { return }
+        let index = sessions.firstIndex { $0.id == selectedID } ?? 0
+        selectedID = sessions[min(max(0, index + offset), sessions.count - 1)].id
+    }
+    private func open(_ session: SessionRecord) {
+        store.showAttention = false
+        store.focusTerminal(sessionID: session.id)
+    }
+}
+
+struct WorkspaceSearchView: View {
+    @EnvironmentObject private var store: AtlasStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var selectedID: String?
+    @FocusState private var focused: Bool
+    private struct Entry: Identifiable {
+        let id: String
+        let title: String
+        let subtitle: String
+        let selection: WorkspaceSelection
+    }
+    private var entries: [Entry] {
+        var result = store.inspections.graphs.keys.sorted().flatMap { project -> [Entry] in
+            guard let graph = store.inspections.graphs[project]?.snapshot else { return [] }
+            let name = store.projects.first { $0.id.uuidString.lowercased() == project }?.name ?? "Unavailable project"
+            let areas = Dictionary(uniqueKeysWithValues: graph.areas.map { ($0.id, $0.name) })
+            var result = graph.areas.map { Entry(id: "\(project):area:\($0.id)", title: $0.name, subtitle: "\(name) · \($0.fileCount) \($0.fileCount == 1 ? "file" : "files")", selection: .area(projectID: project, areaID: $0.id)) }
+            result += graph.edges.filter { store.workspace.showsRelationship($0, projectID: project) }.map { Entry(id: "\(project):edge:\($0.id)", title: "\(areas[$0.sourceAreaID] ?? "Area") → \(areas[$0.targetAreaID] ?? "Area")", subtitle: "\(name) · \($0.typeLabel) · \($0.evidenceCount) \($0.evidenceCount == 1 ? "reference" : "references")", selection: .dependency(projectID: project, edgeID: $0.id)) }
+            if store.inspections.attributions[project]?.unmatchedFilesBySession.values.contains(where: { !$0.isEmpty }) == true {
+                result.append(Entry(id: "\(project):workspace-only", title: "Workspace-only changes", subtitle: name, selection: .area(projectID: project, areaID: "workspace-only")))
+            }
+            return result
+        }
+        result += store.liveSessions.filter { !$0.isArchived }.map { session in
+            Entry(id: "session:\(session.id)", title: session.title,
+                subtitle: "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)", selection: .session(session.id))
+        }
+        return result.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.subtitle.localizedCaseInsensitiveContains(query) }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack { Text("Find in workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
+            RelationshipFilterMenu()
+            TextField("Search area, relationship, session or project", text: $query).textFieldStyle(.roundedBorder).focused($focused)
+                .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
+                .onKeyPress(.downArrow) { moveSelection(1); return .handled }
+                .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
+            if entries.isEmpty { Text("No matching areas, relationships or sessions.").foregroundStyle(AtlasTheme.muted).padding(.vertical, 12) }
+            ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(entries.prefix(200)) { entry in
+                        Button { select(entry) } label: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(entry.title).lineLimit(2)
+                                Text(entry.subtitle).font(.caption).foregroundStyle(AtlasTheme.muted)
+                            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
+                                .background(selectedID == entry.id ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
+                        }.buttonStyle(.plain).id(entry.id).accessibilityLabel("\(entry.title), \(entry.subtitle)")
+                            .accessibilityAddTraits(selectedID == entry.id ? .isSelected : [])
+                    }
+                }
+            }
+            .onChange(of: selectedID) { _, value in if let value { proxy.scrollTo(value) } }
+            }
+            Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine search to find any item." : "\(entries.count) items")
+                .font(.caption).foregroundStyle(AtlasTheme.muted)
+        }.padding(20).frame(width: 580, height: 520).background(AtlasTheme.background)
+            .onAppear { focused = true; selectedID = entries.first?.id }
+            .onChange(of: query) { _, _ in selectedID = entries.first?.id }
+            .onChange(of: entries.map(\.id)) { _, ids in if !ids.contains(selectedID ?? "") { selectedID = ids.first } }
+    }
+    private func moveSelection(_ offset: Int) {
+        let shown = Array(entries.prefix(200))
+        guard !shown.isEmpty else { return }
+        let index = shown.firstIndex { $0.id == selectedID } ?? 0
+        selectedID = shown[min(max(0, index + offset), shown.count - 1)].id
+    }
+    private func select(_ entry: Entry) {
+        switch entry.selection {
+        case .area(let project, _), .dependency(let project, _): store.workspace.focus(.project(project))
+        default: break
+        }
+        store.workspace.select(entry.selection); dismiss()
+    }
+}
+
+struct NewTaskView: View {
+    @EnvironmentObject private var store: AtlasStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var title = ""
+    @State private var provider = "Claude Code"
+    @State private var projectID: UUID?
+    @State private var selectedAreas: Set<String> = []
+    @State private var areaQuery = ""
+    private var graph: ProjectGraphSnapshot? { projectID.flatMap { store.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
+    private var requestedScope: TaskScope? {
+        guard let id = projectID, let graph, !selectedAreas.isEmpty else { return nil }
+        let areas = graph.areas.filter { selectedAreas.contains($0.id) }.sorted { $0.id < $1.id }
+        guard areas.count == selectedAreas.count else { return nil }
+        return TaskScope(projectID: id.uuidString.lowercased(), areas: areas.map { TaskScope.Area(id: $0.id, name: $0.name) })
+    }
+    private var scopeValid: Bool { selectedAreas.isEmpty || requestedScope.map { (try? $0.validate(projectID: $0.projectID)) != nil } == true }
+    @FocusState private var taskFocused: Bool
+    private var projects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            Text("New task").font(.system(size: 24, weight: .semibold))
+            Picker("Project", selection: $projectID) {
+                Text("Choose a project").tag(nil as UUID?)
+                ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
+            }
+            DisclosureGroup(selectedAreas.isEmpty ? "Target areas (optional)" : "Target areas (\(selectedAreas.count))") {
+                TextField("Find target area", text: $areaQuery).textFieldStyle(.roundedBorder)
+                    .accessibilityLabel("Find target area")
+                if let graph {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(graph.areas.filter { areaQuery.isEmpty || $0.name.localizedCaseInsensitiveContains(areaQuery) }.prefix(200)) { area in
+                                Toggle(area.name, isOn: Binding(get: { selectedAreas.contains(area.id) }, set: { on in
+                                    if on { selectedAreas.insert(area.id) } else { selectedAreas.remove(area.id) }
+                                })).toggleStyle(.checkbox).disabled(!selectedAreas.contains(area.id) && selectedAreas.count >= 16)
+                                    .accessibilityLabel("Target area \(area.name)")
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 120)
+                } else { Text("Target areas become available when this project’s map is loaded.").font(.caption) }
+                if !scopeValid { Label("Some selected areas are unavailable. Clear the selection or choose current areas.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+                if !selectedAreas.isEmpty { Button("Clear target areas") { selectedAreas.removeAll() }.font(.caption) }
+                Text("Optional context for the agent. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+            }.font(.system(size: 12))
+            TextField("Describe the task…", text: $title, axis: .vertical).lineLimit(3...6).textFieldStyle(.plain).focused($taskFocused).padding(14).atlasPanel()
+            Picker("Agent", selection: $provider) {
+                ForEach(["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Shell", "Other terminal agent"], id: \.self) { Text($0) }
+            }
+            Text(provider == "Claude Code" ? "Run sends your instructions to installed Claude in an isolated workspace. Questions and approvals stay in its terminal." : "Save a draft, then open it from All tasks to launch an installed provider in an isolated workspace.")
+                .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
+            if provider == "Claude Code", store.providers.first(where: { $0.name == "Claude Code" })?.program == nil {
+                Label("Claude Code wasn’t found. Save a draft or choose another agent.", systemImage: "info.circle")
+                    .font(.caption).foregroundStyle(AtlasTheme.amber)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save draft") { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope) }
+                    .keyboardShortcut(provider == "Claude Code" ? nil : KeyboardShortcut.defaultAction)
+                    .disabled(projectID == nil || !scopeValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady)
+                if provider == "Claude Code" {
+                    Button("Run with Claude") { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope) }
+                        .buttonStyle(.borderedProminent).foregroundStyle(AtlasTheme.background)
+                        .disabled(projectID == nil || !scopeValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady || store.providers.first(where: { $0.name == "Claude Code" })?.program == nil)
+                        .keyboardShortcut(.defaultAction)
+                }
+            }
+        }.padding(28).frame(width: 520).background(AtlasTheme.background).preferredColorScheme(.dark)
+            .onAppear {
+                taskFocused = true
+                if let id = store.newTaskContext.projectID { projectID = UUID(uuidString: id) }
+                else if projects.count == 1 { projectID = projects[0].id }
+                if let area = store.newTaskContext.areaID { selectedAreas = [area] }
+            }
+            .onChange(of: projectID) { old, new in
+                if old != nil && old != new { selectedAreas.removeAll(); areaQuery = "" }
+            }
+    }
+}

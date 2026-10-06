@@ -1,0 +1,42 @@
+[package]
+name = "atlas-runtime"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.88"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+libc = "0.2"
+portable-pty = "0.9"
+rusqlite = { version = "0.40", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+sha2 = "0.10.9"
+uuid = { version = "1", features = ["v4"] }
+iso-code = { path = "vendor/iso-code" }
+tempfile = "3"
+tree-sitter = "=0.26.3"
+tree-sitter-javascript = "=0.25.0"
+tree-sitter-typescript = "=0.23.2"
+tree-sitter-html = "=0.23.2"
+tree-sitter-css = "=0.25.0"
+tree-sitter-swift = "=0.7.3"
+tree-sitter-python = "=0.25.0"
+toml = "=0.8.23"
+notify = "=8.2.0"
+tree-sitter-go = "=0.25.0"
+tree-sitter-rust = "=0.24.2"
+semver = "=1.0.28"
+
+[workspace]
+members = [".", "vendor/iso-code"]
+default-members = ["."]
+
+# Avoid malformed proc-macro dylibs from LLVM debug stripping with Xcode 27.
+# https://github.com/rust-lang/rust/issues/157750
+[profile.release]
+strip = "none"
+
+[profile.release.build-override]
+strip = "none"

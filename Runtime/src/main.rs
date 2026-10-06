@@ -1,0 +1,55 @@
+mod activity;
+mod code_map;
+mod codex;
+mod database;
+mod git_activity;
+mod go_index;
+mod graph;
+mod graph_cache;
+mod graph_config;
+mod graph_coverage;
+mod graph_index;
+mod integration;
+mod js_index;
+mod merge;
+mod protocol;
+mod provider;
+mod python_index;
+mod review;
+mod rust_index;
+mod server;
+mod supervisor;
+mod swift_index;
+mod swift_modules;
+mod swift_semantic;
+mod task_scope;
+mod web_resolve;
+mod web_syntax;
+mod workspace;
+
+fn main() {
+    // Private state, SQLite sidecars, and terminal output may contain credentials.
+    unsafe {
+        libc::umask(0o077);
+    }
+    let result = match std::env::args().nth(1).as_deref() {
+        Some("serve") => server::run(),
+        Some("supervise") => supervisor::run(),
+        Some("workspace-create") => workspace::create(),
+        Some("claude-event") => {
+            let _ = provider::forward_hook();
+            Ok(())
+        }
+        Some("codex-event") => {
+            let _ = codex::forward_hook();
+            Ok(())
+        }
+        _ => Err(anyhow::anyhow!(
+            "usage: atlas-runtime serve --data-dir PATH"
+        )),
+    };
+    if let Err(error) = result {
+        eprintln!("atlas-runtime: {error:#}");
+        std::process::exit(1);
+    }
+}

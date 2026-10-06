@@ -1,0 +1,1204 @@
+use crate::{
+    code_map,
+    database::{Database, Session},
+    graph,
+    protocol::{self, Request, Response},
+    review,
+    supervisor::{Control, Event},
+    workspace,
+};
+use anyhow::{bail, Context, Result};
+use base64::Engine;
+use rusqlite::{params, OptionalExtension};
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    fs::{File, OpenOptions},
+    io::{BufReader, Read, Write},
+    os::unix::{fs::PermissionsExt, io::AsRawFd, process::CommandExt},
+    path::{Path, PathBuf},
+    process::{Child, ChildStdin, Command, Stdio},
+    sync::{
+        atomic::{AtomicBool, Ordering},
+        mpsc, Arc,
+    },
+    time::{Duration, Instant},
+};
+
+static TERMINATING: AtomicBool = AtomicBool::new(false);
+extern "C" fn terminate(_: i32) {
+    TERMINATING.store(true, Ordering::SeqCst);
+}
+
+enum Message {
+    Request(Request),
+    Invalid(String),
+    Workspace(String, Result<()>),
+    Session(String, Event),
+    Lost(String),
+    Inspection(Response),
+    /// The merge worker (an attempt or startup recovery) finished.
+    Merged,
+}
+struct Runner {
+    child: Child,
+    input: Option<mpsc::SyncSender<Control>>,
+    preparing: bool,
+    since: Instant,
+}
+impl Drop for Runner {
+    fn drop(&mut self) {
+        if self.preparing {
+            // Unreaped worker in its own process group; no persisted PID is used.
+            unsafe {
+                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+            }
+        } else {
+            // Closing the control pipe tells the independent PTY owner to terminate its child.
+            self.input.take();
+        }
+        // PTY supervisors have a 750ms escalation and bounded output drain.
+        let deadline = Instant::now() + Duration::from_secs(3);
+        loop {
+            if matches!(self.child.try_wait(), Ok(Some(_))) {
+                break;
+            }
+            if Instant::now() >= deadline {
+                let _ = self.child.kill();
+                let _ = self.child.wait();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+struct Server {
+    db: Database,
+    dir: PathBuf,
+    runners: HashMap<String, Runner>,
+    tx: mpsc::SyncSender<Message>,
+    inspections: usize,
+    graph_index: Arc<crate::graph_index::GraphIndex>,
+    /// One merge attempt or recovery at a time, off the control loop.
+    merging: bool,
+}
+impl Server {
+    fn handle(&mut self, request: &Request) -> Result<Value> {
+        if request.version != protocol::VERSION {
+            bail!(
+                "unsupported protocol version {}; expected 1",
+                request.version
+            );
+        }
+        protocol::nonempty(&request.id, "request id", 128)?;
+        match request.method.as_str() {
+            "hello" => Ok(
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1"],"max_sessions":8}),
+            ),
+            "snapshot" => self.db.snapshot(),
+            "activity.read" => {
+                crate::activity::read(&self.db, serde_json::from_value(request.params.clone())?)
+            }
+            "providers" => Ok(json!(providers())),
+            "project.add" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Add {
+                    path: String,
+                }
+                let p: Add = serde_json::from_value(request.params.clone())?;
+                let (root, common) = workspace::identify(&p.path)?;
+                self.db.0.execute("INSERT INTO projects(id,name,path,common_dir) VALUES(?1,?2,?3,?4) ON CONFLICT(common_dir) DO NOTHING",
+                    params![uuid::Uuid::new_v4().to_string(),root.file_name().unwrap_or_default().to_string_lossy(),root.to_string_lossy(),common.to_string_lossy()])?;
+                let id: String = self.db.0.query_row(
+                    "SELECT id FROM projects WHERE common_dir=?1",
+                    [common.to_string_lossy()],
+                    |r| r.get(0),
+                )?;
+                Ok(json!({"id":id}))
+            }
+            "project.remove" => {
+                let id = field(&request.params, "id")?;
+                let removed = self
+                    .db
+                    .0
+                    .execute("DELETE FROM projects WHERE id=?1", [id])
+                    .context(
+                        "project has drafts or session history; retained to protect workspaces",
+                    )?;
+                if removed > 0 {
+                    self.graph_index.remove(id);
+                }
+                Ok(json!({}))
+            }
+            "project.graph.configuration" => {
+                let id = field(&request.params, "id")?;
+                graph::bounded(
+                    serde_json::to_value(crate::graph_config::Configuration::read(&self.db, id)?)?,
+                    graph::OVERVIEW_BYTES,
+                )
+            }
+            "project.graph.configure" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Configure {
+                    id: String,
+                    expected_revision: String,
+                    edit: crate::graph_config::Edit,
+                }
+                let params: Configure = serde_json::from_value(request.params.clone())?;
+                let (config, created_area_id) = crate::graph_config::Configuration::edit(
+                    &self.db,
+                    &params.id,
+                    &params.expected_revision,
+                    params.edit,
+                )?;
+                Ok(json!({"revision":config.revision,"created_area_id":created_area_id}))
+            }
+            "draft.save" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Draft {
+                    id: String,
+                    project_id: String,
+                    title: String,
+                    provider: String,
+                    #[serde(default)]
+                    requested_scope: Option<crate::task_scope::Scope>,
+                }
+                let p: Draft = serde_json::from_value(request.params.clone())?;
+                uuid::Uuid::parse_str(&p.id)?;
+                protocol::nonempty(&p.title, "task title", 4096)?;
+                protocol::nonempty(&p.provider, "provider", 128)?;
+                if let Some(scope) = &p.requested_scope {
+                    scope.validate(&p.project_id)?;
+                }
+                let tx = self.db.0.unchecked_transaction()?;
+                let existing: Option<(String, String, String)> = tx
+                    .query_row(
+                        "SELECT project_id,title,provider FROM drafts WHERE id=?1",
+                        [&p.id],
+                        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    )
+                    .optional()?;
+                if let Some((project, title, provider)) = existing {
+                    if project != p.project_id
+                        || title != p.title
+                        || provider != p.provider
+                        || self.db.draft_scope(&p.id)? != p.requested_scope
+                    {
+                        bail!("Task draft id already belongs to different instructions or scope");
+                    }
+                } else {
+                    tx.execute("INSERT INTO drafts(id,project_id,title,provider,created_at) VALUES(?1,?2,?3,?4,?5)", params![p.id,p.project_id,p.title,p.provider,protocol::now()])?;
+                    if let Some(scope) = &p.requested_scope {
+                        tx.execute(
+                            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+                            params![
+                                format!("draft_scope:{}", p.id),
+                                serde_json::to_string(scope)?
+                            ],
+                        )?;
+                    }
+                }
+                tx.commit()?;
+                Ok(json!({"id":p.id}))
+            }
+            "draft.remove" => {
+                let id = field(&request.params, "id")?;
+                let tx = self.db.0.unchecked_transaction()?;
+                tx.execute("DELETE FROM drafts WHERE id=?1", [id])?;
+                tx.execute(
+                    "DELETE FROM metadata WHERE key=?1",
+                    [format!("draft_scope:{id}")],
+                )?;
+                tx.commit()?;
+                Ok(json!({}))
+            }
+            "session.start" => self.start(request.params.clone()),
+            "session.input" | "session.resize" | "session.interrupt" | "session.stop" => {
+                let id = field(&request.params, "id")?;
+                let runner = self
+                    .runners
+                    .get_mut(id)
+                    .context("session has no running process")?;
+                if runner.preparing {
+                    if request.method != "session.stop" {
+                        bail!("workspace is still preparing");
+                    }
+                    self.runners.remove(id);
+                    let mut session = self.db.session(id)?;
+                    session.state = "interrupted".into();
+                    session.error = Some(
+                        "Workspace preparation cancelled; any created checkout is retained.".into(),
+                    );
+                    session.attention = true;
+                    self.db.save_session(&session)?;
+                    return Ok(json!({"accepted":true}));
+                }
+                let control = match request.method.as_str() {
+                    "session.input" => {
+                        let data = field(&request.params, "data")?.to_string();
+                        if base64::engine::general_purpose::STANDARD
+                            .decode(&data)?
+                            .len()
+                            > 4096
+                        {
+                            bail!("input exceeds 4096 bytes");
+                        }
+                        Control::Input { data }
+                    }
+                    "session.resize" => {
+                        let rows = request.params["rows"]
+                            .as_u64()
+                            .filter(|n| (1..=500).contains(n))
+                            .context("rows must be 1...500")?
+                            as u16;
+                        let cols = request.params["cols"]
+                            .as_u64()
+                            .filter(|n| (1..=500).contains(n))
+                            .context("cols must be 1...500")?
+                            as u16;
+                        Control::Resize { rows, cols }
+                    }
+                    "session.interrupt" => Control::Interrupt,
+                    _ => Control::Stop,
+                };
+                runner
+                    .input
+                    .as_ref()
+                    .context("session control unavailable")?
+                    .try_send(control)
+                    .context("session control queue full or disconnected")?;
+                if request.method == "session.stop" {
+                    let mut session = self.db.session(id)?;
+                    session.state = "stopping".into();
+                    self.db.save_session(&session)?;
+                }
+                Ok(json!({"accepted":true}))
+            }
+            "session.output" => self.db.output(
+                field(&request.params, "id")?,
+                request.params["after"].as_i64().unwrap_or(0).max(0),
+            ),
+            "session.archive" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Archive {
+                    id: String,
+                    archived: bool,
+                }
+                let params: Archive = serde_json::from_value(request.params.clone())?;
+                let mut session = self.db.session(&params.id)?;
+                if params.archived
+                    && (matches!(session.state.as_str(), "preparing" | "running" | "stopping")
+                        || self.runners.contains_key(&params.id))
+                {
+                    bail!("Stop the session before removing it. Its workspace and history will be retained.");
+                }
+                session.archived = params.archived;
+                if params.archived {
+                    session.attention = false;
+                }
+                self.db.save_session(&session)?;
+                Ok(json!({}))
+            }
+            "session.acknowledge" => {
+                let mut session = self.db.session(field(&request.params, "id")?)?;
+                session.attention = false;
+                self.db.save_session(&session)?;
+                Ok(json!({}))
+            }
+            "session.integration.merge" => self.merge(request.params.clone()),
+            "session.integration.status" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Status {
+                    request_id: String,
+                }
+                let p: Status = serde_json::from_value(request.params.clone())?;
+                crate::merge::row(&self.db.0, &p.request_id)?.context("unknown merge request")
+            }
+            "legacy.import" => self.import_legacy(&request.params),
+            _ => bail!("unknown method: {}", request.method),
+        }
+    }
+    /// Journals the attempt and starts it on the merge worker; returns at once. The app
+    /// polls `session.integration.status`. A repeated `request_id` returns its row.
+    fn merge(&mut self, value: Value) -> Result<Value> {
+        let request: crate::merge::Request = serde_json::from_value(value)?;
+        let request = request.validate()?;
+        let session = self.db.session(&request.id)?;
+        if session.state == "preparing" {
+            bail!("Workspace is still preparing");
+        }
+        if crate::merge::row(&self.db.0, &request.request_id)?.is_some() {
+            // A repeated request must match the original; it never starts a second attempt.
+            return Ok(crate::merge::begin(&self.db.0, &request, &session)?.0);
+        }
+        if self.merging {
+            bail!("Another merge or merge recovery is in progress; try again when it finishes");
+        }
+        let (root, common): (String, String) = self.db.0.query_row(
+            "SELECT path,common_dir FROM projects WHERE id=?1",
+            [&session.project_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let workspaces = self
+            .db
+            .sessions()?
+            .into_iter()
+            .filter(|s| s.project_id == session.project_id)
+            .map(|s| PathBuf::from(s.workspace))
+            .collect();
+        let (row, start) = crate::merge::begin(&self.db.0, &request, &session)?;
+        if start {
+            let job = crate::merge::Job {
+                request,
+                session,
+                root: PathBuf::from(root),
+                common: PathBuf::from(common),
+                workspaces,
+                database: self.dir.join("atlas.sqlite3"),
+            };
+            let tx = self.tx.clone();
+            self.merging = true;
+            std::thread::spawn(move || {
+                crate::merge::run(job, crate::merge::DEADLINE);
+                let _ = tx.send(Message::Merged);
+            });
+        }
+        Ok(row)
+    }
+    fn start(&mut self, value: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Start {
+            id: String,
+            project_id: String,
+            title: String,
+            provider: String,
+            program: String,
+            #[serde(default)]
+            args: Vec<String>,
+            #[serde(default)]
+            draft_id: Option<String>,
+            #[serde(default)]
+            integration: Option<String>,
+            #[serde(default)]
+            requested_scope: Option<crate::task_scope::Scope>,
+        }
+        let p: Start = serde_json::from_value(value)?;
+        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
+        if let Some(scope) = &p.requested_scope {
+            scope.validate(&p.project_id)?;
+        }
+        let effective_prompt = if p.integration.is_some() {
+            p.requested_scope
+                .as_ref()
+                .map(|scope| scope.prompt(&p.title))
+                .transpose()?
+        } else {
+            None
+        };
+        let exists: bool = self.db.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM sessions WHERE id=?1)",
+            [&id],
+            |r| r.get(0),
+        )?;
+        if exists {
+            let existing = self.db.session(&id)?;
+            if existing.project_id != p.project_id
+                || existing.title != p.title
+                || existing.program != p.program
+                || existing.args != p.args
+                || existing.provider != p.provider
+                || existing.draft_id != p.draft_id
+                || existing.integration != p.integration
+                || existing.requested_scope != p.requested_scope
+                || existing.effective_prompt != effective_prompt
+            {
+                bail!("session id already belongs to a different launch");
+            }
+            return Ok(serde_json::to_value(existing)?);
+        }
+        if self.runners.len() >= 8 {
+            bail!("Atlas supports at most 8 simultaneous sessions");
+        }
+        protocol::nonempty(&p.title, "task title", 4096)?;
+        protocol::nonempty(&p.provider, "provider", 128)?;
+        if let Some(draft_id) = &p.draft_id {
+            let (project, title): (String, String) = self
+                .db
+                .0
+                .query_row(
+                    "SELECT project_id,title FROM drafts WHERE id=?1",
+                    [draft_id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )
+                .context("Task draft no longer exists")?;
+            if project != p.project_id
+                || title != p.title
+                || self.db.draft_scope(draft_id)? != p.requested_scope
+            {
+                bail!("Task draft does not match this launch");
+            }
+            if self.db.sessions()?.iter().any(|s| {
+                s.draft_id.as_ref() == Some(draft_id)
+                    && !matches!(s.state.as_str(), "failed" | "interrupted")
+            }) {
+                bail!("This draft already has a session; open it in Agents");
+            }
+        }
+        if p.args.len() > 128 || p.args.iter().any(|s| s.contains('\0') || s.len() > 8192) {
+            bail!("invalid command arguments");
+        }
+        let program = Path::new(&p.program);
+        if !program.is_absolute() || !executable(program) {
+            bail!("choose an installed executable using its absolute path");
+        }
+        let repo: String = self
+            .db
+            .0
+            .query_row(
+                "SELECT path FROM projects WHERE id=?1",
+                [&p.project_id],
+                |r| r.get(0),
+            )
+            .context("unknown project")?;
+        // Validate the entire launch before invoking the selected executable,
+        // even for a read-only capability probe.
+        if let Some(integration) = &p.integration {
+            match integration.as_str() {
+                "claude_hooks" if p.provider == "Claude Code" && p.args.is_empty() => {}
+                "codex_hooks"
+                    if p.provider == "Codex"
+                        && p.args.is_empty()
+                        && crate::codex::supported(Path::new(&p.program)) => {}
+                _ => bail!(
+                    "Observation requires a supported matching provider with default arguments"
+                ),
+            }
+        }
+        let workspace = self.dir.join("workspaces").join(&id);
+        let session = Session {
+            id: id.clone(),
+            project_id: p.project_id,
+            title: p.title,
+            provider: p.provider,
+            program: p.program,
+            args: p.args,
+            workspace: workspace.to_string_lossy().into_owned(),
+            branch: format!("atlas/{id}"),
+            state: "preparing".into(),
+            created_at: protocol::now(),
+            exit_code: None,
+            error: None,
+            attention: false,
+            archived: false,
+            base_commit: None,
+            draft_id: p.draft_id,
+            agent_state: p.integration.as_ref().map(|_| "connecting".into()),
+            integration: p.integration,
+            requested_scope: p.requested_scope,
+            effective_prompt,
+        };
+        // Durable intent precedes any filesystem or process side effect.
+        self.db.save_session(&session)?;
+        match self.prepare(&session, &repo) {
+            Ok(runner) => {
+                self.runners.insert(id, runner);
+            }
+            Err(error) => {
+                let mut failed = session.clone();
+                failed.state = "failed".into();
+                failed.error = Some(format!("{error:#}"));
+                failed.attention = true;
+                self.db.save_session(&failed)?;
+                return Err(error);
+            }
+        }
+        Ok(serde_json::to_value(session)?)
+    }
+    fn prepare(&self, session: &Session, repo: &str) -> Result<Runner> {
+        let mut command = Command::new(std::env::current_exe()?);
+        command
+            .arg("workspace-create")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .process_group(0);
+        workspace::clean_git(&mut command);
+        let mut child = command.spawn()?;
+        let mut input = child.stdin.take().unwrap();
+        let result = writeln!(
+            input,
+            "{}",
+            json!({"repo":repo,"workspace":session.workspace,"branch":session.branch})
+        );
+        drop(input);
+        let mut stderr = child.stderr.take().unwrap();
+        let tx = self.tx.clone();
+        let id = session.id.clone();
+        // The worker's stderr closes only on exit. Drain continuously, retain a bounded diagnostic.
+        std::thread::spawn(move || {
+            let mut error = Vec::new();
+            let mut buffer = [0; 4096];
+            while let Ok(n) = stderr.read(&mut buffer) {
+                if n == 0 {
+                    break;
+                }
+                if error.len() < 8192 {
+                    error.extend_from_slice(&buffer[..n.min(8192 - error.len())]);
+                }
+            }
+            let result = if error.is_empty() {
+                Ok(())
+            } else {
+                Err(anyhow::anyhow!("{}", String::from_utf8_lossy(&error)))
+            };
+            let _ = tx.send(Message::Workspace(id, result));
+        });
+        let runner = Runner {
+            child,
+            input: None,
+            preparing: true,
+            since: Instant::now(),
+        };
+        result?;
+        Ok(runner)
+    }
+    fn launch(&mut self, id: &str) -> Result<()> {
+        let mut session = self.db.session(id)?;
+        let common: String = self.db.0.query_row(
+            "SELECT common_dir FROM projects WHERE id=?1",
+            [&session.project_id],
+            |r| r.get(0),
+        )?;
+        session.base_commit = Some(review::creation_base(&session, Path::new(&common))?);
+        self.db.save_session(&session)?;
+        let mut child = Command::new(std::env::current_exe()?)
+            .arg("supervise")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()?;
+        let mut input = child.stdin.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let mut runner = Runner {
+            child,
+            input: None,
+            preparing: false,
+            since: Instant::now(),
+        };
+        let mut specification = serde_json::to_value(&session)?;
+        specification["git_common_dir"] = Value::String(common);
+        writeln!(input, "{}", specification)?;
+        let (tx, rx) = mpsc::sync_channel(32);
+        std::thread::spawn(move || control_writer(&mut input, rx));
+        runner.input = Some(tx);
+        let tx = self.tx.clone();
+        let id_copy = id.to_owned();
+        std::thread::spawn(move || {
+            let mut reader = BufReader::new(stdout);
+            while let Ok(Some(frame)) = protocol::read_frame(&mut reader) {
+                let Ok(event) = serde_json::from_slice(&frame) else {
+                    break;
+                };
+                if tx.send(Message::Session(id_copy.clone(), event)).is_err() {
+                    return;
+                }
+            }
+            let _ = tx.send(Message::Lost(id_copy));
+        });
+        self.runners.insert(id.to_owned(), runner);
+        Ok(())
+    }
+    fn inspect(&mut self, request: &Request) -> Result<()> {
+        if request.version != protocol::VERSION {
+            bail!("unsupported protocol version");
+        }
+        protocol::nonempty(&request.id, "request id", 128)?;
+        if self.inspections >= 2 {
+            bail!("Two repository inspections are already in progress; refresh shortly");
+        }
+        if matches!(
+            request.method.as_str(),
+            "project.graph" | "project.graph.files" | "project.graph.evidence"
+        ) {
+            let query = graph::Request::parse(&request.method, request.params.clone())?;
+            let (root, common): (String, String) = self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [query.project_id()],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let configuration =
+                crate::graph_config::Configuration::read(&self.db, query.project_id())?;
+            let tx = self.tx.clone();
+            let id = request.id.clone();
+            let index = self.graph_index.clone();
+            std::thread::spawn(move || {
+                let result = index.inspect_configured(
+                    query,
+                    Path::new(&root),
+                    Path::new(&common),
+                    &configuration,
+                );
+                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+            });
+            self.inspections += 1;
+            return Ok(());
+        }
+        if request.method == "session.integration.preflight" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Preflight {
+                id: String,
+                #[serde(default)]
+                target_ref: Option<String>,
+            }
+            let p: Preflight = serde_json::from_value(request.params.clone())?;
+            let session = self.db.session(&p.id)?;
+            if session.state == "preparing" {
+                bail!("Workspace is still preparing");
+            }
+            if let Some(target) = &p.target_ref {
+                crate::integration::target_ref(target)?;
+            }
+            let (root, common): (String, String) = self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [&session.project_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            // Every Atlas workspace in this project, so a target checked out under an
+            // agent is identified rather than treated as an ordinary linked worktree.
+            let workspaces = self
+                .db
+                .sessions()?
+                .into_iter()
+                .filter(|s| s.project_id == session.project_id)
+                .map(|s| PathBuf::from(s.workspace))
+                .collect();
+            let tx = self.tx.clone();
+            let id = request.id.clone();
+            std::thread::spawn(move || {
+                let result = crate::integration::preflight(
+                    session,
+                    Path::new(&root),
+                    Path::new(&common),
+                    p.target_ref,
+                    workspaces,
+                );
+                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+            });
+            self.inspections += 1;
+            return Ok(());
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Inspect {
+            id: String,
+            #[serde(default)]
+            file_id: Option<String>,
+        }
+        let p: Inspect = serde_json::from_value(request.params.clone())?;
+        if request.method == "project.map" {
+            let (root, common): (String, String) = self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [&p.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let tx = self.tx.clone();
+            let id = request.id.clone();
+            std::thread::spawn(move || {
+                let result = code_map::index(&p.id, Path::new(&root), Path::new(&common));
+                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+            });
+            self.inspections += 1;
+            return Ok(());
+        }
+        let session = self.db.session(&p.id)?;
+        if session.state == "preparing" {
+            bail!("Workspace is still preparing");
+        }
+        let common: String = self.db.0.query_row(
+            "SELECT common_dir FROM projects WHERE id=?1",
+            [&session.project_id],
+            |r| r.get(0),
+        )?;
+        let patch = request.method == "session.diff";
+        if patch && p.file_id.is_none() {
+            bail!("missing file_id");
+        }
+        let tx = self.tx.clone();
+        let id = request.id.clone();
+        std::thread::spawn(move || {
+            let result = (|| {
+                let review = review::Review::new(session, Path::new(&common))?;
+                if patch {
+                    review.patch(p.file_id.as_deref().unwrap())
+                } else {
+                    review.summary()
+                }
+            })();
+            let _ = tx.send(Message::Inspection(Response::new(id, result)));
+        });
+        self.inspections += 1;
+        Ok(())
+    }
+    fn event(&mut self, id: &str, event: Event) -> Result<()> {
+        // Late events after an explicit cancel cannot resurrect a session.
+        if !self.runners.contains_key(id) {
+            return Ok(());
+        }
+        if let Event::Output { data } = event {
+            return self
+                .db
+                .append_output(id, &base64::engine::general_purpose::STANDARD.decode(data)?);
+        }
+        let mut session = self.db.session(id)?;
+        match event {
+            Event::Started => {
+                if session.state == "preparing" {
+                    session.state = "running".into();
+                    session.attention = session.integration.is_some();
+                }
+            }
+            Event::Exited { code } => {
+                let stopped = session.state == "stopping";
+                session.state = if stopped { "stopped" } else { "exited" }.into();
+                session.exit_code = Some(code);
+                session.attention = !stopped && (code != 0 || session.integration.is_some());
+                self.runners.remove(id);
+            }
+            Event::Error { message } => {
+                session.error = Some(message);
+                session.attention = true;
+            }
+            Event::Agent { state } => {
+                if session.state != "running"
+                    || !matches!(
+                        session.integration.as_deref(),
+                        Some("claude_hooks" | "codex_hooks")
+                    )
+                {
+                    return Ok(());
+                }
+                if !matches!(
+                    state.as_str(),
+                    "connecting" | "ready" | "working" | "approval" | "input" | "review" | "error"
+                ) {
+                    bail!("Unknown provider state");
+                }
+                session.attention = matches!(
+                    state.as_str(),
+                    "connecting" | "ready" | "approval" | "input" | "review" | "error"
+                ) || session.error.is_some();
+                session.agent_state = Some(state);
+            }
+            Event::Git { observation } => {
+                if session.state != "running" {
+                    return Ok(());
+                }
+                let tx = self.db.0.unchecked_transaction()?;
+                crate::activity::append(
+                    &tx,
+                    &crate::activity::Observation {
+                        session_id: session.id,
+                        project_id: session.project_id,
+                        at: crate::protocol::now(),
+                        source: observation.source,
+                        kind: observation.kind,
+                        value: observation.value,
+                        file_id: observation.file_id,
+                        actor_id: None,
+                        call_id: None,
+                    },
+                )?;
+                return Ok(tx.commit()?);
+            }
+            Event::Activity { observation } => {
+                if session.state != "running"
+                    || !matches!(
+                        session.integration.as_deref(),
+                        Some("claude_hooks" | "codex_hooks")
+                    )
+                {
+                    return Ok(());
+                }
+                let tx = self.db.0.unchecked_transaction()?;
+                crate::activity::append(
+                    &tx,
+                    &crate::activity::Observation {
+                        session_id: session.id,
+                        project_id: session.project_id,
+                        at: crate::protocol::now(),
+                        source: session.integration.unwrap(),
+                        kind: observation.kind,
+                        value: observation.value,
+                        file_id: observation.file_id,
+                        actor_id: observation.actor_id,
+                        call_id: observation.call_id,
+                    },
+                )?;
+                return Ok(tx.commit()?);
+            }
+            _ => {}
+        }
+        self.db.save_session(&session)
+    }
+    fn fail(&mut self, id: &str, error: String) -> Result<()> {
+        self.runners.remove(id);
+        let mut session = self.db.session(id)?;
+        session.state = "failed".into();
+        session.error = Some(error);
+        session.attention = true;
+        self.db.save_session(&session)
+    }
+    fn shutdown(&mut self, messages: &mpsc::Receiver<Message>) -> Result<()> {
+        let ids: Vec<_> = self.runners.keys().cloned().collect();
+        for id in ids {
+            let runner = self.runners.get_mut(&id).unwrap();
+            let mut session = self.db.session(&id)?;
+            if runner.preparing {
+                self.runners.remove(&id);
+                session.state = "interrupted".into();
+                session.error = Some(
+                    "Workspace preparation stopped during shutdown; any checkout is retained."
+                        .into(),
+                );
+                session.attention = true;
+            } else {
+                session.state = "stopping".into();
+                if let Some(input) = &runner.input {
+                    let _ = input.try_send(Control::Stop);
+                }
+                // EOF also triggers the independent watchdog, even if output is blocked.
+                runner.input.take();
+            }
+            self.db.save_session(&session)?;
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !self.runners.is_empty() && Instant::now() < deadline {
+            match messages.recv_timeout(Duration::from_millis(25)) {
+                Ok(Message::Session(id, event)) => self.event(&id, event)?,
+                Ok(Message::Lost(id)) if self.runners.contains_key(&id) => self.fail(
+                    &id,
+                    "Terminal disconnected during shutdown; workspace retained.".into(),
+                )?,
+                _ => {}
+            }
+        }
+        self.shutdown_fallback()
+    }
+    fn shutdown_fallback(&mut self) -> Result<()> {
+        // Signal all children first, then reap. Workspaces are always retained.
+        for runner in self.runners.values_mut() {
+            if let Some(input) = &runner.input {
+                let _ = input.try_send(Control::Stop);
+            }
+        }
+        let ids: Vec<_> = self.runners.keys().cloned().collect();
+        self.runners.clear();
+        for id in ids {
+            let mut session = self.db.session(&id)?;
+            session.state = "interrupted".into();
+            session.error = Some(
+                "Atlas shut down; workspace retained. Launch a new session when ready.".into(),
+            );
+            session.attention = true;
+            self.db.save_session(&session)?;
+        }
+        Ok(())
+    }
+    fn import_legacy(&mut self, value: &Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        struct Project {
+            id: String,
+            name: String,
+            path: String,
+        }
+        #[derive(Deserialize)]
+        struct Draft {
+            id: String,
+            project_id: String,
+            title: String,
+            provider: String,
+            created_at: i64,
+        }
+        #[derive(Deserialize)]
+        struct Import {
+            projects: Vec<Project>,
+            drafts: Vec<Draft>,
+        }
+        let p: Import = serde_json::from_value(value.clone())?;
+        let done: bool = self.db.0.query_row(
+            "SELECT EXISTS(SELECT 1 FROM metadata WHERE key='legacy_v1')",
+            [],
+            |r| r.get(0),
+        )?;
+        if done {
+            return Ok(json!({"imported":false}));
+        }
+        let tx = self.db.0.unchecked_transaction()?;
+        let mut ids = HashMap::new();
+        for project in p.projects {
+            let (root, common) = workspace::identify(&project.path).with_context(|| {
+                format!(
+                    "Legacy project '{}' needs a valid Git repository. Preferences are retained.",
+                    project.name
+                )
+            })?;
+            uuid::Uuid::parse_str(&project.id)?;
+            tx.execute("INSERT INTO projects(id,name,path,common_dir) VALUES(?1,?2,?3,?4) ON CONFLICT(common_dir) DO NOTHING",params![project.id,project.name,root.to_string_lossy(),common.to_string_lossy()])?;
+            let actual: String = tx.query_row(
+                "SELECT id FROM projects WHERE common_dir=?1",
+                [common.to_string_lossy()],
+                |r| r.get(0),
+            )?;
+            ids.insert(project.id, actual);
+        }
+        for draft in p.drafts {
+            let actual = ids
+                .get(&draft.project_id)
+                .context("legacy draft references a missing project; preferences retained")?;
+            tx.execute("INSERT OR IGNORE INTO drafts(id,project_id,title,provider,created_at) VALUES(?1,?2,?3,?4,?5)",params![draft.id,actual,draft.title,draft.provider,draft.created_at])?;
+        }
+        tx.execute(
+            "INSERT INTO metadata(key,value) VALUES('legacy_v1','complete')",
+            [],
+        )?;
+        tx.commit()?;
+        Ok(json!({"imported":true}))
+    }
+}
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = self.shutdown_fallback();
+    }
+}
+fn field<'a>(value: &'a Value, key: &str) -> Result<&'a str> {
+    value[key]
+        .as_str()
+        .with_context(|| format!("missing {key}"))
+}
+fn control_writer(input: &mut ChildStdin, rx: mpsc::Receiver<Control>) {
+    while let Ok(control) = rx.recv() {
+        if writeln!(input, "{}", serde_json::to_string(&control).unwrap()).is_err() {
+            break;
+        }
+    }
+}
+fn executable(path: &Path) -> bool {
+    path.metadata()
+        .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+}
+fn providers() -> Vec<Value> {
+    let mut paths: Vec<PathBuf> =
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .filter(|p| p.is_absolute())
+            .collect();
+    if let Some(home) = std::env::var_os("HOME") {
+        let home = PathBuf::from(home);
+        paths.extend([home.join(".local/bin"), home.join(".cargo/bin")]);
+    }
+    paths.extend([
+        PathBuf::from("/opt/homebrew/bin"),
+        PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/usr/bin"),
+        PathBuf::from("/bin"),
+    ]);
+    [("Claude Code","claude"),("Codex","codex"),("Gemini CLI","gemini"),("OpenCode","opencode"),("Shell","zsh")].iter().map(|(name,bin)|{
+        let path=paths.iter().map(|p|p.join(bin)).find(|p|executable(p));
+        let codex = *name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::supported(p));
+        let observed = (*name == "Claude Code" && path.is_some()) || codex;
+        let mut capabilities = vec!["terminal","input","resize","interrupt"];
+        if observed { capabilities.extend(["initial_prompt","observed_attention"]); }
+        if codex { capabilities.extend(["codex_hooks_v1","observed_tools","hook_trust_required"]); }
+        json!({"name":name,"program":path,"capabilities":capabilities,"structured_attention":observed,"resume":false})
+    }).collect()
+}
+pub fn run() -> Result<()> {
+    let args: Vec<_> = std::env::args().collect();
+    if args.len() != 4 || args[2] != "--data-dir" {
+        bail!("serve requires --data-dir PATH");
+    }
+    let dir = PathBuf::from(&args[3]);
+    if !dir.is_absolute() {
+        bail!("data directory must be absolute");
+    }
+    std::fs::create_dir_all(&dir)?;
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700))?;
+    let dir = dir.canonicalize()?;
+    let owner = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(dir.join("runtime.lock"))?;
+    if unsafe { libc::flock(owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        bail!("another Atlas runtime owns this data directory");
+    }
+    // Keep lock inode and descriptor until every managed child has stopped.
+    let _owner: File = owner;
+    let db = Database::open(&dir.join("atlas.sqlite3"))?;
+    std::fs::create_dir_all(dir.join("workspaces"))?;
+    unsafe {
+        libc::signal(libc::SIGTERM, terminate as *const () as usize);
+        libc::signal(libc::SIGINT, terminate as *const () as usize);
+    }
+    let disconnected = Arc::new(AtomicBool::new(false));
+    let closed = Arc::clone(&disconnected);
+    let (tx, rx) = mpsc::sync_channel(256);
+    let input_tx = tx.clone();
+    std::thread::spawn(move || {
+        let mut reader = BufReader::new(std::io::stdin());
+        while let Ok(Some(frame)) = protocol::read_frame(&mut reader) {
+            let message = match serde_json::from_slice::<Request>(&frame) {
+                Ok(request) => Message::Request(request),
+                Err(error) => Message::Invalid(error.to_string()),
+            };
+            if input_tx.send(message).is_err() {
+                break;
+            }
+        }
+        closed.store(true, Ordering::SeqCst);
+    });
+    let (responses, output) = mpsc::sync_channel::<Response>(16);
+    let broken = Arc::clone(&disconnected);
+    let writer_thread = std::thread::spawn(move || {
+        let mut writer = std::io::stdout().lock();
+        while let Ok(response) = output.recv() {
+            if serde_json::to_writer(&mut writer, &response).is_err()
+                || writeln!(writer).is_err()
+                || writer.flush().is_err()
+            {
+                broken.store(true, Ordering::SeqCst);
+                break;
+            }
+        }
+    });
+    let mut server = Server {
+        db,
+        graph_index: Arc::new(crate::graph_index::GraphIndex::new(&dir)),
+        dir,
+        runners: HashMap::new(),
+        tx,
+        inspections: 0,
+        merging: false,
+    };
+    // Classify merges left unfinished by a previous runtime before accepting new ones.
+    let pending = crate::merge::pending(&server.db.0)?;
+    if !pending.is_empty() {
+        let mut rows = vec![];
+        for row in pending {
+            let common: String = server.db.0.query_row(
+                "SELECT common_dir FROM projects WHERE id=?1",
+                [row["project_id"].as_str().unwrap_or_default()],
+                |r| r.get(0),
+            )?;
+            rows.push((row, PathBuf::from(common)));
+        }
+        let database = server.dir.join("atlas.sqlite3");
+        let tx = server.tx.clone();
+        server.merging = true;
+        std::thread::spawn(move || {
+            crate::merge::recover(&database, rows);
+            let _ = tx.send(Message::Merged);
+        });
+    }
+    while !disconnected.load(Ordering::SeqCst) && !TERMINATING.load(Ordering::SeqCst) {
+        match rx.recv_timeout(Duration::from_millis(50)) {
+            Ok(Message::Request(request)) => {
+                if matches!(
+                    request.method.as_str(),
+                    "session.changes"
+                        | "session.diff"
+                        | "session.integration.preflight"
+                        | "project.map"
+                        | "project.graph"
+                        | "project.graph.files"
+                        | "project.graph.evidence"
+                ) {
+                    if let Err(error) = server.inspect(&request) {
+                        responses.try_send(Response::new(request.id, Err(error)))?;
+                    }
+                } else if request.method == "shutdown" && request.version == 1 {
+                    server.shutdown(&rx)?;
+                    responses.try_send(Response::new(request.id, Ok(json!({"stopped":true}))))?;
+                    break;
+                } else {
+                    let response = Response::new(request.id.clone(), server.handle(&request));
+                    responses
+                        .try_send(response)
+                        .context("client is not consuming responses; shutting down")?;
+                }
+            }
+            Ok(Message::Invalid(error)) => {
+                responses.try_send(Response::new(
+                    String::new(),
+                    Err(anyhow::anyhow!("invalid request: {error}")),
+                ))?;
+            }
+            Ok(Message::Merged) => server.merging = false,
+            Ok(Message::Inspection(response)) => {
+                server.inspections = server.inspections.saturating_sub(1);
+                responses
+                    .try_send(response)
+                    .context("client is not consuming review responses")?;
+            }
+            Ok(Message::Workspace(id, diagnostic)) => {
+                if server.runners.get(&id).is_some_and(|r| r.preparing) {
+                    let runner = server.runners.get_mut(&id).unwrap();
+                    let status = runner.child.wait()?;
+                    // Mark reaped to prevent Drop from signalling a reused worker PID.
+                    runner.preparing = false;
+                    server.runners.remove(&id);
+                    if status.success() {
+                        if let Err(error) = server.launch(&id) {
+                            server.fail(&id, format!("{error:#}"))?;
+                        }
+                    } else {
+                        server.fail(
+                            &id,
+                            diagnostic
+                                .err()
+                                .map(|e| format!("{e:#}"))
+                                .unwrap_or_else(|| format!("workspace creation failed: {status}")),
+                        )?;
+                    }
+                }
+            }
+            Ok(Message::Session(id, event)) => server.event(&id, event)?,
+            Ok(Message::Lost(id)) => {
+                if server.runners.get(&id).is_some_and(|r| !r.preparing) {
+                    server.fail(&id,"Terminal supervisor disconnected before reporting an exit. Workspace retained.".into())?;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+            Err(mpsc::RecvTimeoutError::Timeout) => {}
+        }
+        let timed_out: Vec<_> = server
+            .runners
+            .iter()
+            .filter(|(_, r)| r.preparing && r.since.elapsed() > Duration::from_secs(45))
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in timed_out {
+            server.fail(
+                &id,
+                "Workspace preparation exceeded 45 seconds. Any created checkout is retained."
+                    .into(),
+            )?;
+        }
+    }
+    server.shutdown(&rx)?;
+    // Wait for queued final responses to flush before process exit.
+    drop(responses);
+    let flush_deadline = Instant::now() + Duration::from_secs(1);
+    while !writer_thread.is_finished() && Instant::now() < flush_deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    Ok(())
+}
