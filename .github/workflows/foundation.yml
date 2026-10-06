@@ -1,5 +1,7 @@
 name: Foundation
-on: [push, pull_request]
+# Manual only: hosted runners ship older Xcode/Git (16.4 / 2.39.5) than Atlas targets
+# (27 / 2.54), so the local ./scripts/verify.sh gate is the authoritative check.
+on: workflow_dispatch
 permissions:
   contents: read
 jobs:
