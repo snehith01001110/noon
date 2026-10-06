@@ -460,6 +460,8 @@ class IntegrationMergeTests(unittest.TestCase):
         # Snapshot exposes the attempt without its output; a repeated request returns it.
         listed = [r for r in self.client.call('snapshot')['integrations'] if r['request_id'] == params['request_id']]
         self.assertEqual((len(listed), listed[0]['state'], 'output' in listed[0]), (1, 'completed', False))
+        self.assertEqual(self.client.call('snapshot')['integrated'],
+                         [{'session_id': session['id'], 'target_ref': 'refs/heads/main'}])
         again = self.client.call('session.integration.merge', params)
         self.assertEqual((again['state'], again['result_commit']), ('completed', tip))
         self.assertEqual(self.hook_log(), self.HOOKS, 'a repeated request ran the merge again')

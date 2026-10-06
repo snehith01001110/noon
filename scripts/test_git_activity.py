@@ -14,6 +14,13 @@ import uuid
 
 import test_runtime as runtime
 
+# Trace2 projection is pinned to Git 2.54 (docs/PROTOCOL.md) and withholds what older Git
+# cannot prove. Hosted runners can ship an older /usr/bin/git (Xcode 16.4: 2.39.5); those
+# fixtures are skipped there with this reason rather than reported as product failures.
+_GIT = subprocess.run(['/usr/bin/git', '--version'], capture_output=True, text=True).stdout.strip()
+_VERSION = tuple(map(int, re.match(r'git version (\d+)\.(\d+)', _GIT).groups())) if _GIT.startswith('git version') else (0, 0)
+requires_pinned_git = unittest.skipUnless(_VERSION >= (2, 54), f'Trace2 projection is pinned to Git 2.54; /usr/bin/git is {_GIT!r}')
+
 
 class GitActivityTests(unittest.TestCase):
     setUp = runtime.RuntimeTests.setUp
@@ -85,6 +92,7 @@ class GitActivityTests(unittest.TestCase):
         self.assertEqual(len([e for e in self.events(session) if e['value'] == 'clean' and e.get('file_id') == clean['file_id']]), 1)
         self.assertEqual(self.git('status', '--porcelain'), '')
 
+    @requires_pinned_git
     def test_actual_trace_commands_failure_aliases_concurrency_and_private_metadata(self):
         session = self.start_shell()
         self.wait_event(session, 'git_trace2', 'observer_state', 'enabled')
@@ -105,6 +113,7 @@ class GitActivityTests(unittest.TestCase):
         self.assertFalse(state['attention'])
         self.assertIsNone(state['agent_state'])
 
+    @requires_pinned_git
     def test_foreign_nested_repository_and_source_commands_do_not_bind(self):
         session = self.start_shell()
         nested = Path(session['workspace'])/'nested'
@@ -189,6 +198,7 @@ class GitActivityTests(unittest.TestCase):
         self.command(session, "printf 'tracking-recovered\\n'")
         self.assertEqual(self.state(session['id'])['state'], 'running')
 
+    @requires_pinned_git
     def test_conflicts_renames_and_creation_baseline_remain_distinct(self):
         session = self.start_shell()
         workspace = Path(session['workspace'])
@@ -210,6 +220,7 @@ class GitActivityTests(unittest.TestCase):
         self.assertEqual(review['files'][0]['path'], 'README.md')
         self.assertNotEqual(review['head_commit'], review['base_commit'])
 
+    @requires_pinned_git
     def test_two_sessions_keep_exact_owners_and_private_trace_endpoints(self):
         first = self.start_shell()
         second = self.start_shell()
@@ -355,6 +366,7 @@ class GitActivityTests(unittest.TestCase):
         second = self.start_shell()
         self.wait_event(second,'git_trace2','observer_state','preserved_target')
 
+    @requires_pinned_git
     def test_redirected_git_metadata_cannot_borrow_the_owned_worktree(self):
         session = self.start_shell()
         foreign = shlex.quote(str(self.repo/'.git'))
@@ -411,6 +423,7 @@ class GitActivityTests(unittest.TestCase):
                 self.assertIn(b'EVENT_TARGET:unset', self.output(session['id']))
                 self.assertFalse(any(e['kind']=='git_operation' for e in self.events(session)))
 
+    @requires_pinned_git
     def test_modified_trace_environment_proof_withholds_commands(self):
         session = self.start_shell()
         self.command(session,'GIT_TRACE2_ENV_VARS=GIT_DIR /usr/bin/git status --porcelain')

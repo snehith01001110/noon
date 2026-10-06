@@ -211,7 +211,8 @@ impl Database {
         }
         Ok(
             json!({"projects":projects,"drafts":drafts,"sessions":self.sessions()?,
-            "integrations":crate::merge::recent(&self.0)?}),
+            "integrations":crate::merge::recent(&self.0)?,
+            "integrated":crate::merge::integrated(&self.0)?}),
         )
     }
     pub fn draft_scope(&self, id: &str) -> Result<Option<crate::task_scope::Scope>> {

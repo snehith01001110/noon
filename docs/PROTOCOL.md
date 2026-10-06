@@ -82,7 +82,7 @@ Recovery never re-runs, aborts or resets a merge, and keeps spooled output. A ru
 - `result_commit`, `result_tree`, `preflight_tree`, `tree_matches_preflight`;
 - `output`, `output_truncated`, `output_sha256`, `created_at`, `updated_at`.
 
-`snapshot` adds `integrations`: up to 256 recent rows without `output`, `output_sha256` or `detail`. Session records, lifecycle states and creation baselines never change because of a merge. Schema 5 adds only the `integrations` table (internal `git_pid`/`git_started` columns are added to schema-5 data written before the G13-B review); an older runtime refuses a schema-5 database rather than downgrading it.
+`snapshot` adds `integrations`: up to 256 recent rows without `output`, `output_sha256` or `detail`. It also adds `integrated`: every distinct `{session_id, target_ref}` with a `completed` attempt, so "Integrated into <target>" labels do not depend on the recent-row limit. Clients treat an absent `integrated` (older runtimes) as "derive from `integrations`". Session records, lifecycle states and creation baselines never change because of a merge. Schema 5 adds only the `integrations` table (internal `git_pid`/`git_started` columns are added to schema-5 data written before the G13-B review); an older runtime refuses a schema-5 database rather than downgrading it.
 
 `project.map` returns `project_id`, `observed_at`, `file_count`, and `areas: [{id,name,files}]`. IDs are stable folder prefixes; `.` represents root files. Common source/monorepo containers expose their next folder level. No source file contents are read to build the inventory.
 

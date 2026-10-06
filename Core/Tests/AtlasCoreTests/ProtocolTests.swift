@@ -171,7 +171,9 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
     let old = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[]}"#.utf8))
     #expect(old.integrations.isEmpty)
     let current = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[],"integrations":[\#(String(decoding: attemptJSON(state: "completed"), as: UTF8.self))]}"#.utf8))
-    #expect(current.integrations.first?.state == .completed)
+    #expect(current.integrations.first?.state == .completed && current.integrated == nil)
+    let labeled = try JSONDecoder().decode(RuntimeSnapshot.self, from: Data(#"{"projects":[],"drafts":[],"sessions":[],"integrations":[],"integrated":[{"session_id":"s","target_ref":"refs/heads/main"}]}"#.utf8))
+    #expect(labeled.integrated == [.init(sessionID: "s", targetRef: "refs/heads/main")] && labeled.integrated?.first?.targetName == "main")
 }
 @Test func onlyCleanChecksOfCheckedOutBranchesCanMerge() throws {
     let clean = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "clean"))

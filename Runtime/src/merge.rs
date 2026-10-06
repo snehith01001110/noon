@@ -176,6 +176,19 @@ pub fn recent(conn: &Connection) -> Result<Vec<Value>> {
     .collect()
 }
 
+/// Every (session, target) a completed attempt merged into, for "Integrated into"
+/// labels; unlike `recent`, not limited to the latest attempts.
+pub fn integrated(conn: &Connection) -> Result<Vec<Value>> {
+    let mut stmt = conn.prepare(
+        "SELECT DISTINCT session_id,target_ref FROM integrations \
+         WHERE state='completed' ORDER BY session_id,target_ref",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(json!({"session_id": r.get::<_, String>(0)?, "target_ref": r.get::<_, String>(1)?}))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
 /// Inserts the `requested` row, or returns the existing row for a repeated request ID.
 /// The boolean is true when a new attempt must start.
 pub fn begin(conn: &Connection, request: &Request, session: &Session) -> Result<(Value, bool)> {

@@ -228,7 +228,7 @@ final class AtlasStore: ObservableObject {
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
         terminalRegistry.update(client: client, sessions: snapshot.sessions)
-        absorb(snapshot.integrations)
+        absorb(snapshot.integrations, integrated: snapshot.integrated)
     }
 
     // MARK: Merge (G13-B)
@@ -292,8 +292,11 @@ final class AtlasStore: ObservableObject {
             inspections.refreshReview(sessionID: attempt.sessionID)
         }
     }
-    private func absorb(_ attempts: [IntegrationAttempt]) {
+    private func absorb(_ attempts: [IntegrationAttempt], integrated: [RuntimeSnapshot.IntegratedTarget]?) {
         var targets: [String: [String]] = [:]
+        for pair in integrated ?? [] where !(targets[pair.sessionID] ?? []).contains(pair.targetName) {
+            targets[pair.sessionID, default: []].append(pair.targetName)
+        }
         var latest: [String: IntegrationAttempt] = [:]
         for attempt in attempts {
             if attempt.state == .completed, !(targets[attempt.sessionID] ?? []).contains(attempt.targetName) {

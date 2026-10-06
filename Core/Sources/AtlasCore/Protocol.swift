@@ -236,14 +236,24 @@ public struct RuntimeSnapshot: Decodable, Sendable {
     public let projects: [ProjectRecord]; public let drafts: [DraftRecord]; public let sessions: [SessionRecord]
     /// Recent merge attempts without their output; absent before G13-B runtimes.
     public let integrations: [IntegrationAttempt]
+    /// Every (session, target) with a completed merge, beyond the recent attempts; `nil` from
+    /// runtimes before this field, which then derive labels from `integrations` alone.
+    public let integrated: [IntegratedTarget]?
+    public struct IntegratedTarget: Decodable, Sendable, Equatable {
+        public let sessionID: String; public let targetRef: String
+        public init(sessionID: String, targetRef: String) { self.sessionID = sessionID; self.targetRef = targetRef }
+        public var targetName: String { targetRef.hasPrefix("refs/heads/") ? String(targetRef.dropFirst(11)) : targetRef }
+        enum CodingKeys: String, CodingKey { case sessionID = "session_id", targetRef = "target_ref" }
+    }
     public init(from decoder: any Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         projects = try container.decode([ProjectRecord].self, forKey: .projects)
         drafts = try container.decode([DraftRecord].self, forKey: .drafts)
         sessions = try container.decode([SessionRecord].self, forKey: .sessions)
         integrations = try container.decodeIfPresent([IntegrationAttempt].self, forKey: .integrations) ?? []
+        integrated = try container.decodeIfPresent([IntegratedTarget].self, forKey: .integrated)
     }
-    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations }
+    enum CodingKeys: String, CodingKey { case projects, drafts, sessions, integrations, integrated }
 }
 
 /// One journaled `session.integration.merge` attempt. Merges run on the runtime's merge
