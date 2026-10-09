@@ -9,9 +9,12 @@ struct GraphAreaEditor: View {
     @EnvironmentObject private var store: AtlasStore
     @Environment(\.dismiss) private var dismiss
     let projectID: String
+    var initialAreaID: String? = nil
     @State private var configuration: GraphConfiguration?
     @State private var selectedArea = ""
     @State private var name = ""
+    @State private var roleChoice = ""
+    @State private var rolesSupported = false
     @State private var search = ""
     @State private var selectedFiles: Set<String> = []
     @State private var busy = false
@@ -57,6 +60,27 @@ struct GraphAreaEditor: View {
                             .help("Return this area's files to automatic grouping. Files stay on disk.")
                     }
                 }
+                if !selectedArea.isEmpty {
+                    if rolesSupported {
+                        HStack {
+                            Picker("Declared role", selection: $roleChoice) {
+                                Text("None").tag("")
+                                ForEach(GraphDeclaredRole.allCases, id: \.rawValue) { role in
+                                    Text(role.label).tag(role.rawValue)
+                                }
+                            }.frame(width: 290)
+                            Button("Save role") {
+                                save(.object(["op": .string("role"), "area_id": .string(selectedArea),
+                                              "role": roleChoice.isEmpty ? .null : .string(roleChoice)]))
+                            }.disabled(roleChoice == (configuration.roles[selectedArea]?.rawValue ?? ""))
+                            Text("Declared by you").foregroundStyle(AtlasTheme.muted)
+                        }
+                        Text("A role describes this named area. It does not prove deployment or runtime behavior; external dependencies still contain local files.")
+                            .font(.caption).foregroundStyle(AtlasTheme.muted)
+                    } else {
+                        Text("Update the runtime to declare roles for named areas.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                    }
+                }
                 TextField("Search files by path", text: $search)
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
@@ -71,7 +95,7 @@ struct GraphAreaEditor: View {
                             ForEach(missing, id: \.self) { id in fileRow(id: id, path: displayPath(id), unavailable: true) }
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(minHeight: 250)
+                }.frame(minHeight: 180)
                 if let limit = membership?.limitError { Text(limit).foregroundStyle(AtlasTheme.amber) }
                 else if let failure = membership?.errors.values.first { Text(failure).foregroundStyle(AtlasTheme.amber) }
                 else if !complete { ProgressView("Loading files; unresolved assignments will appear after inventory is complete…") }
@@ -97,8 +121,12 @@ struct GraphAreaEditor: View {
             } else if busy { ProgressView("Loading area settings…") }
         }.padding(20).frame(width: 840, height: 620).background(AtlasTheme.sidebar)
             .disabled(busy)
-            .task(id: projectID) { await load(); requestFiles() }
-            .onChange(of: selectedArea) { _, id in name = configuration?.areas[id] ?? "" }
+            .interactiveDismissDisabled(busy)
+            .task(id: projectID) { selectedArea = initialAreaID ?? ""; await load(); requestFiles() }
+            .onChange(of: selectedArea) { _, id in
+                name = configuration?.areas[id] ?? ""
+                roleChoice = configuration?.roles[id]?.rawValue ?? ""
+            }
             .onChange(of: graph?.revision) { _, _ in requestFiles() }
             .onDisappear { store.inspections.setExpandedAreas([], projectID: projectID) }
             .confirmationDialog("Reset logical areas and assignments? Files remain on disk.", isPresented: $confirmingReset) {
@@ -125,11 +153,13 @@ struct GraphAreaEditor: View {
         busy = true; defer { busy = false }
         do {
             guard let client = store.client, await client.supportsGraphConfiguration() else { throw RuntimeFailure("This runtime does not support editable areas. Update Atlas to edit grouping.") }
+            rolesSupported = await client.supportsGraphDeclaredRoles()
             let value = try await client.request("project.graph.configuration", params: .object(["id": .string(projectID)]))
             try Task.checkCancellation()
             configuration = try value.decode(GraphConfiguration.self); error = nil
             if configuration?.areas[selectedArea] == nil { selectedArea = "" }
             name = configuration?.areas[selectedArea] ?? ""
+            roleChoice = configuration?.roles[selectedArea]?.rawValue ?? ""
         } catch { self.error = error.localizedDescription }
     }
     private func attachCompilerEvidence() {

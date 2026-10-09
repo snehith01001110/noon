@@ -52,14 +52,14 @@ struct GraphInspector: View {
                 }.font(.system(size: 12)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.background(AtlasTheme.sidebar)
-            .sheet(isPresented: $editingAreas, onDismiss: updateMembershipInterest) { GraphAreaEditor(projectID: projectID) }
+            .sheet(isPresented: $editingAreas, onDismiss: updateMembershipInterest) { GraphAreaEditor(projectID: projectID, initialAreaID: area?.id) }
             .onAppear { updateMembershipInterest() }
             .onChange(of: areaID) { _, _ in if !editingAreas { updateMembershipInterest() } }
             .onChange(of: graph?.revision) { _, _ in if !editingAreas { updateMembershipInterest() } }
             .onDisappear { store.inspections.setExpandedAreas([], projectID: projectID) }
     }
 
-    @ViewBuilder private var areaContent: some View {
+    @ViewBuilder private var agentContent: some View {
         let attribution = store.inspections.attributions[projectID]
         let rawAttached = workspaceOnly ? attribution?.unmatchedFilesBySession ?? [:] : attribution?.filesByArea[areaID ?? ""] ?? [:]
         let owners = store.liveSessions.filter { !$0.isArchived && $0.projectID == projectID }
@@ -111,13 +111,34 @@ struct GraphInspector: View {
                     .foregroundStyle(AtlasTheme.amber)
             }
         }
-        if !workspaceOnly {
-            if let parent = area?.parentPath { Text(parent).foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
-            if let grouping = area?.groupingDescription { Text(grouping).foregroundStyle(AtlasTheme.muted) }
-            Button("Edit areas and membership…") { editingAreas = true }
+    }
+
+    @ViewBuilder private var areaContent: some View {
+        if let area, !workspaceOnly {
+            VStack(alignment: .leading, spacing: 8) {
+                Label(area.groupingLabel, systemImage: area.mapSymbol).font(.headline)
+                if let declaration = area.declaredRole {
+                    Text("\(declaration.role.label) · \(declaration.provenanceLabel)").fontWeight(.medium)
+                    Text("Your annotation of this named area; not verified deployment or runtime behavior.").foregroundStyle(AtlasTheme.muted)
+                    if declaration.role == .externalDependency {
+                        Text("Members are local source files. This role does not create a remote resource.").foregroundStyle(AtlasTheme.muted)
+                    }
+                }
+                if let parent = area.parentPath { Text("Parent: \(parent)").foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
+                if let grouping = area.groupingDescription { Text(grouping).foregroundStyle(AtlasTheme.muted) }
+                if area.groupingLabel == "Source group" {
+                    Text("Origin: \(area.origin ?? "unavailable") · \(area.kind.rawValue)")
+                        .foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
+                }
+                Button("Edit areas and membership…") { editingAreas = true }
+            }
         }
         Text(workspaceOnly ? "Unmatched workspace files" : "Files (\(area?.fileCount ?? 0))").font(.headline)
         if workspaceOnly {
+            let attribution = store.inspections.attributions[projectID]
+            let owners = store.liveSessions.filter { !$0.isArchived && $0.projectID == projectID }
+            let attached = (attribution?.unmatchedFilesBySession ?? [:]).filter { entry in owners.contains { $0.id == entry.key } }
+            let sessions = owners.filter { attached[$0.id]?.isEmpty == false }
             Text("New, deleted, or awaiting verified source membership. These files are not added to the source graph.").foregroundStyle(AtlasTheme.muted)
             ForEach(sessions) { session in
                 let files = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.filter { attached[session.id]?.contains($0.id) == true } ?? []
@@ -147,6 +168,8 @@ struct GraphInspector: View {
                 relationshipButton(relationship)
             }
         }
+        Divider()
+        agentContent
     }
 
     private func relationshipButton(_ relationship: GraphEdge) -> some View {
@@ -162,6 +185,10 @@ struct GraphInspector: View {
         let matches = value?.projectID == projectID && value?.edgeID == edge.id && value?.revision == graph?.revision
         let records = matches && value?.loaded == true ? value?.records ?? [] : edge.evidenceSample
         relationshipButton(edge)
+        HStack {
+            Button("Source area") { store.workspace.select(.area(projectID: projectID, areaID: edge.sourceAreaID)) }
+            Button("Referenced area") { store.workspace.select(.area(projectID: projectID, areaID: edge.targetAreaID)) }
+        }
         Text(edge.sourceAreaID == edge.targetAreaID ? "References within this area; no map self-loop is drawn." : "The source area references the target area. This connection does not indicate execution order or agent progress.").foregroundStyle(AtlasTheme.muted)
         if !store.workspace.showsRelationship(edge, projectID: projectID) {
             Label("This connection is hidden by the current filters.", systemImage: "line.3.horizontal.decrease.circle").foregroundStyle(AtlasTheme.amber)
@@ -170,6 +197,9 @@ struct GraphInspector: View {
             Text("No clear map route is available at the current node positions. Evidence remains available here.").foregroundStyle(AtlasTheme.amber)
         }
         Text("\(edge.typeLabel) · \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references")").font(.headline)
+        if let revision = graph?.revision {
+            Text("Map revision: \(revision)").font(.caption).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
+        }
         Text("\(records.count) of \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references") shown\(matches && value?.loaded == true ? "" : " · snapshot sample")")
             .foregroundStyle(AtlasTheme.muted)
         ForEach(records) { record in

@@ -63,16 +63,6 @@ struct WorkspaceCanvasView: View {
                         }
                     }
                 }
-                if case .dependency(let project, let edgeID) = store.workspace.state.selection,
-                   let edge = projection.graphs[project]?.edges.first(where: { $0.id == edgeID }),
-                   let points = routes[CanvasEdgeID(projectID: project, edgeID: edgeID)], viewport.scale >= 0.6,
-                   let segment = zip(points, points.dropFirst()).max(by: { abs($0.0.x-$0.1.x)+abs($0.0.y-$0.1.y) < abs($1.0.x-$1.1.x)+abs($1.0.y-$1.1.y) }) {
-                    let point = viewport.viewPoint(from: GraphPoint(x: (segment.0.x+segment.1.x)/2, y: (segment.0.y+segment.1.y)/2))
-                    Text("\(edge.typeLabel) · \(edge.evidenceCount)")
-                        .font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.blue)
-                        .padding(6).background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: 5))
-                        .fixedSize().offset(x: point.x + 8, y: point.y - 26).allowsHitTesting(false)
-                }
                 ForEach(projection.projectIDs, id: \.self) { id in
                     if let bounds = projection.groupBounds(id) {
                         let point = viewport.viewPoint(from: bounds.origin)
@@ -80,7 +70,7 @@ struct WorkspaceCanvasView: View {
                            point.y < geometry.size.height, point.y + bounds.size.height * viewport.scale > 0 {
                             projectHeader(id, graph: projection.graphs[id])
                                 .frame(width: max(180, min(bounds.size.width * viewport.scale, 360)), alignment: .leading)
-                                .offset(x: max(8, point.x + 12), y: max(8, point.y + min(8, 48 * viewport.scale - 32)))
+                                .offset(x: max(8, point.x + 12), y: point.y + min(8, 48 * viewport.scale - 32))
                                 .popover(isPresented: Binding(get: { coverageProjectID == id }, set: { if !$0 { coverageProjectID = nil } })) {
                                     if let graph = projection.graphs[id] { coveragePopover(id, graph: graph) }
                                 }
@@ -144,6 +134,7 @@ struct WorkspaceCanvasView: View {
                 fitInitially()
             }
         }.background(AtlasTheme.background)
+            .safeAreaInset(edge: .top, spacing: 0) { selectedConnection }
             .onDisappear { pendingFit?.cancel() }
             .sheet(isPresented: $showConnectionChoices) { connectionChooser }
             .sheet(isPresented: Binding(get: { editingProjectID != nil }, set: { if !$0 { editingProjectID = nil } })) {
@@ -162,26 +153,32 @@ struct WorkspaceCanvasView: View {
         let attention = sessions.contains(where: \.attention)
         let requested = owners.filter { $0.projectID == id.projectID && $0.requestedScope?.projectID == id.projectID && $0.requestedScope?.areas.contains(where: { $0.id == id.areaID }) == true }
         let selected = selectedNode == id
-        let summary = touched ? observed.summary : !sessions.isEmpty ? "\(count) changed \(count == 1 ? "file" : "files")" : "\(area.fileCount) \(area.fileCount == 1 ? "file" : "files")"
+        let contents = "\(area.fileCount) \(area.fileCount == 1 ? "file" : "files")"
+        let activity = touched ? observed.summary : !sessions.isEmpty ? "\(count) changed \(count == 1 ? "file" : "files")" : nil
+        let meaning = area.declaredRole.map { "\($0.role.label) · \($0.provenanceLabel)" } ?? area.groupingLabel
+        let scopeSummary = requested.isEmpty ? nil : "Requested · \(requested.count)"
+        let accessible = [area.name, projectName(id.projectID), area.groupingLabel, area.declaredRole.map { "\($0.role.label), \($0.provenanceLabel)" }, contents, activity, scopeSummary].compactMap { $0 }.joined(separator: ", ")
         return Button { store.workspace.select(.area(projectID: id.projectID, areaID: id.areaID)) } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                if let parent = area.parentPath, !area.name.contains("/"), viewport.scale >= 0.75 {
-                    Text(parent).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.head)
+            VStack(alignment: .leading, spacing: viewport.scale >= 0.75 ? 3 : 5) {
+                Label(area.name, systemImage: area.mapSymbol)
+                    .font(.system(size: max(13, 9 / viewport.scale), weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                if viewport.scale >= 0.75 {
+                    Text(meaning).font(.system(size: 9.5)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
-                Label(area.name, systemImage: area.kind == .logical ? "square.stack.3d.up" : "folder")
-                    .font(.system(size: max(13, 10 / viewport.scale), weight: .semibold)).lineLimit(1).truncationMode(.tail)
-                Label(summary, systemImage: touched ? (observed.editedFiles.isEmpty ? "eye" : "pencil") : attention ? "exclamationmark.circle" : sessions.isEmpty ? "doc" : "terminal")
-                    .font(.system(size: max(12, 9 / viewport.scale))).foregroundStyle(touched ? AtlasTheme.accent : attention ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(1)
-                if !requested.isEmpty { Label("Requested · \(requested.count)", systemImage: "scope").font(.system(size: 9)).foregroundStyle(AtlasTheme.muted) }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 15)
+                Text(contents).font(.system(size: max(11, 8 / viewport.scale))).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                if viewport.scale >= 0.75, let compactActivity = activity ?? scopeSummary {
+                    Label(compactActivity, systemImage: touched ? (observed.editedFiles.isEmpty ? "eye" : "pencil") : activity != nil ? "terminal" : "scope")
+                        .font(.system(size: 9.5)).foregroundStyle(attention ? AtlasTheme.amber : touched ? AtlasTheme.accent : AtlasTheme.muted).lineLimit(1)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
                 .frame(width: 200, height: 76)
                 .background(selected ? AtlasTheme.blue.opacity(0.18) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected || neighbors.contains(id) ? AtlasTheme.blue.opacity(0.9) : touched ? AtlasTheme.accent.opacity(0.7) : AtlasTheme.line, lineWidth: selected ? 2 : 1))
         }.buttonStyle(.plain)
             .contextMenu { Button("New task in this area…") { store.beginTask(projectID: id.projectID, areaID: id.areaID) } }
-            .accessibilityLabel("\(area.name), \(projectName(id.projectID)), \(summary)\(requested.isEmpty ? "" : ", requested by \(requested.count) tasks")")
+            .accessibilityLabel(accessible)
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help("\(area.parentPath.map { area.name.hasPrefix($0 + "/") ? "" : $0 + "/" } ?? "")\(area.name) · \(summary). Select for files, relationships and sessions. Drag to move.")
+            .help("\(area.parentPath.map { area.name.hasPrefix($0 + "/") ? "" : $0 + "/" } ?? "")\(area.name) · \(meaning) · \(contents)\(activity.map { " · " + $0 } ?? "")\(scopeSummary.map { " · " + $0 } ?? ""). Select for files, relationships and sessions. Drag to move.")
             .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { value in
                 autoFitScopes.remove(scope); pendingFit?.cancel()
                 if moving?.id != id, let origin = store.workspace.graphLayout.positions[id] { moving = (id, origin, .zero) }
@@ -191,6 +188,28 @@ struct WorkspaceCanvasView: View {
                                                                            y: moving.origin.y + moving.translation.height / viewport.scale)) }
                 moving = nil
             })
+    }
+
+    /// Keep selected relationship text outside the graph instead of covering routed nodes.
+    @ViewBuilder private var selectedConnection: some View {
+        if case .dependency(let project, let edgeID) = store.workspace.state.selection,
+           let graph = model.graphs[project], let edge = graph.edges.first(where: { $0.id == edgeID }) {
+            let source = graph.areas.first { $0.id == edge.sourceAreaID }?.name ?? "Removed area"
+            let target = graph.areas.first { $0.id == edge.targetAreaID }?.name ?? "Removed area"
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Button(source) { store.workspace.select(.area(projectID: project, areaID: edge.sourceAreaID)) }
+                        .lineLimit(1).help("Source area: " + source).accessibilityLabel("Source area: " + source)
+                    Image(systemName: "arrow.right").accessibilityLabel("references")
+                    Button(target) { store.workspace.select(.area(projectID: project, areaID: edge.targetAreaID)) }
+                        .lineLimit(1).help("Referenced area: " + target).accessibilityLabel("Referenced area: " + target)
+                    Spacer(minLength: 0)
+                }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
+                Text("\(edge.typeLabel) · \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references") · evidence in Details")
+                    .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(2)
+            }.padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, alignment: .leading)
+                .background(AtlasTheme.sidebar).overlay(alignment: .bottom) { Divider() }
+        }
     }
 
     @ViewBuilder private func agentCard(projectID: String) -> some View {
@@ -510,5 +529,19 @@ struct RelationshipFilterMenu: View {
             Text("Solid: imports · dashed: types · dotted: resources")
         } label: { Label(filtered ? "Connections · filtered" : "Connections", systemImage: "line.3.horizontal.decrease.circle") }
         .help("Filter connection types without moving areas. Arrowheads point to referenced areas.")
+    }
+}
+
+/// Native symbols describe source grouping or an explicit annotation, never inferred architecture.
+extension GraphArea {
+    var mapSymbol: String {
+        switch declaredRole?.role {
+        case .application: "app"
+        case .service: "server.rack"
+        case .module: "square.stack.3d.up"
+        case .storage: "externaldrive"
+        case .externalDependency: "arrow.up.right.square"
+        case nil: kind == .logical ? "square.stack.3d.up" : "folder"
+        }
     }
 }
