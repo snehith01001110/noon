@@ -119,7 +119,7 @@ actual compatible downgrade/re-upgrade15 PASS. Both original histories/draft/out
 legacy UUID/date/starting commit/unknown fields, advanced retained commit and dirty
 file, exact checkout/admin inodes and current private source HEAD/status preserved.
 Actual native legacy-before-adoption, adopted terminal/Changes/draft-cancel/project
-focus and restart inspected;18 AX captures/16 PNGs (two AX-only file menus) in L06B4B2NativeEvidence. Three private
+focus and restart inspected;18 AX captures/16 screenshots (JPEG bytes; two AX-only file menus) in L06B4B2NativeEvidence. Three private
 GUI/runtime pairs and all recorded own preparer/CLI PIDs closed. Production5369/5372
 read-only unchanged. No native adoption control yet; action explicitly via negotiated
 protocol. Declared forward-compatible unknown-field/private advanced-work overlays
@@ -129,6 +129,6 @@ copied-DB/native/staging audit and source/full/signature verdict still required.
 Independent final native copied complete DB/family and artifact audit19 PASS;
 exact source/ISO/Git/inode/dirty work/history/draft/closed-PID and default staging
 signature/all4 hashes checks PASS. Corrected documentation-only capture count:
-18 AX captures,16 PNGs; file-menu captures07/16 are AX-only, not missing native
+18 AX captures,16 screenshots (JPEG bytes, retained .png names); file-menu captures07/16 are AX-only, not missing native
 flows. Independent first overly strict count-audit diagnostic retained. Parent
 result.json now declares exact artifact counts; no behavioral assertion changed.
