@@ -301,21 +301,22 @@ pub struct Inspection {
 
 pub fn preflight(
     session: Session,
-    root: &Path,
-    common: &Path,
+    identity: &crate::repository_identity::Repository,
     requested_target: Option<String>,
     workspaces: Vec<PathBuf>,
 ) -> Result<Value> {
-    Ok(inspect(session, root, common, requested_target, workspaces)?.value)
+    Ok(inspect(session, identity, requested_target, workspaces)?.value)
 }
 
 pub fn inspect(
     session: Session,
-    root: &Path,
-    common: &Path,
+    identity: &crate::repository_identity::Repository,
     requested_target: Option<String>,
     workspaces: Vec<PathBuf>,
 ) -> Result<Inspection> {
+    identity.validate()?;
+    let root = identity.root();
+    let common = identity.common();
     let deadline = Instant::now() + Duration::from_secs(15);
     let workspaces: Vec<PathBuf> = workspaces
         .into_iter()
@@ -441,6 +442,9 @@ pub fn inspect(
                     return unavailable(response, "filtered_content");
                 }
             }
+            // merge-tree can write unreachable objects. Recheck the historical
+            // binding at this write boundary, not only when inspection started.
+            identity.validate()?;
             let (conflicted, raw, truncated) = project.status_bytes(
                 &[
                     "-c",
@@ -473,6 +477,7 @@ pub fn inspect(
             }
         }
     };
+    identity.validate()?;
     // Bind the answer to the commits it was computed for.
     if commit(&project, &source_ref)?.as_deref() != Some(source.as_str())
         || commit(&project, &target)?.as_deref() != Some(target_commit.as_str())

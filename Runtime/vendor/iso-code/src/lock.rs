@@ -60,6 +60,16 @@ impl StateLock {
     /// A missing parent (for example, a moved or deleted repository) is returned
     /// as an `Io` error of kind `NotFound` instead of being recreated.
     pub fn acquire_existing(lock_path: &Path, timeout_ms: u64) -> Result<Self, WorktreeError> {
+        Self::acquire_existing_checked(lock_path, timeout_ms, || Ok(()))
+    }
+
+    /// Validate historical ownership on every retry and after flock, before writing
+    /// the lock payload. A caller's earlier check cannot cover a contended wait.
+    pub fn acquire_existing_checked(
+        lock_path: &Path,
+        timeout_ms: u64,
+        validate: impl Fn() -> Result<(), WorktreeError>,
+    ) -> Result<Self, WorktreeError> {
         // Emit a network-FS warning once per acquisition if applicable.
         // Advisory flock may be unreliable on nfs/smbfs; we still attempt it.
         if let Some(dir) = lock_path.parent() {
@@ -75,7 +85,8 @@ impl StateLock {
         let start = std::time::Instant::now();
 
         for attempt in 0..Self::MAX_ATTEMPTS {
-            match Self::try_acquire(lock_path, &uuid) {
+            validate()?;
+            match Self::try_acquire(lock_path, &uuid, &validate) {
                 Ok(lock) => return Ok(lock),
                 Err(WorktreeError::StateLockContention { .. }) => {
                     // Check total timeout
@@ -106,13 +117,74 @@ impl StateLock {
     /// Writes the payload through the *same* file descriptor that holds
     /// the lock, avoiding a race where stale detection reads mid-truncate
     /// from a second handle.
-    fn try_acquire(lock_path: &Path, uuid: &str) -> Result<Self, WorktreeError> {
-        let mut file = fs::OpenOptions::new()
-            .create(true)
-            .truncate(false)
-            .write(true)
-            .read(true)
-            .open(lock_path)?;
+    fn try_acquire(
+        lock_path: &Path,
+        uuid: &str,
+        validate: &impl Fn() -> Result<(), WorktreeError>,
+    ) -> Result<Self, WorktreeError> {
+        #[cfg(unix)]
+        let mut file = {
+            use std::{
+                ffi::CString,
+                os::unix::{
+                    ffi::OsStrExt,
+                    fs::{MetadataExt, OpenOptionsExt},
+                    io::{AsRawFd, FromRawFd},
+                },
+            };
+            let parent = lock_path
+                .parent()
+                .filter(|p| !p.as_os_str().is_empty())
+                .unwrap_or(Path::new("."));
+            let directory = fs::OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+                .open(parent)?;
+            validate()?;
+            let opened = directory.metadata()?;
+            let current = fs::metadata(parent)?;
+            if opened.dev() != current.dev() || opened.ino() != current.ino() {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "operation lock parent identity changed",
+                )
+                .into());
+            }
+            let name = CString::new(
+                lock_path
+                    .file_name()
+                    .ok_or_else(|| {
+                        std::io::Error::new(
+                            std::io::ErrorKind::InvalidInput,
+                            "lock requires a filename",
+                        )
+                    })?
+                    .as_bytes(),
+            )
+            .map_err(|_| {
+                std::io::Error::new(std::io::ErrorKind::InvalidInput, "invalid lock filename")
+            })?;
+            // Anchor creation to the validated directory descriptor. A rename between
+            // validation and openat cannot create a lock in the replacement directory.
+            let fd = unsafe {
+                libc::openat(
+                    directory.as_raw_fd(),
+                    name.as_ptr(),
+                    libc::O_CREAT | libc::O_RDWR | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                    0o600,
+                )
+            };
+            if fd < 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            unsafe { fs::File::from_raw_fd(fd) }
+        };
+        #[cfg(not(unix))]
+        let mut file = {
+            let mut options = fs::OpenOptions::new();
+            options.create(true).truncate(false).write(true).read(true);
+            options.open(lock_path)?
+        };
 
         // Try non-blocking exclusive lock (cross-platform)
         #[cfg(unix)]
@@ -145,6 +217,25 @@ impl StateLock {
             file = write_guard.into_inner().into_inner();
         }
 
+        validate()?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let opened = file.metadata()?;
+            let current = fs::symlink_metadata(lock_path)?;
+            if !opened.is_file()
+                || !current.is_file()
+                || opened.dev() != current.dev()
+                || opened.ino() != current.ino()
+                || opened.nlink() != 1
+            {
+                return Err(std::io::Error::new(
+                    std::io::ErrorKind::InvalidData,
+                    "operation lock identity changed or is unsafe",
+                )
+                .into());
+            }
+        }
         // Write payload through the same fd (seek-to-start + truncate).
         use std::io::Seek;
         file.set_len(0)?;
@@ -343,6 +434,48 @@ mod tests {
 
         let lock2 = StateLock::acquire(&lock_path, 5000).unwrap();
         drop(lock2);
+    }
+
+    #[test]
+    fn checked_lock_refuses_before_open_and_before_payload_write() {
+        use std::cell::Cell;
+        let dir = setup_dir();
+        let path = dir.path().join("state.lock");
+        let fail = || {
+            Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "identity unavailable").into())
+        };
+        assert!(StateLock::acquire_existing_checked(&path, 100, fail).is_err());
+        assert!(!path.exists());
+        fs::write(&path, b"retained-lock-bytes").unwrap();
+        let calls = Cell::new(0);
+        let result = StateLock::acquire_existing_checked(&path, 100, || {
+            calls.set(calls.get() + 1);
+            // Unix validates before open, after anchoring parent, and after flock.
+            if calls.get() >= if cfg!(unix) { 3 } else { 2 } {
+                fail()
+            } else {
+                Ok(())
+            }
+        });
+        assert!(result.is_err());
+        assert_eq!(fs::read(&path).unwrap(), b"retained-lock-bytes");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn lock_refuses_symlink_and_hardlink_without_touching_target() {
+        use std::os::unix::fs::symlink;
+        let dir = setup_dir();
+        let target = dir.path().join("unrelated");
+        let lock = dir.path().join("state.lock");
+        fs::write(&target, b"retain-target").unwrap();
+        symlink(&target, &lock).unwrap();
+        assert!(StateLock::acquire_existing(&lock, 100).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"retain-target");
+        fs::remove_file(&lock).unwrap();
+        fs::hard_link(&target, &lock).unwrap();
+        assert!(StateLock::acquire_existing(&lock, 100).is_err());
+        assert_eq!(fs::read(&target).unwrap(), b"retain-target");
     }
 
     #[test]

@@ -34,7 +34,7 @@ extern "C" fn terminate(_: i32) {
 enum Message {
     Request(Request),
     Invalid(String),
-    Workspace(String, Result<()>),
+    Workspace(String, Result<crate::repository_identity::Worktree>),
     Session(String, Event),
     Lost(String),
     Inspection(Response),
@@ -46,6 +46,7 @@ struct Runner {
     input: Option<mpsc::SyncSender<Control>>,
     preparing: bool,
     since: Instant,
+    repository_identity: crate::repository_identity::Repository,
 }
 impl Drop for Runner {
     fn drop(&mut self) {
@@ -109,12 +110,11 @@ impl Server {
                 }
                 let p: Add = serde_json::from_value(request.params.clone())?;
                 let (root, common) = workspace::identify(&p.path)?;
-                self.db.0.execute("INSERT INTO projects(id,name,path,common_dir) VALUES(?1,?2,?3,?4) ON CONFLICT(common_dir) DO NOTHING",
-                    params![uuid::Uuid::new_v4().to_string(),root.file_name().unwrap_or_default().to_string_lossy(),root.to_string_lossy(),common.to_string_lossy()])?;
-                let id: String = self.db.0.query_row(
-                    "SELECT id FROM projects WHERE common_dir=?1",
-                    [common.to_string_lossy()],
-                    |r| r.get(0),
+                let id = crate::repository_identity::register(
+                    &self.db.0,
+                    &root,
+                    &common,
+                    &self.db.sessions()?,
                 )?;
                 Ok(json!({"id":id}))
             }
@@ -128,6 +128,10 @@ impl Server {
                         "project has drafts or session history; retained to protect workspaces",
                     )?;
                 if removed > 0 {
+                    self.db.0.execute(
+                        "DELETE FROM metadata WHERE key=?1",
+                        [format!("repository_identity:{id}")],
+                    )?;
                     self.graph_index.remove(id);
                 }
                 Ok(json!({}))
@@ -335,16 +339,12 @@ impl Server {
         }
         if crate::merge::row(&self.db.0, &request.request_id)?.is_some() {
             // A repeated request must match the original; it never starts a second attempt.
-            return Ok(crate::merge::begin(&self.db.0, &request, &session)?.0);
+            return Ok(crate::merge::begin(&self.db.0, &request, &session, None)?.0);
         }
         if self.merging {
             bail!("Another merge or merge recovery is in progress; try again when it finishes");
         }
-        let (root, common): (String, String) = self.db.0.query_row(
-            "SELECT path,common_dir FROM projects WHERE id=?1",
-            [&session.project_id],
-            |r| Ok((r.get(0)?, r.get(1)?)),
-        )?;
+        let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
         let workspaces = self
             .db
             .sessions()?
@@ -352,15 +352,15 @@ impl Server {
             .filter(|s| s.project_id == session.project_id)
             .map(|s| PathBuf::from(s.workspace))
             .collect();
-        let (row, start) = crate::merge::begin(&self.db.0, &request, &session)?;
+        let (row, start) = crate::merge::begin(&self.db.0, &request, &session, Some(&identity))?;
         if start {
             let job = crate::merge::Job {
                 request,
                 session,
-                root: PathBuf::from(root),
-                common: PathBuf::from(common),
+                common: identity.common().to_owned(),
                 workspaces,
                 database: self.dir.join("atlas.sqlite3"),
+                repository_identity: identity,
             };
             let tx = self.tx.clone();
             self.merging = true;
@@ -458,15 +458,7 @@ impl Server {
         if !program.is_absolute() || !executable(program) {
             bail!("choose an installed executable using its absolute path");
         }
-        let repo: String = self
-            .db
-            .0
-            .query_row(
-                "SELECT path FROM projects WHERE id=?1",
-                [&p.project_id],
-                |r| r.get(0),
-            )
-            .context("unknown project")?;
+        let identity = crate::repository_identity::load(&self.db.0, &p.project_id)?;
         // Validate the entire launch before invoking the selected executable,
         // even for a read-only capability probe.
         if let Some(integration) = &p.integration {
@@ -475,12 +467,15 @@ impl Server {
                 "codex_hooks"
                     if p.provider == "Codex"
                         && p.args.is_empty()
-                        && crate::codex::supported(Path::new(&p.program)) => {}
+                        && crate::codex::supported_checked(Path::new(&p.program), || {
+                            identity.validate_directories().is_ok()
+                        }) => {}
                 _ => bail!(
                     "Observation requires a supported matching provider with default arguments"
                 ),
             }
         }
+        identity.validate()?;
         let workspace = self.dir.join("workspaces").join(&id);
         let session = Session {
             id: id.clone(),
@@ -506,7 +501,7 @@ impl Server {
         };
         // Durable intent precedes any filesystem or process side effect.
         self.db.save_session(&session)?;
-        match self.prepare(&session, &repo) {
+        match self.prepare(&session, &identity) {
             Ok(runner) => {
                 self.runners.insert(id, runner);
             }
@@ -521,12 +516,16 @@ impl Server {
         }
         Ok(serde_json::to_value(session)?)
     }
-    fn prepare(&self, session: &Session, repo: &str) -> Result<Runner> {
+    fn prepare(
+        &self,
+        session: &Session,
+        identity: &crate::repository_identity::Repository,
+    ) -> Result<Runner> {
         let mut command = Command::new(std::env::current_exe()?);
         command
             .arg("workspace-create")
             .stdin(Stdio::piped())
-            .stdout(Stdio::null())
+            .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
         workspace::clean_git(&mut command);
@@ -535,10 +534,11 @@ impl Server {
         let result = writeln!(
             input,
             "{}",
-            json!({"repo":repo,"workspace":session.workspace,"branch":session.branch})
+            json!({"repo":identity.root(),"workspace":session.workspace,"branch":session.branch,"repository_identity":identity})
         );
         drop(input);
         let mut stderr = child.stderr.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
         let tx = self.tx.clone();
         let id = session.id.clone();
         // The worker's stderr closes only on exit. Drain continuously, retain a bounded diagnostic.
@@ -554,7 +554,15 @@ impl Server {
                 }
             }
             let result = if error.is_empty() {
-                Ok(())
+                (|| {
+                    let mut bytes = Vec::new();
+                    stdout.take(16385).read_to_end(&mut bytes)?;
+                    if bytes.len() > 16384 {
+                        bail!("Workspace identity exceeds its size limit");
+                    }
+                    let result: Value = serde_json::from_slice(&bytes)?;
+                    Ok(serde_json::from_value(result["worktree_identity"].clone())?)
+                })()
             } else {
                 Err(anyhow::anyhow!("{}", String::from_utf8_lossy(&error)))
             };
@@ -565,18 +573,27 @@ impl Server {
             input: None,
             preparing: true,
             since: Instant::now(),
+            repository_identity: identity.clone(),
         };
         result?;
         Ok(runner)
     }
-    fn launch(&mut self, id: &str) -> Result<()> {
+    fn launch(
+        &mut self,
+        id: &str,
+        identity: crate::repository_identity::Repository,
+        worktree: crate::repository_identity::Worktree,
+    ) -> Result<()> {
         let mut session = self.db.session(id)?;
-        let common: String = self.db.0.query_row(
-            "SELECT common_dir FROM projects WHERE id=?1",
-            [&session.project_id],
-            |r| r.get(0),
-        )?;
-        session.base_commit = Some(review::creation_base(&session, Path::new(&common))?);
+        identity.validate()?;
+        if !worktree.agrees(
+            Path::new(&session.workspace),
+            &format!("refs/heads/{}", session.branch),
+        ) {
+            bail!("Worker identity contradicts session workspace");
+        }
+        worktree.validate(&identity)?;
+        session.base_commit = Some(review::creation_base(&session, identity.common())?);
         self.db.save_session(&session)?;
         let mut child = Command::new(std::env::current_exe()?)
             .arg("supervise")
@@ -591,9 +608,12 @@ impl Server {
             input: None,
             preparing: false,
             since: Instant::now(),
+            repository_identity: identity.clone(),
         };
         let mut specification = serde_json::to_value(&session)?;
-        specification["git_common_dir"] = Value::String(common);
+        specification["git_common_dir"] = json!(identity.common());
+        specification["repository_identity"] = serde_json::to_value(identity)?;
+        specification["worktree_identity"] = serde_json::to_value(worktree)?;
         writeln!(input, "{}", specification)?;
         let (tx, rx) = mpsc::sync_channel(32);
         std::thread::spawn(move || control_writer(&mut input, rx));
@@ -666,11 +686,7 @@ impl Server {
             if let Some(target) = &p.target_ref {
                 crate::integration::target_ref(target)?;
             }
-            let (root, common): (String, String) = self.db.0.query_row(
-                "SELECT path,common_dir FROM projects WHERE id=?1",
-                [&session.project_id],
-                |r| Ok((r.get(0)?, r.get(1)?)),
-            )?;
+            let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
             // Every Atlas workspace in this project, so a target checked out under an
             // agent is identified rather than treated as an ordinary linked worktree.
             let workspaces = self
@@ -683,13 +699,17 @@ impl Server {
             let tx = self.tx.clone();
             let id = request.id.clone();
             std::thread::spawn(move || {
-                let result = crate::integration::preflight(
-                    session,
-                    Path::new(&root),
-                    Path::new(&common),
-                    p.target_ref,
-                    workspaces,
-                );
+                let result = (|| {
+                    identity.validate()?;
+                    let result = crate::integration::preflight(
+                        session,
+                        &identity,
+                        p.target_ref,
+                        workspaces,
+                    )?;
+                    identity.validate()?;
+                    Ok(result)
+                })();
                 let _ = tx.send(Message::Inspection(Response::new(id, result)));
             });
             self.inspections += 1;
@@ -1154,9 +1174,12 @@ pub fn run() -> Result<()> {
                     let status = runner.child.wait()?;
                     // Mark reaped to prevent Drop from signalling a reused worker PID.
                     runner.preparing = false;
+                    let identity = runner.repository_identity.clone();
                     server.runners.remove(&id);
                     if status.success() {
-                        if let Err(error) = server.launch(&id) {
+                        if let Err(error) =
+                            diagnostic.and_then(|worktree| server.launch(&id, identity, worktree))
+                        {
                             server.fail(&id, format!("{error:#}"))?;
                         }
                     } else {
@@ -1173,7 +1196,9 @@ pub fn run() -> Result<()> {
             Ok(Message::Session(id, event)) => server.event(&id, event)?,
             Ok(Message::Lost(id)) => {
                 if server.runners.get(&id).is_some_and(|r| !r.preparing) {
-                    server.fail(&id,"Terminal supervisor disconnected before reporting an exit. Workspace retained.".into())?;
+                    let session = server.db.session(&id)?;
+                    let error = (session.state == "preparing").then_some(session.error).flatten().unwrap_or_else(|| "Terminal supervisor disconnected before reporting an exit. Workspace retained.".into());
+                    server.fail(&id, error)?;
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,

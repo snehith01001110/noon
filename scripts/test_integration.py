@@ -876,12 +876,12 @@ for _ in range(56):
         moved = self.root/'moved-repo'
         self.repo.rename(moved)
         try:
-            row = self.merge(params)
+            self.assertIn('unavailable', self.client.call('session.integration.merge', params, error=True))
+            self.assertEqual(self.client.call('snapshot')['integrations'], [])
             self.assertFalse(self.repo.exists(), 'the merge recreated the moved repository')
         finally:
             if not self.repo.exists():
                 moved.rename(self.repo)
-        self.assertEqual((row['state'], row['reason']), ('rejected', 'repository_missing'), row)
         self.assertEqual(self.git('rev-parse', 'main'), params['expected_target'])
 
     def test_unwritable_operation_lock_is_not_reported_as_busy(self):
@@ -1064,6 +1064,8 @@ for _ in range(56):
         restored = self.state(old['id'])
         self.assertEqual((restored['base_commit'], restored['branch']), (old['base_commit'], old['branch']))
         self.assertEqual(self.client.call('snapshot')['integrations'], [])
+        self.assertIn('Add Project', self.client.call('session.integration.preflight', {'id':restored['id']}, error=True))
+        self.assertEqual(self.client.call('project.add', {'path':str(self.repo)})['id'], self.project)
         self.assertEqual(self.preflight(restored)['source_commit'], old_check['source_commit'])
         self.assertEqual(self.merge(self.request(restored))['state'], 'completed')
 
@@ -1094,6 +1096,7 @@ for _ in range(56):
         self.client.call('hello')
         preserved = self.client.call('session.integration.status', {'request_id': old['request_id']})
         self.assertEqual(preserved, old)
+        self.assertEqual(self.client.call('project.add', {'path':str(self.repo)})['id'], self.project)
         self.commit(workspace, {'next.txt': 'commit after journal upgrade\n'})
         new = self.merge(self.request(self.state(session['id'])))
         self.assertEqual(new['state'], 'completed', new)

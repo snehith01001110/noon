@@ -15,6 +15,7 @@ mod merge;
 mod protocol;
 mod provider;
 mod python_index;
+mod repository_identity;
 mod review;
 mod rust_index;
 mod server;

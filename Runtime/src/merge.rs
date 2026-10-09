@@ -73,7 +73,9 @@ pub const SCHEMA: &str = "CREATE TABLE integrations(
     git_started INTEGER,
     output_pid INTEGER,
     output_started INTEGER,
-    output_cutoff TEXT);
+    output_cutoff TEXT,
+    repository_identity TEXT,
+    worktree_identity TEXT);
 CREATE INDEX integrations_session ON integrations(session_id, created_at);";
 
 /// Adds process identity and capture cutoff columns to data from earlier schema-5 runtimes.
@@ -84,6 +86,8 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         ("output_pid", "INTEGER"),
         ("output_started", "INTEGER"),
         ("output_cutoff", "TEXT"),
+        ("repository_identity", "TEXT"),
+        ("worktree_identity", "TEXT"),
     ] {
         let present: i64 = conn.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('integrations') WHERE name=?1",
@@ -204,7 +208,12 @@ pub fn integrated(conn: &Connection) -> Result<Vec<Value>> {
 
 /// Inserts the `requested` row, or returns the existing row for a repeated request ID.
 /// The boolean is true when a new attempt must start.
-pub fn begin(conn: &Connection, request: &Request, session: &Session) -> Result<(Value, bool)> {
+pub fn begin(
+    conn: &Connection,
+    request: &Request,
+    session: &Session,
+    identity: Option<&crate::repository_identity::Repository>,
+) -> Result<(Value, bool)> {
     let tx = conn.unchecked_transaction()?;
     if let Some(existing) = row(&tx, &request.request_id)? {
         let same = existing["session_id"] == request.id.as_str()
@@ -217,10 +226,12 @@ pub fn begin(conn: &Connection, request: &Request, session: &Session) -> Result<
         }
         return Ok((existing, false));
     }
+    let identity = identity.context("A new merge requires historical repository identity")?;
+    identity.validate()?;
     let now = crate::protocol::now();
     tx.execute(
         "INSERT INTO integrations(request_id,session_id,project_id,target_ref,expected_source,\
-         expected_target,skip_hooks,state,created_at,updated_at) VALUES(?1,?2,?3,?4,?5,?6,?7,'requested',?8,?8)",
+         expected_target,skip_hooks,state,created_at,updated_at,repository_identity) VALUES(?1,?2,?3,?4,?5,?6,?7,'requested',?8,?8,?9)",
         params![
             request.request_id,
             request.id,
@@ -229,7 +240,8 @@ pub fn begin(conn: &Connection, request: &Request, session: &Session) -> Result<
             request.expected_source,
             request.expected_target,
             request.skip_hooks,
-            now
+            now,
+            serde_json::to_string(identity)?
         ],
     )?;
     let value = row(&tx, &request.request_id)?.context("Merge journal row missing")?;
@@ -240,7 +252,9 @@ pub fn begin(conn: &Connection, request: &Request, session: &Session) -> Result<
 /// Unfinished attempts that recovery must classify, with the journaled Git process.
 pub fn pending(conn: &Connection) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS},git_pid,git_started,output_pid,output_started,output_cutoff FROM integrations \
+        "SELECT {COLUMNS},git_pid,git_started,output_pid,output_started,output_cutoff,\
+         CASE WHEN length(CAST(repository_identity AS BLOB))<=16384 THEN repository_identity ELSE 'oversized' END,\
+         CASE WHEN length(CAST(worktree_identity AS BLOB))<=16384 THEN worktree_identity ELSE 'oversized' END FROM integrations \
          WHERE state IN ('requested','merging') ORDER BY created_at"
     ))?;
     let rows = stmt.query_map([], |r| {
@@ -250,6 +264,8 @@ pub fn pending(conn: &Connection) -> Result<Vec<Value>> {
         value["output_pid"] = json!(r.get::<_, Option<i64>>(21)?);
         value["output_started"] = json!(r.get::<_, Option<i64>>(22)?);
         value["output_cutoff"] = json!(r.get::<_, Option<String>>(23)?);
+        value["repository_identity"] = json!(r.get::<_, Option<String>>(24)?);
+        value["worktree_identity"] = json!(r.get::<_, Option<String>>(25)?);
         Ok(value)
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -275,13 +291,14 @@ fn journal(database: &Path) -> Result<Connection> {
 
 fn mark_merging(conn: &Connection, request_id: &str, plan: &Plan) -> Result<()> {
     let changed = conn.execute(
-        "UPDATE integrations SET state='merging',worktree=?2,preflight_tree=?3,updated_at=?4 \
+        "UPDATE integrations SET state='merging',worktree=?2,preflight_tree=?3,updated_at=?4,worktree_identity=?5 \
          WHERE request_id=?1 AND state='requested'",
         params![
             request_id,
             plan.target.worktree.to_string_lossy(),
             plan.preflight_tree,
-            crate::protocol::now()
+            crate::protocol::now(),
+            serde_json::to_string(&plan.target.worktree_identity)?
         ],
     )?;
     if changed != 1 {
@@ -379,6 +396,20 @@ pub struct Target {
     pub target_ref: String,
     pub expected_target: String,
     pub expected_source: String,
+    pub repository_identity: crate::repository_identity::Repository,
+    pub worktree_identity: crate::repository_identity::Worktree,
+}
+impl Target {
+    fn validate(&self) -> Result<()> {
+        if self.common != self.repository_identity.common()
+            || !self
+                .worktree_identity
+                .agrees(&self.worktree, &self.target_ref)
+        {
+            bail!("Merge target contradicts its historical identity");
+        }
+        self.worktree_identity.validate(&self.repository_identity)
+    }
 }
 #[derive(Debug)]
 pub struct Plan {
@@ -393,10 +424,10 @@ pub struct Plan {
 pub struct Job {
     pub request: Request,
     pub session: Session,
-    pub root: PathBuf,
     pub common: PathBuf,
     pub workspaces: Vec<PathBuf>,
     pub database: PathBuf,
+    pub repository_identity: crate::repository_identity::Repository,
 }
 
 /// Runs one attempt to completion and records its final state. Never panics on Git
@@ -406,7 +437,18 @@ pub fn run(job: Job, deadline: Duration) {
     let request_id = job.request.request_id.clone();
     let result = (|| -> Result<()> {
         let conn = journal(&job.database)?;
-        let outcome = match hold(&job.common) {
+        if let Err(error) = job.repository_identity.validate() {
+            return finish(
+                &conn,
+                &request_id,
+                &Outcome::new(
+                    "rejected",
+                    "repository_identity_unavailable",
+                    format!("{error:#}. Nothing was merged."),
+                ),
+            );
+        }
+        let outcome = match hold(&job.common, Some(&job.repository_identity)) {
             Err(Locked::Busy) => Outcome::new(
                 "rejected",
                 "repository_busy",
@@ -470,12 +512,12 @@ fn branch_name(target_ref: &str) -> &str {
 /// Re-runs the preflight for the exact commits the user confirmed and checks the
 /// target worktree. Read-only; any refusal leaves the repository untouched.
 fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
+    job.repository_identity.validate()?;
     let request = &job.request;
     let name = branch_name(&request.target_ref);
     let inspection = integration::inspect(
         job.session.clone(),
-        &job.root,
-        &job.common,
+        &job.repository_identity,
         Some(request.target_ref.clone()),
         job.workspaces.clone(),
     )?;
@@ -557,12 +599,18 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
             );
         }
     }
+    let worktree_identity = crate::repository_identity::Worktree::capture(
+        &job.repository_identity,
+        &worktree,
+        &request.target_ref,
+    )?;
     if dirty(&worktree)? {
         return rejected(
             "worktree_dirty",
             format!("{} has uncommitted changes to tracked files. Commit or stash them first; nothing was changed.", worktree.display()),
         );
     }
+    worktree_identity.validate(&job.repository_identity)?;
     let title: String = job
         .session
         .title
@@ -577,6 +625,8 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
             target_ref: request.target_ref.clone(),
             expected_target: request.expected_target.clone(),
             expected_source: request.expected_source.clone(),
+            repository_identity: job.repository_identity.clone(),
+            worktree_identity,
         },
         preflight_tree: inspection.tree,
         message: format!(
@@ -831,6 +881,7 @@ enum Status {
 }
 
 fn observe(target: &Target, status: Status) -> Result<Observed> {
+    target.validate()?;
     let reader = GitReader::until(&target.worktree, Instant::now() + READ_DEADLINE)?;
     review::verify_identity(&reader, &target.common)?;
     let tip = integration::commit(&reader, &target.target_ref)?;
@@ -868,6 +919,7 @@ fn observe(target: &Target, status: Status) -> Result<Observed> {
             }
         }
     };
+    target.validate()?;
     Ok(Observed {
         merged,
         unchanged: tip.as_deref() == Some(target.expected_target.as_str()),
@@ -885,6 +937,7 @@ fn observe(target: &Target, status: Status) -> Result<Observed> {
 const HANDSHAKE: &str = r#"IFS= read -r go && [ "$go" = go ] && exec "$@" </dev/null"#;
 
 fn spawn_merge(plan: &Plan) -> Result<(Child, Child, std::io::PipeWriter)> {
+    plan.target.validate()?;
     if let Some(parent) = plan.log.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -1074,6 +1127,16 @@ pub fn execute(
                 let _ = finish_output(&mut output_child, &plan.log, &mut |_| Ok(()));
                 return Err(error);
             }
+            if let Err(error) = plan.target.validate() {
+                drop(go);
+                let _ = child.wait();
+                let _ = finish_output(&mut output_child, &plan.log, &mut cutoff);
+                return Ok(Outcome::new(
+                    "needs_attention",
+                    "repository_identity_unavailable",
+                    format!("{error:#}. Git was not started."),
+                ));
+            }
             let _ = go.write_all(b"go\n");
             drop(go);
             let (status, stopped) = wait_merge(&mut child, &plan.log, Instant::now() + deadline);
@@ -1117,6 +1180,9 @@ fn stop_reason(stopped: &str) -> String {
 
 fn settle(plan: &Plan, ran: &Ran) -> Outcome {
     let target = &plan.target;
+    if let Err(error) = target.validate() {
+        return Outcome::new("needs_attention", "repository_identity_unavailable", format!("{error:#}. Atlas did not inspect, restore or quit a merge in the replacement. Inspect the retained original repository in Git."));
+    }
     let name = branch_name(&target.target_ref);
     let succeeded = ran.stopped.is_none() && ran.status.is_some_and(|s| s.success());
     let observed = match observe(target, Status::User) {
@@ -1209,9 +1275,23 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
         // still matches; unstaged edits stay protected. Its exit status reports such files.
         let mut refresh = user_git(&target.worktree);
         refresh.args(["update-index", "-q", "--refresh"]);
+        if let Err(error) = target.validate() {
+            return Outcome::new(
+                "needs_attention",
+                "repository_identity_unavailable",
+                format!("{error:#}. Restore refused."),
+            );
+        }
         let _ = capture(refresh, RESTORE_DEADLINE);
         let mut command = user_git(&target.worktree);
         command.args(restore);
+        if let Err(error) = target.validate() {
+            return Outcome::new(
+                "needs_attention",
+                "repository_identity_unavailable",
+                format!("{error:#}. Restore refused."),
+            );
+        }
         let restored = capture(command, RESTORE_DEADLINE)
             .ok()
             .filter(|r| r.stopped.is_none() && r.status.is_some_and(|s| s.success()))
@@ -1263,6 +1343,7 @@ fn leftover_locks(target: &Target) -> String {
 }
 
 fn quit(target: &Target) -> Result<()> {
+    target.validate()?;
     let mut command = user_git(&target.worktree);
     command.args(["merge", "--quit"]);
     let ran = capture(command, RESTORE_DEADLINE)?;
@@ -1286,40 +1367,52 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
         let log = spool(database, &request_id);
         // `merging` is journaled before Git may start, so a `requested` attempt ran no Git:
         // it needs neither the repository lock nor its state, even if the repository moved.
-        let lock = (row["state"] != "requested").then(|| hold(&common));
+        let identity = (row["state"] != "requested").then(|| recovery_identity(&row, &common));
+        // Do not even write an operation-lock payload in an unverified repository.
+        let lock = identity
+            .as_ref()
+            .and_then(|v| v.as_ref().ok())
+            .map(|(repository, _)| hold(&common, Some(repository)));
         let mut cutoff = |reason| record_cutoff(&conn, &request_id, reason);
-        let mut outcome = match &lock {
-            None => classify_recovery(&row, common, None),
-            Some(Ok(_lock)) => recover_one(&row, common, &log, &mut cutoff),
-            Some(Err(Locked::Missing)) => {
-                // Never recreate a moved or deleted repository; only supervise our processes.
-                let stopped = recover_processes(&row, &log, &mut cutoff);
-                let note = stopped
-                    .map(|why| format!(" {}", stop_reason(why)))
-                    .unwrap_or_default();
-                let target = row["target_ref"].as_str().unwrap_or_default();
-                let mut outcome = Outcome::new(
+        let mut outcome = if let Some(Err(error)) = &identity {
+            unavailable_recovery(&row, &common, &log, &mut cutoff, error)
+        } else {
+            match &lock {
+                None => classify_recovery(&row, common, None),
+                Some(Ok(_lock)) => match recovery_identity(&row, &common) {
+                    Ok(_) => recover_one(&row, common, &log, &mut cutoff),
+                    Err(error) => unavailable_recovery(&row, &common, &log, &mut cutoff, &error),
+                },
+                Some(Err(Locked::Missing)) => {
+                    // Never recreate a moved or deleted repository; only supervise our processes.
+                    let stopped = recover_processes(&row, &log, &mut cutoff);
+                    let note = stopped
+                        .map(|why| format!(" {}", stop_reason(why)))
+                        .unwrap_or_default();
+                    let target = row["target_ref"].as_str().unwrap_or_default();
+                    let mut outcome = Outcome::new(
                     "unknown",
                     "repository_missing",
                     format!("Atlas stopped during this merge, and {} no longer exists; the repository was moved or deleted.{note} Inspect {} where the repository is now.", common.display(), branch_name(target)),
                 );
-                outcome.output = read_output(&log, stopped);
-                outcome
-            }
-            Some(Err(error)) => {
-                // Supervise only our exact processes; without the repository lock,
-                // never classify Git state or attempt to repair it.
-                let stopped = recover_processes(&row, &log, &mut cutoff);
-                let note = stopped
-                    .map(|why| format!(" {}", stop_reason(why)))
-                    .unwrap_or_default();
-                let mut outcome = Outcome::new(
+                    outcome.output = read_output(&log, stopped);
+                    outcome
+                }
+                Some(Err(error)) => {
+                    // Supervise only our exact processes; without the repository lock,
+                    // never classify Git state or attempt to repair it.
+                    let stopped = recover_processes(&row, &log, &mut cutoff);
+                    let note = stopped
+                        .map(|why| format!(" {}", stop_reason(why)))
+                        .unwrap_or_default();
+                    let mut outcome = Outcome::new(
                     "needs_attention",
                     "recovery_lock_unavailable",
                     format!("Atlas could not acquire {}: {error:#}.{note} Inspect this merge in Git after resolving the lock error. Atlas did not classify or change the repository.", common.join("atlas-operation.lock").display()),
                 );
-                outcome.output = read_output(&log, stopped);
-                outcome
+                    outcome.output = read_output(&log, stopped);
+                    outcome
+                }
             }
         };
         if outcome.output.is_none() {
@@ -1332,6 +1425,64 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
             Err(error) => eprintln!("merge recovery {request_id}: {error:#}"),
         }
     }
+}
+
+fn recovery_identity(
+    row: &Value,
+    common: &Path,
+) -> Result<(
+    crate::repository_identity::Repository,
+    crate::repository_identity::Worktree,
+)> {
+    let repository: crate::repository_identity::Repository = crate::repository_identity::decode(row["repository_identity"].as_str().context("Merge has no historical repository identity; explicit project registration cannot supply it")?)?;
+    let worktree: crate::repository_identity::Worktree = crate::repository_identity::decode(
+        row["worktree_identity"]
+            .as_str()
+            .context("Merge has no historical target worktree identity")?,
+    )?;
+    if repository.common() != common
+        || !worktree.agrees(
+            Path::new(
+                row["worktree"]
+                    .as_str()
+                    .context("Merge target is unrecorded")?,
+            ),
+            row["target_ref"]
+                .as_str()
+                .context("Merge target branch is unrecorded")?,
+        )
+    {
+        bail!("Merge journal contradicts its historical repository/worktree identity");
+    }
+    worktree.validate(&repository)?;
+    Ok((repository, worktree))
+}
+
+fn unavailable_recovery(
+    row: &Value,
+    common: &Path,
+    log: &Path,
+    cutoff: &mut impl FnMut(&'static str) -> Result<()>,
+    error: &anyhow::Error,
+) -> Outcome {
+    // Repository refusal must not abandon exact orphan supervision or bounded output.
+    let stopped = recover_processes(row, log, cutoff);
+    let note = stopped
+        .map(|why| format!(" {}", stop_reason(why)))
+        .unwrap_or_default();
+    let (state, reason) = if !common.exists() {
+        ("unknown", "repository_missing")
+    } else {
+        ("needs_attention", "repository_identity_unavailable")
+    };
+    let missing = if !common.exists() {
+        " The repository was moved or deleted."
+    } else {
+        ""
+    };
+    let mut outcome = Outcome::new(state, reason, format!("Atlas could not verify this merge's historical repository identity: {error:#}.{missing}{note} The journal and history are retained; inspect the original repository in Git. Atlas did not lock, classify or change the unverified repository."));
+    outcome.output = read_output(log, stopped);
+    outcome
 }
 
 /// Why the repository's operation lock was not acquired.
@@ -1356,11 +1507,15 @@ impl std::fmt::Display for Locked {
 
 /// A bounded lock attempt. Permanent I/O errors propagate without retrying, and a
 /// moved or deleted repository is reported, never recreated by creating the lock.
-fn hold(common: &Path) -> Result<iso_code::lock::StateLock, Locked> {
+fn hold(
+    common: &Path,
+    identity: Option<&crate::repository_identity::Repository>,
+) -> Result<iso_code::lock::StateLock, Locked> {
     use iso_code::error::WorktreeError;
-    iso_code::lock::StateLock::acquire_existing(
+    iso_code::lock::StateLock::acquire_existing_checked(
         &common.join("atlas-operation.lock"),
         LOCK_TIMEOUT_MS,
+        || identity.map_or(Ok(()), |value| value.validate_lock()),
     )
     .map_err(|error| match error {
         WorktreeError::StateLockContention { .. } => Locked::Busy,
@@ -1497,12 +1652,18 @@ fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Out
             "Atlas stopped during this merge and its worktree is unrecorded.",
         );
     };
+    let (repository_identity, worktree_identity) = match recovery_identity(row, &common) {
+        Ok(identity) => identity,
+        Err(error) => return Outcome::new("needs_attention", "repository_identity_unavailable", format!("{error:#}. Atlas did not classify the unverified repository. Inspect the original repository in Git.{stopped_note}")),
+    };
     let target = Target {
         worktree: PathBuf::from(worktree),
         common,
         target_ref: text("target_ref"),
         expected_target: text("expected_target"),
         expected_source: text("expected_source"),
+        repository_identity,
+        worktree_identity,
     };
     let observed = match observe(&target, Status::ReadOnly) {
         Ok(observed) => observed,
@@ -1602,6 +1763,16 @@ mod tests {
         let plan = Plan {
             target: Target {
                 worktree: root.clone(),
+                repository_identity: crate::repository_identity::Repository::capture(
+                    &root, &common,
+                )
+                .unwrap(),
+                worktree_identity: crate::repository_identity::Worktree::capture(
+                    &crate::repository_identity::Repository::capture(&root, &common).unwrap(),
+                    &root,
+                    "refs/heads/main",
+                )
+                .unwrap(),
                 common,
                 target_ref: "refs/heads/main".into(),
                 expected_target: git(&root, &["rev-parse", "main"]),
@@ -1986,7 +2157,9 @@ mod tests {
         let row = |cutoff: Option<&str>| {
             json!({"request_id":"r","state":"merging","worktree":root.to_string_lossy(),
                 "target_ref":plan.target.target_ref,"expected_target":plan.target.expected_target,
-                "expected_source":plan.target.expected_source,"output_cutoff":cutoff})
+                "expected_source":plan.target.expected_source,"output_cutoff":cutoff,
+                "repository_identity":serde_json::to_string(&plan.target.repository_identity).unwrap(),
+                "worktree_identity":serde_json::to_string(&plan.target.worktree_identity).unwrap()})
         };
         let recovered = recover_one(
             &row(Some("output_background_timeout")),
@@ -2043,7 +2216,9 @@ mod tests {
         let row = |state: &str| {
             json!({"request_id":"r","state":state,"worktree":plan.target.worktree.to_string_lossy(),
                 "target_ref":plan.target.target_ref,"expected_target":plan.target.expected_target,
-                "expected_source":plan.target.expected_source})
+                "expected_source":plan.target.expected_source,
+                "repository_identity":serde_json::to_string(&plan.target.repository_identity).unwrap(),
+                "worktree_identity":serde_json::to_string(&plan.target.worktree_identity).unwrap()})
         };
         assert_eq!(
             recover_one(
@@ -2114,7 +2289,7 @@ mod tests {
     fn operation_lock_never_recreates_a_moved_repository_and_names_permanent_errors() {
         let dir = tempfile::tempdir().unwrap();
         let moved = dir.path().join("project/.git");
-        assert!(matches!(hold(&moved), Err(Locked::Missing)));
+        assert!(matches!(hold(&moved, None), Err(Locked::Missing)));
         assert!(
             !dir.path().join("project").exists(),
             "locking recreated the repository"
@@ -2123,11 +2298,11 @@ mod tests {
         let common = dir.path().join("repo/.git");
         fs::create_dir_all(common.join("atlas-operation.lock")).unwrap();
         let began = Instant::now();
-        assert!(matches!(hold(&common), Err(Locked::Failed(_))));
+        assert!(matches!(hold(&common, None), Err(Locked::Failed(_))));
         assert!(began.elapsed() < Duration::from_secs(1));
         fs::remove_dir(common.join("atlas-operation.lock")).unwrap();
-        let held = hold(&common).unwrap();
-        assert!(matches!(hold(&common), Err(Locked::Busy)));
+        let held = hold(&common, None).unwrap();
+        assert!(matches!(hold(&common, None), Err(Locked::Busy)));
         drop(held);
     }
 

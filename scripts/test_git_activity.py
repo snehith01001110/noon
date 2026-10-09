@@ -31,12 +31,20 @@ class GitActivityTests(unittest.TestCase):
     output = runtime.RuntimeTests.output
 
     def start_shell(self, command=None, wait_available=True):
+        default_command = command is None
         command = command or "marker=retained; printf 'PID:%s:%s\\n' \"$$\" \"$marker\"; while IFS= read -r line; do eval \"$line\"; printf 'ACK:%s:%s\\n' \"$$\" \"$marker\"; done"
         session = self.client.call('session.start', dict(id=str(uuid.uuid4()), project_id=self.project,
             title='Git observation demo fixture', provider='Shell', program='/bin/sh', args=['-c', command]))
         session = self.wait_state(session['id'], {'running'})
         if wait_available:
             self.wait_event(session, 'git_status', 'observer_state', 'available')
+        if default_command:
+            # Observer readiness is independent of terminal output delivery. Await
+            # the actual shell marker before tests parse its PID or send input.
+            deadline = time.monotonic()+5
+            while b'PID:' not in self.output(session['id']) and time.monotonic()<deadline:
+                time.sleep(.02)
+            self.assertIn(b'PID:', self.output(session['id']))
         return session
 
     def events(self, session):

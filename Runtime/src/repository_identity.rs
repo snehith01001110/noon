@@ -1,0 +1,282 @@
+//! Historical filesystem bindings. A path or a Git OID alone is not repository ownership.
+//! These records are private, additive schema-5 metadata; unavailable evidence is never
+//! replaced by whatever happens to occupy the path today.
+use crate::{database::Session, review::GitReader};
+use anyhow::{bail, Context, Result};
+use rusqlite::{params, Connection, OptionalExtension};
+use serde::{Deserialize, Serialize};
+use std::{
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const LIMIT: usize = 16 * 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Directory {
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+}
+impl Directory {
+    fn capture(path: &Path) -> Result<Self> {
+        let path = path
+            .canonicalize()
+            .context("Repository directory is unavailable")?;
+        let meta = fs::metadata(&path)?;
+        if !meta.is_dir() {
+            bail!("Repository identity requires a directory");
+        }
+        Ok(Self {
+            path,
+            device: meta.dev(),
+            inode: meta.ino(),
+        })
+    }
+    fn validate(&self) -> Result<()> {
+        if !self.path.is_absolute() || Self::capture(&self.path)? != *self {
+            bail!("Repository identity changed at {}; retain the original repository and add a replacement at a new location", self.path.display());
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Repository {
+    version: u32,
+    root: Directory,
+    common: Directory,
+}
+impl Repository {
+    pub fn capture(root: &Path, common: &Path) -> Result<Self> {
+        let value = Self {
+            version: 1,
+            root: Directory::capture(root)?,
+            common: Directory::capture(common)?,
+        };
+        value.validate()?;
+        Ok(value)
+    }
+    pub fn root(&self) -> &Path {
+        &self.root.path
+    }
+    pub fn common(&self) -> &Path {
+        &self.common.path
+    }
+    pub fn validate(&self) -> Result<()> {
+        // Do not invoke Git or write a lock in an unverified replacement.
+        self.validate_directories()?;
+        let reader = GitReader::until(self.root(), Instant::now() + Duration::from_secs(10))?;
+        crate::review::verify_identity(&reader, self.common())?;
+        self.validate_directories()?;
+        Ok(())
+    }
+    pub fn validate_directories(&self) -> Result<()> {
+        if self.version != 1 {
+            bail!("Unsupported repository identity version; binding retained");
+        }
+        self.root.validate()?;
+        self.common.validate()?;
+        Ok(())
+    }
+    pub fn validate_lock(&self) -> Result<(), iso_code::error::WorktreeError> {
+        self.validate_directories().map_err(|error| {
+            std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{error:#}")).into()
+        })
+    }
+    pub fn locked(&self) -> Result<iso_code::lock::StateLock> {
+        self.validate()?;
+        let lock = iso_code::lock::StateLock::acquire_existing_checked(
+            &self.common().join("atlas-operation.lock"),
+            5000,
+            || self.validate_lock(),
+        )?;
+        self.validate()?;
+        Ok(lock)
+    }
+}
+
+pub fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
+    if text.len() > LIMIT {
+        bail!("Repository identity exceeds its size limit; binding retained");
+    }
+    serde_json::from_str(text).context("Repository identity is invalid; binding retained")
+}
+pub fn load(conn: &Connection, project: &str) -> Result<Repository> {
+    let key = format!("repository_identity:{project}");
+    let length: Option<i64> = conn
+        .query_row(
+            "SELECT length(CAST(value AS BLOB)) FROM metadata WHERE key=?1",
+            [&key],
+            |r| r.get(0),
+        )
+        .optional()?;
+    match length {
+        None => bail!("Project has no historical repository identity. Select its original folder with Add Project before launching or merging"),
+        Some(n) if n < 0 || n > LIMIT as i64 => bail!("Repository identity exceeds its size limit; binding retained"),
+        _ => {}
+    }
+    let text: String = conn.query_row("SELECT value FROM metadata WHERE key=?1", [&key], |r| {
+        r.get(0)
+    })?;
+    let value: Repository = decode(&text)?;
+    let (root, common): (String, String) = conn.query_row(
+        "SELECT path,common_dir FROM projects WHERE id=?1",
+        [project],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    if value.root() != Path::new(&root) || value.common() != Path::new(&common) {
+        bail!("Repository identity contradicts the registered project; binding retained");
+    }
+    value.validate()?;
+    Ok(value)
+}
+
+/// Explicit Add Project is the only legacy binding action. Aliases select the existing
+/// common repository but never replace its stored registered root.
+pub fn register(
+    conn: &Connection,
+    root: &Path,
+    common: &Path,
+    sessions: &[Session],
+) -> Result<String> {
+    let tx = conn.unchecked_transaction()?;
+    let existing: Option<(String, String)> = tx
+        .query_row(
+            "SELECT id,path FROM projects WHERE common_dir=?1",
+            [common.to_string_lossy()],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .optional()?;
+    let (id, binding) = if let Some((id, stored_root)) = existing {
+        let present: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM metadata WHERE key=?1)",
+            [format!("repository_identity:{id}")],
+            |r| r.get(0),
+        )?;
+        if present {
+            load(&tx, &id)?;
+            return Ok(id);
+        }
+        let binding = Repository::capture(Path::new(&stored_root), common)?;
+        for session in sessions.iter().filter(|s| s.project_id == id) {
+            if Path::new(&session.workspace).exists() {
+                let workspace = Worktree::capture(
+                    &binding,
+                    Path::new(&session.workspace),
+                    &format!("refs/heads/{}", session.branch),
+                )?;
+                workspace.validate(&binding)?;
+                crate::review::owned_workspace(
+                    session,
+                    common,
+                    Instant::now() + Duration::from_secs(15),
+                )?;
+            } else if let Some(base) = &session.base_commit {
+                crate::review::validate_oid(base)?;
+                let reader =
+                    GitReader::until(binding.root(), Instant::now() + Duration::from_secs(10))?;
+                if reader.text(&["cat-file", "-t", base])? != "commit" {
+                    bail!("Retained session baseline does not agree with this repository");
+                }
+            }
+        }
+        (id, binding)
+    } else {
+        let binding = Repository::capture(root, common)?;
+        let id = uuid::Uuid::new_v4().to_string();
+        tx.execute(
+            "INSERT INTO projects(id,name,path,common_dir) VALUES(?1,?2,?3,?4)",
+            params![
+                id,
+                root.file_name().unwrap_or_default().to_string_lossy(),
+                root.to_string_lossy(),
+                common.to_string_lossy()
+            ],
+        )?;
+        (id, binding)
+    };
+    binding.validate()?;
+    tx.execute(
+        "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+        params![
+            format!("repository_identity:{id}"),
+            serde_json::to_string(&binding)?
+        ],
+    )?;
+    tx.commit()?;
+    Ok(id)
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Worktree {
+    version: u32,
+    root: Directory,
+    git_dir: Directory,
+    branch: String,
+}
+impl Worktree {
+    pub fn capture(repository: &Repository, path: &Path, branch: &str) -> Result<Self> {
+        repository.validate()?;
+        let root = Directory::capture(path)?;
+        let reader = GitReader::until(&root.path, Instant::now() + Duration::from_secs(10))?;
+        let git_dir = Directory::capture(Path::new(
+            &reader.text(&["rev-parse", "--absolute-git-dir"])?,
+        ))?;
+        let value = Self {
+            version: 1,
+            root,
+            git_dir,
+            branch: branch.to_owned(),
+        };
+        value.validate(repository)?;
+        Ok(value)
+    }
+    pub fn validate(&self, repository: &Repository) -> Result<()> {
+        repository.validate()?;
+        if self.version != 1 {
+            bail!("Unsupported worktree identity version; evidence retained");
+        }
+        self.root.validate()?;
+        self.git_dir.validate()?;
+        let reader = GitReader::until(&self.root.path, Instant::now() + Duration::from_secs(10))?;
+        crate::review::verify_identity(&reader, repository.common())?;
+        if PathBuf::from(reader.text(&["rev-parse", "--absolute-git-dir"])?).canonicalize()?
+            != self.git_dir.path
+            || crate::integration::symbolic_head(&reader)?.as_deref()
+                != Some(self.branch.as_bytes())
+        {
+            bail!("Worktree Git registration or branch changed; operation refused");
+        }
+        // Git's actual registry must still contain this exact checkout and branch.
+        let records = reader.bytes(&["worktree", "list", "--porcelain", "-z"])?;
+        let expected_path = format!("worktree {}", self.root.path.display());
+        let expected_branch = format!("branch {}", self.branch);
+        let mut found = false;
+        for record in records
+            .split(|b| *b == 0)
+            .collect::<Vec<_>>()
+            .split(|part| part.is_empty())
+        {
+            if record.contains(&expected_path.as_bytes())
+                && record.contains(&expected_branch.as_bytes())
+            {
+                found = true;
+            }
+        }
+        if !found {
+            bail!("Worktree is not registered to this repository and branch");
+        }
+        self.root.validate()?;
+        self.git_dir.validate()?;
+        Ok(())
+    }
+    pub fn agrees(&self, path: &Path, branch: &str) -> bool {
+        self.root.path == path && self.branch == branch
+    }
+}
