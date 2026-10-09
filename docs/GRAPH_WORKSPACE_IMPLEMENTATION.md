@@ -698,7 +698,7 @@ Starter instruction for a new implementation session:
 | G12 | Partial; conceal-rendering Astra review complete | Reviewed macOS conceal patch and independently verified upstream snapshot; unchanged source retains 756 passing integrated checks, eleven actual archives and native conceal/selection/reveal/PID/baseline evidence. Current rebuilt from reviewed vendor source and signature-verified, not launched. Full VoiceOver, correlated latency/hitch diagnosis and distribution remain open. See [acceptance record](G12_ACCEPTANCE.md) |
 | G10-E4–E7, G10-G | Pending | Follow the subtask dependencies and coverage-based prioritization above |
 | G13-A | Complete except spoken VoiceOver; fresh-session Opus 5.5 / High review and isolated native acceptance verified | Four reproduced runtime findings fixed (including G13A-R4 `source_missing`), plus the outdated-result label and stale AX provenance; deterministic `stale` fixture (10/10). 782-check gate exit 0; native clean/conflict/outdated/non-branch/keyboard/AX checks with PID and baseline continuity. Open: spoken VoiceOver, minimum window. See review, acceptance and R4 handoffs |
-| G13-B | R13 review passed; Current updated; native acceptance pending | The R13 fresh-session review passed with no findings: `requested` rows are abandoned without the lock or repository state, `merging` rows are unchanged. R13 fixtures fail on `afead74`, the supervision fixture on `7e7ce7b`; all pass at `7d8d720`, plus a busy-lock probe. 26/26 merge fixtures with SHA-verified archives; fmt and strict Clippy pass. `build/Current` rebuilt from `7d8d720`, signature verified, not launched. Still not run: native GUI and quit-dialog acceptance, the 300-second real-time deadline, spoken VoiceOver. See R13 review handoff |
+| G13-B | R14 found in native acceptance and repaired; fresh-session review pending | Native acceptance (October 9) passed the GUI merge, both quit-dialog choices during a running merge and relaunch recovery, but the real 300-second deadline left the merge staged (`needs_attention`) because macOS metadata changes made `reset --merge` refuse. Repaired as G13B-R14: refresh the index before restoring. Regressions fail on `main` and pass now; 835-check gate exit 0; signed build `g13br14`, 26/26 merge fixtures; the GUI deadline now ends `failed`/`hook_timeout`, restored. Current not updated (still `7d8d720`). Spoken VoiceOver not performed. See acceptance and R14 handoffs |
 
 ### G01 handoff — 2026-10-02
 
@@ -1632,3 +1632,46 @@ Starter instruction for a new implementation session:
   - `build/Current/Build/Products/Debug/Atlas.app` (bundle `dev.thenoonlight.atlas`) was rebuilt from the clean `7d8d720` checkout. **BUILD SUCCEEDED**, and the deep/strict signature passes (`current-build.log`, `current-signature.log`). It was **not launched**.
   - Its embedded runtime (`c2b8d084…c5e57ca`) is byte-identical to the R13 implementation's signed build, which passed 26/26 merge fixtures. The previous Current runtime was `9931645a…aa16701` (`current-before.txt`, `current-hashes.sha256`).
 - **Next:** the remaining G13-B acceptance, run in isolated bundles and data: native GUI and quit-dialog acceptance, the 300-second real-time deadline and spoken VoiceOver. The open user decisions (a)–(c) remain. At the user's instruction, `g13b-r13` was committed and fast-forwarded into `main` (not pushed). No real user repository was merged, and no user session was stopped. Evidence is in `build/G13BR13ReviewEvidence/`.
+
+### G13-B native acceptance handoff — October 9, 2026
+
+- **Phase/model check:** remaining G13-B acceptance, tagged `[model:claude-opus-5-5] [effort:high+]`. Session metadata shows Claude Opus 5.5, and the user declared High in this chat: a **match**, no override. The user's standing instruction (AGENTS.md § Autonomy) covers launching isolated test bundles.
+- **Setup:**
+  - Isolated bundle `dev.thenoonlight.atlas.g13baccept`, built from `main` `94b19b5` (`build/G13BAccept`), with private data. The disposable `G13B ACCEPT DEMO merge project` (`native/seed.py`) had two Shell drafts launched in-app as live sessions. Demo commits stood in for agent work.
+  - The production Atlas was not running and was never addressed.
+- **Driver:**
+  - The app was driven by AX presses only (`native/ui.py` over `bin-axdump`), with no keystrokes. Screenshots captured the occluded window by its window ID.
+  - The test app was launched with `open -g`. `blip.sh` activated it for about 1 s to order its window in, then returned focus to the user's app.
+  - The first launch's window disappeared while it sat in the background, cause not determined, so the app was relaunched in the background. The window left the screen once more later; AX-only driving and window capture otherwise kept working.
+- **Passed:**
+  1. **GUI merge on the current build.** The sheet shows exact commits, the worktree, the no-push note and the full hooks disclosure, with Skip hooks off. The merge ran all four hooks in order and produced parents `[463fc4b, 9b04cac]` and **Integrated into main**. Agent B's uncommitted file was unchanged.
+  2. **Quit during a running merge (`post-merge` blocked) → Keep Atlas Running.** The quit was cancelled and the app hid. The merge then completed with its full hook output. Shell PIDs and start times and the session records were byte-identical, and the ISO locks were unchanged.
+  3. **Quit during a running merge → Stop Sessions and Quit, then relaunch while the hook still ran.** The app and runtime exited, and Git and the collector kept their identities. After relaunch, recovery kept the row `merging` while Git ran, and the UI showed progress. After the release, it recorded `completed`/`recovered`, including output written while Atlas was down. No `MERGE_HEAD`, spool or process was left. Sessions stopped as chosen; workspaces, branches and locks were retained.
+  4. **Real 300-second deadline (`pre-merge-commit` hangs), after the R14 fix** (`build/G13BAcceptR14`, runtime `da824bb9…` = the signed `g13br14` build): `failed`/`hook_timeout` at 306 s. The UI says "Atlas ran `git reset --merge`; main is unchanged", and the repository status is identical before and after (`scenario4c.log`, `08-hook-timeout-restored.png`).
+- **Finding G13B-R14 (medium; restore path; reproduced):** on `94b19b5`, the same deadline run ended `needs_attention`/`restore_unverified` with the merge result still staged.
+  - An instrumented copy of the runtime (scratch only, ad-hoc-signed bundle copy `build/G13BAcceptInstr`) showed that `git reset --merge` failed with "Entry 'feature-a4.txt' not uptodate. Cannot merge." (`restore-debug.log`).
+  - About 1 s after Git wrote the merged files, macOS added `com.apple.macl`/`com.apple.provenance` attributes, which changed their ctime. `reset --merge` and `merge --abort` compare raw stat data without refreshing the index, so they treat that as a local edit.
+  - The same run at the runtime level, without the GUI, restores correctly (`deadline-probe/`).
+  - The detail's advice to run `git merge --abort` would also fail, because there is no `MERGE_HEAD`.
+- **Observations:**
+  - The quit dialog counts sessions but doesn't mention a merge in progress. The merge survives either choice, so this is informational.
+  - **Merge…** still appears before Atlas knows the target is dirty (noted in October 6).
+- **Not performed:** spoken VoiceOver output, which needs a person listening; AX labels were checked instead. The production app and `build/Current` were not touched.
+- **Evidence:** `build/G13BAcceptEvidence/` (`native/acceptance.json`, screenshots, AX dumps, scenario logs, `deadline-probe/`).
+
+### G13-B R14 implementation handoff — October 9, 2026
+
+- **Phase/model check:** implementation repair of G13B-R14 within G13-B, tagged `[model:claude-opus-5-5] [effort:high+]`. Claude Opus 5.5 at High (user-declared in this chat) is a **match**; no override. This session found R14, so it cannot supply the fresh-session review.
+- **R14 fixed:**
+  - `settle` runs `git update-index -q --refresh` (the user's Git, under the restore deadline; its exit status is ignored) before `merge --abort` or `reset --merge`. Refresh records new stat data only for files whose content still matches the index, so real edits stay protected.
+  - The `restore_unverified` detail now names the restore command that applies (`git reset --merge` when there is no `MERGE_HEAD`) instead of always `git merge --abort`.
+- **Contracts:** PROTOCOL.md and ARCHITECTURE.md describe the refresh and the message. There is no schema, reason, capability, session, baseline or transport change.
+- **Tests:**
+  - `metadata_change_during_a_hook_does_not_block_restoring` covers a hook that adds an extended attribute in a later second and then hangs past the deadline or fails. Both cases must end `failed` with a clean, restored worktree.
+  - `content_change_during_a_hook_is_still_never_overwritten` covers a hook that edits a merged file: still `needs_attention`, the edit kept, and the detail names `git reset --merge`.
+  - Both fail on `main` (`regressions-before-main.log`, `needs_attention`/`restore_unverified`) and pass now (`regressions-after.log`).
+- **Checks:**
+  - `./scripts/verify.sh` through `run_verify.py` (13 archive hashes verified): **exit 0, 835 checks**. That's 121 runtime and 220 ISO (4 inherited ignored), 342 Python with no skips, 80 Core, 47 app PASS lines and 25 Terminal (`verify.log`). Merge units 21/21; strict Clippy and `cargo fmt --check` pass.
+  - Toolchain: Git 2.54.0 (Apple Git-157), Rust 1.94.1.
+- **Build:** separate Debug bundle `dev.thenoonlight.atlas.g13br14` at `build/G13BR14/Build/Products/Debug/Atlas.app`. **BUILD SUCCEEDED**, the deep/strict signature passes, and it was **not launched**. All 26 merge integration fixtures pass on its embedded runtime (`da824bb9…`), including both SHA-verified archive migrations (`embedded-merge.log`). The real-time GUI deadline passes on an identical runtime (acceptance handoff above). Evidence is in `build/G13BR14Evidence/`.
+- **Next:** a **fresh-session** Opus 5.5 / High+ review of R14: the refresh before restoring, whether it keeps the never-overwrite guarantee, its lock behavior, and the message. Then update Current and merge `g13b-r14` into `main`. Committed on `g13b-r14`.

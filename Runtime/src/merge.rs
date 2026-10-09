@@ -1202,6 +1202,13 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
         } else {
             ["reset", "--merge"]
         };
+        // Both compare raw stat data without refreshing it, so a metadata-only change
+        // after Git wrote a file (macOS adds extended attributes) reads as a local edit
+        // and blocks restoring. Refreshing records stat data only for files whose content
+        // still matches; real edits stay protected. Its exit status reports such files.
+        let mut refresh = user_git(&target.worktree);
+        refresh.args(["update-index", "-q", "--refresh"]);
+        let _ = capture(refresh, RESTORE_DEADLINE);
         let mut command = user_git(&target.worktree);
         command.args(restore);
         let restored = capture(command, RESTORE_DEADLINE)
@@ -1213,7 +1220,7 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
             return Outcome::new(
                 "needs_attention",
                 "restore_unverified",
-                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Run `git merge --abort` or `git status` there.{}", target.worktree.display(), leftover_locks(target)),
+                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Check `git status` there; `git {}` restores it and refuses to overwrite edits.{}", target.worktree.display(), restore.join(" "), leftover_locks(target)),
             );
         }
         return Outcome::new(
@@ -1701,6 +1708,54 @@ mod tests {
             plan.target.expected_target
         );
         assert_eq!(git(root, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
+    fn metadata_change_during_a_hook_does_not_block_restoring() {
+        // G13B-R14: macOS adds extended attributes to files a GUI app's Git writes, about a
+        // second later. That changes only their ctime, which made `reset --merge` refuse
+        // ("not uptodate") after a real-time deadline, leaving the merge staged.
+        // Git compares ctime in whole seconds, so the change lands in a later second.
+        let tag = "sleep 1.2; xattr -w dev.atlas.g13b-r14 1 s";
+        for (body, reason) in [
+            (format!("{tag}; sleep 30"), "hook_timeout"),
+            (format!("{tag}; exit 1"), "merge_failed"),
+        ] {
+            let (_dir, plan) = fixture();
+            hook(&plan, "pre-merge-commit", &body);
+            let outcome =
+                execute(&plan, Duration::from_secs(2), |_, _| Ok(()), |_| Ok(())).unwrap();
+            let root = &plan.target.worktree;
+            assert_eq!(
+                (outcome.state, outcome.reason),
+                ("failed", Some(reason)),
+                "{body}: {outcome:?}"
+            );
+            assert_eq!(
+                git(root, &["rev-parse", "main"]),
+                plan.target.expected_target
+            );
+            assert_eq!(git(root, &["status", "--porcelain"]), "", "{body}");
+            assert!(!root.join(".git/MERGE_HEAD").exists());
+        }
+    }
+
+    #[test]
+    fn content_change_during_a_hook_is_still_never_overwritten() {
+        let (_dir, plan) = fixture();
+        hook(&plan, "pre-merge-commit", "echo hook-edit >> s; sleep 30");
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(()), |_| Ok(())).unwrap();
+        let root = &plan.target.worktree;
+        assert_eq!(
+            (outcome.state, outcome.reason),
+            ("needs_attention", Some("restore_unverified")),
+            "{outcome:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(root.join("s")).unwrap(),
+            "side\nhook-edit\n"
+        );
+        assert!(outcome.detail.unwrap().contains("git reset --merge"));
     }
 
     #[test]
