@@ -71,3 +71,12 @@ Evidence build/L08A16bEvidence/signed-summary.json and
 build/L08A16NativeEvidence/result-final-b.json. Default-ID staging strict
 signature/runtime hash matches B, never launched or promoted. Parent final full
 and fresh /root/l08a16_review full still pending; Current remains reviewed B4.A.
+
+Final acceptance: parent first final937 exit0 and fresh /root/l08a16_review
+first937 exit0, no required source findings, at frozen323aaa0. Runtime125, ISO231,
+Python410, Core90, compiled actual56, Terminal25; all307 source inputs/all17
+actual archives unchanged, zero required skips/four inherited optional stress
+ignores. Parent full-summary.json and independent review-summary.md/final-audit.json
+record separate commands/toolchains/PIDs. Final signed125/native18 pass; all owned
+processes closed. Combined A15/A16/L11.B3 eligible for local integration and
+verified Current promotion without launch. Broader campaign/A04/A05 remains open.

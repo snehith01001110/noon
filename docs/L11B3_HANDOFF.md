@@ -41,3 +41,11 @@ Parent extra unchanged97 settled full also failed stock assertion20293!=20800;
 original diagnostics absent/cause unestablished, exact log/exit retained. Final
 combined frozen323 review/gate includes all unchanged A15 source/required suites
 plus A16 and this fixture correction. No third stock run or failure waiver.
+
+Fresh /root/l08a16_review combined PASS323/no required findings. Independent
+source confirms disjoint omission paths; independent perturbation controls accept
+actual both-bound graph and reject parse/unresolved omissions, one missing
+reference and absent memory exhaustion. Parent first final937 and independent
+first937 both exit0; JS14/pages and all required unchanged A15/A16 regressions
+pass. Signed125/native18 and all17 archive hashes pass. Fixture-only bounded
+correction accepted; original unobserved failure causes remain unestablished.

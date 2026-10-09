@@ -85,3 +85,11 @@ review of A16/L11.B3 pass. That gate includes all unchanged A15 code/required
 checks plus bounded preflight repair and independently assessed conservation
 fixture correction; all original failures remain. Standalone A15 staging not
 promoted; Current remains reviewed B4fd458/unlaunched.
+
+Accepted combined checkpoint: fresh /root/l08a15_review PASS97c641b with its
+first935/full and signed/native evidence remains a distinct A15 source verdict.
+Final combined323 adds A16 and reviewed L11.B3 fixture repair: parent first final
+937 exit0 and fresh /root/l08a16_review first937 exit0, all17 actual archives,
+zero required skips/four optional ISO stress ignores. Final signed125/native18
+PASS. Both earlier parent stock failures are retained, not relabeled. Combined
+source may now integrate locally; standalone A15 staging remains unpromoted.
