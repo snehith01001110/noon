@@ -49,6 +49,7 @@ pub fn inspect(
     historical: Result<Option<Worktree>>,
     data: &Path,
 ) -> Result<Value> {
+    let deadline = Instant::now() + Duration::from_secs(10);
     let result: Result<Value> = (|| {
         if session.state == "preparing" {
             return Ok(report(
@@ -59,7 +60,7 @@ pub fn inspect(
             ));
         }
         let repository = repository.context("Historical project identity is unavailable")?;
-        repository.validate()?;
+        repository.validate_until(deadline)?;
         let historical = historical.context("Historical workspace identity is unavailable")?;
         if let Some(binding) = &historical {
             binding.validate_metadata()?;
@@ -131,7 +132,7 @@ pub fn inspect(
                 ));
             }
         }
-        let reader = GitReader::until(repository.root(), Instant::now() + Duration::from_secs(10))?;
+        let reader = GitReader::until(repository.root(), deadline)?;
         if reader.text(&["cat-file", "-t", &entry.base_commit])? != "commit" {
             bail!("Retained creation baseline is not a commit; no moving HEAD was used");
         }
@@ -182,18 +183,29 @@ pub fn inspect(
         // A historical binding must validate before any fresh capture can be used
         // for advisory legacy diagnostics. It is never replaced by that capture.
         if let Some(binding) = &historical {
-            binding.validate_locked(&repository)?;
+            binding.validate_locked_until(&repository, deadline)?;
         }
-        let current =
-            Worktree::capture(&repository, &intent.path, &branch_field["branch ".len()..])?;
-        current.validate_locked(&repository)?;
-        repository.validate()?;
+        let current = Worktree::capture_until(
+            &repository,
+            &intent.path,
+            &branch_field["branch ".len()..],
+            deadline,
+        )?;
+        current.validate_locked_until(&repository, deadline)?;
+        repository.validate_until(deadline)?;
         intent.validate()?;
+        if iso_code::restricted::retained_entry(&intent)?
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?
+            != Some(serde_json::to_value(&entry)?)
+        {
+            return Ok(report(&session,"unavailable","evidence_changed","Retained workspace metadata changed during inspection; refresh for a new advisory report."));
+        }
         let (kind, reason, message) = if owner.is_none() {
             ("legacy","owner_missing","Older workspace has no Atlas owner proof; explicit adoption is required. History is retained.")
         } else if entry.state == iso_code::types::WorktreeState::Creating {
-            let workspace =
-                GitReader::until(&intent.path, Instant::now() + Duration::from_secs(10))?;
+            let workspace = GitReader::until(&intent.path, deadline)?;
             if workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != entry.base_commit {
                 return Ok(report(
                     &session,

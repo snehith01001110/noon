@@ -68,9 +68,12 @@ impl Repository {
         &self.common.path
     }
     pub fn validate(&self) -> Result<()> {
+        self.validate_until(Instant::now() + Duration::from_secs(10))
+    }
+    pub fn validate_until(&self, deadline: Instant) -> Result<()> {
         // Do not invoke Git or write a lock in an unverified replacement.
         self.validate_directories()?;
-        let reader = GitReader::until(self.root(), Instant::now() + Duration::from_secs(10))?;
+        let reader = GitReader::until(self.root(), deadline)?;
         crate::review::verify_identity(&reader, self.common())?;
         self.validate_directories()?;
         Ok(())
@@ -234,9 +237,31 @@ impl Worktree {
         Ok(())
     }
     pub fn capture(repository: &Repository, path: &Path, branch: &str) -> Result<Self> {
-        repository.validate()?;
+        Self::capture_with_deadline(repository, path, branch, None)
+    }
+    pub fn capture_until(
+        repository: &Repository,
+        path: &Path,
+        branch: &str,
+        deadline: Instant,
+    ) -> Result<Self> {
+        Self::capture_with_deadline(repository, path, branch, Some(deadline))
+    }
+    fn capture_with_deadline(
+        repository: &Repository,
+        path: &Path,
+        branch: &str,
+        deadline: Option<Instant>,
+    ) -> Result<Self> {
+        match deadline {
+            Some(deadline) => repository.validate_until(deadline)?,
+            None => repository.validate()?,
+        }
         let root = Directory::capture(path)?;
-        let reader = GitReader::until(&root.path, Instant::now() + Duration::from_secs(10))?;
+        let reader = GitReader::until(
+            &root.path,
+            deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(10)),
+        )?;
         let git_dir = Directory::capture(Path::new(
             &reader.text(&["rev-parse", "--absolute-git-dir"])?,
         ))?;
@@ -246,7 +271,7 @@ impl Worktree {
             git_dir,
             branch: branch.to_owned(),
         };
-        value.validate(repository)?;
+        value.validate_registration_until(repository, false, deadline)?;
         Ok(value)
     }
     pub fn validate(&self, repository: &Repository) -> Result<()> {
@@ -257,14 +282,31 @@ impl Worktree {
     pub fn validate_locked(&self, repository: &Repository) -> Result<()> {
         self.validate_registration(repository, true)
     }
+    pub fn validate_locked_until(&self, repository: &Repository, deadline: Instant) -> Result<()> {
+        self.validate_registration_until(repository, true, Some(deadline))
+    }
     fn validate_registration(&self, repository: &Repository, require_locked: bool) -> Result<()> {
-        repository.validate()?;
+        self.validate_registration_until(repository, require_locked, None)
+    }
+    fn validate_registration_until(
+        &self,
+        repository: &Repository,
+        require_locked: bool,
+        deadline: Option<Instant>,
+    ) -> Result<()> {
+        match deadline {
+            Some(deadline) => repository.validate_until(deadline)?,
+            None => repository.validate()?,
+        }
         if self.version != 1 {
             bail!("Unsupported worktree identity version; evidence retained");
         }
         self.root.validate()?;
         self.git_dir.validate()?;
-        let reader = GitReader::until(&self.root.path, Instant::now() + Duration::from_secs(10))?;
+        let reader = GitReader::until(
+            &self.root.path,
+            deadline.unwrap_or_else(|| Instant::now() + Duration::from_secs(10)),
+        )?;
         crate::review::verify_identity(&reader, repository.common())?;
         if PathBuf::from(reader.text(&["rev-parse", "--absolute-git-dir"])?).canonicalize()?
             != self.git_dir.path

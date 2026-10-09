@@ -11,6 +11,7 @@ import subprocess
 import time
 import unittest
 import uuid
+from contextlib import closing
 
 import test_runtime as runtime
 import test_workspace_ownership as ownership
@@ -34,16 +35,16 @@ class WorkspaceInspectionTests(unittest.TestCase):
         return self.wait_state(session['id'], {'exited'})
 
     def binding(self, session):
-        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db, db:
             row = db.execute('SELECT value FROM metadata WHERE key=?', ('worktree_identity:'+session['id'],)).fetchone()
             return row[0] if row else None
 
     def set_binding(self, session, text):
-        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db, db:
             db.execute('UPDATE metadata SET value=? WHERE key=?', (text, 'worktree_identity:'+session['id']))
 
     def stable_records(self):
-        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db, db:
             return {table:db.execute('SELECT * FROM '+table+' ORDER BY 1').fetchall()
                     for table in ['sessions','metadata','events','output']}
 
@@ -191,7 +192,7 @@ class WorkspaceInspectionTests(unittest.TestCase):
     def test_binding_persistence_failure_prevents_provider_and_baseline_commit(self):
         marker=self.root/'provider-invoked';program=self.root/'literal-fixture-provider'
         program.write_text('#!/bin/sh\nprintf invoked > '+shlex.quote(str(marker))+'\n');program.chmod(0o755)
-        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db, db:
             db.execute("CREATE TRIGGER refuse_binding BEFORE INSERT ON metadata WHEN NEW.key LIKE 'worktree_identity:%' BEGIN SELECT RAISE(ABORT,'fixture identity persistence failure'); END")
         started=self.client.call('session.start',dict(id=str(uuid.uuid4()),project_id=self.project,title='Persistence fixture',provider='Shell',program=str(program),args=[]))
         failed=self.wait_state(started['id'],{'failed'})
@@ -256,6 +257,29 @@ class WorkspaceInspectionTests(unittest.TestCase):
         self.client=runtime.Client(self.directory)
         self.assertEqual(self.binding(new),proof);self.assertEqual(self.inspect(new)['kind'],'retained')
         self.assertEqual(self.metadata()['active_worktrees'][session['branch']],old)
+
+    def test_owner_changed_during_inspection_is_not_reported_verified(self):
+        session=self.ended();proof=json.loads(self.binding(session))
+        self.git('config','extensions.worktreeConfig','true')
+        config=Path(proof['git_dir']['path'])/'config.worktree';os.mkfifo(config)
+        try:
+            self.client.process.stdin.write(json.dumps(dict(version=1,id='changing-inspection',method='session.workspace.inspect',params={'id':session['id']})).encode()+b'\n')
+            self.client.process.stdin.flush();deadline=time.monotonic()+3;blocked=[]
+            while time.monotonic()<deadline:
+                rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                blocked=[r for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and session['workspace'] in r and '--get-regexp' in r]
+                if blocked:break
+                time.sleep(.02)
+            self.assertTrue(blocked,blocked)
+            metadata=self.metadata();del metadata['active_worktrees'][session['branch']]['atlas_owner']
+            changed=self.write_state(metadata);records=self.stable_records()
+        finally:
+            fd=os.open(config,os.O_RDWR|os.O_NONBLOCK);config.unlink();os.close(fd)
+        response=self.client.messages.get(timeout=15);self.assertEqual(response['id'],'changing-inspection')
+        self.assertNotIn('error',response);answer=response['result']
+        self.assertEqual(answer['kind'],'unavailable',answer);self.assertEqual(answer['reason'],'evidence_changed')
+        self.assertFalse(answer['filesystem_identity_verified']);self.assertFalse(answer['mutation_performed'])
+        self.assertEqual((self.iso/'state.json').read_bytes(),changed);self.assertEqual(self.stable_records(),records)
 
     @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_WORKTREE_RUNTIME'),'actual reviewed B3 archive required')
     def test_actual_b3_upgrade_and_downgrade_preserves_missing_and_new_proofs(self):
