@@ -350,3 +350,16 @@ Freeze the corrected tests, rerun full999/all18 and affected signed89, and obtai
 fresh independent review of the exact test delta. Existing signed225/native23/
 CLI23/default staging are reused only with exact shipping-input equality proof;
 never erase the original failing full or call the new full first-attempt success.
+
+## Priority A17 interrupts final acceptance
+
+Corrected0aee signed affected89/all18/no skips passes parent and independent;
+shipping equality313/306 supports only historical E225/CLI23/native23/staging.
+Independent corrected full failed unchanged literal short-command output assertion
+with empty output at ended state; first log/exit retained, original bytefixture
+already cleaned by existing teardown. Parent60 focused real-runtime checks pass
+but do not erase it. Deterministic DarwinPTY last-slave-close loss independently
+reproduced and matches unchanged supervisor ordering; [L08A17_HANDOFF.md](L08A17_HANDOFF.md)
+records the priority repair/acceptance contract. No B4.B1 integration or Current
+promotion. Changed supervisor requires combined frozen full/signed/native/fresh
+review; existing E74ea acceptance is historical and pre-A17 staging is not promotable.
