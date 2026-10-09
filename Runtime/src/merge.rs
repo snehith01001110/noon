@@ -9,11 +9,13 @@
 //! outcomes are classified by structure: the target's tip has exactly the parents
 //! `[expected_target, expected_source]`. Recovery never re-runs, aborts or resets a merge.
 //!
-//! Git outlives a runtime that crashes or quits mid-merge, so the attempt journals Git's
-//! exact process (PID and start time) before Git may start, and spools output to a file
-//! rather than a pipe that would break when the runtime exits. Startup recovery takes the
-//! repository lock and waits for that process, enforcing the attempt's original deadline,
-//! before it classifies anything.
+//! Git and its byte-limited output collector outlive a runtime that crashes or quits
+//! mid-merge. Both exact process identities are journaled before Git may start; only the
+//! collector owns the spool file, so background hooks cannot grow it beyond the cap. The
+//! collector writes each read immediately, so stopping it keeps everything it read, and
+//! the reason capture was closed early is journaled before Atlas stops it.
+//! Startup recovery acquires the repository lock, supervises those exact processes,
+//! then classifies. Lock failure reports attention without classifying Git state.
 use crate::{
     database::Session,
     integration,
@@ -42,8 +44,10 @@ const READ_DEADLINE: Duration = Duration::from_secs(30);
 const LOCK_TIMEOUT_MS: u64 = 5000;
 const OUTPUT_HEAD: usize = 16 * 1024;
 const OUTPUT_TAIL: usize = 48 * 1024;
-/// The spooled merge output is bounded too; a merge writing more is stopped.
+/// Maximum captured spool size; reaching this cap closes the output pipe.
 const SPOOL_LIMIT: u64 = 64 * 1024 * 1024;
+/// A background hook may keep stdout open after Git exits; allow it a short drain.
+const OUTPUT_GRACE: Duration = Duration::from_secs(2);
 
 pub const SCHEMA: &str = "CREATE TABLE integrations(
     request_id TEXT PRIMARY KEY,
@@ -66,12 +70,21 @@ pub const SCHEMA: &str = "CREATE TABLE integrations(
     created_at INTEGER NOT NULL,
     updated_at INTEGER NOT NULL,
     git_pid INTEGER,
-    git_started INTEGER);
+    git_started INTEGER,
+    output_pid INTEGER,
+    output_started INTEGER,
+    output_cutoff TEXT);
 CREATE INDEX integrations_session ON integrations(session_id, created_at);";
 
-/// Adds the process columns to schema-5 data written before the G13-B review added them.
+/// Adds process identity and capture cutoff columns to data from earlier schema-5 runtimes.
 pub fn migrate(conn: &Connection) -> Result<()> {
-    for column in ["git_pid", "git_started"] {
+    for (column, kind) in [
+        ("git_pid", "INTEGER"),
+        ("git_started", "INTEGER"),
+        ("output_pid", "INTEGER"),
+        ("output_started", "INTEGER"),
+        ("output_cutoff", "TEXT"),
+    ] {
         let present: i64 = conn.query_row(
             "SELECT COUNT(*) FROM pragma_table_info('integrations') WHERE name=?1",
             [column],
@@ -79,7 +92,7 @@ pub fn migrate(conn: &Connection) -> Result<()> {
         )?;
         if present == 0 {
             conn.execute_batch(&format!(
-                "ALTER TABLE integrations ADD COLUMN {column} INTEGER"
+                "ALTER TABLE integrations ADD COLUMN {column} {kind}"
             ))?;
         }
     }
@@ -227,13 +240,16 @@ pub fn begin(conn: &Connection, request: &Request, session: &Session) -> Result<
 /// Unfinished attempts that recovery must classify, with the journaled Git process.
 pub fn pending(conn: &Connection) -> Result<Vec<Value>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT {COLUMNS},git_pid,git_started FROM integrations \
+        "SELECT {COLUMNS},git_pid,git_started,output_pid,output_started,output_cutoff FROM integrations \
          WHERE state IN ('requested','merging') ORDER BY created_at"
     ))?;
     let rows = stmt.query_map([], |r| {
         let mut value = to_json(r)?;
         value["git_pid"] = json!(r.get::<_, Option<i64>>(19)?);
         value["git_started"] = json!(r.get::<_, Option<i64>>(20)?);
+        value["output_pid"] = json!(r.get::<_, Option<i64>>(21)?);
+        value["output_started"] = json!(r.get::<_, Option<i64>>(22)?);
+        value["output_cutoff"] = json!(r.get::<_, Option<String>>(23)?);
         Ok(value)
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
@@ -275,11 +291,30 @@ fn mark_merging(conn: &Connection, request_id: &str, plan: &Plan) -> Result<()> 
 }
 
 /// Journals Git's exact process before it may start, so a later runtime can find it.
-fn record_process(conn: &Connection, request_id: &str, pid: u32, started: u64) -> Result<()> {
+fn record_process(
+    conn: &Connection,
+    request_id: &str,
+    git: Process,
+    output: Process,
+) -> Result<()> {
     let changed = conn.execute(
-        "UPDATE integrations SET git_pid=?2,git_started=?3,updated_at=?4 \
+        "UPDATE integrations SET git_pid=?2,git_started=?3,output_pid=?4,output_started=?5,updated_at=?6 \
          WHERE request_id=?1 AND state='merging'",
-        params![request_id, pid, started as i64, crate::protocol::now()],
+        params![request_id, git.pid, git.started as i64, output.pid, output.started as i64, crate::protocol::now()],
+    )?;
+    if changed != 1 {
+        bail!("Merge journal row is no longer merging");
+    }
+    Ok(())
+}
+
+/// Durably records why output capture is closing early, before the collector is stopped,
+/// so a runtime that crashes before finalizing cannot report the capture as complete.
+fn record_cutoff(conn: &Connection, request_id: &str, reason: &'static str) -> Result<()> {
+    let changed = conn.execute(
+        "UPDATE integrations SET output_cutoff=?2,updated_at=?3 \
+         WHERE request_id=?1 AND state='merging'",
+        params![request_id, reason, crate::protocol::now()],
     )?;
     if changed != 1 {
         bail!("Merge journal row is no longer merging");
@@ -390,9 +425,12 @@ pub fn run(job: Job, deadline: Duration) {
                 Ok(Err(outcome)) => outcome,
                 Ok(Ok(plan)) => {
                     mark_merging(&conn, &request_id, &plan)?;
-                    let outcome = execute(&plan, deadline, |pid, started| {
-                        record_process(&conn, &request_id, pid, started)
-                    })?;
+                    let outcome = execute(
+                        &plan,
+                        deadline,
+                        |git, output| record_process(&conn, &request_id, git, output),
+                        |reason| record_cutoff(&conn, &request_id, reason),
+                    )?;
                     // Finalize while the repository lock is still held.
                     finish(&conn, &request_id, &outcome)?;
                     let _ = fs::remove_file(&plan.log);
@@ -558,7 +596,7 @@ fn user_git(dir: &Path) -> Command {
     command
 }
 
-fn user_command(program: &str) -> Command {
+fn user_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
     for (key, _) in std::env::vars_os() {
         if key.as_bytes().starts_with(b"GIT_") {
@@ -640,10 +678,14 @@ impl Pump {
 
 /// The bounded summary of a spooled output file; `None` when there is none.
 fn read_spool(path: &Path) -> Option<Captured> {
-    let mut file = File::open(path).ok()?;
+    let file = File::open(path).ok()?;
+    // Read one finite publication, even for an old runtime's oversized/growing log.
+    let length = file.metadata().ok()?.len().min(SPOOL_LIMIT);
+    let mut file = file.take(length);
     let mut pump = Pump::default();
     let mut buffer = [0u8; 65536];
-    loop {
+    let end = Instant::now() + READ_DEADLINE;
+    while Instant::now() < end {
         match file.read(&mut buffer) {
             Ok(0) => break,
             Ok(n) => pump.push(&buffer[..n]),
@@ -651,6 +693,31 @@ fn read_spool(path: &Path) -> Option<Captured> {
         }
     }
     Some(pump.captured())
+}
+
+/// An exact process identity, never a PID alone.
+#[derive(Clone, Copy)]
+pub struct Process {
+    pid: u32,
+    started: u64,
+}
+impl Process {
+    fn child(child: &Child) -> Result<Self> {
+        Ok(Self {
+            pid: child.id(),
+            started: process_started(child.id()).context("merge process is not running")?,
+        })
+    }
+    fn alive(self) -> bool {
+        process_started(self.pid) == Some(self.started)
+    }
+    fn stop(self) {
+        if self.alive() {
+            unsafe {
+                libc::kill(-(self.pid as i32), libc::SIGKILL);
+            }
+        }
+    }
 }
 
 /// Start time of a live process in microseconds since the epoch; `None` when no such
@@ -679,7 +746,7 @@ fn now_micros() -> u64 {
 }
 
 fn spool_exceeded(path: &Path) -> bool {
-    fs::metadata(path).is_ok_and(|m| m.len() > SPOOL_LIMIT)
+    fs::metadata(path).is_ok_and(|m| m.len() >= SPOOL_LIMIT)
 }
 
 /// Runs `command` with combined, bounded output and kills its process group at the
@@ -805,7 +872,7 @@ fn observe(target: &Target, status: Status) -> Result<Observed> {
 /// end-of-file and exits without running Git.
 const HANDSHAKE: &str = r#"IFS= read -r go && [ "$go" = go ] && exec "$@" </dev/null"#;
 
-fn spawn_merge(plan: &Plan) -> Result<(Child, std::io::PipeWriter)> {
+fn spawn_merge(plan: &Plan) -> Result<(Child, Child, std::io::PipeWriter)> {
     if let Some(parent) = plan.log.parent() {
         fs::create_dir_all(parent)?;
     }
@@ -816,6 +883,20 @@ fn spawn_merge(plan: &Plan) -> Result<(Child, std::io::PipeWriter)> {
         .mode(0o600)
         .open(&plan.log)
         .context("could not create the merge output file")?;
+    // Only this trusted collector owns the regular-file descriptor. Git and hook
+    // descendants inherit a pipe, so none can grow the spool beyond its byte cap,
+    // including after Git or the runtime exits. The collector outlives the runtime too.
+    let (output_reader, output_writer) = std::io::pipe()?;
+    let mut output_command = user_command(collector_program()?);
+    output_command
+        .arg("merge-output")
+        .stdin(output_reader)
+        .stdout(log)
+        .stderr(Stdio::null());
+    let mut output = output_command
+        .spawn()
+        .context("could not start merge output collector")?;
+    drop(output_command);
     let (go_reader, go_writer) = std::io::pipe()?;
     let mut command = user_command("/bin/sh");
     command
@@ -828,10 +909,93 @@ fn spawn_merge(plan: &Plan) -> Result<(Child, std::io::PipeWriter)> {
     command
         .arg(&plan.target.expected_source)
         .stdin(go_reader)
-        .stdout(log.try_clone()?)
-        .stderr(log);
-    let child = command.spawn().context("could not start /usr/bin/git")?;
-    Ok((child, go_writer))
+        .stdout(output_writer.try_clone()?)
+        .stderr(output_writer);
+    match command.spawn() {
+        Ok(child) => Ok((child, output, go_writer)),
+        Err(error) => {
+            let _ = output.kill();
+            let _ = output.wait();
+            Err(error).context("could not start /usr/bin/git")
+        }
+    }
+}
+
+/// The runtime's own executable, which collects merge output (`merge-output`). Unit tests
+/// use the runtime binary Cargo builds beside them for the integration tests.
+fn collector_program() -> Result<PathBuf> {
+    let program = std::env::current_exe()?;
+    #[cfg(test)]
+    let program = program
+        .parent()
+        .and_then(Path::parent)
+        .context("test binary has no target directory")?
+        .join("atlas-runtime");
+    Ok(program)
+}
+
+/// `atlas-runtime merge-output`: copies standard input to standard output, writing each
+/// read before the next and stopping at `SPOOL_LIMIT` bytes. Nothing it has read is held
+/// in a buffer, so stopping it never discards output that reached it.
+pub fn collect_output() -> Result<()> {
+    use std::os::fd::AsFd;
+    let mut input = File::from(std::io::stdin().as_fd().try_clone_to_owned()?);
+    let mut output = File::from(std::io::stdout().as_fd().try_clone_to_owned()?);
+    let mut left = SPOOL_LIMIT;
+    let mut buffer = [0u8; 65536];
+    while left > 0 {
+        let read = match input.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(read) => read,
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(error) => return Err(error.into()),
+        };
+        let kept = read.min(left as usize);
+        output.write_all(&buffer[..kept])?;
+        left -= kept as u64;
+    }
+    Ok(())
+}
+
+/// Drain background hook output for a finite grace period once Git has exited. Before
+/// closing capture early, `cutoff` journals why, so the cutoff survives a crash.
+fn finish_output(
+    output: &mut Child,
+    log: &Path,
+    cutoff: &mut impl FnMut(&'static str) -> Result<()>,
+) -> Option<&'static str> {
+    let end = Instant::now() + OUTPUT_GRACE;
+    loop {
+        let capped = spool_exceeded(log);
+        match output.try_wait() {
+            Ok(Some(status)) => {
+                return if capped {
+                    Some("output_limit")
+                } else if !status.success() {
+                    Some("output_capture_failed")
+                } else {
+                    None
+                }
+            }
+            Ok(None) if !capped && Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            _ => {
+                let why = if capped {
+                    "output_limit"
+                } else {
+                    "output_background_timeout"
+                };
+                if let Err(error) = cutoff(why) {
+                    // Capture still closes; only a crash before finalizing loses the reason.
+                    eprintln!("merge output cutoff not journaled: {error:#}");
+                }
+                let _ = output.kill();
+                let _ = output.wait();
+                return Some(why);
+            }
+        }
+    }
 }
 
 /// Waits for the merge process, stopping its process group at the deadline or when its
@@ -868,7 +1032,8 @@ fn wait_merge(
 pub fn execute(
     plan: &Plan,
     deadline: Duration,
-    started: impl FnOnce(u32, u64) -> Result<()>,
+    started: impl FnOnce(Process, Process) -> Result<()>,
+    mut cutoff: impl FnMut(&'static str) -> Result<()>,
 ) -> Result<Outcome> {
     let not_started = |error: anyhow::Error| Ran {
         status: None,
@@ -882,21 +1047,23 @@ pub fn execute(
     };
     let ran = match spawn_merge(plan) {
         Err(error) => not_started(error),
-        Ok((mut child, mut go)) => {
-            let pid = child.id();
-            let journaled = process_started(pid)
-                .context("the merge process is not running")
-                .and_then(|start| started(pid, start));
+        Ok((mut child, mut output_child, mut go)) => {
+            let journaled = Process::child(&child).and_then(|git| {
+                Process::child(&output_child).and_then(|output| started(git, output))
+            });
             if let Err(error) = journaled {
                 // Closing "go" unread makes the shell exit without running Git.
                 drop(go);
                 let _ = child.wait();
+                let _ = finish_output(&mut output_child, &plan.log, &mut |_| Ok(()));
                 return Err(error);
             }
             let _ = go.write_all(b"go\n");
             drop(go);
             let (status, stopped) = wait_merge(&mut child, &plan.log, Instant::now() + deadline);
-            let output = read_spool(&plan.log).unwrap_or(Captured {
+            let output_stopped = finish_output(&mut output_child, &plan.log, &mut cutoff);
+            let stopped = stopped.or(output_stopped);
+            let output = read_output(&plan.log, stopped).unwrap_or(Captured {
                 text: String::new(),
                 truncated: false,
                 sha256: String::new(),
@@ -917,9 +1084,13 @@ pub fn execute(
 fn stop_reason(stopped: &str) -> String {
     if stopped == "output_limit" {
         format!(
-            "The merge wrote more than {} MiB of output and was stopped.",
+            "The merge reached the {} MiB output limit; further output was cut off.",
             SPOOL_LIMIT >> 20
         )
+    } else if stopped == "output_background_timeout" {
+        "A background hook kept output open after Git exited; output capture was closed after two seconds.".into()
+    } else if stopped == "output_capture_failed" {
+        "The merge output collector failed; output may be incomplete.".into()
     } else {
         format!(
             "The merge did not finish within {} seconds and was stopped.",
@@ -945,10 +1116,10 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
     if let Some((commit, tree)) = observed.merged {
         let mut notes = vec![];
         if let Some(stopped) = ran.stopped {
-            notes.push(if stopped == "output_limit" {
-                "A hook exceeded the output limit and was stopped after the merge commit was created.".to_owned()
-            } else {
+            notes.push(if stopped == "hook_timeout" {
                 "A hook was still running at the deadline and was stopped after the merge commit was created.".to_owned()
+            } else {
+                stop_reason(stopped)
             });
         } else if !succeeded {
             notes.push(
@@ -970,6 +1141,10 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
                     target.worktree.display()
                 ),
             });
+        }
+        let locks = leftover_locks(target);
+        if !locks.is_empty() {
+            notes.push(locks.trim().to_owned());
         }
         return Outcome {
             state: "completed",
@@ -1085,8 +1260,26 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
     for (row, common) in rows {
         let request_id = row["request_id"].as_str().unwrap_or_default().to_owned();
         let log = spool(database, &request_id);
-        let _lock = hold(&common);
-        let mut outcome = recover_one(&row, common, &log);
+        let lock = hold(&common);
+        let mut cutoff = |reason| record_cutoff(&conn, &request_id, reason);
+        let mut outcome = match &lock {
+            Ok(_lock) => recover_one(&row, common, &log, &mut cutoff),
+            Err(error) => {
+                // Supervise only our exact processes; without the repository lock,
+                // never classify Git state or attempt to repair it.
+                let stopped = recover_processes(&row, &log, &mut cutoff);
+                let note = stopped
+                    .map(|why| format!(" {}", stop_reason(why)))
+                    .unwrap_or_default();
+                let mut outcome = Outcome::new(
+                    "needs_attention",
+                    "recovery_lock_unavailable",
+                    format!("Atlas could not acquire {}: {error:#}.{note} Inspect this merge in Git after resolving the lock error. Atlas did not classify or change the repository.", common.join("atlas-operation.lock").display()),
+                );
+                outcome.output = read_output(&log, stopped);
+                outcome
+            }
+        };
         if outcome.output.is_none() {
             outcome.output = read_spool(&log);
         }
@@ -1099,19 +1292,12 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
     }
 }
 
-/// The repository's operation lock, waiting while another Atlas operation holds it.
-/// Without a lock file (an unwritable repository) recovery still classifies read-only.
-fn hold(common: &Path) -> Option<iso_code::lock::StateLock> {
-    loop {
-        match iso_code::lock::StateLock::acquire(
-            &common.join("atlas-operation.lock"),
-            LOCK_TIMEOUT_MS,
-        ) {
-            Ok(lock) => return Some(lock),
-            Err(iso_code::error::WorktreeError::StateLockContention { .. }) => continue,
-            Err(_) => return None,
-        }
-    }
+/// A bounded lock attempt. Permanent I/O errors propagate without retrying.
+fn hold(common: &Path) -> Result<iso_code::lock::StateLock> {
+    Ok(iso_code::lock::StateLock::acquire(
+        &common.join("atlas-operation.lock"),
+        LOCK_TIMEOUT_MS,
+    )?)
 }
 
 /// Waits for the journaled Git process, if it is still the same process. Returns why
@@ -1142,7 +1328,86 @@ fn wait_orphan(pid: u32, started: u64, end: u64, log: &Path) -> Option<&'static 
     None
 }
 
-fn recover_one(row: &Value, common: PathBuf, log: &Path) -> Outcome {
+/// A capture cutoff an earlier runtime journaled before stopping its collector.
+fn journaled_cutoff(row: &Value) -> Option<&'static str> {
+    match row["output_cutoff"].as_str()? {
+        "output_limit" => Some("output_limit"),
+        "output_background_timeout" => Some("output_background_timeout"),
+        "output_capture_failed" => Some("output_capture_failed"),
+        _ => None,
+    }
+}
+
+fn recover_processes(
+    row: &Value,
+    log: &Path,
+    cutoff: &mut impl FnMut(&'static str) -> Result<()>,
+) -> Option<&'static str> {
+    if row["state"] != "merging" {
+        return None;
+    }
+    let stopped = match (row["git_pid"].as_u64(), row["git_started"].as_u64()) {
+        (Some(pid), Some(started)) => wait_orphan(
+            pid as u32,
+            started,
+            started.saturating_add(DEADLINE.as_micros() as u64),
+            log,
+        ),
+        _ => None,
+    };
+    let mut output_stopped = None;
+    if let (Some(pid), Some(started)) = (row["output_pid"].as_u64(), row["output_started"].as_u64())
+    {
+        let output = Process {
+            pid: pid as u32,
+            started,
+        };
+        let end = Instant::now() + OUTPUT_GRACE;
+        while output.alive() {
+            if spool_exceeded(log) || Instant::now() >= end {
+                let why = if spool_exceeded(log) {
+                    "output_limit"
+                } else {
+                    "output_background_timeout"
+                };
+                if let Err(error) = cutoff(why) {
+                    eprintln!("merge recovery output cutoff not journaled: {error:#}");
+                }
+                output_stopped = Some(why);
+                output.stop();
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
+    stopped
+        .or(output_stopped)
+        .or_else(|| journaled_cutoff(row))
+        .or_else(|| spool_exceeded(log).then_some("output_limit"))
+}
+
+fn read_output(log: &Path, stopped: Option<&str>) -> Option<Captured> {
+    read_spool(log).map(|mut output| {
+        if stopped.is_some_and(|reason| reason.starts_with("output_")) {
+            output.truncated = true;
+        }
+        output
+    })
+}
+
+fn recover_one(
+    row: &Value,
+    common: PathBuf,
+    log: &Path,
+    cutoff: &mut impl FnMut(&'static str) -> Result<()>,
+) -> Outcome {
+    let stopped = recover_processes(row, log, cutoff);
+    let mut outcome = classify_recovery(row, common, stopped);
+    outcome.output = read_output(log, stopped);
+    outcome
+}
+
+fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Outcome {
     let text = |key: &str| row[key].as_str().unwrap_or_default().to_owned();
     let name = text("target_ref");
     let name = branch_name(&name).to_owned();
@@ -1153,16 +1418,6 @@ fn recover_one(row: &Value, common: PathBuf, log: &Path) -> Outcome {
             "Atlas stopped before this merge started. Nothing was merged.",
         );
     }
-    // A runtime that crashed or quit leaves Git and its hooks running.
-    let stopped = match (row["git_pid"].as_u64(), row["git_started"].as_u64()) {
-        (Some(pid), Some(started)) => wait_orphan(
-            pid as u32,
-            started,
-            started.saturating_add(DEADLINE.as_micros() as u64),
-            log,
-        ),
-        _ => None,
-    };
     let stopped_note = stopped
         .map(|why| format!(" {}", stop_reason(why)))
         .unwrap_or_default();
@@ -1198,6 +1453,7 @@ fn recover_one(row: &Value, common: PathBuf, log: &Path) -> Outcome {
                 " Git's merge state remains in {worktree}; run `git merge --quit` there."
             ));
         }
+        detail.push_str(&leftover_locks(&target));
         return Outcome {
             state: "completed",
             reason: Some("recovered"),
@@ -1300,7 +1556,7 @@ mod tests {
     #[test]
     fn clean_merge_creates_two_parent_commit() {
         let (_dir, plan) = fixture();
-        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(())).unwrap();
+        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(()), |_| Ok(())).unwrap();
         assert_eq!(outcome.state, "completed", "{outcome:?}");
         let commit = outcome.result_commit.unwrap();
         let parents = git(
@@ -1325,7 +1581,7 @@ mod tests {
             "pre-merge-commit",
             "echo fixture hook refused >&2; exit 1",
         );
-        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(())).unwrap();
+        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(()), |_| Ok(())).unwrap();
         assert_eq!(
             (outcome.state, outcome.reason),
             ("failed", Some("merge_failed")),
@@ -1350,7 +1606,7 @@ mod tests {
         let (_dir, plan) = fixture();
         hook(&plan, "pre-merge-commit", "sleep 30");
         let started = Instant::now();
-        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(())).unwrap();
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(()), |_| Ok(())).unwrap();
         assert!(started.elapsed() < Duration::from_secs(20));
         assert_eq!(
             (outcome.state, outcome.reason),
@@ -1369,7 +1625,7 @@ mod tests {
     fn hanging_post_merge_hook_still_completes_and_clears_merge_state() {
         let (_dir, plan) = fixture();
         hook(&plan, "post-merge", "sleep 30");
-        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(())).unwrap();
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(()), |_| Ok(())).unwrap();
         assert_eq!(outcome.state, "completed", "{outcome:?}");
         assert!(outcome.detail.unwrap().contains("deadline"));
         assert!(!plan.target.worktree.join(".git/MERGE_HEAD").exists());
@@ -1379,7 +1635,7 @@ mod tests {
     fn hook_that_changes_the_tree_is_reported() {
         let (_dir, mut plan) = fixture();
         plan.preflight_tree = Some("0".repeat(40));
-        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(())).unwrap();
+        let outcome = execute(&plan, Duration::from_secs(60), |_, _| Ok(()), |_| Ok(())).unwrap();
         assert_eq!(outcome.state, "completed");
         assert!(outcome
             .detail
@@ -1402,6 +1658,217 @@ mod tests {
     }
 
     #[test]
+    fn old_oversized_spool_reads_only_a_finite_prefix() {
+        use std::io::{Seek, SeekFrom};
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.log");
+        let mut file = File::create(&path).unwrap();
+        file.set_len(SPOOL_LIMIT + 4096).unwrap();
+        file.seek(SeekFrom::Start(SPOOL_LIMIT - 4)).unwrap();
+        file.write_all(b"TAIL").unwrap();
+        let output = read_spool(&path).unwrap();
+        assert!(output.text.ends_with("TAIL"));
+        assert!(output.truncated);
+        assert_eq!(output.sha256.len(), 64);
+        assert!(output.text.len() < OUTPUT_HEAD + OUTPUT_TAIL + 64);
+    }
+
+    fn collector(log: &Path) -> (Child, std::io::PipeWriter) {
+        let (reader, writer) = std::io::pipe().unwrap();
+        let output = Command::new(collector_program().unwrap())
+            .arg("merge-output")
+            .stdin(reader)
+            .stdout(File::create(log).unwrap())
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        (output, writer)
+    }
+
+    #[test]
+    fn collector_with_an_open_background_pipe_keeps_what_it_read_and_journals_first() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("output.log");
+        let (mut output, mut writer) = collector(&log);
+        writer
+            .write_all(b"HOOK REFUSED: required validation failed\n")
+            .unwrap();
+        let process = Process::child(&output).unwrap();
+        let mut journaled = vec![];
+        let began = Instant::now();
+        let stopped = finish_output(&mut output, &log, &mut |reason| {
+            // The cutoff is durable before capture closes.
+            assert!(
+                process.alive(),
+                "collector stopped before the cutoff was journaled"
+            );
+            journaled.push(reason);
+            Ok(())
+        });
+        assert_eq!(stopped, Some("output_background_timeout"));
+        assert_eq!(journaled, ["output_background_timeout"]);
+        assert!(began.elapsed() < Duration::from_secs(5));
+        assert!(output.try_wait().unwrap().is_some());
+        // G13B-R8: a buffered collector lost this when it was stopped.
+        assert_eq!(
+            fs::read_to_string(&log).unwrap(),
+            "HOOK REFUSED: required validation failed\n"
+        );
+        drop(writer);
+    }
+
+    #[test]
+    fn collector_stops_exactly_at_the_spool_limit() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("output.log");
+        let (mut output, mut writer) = collector(&log);
+        let chunk = vec![b'x'; 1 << 20];
+        let mut written = 0u64;
+        // The collector exits at the cap and closes the pipe, as `head -c` did.
+        while writer.write_all(&chunk).is_ok() {
+            written += chunk.len() as u64;
+            assert!(
+                written <= SPOOL_LIMIT + (8 << 20),
+                "collector kept reading past its cap"
+            );
+        }
+        assert!(output.wait().unwrap().success());
+        assert_eq!(fs::metadata(&log).unwrap().len(), SPOOL_LIMIT);
+        assert_eq!(
+            finish_output(&mut output, &log, &mut |_| Ok(())),
+            Some("output_limit")
+        );
+    }
+
+    #[test]
+    fn recovery_never_stops_a_different_output_collector_identity() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut child = Command::new("/bin/sleep")
+            .arg("30")
+            .process_group(0)
+            .spawn()
+            .unwrap();
+        let process = Process::child(&child).unwrap();
+        let row = json!({"state":"merging", "output_pid":process.pid, "output_started":process.started + 1});
+        assert_eq!(
+            recover_processes(&row, &dir.path().join("missing.log"), &mut |_| Ok(())),
+            None
+        );
+        assert!(child.try_wait().unwrap().is_none());
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+
+    #[test]
+    fn failing_hook_with_a_background_child_keeps_its_diagnostic() {
+        let (_dir, plan) = fixture();
+        hook(
+            &plan,
+            "pre-merge-commit",
+            "echo 'HOOK REFUSED: required validation failed' >&2; sleep 30 & exit 1",
+        );
+        let mut journaled = vec![];
+        let outcome = execute(
+            &plan,
+            Duration::from_secs(20),
+            |_, _| Ok(()),
+            |reason| {
+                journaled.push(reason);
+                Ok(())
+            },
+        )
+        .unwrap();
+        assert_eq!(
+            (outcome.state, outcome.reason),
+            ("failed", Some("output_background_timeout")),
+            "{outcome:?}"
+        );
+        assert_eq!(journaled, ["output_background_timeout"]);
+        let output = outcome.output.unwrap();
+        assert!(output.truncated);
+        assert!(
+            output
+                .text
+                .contains("HOOK REFUSED: required validation failed"),
+            "{output:?}"
+        );
+        assert_eq!(
+            git(&plan.target.worktree, &["rev-parse", "main"]),
+            plan.target.expected_target
+        );
+    }
+
+    #[test]
+    fn recovery_reports_a_journaled_cutoff_after_the_collector_is_gone() {
+        let (_dir, plan) = fixture();
+        let root = &plan.target.worktree;
+        git(
+            root,
+            &[
+                "merge",
+                "--no-ff",
+                "--no-edit",
+                &plan.target.expected_source,
+            ],
+        );
+        fs::create_dir_all(plan.log.parent().unwrap()).unwrap();
+        fs::write(&plan.log, "CAPTURE_BEFORE_CUTOFF\n").unwrap();
+        // The collector was stopped and the runtime crashed before finalizing: no live
+        // process remains and the spool is under the cap, but the cutoff is journaled.
+        let row = |cutoff: Option<&str>| {
+            json!({"request_id":"r","state":"merging","worktree":root.to_string_lossy(),
+                "target_ref":plan.target.target_ref,"expected_target":plan.target.expected_target,
+                "expected_source":plan.target.expected_source,"output_cutoff":cutoff})
+        };
+        let recovered = recover_one(
+            &row(Some("output_background_timeout")),
+            plan.target.common.clone(),
+            &plan.log,
+            &mut |_| bail!("an earlier runtime already journaled it"),
+        );
+        assert_eq!(
+            (recovered.state, recovered.reason),
+            ("completed", Some("recovered"))
+        );
+        assert!(
+            recovered
+                .detail
+                .as_deref()
+                .unwrap()
+                .contains("background hook"),
+            "{recovered:?}"
+        );
+        let output = recovered.output.unwrap();
+        assert!(output.truncated);
+        assert_eq!(output.text, "CAPTURE_BEFORE_CUTOFF\n");
+        // Without a journaled cutoff, a finished collector means capture completed.
+        let complete = recover_one(&row(None), plan.target.common, &plan.log, &mut |_| Ok(()));
+        assert!(!complete.output.unwrap().truncated);
+    }
+
+    #[test]
+    fn noisy_failing_hook_stops_at_the_output_cap_and_restores() {
+        let (_dir, plan) = fixture();
+        hook(
+            &plan,
+            "pre-merge-commit",
+            "/usr/bin/head -c 73400320 /dev/zero; exit 1",
+        );
+        let outcome = execute(&plan, Duration::from_secs(20), |_, _| Ok(()), |_| Ok(())).unwrap();
+        assert_eq!(
+            (outcome.state, outcome.reason),
+            ("failed", Some("output_limit")),
+            "{outcome:?}"
+        );
+        assert!(fs::metadata(&plan.log).unwrap().len() <= SPOOL_LIMIT);
+        assert_eq!(
+            git(&plan.target.worktree, &["rev-parse", "main"]),
+            plan.target.expected_target
+        );
+        assert_eq!(git(&plan.target.worktree, &["status", "--porcelain"]), "");
+    }
+
+    #[test]
     fn recovery_classifies_by_structure_and_never_merges() {
         let (_dir, plan) = fixture();
         let common = plan.target.common.clone();
@@ -1411,11 +1878,17 @@ mod tests {
                 "expected_source":plan.target.expected_source})
         };
         assert_eq!(
-            recover_one(&row("requested"), common.clone(), &plan.log).state,
+            recover_one(
+                &row("requested"),
+                common.clone(),
+                &plan.log,
+                &mut |_| Ok(())
+            )
+            .state,
             "abandoned"
         );
         assert_eq!(
-            recover_one(&row("merging"), common.clone(), &plan.log).state,
+            recover_one(&row("merging"), common.clone(), &plan.log, &mut |_| Ok(())).state,
             "abandoned"
         );
         let root = &plan.target.worktree;
@@ -1438,7 +1911,7 @@ mod tests {
             .output();
         assert!(root.join(".git/MERGE_HEAD").exists());
         assert_eq!(
-            recover_one(&row("merging"), common.clone(), &plan.log).state,
+            recover_one(&row("merging"), common.clone(), &plan.log, &mut |_| Ok(())).state,
             "needs_attention"
         );
         assert!(
@@ -1456,7 +1929,7 @@ mod tests {
                 &plan.target.expected_source,
             ],
         );
-        let recovered = recover_one(&row("merging"), common.clone(), &plan.log);
+        let recovered = recover_one(&row("merging"), common.clone(), &plan.log, &mut |_| Ok(()));
         assert_eq!(recovered.state, "completed");
         assert_eq!(
             recovered.result_commit.unwrap(),
@@ -1464,7 +1937,7 @@ mod tests {
         );
         git(root, &["commit", "-q", "--allow-empty", "-m", "later"]);
         assert_eq!(
-            recover_one(&row("merging"), common, &plan.log).state,
+            recover_one(&row("merging"), common, &plan.log, &mut |_| Ok(())).state,
             "unknown"
         );
     }
@@ -1477,7 +1950,12 @@ mod tests {
             "pre-merge-commit",
             "touch \"$GIT_DIR/../../hook-ran\"",
         );
-        let error = execute(&plan, Duration::from_secs(60), |_, _| bail!("journal down"));
+        let error = execute(
+            &plan,
+            Duration::from_secs(60),
+            |_, _| bail!("journal down"),
+            |_| Ok(()),
+        );
         assert!(error.is_err());
         let root = &plan.target.worktree;
         assert_eq!(
@@ -1527,7 +2005,7 @@ mod tests {
             "reference-transaction",
             "[ \"$1\" = prepared ] && grep -q refs/heads/main && sleep 30; exit 0",
         );
-        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(())).unwrap();
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(()), |_| Ok(())).unwrap();
         let root = &plan.target.worktree;
         assert_eq!(
             git(root, &["rev-parse", "main"]),
@@ -1539,6 +2017,32 @@ mod tests {
             ("needs_attention", Some("restore_unverified")),
             "{outcome:?}"
         );
+        assert!(outcome.detail.unwrap().contains("main.lock"));
+    }
+
+    #[test]
+    fn completed_merge_warns_about_a_lock_left_by_its_post_merge_hook() {
+        let (_dir, plan) = fixture();
+        let marker = plan.target.worktree.join(".git/post.started");
+        hook(&plan, "reference-transaction", &format!(
+            "if [ \"$1\" = prepared ] && [ -f \"{}\" ] && grep -q refs/heads/main; then sleep 30; fi; exit 0",
+            marker.display(),
+        ));
+        hook(
+            &plan,
+            "post-merge",
+            &format!(
+                "touch \"{}\"; /usr/bin/git update-ref refs/heads/main HEAD",
+                marker.display(),
+            ),
+        );
+        let outcome = execute(&plan, Duration::from_secs(2), |_, _| Ok(()), |_| Ok(())).unwrap();
+        assert_eq!(outcome.state, "completed", "{outcome:?}");
+        assert!(plan
+            .target
+            .worktree
+            .join(".git/refs/heads/main.lock")
+            .exists());
         assert!(outcome.detail.unwrap().contains("main.lock"));
     }
 }

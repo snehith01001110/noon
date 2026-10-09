@@ -9,7 +9,9 @@ import json
 import sqlite3
 import os
 from pathlib import Path
+import shlex
 import subprocess
+import sys
 import threading
 import time
 import unittest
@@ -689,6 +691,158 @@ class IntegrationMergeTests(unittest.TestCase):
                          [check['target_commit'], check['source_commit']])
         self.assertEqual(self.hook_log(), ['pre-merge-commit', 'post-merge'])
 
+    def background_output_hook(self):
+        """Git exits after 24 MiB; its background hook then attempts another 56 MiB."""
+        ready = self.root/'output.ready'
+        producer = self.root/'output.py'
+        producer.write_text('''import os, signal, sys, time
+from pathlib import Path
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
+chunk = b'x' * (1024 * 1024)
+for _ in range(24):
+    os.write(1, chunk)
+Path(sys.argv[1]).write_text(str(os.getpid()))
+time.sleep(.5)
+for _ in range(56):
+    os.write(1, chunk)
+    time.sleep(.01)
+''')
+        self.hook('post-merge', f'{shlex.quote(sys.executable)} {shlex.quote(str(producer))} {shlex.quote(str(ready))} &\n'
+                  f'while [ ! -f {shlex.quote(str(ready))} ]; do sleep .01; done')
+        return ready
+
+    def assert_capped_background_output(self, request_id):
+        log = self.directory/'merges'/f'{request_id}.log'
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if log.exists():
+                self.assertLessEqual(log.stat().st_size, 64 * 1024 * 1024)
+            row = self.client.call('session.integration.status', {'request_id': request_id})
+            if row['state'] not in ('requested', 'merging'):
+                self.assertEqual(row['state'], 'completed', row)
+                self.assertIn('output limit', row['detail'].lower(), row)
+                self.assertTrue(row['output_truncated'])
+                self.assertEqual(len(row['output_sha256']), 64)
+                self.assertFalse(log.exists())
+                return
+            time.sleep(.02)
+        self.fail('background hook output kept the merge worker occupied')
+
+    def test_background_hook_output_is_capped_after_git_exits(self):
+        session, _ = self.agent_with_work()
+        self.background_output_hook()
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        self.assert_capped_background_output(params['request_id'])
+
+    def test_background_output_collector_survives_runtime_crash(self):
+        session, _ = self.agent_with_work()
+        ready = self.background_output_hook()
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        self.wait_for(ready)
+        self.crash_and_recover()
+        self.assert_capped_background_output(params['request_id'])
+
+    def test_recovery_reports_unwritable_operation_lock_and_releases_merge_worker(self):
+        session, _ = self.agent_with_work()
+        pgid_file = self.blocking_hook('post-merge')
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        pgid = self.wait_for(pgid_file)
+        self.client.process.kill()
+        self.client.process.wait(timeout=5)
+        os.killpg(pgid, 9)
+        self.client.close()
+        lock = self.repo/'.git'/'atlas-operation.lock'
+        lock.chmod(0o400)
+        try:
+            self.client = runtime.Client(self.directory)
+            self.client.call('hello')
+            row = self.wait_merge(params['request_id'], timeout=12)
+            self.assertEqual((row['state'], row['reason']), ('needs_attention', 'recovery_lock_unavailable'), row)
+            self.assertIn(str(lock), row['detail'])
+            self.assertNotEqual(self.git('rev-parse', 'main'), params['expected_target'])
+        finally:
+            lock.chmod(0o600)
+        # Recovery ends without guessing at Git state, and permits a fresh explicit attempt.
+        self.git('merge', '--quit')
+        second = self.start()
+        self.commit(Path(second['workspace']), {'next.txt': 'next merge\n'})
+        (self.repo/'.git/hooks/post-merge').unlink()
+        self.assertEqual(self.merge(self.request(second))['state'], 'completed')
+
+    def test_completed_recovery_reports_leftover_target_ref_lock(self):
+        session, _ = self.agent_with_work()
+        started = self.root/'post.started'
+        held = self.root/'held.pgid'
+        self.hook('reference-transaction', f'if [ "$1" = prepared ] && [ -f "{started}" ] && grep -q refs/heads/main; '
+                  f'then ps -o pgid= -p $$ > "{held}"; sleep 60; fi\nexit 0')
+        self.hook('post-merge', f'touch "{started}"\n/usr/bin/git update-ref refs/heads/main HEAD')
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        pgid = self.wait_for(held)
+        self.crash_and_recover_killing(pgid)
+        row = self.wait_merge(params['request_id'])
+        lock = self.repo/'.git/refs/heads/main.lock'
+        self.assertEqual(row['state'], 'completed', row)
+        self.assertTrue(lock.exists())
+        self.assertIn(str(lock), row['detail'])
+        self.assertIn('only if no Git command is running', row['detail'])
+
+    def test_failing_hook_diagnostic_survives_background_output_holder(self):
+        """G13B-R8: closing capture after the grace keeps output the collector already read."""
+        session, _ = self.agent_with_work()
+        marker = self.root/'background.pid'
+        diagnostic = 'HOOK REFUSED: required validation failed'
+        self.hook('pre-merge-commit', f'echo "{diagnostic}" >&2; sleep 30 & echo $! > "{marker}"; exit 1')
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        background = self.wait_for(marker)
+        try:
+            row = self.wait_merge(params['request_id'])
+        finally:
+            os.kill(background, 9)
+        self.assertEqual((row['state'], row['reason']), ('failed', 'output_background_timeout'), row)
+        self.assertIn(diagnostic, row['output'])
+        self.assertTrue(row['output_truncated'])
+        self.assertEqual(self.git('rev-parse', 'main'), params['expected_target'])
+
+    def test_capture_cutoff_survives_a_crash_before_finalizing(self):
+        """G13B-R9: the cutoff is journaled before capture closes, so recovery reports it
+        even when the collector is gone and the spool is under the cap."""
+        session, _ = self.agent_with_work()
+        background = self.root/'background.pid'
+        blocked = self.root/'fsmonitor.pgid'
+        armed = self.root/'post-merge.done'
+        # After the merge, the result check runs the user's `git status`, which runs this
+        # fsmonitor; it holds the attempt there, after capture closed and before finalizing.
+        script = self.root/'fsmonitor.sh'
+        script.write_text(f'#!/bin/sh\nif [ -f "{armed}" ]; then ps -o pgid= -p $$ > "{blocked}"; sleep 60; fi\nexit 1\n')
+        script.chmod(0o755)
+        self.git('config', 'core.fsmonitor', str(script))
+        self.hook('post-merge', f'echo CAPTURE_BEFORE_CUTOFF; sleep 30 & echo $! > "{background}"; touch "{armed}"')
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        holder = self.wait_for(background)
+        try:
+            pgid = self.wait_for(blocked)
+            with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+                state, output_pid = db.execute('SELECT state,output_pid FROM integrations WHERE request_id=?',
+                                               (params['request_id'],)).fetchone()
+            self.assertEqual(state, 'merging')
+            self.assertNotEqual(subprocess.run(['/bin/ps', '-p', str(output_pid)], capture_output=True).returncode, 0,
+                                'collector still running')
+            self.crash_and_recover_killing(pgid)
+            row = self.wait_merge(params['request_id'])
+        finally:
+            os.kill(holder, 9)
+            self.git('config', '--unset', 'core.fsmonitor')
+        self.assertEqual((row['state'], row['reason']), ('completed', 'recovered'), row)
+        self.assertTrue(row['output_truncated'], row)
+        self.assertIn('background hook', row['detail'])
+        self.assertIn('CAPTURE_BEFORE_CUTOFF', row['output'])
+
     def test_clean_check_reports_a_dirty_target_worktree_read_only(self):
         """The Changes tab hides Merge… before confirmation when the target worktree has
         tracked changes; the check itself changes nothing and runs no fsmonitor."""
@@ -762,6 +916,41 @@ class IntegrationMergeTests(unittest.TestCase):
         self.assertEqual(self.client.call('snapshot')['integrations'], [])
         self.assertEqual(self.preflight(restored)['source_commit'], old_check['source_commit'])
         self.assertEqual(self.merge(self.request(restored))['state'], 'completed')
+
+    def test_previous_schema_5_journal_preserves_attempts_and_adds_output_identity(self):
+        archive = os.environ.get('ATLAS_PREVIOUS_MERGE_FIX_RUNTIME')
+        if not archive:
+            self.skipTest('Set ATLAS_PREVIOUS_MERGE_FIX_RUNTIME to the actual pre-R5 runtime')
+        self.client.close()
+        self.directory = self.root/'previous-schema-five'
+        original = runtime.BINARY
+        try:
+            runtime.BINARY = Path(archive)
+            self.client = runtime.Client(self.directory)
+            self.client.call('hello')
+            self.project = self.client.call('project.add', {'path': str(self.repo)})['id']
+            session, workspace = self.agent_with_work()
+            old = self.merge(self.request(session))
+            self.assertEqual(old['state'], 'completed')
+            self.client.close()
+        finally:
+            runtime.BINARY = original
+        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+            names = {r[1] for r in db.execute('PRAGMA table_info(integrations)')}
+            self.assertIn('git_pid', names)
+            self.assertNotIn('output_pid', names)
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 5)
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        preserved = self.client.call('session.integration.status', {'request_id': old['request_id']})
+        self.assertEqual(preserved, old)
+        self.commit(workspace, {'next.txt': 'commit after journal upgrade\n'})
+        new = self.merge(self.request(self.state(session['id'])))
+        self.assertEqual(new['state'], 'completed', new)
+        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+            self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0], 5)
+            self.assertTrue(all(db.execute('SELECT output_pid,output_started FROM integrations WHERE request_id=?',
+                                          (new['request_id'],)).fetchone()))
 
 if __name__ == '__main__':
     unittest.main()

@@ -36,6 +36,7 @@ fn main() {
         Some("serve") => server::run(),
         Some("supervise") => supervisor::run(),
         Some("workspace-create") => workspace::create(),
+        Some("merge-output") => merge::collect_output(),
         Some("claude-event") => {
             let _ = provider::forward_hook();
             Ok(())

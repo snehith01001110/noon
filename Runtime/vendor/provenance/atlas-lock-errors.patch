@@ -1,0 +1,52 @@
+diff --git a/iso-code/src/lock.rs b/iso-code/src/lock.rs
+index 95842e4..5e9759b 100644
+--- a/iso-code/src/lock.rs
++++ b/iso-code/src/lock.rs
+@@ -71,7 +71,7 @@ impl StateLock {
+         for attempt in 0..Self::MAX_ATTEMPTS {
+             match Self::try_acquire(lock_path, &uuid) {
+                 Ok(lock) => return Ok(lock),
+-                Err(_) => {
++                Err(WorktreeError::StateLockContention { .. }) => {
+                     // Check total timeout
+                     if start.elapsed().as_millis() as u64 >= timeout_ms {
+                         return Err(WorktreeError::StateLockContention { timeout_ms });
+@@ -84,6 +84,7 @@ impl StateLock {
+                     let sleep_ms = rand::random::<u64>() % (max_sleep + 1);
+                     std::thread::sleep(std::time::Duration::from_millis(sleep_ms));
+                 }
++                Err(error) => return Err(error),
+             }
+         }
+ 
+@@ -113,7 +114,12 @@ impl StateLock {
+             use std::os::unix::io::AsRawFd;
+             let ret = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) };
+             if ret != 0 {
+-                return Err(WorktreeError::StateLockContention { timeout_ms: 0 });
++                let error = std::io::Error::last_os_error();
++                return Err(if error.kind() == std::io::ErrorKind::WouldBlock {
++                    WorktreeError::StateLockContention { timeout_ms: 0 }
++                } else {
++                    error.into()
++                });
+             }
+         }
+ 
+@@ -333,6 +339,16 @@ mod tests {
+         drop(lock2);
+     }
+ 
++    #[test]
++    fn test_permanent_open_failure_is_not_lock_contention() {
++        let dir = setup_dir();
++        let started = std::time::Instant::now();
++        // Opening a directory as the lock file fails even when tests run as root.
++        let result = StateLock::acquire(dir.path(), 5000);
++        assert!(matches!(result, Err(WorktreeError::Io(_))));
++        assert!(started.elapsed() < std::time::Duration::from_secs(1));
++    }
++
+     #[test]
+     fn test_dead_pid_holder_yields_to_new_acquirer() {
+         // When the previous holder crashed, the kernel auto-releases flock,

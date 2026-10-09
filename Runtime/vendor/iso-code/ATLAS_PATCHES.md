@@ -11,4 +11,9 @@ Atlas then applied the patches in `../provenance/atlas-safety.patch`:
 - Fsync the containing directory after atomic state replacement.
 - Update the corruption regression test to require retained bytes and an error.
 
+G13-B recovery additionally applies `../provenance/atlas-lock-errors.patch`: preserve
+permanent lock-open/write and Unix flock errors instead of disguising them as lock
+contention. Only actual contention retries. A regression checks that opening a
+directory as a lock file returns the I/O error immediately.
+
 The package is vendored for reproducible builds, preserving MIT/Apache licenses and tests. General-purpose ISO GC, adapters, deletion, and attachment have unresolved review findings and are not exposed by Atlas. See `../../../docs/ISO.md` (from the repository root, `docs/ISO.md`) for the restricted integration contract.

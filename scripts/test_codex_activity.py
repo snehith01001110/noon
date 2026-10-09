@@ -112,7 +112,15 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertEqual(argv[0], '--no-daemon')
         self.assertEqual(len(argv), 17)
         self.assertFalse(any('bypass' in s or 'sandbox_mode' in s or 'approval_policy' in s for s in argv))
-        self.assertIn(b'PROMPT:-literal $(touch injected)', self.output(session['id']))
+        # The metadata hook can arrive before the subsequent PTY writes. Wait
+        # for the actual prompt instead of treating "working" as an output fence.
+        prompt = b'PROMPT:-literal $(touch injected)'
+        deadline = time.monotonic() + 5
+        observed = self.output(session['id'])
+        while prompt not in observed and time.monotonic() < deadline:
+            time.sleep(.02)
+            observed = self.output(session['id'])
+        self.assertIn(prompt, observed)
         self.assertFalse((workspace/'injected').exists())
         self.assertEqual(self.git('status', '--porcelain'), '')
         first_pid = self.output(session['id']).split(b'ACK:1:')[1].split(b':')[0]
