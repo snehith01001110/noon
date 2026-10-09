@@ -41,8 +41,8 @@ When the user says "keep working", "continue", "next" or similar:
 
 - **Sprint/task:** priority L08.A15 diagnostic shutdown ownership; implementation is preserved on launch-l08a15 while reviewed B4.A is integrated. Standing user-declared GPT-6.1 Sol / High override; parent selection not independently observed.
 - **Phase:** bounded B4.A independently PASS at frozen f28f10ad9788a673d2adbd3a3c7c9d15fc2daf01 by fresh /root/l06b4a_review. Parent full924 and independent settled full924, all16 archives/no required skips; signed114 and native24 passed. First independent full Codex capability refusal retained, cause unestablished. Broader reconciliation/adoption and cleanup remain pending. Handoff docs/L06B4A_HANDOFF.md.
-- **Current:** reviewed B3 remains in Current until the already verified default-ID B4.A staging is promoted after this passing review; neither build has been launched. Staging runtime fd4583212fc09919f0e7ec27fc63457bfd21c418223093a242c909f8e35947ae, strict signature verified.
-- **Next action:** finish local B4.A integration/Current promotion without launch, restore owned A15 implementation, run failing-before/passing-after shutdown and continuity gates, freeze and independently review. Then B4 explicit non-destructive reconciliation/adoption before L07 cleanup. A04 and original capability refusal remain open; no risk acceptance.
+- **Current:** reviewed B4.A sourcef28f10ad integrated local main2b61f04; verified default-ID staging promoted to build/Current/Build/Products/Debug/Atlas.app. Deep strict signature and runtime fd4583212fc09919f0e7ec27fc63457bfd21c418223093a242c909f8e35947ae verified again after promotion; never launched. Prior B3 retained in build/L06B3CurrentBeforeB4A; current-proof.json in build/L06B4a3Evidence.
+- **Next action:** restore owned A15 implementation, run failing-before/passing-after shutdown and continuity gates, freeze and independently review. Then B4 explicit non-destructive reconciliation/adoption before L07 cleanup. A04 and original capability refusal remain open; no risk acceptance.
 
 ## Sprint board / queue
 
@@ -68,7 +68,7 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 
 ## Morning handoff
 
-- **Last checkpoint:** B4.A fresh independent PASSf28f10ad; parent924/independent settled924/signed114/native24, all16 archive hashes verified/no required skips. All native and reviewer-owned processes closed. Local integration and verified staging promotion pending; A15 priority repair remains open.
+- **Last checkpoint:** B4.A fresh independent PASSf28f10ad; parent924/independent settled924/signed114/native24, all16 archive hashes verified/no required skips. All native and reviewer-owned processes closed. Local main2b61f04 and Current promotion verified without launch; A15 priority repair remains open.
 - **Goal:** user resumed campaign with continue. Existing native goal still reports paused; tools expose no resume status/action. Prior pause revoked for authorized work; no duplicate goal created and no active native status claimed. No token budget requested.
 - **Declared execution setup:** GPT-6.1 Sol / High standing override; parent observed model/effort not established by metadata. Reviewers explicitly configured with no inherited conversation. Planning user-declared Astra, effort unknown.
 - **Completed tonight:** R15 independent review/local integration/Current rebuild; original-code 836-check baseline and private native task/terminal/diff/merge/history/continuity; initial audit and reviewed diagram contract; concrete native UI/layout audit/design.

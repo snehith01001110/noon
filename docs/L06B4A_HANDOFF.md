@@ -95,3 +95,9 @@ and candidate/older controls do not erase it. A15 inherited shutdown ownership
 and A04 remain open. This verdict permits bounded local integration/Current
 promotion only; no broader recovery/cleanup or release-readiness claim. Parent
 will finish priority A15 before explicit B4.B reconciliation/adoption.
+
+Local main2b61f04 integration and Current promotion completed. Exact default-ID
+runtime fd4583212fc09919f0e7ec27fc63457bfd21c418223093a242c909f8e35947ae
+and deep strict signature verified before/after promotion; never launched.
+Prior B3 build retained in build/L06B3CurrentBeforeB4A, proof in
+build/L06B4a3Evidence/current-proof.json.
