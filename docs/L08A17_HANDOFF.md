@@ -36,7 +36,7 @@ deadline or add a fixed startup sleep. No polling of unowned or potentially reus
 descriptors.
 
 Before/after acceptance must use real native portable_pty and a deliberate private
-post-spawn scheduling delay proving the child exited before the reader starts.
+post-spawn scheduling delay with queued fast-child output before the reader starts.
 Verify literal short-command output is durable by terminal state and survives
 restart; repeated fast commands, normal live input/resize/interrupt/stop, queued/noisy
 output, short-child descendant cleanup, parent death, stdout backpressure and bounded
@@ -73,3 +73,22 @@ by an exact final marker retained at ended state and after restart. PythonRuntim
 controlled private100ms scheduling before/after, normal/full/signed/native/fresh
 review remain pending. Causal instrumentation is private fixture code, never a
 shipping delay or configuration capability.
+
+Frozen shipping/test source588b9ab (315 tracked inputs) passes strict Clippy/build
+and focused actual native Debug Runtime55. Private same100ms post-spawn queued-output
+causal copies: before2 of3 fail (original literal and repeated literal empty), after
+all3 pass (including262KiB final tail). Their logs/binary hashes are retained in
+build/L08A17aEvidence/causal-summary.json and L08A17BeforeCausal/AfterCausal.
+Instrumented copies are never shipping builds. Parent combined full1001 started
+with Runtime125 PASS; final full/native/signed/fresh review still pending. Prior
+0aee parent settled999 passed but remains NOT ACCEPTED for A17; first failures
+and later complete result both preserved.
+
+Precision correction: in the portable_pty controlling-terminal causal arm, the
+short child remains in Darwin exit-drain before last slave close (try_wait None),
+then exits0 with empty output after close. The raw non-controlling-terminal child
+was already reaped before parent close. The controlled fixture proves queued
+fast-command output is discarded before reader startup; it does not claim the
+retained controlling-terminal positive child is fully reaped before reading. The
+shipping read/drain contract is unchanged. This is a declared documentation-only
+correction after frozen588; all shipping/test inputs remain identical.
