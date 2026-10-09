@@ -274,3 +274,33 @@ genuine reset; limits and first failures documented in finding-R4.md. New frozen
 full expected999 (Python Runtime53), actual signed225, native original-path upgrade
 and fresh final review still required. Current a29 and all original native fixtures
 remain unchanged; no rejected staging may be promoted.
+
+
+## Frozen9d8 acceptance in progress
+
+Final source9d8d96a0bb2a56944e1676a8984b8e6ef8e617ad/313 inputs independently
+verified. Parent fresh full999 in build/L06B4B1eEvidence; Runtime125/ISO231 and
+PythonRuntime53 pass; remaining gate ongoing. Prior frozen0a2 full987 completed0
+but remains NOT ACCEPTED for R4; summary/first logs retained.
+
+Actual isolated signed E deep strict signature/all313 inputs PASS, runtime
+74ea4e1f60dcdb95b3724d4d0bd69c823f7e67ff30fa7d369832c2a37c51377c.
+Actualsigned225 running (includes PythonRuntime53 and reconciliation47). Fresh
+reviewer's own17 methods across12 targeted suites pass actualsignedE. Its first
+unchanged9d8 full stopped on launcher AF_UNIX socket path length (114B); exact
+failing method passes with shorter ownedroot E/t (101B), and confined full rerun
+continues. Original first log/exit and cause evidence retained; not a source or
+assertion change, not a first-attempt full PASS claim.
+
+Fresh original-path actual A16→signed E explicit recovery23/native23 PASS at
+build/L06B4B1CNativeEvidence. Original base19bbd54067, Session IDs, ISO historical
+owner/UUID/date, worktree inodes/actual Git Locked branches, output/history/draft
+and source heads/status preserved. GUI navigation, requested read-only Check merge
+and restart retain exact afterCLI/beforeQuit/stopped/final DB/ISO/lock snapshots.
+No automatic provider/session restart. Fourteen screenshot/AX captures. Own app/
+runtime/diagnostic PIDs21317,21334,63657,63697,71198 and ownCLI closed; production5372
+unchanged. First immediate final Quit proof ran before asynchronous closure; its
+premature snapshot/limitation retained. Bounded exact-owned-PID wait, without
+signals, then final closed-state snapshot and verification passed. Current a29
+unchanged. Final fulls/signed225/freshreview and default staging still outstanding;
+no acceptance, local main integration or Current promotion yet.
