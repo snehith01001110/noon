@@ -155,3 +155,20 @@ and exact five cleanup/crash controls PASS. Parent full1005 session7947 and inde
 13731 both Runtime125 PASS before D xcode/controlled final private100ms scheduling
 builds start. Final signed231/native/staging/review still pending. Root doc-only
 checkpoints after this freeze do not change shipping/test inputs.
+
+Final private signed D runtimea5bc0947/source316 deep strict verified. Native original
+A16-path upgradeCLI23/native23 PASS with all legacy history/base/owner/Locked/source
+proof preserved across restart and all owned GUI/CLI PIDs closed. Terminalnative23
+PASS: actual GUI literal /bin/echo ended0 exact durable output/no injection; noisy
+SIGTERM-ignoring shell rendered, native Stop Sessions and Quit confirmation honored,
+all owned app/runtime/supervisor/child closed7.245s after confirmation under concurrent
+tests; restart retains Interrupted identity/base/output without automatic launch.
+First8s poll preceded confirmation and failed; original poll+alert retained as a
+harness boundary, not a shutdown failure. Read-only helper column/indentation and
+capture routing errors corrected with original receipts, no changed assertions.
+Evidence build/L08A17DNativeEvidence and DTerminalNativeEvidence. Independent audits
+PASS both native paths/staging. Defaultstage L08A17CurrentFinal exact316/deepstrict/all4
+hashes/runtimea5bc matches tested D; never launched/promoted. Final full1005 parent7947
+and independent13731 plus signed231 parent97854/final source review still pending.
+Final controlled same100ms private D queued-output3 PASS; before2 failures retained,
+dEvidence/final-causal-summary.json. No shipping delay or longer output deadline.
