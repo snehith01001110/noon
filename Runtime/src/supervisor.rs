@@ -235,6 +235,11 @@ fn run_owned() -> Result<()> {
         command.env_remove(name);
     }
     worktree.validate(&identity)?;
+    // Provider version/help probes may execute arbitrary installed code. Recheck
+    // the original retained owner after those probes and before any PTY spawn.
+    if iso_code::restricted::created_owner(&owner_record.intent)? != owner_record {
+        anyhow::bail!("Atlas ownership changed during provider probes; workspace retained");
+    }
     let child = pair.slave.spawn_command(command)?;
     drop(launch_lock);
     let pid = child.process_id().context("PTY child has no PID")? as i32;

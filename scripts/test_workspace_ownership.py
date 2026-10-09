@@ -6,6 +6,7 @@ from pathlib import Path
 import shlex
 import sqlite3
 import subprocess
+import time
 import unittest
 import uuid
 from contextlib import contextmanager
@@ -126,6 +127,22 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual((external/'sentinel').read_bytes(),b'keep')
         self.assertFalse(Path(session['workspace']).exists())
 
+    def test_invalid_state_shapes_and_versions_refuse_without_rewrite(self):
+        for value in [None,[],{'unknown_only':1},{'schema_version':'99'},{'version':1,'worktrees':'wrong'},{'schema_version':2,'version':1,'active_worktrees':{}},{'schema_version':2,'repo_id':'missing-map','last_modified':'2026-01-01T00:00:00Z'}]:
+            data=self.write_state(value);session,_=self.launch();self.wait_state(session['id'],{'failed'})
+            self.assertEqual((self.iso/'state.json').read_bytes(),data)
+            self.assertFalse(Path(session['workspace']).exists())
+        self.assertEqual(self.git('status','--porcelain'),'')
+
+    def test_supported_v1_preserves_unknown_fields_and_legacy_entries(self):
+        value=self.empty_state();branch='legacy-v1'
+        entry=dict(path=str(self.root/'retained-v1'),branch=branch,base_commit=self.git('rev-parse','HEAD'),state='Locked',created_at='2020-01-01T00:00:00Z',last_activity=None,creator_pid=99999999,creator_name='Legacy',session_uuid=str(uuid.uuid4()),adapter=None,setup_complete=False,port=None,future_entry={'keep':True})
+        value=dict(version=1,repo_id=value['repo_id'],worktrees={branch:entry},future_v1={'opaque':7})
+        self.write_state(value);session,_=self.launch();self.wait_state(session['id'],{'exited'})
+        after=self.metadata();self.assertEqual(after['schema_version'],2)
+        self.assertEqual(after['active_worktrees'][branch],entry)
+        self.assertEqual(after['future_v1'],{'opaque':7})
+
     def test_state_file_symlink_never_rewrites_external_metadata(self):
         external=self.root/'unrelated.json';external.write_text(json.dumps(self.empty_state()));before=external.read_bytes()
         self.iso.mkdir();(self.iso/'state.json').symlink_to(external)
@@ -206,6 +223,38 @@ class OwnershipTests(unittest.TestCase):
         self.write_state(initial);retained=self.iso.with_name('retained-iso');self.iso.rename(retained)
         result=subprocess.run([str(runtime.BINARY),'supervise'],input=json.dumps(spec).encode()+b'\n',capture_output=True,timeout=15)
         self.assertNotEqual(result.returncode,0);self.assertFalse(marker.exists());self.assertFalse(self.iso.exists())
+
+    def test_owner_mutation_during_provider_probe_prevents_pty_spawn(self):
+        session,_=self.launch();ended=self.wait_state(session['id'],{'exited'})
+        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+            repository=json.loads(db.execute('SELECT value FROM metadata WHERE key=?',('repository_identity:'+self.project,)).fetchone()[0])
+        worktree=self.worktree_binding(ended);initial=self.metadata();owner=initial['active_worktrees'][ended['branch']]['atlas_owner'];statepath=self.iso/'state.json'
+        for mutation in ['valid','remove','future']:
+            self.write_state(initial);modified=json.loads(json.dumps(initial))
+            if mutation=='remove':del modified['active_worktrees'][ended['branch']]['atlas_owner']
+            if mutation=='future':modified['active_worktrees'][ended['branch']]['atlas_owner']['version']=99
+            replacement=self.root/('replacement-'+mutation+'.json');replacement.write_text(json.dumps(modified))
+            launched=self.root/('launch-'+mutation);probed=self.root/('probe-'+mutation);program=self.root/('claude-'+mutation)
+            program.write_text('#!/bin/sh\nif [ "$1" = --version ]; then\ncp '+shlex.quote(str(replacement))+' '+shlex.quote(str(statepath))+'\nprintf probe > '+shlex.quote(str(probed))+'\nprintf "2.1.289 (Claude Code)"\nexit 0\nfi\nprintf launched > '+shlex.quote(str(launched))+'\n');program.chmod(0o755)
+            spec=dict(ended,program=str(program),args=[],provider='Claude Code',integration='claude_hooks',repository_identity=repository,worktree_identity=worktree,git_common_dir=repository['common']['path'],atlas_owner_record=owner)
+            process=subprocess.Popen([str(runtime.BINARY),'supervise'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
+            try:
+                process.stdin.write(json.dumps(spec).encode()+b'\n');process.stdin.flush()
+                deadline=time.monotonic()+5
+                while process.poll() is None and not launched.exists() and time.monotonic()<deadline:time.sleep(.02)
+                process.stdin.close();process.wait(timeout=8)
+                out=process.stdout.read();err=process.stderr.read()
+                self.assertTrue(probed.exists(),(mutation,out,err))
+                self.assertEqual(launched.exists(),mutation=='valid',(mutation,out,err))
+                if mutation!='valid':
+                    self.assertNotEqual(process.returncode,0)
+                    self.assertNotIn(b'"kind":"started"',out)
+                    self.assertEqual(json.loads(statepath.read_bytes()),modified)
+            finally:
+                if process.poll() is None:process.kill();process.wait()
+                for stream in [process.stdin,process.stdout,process.stderr]:stream.close()
+        self.assertEqual(self.state(ended['id'])['base_commit'],ended['base_commit'])
+        self.assertEqual(self.git('status','--porcelain'),'')
 
     @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_OWNERSHIP_RUNTIME'),'actual reviewed pre-owner archive required')
     def test_actual_legacy_upgrade_and_downgrade_keep_owner_baseline_history(self):

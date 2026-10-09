@@ -27,3 +27,16 @@ observer/provider probes and PTY. New paired valid/invalid direct-supervisor fix
 covers missing/future/Creating ownership and missing metadata without recreation.
 Existing A12 negative supervisor fixtures now include valid owner evidence so their
 filesystem refusal cannot pass merely because the added owner field is missing.
+
+Candidate c/a3734e1 first full899 PASS with15 archives/no migration skips and four
+optional ISO stress ignores; source296 inputs unchanged. This does not close review:
+fresh reviewer independently reproduced R1 malformed state shape/version silently
+defaulting to v1/empty and overwriting original bytes (five exact-c fixtures), and
+R2 missing/future owner introduced during fake Claude version probe still reaching
+actual PTY provider spawn. Valid paired controls included. Evidence
+`build/L06B3ReviewEvidence/shapes-c.json`, `owner-during-probe-c.json`, `findings.md`.
+Parent fixes explicit supported integer schema/object/versioned-map validation,
+preserving supported v1/unknown fields, and exact frozen owner revalidation after
+all probes immediately before PTY spawn. New mkdir parent directory is fsynced so
+the state-home entry is durable before Creating/Git; source durability concern has
+no crash reproduction. Fresh final gate/native/review remain required.

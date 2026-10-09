@@ -97,6 +97,25 @@ mod tests {
         assert_eq!(fs::read(&external).unwrap(), b"sentinel");
     }
     #[test]
+    fn invalid_shapes_versions_and_map_types_never_initialize_empty_state() {
+        let (_tmp, owner) = fixture();
+        let store = Store::open(&owner).unwrap();
+        let path = store.home.path.join("state.json");
+        for value in [
+            serde_json::Value::Null,
+            serde_json::json!([]),
+            serde_json::json!({"unknown":1}),
+            serde_json::json!({"schema_version":"99"}),
+            serde_json::json!({"version":1,"worktrees":"invalid"}),
+            serde_json::json!({"schema_version":2,"version":1,"active_worktrees":{}}),
+        ] {
+            let bytes = serde_json::to_vec(&value).unwrap();
+            fs::write(&path, &bytes).unwrap();
+            assert!(store.update(|_| Ok(())).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+    #[test]
     fn home_temp_and_lock_symlinks_refuse_without_external_write() {
         let (_tmp, owner) = fixture();
         let external = owner.data.path.join("external");
@@ -380,6 +399,9 @@ impl Store {
             {
                 return Err(std::io::Error::last_os_error().into());
             }
+            if rc == 0 {
+                parent.sync_all()?;
+            }
         }
         common.validate()?;
         let directory = open_directory(&home_path)?;
@@ -438,6 +460,25 @@ impl Store {
         }
         let raw: serde_json::Value = serde_json::from_slice(&bytes)
             .map_err(|e| invalid(format!("Invalid ISO state; retained: {e}")))?;
+        let object = raw.as_object().ok_or_else(|| {
+            invalid("ISO state must be an object with an explicit supported version; retained")
+        })?;
+        let version = match (object.get("schema_version"), object.get("version")) {
+            (Some(v), None) | (None, Some(v)) => v.as_u64(),
+            (Some(a), Some(b)) if a == b => a.as_u64(),
+            _ => None,
+        }
+        .filter(|v| matches!(v, 1 | 2))
+        .ok_or_else(|| {
+            invalid("ISO state requires an explicit supported integer version; retained")
+        })?;
+        if (version == 1 && !raw["worktrees"].is_object())
+            || (version == 2 && !raw["active_worktrees"].is_object())
+        {
+            return Err(invalid(
+                "ISO state requires its versioned worktree map; retained",
+            ));
+        }
         // General enum decoding degrades unknown states to Broken. Restricted writers
         // must preserve those original bytes instead of rewriting future semantics.
         for bucket in ["active_worktrees", "worktrees"] {
@@ -462,7 +503,7 @@ impl Store {
                 }
             }
         }
-        let legacy_extra = if raw["version"] == 1 || raw["schema_version"] == 1 {
+        let legacy_extra = if version == 1 {
             raw.as_object()
                 .map(|o| {
                     o.iter()
