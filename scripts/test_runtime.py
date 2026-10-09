@@ -3,6 +3,7 @@
 No installed agent is invoked and no user repository is modified.
 """
 import base64
+from contextlib import closing
 import errno
 import json
 import os
@@ -365,6 +366,117 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn(b'data preserved',result.stderr)
         self.assertFalse(path.exists())
         self.assertEqual({p:p.read_bytes() for p in before},before)
+    def test_invalid_retained_wal_header_preserves_entire_family(self):
+        self.client.close()
+        family={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        bad_magic=bytearray(family['-wal']);bad_magic[0]^=1
+        bad_checksum=bytearray(family['-wal']);bad_checksum[24]^=1
+        for index,invalid in enumerate((b'corrupted WAL',bytes(bad_magic),bytes(bad_checksum))):
+            with self.subTest(header=index):
+                directory=self.root/('bad-wal-header-'+str(index));directory.mkdir();expected=dict(family);expected['-wal']=invalid
+                for suffix,value in expected.items():(directory/('atlas.sqlite3'+suffix)).write_bytes(value)
+                result=subprocess.run([str(BINARY),'serve','--data-dir',str(directory)],input=b'',capture_output=True,timeout=8)
+                self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
+                self.assertEqual({suffix:(directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in expected},expected)
+    def test_corrupt_complete_committed_wal_frame_preserves_entire_family(self):
+        self.client.close();wal=self.directory/'atlas.sqlite3-wal';value=bytearray(wal.read_bytes())
+        size=int.from_bytes(value[8:12],'big')+24
+        committed=[offset for offset in range(32,len(value)-size+1,size) if value[offset+8:offset+16]==value[16:24] and int.from_bytes(value[offset+4:offset+8],'big')]
+        self.assertTrue(committed);value[committed[-1]+24+20]^=1;wal.write_bytes(value)
+        before={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        result=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=8)
+        self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
+        self.assertEqual({suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in before},before)
+    def damaged_commit_field(self, field):
+        self.client.close();wal=self.directory/'atlas.sqlite3-wal';value=bytearray(wal.read_bytes());size=int.from_bytes(value[8:12],'big')+24
+        committed=[offset for offset in range(32,len(value)-size+1,size) if value[offset+8:offset+16]==value[16:24] and int.from_bytes(value[offset+4:offset+8],'big')]
+        self.assertTrue(committed)
+        if field=='marker':value[committed[-1]+4:committed[-1]+8]=bytes(4)
+        else:value[committed[-1]+8]^=1
+        wal.write_bytes(value);before={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        result=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=8)
+        self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
+        self.assertEqual({suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in before},before)
+    def test_zeroed_committed_wal_marker_refuses_with_original_index(self):
+        self.damaged_commit_field('marker')
+    def test_changed_committed_wal_salt_refuses_with_original_index(self):
+        self.damaged_commit_field('salt')
+    def test_valid_wal_with_missing_or_torn_index_retains_project(self):
+        self.client.close();family={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        for index,shm in enumerate((None,b'torn index')):
+            with self.subTest(index=index):
+                directory=self.root/('rebuild-index-'+str(index));directory.mkdir()
+                for suffix in ('','-wal'):(directory/('atlas.sqlite3'+suffix)).write_bytes(family[suffix])
+                if shm is not None:(directory/'atlas.sqlite3-shm').write_bytes(shm)
+                other=Client(directory)
+                try:self.assertEqual(other.call('snapshot')['projects'][0]['id'],self.project)
+                finally:other.close()
+    def test_valid_wal_with_partial_uncommitted_tail_retains_project(self):
+        self.client.close();wal=self.directory/'atlas.sqlite3-wal';value=wal.read_bytes();size=int.from_bytes(value[8:12],'big')+24
+        tail=bytearray(value[-size:]);tail[4:8]=bytes(4);wal.write_bytes(value+tail[:size//2])
+        self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+    def test_valid_wal_with_stale_reset_tail_retains_project(self):
+        self.client.close();wal=self.directory/'atlas.sqlite3-wal';value=wal.read_bytes();size=int.from_bytes(value[8:12],'big')+24
+        tail=bytearray(value[-size:]);tail[8]^=1;tail[24+20]^=1;wal.write_bytes(value+tail)
+        self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+    def test_checkpoint_truncate_then_restart_retains_project(self):
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            result=db.execute('PRAGMA wal_checkpoint(TRUNCATE)').fetchone();self.assertEqual(result[0],0)
+        self.assertEqual((self.directory/'atlas.sqlite3-wal').stat().st_size,0)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+        self.client.close();self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+    def test_committed_wal_after_runtime_kill_retains_project(self):
+        self.client.process.kill();self.client.process.wait(timeout=5);self.client.close()
+        self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+    def create_spilled_rollback_tail(self):
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            db.execute('PRAGMA wal_autocheckpoint=0');db.execute('PRAGMA cache_size=5');db.execute('PRAGMA cache_spill=ON')
+            db.execute('CREATE TABLE rollback_fixture(id INTEGER PRIMARY KEY,value TEXT)')
+            db.executemany('INSERT INTO rollback_fixture VALUES(?,?)',[(i,'committed-'+('a'*2000)) for i in range(100)]);db.commit()
+            wal=self.directory/'atlas.sqlite3-wal';committed_size=wal.stat().st_size
+            db.execute('UPDATE rollback_fixture SET value=?',('uncommitted-'+('b'*2000),))
+            self.assertGreater(wal.stat().st_size,committed_size,'Real rollback spill frames required')
+            db.rollback();db.execute('UPDATE rollback_fixture SET value=? WHERE id=0',('small-commit-'+('c'*2000),));db.commit()
+    def test_spilled_rollback_wal_tail_after_smaller_commit_retains_data(self):
+        self.create_spilled_rollback_tail()
+        original=self.client.call('snapshot');self.client.close();self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'],original['projects'])
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT value FROM rollback_fixture WHERE id=0').fetchone()[0],'small-commit-'+('c'*2000))
+            self.assertEqual(db.execute('SELECT value FROM rollback_fixture WHERE id=1').fetchone()[0],'committed-'+('a'*2000))
+    def test_unverifiable_index_cannot_authorize_complete_rollback_tail(self):
+        self.create_spilled_rollback_tail();self.client.close();(self.directory/'atlas.sqlite3-shm').write_bytes(b'torn index')
+        before={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        result=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=8)
+        self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
+        self.assertEqual({suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in before},before)
+    def test_real_restart_checkpoint_tail_and_missing_index_preservation(self):
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            db.execute('PRAGMA wal_autocheckpoint=0');db.execute('CREATE TABLE reset_fixture(id INTEGER PRIMARY KEY,value TEXT)')
+            db.executemany('INSERT INTO reset_fixture VALUES(?,?)',[(i,'initial-'+('a'*2000)) for i in range(100)]);db.commit()
+            self.assertEqual(db.execute('PRAGMA wal_checkpoint(RESTART)').fetchone()[0],0)
+            db.execute('UPDATE reset_fixture SET value=? WHERE id=0',('new-epoch',));db.commit()
+        self.client.close();family={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        wal=family['-wal'];size=int.from_bytes(wal[8:12],'big')+24
+        self.assertGreater(len(wal),32+size)
+        self.assertNotEqual(wal[32+size+8:32+size+16],wal[16:24],'Actual older-salt frames required')
+        directory=self.root/'valid-reset-copy';directory.mkdir()
+        for suffix,value in family.items():(directory/('atlas.sqlite3'+suffix)).write_bytes(value)
+        other=Client(directory)
+        try:
+            self.assertEqual(other.call('snapshot')['projects'][0]['id'],self.project)
+            with closing(sqlite3.connect(directory/'atlas.sqlite3')) as db:
+                self.assertEqual(db.execute('SELECT value FROM reset_fixture WHERE id=0').fetchone()[0],'new-epoch')
+        finally:other.close()
+        (self.directory/'atlas.sqlite3-shm').unlink()
+        result=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=8)
+        self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
+        self.assertFalse((self.directory/'atlas.sqlite3-shm').exists())
+        for suffix in ('','-wal'):self.assertEqual((self.directory/('atlas.sqlite3'+suffix)).read_bytes(),family[suffix])
     def test_schema_upgrade_retains_projects(self):
         self.client.close()
         db=sqlite3.connect(self.directory/'atlas.sqlite3')

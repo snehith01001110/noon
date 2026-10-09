@@ -206,3 +206,71 @@ Final HeaderMissingFinal strict Clippy/build and all four focused header methods
 PASS. Final recovery47 PASS with all18 archive hashes verified; source freeze follows.
 Final candidate runtime555396fe91c696404330565890f5da3f4807c56bcdcc780e9cd13db55a8f9f6c;
 header-missing-final-after.log and header-missing-final-recovery.log retained.
+
+
+## R4 retained WAL integrity follow-up
+
+Fresh reviewer independently damaged a retained WAL header, then a fully present
+committed frame payload without updating its checksum. HeaderMissingFinal accepted
+startup and returned empty Projects rather than the original Project. Main-header
+checks alone are insufficient while committed records remain in a retained WAL.
+Frozen0a2 parent full continues as preserved evidence, NOT ACCEPTED for this finding;
+no D build/native acceptance or promotion. Reviewer's exact fixtures/positive
+controls and finding remain in build/L06B4B1FinalReviewEvidence.
+
+Parent adds a read-only pre-SQLite WAL check against the bundled SQLite format:
+regular no-follow nonblocking file, 32-byte header magic/version/page size and
+checksum, rolling checksums for complete frames from the active salt epoch.
+Keep at most one64KiB page in memory; scan only the captured length with a five-
+second budget and refuse changed named identity/length. Complete active-epoch
+checksum damage refuses before SQLite may discard committed history. Incomplete
+trailing frames and old-salt reset tails remain normal SQLite recovery cases.
+This does not claim immunity to arbitrary external writes between checks or a
+separate cryptographic authenticity guarantee for SQLite data.
+
+Six permanent methods cover malformed header (short/magic/checksum), a damaged
+complete committed frame, valid incomplete uncommitted tail, stale reset tail,
+explicit TRUNCATE checkpoint/restart and actual SIGKILL with committed Project
+retention. HeaderMissingFinal causal run fails three header variants and the frame
+case; all four compatibility controls pass. Actual signed2d3 causal header/frame
+failures separately retained. Evidence CandidateEvidence/wal-before.log,
+wal-before-source.json and wal-signed-before.log. Final strict lint/build and ten
+focused startup checks plus recovery47 are running before another source freeze.
+Final full expected993, actual signed219 including Runtime47, native upgrade and
+fresh independent acceptance remain required. Current a29 unchanged.
+
+
+## R4 final index-assisted boundary and compatibility evidence
+
+The first full-frame validator rejected a real SQLite spill→ROLLBACK→smaller
+COMMIT sequence: complete same-salt uncommitted tail frames remain physically
+present with stale checksums. Parent permanent reproduction fails WalFinal and
+passes the revised validator; first failure and independent fixtures retained.
+The next marker-only validator accepted a damaged final commit marker (zeroed
+page count) and a damaged final salt, losing the original Project. Both independently
+reproduced and permanent parent cases fail WalRollbackFinal; no acceptance of
+those intermediates. Earlier focused14/47 successes do not erase these findings.
+
+Final code uses an optional SQLite index commit hint only when both48-byte copies
+agree, the native-endian checksum/version/init/page-size/checksum-endian and raw
+salt match this exact WAL epoch. Verify complete WAL frames through that recorded
+mxFrame, final page-count marker and final checksum. Missing physical committed
+frames, early salt stop or checksum/marker contradiction refuses before SQLite
+opens any family file. Later same-salt rollback spill and older-salt reset tails
+are allowed only beyond that verified boundary without a subsequent corrupt commit.
+Missing/torn index remains accepted for a fully valid active WAL. It cannot authorize
+an ambiguous corrupt complete or older-salt tail; that case stays unavailable with
+all artifacts retained rather than silently losing history. This deliberate bound
+is not a claim every recoverable missing-index tail automatically reopens.
+
+Fresh WalIndexFinal strict Clippy/build PASS. Focused14 startup checks PASS plus
+recovery47/all18 PASS; additional actual rollback, ambiguous torn-index refusal,
+genuine RESTART checkpoint→smaller commit with older-salt frames and missing-index
+byte/path preservation checks PASS. Sixteen unique focused startup methods covered.
+Evidence CandidateEvidence/wal-index-after.log, wal-index-recovery.log,
+wal-index-after-binary.json and wal-index-extra.log. Reviewer independently passes
+rollback, payload/header damage, marker/salt damage, valid/partial-tail controls and
+genuine reset; limits and first failures documented in finding-R4.md. New frozen
+full expected999 (Python Runtime53), actual signed225, native original-path upgrade
+and fresh final review still required. Current a29 and all original native fixtures
+remain unchanged; no rejected staging may be promoted.

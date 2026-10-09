@@ -86,6 +86,13 @@ runtime startup can own a legitimately restored original family. Before SQLite
 opens existing data, an invalid/truncated main header or an empty/missing main
 with retained sidecar data refuses and preserves the family. Genuinely new empty
 or absent databases without retained sidecar data continue to initialize.
+Nonempty retained WAL headers and committed-frame checksums are verified read-only
+before SQLite opens them. A duplicated/checksummed matching index can identify
+the original committed boundary, including damaged markers or salts. Incomplete
+trailing frames and verified later rollback/reset tails retain normal recovery
+behavior. A missing/torn index permits fully valid WAL data but cannot authorize
+discarding an ambiguous bad complete or old-salt tail; preserve it as unavailable.
+The streaming scan has a five-second budget and holds at most one64KiB page.
 
 Before changing ISO, a FULL-synchronous SQLite transaction commits any missing
 original baseline, workspace proof and bounded version1 prepared intent in
