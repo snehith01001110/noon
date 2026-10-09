@@ -198,3 +198,10 @@ Parent native operations were independently audited from evidence/copied databas
 Standing user-declared GPT-6.1 Sol / High override; observed setup unknown.
 Local fast-forward integration and verified default-ID staging promotion follow;
 no production or Current launch is authorized or needed.
+
+Accepted source locally integrated main4a7bb13; final Current promoted without
+launch. Deep strict signature/all4 hashes/runtimea5bc verified after promotion,
+previous a29 preserved `build/L08A16CurrentBeforeB4B1`. Production PID/start/command
+unchanged. Receipt `build/L08A17dEvidence/current-proof.json`; first promotion
+harness docs-equality guard corrected before any mutation, retained separately.
+Next action B4.B2 explicit legacy adoption; no campaign/release completion claim.
