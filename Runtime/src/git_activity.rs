@@ -7,6 +7,7 @@ use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     fs::{self, OpenOptions},
     io::Read,
+    os::fd::AsRawFd,
     os::unix::{
         fs::{MetadataExt, OpenOptionsExt},
         net::UnixDatagram,
@@ -23,6 +24,10 @@ use std::{
 const FILE_LIMIT: usize = 1024;
 const TRACKING_LIMIT: usize = 256;
 const PACKET_LIMIT: usize = 8192;
+// Git disables its destination after a datagram write error. The macOS default
+// 4 KiB receive buffer can lose a normal command's completion during a short
+// receiver scheduling pause. Reserve a bounded burst allowance per observer.
+const TRACE_RECEIVE_BUFFER: libc::c_int = 64 * 1024;
 const COMPLETED_LIMIT: usize = 4096;
 // The final self-observation proves Git used this exact ordered environment list.
 // Earlier repository-redirection fields veto attribution; their values are never kept.
@@ -472,6 +477,26 @@ pub struct Observer {
     pub trace_environment: Option<(String, String)>,
     next_poll: Instant,
 }
+fn bind_trace_socket(path: &Path) -> std::io::Result<UnixDatagram> {
+    let socket = UnixDatagram::bind(path)?;
+    // SAFETY: the descriptor is live, the option points to an initialized c_int,
+    // and its byte length matches the value. setsockopt does not retain it.
+    let result = unsafe {
+        libc::setsockopt(
+            socket.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_RCVBUF,
+            (&TRACE_RECEIVE_BUFFER as *const libc::c_int).cast(),
+            std::mem::size_of::<libc::c_int>() as libc::socklen_t,
+        )
+    };
+    if result != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    socket.set_read_timeout(Some(Duration::from_millis(20)))?;
+    Ok(socket)
+}
+
 impl Observer {
     pub fn new(root: &Path, common: &Path) -> Result<Self> {
         let binding = Binding::new(root, common)?;
@@ -479,8 +504,7 @@ impl Observer {
             .prefix("atlas-git-")
             .tempdir_in("/tmp")?;
         let socket_path = directory.path().join("trace.sock");
-        let socket = UnixDatagram::bind(&socket_path)?;
-        socket.set_read_timeout(Some(Duration::from_millis(20)))?;
+        let socket = bind_trace_socket(&socket_path)?;
         let stop = Arc::new(AtomicBool::new(false));
         let trace_pressure = Arc::new(AtomicBool::new(false));
         let status_pressure = Arc::new(AtomicBool::new(false));
@@ -680,6 +704,38 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::process::Command;
+    // macOS reports ENOBUFS rather than blocking a Git datagram writer when the
+    // receiver is temporarily unscheduled. Linux also has a separate packet-
+    // count cap, so this regression exercises the affected supported platform.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn trace_socket_retains_completion_through_an_undrained_command_burst() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("trace.sock");
+        let receiver = bind_trace_socket(&path).unwrap();
+        let sender = UnixDatagram::unbound().unwrap();
+        sender.set_nonblocking(true).unwrap();
+        let packets: Vec<_> = (0..49)
+            .map(|sequence| {
+                serde_json::to_vec(&json!({
+                    "event": if sequence == 48 { "exit" } else { "data" },
+                    "sequence": sequence,
+                    "padding": "x".repeat(450)
+                }))
+                .unwrap()
+            })
+            .collect();
+        // No receive worker runs until the whole command, including its exit,
+        // has been sent. This models a scheduler pause without timing sleeps.
+        for packet in &packets {
+            assert_eq!(sender.send_to(packet, &path).unwrap(), packet.len());
+        }
+        let mut buffer = [0; PACKET_LIMIT + 1];
+        for packet in packets {
+            let count = receiver.recv(&mut buffer).unwrap();
+            assert_eq!(&buffer[..count], packet);
+        }
+    }
     fn fixture() -> (tempfile::TempDir, Binding) {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().canonicalize().unwrap();

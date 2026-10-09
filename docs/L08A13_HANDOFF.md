@@ -1,0 +1,11 @@
+# L08.A13 bounded Trace2 transport repair
+
+Priority source on launch-l08a13 from reviewed main777f504; paused UI source remains on launch-l05b and is excluded. Standing user-declared GPT-6.1 Sol / High override; parent active setup not independently observed. No final acceptance or review PASS yet.
+
+Independent stock runtime / real-Git failure and causal receive-capacity control: build/L05BReviewEvidence/finding-R3-trace-transport.md, trace-wire-causal-control.json. Git disables destination after ENOBUFS; default4KiB can lose completion during brief receiver stalls. Request64KiB per observer through checked setsockopt; failure propagates through existing advisory-unavailable setup. Keep20ms receive timeout,8KiB packet limit, trust/parser, status sampling, queue/tracking limits, environment preservation and PTY ownership unchanged. Finite capacity remains partial observation, not an audit or arbitrary-load guarantee.
+
+Mac-specific behavioral regression sends49 bounded packets including exit before draining; default4KiB fails, candidate should preserve exact ordered bytes. Mac platform scope reflects the affected ENOBUFS semantics; Linux has an additional independent datagram packet-count cap. Source-independent paused real-Git control supplements this unit.
+
+Prerequisite L11.B.2 b0c92b8 corrects fixture setup only: age/refresh unchanged README before introducing filter, explicitly renormalize, assert uppercase HEAD/index before session; existing clean/dirty/status/withheld/input/recovery assertions unchanged. Independent original4/4 failure and control4/4 pass/Git-only evidence build/GitFilterReviewEvidence/REPORT.md. Parent targeted3/3 PASS against reviewed signed A12 runtime. First guessed embedded binary Resources path failed before any runtime launch; preserved build/L11B2Evidence/targeted-first-wrong-binary-path.log, corrected MacOS path targeted.log.
+
+Required: frozen exact source/input manifest, regression-before/after, full L11 gate with14 verified archives/no migration skips, formatting/strict lint, signed isolated native + embedded checks/private session continuity, fresh independent review. Preserve all failing logs. No main/Current integration until acceptance and review pass; no production launch/push.
