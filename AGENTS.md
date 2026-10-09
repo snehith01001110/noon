@@ -4,6 +4,18 @@
 
 [docs/WORKTABLE.md](docs/WORKTABLE.md) tracks the current task, phase, next action and what is waiting on the user. When the user says "keep working", "continue" or similar without further instructions, follow its **How to resume** steps. Update it before ending each chat.
 
+## Autonomous launch campaign — October 9, 2026
+
+The user asked for the full launch/UI/systems-diagram/ISO campaign to be runnable overnight by starting a new session and saying **"continue"**, without pasting another prompt. The campaign contract, sprint order, tickets L01–L11, verification requirements and persistent-goal objective are in the worktable. This is an execution request across eligible tickets, not a request to produce another plan or complete only one ticket and wait.
+
+- **Model override:** the user selected **GPT-6.1 Sol / High** for campaign execution and explicitly overrode model recommendations. This standing override covers G13B-R15 review, its necessary repairs, L01–L11, their subtickets and all implementation/design/review phases in this campaign across resumed sessions. Do not ask for model/effort confirmation or switch models to satisfy historical tags. Record the declared setup and override; only describe model/effort as observed when session metadata establishes them. The planning session was user-declared Astra; no planning effort was declared.
+- **Continuation:** when invoked with "continue", follow the worktable's persistent-goal bootstrap if supported, then inspect, implement, test, review, checkpoint and take the next eligible task. The user asked for this overnight continuation scaffolding; do not start the campaign during the documentation-only setup session.
+- **Independent reviews:** for this campaign, delegate required independent reviews to a **fresh subagent with no inherited conversation** that did not implement the change. Use GPT-6.1 Sol / High, supply the frozen commit, task contract, evidence location and repository instructions, and ask it to inspect the source independently. This instruction authorizes review delegation, not multiple implementation agents editing the shared checkout. The parent owns integration and worktable updates; reviewers write only isolated evidence and report findings. If this capability is unavailable, retain the review gate and continue independent eligible tasks.
+- **Verification:** thoroughly test existing behavior as well as every new change. Follow L11's baseline, per-change and final regression requirements. Passing compilation, aggregate test counts or UI screenshots alone do not establish acceptance.
+- **Boundaries:** work within the Atlas project; use isolated bundles, private app data and disposable fixtures. Normal tools/SDKs may be used. Do not touch other project checkouts, interrupt user sessions, launch production, push or publish. Existing human/credential restrictions remain.
+
+This campaign-specific model override takes precedence over the warning procedure below and historical execution-guide tags for the covered work. Fresh review and acceptance gates remain required. Outside this campaign, the normal model-check procedure applies.
+
 ## Autonomy
 
 The user asked (October 9, 2026) that agents work without asking for approval and contact them only when needed. This applies to every session in this repository.
@@ -15,7 +27,7 @@ The user asked (October 9, 2026) that agents work without asking for approval an
 
 ## Implementation entry point
 
-Read [the product plan](docs/PLAN.md) and [the graph workspace execution guide](docs/GRAPH_WORKSPACE_IMPLEMENTATION.md) before starting the graph redesign. Use the task IDs G01–G12, their dependencies, and their acceptance checks. Work on one task at a time unless the user explicitly requests a broader scope.
+Read [the product plan](docs/PLAN.md) and [the graph workspace execution guide](docs/GRAPH_WORKSPACE_IMPLEMENTATION.md) before starting the graph redesign. Use the task IDs, dependencies and acceptance checks in the guide; the launch campaign additionally uses L01–L11 and the sprint order in the worktable. Work on one implementation task at a time while continuing through the user-authorized campaign.
 
 ## Model check before each task
 

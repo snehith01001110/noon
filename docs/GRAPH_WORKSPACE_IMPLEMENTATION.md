@@ -4,6 +4,8 @@ This is the execution guide for replacing Atlas's separate map, agent, and revie
 
 ## Model and effort
 
+**October 9 launch campaign override:** the user's standing selection is **GPT-6.1 Sol / High** for G13B-R15 and launch tickets L01–L11, including repairs and independent reviews. Follow [AGENTS.md](../AGENTS.md#autonomous-launch-campaign--october-9-2026) and the [worktable campaign](WORKTABLE.md). The historical tags below remain recommendations; they do not require another model-confirmation question for this campaign. Independent fresh-context subagent reviews are supported by the campaign instructions.
+
 Atlas is implemented with Claude Code. Use Claude Opus 5.5 at High or above for implementation, difficult ownership or concurrency decisions, and every tagged review. Claude Sonnet 5.5 at High or above is appropriate only for the specifically bounded UI components marked below, after their dependencies pass. These are recommendations for this project, not measured Atlas-specific benchmarks. Retagged October 5, 2026 at the user's request; earlier handoffs record the GPT-6 models actually used at the time and remain historical evidence.
 
 Run each tagged review in a **fresh session** that did not implement the task. It should re-read the code and contracts rather than inherit the implementer's assumptions. The same model reviewing its own session's work is weaker evidence; record which session reviewed. This document does not change the developer's model configuration.
