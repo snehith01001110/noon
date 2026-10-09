@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """G10-B: disposable sources/data; grouping never executes or moves source files."""
 import base64
+import json
 import os
 import sqlite3
 import unittest
@@ -281,6 +282,60 @@ class GraphGroupTests(unittest.TestCase):
         current = self.ready(); self.assertEqual(self.all_files(current)[file], area)
         self.assertEqual(current['configuration_revision'], saved['revision'])
         self.assertEqual(current['revision'], second['revision'])
+
+    def test_corrupt_authoritative_configuration_preserves_history_and_review(self):
+        self.fixture()
+        self.create('Retained area')
+        self.client.call('draft.save', {'id': str(uuid.uuid4()), 'project_id': self.project,
+                                      'title': 'Retained draft', 'provider': 'Shell'})
+        session, _ = test_runtime.RuntimeTests.launch(self, 'printf retained-output')
+        test_runtime.RuntimeTests.wait_state(self, session['id'], {'exited'})
+        before = self.client.call('snapshot')
+        changes = self.client.call('session.changes', {'id': session['id']})
+        self.client.close()
+        database = self.directory / 'atlas.sqlite3'
+        with sqlite3.connect(database) as db:
+            revision, original = db.execute(
+                'SELECT revision,data FROM graph_configuration WHERE project_id=?',
+                (self.project,)).fetchone()
+            output = db.execute('SELECT seq,session_id,bytes FROM output').fetchall()
+            events = db.execute('SELECT * FROM events').fetchall()
+
+        corruptions = ['{broken', json.dumps({'areas': [], 'memberships': {}}),
+                       json.dumps(dict(json.loads(original), unknown_contract=True))]
+        for corrupt in corruptions:
+            with self.subTest(configuration=corrupt):
+                with sqlite3.connect(database) as db:
+                    db.execute('UPDATE graph_configuration SET data=? WHERE project_id=?',
+                               (corrupt, self.project))
+                self.client = test_runtime.Client(self.directory)
+                self.client.call('hello')
+                error = self.client.call('project.graph.configuration', {'id': self.project}, error=True)
+                self.assertIn('preserved', error)
+                self.client.call('project.graph.configure', {'id': self.project,
+                    'expected_revision': str(revision), 'edit': {'op': 'reset'}}, error=True)
+                after = self.client.call('snapshot')
+                for key in ['projects', 'drafts', 'sessions']:
+                    self.assertEqual(after[key], before[key], key)
+                review = self.client.call('session.changes', {'id': session['id']})
+                for key in ['session_id', 'base_commit', 'files']:
+                    self.assertEqual(review[key], changes[key], key)
+                self.client.close()
+                with sqlite3.connect(database) as db:
+                    self.assertEqual(db.execute(
+                        'SELECT revision,data FROM graph_configuration WHERE project_id=?',
+                        (self.project,)).fetchone(), (revision, corrupt))
+                    self.assertEqual(db.execute('SELECT seq,session_id,bytes FROM output').fetchall(), output)
+                    self.assertEqual(db.execute('SELECT * FROM events').fetchall(), events)
+
+        # Restore only the deliberately damaged fixture metadata and prove it is usable.
+        with sqlite3.connect(database) as db:
+            db.execute('UPDATE graph_configuration SET data=? WHERE project_id=?',
+                       (original, self.project))
+        self.client = test_runtime.Client(self.directory)
+        self.client.call('hello')
+        self.assertEqual(self.configuration()['revision'], str(revision))
+        self.assertEqual(self.configuration()['areas'], json.loads(original)['areas'])
 
     def test_v2_old_pages_bound_to_old_configuration_v1_rejects_stale(self):
         first = self.fixture(); source_area = self.all_files(first)[self.file_id('app/main.js')]

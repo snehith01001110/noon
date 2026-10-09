@@ -1,6 +1,6 @@
 # Systems diagram contract — L02
 
-October 9, 2026. Status: proposed for independent design/contract review before L03. Uses the standing GPT-6.1 Sol / High campaign override. The [launch audit](LAUNCH_AUDIT.md) establishes the problem and release limits. This is an inspectable native design using the current SwiftUI/AppKit canvas, not a replacement renderer or an AI architecture scan.
+October 9, 2026. Status: independently reviewed and passed at `67e18c4` by fresh `/root/s1_design_review` (GPT-6.1 Sol / High); evidence `build/L02ReviewEvidence/review.md`. Uses the standing GPT-6.1 Sol / High campaign override. The [launch audit](LAUNCH_AUDIT.md) establishes the problem and release limits. This is an inspectable native design using the current SwiftUI/AppKit canvas, not a replacement renderer or an AI architecture scan.
 
 ## Current pipeline and the specific problem
 
@@ -61,4 +61,4 @@ Each implementation slice has its own fresh independent review and relevant full
 - Minimum 1120×720 window, overview/normal zoom, long names/context, header clearance, selected-neighbor contrast, keyboard search and AX labels. Test graph responsiveness with simultaneous retained sessions and output, and exact before/after PID/marker/unsent input/baseline/source HEAD continuity.
 - Behavior tests verify truthfulness, forbidden role inference, project ownership, persistence/error paths and existing graph contracts; do not add tests that merely count label strings in view source. Native captures establish rendered labels/evidence access, not full architecture, performance or spoken VoiceOver acceptance.
 
-Next: independently review this contract at an immutable commit together with L01 evidence, complete L04's native interaction plan, then L03.A. L09/L10/L11 final candidate gates remain separate.
+Review prerequisites: role capability negotiation, exact authoritative user-area ownership (automatic Python families are ineligible), bounded persistent-role validation, strict-decoder downgrade preservation and immutable generation identity. Freeze exact wire/bounds in A; old runtime readers are not transparently compatible with an added persisted field. Complete/review L04's native interaction plan, then L03.A. L09/L10/L11 final candidate gates remain separate.
