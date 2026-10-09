@@ -310,5 +310,122 @@ class WorkspaceReconciliationTests(unittest.TestCase):
         self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertTrue(self.reconcile(session)['mutation_performed'])
         self.assertEqual(self.binding(session),proof);self.assertEqual(self.journal(session)['state'],'completed')
 
+    def late_git_change(self, change):
+        session=self.failed_materialized();state=(self.iso/'state.json').read_bytes()
+        with open(self.iso/'state.lock','rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            self.request(self.client.process,'late-reconcile','session.workspace.reconcile',{'id':session['id']})
+            deadline=time.monotonic()+5
+            while self.journal(session) is None and time.monotonic()<deadline:time.sleep(.01)
+            self.assertIsNotNone(self.journal(session));self.assertEqual(self.journal(session)['state'],'prepared')
+            if change=='unlock':self.git('worktree','unlock',session['workspace'])
+            else:
+                workspace=Path(session['workspace']);(workspace/'late.txt').write_text('late change')
+                subprocess.run(['/usr/bin/git','-C',str(workspace),'add','late.txt'],check=True)
+                subprocess.run(['/usr/bin/git','-C',str(workspace),'commit','-qm','late creation change'],check=True)
+            fcntl.flock(lock,fcntl.LOCK_UN)
+        reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'late-reconcile');self.assertIn('error',reply)
+        self.assertEqual((self.iso/'state.json').read_bytes(),state,'Late Git change must refuse BEFORE ISO transition')
+        self.assertEqual(self.journal(session)['state'],'prepared')
+        self.assertEqual(self.metadata()['active_worktrees'][session['branch']]['state'],'Creating')
+
+    def test_actual_git_unlock_during_iso_lock_wait_prevents_transition(self):
+        self.late_git_change('unlock')
+
+    def test_creating_head_change_during_iso_lock_wait_prevents_transition(self):
+        self.late_git_change('head')
+
+    def test_ownerless_legacy_requires_separate_adoption_without_mutation(self):
+        session=self.ended();value=self.metadata();entry=value['active_worktrees'][session['branch']]
+        entry.pop('atlas_owner');entry['legacy_future']={'retain':9};self.write_state(value)
+        self.assertIn('legacy adoption',self.unchanged_refusal(session));self.assertEqual(self.metadata(),value)
+
+    def test_same_path_registered_repository_copy_is_refused_before_lock_writes(self):
+        session=self.ended();retained=self.root/'retained-original-project';self.repo.rename(retained)
+        shutil.copytree(retained,self.repo,symlinks=True);(self.repo/'retain-replacement').write_text('unregistered source')
+        self.assertIn('identity changed',self.unchanged_refusal(session));self.assertTrue(retained.is_dir())
+        self.assertEqual((self.repo/'retain-replacement').read_text(),'unregistered source')
+
+    def test_sigkill_after_prepared_intent_never_reconciles_automatically_on_restart(self):
+        session=self.failed_materialized();state=(self.iso/'state.json').read_bytes()
+        with open(self.iso/'state.lock','rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX);self.request(self.client.process,'crash-reconcile','session.workspace.reconcile',{'id':session['id']})
+            deadline=time.monotonic()+5
+            while self.journal(session) is None and time.monotonic()<deadline:time.sleep(.01)
+            journal=self.journal(session);self.assertIsNotNone(journal);proof=self.binding(session);records=self.stable_records()
+            identity=self.signature(self.client.process.pid);self.assertIsNotNone(identity)
+            self.client.process.kill();self.assertEqual(self.client.process.wait(timeout=5),-signal.SIGKILL)
+            self.assertNotEqual(self.signature(self.client.process.pid),identity);fcntl.flock(lock,fcntl.LOCK_UN)
+        self.client.close();self.client=runtime.Client(self.directory)
+        self.assertEqual(self.stable_records(),records);self.assertEqual((self.iso/'state.json').read_bytes(),state)
+        self.assertEqual(self.journal(session),journal);self.assertEqual(self.binding(session),proof)
+        self.assertTrue(self.reconcile(session)['mutation_performed']);self.assertEqual(self.binding(session),proof)
+
+    def late_metadata_change(self, change):
+        session=self.failed_materialized()
+        with open(self.iso/'state.lock','rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX);self.request(self.client.process,'changed-reconcile','session.workspace.reconcile',{'id':session['id']})
+            deadline=time.monotonic()+5
+            while self.journal(session) is None and time.monotonic()<deadline:time.sleep(.01)
+            self.assertIsNotNone(self.journal(session))
+            if change=='owner':
+                value=self.metadata();value['active_worktrees'][session['branch']]['atlas_owner']['project_id']=str(uuid.uuid4());self.write_state(value)
+            else:self.base(session,'a'*40)
+            records=self.stable_records();state=(self.iso/'state.json').read_bytes();fcntl.flock(lock,fcntl.LOCK_UN)
+        reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'changed-reconcile');self.assertIn('error',reply)
+        self.assertEqual(self.stable_records(),records);self.assertEqual((self.iso/'state.json').read_bytes(),state)
+        self.assertEqual(self.journal(session)['state'],'prepared')
+
+    def test_owner_change_during_iso_lock_wait_is_preserved(self):
+        self.late_metadata_change('owner')
+
+    def test_baseline_change_during_iso_lock_wait_is_preserved(self):
+        self.late_metadata_change('base')
+
+    def test_two_independent_data_owners_reconcile_without_lost_iso_updates(self):
+        first=self.ended();other=runtime.Client(self.root/'other-private-data')
+        try:
+            project=other.call('project.add',{'path':str(self.repo)})['id']
+            second=other.call('session.start',dict(id=str(uuid.uuid4()),project_id=project,title='Other retained fixture',provider='Shell',program='/bin/sh',args=['-c','printf other']))
+            deadline=time.monotonic()+12
+            while time.monotonic()<deadline:
+                second=next(s for s in other.call('snapshot')['sessions'] if s['id']==second['id'])
+                if second['state']=='exited':break
+                time.sleep(.02)
+            self.assertEqual(second['state'],'exited');value=self.metadata();value['future_parallel']={'retain':True}
+            originals={s['branch']:json.loads(json.dumps(value['active_worktrees'][s['branch']])) for s in (first,second)}
+            for s in (first,second):value['active_worktrees'][s['branch']]['state']='Creating'
+            self.write_state(value);inode=(self.repo/'.git/atlas-operation.lock').stat().st_ino
+            with open(self.repo/'.git/atlas-operation.lock','rb') as lock:
+                fcntl.flock(lock,fcntl.LOCK_EX)
+                self.request(self.client.process,'first-parallel','session.workspace.reconcile',{'id':first['id']})
+                self.request(other.process,'other-parallel','session.workspace.reconcile',{'id':second['id']})
+                fcntl.flock(lock,fcntl.LOCK_UN)
+            for client,identity in ((self.client,'first-parallel'),(other,'other-parallel')):
+                reply=client.messages.get(timeout=12);self.assertEqual(reply['id'],identity);self.assertNotIn('error',reply);self.assertTrue(reply['result']['mutation_performed'])
+            after=self.metadata();self.assertEqual(after['future_parallel'],value['future_parallel'])
+            for branch,entry in originals.items():self.assertEqual(after['active_worktrees'][branch],entry)
+            self.assertEqual(self.state(first['id']),first)
+            self.assertEqual(next(s for s in other.call('snapshot')['sessions'] if s['id']==second['id']),second)
+            self.assertEqual((self.repo/'.git/atlas-operation.lock').stat().st_ino,inode)
+        finally:other.close()
+
+    @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_RECONCILIATION_RUNTIME'),'actual reviewed A16 archive required')
+    def test_actual_a16_creating_upgrade_and_downgrade_retains_original_recovery_proof(self):
+        self.client.close();current=runtime.BINARY
+        try:
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_RECONCILIATION_RUNTIME']);self.client=runtime.Client(self.directory)
+            session=self.failed_materialized();self.assertEqual(self.client.call('session.workspace.inspect',{'id':session['id']})['kind'],'materialized')
+            self.assertIn('unknown method',self.reconcile(session,error=True));self.client.close()
+        finally:runtime.BINARY=current
+        self.client=runtime.Client(self.directory);self.assertTrue(self.reconcile(session)['mutation_performed'])
+        records=self.stable_records();state=(self.iso/'state.json').read_bytes();proof=self.binding(session);self.client.close()
+        try:
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_RECONCILIATION_RUNTIME']);self.client=runtime.Client(self.directory)
+            self.assertEqual(self.client.call('session.workspace.inspect',{'id':session['id']})['kind'],'retained');self.client.close()
+        finally:runtime.BINARY=current
+        self.client=runtime.Client(self.directory);self.assertEqual(self.stable_records(),records)
+        self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertEqual(self.binding(session),proof)
+
 
 if __name__=='__main__':unittest.main()

@@ -45,3 +45,17 @@ Locked/Creating HEAD under the final state lock before ISO transition. Preserve
 the first candidate/log and show failure-before/repair-after. Then relevant
 regressions, own frozen full/signed/private native and fresh independent review.
 Parent retains Current until acceptance. Broader campaign/A04/A05 remains open.
+
+Late-lock gap causally reproduced on checkpoint2a020bc: both real Git unlock and
+Creating HEAD change during held ISO state lock failed the required refusal,
+including a wrongly completed HEAD-change recovery. Runtime SHA/source and first
+failure log retained in late-before-source.json/late-before.log. Repaired by
+revalidating actual Git/Creating HEAD under state lock and before atomic rename,
+with original proof and database guards throughout; common lock retries also
+validate original workspace/data identity and cancellation/deadline. Bounded
+Session reads now fetch length/value atomically. Repaired22 suite passed both
+causal cases. Expanded27 suite passes with actual18th accepted A16 archive, actual
+SIGKILL→retained pending intent/no automatic replay, late owner/baseline changes
+and two independent data owners without lost ISO updates. Strict lint passes.
+Relevant existing inspection/owner/shutdown/repository suites continue separately.
+Full/signed/native/fresh independent acceptance still required.

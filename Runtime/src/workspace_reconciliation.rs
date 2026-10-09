@@ -41,6 +41,13 @@ fn equal(a: &impl Serialize, b: &impl Serialize) -> Result<bool> {
     Ok(serde_json::to_value(a)? == serde_json::to_value(b)?)
 }
 
+fn lock_error(error: anyhow::Error) -> iso_code::error::WorktreeError {
+    iso_code::error::WorktreeError::Io(std::io::Error::new(
+        std::io::ErrorKind::InvalidData,
+        format!("{error:#}"),
+    ))
+}
+
 fn text(conn: &Connection, key: &str) -> Result<Option<String>> {
     let record: Option<(i64, Option<String>)> = conn
         .query_row(
@@ -61,19 +68,15 @@ fn text(conn: &Connection, key: &str) -> Result<Option<String>> {
 }
 
 fn session(conn: &Connection, expected: &Session) -> Result<(Session, Value)> {
-    let (project, length): (String, i64) = conn.query_row(
-        "SELECT project_id,length(CAST(data AS BLOB)) FROM sessions WHERE id=?1",
+    let (project, length, data): (String, i64, Option<String>) = conn.query_row(
+        "SELECT project_id,length(CAST(data AS BLOB)),CASE WHEN length(CAST(data AS BLOB))<=131072 THEN data END FROM sessions WHERE id=?1",
         [&expected.id],
-        |r| Ok((r.get(0)?, r.get(1)?)),
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
     if !(0..=128 * 1024).contains(&length) {
         bail!("Retained session exceeds its limit");
     }
-    let data: String = conn.query_row(
-        "SELECT data FROM sessions WHERE id=?1",
-        [&expected.id],
-        |r| r.get(0),
-    )?;
+    let data = data.context("Retained session is unavailable")?;
     let current: Session = serde_json::from_str(&data)?;
     if project != expected.project_id
         || current.id != expected.id
@@ -271,7 +274,19 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
             json!({"version":1,"session_id":expected.id,"kind":"retained","mutation_performed":false,"base_commit":journal.owner.base_commit}),
         );
     }
-    let _lock = journal.repository.locked()?;
+    let _lock = iso_code::lock::StateLock::acquire_existing_checked(
+        &journal.repository.common().join("atlas-operation.lock"),
+        5000,
+        || {
+            (|| {
+                if Instant::now() >= deadline {
+                    bail!("Reconciliation deadline exhausted; retained");
+                }
+                filesystem(&journal)
+            })()
+            .map_err(lock_error)
+        },
+    )?;
     evidence(&journal, &observed, deadline)?;
     if previous.is_none() {
         let bytes = serde_json::to_string(&journal)?;
@@ -334,8 +349,15 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
     }
     if observed.state == WorktreeState::Creating {
         iso_code::restricted::retain_materialized(&journal.owner, &journal.entry, || {
-            database_proof(&conn, &expected, &journal).map_err(|e|
-                iso_code::error::WorktreeError::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, format!("{e:#}"))))
+            (|| {
+                database_proof(&conn, &expected, &journal)?;
+                // The state-lock wait can outlive the earlier Git diagnostics.
+                // Recheck actual Locked registration and Creating HEAD before
+                // lock payloads, before state staging and immediately before
+                // atomic rename. Keep the original proof through every check.
+                evidence(&journal, &journal.entry, deadline)?;
+                database_proof(&conn, &expected, &journal)
+            })().map_err(lock_error)
         }).context("Reconciliation proof/intent retained; ISO transition incomplete, retry this explicit action after inspection")?;
     }
     evidence(&journal, &promoted, deadline)?;
