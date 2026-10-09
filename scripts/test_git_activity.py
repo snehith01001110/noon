@@ -388,10 +388,20 @@ class GitActivityTests(unittest.TestCase):
         self.wait_event(session,'git_trace2','git_operation','status:finished')
 
     def test_disabled_clean_filter_cannot_manufacture_dirty_state(self):
+        # Make the existing indexed file non-racy before introducing attributes.
+        # Ordinary add may trust this unchanged stat instead of applying a new
+        # clean filter; the fixture must explicitly normalize its baseline.
+        os.utime(self.repo/'README.md', (1, 1))
+        self.git('update-index', '--refresh')
         self.git('config','filter.upper.clean','tr a-z A-Z')
         (self.repo/'.gitattributes').write_text('README.md filter=upper\n')
-        self.git('add','.gitattributes','README.md')
+        self.git('add','.gitattributes')
+        self.git('add','--renormalize','README.md')
         self.git('commit','-qm','filtered fixture')
+        self.assertEqual(subprocess.check_output([
+            '/usr/bin/git', '-C', str(self.repo), 'show', 'HEAD:README.md']), b'FIXTURE\n')
+        self.assertEqual(subprocess.check_output([
+            '/usr/bin/git', '-C', str(self.repo), 'show', ':README.md']), b'FIXTURE\n')
         session = self.start_shell(wait_available=False)
         (Path(session['workspace'])/'README.md').write_text('fixture\n')
         actual = subprocess.check_output(['/usr/bin/git','--no-optional-locks','-C',session['workspace'],'status','--porcelain'])
