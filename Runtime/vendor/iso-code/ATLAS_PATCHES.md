@@ -1,4 +1,4 @@
-# Atlas snapshot provenance
+# Atlas ISO provenance and maintenance
 
 Source: ISO 0.1.1, commit `81c632cdd888ba69d8343e9a6ae7d07e7fc6d87c`, plus the existing local `.DS_Store` changes captured in `../provenance/local-iso-changes.patch`.
 
@@ -23,3 +23,7 @@ a moved or deleted repository returns `NotFound` instead of recreating its `.git
 that the missing parent is not created.
 
 The package is vendored for reproducible builds, preserving MIT/Apache licenses and tests. General-purpose ISO GC, adapters, deletion, and attachment have unresolved review findings and are not exposed by Atlas. See `../../../docs/ISO.md` (from the repository root, `docs/ISO.md`) for the restricted integration contract.
+
+## Maintained source
+
+`Runtime/vendor/iso-code` is now the supported Atlas-owned in-repository library. The patches above describe historical changes already incorporated in this source, not a prescription to overwrite later maintained edits. Preserve upstream attribution, MIT/Apache licenses and regression tests. The reviewed lifecycle contract and bounded implementation records live in `docs/ISO_LIFECYCLE_CONTRACT.md` and the worktable. Current general-purpose GC/setup/attach/delete remain unexposed; new cleanup requires its separate ownership/destructive-operation review.
