@@ -236,6 +236,12 @@ impl Worktree {
         }
         Ok(())
     }
+    /// A final filesystem-only check cannot recapture a replacement as history.
+    pub fn validate_directories(&self) -> Result<()> {
+        self.validate_metadata()?;
+        self.root.validate()?;
+        self.git_dir.validate()
+    }
     pub fn capture(repository: &Repository, path: &Path, branch: &str) -> Result<Self> {
         Self::capture_with_deadline(repository, path, branch, None)
     }

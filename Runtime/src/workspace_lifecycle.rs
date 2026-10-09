@@ -180,27 +180,18 @@ pub fn inspect(
                 "Git no longer locks this workspace; it was not relocked or adopted.",
             ));
         }
-        // A historical binding must validate before any fresh capture can be used
-        // for advisory legacy diagnostics. It is never replaced by that capture.
+        // Bound workspaces always use their original proof. A fresh capture is
+        // only a legacy diagnostic and never substitutes for retained history.
         if let Some(binding) = &historical {
             binding.validate_locked_until(&repository, deadline)?;
-        }
-        let current = Worktree::capture_until(
-            &repository,
-            &intent.path,
-            &branch_field["branch ".len()..],
-            deadline,
-        )?;
-        current.validate_locked_until(&repository, deadline)?;
-        repository.validate_until(deadline)?;
-        intent.validate()?;
-        if iso_code::restricted::retained_entry(&intent)?
-            .as_ref()
-            .map(serde_json::to_value)
-            .transpose()?
-            != Some(serde_json::to_value(&entry)?)
-        {
-            return Ok(report(&session,"unavailable","evidence_changed","Retained workspace metadata changed during inspection; refresh for a new advisory report."));
+        } else {
+            let current = Worktree::capture_until(
+                &repository,
+                &intent.path,
+                &branch_field["branch ".len()..],
+                deadline,
+            )?;
+            current.validate_locked_until(&repository, deadline)?;
         }
         let (kind, reason, message) = if owner.is_none() {
             ("legacy","owner_missing","Older workspace has no Atlas owner proof; explicit adoption is required. History is retained.")
@@ -228,6 +219,25 @@ pub fn inspect(
         } else {
             ("retained","verified","Session, owner, locked Git registration and historical directory identities agree. This report does not authorize cleanup.")
         };
+        // Complete all Git diagnostics before the final original-identity and
+        // metadata checks. The report remains advisory rather than a reservation.
+        repository.validate_until(deadline)?;
+        if let Some(binding) = &historical {
+            binding.validate_locked_until(&repository, deadline)?;
+        }
+        intent.validate()?;
+        if iso_code::restricted::retained_entry(&intent)?
+            .as_ref()
+            .map(serde_json::to_value)
+            .transpose()?
+            != Some(serde_json::to_value(&entry)?)
+        {
+            return Ok(report(&session,"unavailable","evidence_changed","Retained workspace metadata changed during inspection; refresh for a new advisory report."));
+        }
+        repository.validate_directories()?;
+        if let Some(binding) = &historical {
+            binding.validate_directories()?;
+        }
         let mut value = report(&session, kind, reason, message);
         value["owned"] = json!(owner.is_some());
         value["filesystem_identity_verified"] = json!(historical.is_some());

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Read-only recovery inspection: real Git, private data and literal fixture shells."""
 import base64
+import errno
 import json
 import os
 from pathlib import Path
@@ -280,6 +281,59 @@ class WorkspaceInspectionTests(unittest.TestCase):
         self.assertEqual(answer['kind'],'unavailable',answer);self.assertEqual(answer['reason'],'evidence_changed')
         self.assertFalse(answer['filesystem_identity_verified']);self.assertFalse(answer['mutation_performed'])
         self.assertEqual((self.iso/'state.json').read_bytes(),changed);self.assertEqual(self.stable_records(),records)
+
+    def test_workspace_replaced_after_historical_validation_is_not_recaptured(self):
+        # An actual Git config FIFO holds the later root diagnostic after the
+        # original workspace validation. The unchanged control must still pass.
+        for replace in [None, 'root', 'git_dir']:
+            session=self.ended();proof=self.binding(session)
+            workspace=Path(session['workspace'])
+            target=Path(json.loads(proof)[replace]['path']) if replace else workspace
+            original=target.stat().st_ino
+            retained=self.root/('retained-during-'+session['id'])
+            records=self.stable_records();metadata=(self.iso/'state.json').read_bytes()
+            config=self.repo/'.git/config';saved=config.read_bytes();config.unlink();os.mkfifo(config)
+            changed=False;root_configs=0;seen=set()
+            try:
+                self.client.process.stdin.write(json.dumps(dict(version=1,id='replacing-inspection',method='session.workspace.inspect',params={'id':session['id']})).encode()+b'\n')
+                self.client.process.stdin.flush();deadline=time.monotonic()+9
+                while time.monotonic()<deadline:
+                    if not self.client.messages.empty():break
+                    rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                    for row in rows:
+                        fields=row.split(None,2)
+                        if len(fields)!=3 or fields[1]!=str(self.client.process.pid) or '/usr/bin/git' not in fields[2]:continue
+                        pid=int(fields[0]);command=fields[2]
+                        if pid not in seen:
+                            seen.add(pid)
+                            if ' -C '+str(self.repo)+' config ' in command and '--get-regexp' in command:
+                                root_configs+=1
+                                if root_configs==4 and replace:
+                                    target.rename(retained);shutil.copytree(retained,target,symlinks=True)
+                                    (target/'retain-copied-work').write_bytes(b'retain replacement')
+                                    changed=True
+                        try:fd=os.open(config,os.O_WRONLY|os.O_NONBLOCK)
+                        except OSError as error:
+                            if error.errno not in [errno.ENXIO,errno.EAGAIN]:raise
+                        else:
+                            os.write(fd,saved);os.close(fd)
+                    time.sleep(.002)
+            finally:
+                fd=os.open(config,os.O_RDWR|os.O_NONBLOCK);config.unlink();config.write_bytes(saved);os.close(fd)
+            response=self.client.messages.get(timeout=12);self.assertEqual(response['id'],'replacing-inspection')
+            self.assertNotIn('error',response);answer=response['result']
+            self.assertGreaterEqual(root_configs,4)
+            if replace:
+                self.assertTrue(changed);self.assertNotEqual(target.stat().st_ino,original)
+                self.assertEqual(retained.stat().st_ino,original)
+                self.assertEqual(answer['kind'],'unavailable',answer)
+                self.assertFalse(answer['filesystem_identity_verified'])
+                self.assertIn('identity changed',answer['message'])
+                self.assertEqual((target/'retain-copied-work').read_bytes(),b'retain replacement')
+            else:self.assertEqual(answer['kind'],'retained',answer)
+            self.assertFalse(answer['mutation_performed'])
+            self.assertEqual(self.binding(session),proof);self.assertEqual(self.state(session['id']),session)
+            self.assertEqual(self.stable_records(),records);self.assertEqual((self.iso/'state.json').read_bytes(),metadata)
 
     @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_WORKTREE_RUNTIME'),'actual reviewed B3 archive required')
     def test_actual_b3_upgrade_and_downgrade_preserves_missing_and_new_proofs(self):
