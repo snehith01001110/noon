@@ -1,7 +1,7 @@
 # L08.A16 — preflight validation must leave the control loop responsive
 
 Priority inherited responsiveness gap independently reproduced during A15 review.
-Standing user-declared GPT-6.1 Sol / High override; implementation active on launch-l08a16; parent selection unobserved. A15 frozen source97c641b is under independent review; source artifacts remain immutable.
+Standing user-declared GPT-6.1 Sol / High override; implementation active on launch-l08a16; parent selection unobserved. A15 frozen source97c641b independently passed; source artifacts remain immutable.
 
 Actual signed reviewed B4.Afd458 and A15 candidate893254 both run
 repository_identity::load (including Git validation) on the control loop before
@@ -53,5 +53,21 @@ Quit, restoring config only afterclosure. Original logs/proof retained.
 Final candidate also includes separately bounded L11.B3 conservation fixture
 repair, handoff docs/L11B3_HANDOFF.md. Runtime/Swift code remains byte-identical
 bd0; new frozen full/native-source rebuild and fresh combined review required.
-Parent A15 fresh reviewPASS97/935 completed; its extra unchanged parent settled
-full still runs before main/Current integration. No A16 release claim.
+Parent A15 fresh reviewPASS97/935 completed; both parent unchanged full runs
+failed the stock graph conservation assertion. Original causes remain
+unestablished; separate failures retained. Combined integration requires final323
+full plus fresh independent review, including all A15 required suites.
+
+Final frozen323aaa0c592abc48ba43f0021d36f828aeecb5fa has307 source inputs.
+Parent actual signed B runtimea29d21b2ef74f6e2412a1e829b66e783ab3cfe54e6a2a763b140be8565b6f7e1
+passes125 checks/all17 actual archives/no skips. Shipping source bytes matchbd0,
+but binary hashes differ; production-source-identical-bd0.json records the exact
+claim. Final B native18 passes with correct displayed immutable baseline,
+retained original private paths/history/output/proof/ISO and exact initial root
+config read→Quit closure0.248s. All owned native processes closed and production
+unchanged. Original failed spinner-delayed proof remains excluded.
+
+Evidence build/L08A16bEvidence/signed-summary.json and
+build/L08A16NativeEvidence/result-final-b.json. Default-ID staging strict
+signature/runtime hash matches B, never launched or promoted. Parent final full
+and fresh /root/l08a16_review full still pending; Current remains reviewed B4.A.

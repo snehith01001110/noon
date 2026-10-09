@@ -76,3 +76,12 @@ first full passed exact JS14; independent diagnostics/older/candidate controls
 are underway. No retry erasure, deadline/assertion change or final PASS claim.
 Separate unchanged-source settled full required. Parent signed123/all17 actual
 archives/no skips and native23 completed; they do not close this full-gate issue.
+
+Extra unchanged97 settled full also exited1 on same stock fixture:20293!=20800.
+Retain full-gate-settled.log/settled-exit.txt; original diagnostics absent and
+specific cause unestablished. Do not claim this additional gate passed. Parent
+will integrate/promote only after final combined323 full937 and fresh combined
+review of A16/L11.B3 pass. That gate includes all unchanged A15 code/required
+checks plus bounded preflight repair and independently assessed conservation
+fixture correction; all original failures remain. Standalone A15 staging not
+promoted; Current remains reviewed B4fd458/unlaunched.

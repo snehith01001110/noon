@@ -8,7 +8,7 @@ First A15 frozen97 full stopped at JS fixture expected20800 references but
 retained+memory omission counted20743. Original diagnostics not captured;
 original cause remains unestablished, not erased by subsequent passes.
 Independent first unchanged full935 passed. Parent separate unchanged97 settled
-full required/running. Existing fixture assumes only memory-budget omissions.
+full also failed, as recorded below. Existing fixture assumes only memory-budget omissions.
 
 Independent source inspection proves two disjoint per-reference omission counts:
 resolution deadline before evidence sizing, memory budget after resolution.
@@ -36,3 +36,8 @@ result.json. Earlier controlled pause positions sometimes finished after
 resolution and passed only-memory, or exhausted resolution before memory and
 correctly failed the still-required positive-memory assertion. Those intentional
 negative controls/logs remain; no weakening to accept missing memory exhaustion.
+
+Parent extra unchanged97 settled full also failed stock assertion20293!=20800;
+original diagnostics absent/cause unestablished, exact log/exit retained. Final
+combined frozen323 review/gate includes all unchanged A15 source/required suites
+plus A16 and this fixture correction. No third stock run or failure waiver.
