@@ -40,3 +40,5 @@ preserving supported v1/unknown fields, and exact frozen owner revalidation afte
 all probes immediately before PTY spawn. New mkdir parent directory is fsynced so
 the state-home entry is durable before Creating/Git; source durability concern has
 no crash reproduction. Fresh final gate/native/review remain required.
+
+R3 normal concurrency is a preexisting required blocker: independent c/d paired private runtimes intermittently fail before Creating; two isolated diagnostic source/targets identify common StateLock openat O_CREAT returningENOENT. Pre-created regular lock control10/10PASS; actual signed reviewedB5 hash92528e3 repeats3/10fail. All failed fixtures/logs retained in build/L06B3ReviewEvidence. Pause B3 at2193 for separately bounded priority L08.A14 repair from reviewed main; B3 d full gate may finish only for its actual source. No native B3 GUI built/launched; actual signed B5 legacy private fixtures prepared, preparer closed. R1/R2 independently verified repaired on d, but no final PASS while R3 open.
