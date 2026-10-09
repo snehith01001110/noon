@@ -382,6 +382,68 @@ class WorkspaceReconciliationTests(unittest.TestCase):
     def test_baseline_change_during_iso_lock_wait_is_preserved(self):
         self.late_metadata_change('base')
 
+    def late_journal_change(self, change):
+        session=self.failed_materialized();state=(self.iso/'state.json').read_bytes()
+        with open(self.iso/'state.lock','rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            self.request(self.client.process,'late-journal','session.workspace.reconcile',{'id':session['id']})
+            deadline=time.monotonic()+5
+            while self.journal(session) is None and time.monotonic()<deadline:time.sleep(.01)
+            journal=self.journal(session);self.assertIsNotNone(journal);self.assertEqual(journal['state'],'prepared')
+            key='workspace_reconciliation:'+session['id']
+            if change=='missing':self.sql('DELETE FROM metadata WHERE key=?',(key,))
+            else:
+                value=('broken' if change=='corrupt' else 'x'*65537 if change=='oversized'
+                       else json.dumps(dict(journal,version=99)) if change=='future'
+                       else json.dumps(dict(journal,session_id=str(uuid.uuid4()))) if change=='conflict'
+                       else json.dumps(dict(journal,unsupported=True)) if change=='unknown'
+                       else json.dumps(journal,sort_keys=True,indent=2))
+                self.sql('UPDATE metadata SET value=? WHERE key=?',(value,key))
+            records=self.stable_records();lock_bytes=(self.iso/'state.lock').read_bytes()
+            fcntl.flock(lock,fcntl.LOCK_UN)
+        reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'late-journal')
+        if change=='serialization':
+            self.assertNotIn('error',reply);self.assertTrue(reply['result']['mutation_performed'])
+            self.assertEqual(self.journal(session)['state'],'completed')
+            self.assertEqual(self.metadata()['active_worktrees'][session['branch']]['state'],'Locked')
+        else:
+            self.assertIn('error',reply);self.assertEqual(self.stable_records(),records)
+            self.assertEqual((self.iso/'state.json').read_bytes(),state)
+            self.assertEqual((self.iso/'state.lock').read_bytes(),lock_bytes)
+
+    def test_corrupt_intent_during_iso_lock_wait_refuses_before_mutation(self):
+        self.late_journal_change('corrupt')
+
+    def test_future_intent_during_iso_lock_wait_refuses_before_mutation(self):
+        self.late_journal_change('future')
+
+    def test_conflicting_intent_during_iso_lock_wait_refuses_before_mutation(self):
+        self.late_journal_change('conflict')
+
+    def test_missing_intent_during_iso_lock_wait_refuses_before_mutation(self):
+        self.late_journal_change('missing')
+
+    def test_oversized_intent_during_iso_lock_wait_refuses_before_mutation(self):
+        self.late_journal_change('oversized')
+
+    def test_unknown_intent_fields_during_iso_lock_wait_refuse_before_mutation(self):
+        self.late_journal_change('unknown')
+
+    def test_equivalent_intent_serialization_during_iso_lock_wait_is_supported(self):
+        self.late_journal_change('serialization')
+
+    def test_completed_recovery_repeat_and_restart_are_true_nonmutating_noops(self):
+        session=self.ended();self.unbind(session)
+        self.assertTrue(self.reconcile(session)['mutation_performed'])
+        self.assertEqual(self.journal(session)['state'],'completed')
+        paths=[self.iso/'state.json',self.iso/'state.lock',self.repo/'.git/atlas-operation.lock']
+        for restart in (False,True):
+            if restart:self.client.close();self.client=runtime.Client(self.directory)
+            records=self.stable_records();before={p:p.read_bytes() for p in paths}
+            self.assertFalse(self.reconcile(session)['mutation_performed'])
+            self.assertEqual(self.stable_records(),records)
+            for path,value in before.items():self.assertEqual(path.read_bytes(),value,str(path))
+
     def test_two_independent_data_owners_reconcile_without_lost_iso_updates(self):
         first=self.ended();other=runtime.Client(self.root/'other-private-data')
         try:

@@ -196,6 +196,19 @@ fn database_proof(conn: &Connection, expected: &Session, journal: &Journal) -> R
     filesystem(journal)
 }
 
+fn authorized_proof(conn: &Connection, expected: &Session, journal: &Journal) -> Result<()> {
+    database_proof(conn, expected, journal)?;
+    let stored: Journal = serde_json::from_str(
+        &text(conn, &format!("workspace_reconciliation:{}", expected.id))?
+            .context("Reconciliation intent disappeared; retained")?,
+    )
+    .context("Invalid reconciliation intent; retained")?;
+    if !equal(&stored, journal)? {
+        bail!("Reconciliation intent changed; retained");
+    }
+    filesystem(journal)
+}
+
 pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Result<Value> {
     let deadline = Instant::now() + Duration::from_secs(30);
     check_cancelled()?;
@@ -229,7 +242,7 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
         {
             bail!("Unsupported or conflicting reconciliation intent; retained");
         }
-        database_proof(&conn, &expected, &journal)?;
+        authorized_proof(&conn, &expected, &journal)?;
         journal
     } else {
         DirectoryIdentity::capture(Path::new(&current.workspace))
@@ -263,6 +276,17 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
     }
     evidence(&journal, &observed, deadline)?;
     check_cancelled()?;
+    // Completed explicit recovery is also a true no-op: do not rewrite even
+    // the common operation-lock payload on repeat or after restart.
+    if journal.state == "completed" {
+        if !equal(&observed, &promoted)? {
+            bail!("Completed reconciliation lifecycle changed; retained");
+        }
+        authorized_proof(&conn, &expected, &journal)?;
+        return Ok(
+            json!({"version":1,"session_id":expected.id,"kind":"retained","mutation_performed":false,"base_commit":journal.owner.base_commit}),
+        );
+    }
     // Already valid retained work is a true nonmutating no-op.
     if previous.is_none()
         && current.base_commit.is_some()
@@ -282,7 +306,12 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
                 if Instant::now() >= deadline {
                     bail!("Reconciliation deadline exhausted; retained");
                 }
-                filesystem(&journal)
+                filesystem(&journal).and_then(|()| {
+                    if previous.is_some() {
+                        authorized_proof(&conn, &expected, &journal)?;
+                    }
+                    Ok(())
+                })
             })()
             .map_err(lock_error)
         },
@@ -337,42 +366,25 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
         filesystem(&journal)?;
         tx.commit()?;
     } else {
-        database_proof(&conn, &expected, &journal)?;
-    }
-    if journal.state == "completed" {
-        if !equal(&observed, &promoted)? {
-            bail!("Completed reconciliation lifecycle changed; retained");
-        }
-        return Ok(
-            json!({"version":1,"session_id":expected.id,"kind":"retained","mutation_performed":false,"base_commit":journal.owner.base_commit}),
-        );
+        authorized_proof(&conn, &expected, &journal)?;
     }
     if observed.state == WorktreeState::Creating {
         iso_code::restricted::retain_materialized(&journal.owner, &journal.entry, || {
             (|| {
-                database_proof(&conn, &expected, &journal)?;
+                authorized_proof(&conn, &expected, &journal)?;
                 // The state-lock wait can outlive the earlier Git diagnostics.
                 // Recheck actual Locked registration and Creating HEAD before
                 // lock payloads, before state staging and immediately before
                 // atomic rename. Keep the original proof through every check.
                 evidence(&journal, &journal.entry, deadline)?;
-                database_proof(&conn, &expected, &journal)
+                authorized_proof(&conn, &expected, &journal)
             })().map_err(lock_error)
         }).context("Reconciliation proof/intent retained; ISO transition incomplete, retry this explicit action after inspection")?;
     }
     evidence(&journal, &promoted, deadline)?;
-    let original = serde_json::to_string(&journal)?;
-    journal.state = "completed".into();
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    database_proof(&tx, &expected, &journal)?;
-    // Semantic comparison permits harmless serialization differences while
-    // refusing any contradictory journal, including newer schemas.
-    let stored: Journal =
-        serde_json::from_str(&text(&tx, &key)?.context("Reconciliation intent disappeared")?)?;
-    let original: Journal = serde_json::from_str(&original)?;
-    if !equal(&stored, &original)? {
-        bail!("Reconciliation intent changed before completion; retained");
-    }
+    authorized_proof(&tx, &expected, &journal)?;
+    journal.state = "completed".into();
     tx.execute(
         "UPDATE metadata SET value=?1 WHERE key=?2",
         params![serde_json::to_string(&journal)?, key],

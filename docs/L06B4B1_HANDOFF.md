@@ -59,3 +59,27 @@ SIGKILL→retained pending intent/no automatic replay, late owner/baseline chang
 and two independent data owners without lost ISO updates. Strict lint passes.
 Relevant existing inspection/owner/shutdown/repository suites continue separately.
 Full/signed/native/fresh independent acceptance still required.
+
+Fresh independent review /root/l06b4b1_review (no inherited conversation,
+user-declared Sol/High; observed selection unknown) found required R1 and R2
+on frozen ac8d8c2. R1: changed/deleted/corrupt/future durable intent during an
+ISO state-lock wait was detected only after Creating→Locked. R2: repeating a
+completed recovery rewrote the common operation-lock payload despite reporting
+no mutation. Reviewer independently reproduced four R1 cases and R2 on its own
+ac8 runtime. Parent added permanent six changed-intent refusals and repeat/restart
+no-op and reproduced all seven failures on the original exact ac8 binary;
+review-before.log/review-before-binary.json preserve source/hash/first failures.
+
+Repair validates bounded semantic exact original intent alongside immutable
+baseline/proof before every ISO guard and around Git diagnostics, including the
+common-lock retry for existing intent. Completion validates the original prepared
+intent inside its IMMEDIATE transaction before changing state. Completed recovery
+validates all evidence and returns before taking a writable common lock. Equivalent
+serialization remains accepted; unknown fields/future/oversized/corrupt/conflicting
+or missing intent refuses without modifying the altered records or ISO/state lock.
+Strict Clippy and build pass on a fresh review-repair target. Expanded35 real-Git
+suite running with all18 verified actual archives; final frozen full expected972,
+actual signed160, private native and repaired independent review remain required.
+Initial ac8 full and signed A build are retained nonacceptance evidence; never
+promote that candidate. Native private history/Creating fixtures were created by
+actual signed reviewed A16 at their original paths; no live preparer remains.
