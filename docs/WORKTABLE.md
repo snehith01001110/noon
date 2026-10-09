@@ -39,11 +39,11 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** S2 / L03.A grouping meaning and declared-role contract.
+- **Sprint/task:** S2 / L03.B native diagram presentation.
 - **Phase:** R15 independent review **passed** at frozen `ffd01e1`; local `main` fast-forwarded to `d8fba3b`; Current build/signature passed without launch.
 - **State:** reviewer `/root/r15_review` (fresh context, GPT-6.1 Sol / High standing override) found no open findings. 122 runtime checks, 41 integration fixtures (26 merge), both archive migrations, 13 verified archive hashes, fmt/locked strict Clippy and independent staged/unstaged/untracked/metadata probes pass. Evidence `build/G13BR15ReviewEvidence/`.
 - **Baseline:** pristine `ffd01e1` copy in `build/L11Evidence/baseline-source`; private native smoke in `build/L11Evidence/native`. 836 original-code checks passed, four inherited opt-in ISO stress ignores, 13 verified archives/no migration skips. Failed runs retained: ISO process-environment race, nested-fixture Git-discovery assumptions, known Codex timing assertion. Native task/terminal/diff/merge/history/continuity passed with owned fixture processes absent after quit. No campaign app edits yet.
-- **Next action:** L11.A.1 and L04 independent review passed at `f3e5e1f` (repaired nonempty diff property; 18/18 fresh grouping). L03.A full844-check gate, signed isolated build and26 embedded merge fixtures passed on `launch-l03a`; freeze/obtain fresh source review before native B. Handoff [L03A_HANDOFF.md](L03A_HANDOFF.md), evidence `build/L03A2Evidence/`. Do not launch Current.
+- **Next action:** L11.A.1 and L04 independent review passed at `f3e5e1f` (repaired nonempty diff property; 18/18 fresh grouping). L03.A independently passed at frozen `f4d1fe7` by fresh `/root/l03a_review`; full844 gate, signed isolated build and26 embedded merge fixtures passed. Integrate locally/rebuild Current without launch, then L03.B. Handoff [L03A_HANDOFF.md](L03A_HANDOFF.md), evidence `build/L03A2Evidence/`. Do not launch Current.
 
 ## Sprint board / queue
 
@@ -74,8 +74,8 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 - **Declared execution setup:** GPT-6.1 Sol / High standing override; parent observed model/effort not established by metadata. Reviewers explicitly configured with no inherited conversation. Planning user-declared Astra, effort unknown.
 - **Completed tonight:** R15 independent review/local integration/Current rebuild; original-code 836-check baseline and private native task/terminal/diff/merge/history/continuity; initial audit and reviewed diagram contract; concrete native UI/layout audit/design.
 - **Verification:** all 13 archive hashes verified, no migration skips, four inherited optional ISO stress ignores. Baseline-summary and behavior-to-test matrix in `build/L11Evidence/`; earlier failures retained. New test-only L11.A.1 original seed passed full 837-check gate; review required a nonempty committed diff fixture, repaired targeted and full grouping18/18 passed independently. Evidence `build/L11A1ReviewEvidence/`, initial finding/failing repair retained. L03.A code verified on `launch-l03a`; full844-check gate, signed isolated native/embedded acceptance passed; native role controls/polish still pending in B.
-- **Pending reviews/human gates:** L11.A.1/L04 fresh review passed; L03.A source review next. Spoken VoiceOver, installed authenticated providers, measured native latency and distribution remain unverified. A04/A05 test race/timing investigations retained.
-- **Exact next action:** obtain fresh independent L03.A source review, repair/re-review findings if any; after pass integrate locally/build Current without launch and start L03.B. Continue eligible work; do not launch Current.
+- **Pending reviews/human gates:** L11.A.1/L04 fresh review passed; L03.A source review passed at `f4d1fe7`; B implementation/review next. Spoken VoiceOver, installed authenticated providers, measured native latency and distribution remain unverified. A04/A05 test race/timing investigations retained.
+- **Exact next action:** integrate reviewed L03.A locally/build Current without launch; implement native L03.B using reviewed wire/meaning contract and preserve all existing placements/sessions. Continue eligible work; do not launch Current.
 - **Readiness:** not established; S2/S3 implementation and S4 candidate acceptance remain.
 
 ## Launch tickets — October 9, 2026
@@ -99,7 +99,7 @@ User-requested scope: thorough production-readiness work, an understandable syst
 ### L03 — Implement the systems diagram
 
 - **Status:** in progress. **Depends on:** reviewed L02; required contract/design reviews before dependent implementation.
-- **Slices:** `L03.A` awaiting review on `launch-l03a` — grouping/meaning/evidence contracts and fixture-backed runtime changes; `L03.B` queued, depends on reviewed A — native labels, hierarchy, routing, selection and drill-down. Each slice has its own relevant tests and review; do not require a whole graph rewrite to deliver a useful improvement.
+- **Slices:** `L03.A` done, independently passed at `f4d1fe7` — grouping/meaning/evidence contracts and fixture-backed runtime changes; `L03.B` in progress, reviewed A passed — native labels, hierarchy, routing, selection and drill-down. Each slice has its own relevant tests and review; do not require a whole graph rewrite to deliver a useful improvement.
 - **Work:** implement the selected grouping, labels, hierarchy, relationship presentation and navigation using existing indexing and graph infrastructure. Add only the analysis needed to support the agreed meanings; preserve clear source structure versus agent/workspace activity. Keep unsupported repositories useful.
 - **Acceptance:** real indexed data explains each visible node/edge; meaningful overview, readable selected-neighbor relationships and file/evidence drill-down work across representative fixtures. Verify cycles, dense/disconnected graphs, mixed stacks, stale/missing evidence, minimum window size, stable layout and concurrent terminal responsiveness. Record before/after native screenshots, regression results and independent correctness review.
 
@@ -224,3 +224,5 @@ One line per chat, newest last.
 - 2026-10-09 — Fresh `/root/s1_coverage_ui_review` required nonempty baseline diff coverage; repaired at `f3e5e1f`, independent18/18 grouping and L04 design PASS, no open required findings. S1 design/baseline checkpoint done with later native/human gates explicit; L03.A started under standing GPT-6.1 Sol / High override (not an observed setup match).
 
 - 2026-10-09 — L03.A implemented truthful grouping basis/closed explicit area roles with capability negotiation, canonical ownership, strict downgrade preservation and immutable generation projection. Full844 gate exit0 (13 archives, no migration skips, four optional ISO stress ignores), signed isolated l03a build and26 embedded merge fixtures passed; native role-preserving rename/live-shell unsent-input continuity passed, owned fixture apps quit. Source review pending; evidence `build/L03A2Evidence/`.
+
+- 2026-10-09 — Fresh `/root/l03a_review` PASS at `f4d1fe7`, no open findings:277 suite checks,4 independent runtime probes, separate decoder probe,13 verified archives/no migration skips;264 source files matched parent844 gate. L03.A ready for local integration/Current build without launch; proceeding native B.

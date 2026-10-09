@@ -1,6 +1,6 @@
 # L03.A — source meaning and explicit area-role contract
 
-October 9, 2026; implementation on `launch-l03a`, user-declared GPT-6.1 Sol / High standing override. Parent observed setup unknown. Prerequisites: R15 source safety review passed at `ffd01e1`; L02 design at `67e18c4`; baseline coverage/L04 design at `f3e5e1f`. Status: full regression/native checks passed; fresh independent source review pending. No launch readiness claim.
+October 9, 2026; implementation on `launch-l03a`, user-declared GPT-6.1 Sol / High standing override. Parent observed setup unknown. Prerequisites: R15 source safety review passed at `ffd01e1`; L02 design at `67e18c4`; baseline coverage/L04 design at `f3e5e1f`. Status: independently reviewed and passed at frozen `f4d1fe7` by fresh `/root/l03a_review` (explicitly configured GPT-6.1 Sol / High), no open required findings. Evidence `build/L03AReviewEvidence/review.md`, `summary.json`. No launch readiness claim.
 
 ## Observable change and boundaries
 
@@ -26,6 +26,8 @@ Earlier evidence retained in `build/L03AEvidence`: superseded full run interrupt
 
 ## Review and next action
 
-The next immutable implementation commit freezes the verified application/test bytes; fresh reviewer uses no inherited conversation, GPT-6.1 Sol / High, independently reads source/contract and runs relevant checks in a contained fresh target/private fixtures. Inspect wire negotiation, immutable revision/cache behavior, invalid-data preservation, authority/ownership, downgrade compatibility, budgets and absence of session/source/layout changes. Record findings and exact evidence in ignored `build/L03AReviewEvidence/`. No parent-source edits, GUI concurrency, push or production launch by reviewer. Parent integrates only after pass.
+Frozen `f4d1fe7` contains the verified application/test bytes. The independent reviewer used no inherited conversation, GPT-6.1 Sol / High, independently reads source/contract and runs relevant checks in a contained fresh target/private fixtures. Inspect wire negotiation, immutable revision/cache behavior, invalid-data preservation, authority/ownership, downgrade compatibility, budgets and absence of session/source/layout changes. Record findings and exact evidence in ignored `build/L03AReviewEvidence/`. No parent-source edits, GUI concurrency, push or production launch by reviewer. Parent integrates only after pass.
 
-Next: fresh independent source review; after pass local integration/Current rebuild without launch, then L03.B native kind/role/basis/file/activity/evidence presentation and editor role picker. Continue campaign, retain all final acceptance gates.
+Independent checks: fmt/strict Clippy,122 Runtime,22 grouping,9 index,41 integration,83 Core all passed;13 archives verified/no migration skips. Four extra runtime probes passed exact identity/name collision, stale clear/delete/compiler-reset preservation, malformed/foreign/512 KiB data preservation,500 boundary and actual archived-cache v2→v3 zero-read/immutable-page upgrade. A separate decoder probe passed canonical/closed/bounds/origin behavior. All264 non-documentation files match parent full844 source; broader gate explicitly reused. Reviewer's initial standalone decoder compile lacked its library dependency; retained corrected harness evidence, no source edits.
+
+Next: local integration/Current rebuild without launch, then L03.B native kind/role/basis/file/activity/evidence presentation and editor role picker. Continue campaign, retain all final acceptance gates.
