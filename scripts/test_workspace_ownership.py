@@ -22,6 +22,7 @@ class OwnershipTests(unittest.TestCase):
     wait_state = runtime.RuntimeTests.wait_state
     output = runtime.RuntimeTests.output
     worktree_binding = identity_tests.RepositoryIdentityTests.worktree_binding
+    run_git = identity_tests.RepositoryIdentityTests.run_git
 
     @property
     def iso(self):
