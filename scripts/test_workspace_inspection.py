@@ -74,7 +74,7 @@ class WorkspaceInspectionTests(unittest.TestCase):
         answer=self.inspect(session);self.assertEqual(answer['kind'],'retained')
         self.assertTrue(answer['filesystem_identity_verified']);self.assertTrue(answer['owned'])
         self.assertEqual(answer['base_commit'],session['base_commit'])
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.binding(session),text)
         self.assertEqual(self.inspect(session)['kind'],'retained')
         self.assertEqual(self.state(session['id']),session)
@@ -178,7 +178,7 @@ class WorkspaceInspectionTests(unittest.TestCase):
             self.assertEqual(self.client.call('session.workspace.inspect',{'id':session['id']})['kind'],'preparing')
             self.client.call('session.stop',{'id':session['id']});stopped=self.wait_state(session['id'],{'interrupted'})
             self.assertEqual(self.inspect(stopped)['kind'],'incomplete')
-        after=self.metadata();self.client.close();self.client=runtime.Client(self.directory)
+        after=self.metadata();self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.inspect(stopped)['kind'],'incomplete');self.assertEqual(self.metadata(),after)
         self.assertEqual(self.state(stopped['id'])['state'],'interrupted')
         self.assertFalse(Path(stopped['workspace']).exists())
@@ -243,19 +243,19 @@ class WorkspaceInspectionTests(unittest.TestCase):
     def archived(self, archive, legacy_kind):
         current=runtime.BINARY;self.client.close()
         try:
-            runtime.BINARY=Path(archive);self.client=runtime.Client(self.directory)
+            runtime.BINARY=Path(archive);self.client=runtime.Client(self.directory);self.client.call('hello')
             session=self.ended();old=self.metadata()['active_worktrees'][session['branch']]
-            self.client.close();runtime.BINARY=current;self.client=runtime.Client(self.directory)
+            self.client.close();runtime.BINARY=current;self.client=runtime.Client(self.directory);self.client.call('hello')
             answer=self.inspect(session);self.assertEqual(answer['kind'],'legacy');self.assertEqual(answer['reason'],legacy_kind)
             self.assertIsNone(self.binding(session));self.assertEqual(self.metadata()['active_worktrees'][session['branch']],old)
             new=self.ended();proof=self.binding(new);self.assertIsNotNone(proof)
-            self.client.close();runtime.BINARY=Path(archive);self.client=runtime.Client(self.directory)
+            self.client.close();runtime.BINARY=Path(archive);self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.state(new['id']),new);self.assertEqual(self.binding(new),proof)
             self.assertIn(b'recovery-retained',self.output(new['id']))
             self.client.close()
         finally:
             runtime.BINARY=current
-        self.client=runtime.Client(self.directory)
+        self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.binding(new),proof);self.assertEqual(self.inspect(new)['kind'],'retained')
         self.assertEqual(self.metadata()['active_worktrees'][session['branch']],old)
 

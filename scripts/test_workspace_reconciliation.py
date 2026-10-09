@@ -100,7 +100,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
         self.assertEqual(new['future_top'],old['future_top'])
         records=self.stable_records();self.assertEqual(records['events'],before['events']);self.assertEqual(records['output'],before['output'])
         proof=self.binding(session);self.assertIsNotNone(proof);self.assertEqual(self.journal(session)['state'],'completed')
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.state(session['id']),expected);self.assertEqual(self.binding(session),proof)
         self.assertEqual(self.metadata(),new);self.assertFalse(self.reconcile(session)['mutation_performed'])
         self.assertEqual(self.stable_records(),records);self.assertEqual(self.git('status','--porcelain'),'')
@@ -175,7 +175,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
         journal=self.journal(session);self.assertEqual(journal['state'],'prepared');proof=self.binding(session)
         self.assertEqual(self.state(session['id'])['base_commit'],journal['owner']['base_commit'])
         self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertEqual((self.iso/'state.json.tmp').read_bytes(),b'retained-temp')
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.journal(session),journal);self.assertEqual(self.binding(session),proof)
         self.assertEqual((self.iso/'state.json').read_bytes(),state)
         (self.iso/'state.json.tmp').rename(self.root/'retained-temp-sentinel')
@@ -193,7 +193,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
         self.sql("CREATE TRIGGER deny_completion BEFORE UPDATE ON metadata WHEN NEW.key LIKE 'workspace_reconciliation:%' BEGIN SELECT RAISE(ABORT,'fixture completion denied'); END")
         self.assertIn('fixture completion denied',self.reconcile(session,error=True));journal=self.journal(session);proof=self.binding(session)
         self.assertEqual(journal['state'],'prepared');self.assertEqual(self.metadata()['active_worktrees'][session['branch']]['state'],'Locked')
-        state=(self.iso/'state.json').read_bytes();self.client.close();self.client=runtime.Client(self.directory)
+        state=(self.iso/'state.json').read_bytes();self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.journal(session),journal);self.assertEqual(self.binding(session),proof);self.assertEqual((self.iso/'state.json').read_bytes(),state)
         self.sql('DROP TRIGGER deny_completion');self.assertTrue(self.reconcile(session)['mutation_performed'])
         self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertEqual(self.binding(session),proof)
@@ -210,19 +210,19 @@ class WorkspaceReconciliationTests(unittest.TestCase):
     def test_actual_b3_upgrade_explicit_recovery_and_downgrade_preserve_history(self):
         self.client.close();current=runtime.BINARY
         try:
-            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_WORKTREE_RUNTIME']);self.client=runtime.Client(self.directory)
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_WORKTREE_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
             session=self.ended('printf B3_EXPLICIT_RECOVERY');self.assertIsNone(self.binding(session));self.client.close()
         finally:runtime.BINARY=current
-        self.client=runtime.Client(self.directory);records=self.stable_records();state=(self.iso/'state.json').read_bytes()
+        self.client=runtime.Client(self.directory);self.client.call('hello');records=self.stable_records();state=(self.iso/'state.json').read_bytes()
         self.assertTrue(self.reconcile(session)['mutation_performed']);self.assertEqual(self.state(session['id']),session)
         proof=self.binding(session);journal=self.journal(session);self.assertEqual((self.iso/'state.json').read_bytes(),state)
         after=self.stable_records();self.assertEqual(after['events'],records['events']);self.assertEqual(after['output'],records['output'])
         self.client.close()
         try:
-            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_WORKTREE_RUNTIME']);self.client=runtime.Client(self.directory)
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_WORKTREE_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.state(session['id']),session);self.assertIn(b'B3_EXPLICIT_RECOVERY',self.output(session['id']));self.client.close()
         finally:runtime.BINARY=current
-        self.client=runtime.Client(self.directory);self.assertEqual(self.binding(session),proof);self.assertEqual(self.journal(session),journal)
+        self.client=runtime.Client(self.directory);self.client.call('hello');self.assertEqual(self.binding(session),proof);self.assertEqual(self.journal(session),journal)
         self.assertEqual(self.stable_records(),after)
 
     def hold_git(self, session):
@@ -290,7 +290,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
                 else:self.client.process.send_signal(signal.SIGINT if mode=='sigint' else signal.SIGTERM)
                 self.assertEqual(self.client.process.wait(timeout=5),0);self.assertLess(time.monotonic()-start,2);self.assert_gone(blocked[2])
             finally:self.unblock(blocked)
-            self.client.close();self.client=runtime.Client(self.directory)
+            self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.stable_records(),records);self.assertEqual((self.iso/'state.json').read_bytes(),state)
             self.assertEqual(self.state(session['id']),session);self.assertIsNone(self.binding(session))
 
@@ -305,7 +305,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
             self.assertEqual(self.client.process.wait(timeout=5),0);self.assertLess(time.monotonic()-start,3.5)
             self.assertEqual(self.journal(session),journal);self.assertEqual((self.iso/'state.json').read_bytes(),state)
             fcntl.flock(lock,fcntl.LOCK_UN)
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.journal(session),journal);self.assertEqual(self.binding(session),proof)
         self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertTrue(self.reconcile(session)['mutation_performed'])
         self.assertEqual(self.binding(session),proof);self.assertEqual(self.journal(session)['state'],'completed')
@@ -356,7 +356,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
             identity=self.signature(self.client.process.pid);self.assertIsNotNone(identity)
             self.client.process.kill();self.assertEqual(self.client.process.wait(timeout=5),-signal.SIGKILL)
             self.assertNotEqual(self.signature(self.client.process.pid),identity);fcntl.flock(lock,fcntl.LOCK_UN)
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.stable_records(),records);self.assertEqual((self.iso/'state.json').read_bytes(),state)
         self.assertEqual(self.journal(session),journal);self.assertEqual(self.binding(session),proof)
         self.assertTrue(self.reconcile(session)['mutation_performed']);self.assertEqual(self.binding(session),proof)
@@ -438,7 +438,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
         self.assertEqual(self.journal(session)['state'],'completed')
         paths=[self.iso/'state.json',self.iso/'state.lock',self.repo/'.git/atlas-operation.lock']
         for restart in (False,True):
-            if restart:self.client.close();self.client=runtime.Client(self.directory)
+            if restart:self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
             records=self.stable_records();before={p:p.read_bytes() for p in paths}
             self.assertFalse(self.reconcile(session)['mutation_performed'])
             self.assertEqual(self.stable_records(),records)
@@ -485,7 +485,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
             for path in named:
                 if path.exists() or path.is_symlink():path.rename(replacement/path.name)
             for path in original.iterdir():path.rename(self.directory/path.name)
-            self.client=runtime.Client(self.directory)
+            self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.stable_records(),records);self.assertEqual(self.binding(session),proof)
             self.assertEqual(self.journal(session),journal);self.assertEqual((self.iso/'state.json').read_bytes(),state)
             self.assertTrue(self.reconcile(session)['mutation_performed']);self.assertEqual(self.binding(session),proof)
@@ -569,17 +569,17 @@ class WorkspaceReconciliationTests(unittest.TestCase):
     def test_actual_a16_creating_upgrade_and_downgrade_retains_original_recovery_proof(self):
         self.client.close();current=runtime.BINARY
         try:
-            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_RECONCILIATION_RUNTIME']);self.client=runtime.Client(self.directory)
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_RECONCILIATION_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
             session=self.failed_materialized();self.assertEqual(self.client.call('session.workspace.inspect',{'id':session['id']})['kind'],'materialized')
             self.assertIn('unknown method',self.reconcile(session,error=True));self.client.close()
         finally:runtime.BINARY=current
-        self.client=runtime.Client(self.directory);self.assertTrue(self.reconcile(session)['mutation_performed'])
+        self.client=runtime.Client(self.directory);self.client.call('hello');self.assertTrue(self.reconcile(session)['mutation_performed'])
         records=self.stable_records();state=(self.iso/'state.json').read_bytes();proof=self.binding(session);self.client.close()
         try:
-            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_RECONCILIATION_RUNTIME']);self.client=runtime.Client(self.directory)
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_RECONCILIATION_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.client.call('session.workspace.inspect',{'id':session['id']})['kind'],'retained');self.client.close()
         finally:runtime.BINARY=current
-        self.client=runtime.Client(self.directory);self.assertEqual(self.stable_records(),records)
+        self.client=runtime.Client(self.directory);self.client.call('hello');self.assertEqual(self.stable_records(),records)
         self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertEqual(self.binding(session),proof)
 
 

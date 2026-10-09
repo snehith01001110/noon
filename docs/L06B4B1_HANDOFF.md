@@ -304,3 +304,49 @@ premature snapshot/limitation retained. Bounded exact-owned-PID wait, without
 signals, then final closed-state snapshot and verification passed. Current a29
 unchanged. Final fulls/signed225/freshreview and default staging still outstanding;
 no acceptance, local main integration or Current promotion yet.
+
+## Final regression startup failure under investigation
+
+Parent frozen9d8 first full gate stopped with exit1 in the reconciliation47
+suite: test_sql_failure_rolls_back_baseline_proof_and_intent_before_iso_transition
+reported runtime EOF with ENOENT. Preserve full-gate.log, baseline-exit.txt and
+full-first-failure-summary.json in build/L06B4B1eEvidence. This is not a full999
+PASS; the later suites did not run. The fixture restarts Client in git_fault and
+then opens/closes independent SQLite connections before a runtime hello readiness
+handshake. Fresh reviewer is independently probing causality; no classification
+as harmless or accepted retry yet.
+
+Actual signed225 completed0: all ten suites pass, all18 verified archives enabled,
+no required skips; signed-summary.json records per-suite counts/log hashes and
+actual E runtime74ea4e1. Independent native audit also passes in
+build/L06B4B1FinalReviewEvidence/final9d8-native-independent-audit.json. Both are
+bounded evidence; the parent full failure and final fresh review still gate
+acceptance.
+
+Default-ID staging build/L06B4B1CurrentFinal/Build/Products/Debug/Atlas.app is built
+from unchanged frozen9d8/313 inputs. Deep strict signature/default ID, all source
+hashes and four executable hashes verified in current-staging-proof.json; embedded
+runtime exactly74ea4e1 matches tested isolated E. Never launched or promoted. The
+earlier build/L06B4B1Current is rejected653 and must never be promoted. Current
+remains accepted a29.
+
+## Test readiness repair after causal independent reproduction
+
+Fresh reviewer reproduced the exact parent EOF/ENOENT on actual signed E: original
+unchanged SQL-trigger method30 runs/1 failure; the same assertions with only hello
+after git_fault restored the normal runtime30 runs/0 failures. Own evidence:
+build/L06B4B1FinalReviewEvidence/startup-fixture-race-probe.json and .log. Direct
+fixture SQLite last-close can checkpoint/unlink retained sidecars while a newly
+spawned runtime is still verifying them. Fail-closed refusal during that concurrent
+external file change is correct; Client construction alone is not startup readiness.
+
+The bounded test-only correction explicitly calls hello after successful Client
+restarts in ownership, inspection, reconciliation and shutdown fixtures, before
+direct database access. Includes original-family restore/retry. Global Client
+construction, negative/corrupt startup tests and every durable-intent/rollback/
+replacement assertion remain unchanged. No shipping Rust/Swift/ISO/input changed.
+Standing user-declared GPT-6.1 Sol / High override, parent observed setup unknown.
+Freeze the corrected tests, rerun full999/all18 and affected signed89, and obtain
+fresh independent review of the exact test delta. Existing signed225/native23/
+CLI23/default staging are reused only with exact shipping-input equality proof;
+never erase the original failing full or call the new full first-attempt success.

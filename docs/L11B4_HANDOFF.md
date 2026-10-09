@@ -26,3 +26,12 @@ historical summary says16; the actual individual PASS records total20.
 Final frozen full regression and independent review remain required. The new
 launchers must export both TMPDIR and ATLAS_TEST_TMPDIR into their owned Atlas
 evidence directories. Do not rewrite preceding OS-temp evidence as confined.
+
+The final parent regression exposed a separate fixture readiness gap: direct
+SQLite access after Client process construction could unlink retained sidecars
+during runtime startup verification. Fresh independent paired actualsignedE
+reproduction gives original30/1 exact EOF-ENOENT failure versus same assertions
+plus hello30/0. Corrected healthy restarts now handshake in four fixture suites;
+global Client/negative startup cases/product inputs unchanged. Full999, affected
+signed89 and independent exact-delta review must pass; original failure retained
+in build/L06B4B1eEvidence and causal probe in FinalReviewEvidence.

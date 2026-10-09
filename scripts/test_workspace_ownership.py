@@ -53,14 +53,16 @@ class OwnershipTests(unittest.TestCase):
         previous=os.environ.get('PATH','')
         try:
             os.environ['PATH']=str(directory)+os.pathsep+previous
-            self.client=runtime.Client(self.directory)
+            self.client=runtime.Client(self.directory);self.client.call('hello')
         finally:
             os.environ['PATH']=previous
         try:
             yield
         finally:
             self.client.close()
-            self.client=runtime.Client(self.directory)
+            # Client construction starts a process; hello proves startup has
+            # finished before callers open/close direct fixture SQLite handles.
+            self.client=runtime.Client(self.directory);self.client.call('hello')
 
     def test_new_owner_is_exact_and_survives_stop_restart(self):
         session,_=self.launch('printf owner-retained; sleep 90')
@@ -82,7 +84,7 @@ class OwnershipTests(unittest.TestCase):
         self.assertEqual(entry['state'],'Locked')
         self.assertIn('locked',self.git('worktree','list','--porcelain'))
         self.client.call('session.stop',{'id':running['id']});self.wait_state(running['id'],{'stopped'})
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.state(running['id'])['base_commit'],running['base_commit'])
         self.assertIn(b'owner-retained',self.output(running['id']))
         self.assertEqual(self.metadata(),metadata)
@@ -268,24 +270,24 @@ class OwnershipTests(unittest.TestCase):
         current=runtime.BINARY;previous=Path(os.environ['ATLAS_PREVIOUS_OWNERSHIP_RUNTIME'])
         self.client.close()
         try:
-            runtime.BINARY=previous;self.client=runtime.Client(self.directory)
+            runtime.BINARY=previous;self.client=runtime.Client(self.directory);self.client.call('hello')
             legacy,_=self.launch('printf legacy-retained');old=self.wait_state(legacy['id'],{'exited'})
             old_entry=self.metadata()['active_worktrees'][old['branch']]
             self.assertNotIn('atlas_owner',old_entry)
-            self.client.close();runtime.BINARY=current;self.client=runtime.Client(self.directory)
+            self.client.close();runtime.BINARY=current;self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.state(old['id'])['base_commit'],old['base_commit'])
             self.assertIn(b'legacy-retained',self.output(old['id']))
             new,_=self.launch('printf new-retained');ended=self.wait_state(new['id'],{'exited'})
             self.assertEqual(self.metadata()['active_worktrees'][old['branch']],old_entry)
             owned_entry=self.metadata()['active_worktrees'][ended['branch']]
             self.assertEqual(owned_entry['atlas_owner']['session_id'],ended['id'])
-            self.client.close();runtime.BINARY=previous;self.client=runtime.Client(self.directory)
+            self.client.close();runtime.BINARY=previous;self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.state(ended['id'])['base_commit'],ended['base_commit'])
             self.assertIn(b'new-retained',self.output(ended['id']))
             self.client.close()
         finally:
             runtime.BINARY=current
-        self.client=runtime.Client(self.directory)
+        self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.metadata()['active_worktrees'][ended['branch']],owned_entry)
         self.assertEqual(self.metadata()['active_worktrees'][old['branch']],old_entry)
         self.assertIn(b'legacy-retained',self.output(old['id']))

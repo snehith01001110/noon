@@ -91,7 +91,7 @@ class InspectionShutdownTests(unittest.TestCase):
             self.assert_gone(blocked[2])
         finally:self.unblock(blocked)
         self.assertEqual(self.fingerprint(session),before)
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.state(session['id']),session)
         self.assertEqual(self.client.call('session.workspace.inspect',{'id':session['id']})['kind'],'retained')
         self.assertEqual(self.fingerprint(session),before)
@@ -126,7 +126,7 @@ class InspectionShutdownTests(unittest.TestCase):
             if process.poll() is None:
                 process.stdin.close();process.wait(timeout=5)
             for stream in [process.stdin,process.stdout,process.stderr]:stream.close()
-        self.client=runtime.Client(self.directory)
+        self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.fingerprint(session),before)
         self.assertEqual(self.state(session['id']),session)
 
@@ -188,7 +188,7 @@ class InspectionShutdownTests(unittest.TestCase):
             self.assertEqual(self.client.process.wait(timeout=8),0)
             self.assert_gone(owned)
         finally:self.unblock(blocked)
-        self.client.close();self.client=runtime.Client(self.directory)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         stopped=self.state(session['id']);self.assertEqual(stopped['state'],'stopped')
         for key in ('id','workspace','branch','base_commit','created_at'):
             self.assertEqual(stopped[key],running[key])
@@ -201,12 +201,12 @@ class InspectionShutdownTests(unittest.TestCase):
         current=runtime.BINARY;old=Path(os.environ['ATLAS_PREVIOUS_INSPECTION_RUNTIME'])
         session=self.ended('printf SHUTDOWN_HISTORY_RETAINED');before=self.fingerprint(session);self.client.close()
         try:
-            runtime.BINARY=old;self.client=runtime.Client(self.directory)
+            runtime.BINARY=old;self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.state(session['id']),session);self.assertEqual(self.fingerprint(session),before)
             old_session=self.ended('printf B4_ARCHIVE_HISTORY');old_before=self.fingerprint(old_session)
             self.client.close()
         finally:runtime.BINARY=current
-        self.client=runtime.Client(self.directory)
+        self.client=runtime.Client(self.directory);self.client.call('hello')
         for value,fingerprint in [(session,before),(old_session,old_before)]:
             self.assertEqual(self.state(value['id']),value)
             # ISO contains the second, intentionally created record in both views;
