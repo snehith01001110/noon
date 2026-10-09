@@ -1,6 +1,6 @@
 # Native workspace audit and layout contract — L04
 
-October 9, 2026; proposed for independent review. Application source remains `ffd01e1`; parent execution uses the user-declared GPT-6.1 Sol / High campaign override. This contract selects essential L05 changes within the existing SwiftUI/AppKit workspace. The [diagram contract](SYSTEMS_DIAGRAM_DESIGN.md) owns graph meaning and node rendering.
+October 9, 2026; independently reviewed and passed at `f3e5e1f` by fresh `/root/s1_coverage_ui_review`; evidence `build/L11A1ReviewEvidence/review.md`. Application source remains `ffd01e1`; parent execution uses the user-declared GPT-6.1 Sol / High campaign override. This contract selects essential L05 changes within the existing SwiftUI/AppKit workspace. The [diagram contract](SYSTEMS_DIAGRAM_DESIGN.md) owns graph meaning and node rendering.
 
 ## Inspected behavior and evidence
 
@@ -35,4 +35,4 @@ L05.A freezes pure pane/preferences transitions in Core, integrates WorkspaceMod
 
 L05.B follows reviewed L03.B/L05.A, repairs demonstrated hierarchy/navigation issues and checks the full native sweep again, including launch failure/retry, empty/loading/error, archive/restore and cleanup integration once L07 exists. Full L11.B regression and fresh independent review apply to each implementation slice. L09 owns actual latency, geometry/contrast acceptance, installed/authenticated providers and human spoken VoiceOver. Screenshots or compilation alone do not pass those gates.
 
-Next: independently review this audit/contract, then implement L03.A before shared native L03.B/L05 changes. Preserve remaining native checks explicitly; this design is not release sign-off.
+Next: implement L03.A before shared native L03.B/L05 changes. Preserve remaining native checks explicitly; this design is not release sign-off.
