@@ -1,6 +1,6 @@
 # L06.B4.B2 — explicit legacy owner adoption
 
-Implementation beginning after independently accepted B4.B1/A17 c4eecdd; branch launch-l06b4b2 from mainf1f1a2c. No B2 acceptance yet.
+Bounded implementation accepted: fresh independent /root/l06b4b2_review PASS on frozen0803085dbe25d72603d9aa344bde33d8ed46d5f3/source318. Branch launch-l06b4b2 from reviewed mainf1f1a2c. Chronological first failures and earlier pending checkpoints below remain evidence, superseded only by the final acceptance.
 Standing user-declared GPT-6.1 Sol / High override; parent observed model/effort
 unknown. The reviewed L06.A lifecycle contract supplies authority and boundaries.
 This is the next bounded recovery slice, before incomplete annotations, native
@@ -142,3 +142,13 @@ focused164 passed. Required final fresh verdict pending before local integration
 and Current promotion; complete receipts bEvidence/full-summary.json and
 signed-summary.json, independent ReviewEvidence/b/full-summary.json and
 signed289-independent-audit.json. Root shipping/test source remains frozen080.
+
+Final acceptance: fresh independent /root/l06b4b2_review PASS on frozen080/source318,
+R1 resolved, no required findings open. Explicit verdict and report:
+`build/L06B4B2ReviewEvidence/b/review-verdict.json` and `review-report.txt`.
+Parent/independent1063 and actual signed289, focused164, all19 verified archives,
+original-path CLI36/native34/downgrade15 and independent native19 passed. Default
+staging all4 artifacts/deep strict/runtime3a7 independently verified. Local
+integration and Current promotion authorized by repository rules; no launch.
+This accepts only explicit ownerless Locked legacy adoption. Incomplete annotation,
+native recovery controls, cleanup, A04/A05 and full launch/release gates remain open.
