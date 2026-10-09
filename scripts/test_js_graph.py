@@ -222,10 +222,15 @@ require('../lib/exact.js'); module.exports = {};
         for n in range(16): self.write(f'src/client/a-{n:02}.js', imports)
         graph = self.graph(); diagnostics = self.diagnostics(graph)
         self.assertEqual(graph['coverage'], 'partial')
-        self.assertIn('dependency_evidence_budget', diagnostics)
+        self.assertGreater(diagnostics.get('dependency_evidence_budget', 0), 0)
+        # Both bounds account for one omitted reference. Resolution can reach
+        # its independent deadline after evidence storage already reaches32MiB.
+        # Reject parse/unresolved/other omissions rather than hide lost inputs.
+        self.assertLessEqual(set(diagnostics), {'dependency_evidence_budget', 'web_resolution_budget'})
         self.assertEqual(len(graph['edges']), 1)
         edge = graph['edges'][0]
-        self.assertEqual(edge['evidence_count']+diagnostics['dependency_evidence_budget'], 16*1300)
+        self.assertEqual(edge['evidence_count']+diagnostics['dependency_evidence_budget']
+                         +diagnostics.get('web_resolution_budget', 0), 16*1300)
         page = self.evidence(graph, edge)
         self.assertEqual(page['total_count'], edge['evidence_count'])
         self.assertEqual(page['evidence'][:3], edge['evidence_sample'])

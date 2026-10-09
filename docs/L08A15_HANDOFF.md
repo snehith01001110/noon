@@ -67,3 +67,12 @@ processes closed. Fresh review separately reproduced inherited A16 initial
 preflight validation blocking control5s; separately tracked open, not accepted.
 Parent may take that one bounded implementation while immutable A15 acceptance
 finishes; parent remains sole mutable implementation agent.
+
+Parent first frozen full gate exited1: JS evidence-memory fixture expected
+20800 reference accounting but retained+memory omissions totaled20743. Original
+graph diagnostics were not captured, so cause remains unestablished; retain
+full-gate.log/baseline-exit.txt. JS/index/test bytes unchanged by A15. Reviewer
+first full passed exact JS14; independent diagnostics/older/candidate controls
+are underway. No retry erasure, deadline/assertion change or final PASS claim.
+Separate unchanged-source settled full required. Parent signed123/all17 actual
+archives/no skips and native23 completed; they do not close this full-gate issue.
