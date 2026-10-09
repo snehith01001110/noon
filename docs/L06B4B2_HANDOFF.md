@@ -106,3 +106,22 @@ focused58 plus affected suites, parent full1063/all19 and fresh independent full
 underway. Both parent/independent Runtime125 completed before private signed B xcode
 build starts. Exact independent original probes and extra3 boundaries PASS on080.
 Actual signed/private native/staging/final independent acceptance still pending.
+
+Final private signed B bundle source080318/runtime3a7cc17a deep strict/all4 verified;
+actual signed289/12-suite gate underway37774. Parent final focused164 (adoption58,
+already-owned47, Runtime55, shutdown4) PASS; no required skips/all19 archives verified.
+Default staging L06B4B2CurrentFinal source318/deep strict/all4/runtime3a7 matches
+private B, never launched/promoted; staging-proof.json. Parent full1063/all19 active
+64361, independent new full34404 pending final receipts. No post080 shipping edits.
+
+Original-path actual ownerless L05B5 native upgrade: signed explicit CLI36, native34,
+actual compatible downgrade/re-upgrade15 PASS. Both original histories/draft/output,
+legacy UUID/date/starting commit/unknown fields, advanced retained commit and dirty
+file, exact checkout/admin inodes and current private source HEAD/status preserved.
+Actual native legacy-before-adoption, adopted terminal/Changes/draft-cancel/project
+focus and restart inspected;18 AX/PNG pairs in L06B4B2NativeEvidence. Three private
+GUI/runtime pairs and all recorded own preparer/CLI PIDs closed. Production5369/5372
+read-only unchanged. No native adoption control yet; action explicitly via negotiated
+protocol. Declared forward-compatible unknown-field/private advanced-work overlays
+remain accurately separated from original actual archive data. Independent final
+copied-DB/native/staging audit and source/full/signature verdict still required.
