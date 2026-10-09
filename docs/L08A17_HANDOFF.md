@@ -172,3 +172,29 @@ hashes/runtimea5bc matches tested D; never launched/promoted. Final full1005 par
 and independent13731 plus signed231 parent97854/final source review still pending.
 Final controlled same100ms private D queued-output3 PASS; before2 failures retained,
 dEvidence/final-causal-summary.json. No shipping delay or longer output deadline.
+
+## Final bounded acceptance — October 9, 2026
+
+Fresh independent `/root/l06b4b1_final_review` PASS at frozen
+`c4eecddfe8e73836a349a184892dd9dc509b6d30` (316 inputs, manifest
+`b7defb4a5a75722af007f76c04fbaab7a16cde6fef4d61f2471a62165fb3bf25`).
+No open required findings; R1–R5 closed. Parent and independent full1005 exit0,
+actual signed231 exit0, independent signed23/debug59/owned cleanup5 PASS,
+original-path native upgrade CLI23/native23 and terminal23 PASS. All18 actual
+archives hash-verified, zero required skips; the four named optional ISO stress
+ignores remain. Final signed runtime is
+`a5bc094748cd87154acfcfa6193e873f5a1c999f7bc215e5f21e6256d36bce39`.
+Evidence: `build/L06B4B1FinalReviewEvidence/final-review-bounded.{md,json}` and
+`build/L08A17dEvidence/`. Earlier failures and rejected candidates above remain
+historical; final acceptance supersedes their pending status without erasing them.
+
+This closes only already-version1-owned explicit reconciliation, terminal output
+and exact owned cleanup, and the bounded fixture/readiness repairs. Legacy adoption,
+native recovery controls, cleanup, actual provider/human/performance/distribution
+and final campaign acceptance remain open. The forced bounded cleanup-helper failure
+fallback was source-audited, not injected; filesystem namespace checks remain
+bounded rather than atomic against arbitrary external changes between checks.
+Parent native operations were independently audited from evidence/copied databases.
+Standing user-declared GPT-6.1 Sol / High override; observed setup unknown.
+Local fast-forward integration and verified default-ID staging promotion follow;
+no production or Current launch is authorized or needed.
