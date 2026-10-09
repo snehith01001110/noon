@@ -18,11 +18,111 @@ use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
-    path::Path,
+    fs::{File, OpenOptions},
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    sync::Arc,
     time::{Duration, Instant},
 };
 
 const LIMIT: i64 = 64 * 1024;
+
+/// Runtime-lifetime file descriptors pin the current SQLite/WAL/SHM inodes.
+/// This is an admission token, not persisted migration identity. Never recapture
+/// replacements while the original runtime/connection still owns private data.
+#[derive(Clone)]
+pub struct DatabaseFiles {
+    data: DirectoryIdentity,
+    files: Arc<Vec<(PathBuf, File)>>,
+}
+
+impl DatabaseFiles {
+    pub fn capture(conn: &Connection, data: &Path) -> Result<Self> {
+        Self::preserve_sidecars(conn)?;
+        let directory = DirectoryIdentity::capture(data)?;
+        Self::connection_file(conn)?;
+        let mut files = Vec::new();
+        for suffix in ["", "-wal", "-shm"] {
+            let path = data.join(format!("atlas.sqlite3{suffix}"));
+            let file = OpenOptions::new()
+                .read(true)
+                .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+                .open(&path)
+                .context("Original reconciliation database files unavailable; retained")?;
+            if !file.metadata()?.is_file() {
+                bail!("Reconciliation database file is not regular; retained");
+            }
+            files.push((path, file));
+        }
+        let proof = Self {
+            data: directory,
+            files: Arc::new(files),
+        };
+        proof.validate_connection(conn)?;
+        Ok(proof)
+    }
+
+    fn connection_file(conn: &Connection) -> Result<()> {
+        let mut moved: libc::c_int = 1;
+        // Bundled Unix SQLite exposes the actual opened main-file identity.
+        // The connection and output pointer remain alive throughout this call.
+        let result = unsafe {
+            rusqlite::ffi::sqlite3_file_control(
+                conn.handle(),
+                c"main".as_ptr(),
+                rusqlite::ffi::SQLITE_FCNTL_HAS_MOVED,
+                (&mut moved as *mut libc::c_int).cast(),
+            )
+        };
+        if result != rusqlite::ffi::SQLITE_OK || moved != 0 {
+            bail!("Opened reconciliation database moved or cannot be verified; retained");
+        }
+        Ok(())
+    }
+
+    fn preserve_sidecars(conn: &Connection) -> Result<()> {
+        // SQLite's default last-close cleanup unlinks the *named* WAL/SHM.
+        // Retain them so replacement sentinels cannot be deleted on shutdown.
+        let mut persist: libc::c_int = 1;
+        let result = unsafe {
+            rusqlite::ffi::sqlite3_file_control(
+                conn.handle(),
+                c"main".as_ptr(),
+                rusqlite::ffi::SQLITE_FCNTL_PERSIST_WAL,
+                (&mut persist as *mut libc::c_int).cast(),
+            )
+        };
+        if result != rusqlite::ffi::SQLITE_OK {
+            bail!("Reconciliation database sidecar retention cannot be verified");
+        }
+        conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )?;
+        Ok(())
+    }
+
+    fn validate_files(&self) -> Result<()> {
+        check_cancelled()?;
+        self.data.validate()?;
+        for (path, file) in self.files.iter() {
+            let original = file.metadata()?;
+            let named = std::fs::symlink_metadata(path)
+                .context("Original reconciliation database file disappeared; retained")?;
+            if !named.is_file() || named.dev() != original.dev() || named.ino() != original.ino() {
+                bail!("Named reconciliation database or WAL/SHM identity changed; retained");
+            }
+        }
+        self.data.validate()?;
+        Ok(())
+    }
+
+    pub fn validate_connection(&self, conn: &Connection) -> Result<()> {
+        self.validate_files()?;
+        Self::connection_file(conn)?;
+        self.validate_files()
+    }
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -178,7 +278,13 @@ fn evidence(journal: &Journal, observed: &ActiveWorktreeEntry, deadline: Instant
     filesystem(journal)
 }
 
-fn database_proof(conn: &Connection, expected: &Session, journal: &Journal) -> Result<()> {
+fn database_proof(
+    conn: &Connection,
+    expected: &Session,
+    journal: &Journal,
+    files: &DatabaseFiles,
+) -> Result<()> {
+    files.validate_connection(conn)?;
     let (current, _) = session(conn, expected)?;
     if current.base_commit.as_ref() != Some(&journal.owner.base_commit)
         || !equal(
@@ -193,11 +299,17 @@ fn database_proof(conn: &Connection, expected: &Session, journal: &Journal) -> R
     {
         bail!("Durable reconciliation baseline or historical proof changed; retained");
     }
-    filesystem(journal)
+    filesystem(journal)?;
+    files.validate_connection(conn)
 }
 
-fn authorized_proof(conn: &Connection, expected: &Session, journal: &Journal) -> Result<()> {
-    database_proof(conn, expected, journal)?;
+fn authorized_proof(
+    conn: &Connection,
+    expected: &Session,
+    journal: &Journal,
+    files: &DatabaseFiles,
+) -> Result<()> {
+    database_proof(conn, expected, journal, files)?;
     let stored: Journal = serde_json::from_str(
         &text(conn, &format!("workspace_reconciliation:{}", expected.id))?
             .context("Reconciliation intent disappeared; retained")?,
@@ -206,18 +318,27 @@ fn authorized_proof(conn: &Connection, expected: &Session, journal: &Journal) ->
     if !equal(&stored, journal)? {
         bail!("Reconciliation intent changed; retained");
     }
-    filesystem(journal)
+    filesystem(journal)?;
+    files.validate_connection(conn)
 }
 
-pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Result<Value> {
+pub fn reconcile(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+) -> Result<Value> {
     let deadline = Instant::now() + Duration::from_secs(30);
     check_cancelled()?;
+    files.validate_files()?;
     // Database::open performs startup lifecycle recovery; workers must never
     // invoke it. This connection only reads or performs narrow transactions.
     let mut conn = Connection::open_with_flags(
         data.join("atlas.sqlite3"),
-        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE,
+        rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NOFOLLOW,
     )?;
+    files.validate_connection(&conn)?;
+    DatabaseFiles::preserve_sidecars(&conn)?;
     conn.busy_timeout(Duration::from_secs(5))?;
     conn.pragma_update(None, "synchronous", "FULL")?;
     let (current, _) = session(&conn, &expected)?;
@@ -242,7 +363,7 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
         {
             bail!("Unsupported or conflicting reconciliation intent; retained");
         }
-        authorized_proof(&conn, &expected, &journal)?;
+        authorized_proof(&conn, &expected, &journal, &files)?;
         journal
     } else {
         DirectoryIdentity::capture(Path::new(&current.workspace))
@@ -282,7 +403,7 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
         if !equal(&observed, &promoted)? {
             bail!("Completed reconciliation lifecycle changed; retained");
         }
-        authorized_proof(&conn, &expected, &journal)?;
+        authorized_proof(&conn, &expected, &journal, &files)?;
         return Ok(
             json!({"version":1,"session_id":expected.id,"kind":"retained","mutation_performed":false,"base_commit":journal.owner.base_commit}),
         );
@@ -293,7 +414,7 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
         && observed.state == WorktreeState::Locked
         && workspace_lifecycle::binding(&conn, &expected.id)?.is_some()
     {
-        database_proof(&conn, &expected, &journal)?;
+        database_proof(&conn, &expected, &journal, &files)?;
         return Ok(
             json!({"version":1,"session_id":expected.id,"kind":"retained","mutation_performed":false,"base_commit":journal.owner.base_commit}),
         );
@@ -306,9 +427,10 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
                 if Instant::now() >= deadline {
                     bail!("Reconciliation deadline exhausted; retained");
                 }
+                files.validate_connection(&conn)?;
                 filesystem(&journal).and_then(|()| {
                     if previous.is_some() {
-                        authorized_proof(&conn, &expected, &journal)?;
+                        authorized_proof(&conn, &expected, &journal, &files)?;
                     }
                     Ok(())
                 })
@@ -317,12 +439,14 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
         },
     )?;
     evidence(&journal, &observed, deadline)?;
+    files.validate_connection(&conn)?;
     if previous.is_none() {
         let bytes = serde_json::to_string(&journal)?;
         if bytes.len() > LIMIT as usize {
             bail!("Reconciliation intent exceeds its limit; retained");
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        files.validate_connection(&tx)?;
         let (now, mut raw) = session(&tx, &expected)?;
         if now
             .base_commit
@@ -364,32 +488,34 @@ pub fn reconcile(expected: Session, repository: Repository, data: &Path) -> Resu
             params![key, bytes],
         )?;
         filesystem(&journal)?;
+        files.validate_connection(&tx)?;
         tx.commit()?;
     } else {
-        authorized_proof(&conn, &expected, &journal)?;
+        authorized_proof(&conn, &expected, &journal, &files)?;
     }
     if observed.state == WorktreeState::Creating {
         iso_code::restricted::retain_materialized(&journal.owner, &journal.entry, || {
             (|| {
-                authorized_proof(&conn, &expected, &journal)?;
+                authorized_proof(&conn, &expected, &journal, &files)?;
                 // The state-lock wait can outlive the earlier Git diagnostics.
                 // Recheck actual Locked registration and Creating HEAD before
                 // lock payloads, before state staging and immediately before
                 // atomic rename. Keep the original proof through every check.
                 evidence(&journal, &journal.entry, deadline)?;
-                authorized_proof(&conn, &expected, &journal)
+                authorized_proof(&conn, &expected, &journal, &files)
             })().map_err(lock_error)
         }).context("Reconciliation proof/intent retained; ISO transition incomplete, retry this explicit action after inspection")?;
     }
     evidence(&journal, &promoted, deadline)?;
     let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
-    authorized_proof(&tx, &expected, &journal)?;
+    authorized_proof(&tx, &expected, &journal, &files)?;
     journal.state = "completed".into();
     tx.execute(
         "UPDATE metadata SET value=?1 WHERE key=?2",
         params![serde_json::to_string(&journal)?, key],
     )?;
     filesystem(&journal)?;
+    files.validate_connection(&tx)?;
     tx.commit()?;
     Ok(
         json!({"version":1,"session_id":expected.id,"kind":"retained","mutation_performed":true,"base_commit":journal.owner.base_commit}),

@@ -13,7 +13,7 @@ private final class RuntimeFixture {
 
     init() throws {
         guard let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] else { throw RuntimeFailure("Missing fixture runtime") }
-        directory = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-terminal-" + UUID().uuidString)
+        directory = atlasFixtureDirectory.appendingPathComponent("atlas-terminal-" + UUID().uuidString)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         client = try RuntimeClient(executable: URL(fileURLWithPath: binary), dataDirectory: directory.appendingPathComponent("state"))
         registry.onError = { [weak self] in self?.errors.append($0) }

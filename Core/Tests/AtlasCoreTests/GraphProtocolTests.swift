@@ -68,7 +68,7 @@ import Testing
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_PREVIOUS_MERGE_FIX_RUNTIME"] != nil, "Set the verified archive for role capability negotiation"))
 func legacyRuntimeGroupingDoesNotImplyDeclaredRoleSupport() async throws {
     guard let binary = ProcessInfo.processInfo.environment["ATLAS_PREVIOUS_MERGE_FIX_RUNTIME"] else { return }
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-role-legacy-\(UUID())")
+    let root = atlasFixtureDirectory.appendingPathComponent("atlas-role-legacy-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let client = try RuntimeClient(executable: URL(fileURLWithPath: binary), dataDirectory: root)
     try await client.handshake()
@@ -103,7 +103,7 @@ func legacyRuntimeGroupingDoesNotImplyDeclaredRoleSupport() async throws {
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME for the Rust graph bridge fixture"))
 func graphBridgeDecodesRustInventoryAndPaginatedMembership() async throws {
     guard let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] else { return }
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-graph-\(UUID())")
+    let root = atlasFixtureDirectory.appendingPathComponent("atlas-graph-\(UUID())")
     let repo = root.appendingPathComponent("repo")
     try FileManager.default.createDirectory(at: repo.appendingPathComponent("src/client"), withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: root) }

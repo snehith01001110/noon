@@ -2,6 +2,8 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
+export ATLAS_TEST_TMPDIR="${ATLAS_TEST_TMPDIR:-${PWD}/build/test-fixtures}"
+mkdir -p "${ATLAS_TEST_TMPDIR}"
 python3 scripts/check_swiftterm_vendor.py
 cargo fmt --manifest-path Runtime/Cargo.toml --check
 cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings

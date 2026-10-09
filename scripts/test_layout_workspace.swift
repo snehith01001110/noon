@@ -18,7 +18,12 @@ private func graph(_ project: String, areas: [String], revision: String = "first
 /// Compiles the production WorkspaceModel into a disposable executable; no app or runtime is launched.
 @main struct LayoutWorkspaceFixture {
     @MainActor static func main() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-g08-model-\(UUID())")
+        let fixtureRoot = ProcessInfo.processInfo.environment["ATLAS_TEST_TMPDIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("build/test-fixtures", isDirectory: true)
+        print("Atlas layout fixture directory: \(fixtureRoot.path)")
+        let directory = fixtureRoot.appendingPathComponent("atlas-g08-model-\(UUID())")
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let database = directory.appendingPathComponent("atlas.sqlite")

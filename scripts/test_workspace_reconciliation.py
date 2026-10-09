@@ -444,6 +444,99 @@ class WorkspaceReconciliationTests(unittest.TestCase):
             self.assertEqual(self.stable_records(),records)
             for path,value in before.items():self.assertEqual(path.read_bytes(),value,str(path))
 
+    def late_database_change(self, suffixes, change='replacement', retry=False):
+        session=self.failed_materialized();state=(self.iso/'state.json').read_bytes()
+        original=self.root/('retained-database-'+str(uuid.uuid4()));original.mkdir()
+        with open(self.iso/'state.lock','rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX)
+            self.request(self.client.process,'late-database','session.workspace.reconcile',{'id':session['id']})
+            deadline=time.monotonic()+5
+            while self.journal(session) is None and time.monotonic()<deadline:time.sleep(.01)
+            journal=self.journal(session);self.assertIsNotNone(journal);self.assertEqual(journal['state'],'prepared')
+            records=self.stable_records();proof=self.binding(session);named={}
+            for suffix in suffixes:
+                path=self.directory/('atlas.sqlite3'+suffix);self.assertTrue(path.is_file());path.rename(original/path.name)
+            # Move the complete original file set before opening a fresh DB;
+            # otherwise SQLite could consume the still-named original WAL.
+            for suffix in suffixes:
+                path=self.directory/('atlas.sqlite3'+suffix)
+                if change=='symlink':path.symlink_to(original/path.name);named[path]=('symlink',str(original/path.name),(original/path.name).read_bytes())
+                elif change=='replacement':
+                    if not suffix:
+                        with closing(sqlite3.connect(path)) as db,db:
+                            db.execute('CREATE TABLE replacement_sentinel(value TEXT)')
+                            db.execute("INSERT INTO replacement_sentinel VALUES('untouched replacement')")
+                    else:path.write_bytes(b'replacement-sidecar-must-remain-untouched')
+                    named[path]=('file',path.read_bytes())
+                else:named[path]=('missing',)
+            lock_bytes=(self.iso/'state.lock').read_bytes();fcntl.flock(lock,fcntl.LOCK_UN)
+        reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'late-database');self.assertIn('error',reply)
+        self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertEqual((self.iso/'state.lock').read_bytes(),lock_bytes)
+        # Both worker close and final runtime shutdown must retain replacements;
+        # SQLite's default named-sidecar cleanup is not removal authority.
+        self.client.close()
+        for path,expected in named.items():
+            if expected[0]=='file':self.assertEqual(path.read_bytes(),expected[1])
+            elif expected[0]=='symlink':
+                self.assertTrue(path.is_symlink());self.assertEqual(os.readlink(path),expected[1]);self.assertEqual(Path(expected[1]).read_bytes(),expected[2])
+            else:self.assertFalse(path.exists());self.assertFalse(path.is_symlink())
+        if retry:
+            replacement=self.root/'retained-replacement-database';replacement.mkdir()
+            for path in named:
+                if path.exists() or path.is_symlink():path.rename(replacement/path.name)
+            for path in original.iterdir():path.rename(self.directory/path.name)
+            self.client=runtime.Client(self.directory)
+            self.assertEqual(self.stable_records(),records);self.assertEqual(self.binding(session),proof)
+            self.assertEqual(self.journal(session),journal);self.assertEqual((self.iso/'state.json').read_bytes(),state)
+            self.assertTrue(self.reconcile(session)['mutation_performed']);self.assertEqual(self.binding(session),proof)
+            self.assertEqual((replacement/'atlas.sqlite3').read_bytes(),named[self.directory/'atlas.sqlite3'][1])
+
+    def test_named_database_replacement_during_iso_wait_retains_original_intent(self):
+        self.late_database_change(('', '-wal', '-shm'))
+
+    def test_named_wal_replacement_during_iso_wait_is_preserved_through_shutdown(self):
+        self.late_database_change(('-wal',))
+
+    def test_named_shm_replacement_during_iso_wait_is_preserved_through_shutdown(self):
+        self.late_database_change(('-shm',))
+
+    def test_named_wal_and_shm_replacement_during_iso_wait_is_preserved(self):
+        self.late_database_change(('-wal','-shm'))
+
+    def test_missing_named_database_during_iso_wait_is_not_recreated(self):
+        self.late_database_change(('',),'missing')
+
+    def test_missing_named_wal_during_iso_wait_is_not_recreated(self):
+        self.late_database_change(('-wal',),'missing')
+
+    def test_missing_named_shm_during_iso_wait_is_not_recreated(self):
+        self.late_database_change(('-shm',),'missing')
+
+    def test_symlink_named_database_during_iso_wait_and_shutdown_preserves_target(self):
+        self.late_database_change(('',),'symlink')
+
+    def test_symlink_named_wal_during_iso_wait_and_shutdown_preserves_target(self):
+        self.late_database_change(('-wal',),'symlink')
+
+    def test_symlink_named_shm_during_iso_wait_and_shutdown_preserves_target(self):
+        self.late_database_change(('-shm',),'symlink')
+
+    def test_restoring_original_database_after_refusal_retries_original_pending_proof(self):
+        self.late_database_change(('', '-wal', '-shm'),retry=True)
+
+    def test_database_snapshot_replacement_before_admission_cannot_borrow_original_session(self):
+        session=self.failed_materialized();self.client.call('hello')
+        backup=self.root/'replacement-snapshot.sqlite3'
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as source,closing(sqlite3.connect(backup)) as target:
+            source.backup(target)
+        original=self.root/'retained-original-database';original.mkdir()
+        for suffix in ('','-wal','-shm'):
+            path=self.directory/('atlas.sqlite3'+suffix)
+            if path.exists():path.rename(original/path.name)
+        backup.rename(self.directory/'atlas.sqlite3');before=(self.directory/'atlas.sqlite3').read_bytes()
+        self.unchanged_refusal(session);self.client.close()
+        self.assertEqual((self.directory/'atlas.sqlite3').read_bytes(),before)
+
     def test_two_independent_data_owners_reconcile_without_lost_iso_updates(self):
         first=self.ended();other=runtime.Client(self.root/'other-private-data')
         try:

@@ -39,7 +39,7 @@ import Testing
 }
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME to run the real bridge test")) func bridgeUsesBundledProtocolAndPersistsData() async throws {
     guard let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] else { return }
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: directory) }
     let client = try RuntimeClient(executable: URL(fileURLWithPath: binary), dataDirectory: directory)
     try await client.handshake()
@@ -53,7 +53,7 @@ import Testing
 }
 
 @Test func unresponsiveRuntimeTimesOutAndRejectsFurtherRequests() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let executable = directory.appendingPathComponent("unresponsive-runtime")
@@ -67,7 +67,7 @@ import Testing
 }
 
 @Test func delayedActivityCannotTerminateBridgeOrAccumulateRequestsAndLateReplyRecovers() async throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let executable = directory.appendingPathComponent("delayed-activity-runtime")

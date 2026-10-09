@@ -151,7 +151,7 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
 }
 
 @Test func layoutPersistenceRoundTripPreservesFocusAndLeavesSessionAndSourceFilesAlone() throws {
-    let root = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-layout-\(UUID())")
+    let root = atlasFixtureDirectory.appendingPathComponent("atlas-layout-\(UUID())")
     defer { try? FileManager.default.removeItem(at: root) }
     let data = root.appendingPathComponent("app-data"), source = root.appendingPathComponent("source")
     try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
@@ -193,7 +193,7 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
 }
 
 @Test func layoutPersistenceRejectsCorruptionFutureSchemasDuplicatesAndInvalidGeometry() throws {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-layout-invalid-\(UUID())")
+    let directory = atlasFixtureDirectory.appendingPathComponent("atlas-layout-invalid-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     defer { try? FileManager.default.removeItem(at: directory) }
     let storage = WorkspaceLayoutStorage(dataDirectory: directory)

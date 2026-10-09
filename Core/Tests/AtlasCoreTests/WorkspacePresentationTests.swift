@@ -67,7 +67,7 @@ import Testing
 }
 
 private func presentationDirectory() throws -> URL {
-    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-presentation-\(UUID())")
+    let directory = atlasFixtureDirectory.appendingPathComponent("atlas-presentation-\(UUID())")
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
     return directory
 }

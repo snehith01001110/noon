@@ -115,3 +115,49 @@ B1 Python/migration/native fixtures stay under Atlas. No real repository/data is
 used; fixture cleanup is test-owned. Do not claim every pre-existing fixture
 stayed inside Atlas. L11.B4 test-only explicit-root repair is exact next before
 further campaign implementation, preserving the original gates and caveat.
+
+## R3 — original SQLite namespace throughout explicit recovery
+
+Frozen653 parent full972, independent full972 and actual signed160 completed
+successfully with all18 archives and zero required skips. These are explicitly
+NOT ACCEPTED: fresh reviewer /root/l06b4b1_final_review independently reproduced
+required R3 on its own653 debug binary and signed B. Moving/replacing the named
+SQLite main/WAL/SHM while a prepared recovery waited for ISO's state lock allowed
+the old connection to complete against displaced data and change ISO state.
+Sidecar-only replacement also reproduced the defect. Current remains a29.
+
+The repair captures and pins regular main/WAL/SHM descriptors once at runtime
+startup, before recovery admission. O_NOFOLLOW/O_NONBLOCK refuses links and avoids
+blocking on nonregular files. Named files must continue to match all three pinned
+identities, and SQLite's main-file HAS_MOVED check must agree. Validate around
+worker opening, DB transactions, common-lock waits, proof/Git checks and every
+ISO write guard. Never recapture the token in a worker. A failed capture disables
+explicit recovery only. The startup token is transient: a legitimate later runtime
+startup can own restored data without altering historical workspace proofs.
+
+Worker/startup connections preserve WAL and disable checkpoint-on-close, retaining
+the original family across shutdown rather than unlinking/checkpointing a named
+replacement after refusal. Ordinary checkpoint behavior remains enabled. Reviewer
+provisional checks confirm checkpoint, explicit recovery, completed no-op, close
+and restart with original records/proof/intent. This is not a claim of atomic
+protection against arbitrary external mutation between filesystem checks.
+
+Twelve permanent real-Git cases cover late replacement of main/all sidecars,
+individual/both sidecars, missing main/WAL/SHM, symlink main/WAL/SHM, original-family
+restore followed by explicit retry, and pre-admission replacement after the runtime
+hello handshake. Assert ISO/state-lock bytes unchanged and replacement/link/target/
+absence retained through both the worker and shutdown. Corrected causal suite
+fails all12 on actual signed653. Final fresh repaired debug suite passes47 with
+all18 archive hashes verified; runtime df5aa11e6c90a4eacfb23168e5ae6bfd524690b0943896d657b2352356bfab11.
+Evidence build/L06B4B1CandidateEvidence/database-before.log,
+database-before-source.json, database-after-final.log and binary receipt.
+
+First causal harness displaced the family incompletely before opening a replacement,
+so three cases failed setup; corrected ordering preserved first logs. First repaired
+47 run passed46 but moved the database before a restarted runtime had completed its
+startup. Add the hello handshake, preserving the first failure and explanation;
+the handshaked case fails on signed653 and passes repaired. No assertion weakened.
+Strict Clippy and fresh build pass. L11.B4's bounded Swift fixture-root correction
+is included in this freeze; its147 checks pass, documented separately. Final full
+expected984, actual signed172, new private native and independent review pending.
+Rejected default-ID staging build/L06B4B1Current must never be promoted.

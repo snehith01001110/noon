@@ -532,7 +532,12 @@ private actor FixtureActivityLoader: ActivityLoading {
     }
 
     @MainActor static func realRuntimeFixture(_ binary: String) async throws {
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-g07-real-\(UUID())")
+        let fixtureRoot = ProcessInfo.processInfo.environment["ATLAS_TEST_TMPDIR"]
+            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+            ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("build/test-fixtures", isDirectory: true)
+        print("Atlas application fixture directory: \(fixtureRoot.path)")
+        let root = fixtureRoot.appendingPathComponent("atlas-g07-real-\(UUID())")
         try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
         func git(_ repo: URL, _ args: [String]) throws -> String {

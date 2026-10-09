@@ -77,6 +77,8 @@ impl Drop for Runner {
 }
 struct Server {
     db: Database,
+    reconciliation_database:
+        std::result::Result<crate::workspace_reconciliation::DatabaseFiles, String>,
     dir: PathBuf,
     runners: HashMap<String, Runner>,
     tx: mpsc::SyncSender<Message>,
@@ -671,6 +673,12 @@ impl Server {
                 id: String,
             }
             let params: Reconcile = serde_json::from_value(request.params.clone())?;
+            let database_files = self
+                .reconciliation_database
+                .as_ref()
+                .map_err(|error| anyhow::anyhow!("{error}"))?
+                .clone();
+            database_files.validate_connection(&self.db.0)?;
             let session = self.db.session(&params.id)?;
             if self.runners.contains_key(&params.id)
                 || !matches!(
@@ -689,7 +697,12 @@ impl Server {
             let key = self.next_inspection;
             self.queue_inspection(request.id.clone(), move || {
                 crate::inspection::retained_operation(|| {
-                    crate::workspace_reconciliation::reconcile(session, repository, &data)
+                    crate::workspace_reconciliation::reconcile(
+                        session,
+                        repository,
+                        &data,
+                        database_files,
+                    )
                 })
             })?;
             self.reconciling.insert(key, params.id);
@@ -1148,6 +1161,11 @@ pub fn run() -> Result<()> {
     // Keep lock inode and descriptor until every managed child has stopped.
     let _owner: File = owner;
     let db = Database::open(&dir.join("atlas.sqlite3"))?;
+    // Capture once while this runtime owns the live connection. A missing or
+    // unsafe file only disables explicit recovery; terminal controls remain.
+    let reconciliation_database =
+        crate::workspace_reconciliation::DatabaseFiles::capture(&db.0, &dir)
+            .map_err(|error| format!("{error:#}"));
     std::fs::create_dir_all(dir.join("workspaces"))?;
     unsafe {
         libc::signal(libc::SIGTERM, terminate as *const () as usize);
@@ -1186,6 +1204,7 @@ pub fn run() -> Result<()> {
     });
     let mut server = Server {
         db,
+        reconciliation_database,
         graph_index: Arc::new(crate::graph_index::GraphIndex::new(&dir)),
         dir,
         runners: HashMap::new(),
