@@ -522,6 +522,33 @@ class RuntimeTests(unittest.TestCase):
         self.wait_state(session['id'],{'exited','stopped'})
         self.assertIn(b'$(touch',self.output(session['id']))
         self.assertFalse(marker.exists())
+    def test_fast_literal_output_is_durable_across_sessions_and_restart(self):
+        retained=[]
+        marker=self.root/'fast-command-injection'
+        for index in range(12):
+            literal=f'FAST_LITERAL_{index}_$(touch {marker})'
+            session=self.client.call('session.start',dict(id=str(uuid.uuid4()),project_id=self.project,title='Fast literal',provider='generic',program='/bin/echo',args=[literal]))
+            ended=self.wait_state(session['id'],{'exited'})
+            expected=(literal+'\r\n').encode()
+            self.assertEqual(ended['exit_code'],0)
+            self.assertEqual(self.output(session['id']),expected)
+            self.assertFalse(marker.exists())
+            retained.append((ended,expected))
+        self.client.close();self.client=Client(self.directory);self.client.call('hello')
+        for ended,expected in retained:
+            self.assertEqual(self.state(ended['id']),ended)
+            self.assertEqual(self.output(ended['id']),expected)
+        self.assertEqual(self.git('status','--porcelain'),'')
+    def test_queued_terminal_output_and_final_tail_are_durable(self):
+        tail=b'ATLAS_FINAL_TERMINAL_TAIL'
+        session,_=self.launch('/usr/bin/head -c 262144 /dev/zero; printf ATLAS_FINAL_TERMINAL_TAIL')
+        ended=self.wait_state(session['id'],{'exited'})
+        expected=b'\0'*262144+tail
+        self.assertEqual(ended['exit_code'],0)
+        self.assertEqual(self.output(session['id']),expected)
+        self.client.close();self.client=Client(self.directory);self.client.call('hello')
+        self.assertEqual(self.state(session['id']),ended)
+        self.assertEqual(self.output(session['id']),expected)
     def review_fixture(self):
         session, _ = self.launch('true')
         self.wait_state(session['id'], {'exited'})

@@ -1,6 +1,6 @@
 # L08.A17 — preserve output from very short terminal commands
 
-Priority interruption of pending L06.B4.B1, not accepted or implemented yet.
+Priority interruption of pending L06.B4.B1, implementation on launch-l08a17; not accepted yet.
 Standing user-declared GPT-6.1 Sol / High override; parent observed setup unknown.
 Current remains accepted A16/a29; no integration, promotion or production launch.
 
@@ -46,3 +46,30 @@ upgrade/history acceptance and a fresh independent correctness review. B4.B1's
 source/recovery and final-gate evidence must be reconciled against the combined
 freeze; pre-repair E74ea native/signed/staging are historical and cannot alone accept
 a changed supervisor. Never promote the rejected653 staging or pre-A17 staging.
+
+Independent causal follow-up: exact portable_pty controlling-terminal dependency
+loses output20/20 when delaying20ms after spawn then closing the parent slave
+before reading, versus20/20 preservation when retaining it through the read.
+Actual archived A16/a29 runtime also loses one of100 literal command outputs
+permanently: exit0, no error, empty at0/50ms/550ms and after restart. Original
+retained fixture and Session a0afe7b0-37af-4087-8337-4c5088875340 recorded in
+FinalReviewEvidence/fast-child-output-probe-batched.json. Pre-existing defect now
+proven, not inferred solely from source equality. Original reviewer probe reached
+the expected20-worktree quota on reused data; bounded fresh batches corrected
+the harness without changing quota or adding cleanup authority.
+
+Implementation retains pair.slave through the existing bounded drain. An owned
+CLOEXEC master duplicate is held by the reader solely for25ms poll readiness;
+blocking reads have no competing consumer and the retained slave protects the
+queued bytes. Interrupted poll/read retries. After exact owned-child/group reaping,
+child_done permits an empty poll to close the output sender; queued output precedes
+Exited. The existing500ms cutoff and all ownership/control/output bounds remain.
+No fixed startup sleep or longer production deadline.
+
+Two meaningful permanent integration checks add12 exact literal short outputs with
+restart/history/identity/no-injection assertions, and262144 binary bytes followed
+by an exact final marker retained at ended state and after restart. PythonRuntime
+53→55, expected combined full999→1001, actual signed225→227. Strict lint/build,
+controlled private100ms scheduling before/after, normal/full/signed/native/fresh
+review remain pending. Causal instrumentation is private fixture code, never a
+shipping delay or configuration capability.

@@ -4,7 +4,9 @@ use base64::Engine;
 use portable_pty::{native_pty_system, CommandBuilder, PtySize};
 use serde::{Deserialize, Serialize};
 use std::{
+    fs::File,
     io::{BufReader, Read, Write},
+    os::fd::{AsRawFd, FromRawFd},
     sync::{
         atomic::{AtomicBool, Ordering},
         mpsc, Arc, Mutex,
@@ -109,6 +111,47 @@ fn emit(event: Event) -> Result<()> {
     writeln!(out)?;
     out.flush()?;
     Ok(())
+}
+
+fn terminal_output(
+    mut reader: Box<dyn Read + Send>,
+    readiness: File,
+    child_done: Arc<AtomicBool>,
+    output: mpsc::SyncSender<Vec<u8>>,
+) {
+    let mut buffer = [0; 8192];
+    loop {
+        // The parent retains the slave until this reader drains. Poll an owned
+        // duplicate, not a descriptor that the main thread might close/reuse.
+        let mut descriptor = libc::pollfd {
+            fd: readiness.as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        let available = unsafe { libc::poll(&mut descriptor, 1, 25) };
+        if available < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            break;
+        }
+        if available == 0 {
+            if child_done.load(Ordering::SeqCst) {
+                break;
+            }
+            continue;
+        }
+        match reader.read(&mut buffer) {
+            Ok(0) => break,
+            Ok(n) => {
+                if output.send(buffer[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(_) => break,
+        }
+    }
 }
 enum Observer {
     Claude(crate::provider::ClaudeObserver),
@@ -252,8 +295,15 @@ fn run_owned() -> Result<()> {
         lifetime: Arc::clone(&lifetime),
         terminal_fd,
     };
-    drop(pair.slave);
-    let mut reader = pair.master.try_clone_reader()?;
+    // On Darwin, closing the final slave can discard unread terminal bytes.
+    // Keep our slave alive through the bounded drain, including very short
+    // children that finish before the output reader gets scheduled.
+    let reader = pair.master.try_clone_reader()?;
+    let readiness_fd = unsafe { libc::fcntl(terminal_fd, libc::F_DUPFD_CLOEXEC, 0) };
+    if readiness_fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let readiness = unsafe { File::from_raw_fd(readiness_fd) };
     let mut writer = pair.master.take_writer()?;
     let disconnected = Arc::new(AtomicBool::new(false));
     let closed = Arc::clone(&disconnected);
@@ -276,18 +326,10 @@ fn run_owned() -> Result<()> {
         signal_owned(pid, terminal_fd, &lifetime, libc::SIGKILL);
     });
     let (output_tx, output_rx) = mpsc::sync_channel(64);
+    let child_done = Arc::new(AtomicBool::new(false));
+    let reader_done = Arc::clone(&child_done);
     std::thread::spawn(move || {
-        let mut buffer = [0; 8192];
-        loop {
-            match reader.read(&mut buffer) {
-                Ok(0) | Err(_) => break,
-                Ok(n) => {
-                    if output_tx.send(buffer[..n].to_vec()).is_err() {
-                        break;
-                    }
-                }
-            }
-        }
+        terminal_output(reader, readiness, reader_done, output_tx);
     });
     let (write_tx, write_rx) = mpsc::sync_channel::<Vec<u8>>(16);
     std::thread::spawn(move || {
@@ -384,6 +426,7 @@ fn run_owned() -> Result<()> {
         }
         if exit_code.is_none() && owned.exited()? {
             exit_code = Some(owned.reap()?);
+            child_done.store(true, Ordering::SeqCst);
             drain_deadline = Some(Instant::now() + Duration::from_millis(500));
         }
         // Fairness: noisy output cannot starve stop/resize/parent-death handling.
