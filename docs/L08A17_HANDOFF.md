@@ -138,3 +138,14 @@ Independent full, actual signed231, fresh native original-path A16 upgrade and
 A17 terminal acceptance, default staging verification and final review pending.
 Historical588 full1001 completed0 but NOT ACCEPTED for shutdown; receipt retained
 in aEvidence/full-summary.json. All retained failing parent child PIDs absent.
+
+Source-boundary completion after63ac positive probes: Drop ignored bounded cleanup
+errors whereas the watchdog forced supervisor exit. If error reporting then blocks
+on undeliverable stdout with control still open, the watchdog need not reach its
+fallback. This is an independent source observation, not a reproduced shipping
+failure on63ac; all direct/crash probes pass. Complete the same failure-exit fallback
+in Drop and retry Interrupted try_wait within the unchanged500ms cleanup bound.
+Normal cached completion/output is untouched. New D freeze/final gates required;
+retain63ac full/signed results as historical regression evidence. C native original
+A16-path CLI23 passed, initial native inspection then owned Quit closed all tracked
+processes; full native acceptance remains pending, no C Current promotion.

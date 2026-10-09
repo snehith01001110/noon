@@ -95,7 +95,11 @@ impl Drop for OwnedChild {
     fn drop(&mut self) {
         // Error unwinding cannot deliver remaining bytes. A bounded discard/reap
         // prevents Darwin exit-drain from waiting on a dropped output receiver.
-        let _ = reap_undeliverable(self.pid, &self.terminal, &self.state);
+        if reap_undeliverable(self.pid, &self.terminal, &self.state).is_err() {
+            // Error reporting can itself block on the undeliverable stdout.
+            // Release every descriptor even when the control pipe stays open.
+            std::process::exit(1);
+        }
     }
 }
 
@@ -111,9 +115,14 @@ fn reap_undeliverable(pid: i32, terminal: &File, state: &Mutex<ChildState>) -> R
             // covers bytes queued while the first kill is still being delivered.
             signal_unreaped(pid, terminal.as_raw_fd(), libc::SIGKILL);
             discard_pending_output(terminal);
-            if let Some(status) = state.child.try_wait()? {
-                state.exit_code = Some(status.exit_code());
-                return Ok(());
+            match state.child.try_wait() {
+                Ok(Some(status)) => {
+                    state.exit_code = Some(status.exit_code());
+                    return Ok(());
+                }
+                Ok(None) => {}
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(error) => return Err(error.into()),
             }
         }
         if Instant::now() >= deadline {
