@@ -80,3 +80,10 @@ ignores. Parent full-summary.json and independent review-summary.md/final-audit.
 record separate commands/toolchains/PIDs. Final signed125/native18 pass; all owned
 processes closed. Combined A15/A16/L11.B3 eligible for local integration and
 verified Current promotion without launch. Broader campaign/A04/A05 remains open.
+
+Local integration main8db3b50 and Current promotion complete: default-ID deep
+strict signature/runtimea29d21 verified before/after, never launched. Previous
+reviewed B4.A retained build/L06B4ACurrentBeforeA16. current-proof.json records
+all frozen307 plus the five acceptance-only documentation deltas; an initial
+guard stopped before mutation on those documented differences. No shipping code
+changed after review. Next bounded task is B4.B1 existing-owner reconciliation.
