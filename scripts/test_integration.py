@@ -898,6 +898,101 @@ for _ in range(56):
         self.assertIn(str(lock), row['detail'])
         self.assertEqual(self.hook_log(), [])
 
+    def crash_while_requested(self, session):
+        """Another holder keeps the operation lock, so the attempt stays `requested` (no Git
+        runs); then the runtime crashes. Returns the attempt's parameters."""
+        import fcntl
+        self.hook('pre-merge-commit')
+        params = self.request(session)
+        with open(self.repo/'.git'/'atlas-operation.lock', 'a') as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertEqual(self.client.call('session.integration.merge', params)['state'], 'requested')
+            time.sleep(.3)
+            self.client.process.kill()
+            self.client.process.wait(timeout=5)
+            self.client.close()
+        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+            self.assertEqual(db.execute('SELECT state,git_pid FROM integrations WHERE request_id=?',
+                                        (params['request_id'],)).fetchone(), ('requested', None))
+        return params
+
+    def test_requested_attempt_in_a_moved_repository_recovers_as_abandoned(self):
+        """G13B-R13: an attempt that never started Git is abandoned even when the repository
+        has since moved, and recovery still writes nothing at the old location."""
+        session, _ = self.agent_with_work()
+        params = self.crash_while_requested(session)
+        moved = self.root/'moved-repo'
+        self.repo.rename(moved)
+        try:
+            self.client = runtime.Client(self.directory)
+            self.client.call('hello')
+            row = self.wait_merge(params['request_id'])
+            self.assertFalse(self.repo.exists(), 'recovery recreated the moved repository')
+        finally:
+            if not self.repo.exists():
+                moved.rename(self.repo)
+        self.assertEqual((row['state'], row['reason']), ('abandoned', 'interrupted_before_merge'), row)
+        self.assertEqual(self.hook_log(), [])
+        self.assertEqual(self.git('rev-parse', 'main'), params['expected_target'])
+
+    def test_requested_attempt_with_an_unwritable_lock_recovers_as_abandoned(self):
+        """G13B-R13: a permanent lock error does not turn an attempt that never started Git
+        into `needs_attention`."""
+        session, _ = self.agent_with_work()
+        params = self.crash_while_requested(session)
+        lock = self.repo/'.git'/'atlas-operation.lock'
+        lock.chmod(0o400)
+        try:
+            self.client = runtime.Client(self.directory)
+            self.client.call('hello')
+            row = self.wait_merge(params['request_id'])
+        finally:
+            lock.chmod(0o600)
+        self.assertEqual((row['state'], row['reason']), ('abandoned', 'interrupted_before_merge'), row)
+        self.assertEqual(self.hook_log(), [])
+
+    def test_recovery_in_a_moved_repository_supervises_the_running_merge(self):
+        """G13B-R10/R13 review: only the runtime crashed and the repository then moved. Recovery
+        waits for the exact journaled Git, drains its collector and writes nothing at the old
+        location."""
+        session, _ = self.agent_with_work()
+        release, started = self.root/'release', self.root/'hook-started'
+        self.hook('post-merge', f'echo HOOK_BEFORE_RELEASE; : > "{started}"; '
+                                f'while [ ! -e "{release}" ]; do sleep 0.05; done; echo HOOK_AFTER_RELEASE')
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        deadline = time.monotonic() + 20
+        while not started.exists() and time.monotonic() < deadline:
+            time.sleep(.02)
+        self.assertTrue(started.exists(), 'post-merge never started')
+        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+            git_pid, output_pid = db.execute('SELECT git_pid,output_pid FROM integrations WHERE request_id=?',
+                                             (params['request_id'],)).fetchone()
+        alive = lambda pid: subprocess.run(['/bin/ps', '-p', str(pid)], capture_output=True).returncode == 0
+        self.client.process.kill()
+        self.client.process.wait(timeout=5)
+        self.client.close()
+        self.assertTrue(alive(git_pid) and alive(output_pid))
+        moved = self.root/'moved-repo'
+        self.repo.rename(moved)
+        try:
+            self.client = runtime.Client(self.directory)
+            self.client.call('hello')
+            time.sleep(1)
+            waiting = self.client.call('session.integration.status', {'request_id': params['request_id']})
+            self.assertEqual(waiting['state'], 'merging', 'recovery finalized while the journaled Git ran')
+            self.assertTrue(alive(git_pid), 'recovery stopped Git before its deadline')
+            release.touch()
+            row = self.wait_merge(params['request_id'])
+            self.assertFalse(self.repo.exists(), 'recovery recreated the moved repository')
+        finally:
+            if not self.repo.exists():
+                moved.rename(self.repo)
+        self.assertEqual((row['state'], row['reason']), ('unknown', 'repository_missing'), row)
+        self.assertIn('HOOK_AFTER_RELEASE', row['output'])
+        self.assertFalse(alive(git_pid) or alive(output_pid))
+        self.assertEqual(list((self.directory/'merges').iterdir()), [])
+
     def test_clean_check_reports_a_dirty_target_worktree_read_only(self):
         """The Changes tab hides Merge… before confirmation when the target worktree has
         tracked changes; the check itself changes nothing and runs no fsmonitor."""

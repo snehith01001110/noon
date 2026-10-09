@@ -1,5 +1,9 @@
 # Atlas agent instructions
 
+## Worktable
+
+[docs/WORKTABLE.md](docs/WORKTABLE.md) tracks the current task, phase, next action and what is waiting on the user. When the user says "keep working", "continue" or similar without further instructions, follow its **How to resume** steps. Update it before ending each chat.
+
 ## Implementation entry point
 
 Read [the product plan](docs/PLAN.md) and [the graph workspace execution guide](docs/GRAPH_WORKSPACE_IMPLEMENTATION.md) before starting the graph redesign. Use the task IDs G01–G12, their dependencies, and their acceptance checks. Work on one task at a time unless the user explicitly requests a broader scope.

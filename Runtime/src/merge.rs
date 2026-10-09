@@ -1264,10 +1264,10 @@ fn quit(target: &Target) -> Result<()> {
     Ok(())
 }
 
-/// Classifies attempts left unfinished when Atlas stopped. It holds each repository's
-/// operation lock, waits for a merge the previous runtime left running, and stops one
-/// only at that attempt's original deadline, as the runtime would have. Otherwise
-/// read-only: it never re-runs, aborts or resets a merge.
+/// Classifies attempts left unfinished when Atlas stopped. For an attempt that reached
+/// `merging`, it holds the repository's operation lock, waits for a merge the previous
+/// runtime left running, and stops one only at that attempt's original deadline, as the
+/// runtime would have. Otherwise read-only: it never re-runs, aborts or resets a merge.
 pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
     let Ok(conn) = journal(database) else {
         eprintln!("merge recovery: database unavailable");
@@ -1276,11 +1276,14 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
     for (row, common) in rows {
         let request_id = row["request_id"].as_str().unwrap_or_default().to_owned();
         let log = spool(database, &request_id);
-        let lock = hold(&common);
+        // `merging` is journaled before Git may start, so a `requested` attempt ran no Git:
+        // it needs neither the repository lock nor its state, even if the repository moved.
+        let lock = (row["state"] != "requested").then(|| hold(&common));
         let mut cutoff = |reason| record_cutoff(&conn, &request_id, reason);
         let mut outcome = match &lock {
-            Ok(_lock) => recover_one(&row, common, &log, &mut cutoff),
-            Err(Locked::Missing) => {
+            None => classify_recovery(&row, common, None),
+            Some(Ok(_lock)) => recover_one(&row, common, &log, &mut cutoff),
+            Some(Err(Locked::Missing)) => {
                 // Never recreate a moved or deleted repository; only supervise our processes.
                 let stopped = recover_processes(&row, &log, &mut cutoff);
                 let note = stopped
@@ -1295,7 +1298,7 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
                 outcome.output = read_output(&log, stopped);
                 outcome
             }
-            Err(error) => {
+            Some(Err(error)) => {
                 // Supervise only our exact processes; without the repository lock,
                 // never classify Git state or attempt to repair it.
                 let stopped = recover_processes(&row, &log, &mut cutoff);
