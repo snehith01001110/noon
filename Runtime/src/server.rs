@@ -715,7 +715,10 @@ impl Server {
             if let Some(target) = &p.target_ref {
                 crate::integration::target_ref(target)?;
             }
-            let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
+            // Decode the bounded historical record here; all filesystem/Git
+            // validation belongs to the owned inspection job, not controls.
+            let identity =
+                crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
             // Every Atlas workspace in this project, so a target checked out under an
             // agent is identified rather than treated as an ordinary linked worktree.
             let workspaces = self

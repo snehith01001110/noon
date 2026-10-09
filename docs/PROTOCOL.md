@@ -67,6 +67,8 @@ launches providers, prunes/removes files/refs or interrupts a running session.
 
 Read-only inspection jobs have separate internal identities, even when request
 IDs repeat. Their transient Git processes are owned until reaped and pipes drain.
+Preflight decodes the bounded historical repository record on controls; all
+filesystem/Git validation runs inside its owned inspection job before the check.
 Graceful shutdown, parent EOF, SIGINT/SIGTERM and control/response errors cancel
 all admitted diagnostic scopes and prevent later child admission before serve
 exits. Cancellation targets only those unreaped diagnostic groups; session and
