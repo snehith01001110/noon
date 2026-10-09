@@ -15,16 +15,15 @@ When the user says "keep working", "continue", "next" or similar:
 ## Now
 
 - **Task:** G13-B Explicit manual merge (guide § G13-B; status row G13-B).
-- **Phase:** fresh-session **review** of the G13B-R14 repair. Tag `[model:claude-opus-5-5] [effort:high+]`.
-- **Read first:** guide handoffs "G13-B R14 implementation handoff" and "G13-B native acceptance handoff" (October 9).
-- **Next action:** review branch `g13b-r14` (`git diff main..g13b-r14`; `Runtime/src/merge.rs` `settle`: `update-index -q --refresh` before `merge --abort`/`reset --merge`, the new `restore_unverified` message, two new unit tests; PROTOCOL/ARCHITECTURE wording). Use the review procedure. Before-runtime: build `main` (`94b19b5`) in a scratch target; the regressions fail there (`build/G13BR14Evidence/regressions-before-main.log`). Archive manifest: `build/G13BR14Evidence/archives.json`. Evidence directory: `build/G13BR14ReviewEvidence/`.
-- **Fresh session:** the October 9 chat that implemented R14 cannot review it. Any other chat can.
-- **If the review passes:** update Current, merge `g13b-r14` into `main`, record it in the guide and here; then the next eligible task.
-- **If it finds defects:** record them as G13B-R15… and implement them (any Opus 5.5 / High+ chat), followed by another fresh review.
+- **Phase:** **fresh-session review** of G13B-R15 (low; wording), which also closes the R14 review. Tag `[model:claude-opus-5-5] [effort:high+]`.
+- **State:** R15 implementation is committed on branch `g13b-r15` (from `g13b-r14`, not merged, not pushed). It passed an 836-check gate (exit 0) and built as signed `dev.thenoonlight.atlas.g13br15` (not launched), with 26/26 embedded merge fixtures. Evidence: `build/G13BR15Evidence/`; guide § "G13-B R15 implementation handoff".
+- **Next action:** in a fresh chat, run the **Review** procedure on `g13b-r15` against `a6fa5a8`. Check the wording against Git's `merge --abort`/`reset --merge` behavior for unstaged, staged and untracked changes. Put evidence in `build/G13BR15ReviewEvidence/`.
+- **Fresh session:** the October 9 chats that did the R14 review and the R15 implementation (both the paused one and the one that finished it) **cannot** review R15. Any other new chat can.
+- **After R15 passes review:** update Current, merge `g13b-r15` into `main` (it contains `g13b-r14`), record it in the guide and here; then the next eligible task.
 
 ## Queue
 
-1. Review R14 (Now), then update Current and merge into `main`.
+1. Fresh-session review of R15 (Now); then update Current and merge `g13b-r15` into `main`.
 2. Then the next eligible task from the guide's status table (G10-E4–E7, G10-G, or remaining G12 items). If more than one is eligible, pick by the guide's dependency order and say which in the progress update.
 
 ## Waiting on the user
@@ -73,3 +72,5 @@ One line per chat, newest last.
 - 2026-10-08 — R10–R12 fresh-session review at `afead74`: R10–R12 verified, found R13 (not passed). Same chat then implemented R13: 833-check gate exit 0, signed Debug build `dev.thenoonlight.atlas.g13br13`, 26/26 embedded merge fixtures. Added this worktable and CLAUDE.md. User said to commit: committed on branch `g13b-r13`, not pushed. This chat is not fresh for the R13 review.
 - 2026-10-09 — R13 fresh-session review at `7d8d720` (Opus 5.5 / High, match): passed, no findings. 26/26 merge fixtures, 2/2 archive migrations, fmt/Clippy, before/after on `afead74`/`7e7ce7b`, busy-lock probe. Current rebuilt from `7d8d720`, signed, not launched. Evidence `build/G13BR13ReviewEvidence/`. User said to commit to `main` and to stop asking for approval of routine actions: added AGENTS.md § Autonomy and updated the standing rules; committed and fast-forwarded `main` to `g13b-r13`.
 - 2026-10-09 — Native acceptance (Opus 5.5 / High): GUI merge, both quit-dialog choices during a running merge and relaunch recovery passed; the real 300 s deadline failed → G13B-R14 (macOS metadata change blocked `reset --merge`). Same chat implemented R14: 835-check gate exit 0, signed build `g13br14`, 26/26 fixtures, GUI deadline now restores. Committed on `g13b-r14`. Not fresh for the R14 review.
+- 2026-10-09 — R14 fresh-session review at `a6fa5a8` (Opus 5.5 / High, match): repair verified (regressions fail on `94b19b5`, 121 units, 26/26 merge fixtures with 13 verified archives, fmt/Clippy, Git probes A–D). Found R15 (low: PROTOCOL/detail overstated never-overwrite; staged changes are discarded): not passed. Same chat started R15 on `g13b-r15`; paused at the user's request mid-gate (uncommitted; gate rerun needed). Added `/pause` skill. Not fresh for the R15 review.
+- 2026-10-09 — Resumed R15 implementation (Opus 5.5 / High, match). The first gate rerun failed on the known codex timing test under load (passed 5/5 alone, kept); rerun 836 checks, exit 0. Signed `g13br15` build, not launched, 26/26 embedded merge fixtures. Handoff written; committed on `g13b-r15` along with the `/pause` skill. Not fresh for the R15 review.

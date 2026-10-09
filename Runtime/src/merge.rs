@@ -1195,8 +1195,9 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
     };
     if observed.merge_head || observed.dirty {
         // The worktree was verified clean, so these changes are the merge's own.
-        // `merge --abort` and `reset --merge` keep unrelated local edits and refuse
-        // rather than overwrite them; Atlas never uses `reset --hard`.
+        // `merge --abort` and `reset --merge` keep unstaged local edits and refuse
+        // rather than overwrite them; staged changes, including a hook's `git add`,
+        // belong to the attempt and are discarded. Atlas never uses `reset --hard`.
         let restore = if observed.merge_head {
             ["merge", "--abort"]
         } else {
@@ -1205,7 +1206,7 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
         // Both compare raw stat data without refreshing it, so a metadata-only change
         // after Git wrote a file (macOS adds extended attributes) reads as a local edit
         // and blocks restoring. Refreshing records stat data only for files whose content
-        // still matches; real edits stay protected. Its exit status reports such files.
+        // still matches; unstaged edits stay protected. Its exit status reports such files.
         let mut refresh = user_git(&target.worktree);
         refresh.args(["update-index", "-q", "--refresh"]);
         let _ = capture(refresh, RESTORE_DEADLINE);
@@ -1220,7 +1221,7 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
             return Outcome::new(
                 "needs_attention",
                 "restore_unverified",
-                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Check `git status` there; `git {}` restores it and refuses to overwrite edits.{}", target.worktree.display(), restore.join(" "), leftover_locks(target)),
+                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Check `git status` there; `git {}` restores it, refusing rather than overwriting unstaged edits, and discards staged changes.{}", target.worktree.display(), restore.join(" "), leftover_locks(target)),
             );
         }
         return Outcome::new(
@@ -1755,7 +1756,37 @@ mod tests {
             fs::read_to_string(root.join("s")).unwrap(),
             "side\nhook-edit\n"
         );
-        assert!(outcome.detail.unwrap().contains("git reset --merge"));
+        let detail = outcome.detail.unwrap();
+        assert!(detail.contains("git reset --merge"), "{detail}");
+        // G13B-R15: Git protects only unstaged edits; the advice must not promise more.
+        assert!(
+            detail.contains(
+                "refusing rather than overwriting unstaged edits, and discards staged changes"
+            ),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn restoring_discards_changes_a_hook_staged() {
+        // G13B-R15: a hook that edits and stages a merged file (a formatter's `git add`)
+        // made that change part of the attempt; restoring discards it, as the contract says.
+        let (_dir, plan) = fixture();
+        hook(
+            &plan,
+            "pre-merge-commit",
+            "echo hook-edit >> s; git add s; exit 1",
+        );
+        let outcome = execute(&plan, Duration::from_secs(5), |_, _| Ok(()), |_| Ok(())).unwrap();
+        let root = &plan.target.worktree;
+        assert_eq!(
+            (outcome.state, outcome.reason),
+            ("failed", Some("merge_failed")),
+            "{outcome:?}"
+        );
+        assert!(outcome.detail.unwrap().contains("git merge --abort"));
+        assert!(!root.join("s").exists());
+        assert_eq!(git(root, &["status", "--porcelain"]), "");
     }
 
     #[test]
