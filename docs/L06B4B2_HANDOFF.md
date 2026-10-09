@@ -132,3 +132,13 @@ signature/all4 hashes checks PASS. Corrected documentation-only capture count:
 18 AX captures,16 screenshots (JPEG bytes, retained .png names); file-menu captures07/16 are AX-only, not missing native
 flows. Independent first overly strict count-audit diagnostic retained. Parent
 result.json now declares exact artifact counts; no behavioral assertion changed.
+
+Final parent full1063/all19 completed0; actual counts from raw Rust/Python/Swift
+and individual compiled-app PASS records:125+231+536+90+56+25. Independent full1063
+completed0 on its own immutable checkout/target. Actual signed289/all12 completed0
+and independently audited raw logs/source318/archive19/runtime3a7. Zero required
+skips; same four inherited optional ISO stress ignores only. Strict lint/build and
+focused164 passed. Required final fresh verdict pending before local integration
+and Current promotion; complete receipts bEvidence/full-summary.json and
+signed-summary.json, independent ReviewEvidence/b/full-summary.json and
+signed289-independent-audit.json. Root shipping/test source remains frozen080.
