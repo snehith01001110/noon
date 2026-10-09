@@ -152,3 +152,12 @@ staging all4 artifacts/deep strict/runtime3a7 independently verified. Local
 integration and Current promotion authorized by repository rules; no launch.
 This accepts only explicit ownerless Locked legacy adoption. Incomplete annotation,
 native recovery controls, cleanup, A04/A05 and full launch/release gates remain open.
+
+Local main integration bfe8385 and Current promotion complete: source080318,
+canonical manifest19429a14, runtime3a7cc17a, all4 artifact hashes/deep strict signature
+verified without launch. Previous accepteda5bc retained at
+`build/L08A17CurrentBeforeB4B2`. Promotion receipt bEvidence/current-proof.json
+also distinguishes raw manifest-file digest from canonical files-map identity;
+first receipt retained, no promotion guard or protected-state check changed.
+Production5369/5372 PID/start/command unchanged. All owned processes closed.
+Next B4.B3 incomplete creation annotation, then native recovery controls/L07.
