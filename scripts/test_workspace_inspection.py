@@ -61,8 +61,8 @@ class WorkspaceInspectionTests(unittest.TestCase):
 
     def test_new_historical_binding_survives_stop_restart_and_read_only_inspection(self):
         session=self.ended()
-        self.assertIn('workspace_inspection_v1',self.client.call('hello')['capabilities'])
         text=self.binding(session);self.assertIsNotNone(text)
+        self.assertIn('workspace_inspection_v1',self.client.call('hello')['capabilities'])
         proof=json.loads(text);self.assertEqual(proof['version'],1)
         self.assertEqual(proof['root']['path'],session['workspace'])
         self.assertEqual(proof['branch'],'refs/heads/'+session['branch'])
