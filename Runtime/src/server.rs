@@ -521,6 +521,15 @@ impl Server {
         session: &Session,
         identity: &crate::repository_identity::Repository,
     ) -> Result<Runner> {
+        identity.validate()?;
+        let owner = iso_code::restricted::OwnerIntent::capture(
+            &session.id,
+            &session.project_id,
+            &self.dir,
+            identity.root(),
+            identity.common(),
+        )?;
+        identity.validate()?;
         let mut command = Command::new(std::env::current_exe()?);
         command
             .arg("workspace-create")
@@ -534,7 +543,7 @@ impl Server {
         let result = writeln!(
             input,
             "{}",
-            json!({"repo":identity.root(),"workspace":session.workspace,"branch":session.branch,"repository_identity":identity})
+            json!({"repo":identity.root(),"workspace":session.workspace,"branch":session.branch,"repository_identity":identity,"atlas_owner_intent":owner})
         );
         drop(input);
         let mut stderr = child.stderr.take().unwrap();

@@ -100,19 +100,19 @@ pub fn create() -> Result<()> {
     let _lock = identity.locked()?;
     let root = identity.root();
     let common = identity.common();
-    let mut config = iso_code::Config::default();
-    config.home_override = Some(common.join("atlas-iso"));
-    config.creator_name = "Atlas".into();
-    config.offline = true;
-    config.lock_timeout_ms = 5000;
-    // Fail closed before Manager's legacy startup reconciliation can run.
-    iso_code::state::read_state(root, config.home_override.as_deref())?;
-    let manager = iso_code::Manager::new(root, config)?;
-    let mut options = iso_code::CreateOptions::default();
-    options.lock = true;
-    options.lock_reason = Some("Atlas workspace: retain until explicitly reviewed".into());
+    let owner: iso_code::restricted::OwnerIntent =
+        serde_json::from_value(request["atlas_owner_intent"].clone())?;
+    if owner.root.path != root
+        || owner.common.path != common
+        || owner.path != target
+        || owner.branch != branch
+        || serde_json::to_value(&owner.root)? != request["repository_identity"]["root"]
+        || serde_json::to_value(&owner.common)? != request["repository_identity"]["common"]
+    {
+        bail!("Atlas owner intent contradicts frozen repository/session identity");
+    }
     identity.validate()?;
-    let (handle, _) = manager.create(branch, &target, options)?;
+    let (handle, _) = iso_code::Manager::create_atlas(owner)?;
     identity.validate()?;
     let worktree = crate::repository_identity::Worktree::capture(
         &identity,

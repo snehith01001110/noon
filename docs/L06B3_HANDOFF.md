@@ -1,0 +1,11 @@
+# L06.B3 restricted creation and owner records
+
+Implementation branch `launch-l06b3`, based on reviewed UI/mainfe7e599. Standing user-declared GPT-6.1 Sol / High override; parent setup not independently observed. Required fresh correctness review follows frozen implementation and acceptance.
+
+Bounded observable contract: new Atlas workspaces retain a versioned owner record alongside historical ISO UUID/date/baseline metadata. The record binds Session/Project, private-data filesystem identity, frozen root/common identity and exact path/branch/base. Restricted creation must not call general startup/list sweeps, setup, ports, attach, delete or GC. Persist Creating before Git; retain failed/incomplete artifacts; verify locked materialization and exact persisted owner before returning success.
+
+State access must be bounded, fail closed on corrupt/oversized/future/invalid metadata, preserve unknown fields and use anchored no-follow directory/file access, checked lock identity and atomic fsync/rename/directory-fsync writes. Missing/replaced registered repositories must not be recreated. General ISO APIs remain unexposed. Existing sessions/history/baselines and A12 launch/merge/process identity gates remain authoritative; no implicit legacy owner adoption.
+
+Implementation scope: maintained ISO restricted API/state storage, Atlas creation worker request/validation and regression fixtures. Acceptance: failure-before new owner/sweep/path safety checks, success/retained failure, state symlink/temp/oversized/future/corrupt/unknown-field and lock cases, independent simultaneous creation, signed archived-runtime retention/downgrade, full L11 and signed/native creation/restart/live continuity plus fresh independent review. Broader non-destructive reconcile/adoption is the next bounded phase before L07 cleanup; A04 setup environment stays separate.
+
+Status: inspecting/implementing; no PASS or release readiness claim. Current is reviewed B5, verified without launch.

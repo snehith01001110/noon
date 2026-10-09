@@ -1,0 +1,609 @@
+//! Atlas-only ownership and bounded state storage. No sweep, setup or deletion.
+//! The caller holds the registered common repository operation lock first.
+use crate::{error::WorktreeError, state::StateV2};
+use serde::{Deserialize, Serialize};
+use std::{
+    collections::HashMap,
+    ffi::CString,
+    fs::{self, File},
+    io::{Read, Write},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::MetadataExt,
+        io::{AsRawFd, FromRawFd},
+    },
+    path::{Component, Path, PathBuf},
+};
+
+pub const STATE_LIMIT: usize = 1024 * 1024;
+pub const OWNER_KEY: &str = "atlas_owner";
+fn invalid(reason: impl Into<String>) -> WorktreeError {
+    WorktreeError::StateCorrupted {
+        reason: reason.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+    fn fixture() -> (tempfile::TempDir, OwnerIntent) {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let repo = root.join("repo");
+        let common = repo.join(".git");
+        let data = root.join("data");
+        fs::create_dir_all(&common).unwrap();
+        fs::create_dir_all(data.join("workspaces")).unwrap();
+        let owner = OwnerIntent::capture(
+            &uuid::Uuid::new_v4().to_string(),
+            &uuid::Uuid::new_v4().to_string(),
+            &data,
+            &repo,
+            &common,
+        )
+        .unwrap();
+        (tmp, owner)
+    }
+    #[test]
+    fn owner_roundtrip_preserves_unknown_fields_and_legacy_separation() {
+        let (_tmp, mut intent) = fixture();
+        intent
+            .extra
+            .insert("future_detail".into(), serde_json::json!({"opaque":7}));
+        let record = OwnerRecord {
+            intent,
+            base_commit: "a".repeat(40),
+        };
+        let bytes = serde_json::to_vec(&record).unwrap();
+        let decoded: OwnerRecord = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(decoded, record);
+        decoded.validate_metadata().unwrap();
+    }
+    #[test]
+    fn corrupt_future_oversized_and_unknown_lifecycle_bytes_are_retained() {
+        let (_tmp, owner) = fixture();
+        let store = Store::open(&owner).unwrap();
+        let path = store.home.path.join("state.json");
+        let mut future_state = serde_json::to_value(StateV2::new_empty(
+            crate::state::compute_repo_id(&owner.root.path),
+        ))
+        .unwrap();
+        future_state["active_worktrees"] = serde_json::json!({"unknown":{"state":"FutureLive"}});
+        for bytes in [
+            b"broken".to_vec(),
+            br#"{"schema_version":99}"#.to_vec(),
+            vec![b' '; STATE_LIMIT + 1],
+            serde_json::to_vec(&future_state).unwrap(),
+        ] {
+            fs::write(&path, &bytes).unwrap();
+            assert!(store.update(|_| Ok(())).is_err());
+            assert_eq!(fs::read(&path).unwrap(), bytes);
+        }
+    }
+    #[test]
+    fn state_symlink_and_hardlink_never_touch_target() {
+        let (_tmp, owner) = fixture();
+        let store = Store::open(&owner).unwrap();
+        let external = owner.data.path.join("external");
+        fs::write(&external, b"sentinel").unwrap();
+        let path = store.home.path.join("state.json");
+        symlink(&external, &path).unwrap();
+        assert!(store.read().is_err());
+        assert_eq!(fs::read(&external).unwrap(), b"sentinel");
+        fs::remove_file(&path).unwrap();
+        fs::hard_link(&external, &path).unwrap();
+        assert!(store.read().is_err());
+        assert_eq!(fs::read(&external).unwrap(), b"sentinel");
+    }
+    #[test]
+    fn home_temp_and_lock_symlinks_refuse_without_external_write() {
+        let (_tmp, owner) = fixture();
+        let external = owner.data.path.join("external");
+        fs::create_dir(&external).unwrap();
+        let home = owner.common.path.join("atlas-iso");
+        symlink(&external, &home).unwrap();
+        assert!(Store::open(&owner).is_err());
+        assert_eq!(fs::read_dir(&external).unwrap().count(), 0);
+        fs::remove_file(&home).unwrap();
+        let store = Store::open(&owner).unwrap();
+        let sentinel = external.join("sentinel");
+        fs::write(&sentinel, b"unchanged").unwrap();
+        let temp = home.join("state.json.tmp");
+        symlink(&sentinel, &temp).unwrap();
+        assert!(store.update(|_| Ok(())).is_err());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"unchanged");
+        fs::remove_file(&temp).unwrap();
+        let lock = home.join("state.lock");
+        fs::remove_file(&lock).unwrap();
+        symlink(&sentinel, &lock).unwrap();
+        assert!(store.update(|_| Ok(())).is_err());
+        assert_eq!(fs::read(&sentinel).unwrap(), b"unchanged");
+    }
+    #[test]
+    fn directory_replacement_never_recaptures_or_recreates() {
+        let (_tmp, owner) = fixture();
+        let store = Store::open(&owner).unwrap();
+        let retained = owner.common.path.join("retained-state");
+        fs::rename(&store.home.path, &retained).unwrap();
+        fs::create_dir(&store.home.path).unwrap();
+        assert!(store.update(|_| Ok(())).is_err());
+        assert_eq!(fs::read_dir(&store.home.path).unwrap().count(), 0);
+        fs::rename(&owner.root.path, owner.data.path.join("retained-repo")).unwrap();
+        assert!(store.update(|_| Ok(())).is_err());
+        assert!(!owner.root.path.exists());
+    }
+    #[test]
+    fn valid_state_replaced_during_update_is_not_overwritten() {
+        let (_tmp, owner) = fixture();
+        let store = Store::open(&owner).unwrap();
+        store
+            .update(|s| {
+                s.extra.insert("initial".into(), serde_json::json!(1));
+                Ok(())
+            })
+            .unwrap();
+        let path = store.home.path.join("state.json");
+        let mut replacement = StateV2::new_empty("replacement".into());
+        replacement
+            .extra
+            .insert("retain".into(), serde_json::json!(7));
+        let bytes = serde_json::to_vec(&replacement).unwrap();
+        assert!(store
+            .update(|s| {
+                fs::rename(&path, path.with_extension("retained")).unwrap();
+                fs::write(&path, &bytes).unwrap();
+                s.extra
+                    .insert("would_overwrite".into(), serde_json::json!(true));
+                Ok(())
+            })
+            .is_err());
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+    }
+    #[test]
+    fn read_modify_write_preserves_unknown_fields_without_sweeps() {
+        let (_tmp, owner) = fixture();
+        let store = Store::open(&owner).unwrap();
+        store
+            .update(|s| {
+                s.extra
+                    .insert("future".into(), serde_json::json!({"nested":[1,2]}));
+                Ok(())
+            })
+            .unwrap();
+        store
+            .update(|s| {
+                s.extra.insert("new".into(), serde_json::json!(true));
+                Ok(())
+            })
+            .unwrap();
+        let state = store.read().unwrap();
+        assert_eq!(state.extra["future"], serde_json::json!({"nested":[1,2]}));
+        assert_eq!(state.extra["new"], true);
+    }
+}
+fn name(value: &str) -> CString {
+    CString::new(value).expect("fixed filename")
+}
+
+/// A historical directory identity. Capture is explicit, never adoption.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+pub struct DirectoryIdentity {
+    pub path: PathBuf,
+    pub device: u64,
+    pub inode: u64,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+impl DirectoryIdentity {
+    pub fn capture(path: &Path) -> Result<Self, WorktreeError> {
+        let file = open_directory(path)?;
+        let meta = file.metadata()?;
+        Ok(Self {
+            path: path.to_owned(),
+            device: meta.dev(),
+            inode: meta.ino(),
+            extra: HashMap::new(),
+        })
+    }
+    pub fn validate(&self) -> Result<(), WorktreeError> {
+        let current = Self::capture(&self.path)?;
+        if current.path != self.path || current.device != self.device || current.inode != self.inode
+        {
+            return Err(invalid(
+                "Atlas directory identity changed; artifacts retained",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// Frozen preparing intent. The private data directory is part of ownership.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OwnerIntent {
+    pub version: u32,
+    pub session_id: String,
+    pub project_id: String,
+    pub data: DirectoryIdentity,
+    pub root: DirectoryIdentity,
+    pub common: DirectoryIdentity,
+    pub path: PathBuf,
+    pub branch: String,
+    #[serde(flatten)]
+    pub extra: HashMap<String, serde_json::Value>,
+}
+impl OwnerIntent {
+    pub fn capture(
+        session_id: &str,
+        project_id: &str,
+        data: &Path,
+        root: &Path,
+        common: &Path,
+    ) -> Result<Self, WorktreeError> {
+        let value = Self {
+            version: 1,
+            session_id: session_id.into(),
+            project_id: project_id.into(),
+            data: DirectoryIdentity::capture(data)?,
+            root: DirectoryIdentity::capture(root)?,
+            common: DirectoryIdentity::capture(common)?,
+            path: data.join("workspaces").join(session_id),
+            branch: format!("atlas/{session_id}"),
+            extra: HashMap::new(),
+        };
+        value.validate()?;
+        Ok(value)
+    }
+    pub fn validate(&self) -> Result<(), WorktreeError> {
+        if self.version != 1
+            || uuid::Uuid::parse_str(&self.session_id).is_err()
+            || uuid::Uuid::parse_str(&self.project_id).is_err()
+            || self.path != self.data.path.join("workspaces").join(&self.session_id)
+            || self.branch != format!("atlas/{}", self.session_id)
+        {
+            return Err(invalid(
+                "Invalid or unsupported Atlas owner intent; artifacts retained",
+            ));
+        }
+        self.root.validate()?;
+        self.common.validate()?;
+        self.data.validate()?;
+        open_directory(&self.data.path.join("workspaces"))?;
+        Ok(())
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct OwnerRecord {
+    #[serde(flatten)]
+    pub intent: OwnerIntent,
+    pub base_commit: String,
+}
+impl OwnerRecord {
+    pub fn validate_metadata(&self) -> Result<(), WorktreeError> {
+        // Stored records may refer to absent paths; reads never adopt or recreate them.
+        if self.intent.version != 1
+            || uuid::Uuid::parse_str(&self.intent.session_id).is_err()
+            || uuid::Uuid::parse_str(&self.intent.project_id).is_err()
+            || self.intent.path
+                != self
+                    .intent
+                    .data
+                    .path
+                    .join("workspaces")
+                    .join(&self.intent.session_id)
+            || self.intent.branch != format!("atlas/{}", self.intent.session_id)
+            || !valid_oid(&self.base_commit)
+            || [&self.intent.root, &self.intent.common, &self.intent.data]
+                .iter()
+                .any(|dir| {
+                    !dir.path.is_absolute()
+                        || dir
+                            .path
+                            .components()
+                            .any(|c| matches!(c, Component::ParentDir | Component::CurDir))
+                })
+        {
+            return Err(invalid(
+                "Invalid or unsupported stored Atlas ownership; artifacts retained",
+            ));
+        }
+        Ok(())
+    }
+}
+fn valid_oid(value: &str) -> bool {
+    matches!(value.len(), 40 | 64) && value.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// Walk every component with openat/O_NOFOLLOW; no symlink ancestor escapes.
+fn open_directory(path: &Path) -> Result<File, WorktreeError> {
+    if !path.is_absolute() {
+        return Err(invalid("Restricted paths must be absolute"));
+    }
+    let fd = unsafe {
+        libc::open(
+            name("/").as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut directory = unsafe { File::from_raw_fd(fd) };
+    for component in path.components() {
+        match component {
+            Component::RootDir => {}
+            Component::Normal(part) => {
+                let part =
+                    CString::new(part.as_bytes()).map_err(|_| invalid("Invalid path component"))?;
+                let fd = unsafe {
+                    libc::openat(
+                        directory.as_raw_fd(),
+                        part.as_ptr(),
+                        libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                    )
+                };
+                if fd < 0 {
+                    return Err(std::io::Error::last_os_error().into());
+                }
+                directory = unsafe { File::from_raw_fd(fd) };
+            }
+            _ => return Err(invalid("Restricted paths contain noncanonical components")),
+        }
+    }
+    Ok(directory)
+}
+
+/// Anchored bounded state I/O. Existing state is never replaced after a failed read.
+pub(crate) struct Store {
+    root: PathBuf,
+    common: DirectoryIdentity,
+    home: DirectoryIdentity,
+    directory: File,
+    owner: OwnerIntent,
+}
+impl Store {
+    pub(crate) fn open(owner: &OwnerIntent) -> Result<Self, WorktreeError> {
+        owner.validate()?;
+        let common = &owner.common;
+        common.validate()?;
+        let parent = open_directory(&common.path)?;
+        let home_path = common.path.join("atlas-iso");
+        let rc = unsafe { libc::mkdirat(parent.as_raw_fd(), name("atlas-iso").as_ptr(), 0o700) };
+        if rc != 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        common.validate()?;
+        let directory = open_directory(&home_path)?;
+        let home = DirectoryIdentity::capture(&home_path)?;
+        let value = Self {
+            root: owner.root.path.clone(),
+            common: common.clone(),
+            home,
+            directory,
+            owner: owner.clone(),
+        };
+        value.validate()?;
+        Ok(value)
+    }
+    fn validate(&self) -> Result<(), WorktreeError> {
+        self.owner.validate()?;
+        self.common.validate()?;
+        self.home.validate()?;
+        let meta = self.directory.metadata()?;
+        if meta.dev() != self.home.device || meta.ino() != self.home.inode {
+            return Err(invalid("ISO state directory identity changed"));
+        }
+        Ok(())
+    }
+    pub(crate) fn read(&self) -> Result<StateV2, WorktreeError> {
+        self.validate()?;
+        let fd = unsafe {
+            libc::openat(
+                self.directory.as_raw_fd(),
+                name("state.json").as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            let error = std::io::Error::last_os_error();
+            return if error.kind() == std::io::ErrorKind::NotFound {
+                Ok(StateV2::new_empty(crate::state::compute_repo_id(
+                    &self.root,
+                )))
+            } else {
+                Err(error.into())
+            };
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.nlink() != 1 || meta.len() > STATE_LIMIT as u64 {
+            return Err(invalid(
+                "ISO metadata must be a bounded regular singly-linked file; retained",
+            ));
+        }
+        let mut bytes = Vec::new();
+        file.take((STATE_LIMIT + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > STATE_LIMIT {
+            return Err(invalid("ISO metadata exceeds restricted limit; retained"));
+        }
+        let raw: serde_json::Value = serde_json::from_slice(&bytes)
+            .map_err(|e| invalid(format!("Invalid ISO state; retained: {e}")))?;
+        // General enum decoding degrades unknown states to Broken. Restricted writers
+        // must preserve those original bytes instead of rewriting future semantics.
+        for bucket in ["active_worktrees", "worktrees"] {
+            if let Some(entries) = raw[bucket].as_object() {
+                for value in entries.values() {
+                    if !matches!(
+                        value["state"].as_str(),
+                        Some(
+                            "Pending"
+                                | "Creating"
+                                | "Active"
+                                | "Merging"
+                                | "Deleting"
+                                | "Deleted"
+                                | "Orphaned"
+                                | "Broken"
+                                | "Locked"
+                        )
+                    ) {
+                        return Err(invalid("Unknown ISO lifecycle state; retained"));
+                    }
+                }
+            }
+        }
+        let legacy_extra = if raw["version"] == 1 || raw["schema_version"] == 1 {
+            raw.as_object()
+                .map(|o| {
+                    o.iter()
+                        .filter(|(k, _)| {
+                            !matches!(
+                                k.as_str(),
+                                "version" | "schema_version" | "repo_id" | "worktrees"
+                            )
+                        })
+                        .map(|(k, v)| (k.clone(), v.clone()))
+                        .collect::<HashMap<_, _>>()
+                })
+                .unwrap_or_default()
+        } else {
+            HashMap::new()
+        };
+        let mut state = crate::state::migrate(raw)?;
+        state.extra.extend(legacy_extra);
+        for (key, entry) in &state.active_worktrees {
+            if key != &entry.branch
+                || !Path::new(&entry.path).is_absolute()
+                || !valid_oid(&entry.base_commit)
+                || uuid::Uuid::parse_str(&entry.session_uuid).is_err()
+            {
+                return Err(invalid("Contradictory ISO worktree metadata; retained"));
+            }
+            if let Some(raw) = entry.extra.get(OWNER_KEY) {
+                let owner: OwnerRecord = serde_json::from_value(raw.clone())
+                    .map_err(|e| invalid(format!("Invalid Atlas owner: {e}")))?;
+                owner.validate_metadata()?;
+                if owner.intent.path != Path::new(&entry.path)
+                    || owner.intent.branch != entry.branch
+                    || owner.base_commit != entry.base_commit
+                {
+                    return Err(invalid("Atlas owner contradicts ISO metadata; retained"));
+                }
+            }
+        }
+        self.validate()?;
+        Ok(state)
+    }
+    pub(crate) fn update(
+        &self,
+        update: impl FnOnce(&mut StateV2) -> Result<(), WorktreeError>,
+    ) -> Result<StateV2, WorktreeError> {
+        let _lock = crate::lock::StateLock::acquire_existing_checked(
+            &self.home.path.join("state.lock"),
+            5000,
+            || self.validate(),
+        )?;
+        let before = self.fingerprint()?;
+        let mut state = self.read()?;
+        update(&mut state)?;
+        self.validate()?;
+        // Refuse a legacy temp symlink/file rather than touching or hiding it.
+        let legacy = self.home.path.join("state.json.tmp");
+        match fs::symlink_metadata(&legacy) {
+            Ok(_) => {
+                return Err(invalid(
+                    "Existing ISO temporary state requires inspection; retained",
+                ))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        state.last_modified = chrono::Utc::now();
+        let bytes = serde_json::to_vec_pretty(&state).map_err(|e| invalid(e.to_string()))?;
+        if bytes.len() > STATE_LIMIT {
+            return Err(invalid("Updated ISO state exceeds restricted limit"));
+        }
+        let tmp = name(&format!(".state-{}.tmp", uuid::Uuid::new_v4()));
+        let fd = unsafe {
+            libc::openat(
+                self.directory.as_raw_fd(),
+                tmp.as_ptr(),
+                libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+                0o600,
+            )
+        };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        let result: Result<(), WorktreeError> = (|| {
+            let mut file = unsafe { File::from_raw_fd(fd) };
+            file.write_all(&bytes)?;
+            file.sync_all()?;
+            self.validate()?;
+            // Re-read before rename: reject replaced symlinks, corrupt or future state.
+            self.read()?;
+            if self.fingerprint()? != before {
+                return Err(invalid(
+                    "ISO state changed during transaction; replacement retained",
+                ));
+            }
+            if unsafe {
+                libc::renameat(
+                    self.directory.as_raw_fd(),
+                    tmp.as_ptr(),
+                    self.directory.as_raw_fd(),
+                    name("state.json").as_ptr(),
+                )
+            } != 0
+            {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            self.directory.sync_all()?;
+            Ok(())
+        })();
+        if result.is_err() {
+            unsafe {
+                libc::unlinkat(self.directory.as_raw_fd(), tmp.as_ptr(), 0);
+            }
+        }
+        result?;
+        Ok(state)
+    }
+    fn fingerprint(&self) -> Result<Option<(u64, u64, Vec<u8>)>, WorktreeError> {
+        use sha2::{Digest, Sha256};
+        self.validate()?;
+        let fd = unsafe {
+            libc::openat(
+                self.directory.as_raw_fd(),
+                name("state.json").as_ptr(),
+                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            let e = std::io::Error::last_os_error();
+            return if e.kind() == std::io::ErrorKind::NotFound {
+                Ok(None)
+            } else {
+                Err(e.into())
+            };
+        }
+        let file = unsafe { File::from_raw_fd(fd) };
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.nlink() != 1 || meta.len() > STATE_LIMIT as u64 {
+            return Err(invalid("Invalid ISO state file; retained"));
+        }
+        let mut bytes = Vec::new();
+        file.take((STATE_LIMIT + 1) as u64)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() > STATE_LIMIT {
+            return Err(invalid("Oversized ISO state; retained"));
+        }
+        Ok(Some((
+            meta.dev(),
+            meta.ino(),
+            Sha256::digest(bytes).to_vec(),
+        )))
+    }
+}
