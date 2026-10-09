@@ -20,7 +20,7 @@ public struct WorkspaceLayoutPreferences: Equatable, Sendable {
 
 public enum WorkspaceLayoutStorageError: Error, LocalizedError {
     case invalidPreferences
-    public var errorDescription: String? { "Saved graph layout is invalid or unsupported. Automatic placement is available." }
+    public var errorDescription: String? { "Saved graph layout is invalid or unsupported. Automatic placement is in use; Reset Layout can replace the saved data." }
 }
 
 /// The caller supplies Atlas's resolved application-data directory, including any isolated fixture override.

@@ -119,15 +119,15 @@ private actor DelayedLoader: SessionReviewLoading {
         workspace.setDetailTab(.changes, sessionID: "a"); workspace.setSelectedFile("opaque-two", sessionID: "a")
         workspace.select(.session("b")); workspace.setDetailTab(.terminal, sessionID: "b")
         workspace.setSelectedFile("opaque-one", sessionID: "b"); workspace.setInspectorExpanded(true)
-        workspace.closeInspector()
-        try check(workspace.state.selection == .none && !workspace.inspectorExpanded &&
+        workspace.hideDetails()
+        try check(workspace.state.selection == .session("b") && !workspace.detailsVisible && !workspace.inspectorExpanded &&
                   workspace.sessions.allSatisfy { $0.state == .running } && workspace.state.canvasScope == .project("a"),
-                  "closing details changed session lifecycle or focus")
+                  "hiding details changed selected identity, session lifecycle or focus")
         workspace.select(.session("a"))
         try check(workspace.state.detailTabBySessionID["a"] == .changes &&
                   workspace.state.selectedFileBySessionID["a"] == "opaque-two" &&
                   workspace.state.selectedFileBySessionID["b"] == "opaque-one", "session preferences were lost")
-        print("PASS tabs, files, project focus and close/expand preserve session identity")
+        print("PASS tabs, files, project focus and hide/focus preserve session identity")
 
         _ = NSApplication.shared
         let keyA = ReviewFileKey(sessionID: "a", fileID: "opaque-two")

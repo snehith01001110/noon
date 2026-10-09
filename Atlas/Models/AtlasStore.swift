@@ -160,7 +160,11 @@ final class AtlasStore: ObservableObject {
                     importPreferences = false
                 }
                 #endif
-                workspace.configureLayoutStorage(dataDirectory: directory)
+                let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
+                    navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
+                    navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
+                    detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
+                workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
                 if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
                     selectedProjectID = projectID
                 }
@@ -439,12 +443,13 @@ final class AtlasStore: ObservableObject {
                 }
             }
             _ = try await client.request("session.archive", params: .object(["id": .string(session.id), "archived": .bool(true)]))
-            if self.selectedLiveSessionID == session.id { self.workspace.closeInspector() }
+            if self.selectedLiveSessionID == session.id { self.workspace.select(.none) }
         }
     }
     func shutdown() async {
         guard !shuttingDown else { return }
         workspace.persistLayout()
+        workspace.persistPresentation()
         shuttingDown = true; runtimeReady = false; polling?.cancel()
         inspections.shutdown()
         do { try await client?.shutdown() }

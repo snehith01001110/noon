@@ -1,0 +1,145 @@
+import Foundation
+
+public enum WorkspaceNavigatorTab: String, Codable, Sendable { case projects, agents }
+public enum WorkspaceFocusMode: Equatable, Sendable { case workspace, map, details }
+
+/// Ordinary presentation preferences contain no selected identities or process state.
+public struct WorkspacePresentationPreferences: Equatable, Sendable {
+    public static let navigatorWidthRange = 200.0...400.0
+    public static let detailWidthRange = 340.0...1600.0
+    public var navigatorVisible = true
+    public var detailsVisible = true
+    public var navigatorTab = WorkspaceNavigatorTab.projects
+    public var navigatorWidth = 256.0
+    public var detailWidth = 440.0
+    public var relationshipCategories = Set(GraphRelationshipCategory.allCases)
+    public var selectedAreaOnly = false
+    public init() {}
+
+    public var isValid: Bool {
+        navigatorWidth.isFinite && Self.navigatorWidthRange.contains(navigatorWidth) &&
+            detailWidth.isFinite && Self.detailWidthRange.contains(detailWidth)
+    }
+
+    /// Import only recognized old values; invalid global defaults do not poison private storage.
+    public static func migrating(navigatorVisible: Bool?, navigatorTab: String?, detailWidth: Double?) -> Self {
+        var result = Self()
+        if let navigatorVisible { result.navigatorVisible = navigatorVisible }
+        if let navigatorTab, let tab = WorkspaceNavigatorTab(rawValue: navigatorTab) { result.navigatorTab = tab }
+        if let detailWidth, detailWidth.isFinite, Self.detailWidthRange.contains(detailWidth) { result.detailWidth = detailWidth }
+        return result
+    }
+}
+
+/// Focus is transient. The ordinary arrangement remains the single restoration snapshot.
+public struct WorkspacePaneState: Equatable, Sendable {
+    public var preferences: WorkspacePresentationPreferences
+    public private(set) var focusMode = WorkspaceFocusMode.workspace
+    public init(preferences: WorkspacePresentationPreferences = .init()) { self.preferences = preferences }
+    public var navigatorVisible: Bool { focusMode == .workspace && preferences.navigatorVisible }
+    public func detailsVisible(hasSelection: Bool) -> Bool {
+        hasSelection && (focusMode == .details || (focusMode == .workspace && preferences.detailsVisible))
+    }
+    public func mapVisible(hasSelection: Bool) -> Bool { focusMode != .details || !hasSelection }
+    public mutating func focusMap() { focusMode = .map }
+    public mutating func focusDetails(hasSelection: Bool) { if hasSelection { focusMode = .details } }
+    public mutating func restore() { focusMode = .workspace }
+    public mutating func toggleNavigator() {
+        let visible = !navigatorVisible
+        restore(); preferences.navigatorVisible = visible
+    }
+    public mutating func toggleDetails(hasSelection: Bool) {
+        guard hasSelection else { return }
+        let visible = !detailsVisible(hasSelection: true)
+        restore(); preferences.detailsVisible = visible
+    }
+    public mutating func hideDetails() { restore(); preferences.detailsVisible = false }
+    public mutating func revealDetails() {
+        if focusMode == .details { return }
+        if focusMode == .map { restore() }
+        preferences.detailsVisible = true
+    }
+    public mutating func reconcile(hasSelection: Bool) {
+        if !hasSelection && focusMode == .details { restore() }
+    }
+}
+
+/// Preferred sizes are never changed by a window clamp. At supported widths the map keeps 300 points.
+public struct WorkspacePaneWidths: Equatable, Sendable {
+    public let navigator: Double
+    public let details: Double
+    public let map: Double
+    public static let divider = 6.0
+    public init(available: Double, state: WorkspacePaneState, hasSelection: Bool) {
+        let total = available.isFinite ? max(0, available) : 0
+        let showDetails = state.detailsVisible(hasSelection: hasSelection)
+        if !state.mapVisible(hasSelection: hasSelection) {
+            navigator = 0; details = total; map = 0
+            return
+        }
+        let separators = (state.navigatorVisible ? Self.divider : 0) + (showDetails ? Self.divider : 0)
+        let content = max(0, total - separators)
+        let minimumDetail = showDetails ? WorkspacePresentationPreferences.detailWidthRange.lowerBound : 0
+        let rail = state.navigatorVisible ? min(max(200, state.preferences.navigatorWidth), 400, max(0, content - minimumDetail - 300)) : 0
+        let detail = showDetails ? min(max(340, state.preferences.detailWidth), 1600, max(0, content - rail - 300)) : 0
+        navigator = rail; details = detail; map = max(0, content - rail - detail)
+    }
+}
+
+public enum WorkspacePresentationStorageError: Error, LocalizedError {
+    case invalidPreferences
+    public var errorDescription: String? { "Saved workspace preferences are invalid or unsupported. Defaults are in use; Reset Layout can replace them." }
+}
+
+/// Separate from graph-layout-v1 so older layout readers retain their original geometry contract.
+public struct WorkspacePresentationStorage: Sendable {
+    public let fileURL: URL
+    private static let byteLimit = 32 * 1024
+    private struct Document: Codable {
+        let schemaVersion: Int
+        let navigatorVisible: Bool
+        let detailsVisible: Bool
+        let navigatorTab: WorkspaceNavigatorTab
+        let navigatorWidth: Double
+        let detailWidth: Double
+        let relationshipCategories: [String]
+        let selectedAreaOnly: Bool
+    }
+    public init(dataDirectory: URL) { fileURL = dataDirectory.appendingPathComponent("workspace-presentation-v1.json") }
+    public func load() throws -> WorkspacePresentationPreferences {
+        guard FileManager.default.fileExists(atPath: fileURL.path) else { return .init() }
+        let attributes = try FileManager.default.attributesOfItem(atPath: fileURL.path)
+        guard (attributes[.size] as? NSNumber)?.intValue ?? Int.max <= Self.byteLimit else { throw WorkspacePresentationStorageError.invalidPreferences }
+        let bytes = try Data(contentsOf: fileURL)
+        guard bytes.count <= Self.byteLimit else { throw WorkspacePresentationStorageError.invalidPreferences }
+        let document: Document
+        do { document = try JSONDecoder().decode(Document.self, from: bytes) }
+        catch { throw WorkspacePresentationStorageError.invalidPreferences }
+        guard document.schemaVersion == 1 else { throw WorkspacePresentationStorageError.invalidPreferences }
+        let categories = document.relationshipCategories.compactMap(GraphRelationshipCategory.init(rawValue:))
+        guard categories.count == document.relationshipCategories.count,
+              Set(categories).count == categories.count else { throw WorkspacePresentationStorageError.invalidPreferences }
+        var preferences = WorkspacePresentationPreferences()
+        preferences.navigatorVisible = document.navigatorVisible; preferences.detailsVisible = document.detailsVisible
+        preferences.navigatorTab = document.navigatorTab; preferences.navigatorWidth = document.navigatorWidth
+        preferences.detailWidth = document.detailWidth; preferences.relationshipCategories = Set(categories)
+        preferences.selectedAreaOnly = document.selectedAreaOnly
+        guard preferences.isValid else { throw WorkspacePresentationStorageError.invalidPreferences }
+        return preferences
+    }
+    public func save(_ preferences: WorkspacePresentationPreferences) throws {
+        guard preferences.isValid else { throw WorkspacePresentationStorageError.invalidPreferences }
+        let document = Document(schemaVersion: 1, navigatorVisible: preferences.navigatorVisible,
+                                detailsVisible: preferences.detailsVisible, navigatorTab: preferences.navigatorTab,
+                                navigatorWidth: preferences.navigatorWidth, detailWidth: preferences.detailWidth,
+                                relationshipCategories: preferences.relationshipCategories.map(\.rawValue).sorted(),
+                                selectedAreaOnly: preferences.selectedAreaOnly)
+        let encoder = JSONEncoder(); encoder.outputFormatting = [.sortedKeys]
+        let bytes = try encoder.encode(document)
+        guard bytes.count <= Self.byteLimit else { throw WorkspacePresentationStorageError.invalidPreferences }
+        try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+        try bytes.write(to: fileURL, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+    }
+}

@@ -1,0 +1,123 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+@Test func workspacePresentationFocusRestoresFirstOrdinaryArrangement() {
+    var preferences = WorkspacePresentationPreferences()
+    preferences.navigatorVisible = false; preferences.detailsVisible = false
+    preferences.navigatorWidth = 320; preferences.detailWidth = 760; preferences.navigatorTab = .agents
+    var state = WorkspacePaneState(preferences: preferences)
+    state.focusMap(); state.focusMap(); state.focusDetails(hasSelection: true); state.focusDetails(hasSelection: true)
+    state.revealDetails()
+    #expect(!state.mapVisible(hasSelection: true) && state.detailsVisible(hasSelection: true) && !state.navigatorVisible)
+    #expect(state.preferences == preferences)
+    state.restore()
+    #expect(state.focusMode == .workspace && state.preferences == preferences)
+    #expect(state.mapVisible(hasSelection: true) && !state.detailsVisible(hasSelection: true) && !state.navigatorVisible)
+}
+
+@Test func workspacePresentationTogglesExitFocusWithoutDestroyingWidths() {
+    var state = WorkspacePaneState()
+    state.preferences.navigatorWidth = 400; state.preferences.detailWidth = 1200
+    state.focusMap(); state.toggleNavigator()
+    #expect(state.focusMode == .workspace && state.navigatorVisible)
+    state.focusDetails(hasSelection: true); state.toggleDetails(hasSelection: true)
+    #expect(state.focusMode == .workspace && state.mapVisible(hasSelection: true) && !state.detailsVisible(hasSelection: true))
+    #expect(state.preferences.navigatorWidth == 400 && state.preferences.detailWidth == 1200)
+    state.revealDetails(); #expect(state.detailsVisible(hasSelection: true))
+    state.focusMap(); state.revealDetails()
+    #expect(state.focusMode == .workspace && state.detailsVisible(hasSelection: true))
+}
+
+@Test func workspacePresentationMissingSelectionFallsBackToMap() {
+    var state = WorkspacePaneState()
+    state.focusDetails(hasSelection: false)
+    #expect(state.focusMode == .workspace)
+    state.focusDetails(hasSelection: true)
+    #expect(state.mapVisible(hasSelection: false) && !state.detailsVisible(hasSelection: false))
+    state.reconcile(hasSelection: false)
+    #expect(state.focusMode == .workspace && state.navigatorVisible)
+    state.toggleDetails(hasSelection: false)
+    #expect(state.preferences.detailsVisible)
+}
+
+@Test func workspacePresentationWidthsBoundMinimumAndPreservePreferences() {
+    for navigator in [200.0, 256, 400] {
+        for detail in [340.0, 440, 1600] {
+            var state = WorkspacePaneState()
+            state.preferences.navigatorWidth = navigator; state.preferences.detailWidth = detail
+            let preferences = state.preferences
+            for available in [1120.0, 1360, 2560] {
+                let widths = WorkspacePaneWidths(available: available, state: state, hasSelection: true)
+                #expect((200...400).contains(widths.navigator) && widths.details >= 340 && widths.map >= 300)
+                #expect(widths.navigator + widths.details + widths.map + 12 == available)
+                #expect(state.preferences == preferences)
+            }
+            let narrow = WorkspacePaneWidths(available: 1120, state: state, hasSelection: true)
+            let expanded = WorkspacePaneWidths(available: 2560, state: state, hasSelection: true)
+            #expect(expanded.details >= narrow.details && expanded.details == detail)
+            state.focusDetails(hasSelection: true)
+            let focused = WorkspacePaneWidths(available: 1120, state: state, hasSelection: true)
+            #expect(focused.details == 1120 && focused.navigator == 0 && focused.map == 0)
+            state.focusMap()
+            let map = WorkspacePaneWidths(available: 1120, state: state, hasSelection: true)
+            #expect(map.map == 1120 && map.navigator == 0 && map.details == 0)
+        }
+    }
+}
+
+private func presentationDirectory() throws -> URL {
+    let directory = FileManager.default.temporaryDirectory.appendingPathComponent("atlas-presentation-\(UUID())")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    return directory
+}
+
+@Test func workspacePresentationRoundTripIsPrivateBoundedAndContainsNoIdentity() throws {
+    let directory = try presentationDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = WorkspacePresentationStorage(dataDirectory: directory)
+    #expect(try storage.load() == WorkspacePresentationPreferences())
+    var preferences = WorkspacePresentationPreferences()
+    preferences.navigatorVisible = false; preferences.detailsVisible = false; preferences.navigatorTab = .agents
+    preferences.navigatorWidth = 317; preferences.detailWidth = 912
+    preferences.relationshipCategories = [.resources, .types]; preferences.selectedAreaOnly = true
+    try storage.save(preferences)
+    #expect(try storage.load() == preferences)
+    let attributes = try FileManager.default.attributesOfItem(atPath: storage.fileURL.path)
+    #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    let object = try JSONSerialization.jsonObject(with: Data(contentsOf: storage.fileURL)) as! [String: Any]
+    #expect(Set(object.keys) == ["schemaVersion", "navigatorVisible", "detailsVisible", "navigatorTab", "navigatorWidth", "detailWidth", "relationshipCategories", "selectedAreaOnly"])
+    preferences.relationshipCategories = []
+    try storage.save(preferences); #expect(try storage.load().relationshipCategories.isEmpty)
+}
+
+@Test func workspacePresentationRejectsUnsupportedInvalidAndDuplicateDataWithoutWriting() throws {
+    let directory = try presentationDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = WorkspacePresentationStorage(dataDirectory: directory)
+    try storage.save(.init())
+    let original = try JSONSerialization.jsonObject(with: Data(contentsOf: storage.fileURL)) as! [String: Any]
+    let mutations: [(String, Any)] = [("schemaVersion", 2), ("navigatorTab", "unknown"),
+                                    ("navigatorWidth", 199), ("navigatorWidth", 401), ("detailWidth", 339),
+                                    ("detailWidth", 1601), ("relationshipCategories", ["types", "types"]),
+                                    ("relationshipCategories", ["runtime"]), ("detailsVisible", NSNull())]
+    for (key, value) in mutations {
+        var object = original; object[key] = value
+        let bytes = try JSONSerialization.data(withJSONObject: object)
+        try bytes.write(to: storage.fileURL)
+        #expect(throws: (any Error).self) { try storage.load() }
+        #expect(try Data(contentsOf: storage.fileURL) == bytes)
+    }
+    for bytes in [Data("{malformed".utf8), Data(repeating: 32, count: 32 * 1024 + 1)] {
+        try bytes.write(to: storage.fileURL)
+        #expect(throws: (any Error).self) { try storage.load() }
+        #expect(try Data(contentsOf: storage.fileURL) == bytes)
+    }
+    var preferences = WorkspacePresentationPreferences(); preferences.detailWidth = .infinity
+    #expect(throws: (any Error).self) { try storage.save(preferences) }
+}
+
+@Test func workspacePresentationMigrationUsesRecognizedValuesAndSensibleDefaults() {
+    let imported = WorkspacePresentationPreferences.migrating(navigatorVisible: false, navigatorTab: "agents", detailWidth: 630)
+    #expect(!imported.navigatorVisible && imported.navigatorTab == .agents && imported.detailWidth == 630)
+    #expect(imported.detailsVisible && imported.relationshipCategories == Set(GraphRelationshipCategory.allCases))
+    #expect(WorkspacePresentationPreferences.migrating(navigatorVisible: nil, navigatorTab: "missing", detailWidth: .nan) == .init())
+}

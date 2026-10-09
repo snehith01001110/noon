@@ -1,4 +1,5 @@
 import AppKit
+import AtlasCore
 import SwiftUI
 
 @main
@@ -43,7 +44,8 @@ struct AtlasApp: App {
 struct AtlasWorkspaceActions {
     let navigatorVisible: Bool
     let hasInspector: Bool
-    let inspectorExpanded: Bool
+    let detailsVisible: Bool
+    let focusMode: WorkspaceFocusMode
     let toggleNavigator: () -> Void
     let find: () -> Void
     let showTasks: () -> Void
@@ -51,8 +53,11 @@ struct AtlasWorkspaceActions {
     let showTerminal: () -> Void
     let showChanges: () -> Void
     let showAttention: () -> Void
-    let toggleInspector: () -> Void
-    let closeInspector: () -> Void
+    let toggleDetails: () -> Void
+    let focusMap: () -> Void
+    let focusDetails: () -> Void
+    let restoreWorkspace: () -> Void
+    let resetLayout: () -> Void
 }
 
 private struct AtlasWorkspaceActionsKey: FocusedValueKey {
@@ -71,10 +76,16 @@ struct AtlasWorkspaceCommands: Commands {
             Button(actions?.navigatorVisible == true ? "Hide Project Navigator" : "Show Project Navigator") { actions?.toggleNavigator() }
                 .keyboardShortcut("0", modifiers: .command).disabled(actions == nil)
             Divider()
-            Button(actions?.inspectorExpanded == true ? "Restore Map Beside Details" : "Expand Details") { actions?.toggleInspector() }
-                .keyboardShortcut(.return, modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
-            Button("Close Details") { actions?.closeInspector() }
+            Button(actions?.detailsVisible == true ? "Hide Details" : "Show Details") { actions?.toggleDetails() }
                 .keyboardShortcut("w", modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
+            Divider()
+            Button("Focus Map") { actions?.focusMap() }.disabled(actions == nil)
+            Button(actions?.focusMode == .details ? "Restore Map Beside Details" : "Focus Details") {
+                if actions?.focusMode == .details { actions?.restoreWorkspace() } else { actions?.focusDetails() }
+            }
+                .keyboardShortcut(.return, modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
+            Button("Restore Workspace") { actions?.restoreWorkspace() }.disabled(actions == nil || actions?.focusMode == .workspace)
+            Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
             Divider()
             Button("Session Terminal") { actions?.showTerminal() }
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)

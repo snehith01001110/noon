@@ -30,8 +30,8 @@ struct SessionInspector: View {
                     }.buttonStyle(.plain)
                         .accessibilityLabel(store.workspace.inspectorExpanded ? "Collapse session inspector" : "Expand session inspector")
                         .help(store.workspace.inspectorExpanded ? "Restore the canvas beside this session" : "Expand this session; restore the sidebar with ⌘0")
-                    Button { store.workspace.closeInspector() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel("Close session inspector").help("Close details; keep this session running")
+                    Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
+                        .buttonStyle(.plain).accessibilityLabel("Hide session details").help("Hide details (⌘⇧W)")
                 }.padding(16)
                 HStack {
                     SessionActivityButton(session: session).id(session.id)

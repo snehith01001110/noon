@@ -25,8 +25,8 @@ struct GraphInspector: View {
                 Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
                     Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }.buttonStyle(.plain).accessibilityLabel(store.workspace.inspectorExpanded ? "Collapse graph inspector" : "Expand graph inspector")
-                Button { store.workspace.closeInspector() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.plain).accessibilityLabel("Close graph inspector")
+                Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
+                    .buttonStyle(.plain).accessibilityLabel("Hide graph details")
             }.padding(16)
             if let area {
                 Button("New task in this area…") { store.beginTask(projectID: projectID, areaID: area.id) }

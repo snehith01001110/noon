@@ -8,7 +8,7 @@ Final candidate evidence is `build/L03B3Evidence/`; earlier correct B candidate/
 
 Reviewed L03.A was locally integrated into main `294ee46`. Current rebuilt from immutable reviewed A source and strict signature passed, with hashes/logs in `build/L03A2Evidence/current-*`. Current was never launched. Do not launch Current or any production/user session for acceptance.
 
-Next: integrate locally and rebuild Current without launch, then L05.A. Keep unavailable human/provider/performance/release gates explicit in L09/L10.
+Locally integrated main `a33e49f`. Current rebuilt from immutable reviewed B source; deep/strict signature passed, hashes/logs in `build/L03B3Evidence/current-*`. Never launched. Next: L05.A. Keep unavailable human/provider/performance/release gates explicit in L09/L10.
 
 ## Native acceptance
 

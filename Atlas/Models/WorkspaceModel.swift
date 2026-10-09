@@ -7,12 +7,28 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var sessions: [SessionRecord] = []
     @Published private(set) var graphLayout = GraphLayout()
     @Published private(set) var layoutError: String?
-    @Published private(set) var inspectorExpanded = false
+    @Published private(set) var panes = WorkspacePaneState()
+    @Published private(set) var presentationError: String?
+    @Published private(set) var layoutResetRevision = 0
+    var hasDetailSelection: Bool {
+        switch state.selection {
+        case .session, .area, .dependency: true
+        case .none, .declaredRelationship: false
+        }
+    }
+    var inspectorExpanded: Bool { panes.focusMode == .details && hasDetailSelection }
+    var detailsVisible: Bool { panes.detailsVisible(hasSelection: hasDetailSelection) }
     @Published private(set) var connectionRoutes: [CanvasEdgeID: [GraphPoint]] = [:]
-    private var routingDirty = true
-    @Published var relationshipCategories = Set(GraphRelationshipCategory.allCases)
-    @Published var relationshipsAtSelectedAreaOnly = false
     @Published private var lastSelectedArea: GraphNodeID?
+    private var routingDirty = true
+    var relationshipCategories: Set<GraphRelationshipCategory> {
+        get { panes.preferences.relationshipCategories }
+        set { panes.preferences.relationshipCategories = newValue; persistPresentation() }
+    }
+    var relationshipsAtSelectedAreaOnly: Bool {
+        get { panes.preferences.selectedAreaOnly }
+        set { panes.preferences.selectedAreaOnly = newValue; persistPresentation() }
+    }
     var relationshipFocus: GraphNodeID? {
         guard relationshipsAtSelectedAreaOnly else { return nil }
         return lastSelectedArea
@@ -23,21 +39,40 @@ final class WorkspaceModel: ObservableObject {
         return projectID == focus.projectID && (edge.sourceAreaID == focus.areaID || edge.targetAreaID == focus.areaID)
     }
     private var storage: WorkspaceLayoutStorage?
+    private var presentationStorage: WorkspacePresentationStorage?
+    private var layoutWritesBlocked = false
+    private var presentationWritesBlocked = false
     private var savedLayout = GraphLayout()
     private var graphs: [String: ProjectGraphSnapshot] = [:]
     private var pendingSave: Task<Void, Never>?
     var onPresentationChange: (() -> Void)?
 
-    func configureLayoutStorage(dataDirectory: URL) {
+    func configureLayoutStorage(dataDirectory: URL, legacyPanePreferences: WorkspacePresentationPreferences? = nil) {
+        pendingSave?.cancel(); pendingSave = nil
         let storage = WorkspaceLayoutStorage(dataDirectory: dataDirectory)
         self.storage = storage
+        layoutWritesBlocked = false; layoutError = nil
         do {
             let preferences = try storage.load()
             state = preferences.restoring(into: state)
             savedLayout = preferences.layout
         } catch {
-            // Invalid presentation preferences never reach runtime or session storage.
+            // Retain failed-load bytes until an explicit Reset Layout authorizes replacement.
+            layoutWritesBlocked = true
             layoutError = error.localizedDescription
+        }
+        let presentationStorage = WorkspacePresentationStorage(dataDirectory: dataDirectory)
+        self.presentationStorage = presentationStorage
+        presentationWritesBlocked = false; presentationError = nil
+        do {
+            let exists = FileManager.default.fileExists(atPath: presentationStorage.fileURL.path)
+            let preferences = try presentationStorage.load()
+            panes = WorkspacePaneState(preferences: !exists ? legacyPanePreferences ?? preferences : preferences)
+            if !exists, legacyPanePreferences != nil { persistPresentation() }
+        } catch {
+            panes = WorkspacePaneState()
+            presentationWritesBlocked = true
+            presentationError = error.localizedDescription
         }
     }
 
@@ -48,12 +83,52 @@ final class WorkspaceModel: ObservableObject {
     func focus(_ scope: CanvasScope) { state.canvasScope = scope; persistLayout(); onPresentationChange?() }
     func select(_ selection: WorkspaceSelection) {
         state.selection = selection
-        if case .area(let project, let area) = selection { lastSelectedArea = GraphNodeID(projectID: project, areaID: area) }
-        if selection == .none { inspectorExpanded = false }
+        switch selection {
+        case .area(let project, let area): lastSelectedArea = GraphNodeID(projectID: project, areaID: area)
+        case .dependency(let project, _):
+            if lastSelectedArea?.projectID != project { lastSelectedArea = nil }
+        case .session, .none, .declaredRelationship: lastSelectedArea = nil
+        }
+        if hasDetailSelection { panes.revealDetails(); persistPresentation() }
+        panes.reconcile(hasSelection: hasDetailSelection)
         onPresentationChange?()
     }
-    func setInspectorExpanded(_ expanded: Bool) { inspectorExpanded = expanded }
-    func closeInspector() { select(.none) }
+    func setInspectorExpanded(_ expanded: Bool) {
+        if expanded { focusDetails() } else { restoreWorkspace() }
+    }
+    func hideDetails() { panes.hideDetails(); persistPresentation() }
+    func toggleDetails() { panes.toggleDetails(hasSelection: hasDetailSelection); persistPresentation() }
+    func toggleNavigator() { panes.toggleNavigator(); persistPresentation() }
+    func focusMap() { panes.focusMap() }
+    func focusDetails() { panes.focusDetails(hasSelection: hasDetailSelection) }
+    func restoreWorkspace() { panes.restore() }
+    func showTasks() {
+        panes.restore(); panes.preferences.navigatorVisible = true; panes.preferences.navigatorTab = .agents
+        persistPresentation()
+    }
+    func setNavigatorTab(_ tab: WorkspaceNavigatorTab) { panes.preferences.navigatorTab = tab; persistPresentation() }
+    func setNavigatorWidth(_ width: Double) {
+        guard width.isFinite else { return }
+        panes.preferences.navigatorWidth = min(max(200, width), 400); persistPresentation()
+    }
+    func setDetailWidth(_ width: Double) {
+        guard width.isFinite else { return }
+        panes.preferences.detailWidth = min(max(340, width), 1600); persistPresentation()
+    }
+    func persistPresentation() {
+        guard let presentationStorage, !presentationWritesBlocked else { return }
+        do { try presentationStorage.save(panes.preferences); presentationError = nil }
+        catch { presentationError = error.localizedDescription }
+    }
+    func resetLayout() {
+        pendingSave?.cancel(); pendingSave = nil
+        panes = WorkspacePaneState()
+        state.viewportByScope.removeAll()
+        savedLayout = GraphLayout()
+        layoutWritesBlocked = false; presentationWritesBlocked = false
+        rebuildLayout(); persistLayout(); persistPresentation()
+        layoutResetRevision += 1
+    }
     func setDetailTab(_ tab: SessionDetailTab, sessionID: String) { state.detailTabBySessionID[sessionID] = tab; onPresentationChange?() }
     func setSelectedFile(_ fileID: String?, sessionID: String) { state.selectedFileBySessionID[sessionID] = fileID; onPresentationChange?() }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
@@ -69,7 +144,15 @@ final class WorkspaceModel: ObservableObject {
     func updateGraph(_ snapshot: ProjectGraphSnapshot) {
         if graphs[snapshot.projectID]?.edges != snapshot.edges { routingDirty = true }
         graphs[snapshot.projectID] = snapshot
-        if let focus = lastSelectedArea, focus.projectID == snapshot.projectID, !snapshot.areas.contains(where: { $0.id == focus.areaID }) { lastSelectedArea = nil }
+        if let focus = lastSelectedArea, focus.projectID == snapshot.projectID,
+           focus.areaID != "workspace-only", !snapshot.areas.contains(where: { $0.id == focus.areaID }) { lastSelectedArea = nil }
+        switch state.selection {
+        case .area(let project, let area) where project == snapshot.projectID && area != "workspace-only":
+            if !snapshot.areas.contains(where: { $0.id == area }) { select(.none) }
+        case .dependency(let project, let edge) where project == snapshot.projectID:
+            if !snapshot.edges.contains(where: { $0.id == edge }) { select(.none) }
+        default: break
+        }
         rebuildLayout()
     }
 
@@ -118,7 +201,7 @@ final class WorkspaceModel: ObservableObject {
 
     func persistLayout() {
         pendingSave?.cancel(); pendingSave = nil
-        guard let storage else { return }
+        guard let storage, !layoutWritesBlocked else { return }
         do {
             try storage.save(WorkspaceLayoutPreferences(focus: state.canvasScope,
                                                        viewports: state.viewportByScope, layout: savedLayout))
@@ -131,7 +214,7 @@ final class WorkspaceModel: ObservableObject {
         if let focus = lastSelectedArea, !projectIDs.contains(focus.projectID) { lastSelectedArea = nil }
         let previous = state
         state.reconcile(projectIDs: projectIDs, sessionIDs: Set(sessions.map(\.id)))
-        if state.selection == .none { inspectorExpanded = false }
+        panes.reconcile(hasSelection: hasDetailSelection)
         let removed = Set(graphs.keys).subtracting(projectIDs)
         graphs = graphs.filter { projectIDs.contains($0.key) }
         let oldLayout = savedLayout

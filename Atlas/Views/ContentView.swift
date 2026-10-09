@@ -4,72 +4,70 @@ import SwiftUI
 
 struct ContentView: View {
     @EnvironmentObject private var store: AtlasStore
-    @AppStorage("atlas.navigator.visible") private var showRail = true
     @State private var showSearch = false
-    @AppStorage("atlas.navigator.tab") private var navigatorTab = "projects"
     @State private var agentQuery = ""
     @State private var showRemoved = false
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
     @State private var launchDraft: TaskDraft?
-    @AppStorage("atlas.inspector.width") private var detailWidth = 440.0
-    @State private var resizeStart: Double?
+    @State private var railResizeStart: Double?
+    @State private var detailResizeStart: Double?
+    @FocusState private var focusedDivider: String?
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
-    private var hasDetail: Bool { store.workspace.state.selection != .none }
+    private var hasDetail: Bool { store.workspace.hasDetailSelection }
+    private var paneState: WorkspacePaneState { store.workspace.panes }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                if showRail && !store.workspace.inspectorExpanded {
-                    navigator.frame(width: 256)
-                    Rectangle().fill(AtlasTheme.line).frame(width: 1)
-                }
-                GeometryReader { geometry in
-                    let width = min(max(340, detailWidth), max(340, geometry.size.width - 300))
-                    HStack(spacing: 0) {
-                        if !hasDetail || !store.workspace.inspectorExpanded {
-                            WorkspaceCanvasView(collapsed: $collapsed).frame(maxWidth: .infinity, maxHeight: .infinity)
+            if store.workspace.layoutError != nil || store.workspace.presentationError != nil {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let error = store.workspace.layoutError { Text(error) }
+                    if let error = store.workspace.presentationError { Text(error) }
+                    Button("Reset Layout") { store.workspace.resetLayout() }
+                }.font(.caption).foregroundStyle(AtlasTheme.amber).padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading).background(AtlasTheme.sidebar)
+            }
+            GeometryReader { geometry in
+                let widths = WorkspacePaneWidths(available: geometry.size.width, state: paneState, hasSelection: hasDetail)
+                HStack(spacing: 0) {
+                    if paneState.navigatorVisible {
+                        navigator.frame(width: widths.navigator)
+                        paneDivider(label: "Resize project navigator", width: widths.navigator,
+                                    preferred: paneState.preferences.navigatorWidth, start: $railResizeStart,
+                                    reversed: false, defaultWidth: 256, setWidth: store.workspace.setNavigatorWidth)
+                    }
+                    if paneState.mapVisible(hasSelection: hasDetail) {
+                        WorkspaceCanvasView(collapsed: $collapsed).frame(width: widths.map)
+                            .frame(maxHeight: .infinity)
+                    }
+                    if store.workspace.detailsVisible {
+                        if paneState.mapVisible(hasSelection: hasDetail) {
+                            paneDivider(label: "Resize detail pane", width: widths.details,
+                                        preferred: paneState.preferences.detailWidth, start: $detailResizeStart,
+                                        reversed: true, defaultWidth: 440, setWidth: store.workspace.setDetailWidth)
                         }
-                        if hasDetail {
-                            if !store.workspace.inspectorExpanded {
-                                Rectangle().fill(AtlasTheme.line).frame(width: 6)
-                                    .overlay { Capsule().fill(AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
-                                    .contentShape(Rectangle())
-                                    .gesture(DragGesture().onChanged { value in
-                                        if resizeStart == nil { resizeStart = width }
-                                        detailWidth = min(max(340, (resizeStart ?? width) - value.translation.width), max(340, geometry.size.width - 300))
-                                    }.onEnded { _ in resizeStart = nil })
-                                    .accessibilityLabel("Resize detail pane")
-                                    .help("Drag to resize details. Double-click to restore the default width.")
-                                    .onTapGesture(count: 2) { detailWidth = 440 }
-                                    .accessibilityAdjustableAction { direction in
-                                        switch direction {
-                                        case .increment: detailWidth = min(width + 40, geometry.size.width - 300)
-                                        case .decrement: detailWidth = max(340, width - 40)
-                                        @unknown default: break
-                                        }
-                                    }
-                            }
-                            inspector.frame(width: store.workspace.inspectorExpanded ? nil : width)
-                                .frame(maxWidth: store.workspace.inspectorExpanded ? .infinity : nil, maxHeight: .infinity)
-                        }
+                        inspector.frame(width: widths.details).frame(maxHeight: .infinity)
                     }
                 }
             }
         }
+
         .background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.accent)
         .toolbar { toolbar }
         .toolbarBackground(AtlasTheme.sidebar, for: .windowToolbar)
         .toolbarRole(.editor)
         .focusedSceneValue(\.atlasWorkspaceActions, AtlasWorkspaceActions(
-            navigatorVisible: showRail && !store.workspace.inspectorExpanded, hasInspector: hasDetail, inspectorExpanded: store.workspace.inspectorExpanded,
-            toggleNavigator: toggleNavigator, find: { showSearch = true }, showTasks: { navigatorTab = "agents"; showRail = true; store.workspace.setInspectorExpanded(false) },
+            navigatorVisible: paneState.navigatorVisible, hasInspector: hasDetail,
+            detailsVisible: store.workspace.detailsVisible, focusMode: paneState.focusMode,
+            toggleNavigator: store.workspace.toggleNavigator, find: { showSearch = true }, showTasks: store.workspace.showTasks,
             hasSession: store.selectedLiveSessionID != nil,
             showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
-            showChanges: { if let id = store.selectedLiveSessionID { store.workspace.setDetailTab(.changes, sessionID: id) } },
+            showChanges: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.changes, sessionID: id) } },
             showAttention: { store.showAttention = true },
-            toggleInspector: { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) },
-            closeInspector: { store.workspace.closeInspector() }))
+            toggleDetails: store.workspace.toggleDetails, focusMap: store.workspace.focusMap,
+            focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
+            resetLayout: store.workspace.resetLayout))
+        .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         .onAppear {
             if case .project(let id) = store.workspace.state.canvasScope { expandedNavigator.insert(id) }
         }
@@ -83,7 +81,7 @@ struct ContentView: View {
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
-            Button(action: toggleNavigator) { Image(systemName: "sidebar.left") }
+            Button(action: store.workspace.toggleNavigator) { Image(systemName: "sidebar.left") }
                 .help("Toggle sidebar (⌘0)").accessibilityLabel("Toggle sidebar")
         }
         ToolbarItem(placement: .navigation) {
@@ -104,6 +102,17 @@ struct ContentView: View {
                     .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)
             }.popover(isPresented: $store.showAttention) { attentionInbox }.help("Questions, approvals and failures across projects")
             Menu {
+                Button(paneState.navigatorVisible ? "Hide Project Navigator" : "Show Project Navigator") { store.workspace.toggleNavigator() }
+                Button(store.workspace.detailsVisible ? "Hide Details" : "Show Details") { store.workspace.toggleDetails() }.disabled(!hasDetail)
+                Divider()
+                Button("Focus Map") { store.workspace.focusMap() }
+                Button("Focus Details") { store.workspace.focusDetails() }.disabled(!hasDetail)
+                Button("Restore Workspace") { store.workspace.restoreWorkspace() }.disabled(paneState.focusMode == .workspace)
+                Divider()
+                Button("Reset Layout") { store.workspace.resetLayout() }
+            } label: { Label("Layout", systemImage: "rectangle.split.3x1") }
+                .help("Show, resize, focus and restore workspace panes").accessibilityLabel("Layout")
+            Menu {
                 Button("Add project…") { store.addProject() }
                 Button("Refresh maps") { for project in realProjects { store.inspections.refreshGraph(projectID: project.id.uuidString.lowercased()) } }
                 Button("Open documentation") { store.openDocumentation() }
@@ -114,18 +123,38 @@ struct ContentView: View {
                 .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
         }
     }
-    private func toggleNavigator() {
-        if store.workspace.inspectorExpanded {
-            store.workspace.setInspectorExpanded(false); showRail = true
-        } else { showRail.toggle() }
+    private func paneDivider(label: String, width: Double, preferred: Double, start: Binding<Double?>,
+                             reversed: Bool, defaultWidth: Double, setWidth: @escaping (Double) -> Void) -> some View {
+        Rectangle().fill(AtlasTheme.line).frame(width: WorkspacePaneWidths.divider)
+            .overlay { Capsule().fill(focusedDivider == label ? AtlasTheme.blue : AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
+            .contentShape(Rectangle())
+            .focusable().focused($focusedDivider, equals: label)
+            .onTapGesture { focusedDivider = label }
+            .gesture(DragGesture().onChanged { value in
+                if start.wrappedValue == nil { start.wrappedValue = width }
+                setWidth((start.wrappedValue ?? width) + value.translation.width * (reversed ? -1 : 1))
+            }.onEnded { _ in start.wrappedValue = nil })
+            .accessibilityLabel(label)
+            .accessibilityValue("\(Int(width)) points; preferred \(Int(preferred)) points")
+            .help("Drag or focus and use Left/Right arrows to resize. Double-click to restore the default width.")
+            .onTapGesture(count: 2) { setWidth(defaultWidth) }
+            .onKeyPress(.leftArrow) { setWidth(width + (reversed ? 40 : -40)); return .handled }
+            .onKeyPress(.rightArrow) { setWidth(width + (reversed ? -40 : 40)); return .handled }
+            .accessibilityAdjustableAction { direction in
+                switch direction {
+                case .increment: setWidth(width + 40)
+                case .decrement: setWidth(width - 40)
+                @unknown default: break
+                }
+            }
     }
     private var navigator: some View {
         VStack(spacing: 0) {
-            Picker("Sidebar", selection: $navigatorTab) {
-                Label("Projects", systemImage: "folder").tag("projects")
-                Label("Agents", systemImage: "terminal").tag("agents")
+            Picker("Sidebar", selection: Binding(get: { paneState.preferences.navigatorTab }, set: store.workspace.setNavigatorTab)) {
+                Label("Projects", systemImage: "folder").tag(WorkspaceNavigatorTab.projects)
+                Label("Agents", systemImage: "terminal").tag(WorkspaceNavigatorTab.agents)
             }.pickerStyle(.segmented).labelsHidden().padding(12)
-            if navigatorTab == "agents" { agentsRail } else { projectRail }
+            if paneState.preferences.navigatorTab == .agents { agentsRail } else { projectRail }
         }.background(AtlasTheme.sidebar)
     }
     private var agentsRail: some View {
@@ -297,7 +326,6 @@ struct ContentView: View {
                     }
                 }.font(.system(size: 12)).padding(.horizontal, 8)
             }
-            if let error = store.workspace.layoutError { Text(error).font(.caption).foregroundStyle(AtlasTheme.amber).padding(12) }
             Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
                 .font(.system(size: 11)).foregroundStyle(store.runtimeReady ? AtlasTheme.muted : AtlasTheme.amber).padding(14)
         }.background(AtlasTheme.sidebar)

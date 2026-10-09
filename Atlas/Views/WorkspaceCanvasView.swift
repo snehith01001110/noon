@@ -9,6 +9,7 @@ struct WorkspaceCanvasView: View {
     @State private var connectionChoices: [CanvasEdgeID] = []
     @State private var showConnectionChoices = false
     @State private var size = CGSize.zero
+    @State private var lastFocusMode = WorkspaceFocusMode.workspace
     @State private var fittedScopes: Set<CanvasScope> = []
     @State private var autoFitScopes: Set<CanvasScope> = []
     @State private var pendingFit: Task<Void, Never>?
@@ -100,9 +101,16 @@ struct WorkspaceCanvasView: View {
                 canvasControls.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             .clipped()
-            .onAppear { size = geometry.size; fitInitially() }
+            .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
                 size = value
+                let focusMode = store.workspace.panes.focusMode
+                if focusMode != .workspace || focusMode != lastFocusMode {
+                    // Temporary focus/restore changes pane space, never the saved viewpoint.
+                    lastFocusMode = focusMode
+                    fitInitially()
+                    return
+                }
                 if old.width > 0 && old.height > 0 {
                     // Keep the same center when panes resize, fitting only if the old view showed the whole map.
                     let world = viewport.visibleWorldBounds(viewSize: GraphSize(width: old.width, height: old.height))
@@ -115,6 +123,9 @@ struct WorkspaceCanvasView: View {
                 fitInitially(); revealSelection()
             }
             .onChange(of: scope) { _, _ in fitInitially() }
+            .onChange(of: store.workspace.layoutResetRevision) { _, _ in
+                fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
+            }
             .onChange(of: store.workspace.graphLayout.positions.count) { _, _ in fitInitially() }
             .onChange(of: selectedNode) { _, current in
                 if current != nil { autoFitScopes.remove(scope); pendingFit?.cancel() }

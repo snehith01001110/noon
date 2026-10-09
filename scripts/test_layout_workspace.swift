@@ -95,9 +95,102 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         corrupt.configureLayoutStorage(dataDirectory: directory)
         try check(corrupt.layoutError != nil && corrupt.state.selection == .session("untouched"), "corrupt layout changed session presentation")
         corrupt.updateGraph(try graph("p", areas: ["a"]))
-        try check(corrupt.graphLayout.positions[a] != nil && corrupt.layoutError == nil, "corrupt layout failed automatic recovery")
+        try check(corrupt.graphLayout.positions[a] != nil && corrupt.layoutError != nil, "corrupt layout failed automatic fallback or cleared its error")
+        corrupt.focus(.allProjects); corrupt.moveNode(a, to: GraphPoint(x: 250, y: 600))
+        corrupt.setViewport(WorkspaceViewport(x: 123), scope: .allProjects); corrupt.persistLayout()
+        try await Task.sleep(for: .milliseconds(300))
+        try check(try Data(contentsOf: storage.fileURL) == Data("broken layout".utf8) && corrupt.layoutError != nil,
+                  "ordinary presentation action replaced invalid bytes")
+        corrupt.resetLayout()
+        try check(corrupt.layoutError == nil && (try storage.load()).layout.positions[a] != nil,
+                  "explicit reset did not replace invalid data")
+        try check(corrupt.state.selection == .session("untouched"), "reset discarded selected session")
         try check(try Data(contentsOf: database) == sentinel, "layout modified session database")
-        print("PASS corrupt preferences recover without touching session storage")
-        print("G08: 6 application workspace fixtures passed")
+        print("PASS corrupt preferences remain intact until explicit reset without touching session storage")
+        let paneDirectory = directory.appendingPathComponent("panes")
+        let paneStorage = WorkspacePresentationStorage(dataDirectory: paneDirectory)
+        let paneLayoutStorage = WorkspaceLayoutStorage(dataDirectory: paneDirectory)
+        let panes = WorkspaceModel(); panes.configureLayoutStorage(dataDirectory: paneDirectory)
+        panes.updateGraph(try graph("p", areas: ["a", "b"]))
+        panes.focus(.project("p")); panes.select(.session("owned-shell"))
+        panes.setDetailTab(.changes, sessionID: "owned-shell"); panes.setSelectedFile("opaque-file", sessionID: "owned-shell")
+        let selected = panes.state
+        let layoutBytes = try Data(contentsOf: paneLayoutStorage.fileURL)
+        panes.setNavigatorWidth(370); panes.setDetailWidth(720); panes.setNavigatorTab(.agents)
+        panes.hideDetails(); panes.toggleNavigator()
+        let ordinary = panes.panes.preferences
+        panes.focusMap(); panes.focusMap(); panes.focusDetails(); panes.focusDetails()
+        panes.select(.session("another-shell")); panes.select(.session("owned-shell"))
+        panes.restoreWorkspace()
+        try check(panes.panes.preferences == ordinary && !panes.detailsVisible && !panes.panes.navigatorVisible,
+                  "focus/select/restore replaced the first ordinary pane arrangement")
+        try check(panes.state == selected && (try Data(contentsOf: paneLayoutStorage.fileURL)) == layoutBytes,
+                  "pane changes altered project, selection, tabs, files or geometry")
+        panes.toggleDetails()
+        try check(panes.detailsVisible && panes.state.selection == selected.selection, "Show Details lost selected identity")
+        print("PASS hide/show and repeated focus/select/restore preserve identity, tabs, files and geometry")
+
+        panes.relationshipCategories = [.types, .resources]; panes.relationshipsAtSelectedAreaOnly = true
+        panes.focusMap(); panes.persistLayout(); panes.persistPresentation()
+        let paneReload = WorkspaceModel(); paneReload.configureLayoutStorage(dataDirectory: paneDirectory)
+        try check(paneReload.panes.focusMode == .workspace && paneReload.state.selection == .none &&
+                  !paneReload.panes.navigatorVisible && paneReload.panes.preferences.navigatorWidth == 370 &&
+                  paneReload.panes.preferences.detailWidth == 720 && paneReload.panes.preferences.navigatorTab == .agents &&
+                  paneReload.relationshipCategories == [.types, .resources] && paneReload.relationshipsAtSelectedAreaOnly &&
+                  paneReload.relationshipFocus == nil && paneReload.state.canvasScope == .project("p"),
+                  "private pane/filter reload restored transient focus or stale identity")
+        try check(paneReload.sessions.isEmpty, "preferences restored or launched a session")
+        print("PASS private widths, visibility, tab and filters survive reload without restoring transient focus or sessions")
+
+        let migrationDirectory = directory.appendingPathComponent("migration")
+        let imported = WorkspacePresentationPreferences.migrating(navigatorVisible: false, navigatorTab: "agents", detailWidth: 630)
+        let migration = WorkspaceModel(); migration.configureLayoutStorage(dataDirectory: migrationDirectory, legacyPanePreferences: imported)
+        try check(migration.panes.preferences == imported, "one-time old preferences import")
+        let secondMigration = WorkspaceModel(); secondMigration.configureLayoutStorage(dataDirectory: migrationDirectory, legacyPanePreferences: .init())
+        try check(secondMigration.panes.preferences == imported, "relaunch imported global defaults over existing private preferences")
+        let privateFixture = WorkspaceModel(); privateFixture.configureLayoutStorage(dataDirectory: directory.appendingPathComponent("private"))
+        try check(privateFixture.panes.preferences == .init(), "private fixture imported production defaults")
+        print("PASS one-time normal-data migration and independent private defaults")
+
+        let corruptPaneBytes = Data("{unsupported presentation".utf8)
+        try corruptPaneBytes.write(to: paneStorage.fileURL)
+        let corruptPanes = WorkspaceModel(); corruptPanes.configureLayoutStorage(dataDirectory: paneDirectory, legacyPanePreferences: imported)
+        corruptPanes.updateGraph(try graph("p", areas: ["a", "b"]))
+        corruptPanes.select(.session("retained")); corruptPanes.setNavigatorWidth(320); corruptPanes.setDetailWidth(800)
+        corruptPanes.toggleNavigator(); corruptPanes.hideDetails(); corruptPanes.focusDetails(); corruptPanes.restoreWorkspace()
+        corruptPanes.relationshipCategories = []; corruptPanes.persistPresentation()
+        try check(corruptPanes.presentationError != nil && (try Data(contentsOf: paneStorage.fileURL)) == corruptPaneBytes,
+                  "ordinary controls or migration overwrote failed-load presentation bytes")
+        corruptPanes.resetLayout()
+        try check(corruptPanes.presentationError == nil && (try paneStorage.load()) == .init() &&
+                  corruptPanes.state.selection == .session("retained"), "explicit reset failed private presentation replacement")
+        print("PASS failed-load presentation bytes remain intact until explicit reset")
+
+        panes.restoreWorkspace(); panes.select(.session("owned-shell"))
+        panes.moveNode(a, to: GraphPoint(x: 1234, y: 5678)); panes.setViewport(WorkspaceViewport(x: 500, y: 400, scale: 2), scope: .project("p"))
+        let resetState = panes.state
+        panes.resetLayout()
+        try check(panes.panes.preferences == .init() && panes.panes.focusMode == .workspace &&
+                  panes.relationshipFocus == nil && panes.state.viewportByScope.isEmpty && panes.graphLayout.positions[a] != GraphPoint(x: 1234, y: 5678),
+                  "Reset Layout did not restore panes, filters, automatic positions and initial fit")
+        try check(panes.state.canvasScope == resetState.canvasScope && panes.state.selection == resetState.selection &&
+                  panes.state.detailTabBySessionID == resetState.detailTabBySessionID && panes.state.selectedFileBySessionID == resetState.selectedFileBySessionID &&
+                  (try Data(contentsOf: database)) == sentinel, "Reset Layout crossed into identity, tab, focus or runtime data")
+        try await Task.sleep(for: .milliseconds(300))
+        try check((try paneLayoutStorage.load()).viewports.isEmpty, "pending old viewport save ran after reset")
+        print("PASS reset scope preserves project, identities, tabs, files and runtime bytes while cancelling pending geometry")
+
+        panes.relationshipsAtSelectedAreaOnly = true; panes.select(.area(projectID: "p", areaID: "a")); panes.focusDetails()
+        try check(panes.relationshipFocus == a, "selected-area filter did not follow exact identity")
+        panes.updateGraph(try graph("p", areas: ["b"], revision: "deleted"))
+        try check(panes.state.selection == .none && panes.relationshipFocus == nil && !panes.inspectorExpanded && panes.panes.mapVisible(hasSelection: false),
+                  "deleted area left a stale filter or blank focused pane")
+        panes.select(.area(projectID: "p", areaID: "workspace-only")); panes.updateGraph(try graph("p", areas: ["b"]))
+        try check(panes.state.selection == .area(projectID: "p", areaID: "workspace-only"), "source snapshot removed synthetic workspace-only selection")
+        panes.select(.session("removed")); panes.focusDetails(); panes.update(projectIDs: ["p"], sessions: [])
+        try check(panes.state.selection == .none && panes.relationshipFocus == nil && panes.panes.focusMode == .workspace,
+                  "removed session left a blank Details focus")
+        print("PASS removed graph/session selections fall back to map and selected-area filter while workspace-only remains available")
+        print("G08/L05A: 12 application workspace fixtures passed")
     }
 }
