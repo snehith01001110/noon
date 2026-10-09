@@ -3,6 +3,7 @@
 import base64
 import json
 import os
+from pathlib import Path
 import sqlite3
 import unittest
 import uuid
@@ -290,8 +291,17 @@ class GraphGroupTests(unittest.TestCase):
                                       'title': 'Retained draft', 'provider': 'Shell'})
         session, _ = test_runtime.RuntimeTests.launch(self, 'printf retained-output')
         test_runtime.RuntimeTests.wait_state(self, session['id'], {'exited'})
+        workspace = Path(session['workspace'])
+        source = workspace / 'app/main.js'
+        source.write_text(source.read_text() + '\n// retained committed edit\n')
+        test_runtime.RuntimeTests.workgit(self, workspace, 'add', 'app/main.js')
+        test_runtime.RuntimeTests.workgit(self, workspace, 'commit', '-qm', 'Retained fixture edit')
         before = self.client.call('snapshot')
         changes = self.client.call('session.changes', {'id': session['id']})
+        self.assertEqual([f['path'] for f in changes['files']], ['app/main.js'])
+        self.assertNotEqual(changes['head_commit'], changes['base_commit'])
+        diff = self.client.call('session.diff', {'id': session['id'], 'file_id': changes['files'][0]['id']})
+        self.assertIn('+// retained committed edit', diff['patch'])
         self.client.close()
         database = self.directory / 'atlas.sqlite3'
         with sqlite3.connect(database) as db:
@@ -300,6 +310,9 @@ class GraphGroupTests(unittest.TestCase):
                 (self.project,)).fetchone()
             output = db.execute('SELECT seq,session_id,bytes FROM output').fetchall()
             events = db.execute('SELECT * FROM events').fetchall()
+        self.assertTrue(output)
+        self.assertIn(b'retained-output', b''.join(bytes(row[2]) for row in output))
+        self.assertTrue(events)
 
         corruptions = ['{broken', json.dumps({'areas': [], 'memberships': {}}),
                        json.dumps(dict(json.loads(original), unknown_contract=True))]
@@ -309,18 +322,24 @@ class GraphGroupTests(unittest.TestCase):
                     db.execute('UPDATE graph_configuration SET data=? WHERE project_id=?',
                                (corrupt, self.project))
                 self.client = test_runtime.Client(self.directory)
-                self.client.call('hello')
-                error = self.client.call('project.graph.configuration', {'id': self.project}, error=True)
-                self.assertIn('preserved', error)
-                self.client.call('project.graph.configure', {'id': self.project,
-                    'expected_revision': str(revision), 'edit': {'op': 'reset'}}, error=True)
-                after = self.client.call('snapshot')
-                for key in ['projects', 'drafts', 'sessions']:
-                    self.assertEqual(after[key], before[key], key)
-                review = self.client.call('session.changes', {'id': session['id']})
-                for key in ['session_id', 'base_commit', 'files']:
-                    self.assertEqual(review[key], changes[key], key)
-                self.client.close()
+                try:
+                    self.client.call('hello')
+                    error = self.client.call('project.graph.configuration', {'id': self.project}, error=True)
+                    self.assertIn('preserved', error)
+                    self.client.call('project.graph.configure', {'id': self.project,
+                        'expected_revision': str(revision), 'edit': {'op': 'reset'}}, error=True)
+                    after = self.client.call('snapshot')
+                    for key in ['projects', 'drafts', 'sessions']:
+                        self.assertEqual(after[key], before[key], key)
+                    review = self.client.call('session.changes', {'id': session['id']})
+                    for key in ['session_id', 'base_commit', 'files']:
+                        self.assertEqual(review[key], changes[key], key)
+                    retained_diff = self.client.call('session.diff', {'id': session['id'],
+                        'file_id': changes['files'][0]['id']})
+                    for key in ['session_id', 'file_id', 'path', 'patch', 'binary', 'truncated']:
+                        self.assertEqual(retained_diff[key], diff[key], key)
+                finally:
+                    self.client.close()
                 with sqlite3.connect(database) as db:
                     self.assertEqual(db.execute(
                         'SELECT revision,data FROM graph_configuration WHERE project_id=?',
