@@ -45,6 +45,13 @@ fn filesystem(journal: &Journal) -> Result<()> {
     journal.worktree.validate_directories()
 }
 
+fn exclude_reconciliation(conn: &Connection, expected: &Session) -> Result<()> {
+    if text(conn, &format!("workspace_reconciliation:{}", expected.id))?.is_some() {
+        bail!("Already-owned reconciliation intent exists; legacy adoption cannot replace ownership evidence");
+    }
+    Ok(())
+}
+
 fn evidence(journal: &Journal, observed: &ActiveWorktreeEntry, deadline: Instant) -> Result<()> {
     filesystem(journal)?;
     journal
@@ -78,6 +85,7 @@ fn authorized(
     files: &DatabaseFiles,
 ) -> Result<()> {
     files.validate_connection(conn)?;
+    exclude_reconciliation(conn, expected)?;
     let (current, _) = session(conn, expected)?;
     if current.base_commit.as_ref() != Some(&journal.owner.base_commit)
         || !equal(
@@ -101,6 +109,7 @@ fn authorized(
         bail!("Adoption intent changed; retained");
     }
     filesystem(journal)?;
+    exclude_reconciliation(conn, expected)?;
     files.validate_connection(conn)
 }
 
@@ -125,9 +134,7 @@ pub fn adopt(
     let (current, _) = session(&conn, &expected)?;
     let key = format!("workspace_adoption:{}", expected.id);
     let previous = text(&conn, &key)?;
-    if text(&conn, &format!("workspace_reconciliation:{}", expected.id))?.is_some() {
-        bail!("Already-owned reconciliation intent exists; legacy adoption cannot replace ownership evidence");
-    }
+    exclude_reconciliation(&conn, &expected)?;
     repository.validate_until(deadline)?;
     let intent = OwnerIntent::capture(
         &expected.id,
@@ -225,6 +232,7 @@ pub fn adopt(
                     bail!("Adoption deadline exhausted; retained");
                 }
                 files.validate_connection(&conn)?;
+                exclude_reconciliation(&conn, &expected)?;
                 filesystem(&journal)?;
                 if previous.is_some() {
                     authorized(&conn, &expected, &journal, &files)?;
@@ -243,6 +251,7 @@ pub fn adopt(
         }
         let tx = conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
         files.validate_connection(&tx)?;
+        exclude_reconciliation(&tx, &expected)?;
         let (now, mut raw) = session(&tx, &expected)?;
         if now
             .base_commit
@@ -284,6 +293,7 @@ pub fn adopt(
             params![key, bytes],
         )?;
         filesystem(&journal)?;
+        exclude_reconciliation(&tx, &expected)?;
         files.validate_connection(&tx)?;
         tx.commit()?;
     } else {

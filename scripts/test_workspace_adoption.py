@@ -128,6 +128,47 @@ class WorkspaceAdoptionTests(unittest.TestCase):
         session=self.ended();self.sql('INSERT INTO metadata(key,value) VALUES(?,?)',('workspace_reconciliation:'+session['id'],'retained conflicting original owner intent'))
         self.assertIn('reconciliation intent',self.unchanged_refusal(session));self.assertIsNone(self.journal(session))
 
+    def test_late_conflicting_reconciliation_intent_before_common_permit_never_prepares(self):
+        session=self.legacy_missing_proof();state=(self.iso/'state.json').read_bytes()
+        common=self.repo/'.git/atlas-operation.lock'
+        with open(common,'rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX);original=common.read_bytes()
+            # FIFO-blocked owned Git command proves the initial exclusion check
+            # has passed; the common permit is still unavailable. No sleep is
+            # used to guess worker readiness.
+            blocked=self.hold_git(session)
+            try:
+                self.sql('INSERT INTO metadata(key,value) VALUES(?,?)',('workspace_reconciliation:'+session['id'],'retained late conflicting owner intent'))
+                before=self.stable_records()
+            finally:self.unblock(blocked)
+            fcntl.flock(lock,fcntl.LOCK_UN)
+        self.finish_async();reply=next(r for r in self.pending if r['id']=='held-reconcile')
+        self.assertIn('error',reply);self.assertIn('reconciliation intent',reply['error']['message'])
+        self.assertEqual(self.stable_records(),before);self.assertEqual((self.iso/'state.json').read_bytes(),state)
+        self.assertEqual(common.read_bytes(),original);self.assertIsNone(self.journal(session));self.assertIsNone(self.binding(session));self.assertIsNone(self.state(session['id'])['base_commit'])
+
+    def test_late_conflicting_reconciliation_intent_after_prepare_retains_ownerless_proof_until_explicit_retry(self):
+        session=self.legacy_missing_proof();state=(self.iso/'state.json').read_bytes();key='workspace_reconciliation:'+session['id']
+        with open(self.iso/'state.lock','rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX);self.request(self.client.process,'late-cross-intent','session.workspace.adopt',{'id':session['id']})
+            deadline=time.monotonic()+5
+            while self.journal(session) is None and time.monotonic()<deadline:time.sleep(.01)
+            journal=self.journal(session);self.assertIsNotNone(journal);self.assertEqual(journal['state'],'prepared');proof=self.binding(session)
+            self.sql('INSERT INTO metadata(key,value) VALUES(?,?)',(key,'retained late conflicting owner intent'));before=self.stable_records();lock_bytes=(self.iso/'state.lock').read_bytes()
+            fcntl.flock(lock,fcntl.LOCK_UN)
+        reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'late-cross-intent');self.assertIn('error',reply)
+        self.assertEqual(self.stable_records(),before);self.assertEqual((self.iso/'state.json').read_bytes(),state);self.assertEqual((self.iso/'state.lock').read_bytes(),lock_bytes)
+        self.assertEqual(self.journal(session),journal);self.assertEqual(self.binding(session),proof);self.assertNotIn('atlas_owner',self.metadata()['active_worktrees'][session['branch']])
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello');self.assertEqual(self.stable_records(),before)
+        self.unchanged_refusal(session);self.sql('DELETE FROM metadata WHERE key=?',(key,))
+        self.assertTrue(self.adopt(session)['mutation_performed']);self.assertEqual(self.binding(session),proof);self.assertEqual(self.journal(session)['state'],'completed')
+
+    def test_completed_adoption_refuses_new_conflicting_reconciliation_intent_without_mutation(self):
+        session=self.ended();self.adopt(session);key='workspace_reconciliation:'+session['id']
+        self.sql('INSERT INTO metadata(key,value) VALUES(?,?)',(key,'retained conflicting owner intent'))
+        self.unchanged_refusal(session);self.assertEqual(self.journal(session)['state'],'completed')
+        self.sql('DELETE FROM metadata WHERE key=?',(key,));self.assertFalse(self.adopt(session)['mutation_performed'])
+
     def test_missing_baseline_preserves_existing_historical_proof(self):
         session=self.ended();proof=self.binding(session);self.base(session,None)
         self.assertTrue(self.adopt(session)['mutation_performed']);self.assertEqual(self.binding(session),proof)

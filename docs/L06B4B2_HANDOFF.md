@@ -83,3 +83,16 @@ assertion. No shipping change. Final permanent gate55 includes the additional
 proof/baseline, actual legacy draft and bounded lock checks; required full1060,
 signed adoption55+affected checks, native original-path upgrade and fresh review
 remain pending.
+
+Required independent R1 on frozen897/source318: insert conflicting already-owned
+reconciliation intent while adoption waits for common or ISO lock. Initial exclusion
+passed, then baseline/proof/adoption journal and ISO owner were committed despite
+conflict. Exact original probes/results and both failed fixtures retained in
+`build/L06B4B2ReviewEvidence/`; frozen897 is not accepted despite permanent55 PASS.
+Parent repairs shared exclusion before/after authorized evidence, every common-lock
+callback and FULL/IMMEDIATE preparation transaction. Three permanent regressions
+prove post-initial-check before-common refusal with an owned Git FIFO barrier,
+after-prepare ISO refusal/restart/original-proof explicit retry, and completed
+no-op conflict refusal. No timing sleeps guess readiness in the first control.
+New freeze/source318 and full1063/signed/native/fresh independent re-review required.
+Earlier first candidate diagnostic correction is separate from this real finding.
