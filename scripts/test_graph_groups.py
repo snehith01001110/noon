@@ -356,6 +356,166 @@ class GraphGroupTests(unittest.TestCase):
         self.assertEqual(self.configuration()['revision'], str(revision))
         self.assertEqual(self.configuration()['areas'], json.loads(original)['areas'])
 
+    def test_declared_roles_change_only_metadata_and_preserve_generations_and_session(self):
+        self.fixture()
+        area = self.create('Application files')
+        self.edit('assign', area_id=area, file_ids=[self.file_id('app/main.js')])
+        first = self.ready()
+        membership = self.all_files(first)
+        evidence = test_graph_index.GraphIndexTests.evidence(self, first)
+        original = self.configuration()
+        head = self.git('rev-parse', 'HEAD')
+        status = self.git('--no-optional-locks', 'status', '--porcelain')
+        self.assertIn('project_graph_declared_roles_v1', self.client.call('hello')['capabilities'])
+        previous = first
+        for role in ['application', 'service', 'module', 'storage', 'external_dependency', None]:
+            self.edit('role', area_id=area, role=role)
+            current = self.ready(previous['revision'])
+            node = next(a for a in current['areas'] if a['id'] == area)
+            if role is None:
+                self.assertNotIn('declared_role', node)
+                self.assertNotIn('roles', self.configuration())
+            else:
+                self.assertEqual(node['declared_role'], {'role': role, 'provenance': 'user'})
+            self.assertEqual(self.configuration()['areas'], original['areas'])
+            self.assertEqual(self.configuration()['memberships'], original['memberships'])
+            self.assertEqual(self.all_files(current), membership)
+            self.assertEqual(current['edges'], first['edges'])
+            self.assertEqual(test_graph_index.GraphIndexTests.evidence(self, current)['evidence'], evidence['evidence'])
+            self.assertEqual(self.all_files(previous), membership)
+            self.assertTrue(all('declared_role' not in a for a in first['areas']))
+            self.assertEqual(current['index_state']['last_scan']['read_files'], 0)
+            previous = current
+        self.assertEqual(self.git('rev-parse', 'HEAD'), head)
+        self.assertEqual(self.git('--no-optional-locks', 'status', '--porcelain'), status)
+        # Launch is a separate operation and may legitimately trigger watcher reconciliation.
+        # Keep extraction-reuse assertions above isolated from its Git/worktree notifications.
+        session, _ = test_runtime.RuntimeTests.launch(self, 'printf "ROLE_PID=%s\\n" "$$"; sleep 90')
+        live = test_runtime.RuntimeTests.wait_state(self, session['id'], {'running'})
+        deadline = test_runtime.time.monotonic() + 3
+        output = b''
+        while b'ROLE_PID=' not in output or b'\n' not in output:
+            self.assertLess(test_runtime.time.monotonic(), deadline)
+            output = test_runtime.RuntimeTests.output(self, session['id'])
+            test_runtime.time.sleep(.02)
+        pid = int(output.split(b'ROLE_PID=', 1)[1].splitlines()[0])
+        os.kill(pid, 0)
+        self.edit('role', area_id=area, role='storage')
+        self.ready(previous['revision'])
+        retained = next(s for s in self.client.call('snapshot')['sessions'] if s['id'] == session['id'])
+        for key in ['id', 'workspace', 'base_commit', 'state']:
+            self.assertEqual(retained[key], live[key], key)
+        self.assertEqual(test_runtime.RuntimeTests.output(self, session['id']), output)
+        os.kill(pid, 0)
+        self.client.call('session.stop', {'id': session['id']})
+
+    def test_roles_persist_on_empty_area_rename_and_clear_with_delete_reset(self):
+        self.fixture()
+        area = self.create('Empty service')
+        self.edit('role', area_id=area, role='service')
+        first = self.ready()
+        node = next(a for a in first['areas'] if a['id'] == area)
+        self.assertEqual(node['file_count'], 0)
+        saved = self.configuration()
+        self.restart()
+        for path in (self.directory/'graph-cache-v1').glob('*.json'): path.write_bytes(b'broken')
+        self.restart()
+        self.assertEqual(self.configuration(), saved)
+        self.assertEqual(self.ready()['revision'], first['revision'])
+        self.edit('rename', area_id=area, name='Renamed service')
+        self.assertEqual(self.configuration()['roles'], {area: 'service'})
+        self.edit('delete', area_id=area)
+        self.assertNotIn('roles', self.configuration())
+        self.edit('role', area_id=area, role='storage', error=True)
+        another = self.create('Another')
+        self.edit('role', area_id=another, role='module')
+        stale = self.configuration()['revision']
+        self.edit('reset')
+        self.edit('role', revision=stale, area_id=another, role='module', error=True)
+        self.assertNotIn('roles', self.configuration())
+
+    def test_role_edits_refuse_automatic_foreign_stale_and_invalid_metadata(self):
+        self.python_package()
+        first = self.ready()
+        family = next(a['id'] for a in first['areas'] if a['origin'] == 'python_module_family')
+        directory = next(a['id'] for a in first['areas'] if a['kind'] == 'directory')
+        area = self.create('Same name')
+        original = self.configuration()
+        for identity in [family, directory, 'logical:other:'+str(uuid.uuid4()), 'Same name']:
+            self.edit('role', area_id=identity, role='storage', error=True)
+            self.assertEqual(self.configuration(), original)
+        for role in ['database', '', {}, 7]:
+            self.edit('role', area_id=area, role=role, error=True)
+            self.assertEqual(self.configuration(), original)
+        self.edit('role', area_id=area, error=True)  # Missing role is not a clear.
+        self.edit('role', revision='0', area_id=area, role='storage', error=True)
+        self.assertEqual(self.configuration(), original)
+        self.client.close()
+        database = self.directory/'atlas.sqlite3'
+        with sqlite3.connect(database) as db:
+            revision, data = db.execute('SELECT revision,data FROM graph_configuration WHERE project_id=?', (self.project,)).fetchone()
+        bad_roles = [{area: 'database'}, {family: 'module'}, {directory: 'storage'},
+                     {'logical:other:'+str(uuid.uuid4()): 'service'},
+                     {'logical:'+self.project+':'+str(uuid.uuid4()): 'module'},
+                     {area: None}, [],
+                     {f'logical:{self.project}:{uuid.uuid4()}': 'module' for _ in range(501)}]
+        for roles in bad_roles:
+            value = dict(json.loads(data), roles=roles)
+            if isinstance(roles, dict) and len(roles) > 500:
+                value['areas'].update({id: 'Stored area' for id in roles})
+            if isinstance(roles, dict):
+                value['areas'].update({id: 'Foreign stored area' for id in roles if id.startswith('logical:other:')})
+            corrupt = json.dumps(value)
+            with sqlite3.connect(database) as db:
+                db.execute('UPDATE graph_configuration SET data=? WHERE project_id=?', (corrupt,self.project))
+            self.client = test_runtime.Client(self.directory)
+            try:
+                self.client.call('hello')
+                self.assertIn('preserved', self.client.call('project.graph.configuration', {'id': self.project}, error=True))
+                self.edit('reset', revision=str(revision), error=True)
+            finally:
+                self.client.close()
+            with sqlite3.connect(database) as db:
+                self.assertEqual(db.execute('SELECT revision,data FROM graph_configuration WHERE project_id=?', (self.project,)).fetchone(), (revision,corrupt))
+        with sqlite3.connect(database) as db:
+            db.execute('UPDATE graph_configuration SET data=? WHERE project_id=?', (data,self.project))
+        self.client = test_runtime.Client(self.directory)
+        self.client.call('hello')
+        self.assertEqual(self.configuration(), original)
+
+    @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_MERGE_FIX_RUNTIME'), 'actual archived runtime required for role downgrade')
+    def test_roles_new_old_new_preserve_strict_decoder_data_and_legacy_omission(self):
+        self.fixture()
+        area = self.create('Preserved')
+        original_binary = test_runtime.BINARY
+        archive = Path(os.environ['ATLAS_PREVIOUS_MERGE_FIX_RUNTIME'])
+        def old_client():
+            self.client.close()
+            test_runtime.BINARY = archive
+            try:
+                self.client = test_runtime.Client(self.directory)
+            finally:
+                test_runtime.BINARY = original_binary
+            hello = self.client.call('hello')
+            self.assertNotIn('project_graph_declared_roles_v1', hello['capabilities'])
+        legacy = self.configuration()
+        old_client()
+        self.assertEqual(self.configuration(), legacy)
+        self.restart()
+        self.edit('role', area_id=area, role='storage')
+        declared = self.configuration()
+        snapshot = self.client.call('snapshot')
+        old_client()
+        self.assertIn('preserved', self.client.call('project.graph.configuration', {'id': self.project}, error=True))
+        self.edit('reset', revision=declared['revision'], error=True)
+        self.assertEqual(self.client.call('snapshot'), snapshot)
+        self.restart()
+        self.assertEqual(self.configuration(), declared)
+        self.edit('role', area_id=area, role=None)
+        cleared = self.configuration()
+        old_client()
+        self.assertEqual(self.configuration(), cleared)
+
     def test_v2_old_pages_bound_to_old_configuration_v1_rejects_stale(self):
         first = self.fixture(); source_area = self.all_files(first)[self.file_id('app/main.js')]
         old = self.page(first, source_area)

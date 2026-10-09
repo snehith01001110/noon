@@ -16,6 +16,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var stderr = Data()
     private var graphVersion = 1
     private var graphConfigurationAvailable = false
+    private var graphDeclaredRolesAvailable = false
     private var graphCoverageAvailable = false
     private var activityAvailable = false
     private var integrationPreflightAvailable = false
@@ -132,7 +133,9 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in
                 graphVersion = version
                 graphConfigurationAvailable = configurationAvailable
+                graphDeclaredRolesAvailable = false
                 if case .array(let capabilities) = hello["capabilities"] {
+                    graphDeclaredRolesAvailable = configurationAvailable && version == 2 && capabilities.contains(.string("project_graph_declared_roles_v1"))
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
@@ -178,6 +181,11 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsGraphConfiguration() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: graphConfigurationAvailable) }
+        }
+    }
+    public func supportsGraphDeclaredRoles() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: graphDeclaredRolesAvailable) }
         }
     }
     public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot").decode(RuntimeSnapshot.self) }

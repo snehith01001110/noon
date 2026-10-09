@@ -8,7 +8,23 @@ use std::{
     time::Instant,
 };
 
-pub const SETTINGS: &str = "source-groups-v2/python-packages-module-families/supabase-layout/sql";
+pub const SETTINGS: &str =
+    "source-groups-v3/python-packages-module-families/supabase-layout/sql/declared-roles-v1";
+/// An annotation of a user-created source area, never inferred deployment evidence.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DeclaredRole {
+    Application,
+    Service,
+    Module,
+    Storage,
+    ExternalDependency,
+}
+#[derive(Serialize)]
+pub struct RoleDeclaration {
+    pub role: DeclaredRole,
+    pub provenance: &'static str,
+}
 #[derive(Clone, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Configuration {
@@ -16,6 +32,8 @@ pub struct Configuration {
     pub areas: BTreeMap<String, String>,
     /// Keys are opaque graph file identities, never display paths.
     pub memberships: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub roles: BTreeMap<String, DeclaredRole>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub swift_semantic: Option<crate::swift_semantic::Snapshot>,
 }
@@ -40,6 +58,16 @@ pub enum Edit {
     SwiftSemantic {
         snapshot: Option<crate::swift_semantic::Snapshot>,
     },
+    Role {
+        area_id: String,
+        #[serde(deserialize_with = "required_role")]
+        role: Option<DeclaredRole>,
+    },
+}
+fn required_role<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<Option<DeclaredRole>, D::Error> {
+    Option::<DeclaredRole>::deserialize(deserializer)
 }
 impl Configuration {
     pub fn empty() -> Self {
@@ -63,8 +91,14 @@ impl Configuration {
         match row {
             None => Ok(Self::empty()),
             Some((revision, data)) => {
+                if data.len() > 512 * 1024 {
+                    bail!("invalid graph configuration exceeds 512 KiB; preserved");
+                }
                 let mut value: Self = serde_json::from_str(&data)
                     .context("invalid graph configuration; preserved")?;
+                value
+                    .validate_roles(project)
+                    .context("invalid graph role configuration; preserved")?;
                 value.revision = revision.to_string();
                 Ok(value)
             }
@@ -103,6 +137,7 @@ impl Configuration {
             Edit::Delete { area_id } => {
                 area_exists(&area_id, &config)?;
                 config.areas.remove(&area_id);
+                config.roles.remove(&area_id);
                 config.memberships.retain(|_, area| area != &area_id);
             }
             Edit::Assign { area_id, file_ids } => {
@@ -127,14 +162,25 @@ impl Configuration {
                 }
                 config.swift_semantic = snapshot;
             }
+            Edit::Role { area_id, role } => {
+                area_exists(&area_id, &config)?;
+                validate_user_area(project, &area_id)?;
+                if let Some(role) = role {
+                    config.roles.insert(area_id, role);
+                } else {
+                    config.roles.remove(&area_id);
+                }
+            }
             Edit::Reset => {
                 config.areas.clear();
                 config.memberships.clear();
+                config.roles.clear();
             }
         }
         if config.areas.len() > 500 || config.memberships.len() > 50_000 {
             bail!("Graph configuration limit reached");
         }
+        config.validate_roles(project)?;
         let revision = config
             .revision
             .parse::<i64>()?
@@ -149,6 +195,28 @@ impl Configuration {
         tx.commit()?;
         Ok((config, created_area_id))
     }
+    fn validate_roles(&self, project: &str) -> Result<()> {
+        if self.roles.len() > 500 {
+            bail!("Graph role limit reached");
+        }
+        for id in self.roles.keys() {
+            validate_user_area(project, id)?;
+            if !self.areas.contains_key(id) {
+                bail!("role references an absent logical area");
+            }
+        }
+        Ok(())
+    }
+}
+fn validate_user_area(project: &str, id: &str) -> Result<()> {
+    let suffix = id
+        .strip_prefix(&format!("logical:{project}:"))
+        .context("role identity is not a user area in this project")?;
+    let uuid = uuid::Uuid::parse_str(suffix).context("invalid user area identity")?;
+    if uuid.to_string() != suffix {
+        bail!("invalid user area identity");
+    }
+    Ok(())
 }
 fn validate_name(name: &str) -> Result<()> {
     if name.trim().is_empty() || name.len() > 160 || name.chars().any(char::is_control) {

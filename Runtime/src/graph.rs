@@ -144,6 +144,8 @@ struct Area {
     file_count: usize,
     parent_path: Option<String>,
     origin: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    declared_role: Option<crate::graph_config::RoleDeclaration>,
 }
 #[derive(Serialize, Deserialize, Clone)]
 struct GraphFile {
@@ -543,6 +545,12 @@ pub(crate) fn scan_configured(
             kind: definition.kind,
             parent_path: definition.parent_path.clone(),
             origin: definition.origin.into(),
+            declared_role: configuration.roles.get(&area_id).map(|role| {
+                crate::graph_config::RoleDeclaration {
+                    role: *role,
+                    provenance: "user",
+                }
+            }),
             file_count: area_files.len(),
         });
         files.insert(area_id, area_files);

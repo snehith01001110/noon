@@ -7,6 +7,12 @@ public enum GraphCoverage: String, Decodable, Sendable {
 }
 public enum GraphAreaKind: String, Decodable, Sendable { case directory, logical }
 public enum GraphFileKind: String, Decodable, Sendable { case regular, symlink, submodule }
+private func isCanonicalUserAreaID(_ id: String) -> Bool {
+    let parts = id.split(separator: ":", omittingEmptySubsequences: false)
+    guard parts.count == 3, parts[0] == "logical", !parts[1].isEmpty,
+          let uuid = UUID(uuidString: String(parts[2])) else { return false }
+    return uuid.uuidString.lowercased() == parts[2]
+}
 
 public struct GraphDiagnostic: Decodable, Sendable, Equatable {
     public let code: String
@@ -98,6 +104,33 @@ public struct GraphScopeCoverage: Codable, Sendable, Equatable {
         return counted == fileCount
     }
 }
+public enum GraphDeclaredRole: String, Codable, CaseIterable, Sendable {
+    case application, service, module, storage
+    case externalDependency = "external_dependency"
+    public var label: String {
+        switch self {
+        case .application: "Application"
+        case .service: "Service"
+        case .module: "Module"
+        case .storage: "Storage"
+        case .externalDependency: "External dependency"
+        }
+    }
+}
+public struct GraphRoleDeclaration: Decodable, Sendable, Equatable {
+    public let role: GraphDeclaredRole
+    public let provenance: String
+    public var provenanceLabel: String { "Declared by you" }
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        role = try container.decode(GraphDeclaredRole.self, forKey: .role)
+        provenance = try container.decode(String.self, forKey: .provenance)
+        guard provenance == "user" else {
+            throw DecodingError.dataCorruptedError(forKey: .provenance, in: container, debugDescription: "Unsupported role provenance")
+        }
+    }
+    enum CodingKeys: String, CodingKey { case role, provenance }
+}
 public struct GraphArea: Decodable, Identifiable, Sendable, Equatable {
     public let id: String
     public let name: String
@@ -105,15 +138,41 @@ public struct GraphArea: Decodable, Identifiable, Sendable, Equatable {
     public let fileCount: Int
     public let parentPath: String?
     public let origin: String?
-    public var groupingDescription: String? {
-        switch origin {
-        case "python_module_family": "Python modules grouped by their shared filename prefix."
-        case "python_package": "Python package folder identified by __init__.py."
-        case "supabase_layout": "Conventional Supabase source folder."
-        default: nil
+    public let declaredRole: GraphRoleDeclaration?
+    public var groupingLabel: String {
+        switch (kind, origin) {
+        case (.logical, "user"): "Named area"
+        case (.logical, "python_module_family"): "Python module family"
+        case (.directory, "python_package"): "Python package folder"
+        case (.directory, "directory_fallback"): "Directory"
+        default: "Source group"
         }
     }
-    enum CodingKeys: String, CodingKey { case id, name, kind, origin; case fileCount = "file_count", parentPath = "parent_path" }
+    public var groupingDescription: String? {
+        switch (kind, origin) {
+        case (.logical, "user"): "Named area created by you; files follow explicit assignments."
+        case (.logical, "python_module_family"): "Python modules grouped by their shared filename prefix."
+        case (.directory, "python_package"): "Python package folder identified by __init__.py."
+        case (.directory, "supabase_layout"): "Conventional Supabase source folder."
+        case (.directory, "source_layout"): "Source folder grouped from inventoried paths and source-layout conventions."
+        case (.directory, "directory_fallback"): "Files grouped by their directory in the source inventory."
+        default: "Grouping basis unavailable."
+        }
+    }
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = try c.decode(String.self, forKey: .name)
+        kind = try c.decode(GraphAreaKind.self, forKey: .kind)
+        fileCount = try c.decode(Int.self, forKey: .fileCount)
+        parentPath = try c.decodeIfPresent(String.self, forKey: .parentPath)
+        origin = try c.decodeIfPresent(String.self, forKey: .origin)
+        declaredRole = try c.decodeIfPresent(GraphRoleDeclaration.self, forKey: .declaredRole)
+        if declaredRole != nil && (kind != .logical || origin != "user" || !isCanonicalUserAreaID(id)) {
+            throw DecodingError.dataCorruptedError(forKey: .declaredRole, in: c, debugDescription: "Role is not attached to a user-created area")
+        }
+    }
+    enum CodingKeys: String, CodingKey { case id, name, kind, origin; case fileCount = "file_count", parentPath = "parent_path", declaredRole = "declared_role" }
 }
 public struct GraphFile: Decodable, Identifiable, Sendable, Equatable {
     /// Opaque, project-namespaced identity preserving original relative path bytes.
@@ -282,5 +341,17 @@ public struct GraphConfiguration: Decodable, Sendable {
     public let areas: [String: String]
     public let memberships: [String: String]
     public let swiftSemantic: JSONValue?
-    enum CodingKeys: String, CodingKey { case revision, areas, memberships; case swiftSemantic = "swift_semantic" }
+    public let roles: [String: GraphDeclaredRole]
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        revision = try c.decode(String.self, forKey: .revision)
+        areas = try c.decode([String: String].self, forKey: .areas)
+        memberships = try c.decode([String: String].self, forKey: .memberships)
+        swiftSemantic = try c.decodeIfPresent(JSONValue.self, forKey: .swiftSemantic)
+        roles = c.contains(.roles) ? try c.decode([String: GraphDeclaredRole].self, forKey: .roles) : [:]
+        guard roles.count <= 500, roles.keys.allSatisfy({ areas[$0] != nil && isCanonicalUserAreaID($0) }) else {
+            throw DecodingError.dataCorruptedError(forKey: .roles, in: c, debugDescription: "Invalid authoritative area roles")
+        }
+    }
+    enum CodingKeys: String, CodingKey { case revision, areas, memberships, roles; case swiftSemantic = "swift_semantic" }
 }
