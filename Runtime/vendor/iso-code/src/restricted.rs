@@ -549,15 +549,26 @@ impl Store {
         &self,
         update: impl FnOnce(&mut StateV2) -> Result<(), WorktreeError>,
     ) -> Result<StateV2, WorktreeError> {
+        self.update_checked(update, || Ok(()))
+    }
+    fn update_checked(
+        &self,
+        update: impl FnOnce(&mut StateV2) -> Result<(), WorktreeError>,
+        validate: impl Fn() -> Result<(), WorktreeError>,
+    ) -> Result<StateV2, WorktreeError> {
         let _lock = crate::lock::StateLock::acquire_existing_checked(
             &self.home.path.join("state.lock"),
             5000,
-            || self.validate(),
+            || {
+                self.validate()?;
+                validate()
+            },
         )?;
         let before = self.fingerprint()?;
         let mut state = self.read()?;
         update(&mut state)?;
         self.validate()?;
+        validate()?;
         // Refuse a legacy temp symlink/file rather than touching or hiding it.
         let legacy = self.home.path.join("state.json.tmp");
         match fs::symlink_metadata(&legacy) {
@@ -598,6 +609,7 @@ impl Store {
                     "ISO state changed during transaction; replacement retained",
                 ));
             }
+            validate()?;
             if unsafe {
                 libc::renameat(
                     self.directory.as_raw_fd(),
@@ -700,4 +712,43 @@ pub fn retained_entry(
     let store = Store::open_inner(intent, false)?;
     let state = store.read()?;
     Ok(state.active_worktrees.get(&intent.branch).cloned())
+}
+
+/// Change only an exactly matched, already-owned Creating entry to Locked.
+/// Caller holds the common operation lock and a durable Atlas intent/proof.
+/// This never adopts an owner, initializes a home, sweeps, unlocks or removes.
+pub fn retain_materialized(
+    owner: &OwnerRecord,
+    expected: &crate::state::ActiveWorktreeEntry,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+) -> Result<(), WorktreeError> {
+    owner.validate_metadata()?;
+    owner.intent.validate()?;
+    if expected.state != crate::types::WorktreeState::Creating
+        || expected.path != owner.intent.path.to_string_lossy()
+        || expected.branch != owner.intent.branch
+        || expected.base_commit != owner.base_commit
+        || expected.extra.get(OWNER_KEY)
+            != Some(&serde_json::to_value(owner).map_err(|e| invalid(e.to_string()))?)
+    {
+        return Err(invalid("Exact owned Creating intent required; retained"));
+    }
+    let store = Store::open_inner(&owner.intent, false)?;
+    store.update_checked(
+        |state| {
+            let entry = state
+                .active_worktrees
+                .get_mut(&owner.intent.branch)
+                .ok_or_else(|| invalid("Retained creation entry disappeared"))?;
+            if serde_json::to_value(&*entry).map_err(|e| invalid(e.to_string()))?
+                != serde_json::to_value(expected).map_err(|e| invalid(e.to_string()))?
+            {
+                return Err(invalid("Retained creation evidence changed; preserved"));
+            }
+            entry.state = crate::types::WorktreeState::Locked;
+            Ok(())
+        },
+        validate,
+    )?;
+    Ok(())
 }

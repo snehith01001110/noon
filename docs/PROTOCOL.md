@@ -20,6 +20,7 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 | `draft.remove` | `id` | Remove draft metadata only |
 | `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks"`, optional `requested_scope` | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
 | `session.workspace.inspect` | `id` | Explicit read-only recovery inspection on the two-slot worker pool; never creates, adopts, reconciles, unlocks, removes or restarts a workspace |
+| `session.workspace.reconcile` | `id` | Explicit non-destructive recovery of an already-owned stopped workspace; durable original proof/base/intent, exact Locked Git validation, no legacy adoption or cleanup |
 | `project.map` | project `id` | Actual tracked and non-ignored files grouped by folder/package; read-only |
 | `project.graph` | project `id` | Versioned overview with stable areas, revision, coverage, and diagnostics |
 | `project.graph.files` | `id`, `revision`, `area_id`, optional `cursor`, `limit` | Revision-bound, byte-safe paginated area membership |
@@ -64,6 +65,35 @@ reported without changing lifecycle, metadata or files. Reports are advisory,
 not cleanup or adoption authority. Inspection neither writes lock payloads nor
 initializes a missing ISO state directory, runs general Manager sweeps/setup,
 launches providers, prunes/removes files/refs or interrupts a running session.
+
+`workspace_reconciliation_v1` adds explicit `session.workspace.reconcile` for
+stopped/exited/failed/interrupted Sessions with an existing version1 Atlas owner.
+It reserves that exact Session, uses the two-slot owned worker pool and refuses
+concurrent merge/recovery or duplicate reconciliation. Other live input/Stop
+remains available. The registered repository, private data identity, exact
+Session path/branch, original baseline, ISO entry and actual Locked Git
+registration must agree. Existing historical workspace proof is never replaced;
+missing proof is captured only by this explicit action under the existing owner.
+Legacy owner adoption, missing materialization annotation and cleanup are
+separate slices, unavailable through this method.
+
+Before changing ISO, a FULL-synchronous SQLite transaction commits any missing
+original baseline, workspace proof and bounded version1 prepared intent in
+`workspace_reconciliation:{SessionUUID}` together. The baseline comes from exact
+ISO creation metadata and a valid commit, never moving HEAD. Session lifecycle,
+output, events and unknown Session fields are retained. Exact Creating can then
+become Locked through the restricted atomic store; its legacy ISO UUID/date/base
+and unknown fields stay intact. A second transaction completes the intent.
+Failure leaves visible retained proof/intent/artifacts. Restart never applies it
+automatically; an explicit retry validates the original proof and completes only
+the same intent. Corrupt/future/oversized or contradictory intent remains intact.
+Already valid retained work returns a nonmutating no-op. Replies include version,
+session_id, kind(retained), mutation_performed and base_commit. Diagnostics are
+bounded; Git inspection has a shared30-second recovery deadline and each lock a
+five-second acquisition bound. An owned operation permit drains before runtime
+ownership is released and ends before reply delivery. This action never starts
+a provider, unlocks Git, changes source/ref content, removes files or grants
+cleanup authority. Native recovery controls remain separate pending work.
 
 Read-only inspection jobs have separate internal identities, even when request
 IDs repeat. Their transient Git processes are owned until reaped and pipes drain.

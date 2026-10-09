@@ -39,10 +39,10 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** L06.B4.B1 explicit existing-owner reconciliation next, after accepted/integrated A15/A16/L11.B3. Parent sole implementation agent. Standing user-declared GPT-6.1 Sol / High override; parent selection unobserved.
+- **Sprint/task:** L06.B4.B1 explicit existing-owner reconciliation on launch-l06b4b1, after accepted/integrated A15/A16/L11.B3. Parent sole implementation agent. Standing user-declared GPT-6.1 Sol / High override; parent selection unobserved.
 - **Phase:** frozen323aaa0 fresh /root/l08a16_review PASS/no required findings. Parent first final937 and independent first937 exit0, all307 source inputs/17 actual archives, zero required skips/four optional ISO stress ignores. Actual signed125/native18 PASS, all own processes closed/production unchanged. Both prior parent A15 stock JS failures and firstbd0 timing failure remain retained/cause unestablished. Separate A15 fresh PASS97/935 preserved.
 - **Current:** accepted final323 locally integrated main8db3b50. Verified default-ID staging promoted to build/Current/Build/Products/Debug/Atlas.app; deep strict signature/runtimea29d21b2 verified before and after promotion, never launched. Previous reviewed B4.A retained build/L06B4ACurrentBeforeA16; prior B3 remains build/L06B3CurrentBeforeB4A. Evidence build/L08A16bEvidence/current-proof.json.
-- **Next action:** implement bounded B4.B1 existing-owner non-destructive reconciliation with durable baseline/proof/journal and cancellation ownership. Existing owner, exact repository/data/worktree/Locked/base agreement required; no legacy adoption or deletion in this first slice. Then separately reviewed legacy adoption/incomplete handling before L07 cleanup. A04/A05 and human/provider/release gates remain open.
+- **Next action:** strengthen B4.B1 late lock-wait Git/metadata validation, then freeze/test signed/native/full and fresh independent review. First candidate18 new real-Git cases and strict lint/build pass; no full/review acceptance yet. [L06B4B1_HANDOFF.md](L06B4B1_HANDOFF.md). Existing owner, exact repository/data/worktree/Locked/base agreement required; no legacy adoption or deletion in this first slice. Then separately reviewed legacy adoption/incomplete handling before L07 cleanup. A04/A05 and human/provider/release gates remain open.
 
 ## Sprint board / queue
 

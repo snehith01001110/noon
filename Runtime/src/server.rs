@@ -82,6 +82,8 @@ struct Server {
     tx: mpsc::SyncSender<Message>,
     inspections: HashMap<u64, crate::inspection::Job>,
     next_inspection: u64,
+    /// Exact stopped Session reservations for explicit retained recovery.
+    reconciling: HashMap<u64, String>,
     graph_index: Arc<crate::graph_index::GraphIndex>,
     /// One merge attempt or recovery at a time, off the control loop.
     merging: bool,
@@ -97,7 +99,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1"],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1"],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -345,6 +347,9 @@ impl Server {
         }
         if self.merging {
             bail!("Another merge or merge recovery is in progress; try again when it finishes");
+        }
+        if !self.reconciling.is_empty() {
+            bail!("Workspace reconciliation is in progress; merge after it finishes");
         }
         let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
         let workspaces = self
@@ -658,6 +663,37 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         if self.inspections.len() >= 2 {
             bail!("Two repository inspections are already in progress; refresh shortly");
+        }
+        if request.method == "session.workspace.reconcile" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Reconcile {
+                id: String,
+            }
+            let params: Reconcile = serde_json::from_value(request.params.clone())?;
+            let session = self.db.session(&params.id)?;
+            if self.runners.contains_key(&params.id)
+                || !matches!(
+                    session.state.as_str(),
+                    "stopped" | "exited" | "failed" | "interrupted"
+                )
+            {
+                bail!("Stop the session before reconciling its retained workspace");
+            }
+            if self.merging || self.reconciling.values().any(|id| *id == params.id) {
+                bail!("A merge, recovery or reconciliation is already in progress; retry after it finishes");
+            }
+            let repository =
+                crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
+            let data = self.dir.clone();
+            let key = self.next_inspection;
+            self.queue_inspection(request.id.clone(), move || {
+                crate::inspection::retained_operation(|| {
+                    crate::workspace_reconciliation::reconcile(session, repository, &data)
+                })
+            })?;
+            self.reconciling.insert(key, params.id);
+            return Ok(());
         }
         if request.method == "session.workspace.inspect" {
             #[derive(Deserialize)]
@@ -979,6 +1015,7 @@ impl Server {
             job.drain_commands();
         }
         self.inspections.clear();
+        self.reconciling.clear();
     }
     fn import_legacy(&mut self, value: &Value) -> Result<Value> {
         #[derive(Deserialize)]
@@ -1155,6 +1192,7 @@ pub fn run() -> Result<()> {
         tx,
         inspections: HashMap::new(),
         next_inspection: 0,
+        reconciling: HashMap::new(),
         merging: false,
     };
     // Classify merges left unfinished by a previous runtime before accepting new ones.
@@ -1184,6 +1222,7 @@ pub fn run() -> Result<()> {
                     request.method.as_str(),
                     "session.changes"
                         | "session.workspace.inspect"
+                        | "session.workspace.reconcile"
                         | "session.diff"
                         | "session.integration.preflight"
                         | "project.map"
@@ -1213,6 +1252,7 @@ pub fn run() -> Result<()> {
             }
             Ok(Message::Merged) => server.merging = false,
             Ok(Message::Inspection(key, response)) => {
+                server.reconciling.remove(&key);
                 if let Some(job) = server.inspections.remove(&key) {
                     job.finish();
                 }

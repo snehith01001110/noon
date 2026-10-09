@@ -1,4 +1,4 @@
-//! Ownership of admitted read-only jobs and their transient Git processes.
+//! Ownership of admitted jobs and their transient Git processes.
 //! Cancellation never uses persisted PIDs or reaches terminal/merge owners.
 use anyhow::{bail, Result};
 use std::{
@@ -112,6 +112,29 @@ impl Drop for Job {
             }
         }
     }
+}
+
+/// Retained metadata operations finish before runtime ownership is released.
+/// The permit ends before the caller sends a reply, so backpressure cannot
+/// prevent shutdown from draining the operation. No terminal or merge owner
+/// participates in this scope.
+pub fn retained_operation<T>(operation: impl FnOnce() -> Result<T>) -> Result<T> {
+    let _permit = CURRENT.with(|current| {
+        let current = current.borrow();
+        let owner = current
+            .as_ref()
+            .ok_or_else(|| anyhow::anyhow!("Retained operation requires an owned job"))?;
+        owner.admit()
+    })?;
+    check_cancelled()?;
+    operation()
+}
+
+pub fn check_cancelled() -> Result<()> {
+    if CURRENT.with(|current| current.borrow().as_ref().is_some_and(|o| o.cancelled())) {
+        bail!("Repository operation cancelled during runtime shutdown; artifacts retained");
+    }
+    Ok(())
 }
 
 /// The permit spans spawn, process reaping and pipe drain, including unwinding.
