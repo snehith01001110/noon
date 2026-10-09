@@ -271,17 +271,22 @@ impl GitReader {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
-        let mut child = command.spawn()?;
+        let mut child = crate::inspection::CommandChild::spawn(&mut command)?;
         let writer = input.map(|bytes| {
-            let mut stdin = child.stdin.take().unwrap();
+            let mut stdin = child.take_stdin().unwrap();
             std::thread::spawn(move || stdin.write_all(&bytes))
         });
-        let mut stdout = child.stdout.take().unwrap();
-        let mut stderr = child.stderr.take().unwrap();
+        let mut stdout = child.take_stdout().unwrap();
+        let mut stderr = child.take_stderr().unwrap();
         let out = std::thread::spawn(move || drain(&mut stdout, limit));
         let err = std::thread::spawn(move || drain(&mut stderr, 8192));
         let deadline = self.deadline.min(Instant::now() + Duration::from_secs(5));
         let status = loop {
+            if child.cancelled() {
+                break Err(anyhow::anyhow!(
+                    "Repository inspection cancelled during runtime shutdown"
+                ));
+            }
             match child.try_wait() {
                 Ok(Some(status)) => break Ok(status),
                 Err(error) => break Err(error.into()),
@@ -294,10 +299,7 @@ impl GitReader {
             }
         };
         if status.is_err() {
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGKILL);
-            }
-            let _ = child.wait();
+            child.terminate();
         }
         let input_result = writer
             .map(|writer| {

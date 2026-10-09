@@ -39,10 +39,10 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** priority L08.A15 diagnostic shutdown ownership; implementation is preserved on launch-l08a15 while reviewed B4.A is integrated. Standing user-declared GPT-6.1 Sol / High override; parent selection not independently observed.
-- **Phase:** bounded B4.A independently PASS at frozen f28f10ad9788a673d2adbd3a3c7c9d15fc2daf01 by fresh /root/l06b4a_review. Parent full924 and independent settled full924, all16 archives/no required skips; signed114 and native24 passed. First independent full Codex capability refusal retained, cause unestablished. Broader reconciliation/adoption and cleanup remain pending. Handoff docs/L06B4A_HANDOFF.md.
+- **Sprint/task:** priority L08.A15 diagnostic shutdown ownership; implementation active on launch-l08a15 after reviewed B4.A integration. Standing user-declared GPT-6.1 Sol / High override; parent selection not independently observed.
+- **Phase:** A15 candidate owned diagnostic scopes implemented; shutdown9 and Rust2/Clippy PASS, before failure on actual signed B4.A retained. Frozen full/signed/native/fresh review pending. Bounded B4.A independently PASS at frozen f28f10ad9788a673d2adbd3a3c7c9d15fc2daf01 by fresh /root/l06b4a_review. Parent full924 and independent settled full924, all16 archives/no required skips; signed114 and native24 passed. First independent full Codex capability refusal retained, cause unestablished. Broader reconciliation/adoption and cleanup remain pending. Handoff docs/L06B4A_HANDOFF.md.
 - **Current:** reviewed B4.A sourcef28f10ad integrated local main2b61f04; verified default-ID staging promoted to build/Current/Build/Products/Debug/Atlas.app. Deep strict signature and runtime fd4583212fc09919f0e7ec27fc63457bfd21c418223093a242c909f8e35947ae verified again after promotion; never launched. Prior B3 retained in build/L06B3CurrentBeforeB4A; current-proof.json in build/L06B4a3Evidence.
-- **Next action:** restore owned A15 implementation, run failing-before/passing-after shutdown and continuity gates, freeze and independently review. Then B4 explicit non-destructive reconciliation/adoption before L07 cleanup. A04 and original capability refusal remain open; no risk acceptance.
+- **Next action:** verify restored owned A15 implementation with failing-before/passing-after shutdown and continuity gates, freeze and independently review. Then B4 explicit non-destructive reconciliation/adoption before L07 cleanup. A04 and original capability refusal remain open; no risk acceptance.
 
 ## Sprint board / queue
 

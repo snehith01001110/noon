@@ -9,6 +9,7 @@ mod graph_cache;
 mod graph_config;
 mod graph_coverage;
 mod graph_index;
+mod inspection;
 mod integration;
 mod js_index;
 mod merge;

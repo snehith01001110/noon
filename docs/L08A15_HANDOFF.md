@@ -1,7 +1,7 @@
 # L08.A15 — owned inspection processes must end with runtime shutdown
 
 Priority repair identified during L06.B4.A independent review. Standing
-user-declared GPT-6.1 Sol / High override. No implementation has started.
+user-declared GPT-6.1 Sol / High override. Implementation active on launch-l08a15 from frozen B4.Af28f10a/handofff37b131; parent selection unobserved. B4.A independently PASSf28, integrated local main24a30f9 with Current runtime fd458/signature verified without launch.
 
 Fresh reviewer /root/l06b4a_review reproduced the same ownership gap with its
 independently built B4.A source3a5ba1b and actual signed reviewed B3 runtimec665:
@@ -23,3 +23,30 @@ blocked config/process-group disappearance on shutdown, timeout slot recovery,
 full regression, actual signed/private native evidence and fresh independent
 review. Never target the production app or an unrelated process. Keep this
 launch blocker open until repair passes; no acceptance of the risk is implied.
+
+Implementation contract: give each admitted inspection its own cancellation scope
+and job identity; every scoped Git command holds an admission permit across
+spawn, cancellation, reaping and pipe drain. Shutdown cancels all scopes, waits
+for admitted command permits to drain, and refuses new commands afterward.
+Command RAII terminates/reaps only its own unreaped process group on unwind;
+never signal a PID already reaped. Existing terminal, workspace creation, merge
+and supervisor ownership remain under their existing contracts. Do not cancel
+a running merge as though it were a read-only inspection. Scope APIs are private
+to runtime execution; no new product UI or permission flow.
+
+New explicit shutdown fixture fails against actual signed B4.A fd458 with two
+owned diagnostics surviving serve exit0; exact PIDs/groups cleaned and production
+PID5372/start unchanged. Evidence build/L08A15BeforeEvidence/new-fixture-before.log.
+Candidate owned2 unit checks and strict Clippy passed. First nine-case run had
+a fixture argument TypeError before the new live-shutdown scenario; original
+log retained, corrected to pass the Session object to existing binding helper.
+One initial local unit build used the shared ignored Runtime/target; excluded
+from acceptance. Required candidate/full gates use fresh isolated targets.
+
+Candidate nine shutdown black-box cases PASS, including live supervisor status
+diagnostic+Shell shutdown, two admitted groups on shutdown/EOF/SIGINT/SIGTERM/
+broken-response pipe, duplicate request IDs, two live sessions/input/Stop/timeout
+slot recovery and actual reviewed B4.A upgrade/downgrade. Controlled live
+background diagnostic finishes under existing two-second deadline; no added
+background observer defect established. Owned Rust2 and strict Clippy PASS.
+Full frozen gate, signed runtime/native acceptance and fresh review pending.

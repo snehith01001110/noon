@@ -40,7 +40,7 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 | `session.acknowledge` | `id` | Clear observed attention without changing lifecycle |
 | `session.archive` | `id`, `archived` (Boolean) | Recoverably remove/restore a session. Removing an active process is rejected; explicitly stop it first. Retains identity, ISO workspace, baseline, output and activity history. |
 | `legacy.import` | `projects`, `drafts` arrays | Transactional, one-time preferences migration |
-| `shutdown` | `{}` | Stop sessions, drain exits, flush response, release owner lock |
+| `shutdown` | `{}` | Cancel/reap owned read-only diagnostics, stop sessions, drain exits, flush response, release owner lock |
 
 Session/draft timestamps are Unix milliseconds. Output cursors are database-wide sequence numbers, but queries and truncation markers are scoped to a session. Persisted lifecycle events are available for diagnostics in SQLite. Snapshot polling is currently used instead of a push subscription.
 
@@ -64,6 +64,15 @@ reported without changing lifecycle, metadata or files. Reports are advisory,
 not cleanup or adoption authority. Inspection neither writes lock payloads nor
 initializes a missing ISO state directory, runs general Manager sweeps/setup,
 launches providers, prunes/removes files/refs or interrupts a running session.
+
+Read-only inspection jobs have separate internal identities, even when request
+IDs repeat. Their transient Git processes are owned until reaped and pipes drain.
+Graceful shutdown, parent EOF, SIGINT/SIGTERM and control/response errors cancel
+all admitted diagnostic scopes and prevent later child admission before serve
+exits. Cancellation targets only those unreaped diagnostic groups; session and
+merge ownership stay under their existing contracts. The two-slot limit and
+ordinary timeout behavior remain; shutdown cancellation does not adopt or alter
+workspace/history/baseline metadata.
 
 At most eight sessions prepare/run at once. Workspace creation has a 45-second deadline. Request handling rejects a full control queue rather than allocating indefinitely. Runtime mutation methods are not a public plugin API and should remain reachable only over the app-owned pipes.
 

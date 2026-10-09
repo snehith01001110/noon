@@ -1,0 +1,236 @@
+//! Ownership of admitted read-only jobs and their transient Git processes.
+//! Cancellation never uses persisted PIDs or reaches terminal/merge owners.
+use anyhow::{bail, Result};
+use std::{
+    cell::RefCell,
+    io,
+    os::unix::process::CommandExt,
+    process::{Child, ChildStderr, ChildStdin, ChildStdout, Command, ExitStatus},
+    sync::{Arc, Condvar, Mutex},
+    thread::JoinHandle,
+};
+
+#[derive(Default)]
+struct State {
+    cancelled: bool,
+    commands: usize,
+}
+#[derive(Default)]
+struct Owner {
+    state: Mutex<State>,
+    drained: Condvar,
+}
+impl Owner {
+    fn cancel(&self) {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .cancelled = true;
+    }
+    fn cancelled(&self) -> bool {
+        self.state
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .cancelled
+    }
+    fn drain(&self) {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        while state.commands != 0 {
+            state = self.drained.wait(state).unwrap_or_else(|p| p.into_inner());
+        }
+    }
+    fn admit(self: &Arc<Self>) -> Result<Permit> {
+        let mut state = self.state.lock().unwrap_or_else(|p| p.into_inner());
+        if state.cancelled {
+            bail!("Repository inspection cancelled during runtime shutdown");
+        }
+        state.commands += 1;
+        Ok(Permit(Arc::clone(self)))
+    }
+}
+struct Permit(Arc<Owner>);
+impl Drop for Permit {
+    fn drop(&mut self) {
+        let mut state = self.0.state.lock().unwrap_or_else(|p| p.into_inner());
+        state.commands -= 1;
+        self.0.drained.notify_all();
+    }
+}
+thread_local! {
+    static CURRENT: RefCell<Option<Arc<Owner>>> = const { RefCell::new(None) };
+}
+struct Scope(Option<Arc<Owner>>);
+impl Drop for Scope {
+    fn drop(&mut self) {
+        CURRENT.with(|current| *current.borrow_mut() = self.0.take());
+    }
+}
+fn scoped<T>(owner: Arc<Owner>, operation: impl FnOnce() -> T) -> T {
+    let previous = CURRENT.with(|current| current.borrow_mut().replace(owner));
+    let _scope = Scope(previous);
+    operation()
+}
+
+pub struct Job {
+    owner: Arc<Owner>,
+    thread: Option<JoinHandle<()>>,
+}
+impl Job {
+    pub fn spawn(operation: impl FnOnce() + Send + 'static) -> io::Result<Self> {
+        let owner = Arc::new(Owner::default());
+        let worker = Arc::clone(&owner);
+        let thread = std::thread::Builder::new()
+            .name("atlas-inspection".into())
+            .spawn(move || scoped(worker, operation))?;
+        Ok(Self {
+            owner,
+            thread: Some(thread),
+        })
+    }
+    pub fn cancel(&self) {
+        self.owner.cancel();
+    }
+    pub fn drain_commands(&self) {
+        self.owner.drain();
+    }
+    pub fn finish(mut self) {
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+impl Drop for Job {
+    fn drop(&mut self) {
+        self.cancel();
+        self.drain_commands();
+        // A job may be waiting to send a reply or doing filesystem-only work.
+        // Its cancelled scope cannot admit another child; don't join a blocked
+        // sender while the shutdown thread owns its message receiver.
+        if self.thread.as_ref().is_some_and(|t| t.is_finished()) {
+            if let Some(thread) = self.thread.take() {
+                let _ = thread.join();
+            }
+        }
+    }
+}
+
+/// The permit spans spawn, process reaping and pipe drain, including unwinding.
+/// Cancellation polls never signal a PID once this guard has reaped its child.
+pub struct CommandChild {
+    child: Child,
+    reaped: bool,
+    permit: Option<Permit>,
+}
+impl CommandChild {
+    pub fn spawn(command: &mut Command) -> Result<Self> {
+        let permit = CURRENT.with(|current| {
+            current
+                .borrow()
+                .as_ref()
+                .map(|owner| owner.admit())
+                .transpose()
+        })?;
+        let child = command.process_group(0).spawn()?;
+        Ok(Self {
+            child,
+            reaped: false,
+            permit,
+        })
+    }
+    pub fn cancelled(&self) -> bool {
+        self.permit.as_ref().is_some_and(|p| p.0.cancelled())
+    }
+    pub fn take_stdin(&mut self) -> Option<ChildStdin> {
+        self.child.stdin.take()
+    }
+    pub fn take_stdout(&mut self) -> Option<ChildStdout> {
+        self.child.stdout.take()
+    }
+    pub fn take_stderr(&mut self) -> Option<ChildStderr> {
+        self.child.stderr.take()
+    }
+    pub fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+        let result = self.child.try_wait();
+        if matches!(result, Ok(Some(_)))
+            || result
+                .as_ref()
+                .err()
+                .is_some_and(|e| e.raw_os_error() == Some(libc::ECHILD))
+        {
+            self.reaped = true;
+        }
+        result
+    }
+    pub fn terminate(&mut self) {
+        if !self.reaped {
+            unsafe {
+                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+            }
+            let result = self.child.wait();
+            if result.is_ok()
+                || result
+                    .as_ref()
+                    .err()
+                    .is_some_and(|e| e.raw_os_error() == Some(libc::ECHILD))
+            {
+                self.reaped = true;
+            }
+        }
+    }
+}
+impl Drop for CommandChild {
+    fn drop(&mut self) {
+        self.terminate();
+        // The permit field drops only after the owned child has been reaped.
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn scope_unwind_reaps_its_child_before_commands_drain() {
+        let owner = Arc::new(Owner::default());
+        let mut pid = 0;
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            scoped(Arc::clone(&owner), || {
+                let mut command = Command::new("/bin/sleep");
+                command.arg("90");
+                let child = CommandChild::spawn(&mut command).unwrap();
+                pid = child.child.id() as i32;
+                panic!("private fixture exits its inspection unexpectedly");
+            });
+        }));
+        assert!(result.is_err());
+        owner.cancel();
+        owner.drain();
+        assert!(pid > 0);
+        assert_eq!(unsafe { libc::kill(pid, 0) }, -1);
+        assert_eq!(io::Error::last_os_error().raw_os_error(), Some(libc::ESRCH));
+    }
+
+    #[test]
+    fn cancelled_idle_job_cannot_later_spawn_a_command() {
+        let fixture = tempfile::tempdir().unwrap();
+        let marker = fixture.path().join("unexpected-command");
+        let target = marker.clone();
+        let (ready, admitted) = mpsc::channel();
+        let (release, pending) = mpsc::channel();
+        let job = Job::spawn(move || {
+            ready.send(()).unwrap();
+            pending.recv().unwrap();
+            let mut command = Command::new("/usr/bin/touch");
+            command.arg(target);
+            assert!(CommandChild::spawn(&mut command).is_err());
+        })
+        .unwrap();
+        admitted.recv().unwrap();
+        job.cancel();
+        job.drain_commands();
+        release.send(()).unwrap();
+        job.finish();
+        assert!(!marker.exists());
+    }
+}
