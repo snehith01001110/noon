@@ -97,7 +97,6 @@ struct WorkspaceCanvasView: View {
                         }
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                canvasControls.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             }
             .clipped()
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
@@ -144,6 +143,7 @@ struct WorkspaceCanvasView: View {
                 fitInitially()
             }
         }.background(AtlasTheme.background)
+            .overlay(alignment: .bottomTrailing) { canvasControls }
             .safeAreaInset(edge: .top, spacing: 0) { selectedConnection }
             .onDisappear { pendingFit?.cancel() }
             .sheet(isPresented: $showConnectionChoices) { connectionChooser }
