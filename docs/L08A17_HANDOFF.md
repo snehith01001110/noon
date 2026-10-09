@@ -149,3 +149,9 @@ Normal cached completion/output is untouched. New D freeze/final gates required;
 retain63ac full/signed results as historical regression evidence. C native original
 A16-path CLI23 passed, initial native inspection then owned Quit closed all tracked
 processes; full native acceptance remains pending, no C Current promotion.
+
+Final c4eecdd/source316 strict lint/build, parent focused59, independent permanent59
+and exact five cleanup/crash controls PASS. Parent full1005 session7947 and independent
+13731 both Runtime125 PASS before D xcode/controlled final private100ms scheduling
+builds start. Final signed231/native/staging/review still pending. Root doc-only
+checkpoints after this freeze do not change shipping/test inputs.
