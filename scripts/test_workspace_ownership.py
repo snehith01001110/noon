@@ -10,6 +10,7 @@ import unittest
 import uuid
 from contextlib import contextmanager
 import test_runtime as runtime
+import test_repository_identity as identity_tests
 
 
 class OwnershipTests(unittest.TestCase):
@@ -20,6 +21,7 @@ class OwnershipTests(unittest.TestCase):
     state = runtime.RuntimeTests.state
     wait_state = runtime.RuntimeTests.wait_state
     output = runtime.RuntimeTests.output
+    worktree_binding = identity_tests.RepositoryIdentityTests.worktree_binding
 
     @property
     def iso(self):
@@ -178,6 +180,31 @@ class OwnershipTests(unittest.TestCase):
         self.client.call('session.stop',{'id':a['id']});self.wait_state(a['id'],{'stopped'})
         self.assertEqual(self.state(b['id'])['state'],'running')
         self.assertEqual(self.git('status','--porcelain'),'')
+
+    def test_supervisor_rechecks_frozen_owner_before_provider_probes(self):
+        session,_=self.launch();ended=self.wait_state(session['id'],{'exited'})
+        with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
+            repository=json.loads(db.execute('SELECT value FROM metadata WHERE key=?',('repository_identity:'+self.project,)).fetchone()[0])
+        worktree=self.worktree_binding(ended);initial=self.metadata();owner=initial['active_worktrees'][ended['branch']]['atlas_owner']
+        marker=self.root/'all-provider-invocations';program=self.root/'fake-claude'
+        program.write_text('#!/bin/sh\nprintf invoked >> '+shlex.quote(str(marker))+'\nprintf fixture-help\n');program.chmod(0o755)
+        spec=dict(ended,program=str(program),args=[],provider='Claude Code',integration='claude_hooks',repository_identity=repository,worktree_identity=worktree,git_common_dir=repository['common']['path'],atlas_owner_record=owner)
+        # A valid paired control reaches the provider's help probe; no paid provider.
+        subprocess.run([str(runtime.BINARY),'supervise'],input=json.dumps(spec).encode()+b'\n',capture_output=True,timeout=15)
+        self.assertTrue(marker.exists());marker.unlink()
+        for mutation in ['missing','future','creating']:
+            value=json.loads(json.dumps(initial));entry=value['active_worktrees'][ended['branch']]
+            if mutation=='missing':del entry['atlas_owner']
+            if mutation=='future':entry['atlas_owner']['version']=99
+            if mutation=='creating':entry['state']='Creating'
+            before=self.write_state(value)
+            result=subprocess.run([str(runtime.BINARY),'supervise'],input=json.dumps(spec).encode()+b'\n',capture_output=True,timeout=15)
+            self.assertNotEqual(result.returncode,0)
+            self.assertFalse(marker.exists())
+            self.assertEqual((self.iso/'state.json').read_bytes(),before)
+        self.write_state(initial);retained=self.iso.with_name('retained-iso');self.iso.rename(retained)
+        result=subprocess.run([str(runtime.BINARY),'supervise'],input=json.dumps(spec).encode()+b'\n',capture_output=True,timeout=15)
+        self.assertNotEqual(result.returncode,0);self.assertFalse(marker.exists());self.assertFalse(self.iso.exists())
 
     @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_OWNERSHIP_RUNTIME'),'actual reviewed pre-owner archive required')
     def test_actual_legacy_upgrade_and_downgrade_keep_owner_baseline_history(self):

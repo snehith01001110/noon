@@ -364,14 +364,22 @@ pub(crate) struct Store {
 }
 impl Store {
     pub(crate) fn open(owner: &OwnerIntent) -> Result<Self, WorktreeError> {
+        Self::open_inner(owner, true)
+    }
+    fn open_inner(owner: &OwnerIntent, create: bool) -> Result<Self, WorktreeError> {
         owner.validate()?;
         let common = &owner.common;
         common.validate()?;
         let parent = open_directory(&common.path)?;
         let home_path = common.path.join("atlas-iso");
-        let rc = unsafe { libc::mkdirat(parent.as_raw_fd(), name("atlas-iso").as_ptr(), 0o700) };
-        if rc != 0 && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists {
-            return Err(std::io::Error::last_os_error().into());
+        if create {
+            let rc =
+                unsafe { libc::mkdirat(parent.as_raw_fd(), name("atlas-iso").as_ptr(), 0o700) };
+            if rc != 0
+                && std::io::Error::last_os_error().kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return Err(std::io::Error::last_os_error().into());
+            }
         }
         common.validate()?;
         let directory = open_directory(&home_path)?;
@@ -606,4 +614,34 @@ impl Store {
             Sha256::digest(bytes).to_vec(),
         )))
     }
+}
+
+/// Validate the worker's exact retained result before launching any executable.
+/// Missing metadata is unavailable, never initialized or adopted by this read.
+pub fn created_owner(intent: &OwnerIntent) -> Result<OwnerRecord, WorktreeError> {
+    let store = Store::open_inner(intent, false)?;
+    let state = store.read()?;
+    let entry = state
+        .active_worktrees
+        .get(&intent.branch)
+        .ok_or_else(|| invalid("Atlas owner metadata is missing; workspace retained"))?;
+    let record: OwnerRecord = serde_json::from_value(
+        entry
+            .extra
+            .get(OWNER_KEY)
+            .ok_or_else(|| invalid("Atlas owner metadata is missing; workspace retained"))?
+            .clone(),
+    )
+    .map_err(|e| invalid(e.to_string()))?;
+    if record.intent != *intent
+        || entry.state != crate::types::WorktreeState::Locked
+        || entry.path != intent.path.to_string_lossy()
+        || entry.base_commit != record.base_commit
+    {
+        return Err(invalid(
+            "Atlas owner does not match the frozen locked workspace; retained",
+        ));
+    }
+    record.validate_metadata()?;
+    Ok(record)
 }

@@ -273,10 +273,11 @@ class RepositoryIdentityTests(unittest.TestCase):
         session, _ = self.launch('true'); ended = self.wait_state(session['id'], {'exited'})
         repository = json.loads(self.binding()); worktree = self.worktree_binding(ended)
         marker, program, _ = self.fake_provider()
+        owner = json.loads((self.repo/'.git/atlas-iso/state.json').read_text())['active_worktrees'][ended['branch']].get('atlas_owner')
         self.replace()
         spec = dict(ended, program=str(program), args=[], provider='Claude Code', integration='claude_hooks',
                     repository_identity=repository, worktree_identity=worktree,
-                    git_common_dir=repository['common']['path'])
+                    git_common_dir=repository['common']['path'], atlas_owner_record=owner)
         result = subprocess.run([str(runtime.BINARY), 'supervise'], input=json.dumps(spec).encode()+b'\n', capture_output=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(marker.exists())
@@ -286,13 +287,14 @@ class RepositoryIdentityTests(unittest.TestCase):
         session, _ = self.launch('true'); ended = self.wait_state(session['id'], {'exited'})
         before = self.binding(); repository = json.loads(before); worktree = self.worktree_binding(ended)
         marker, program, _ = self.fake_provider()
+        owner = json.loads((self.repo/'.git/atlas-iso/state.json').read_text())['active_worktrees'][ended['branch']].get('atlas_owner')
         path = Path(ended['workspace']); retained = self.root/'retained-worktree'
         self.git('worktree','unlock',str(path))
         self.git('worktree','move',str(path),str(retained))
         self.git('worktree','add','-qb','replacement-worktree',str(path))
         spec = dict(ended, program=str(program), args=[], provider='Claude Code', integration='claude_hooks',
                     repository_identity=repository, worktree_identity=worktree,
-                    git_common_dir=repository['common']['path'])
+                    git_common_dir=repository['common']['path'], atlas_owner_record=owner)
         result = subprocess.run([str(runtime.BINARY), 'supervise'], input=json.dumps(spec).encode()+b'\n', capture_output=True, timeout=15)
         self.assertNotEqual(result.returncode, 0)
         self.assertFalse(marker.exists())

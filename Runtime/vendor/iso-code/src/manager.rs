@@ -309,11 +309,13 @@ impl Manager {
         owner: crate::restricted::OwnerIntent,
     ) -> Result<(WorktreeHandle, CopyOutcome), WorktreeError> {
         owner.validate()?;
-        let mut config = Config::default();
-        config.home_override = Some(owner.common.path.join("atlas-iso"));
-        config.creator_name = "Atlas".into();
-        config.offline = true;
-        config.lock_timeout_ms = 5000;
+        let config = Config {
+            home_override: Some(owner.common.path.join("atlas-iso")),
+            creator_name: "Atlas".into(),
+            offline: true,
+            lock_timeout_ms: 5000,
+            ..Config::default()
+        };
         let store = crate::restricted::Store::open(&owner)?;
         store.read()?;
         let manager = Self {
@@ -325,9 +327,11 @@ impl Manager {
             atlas_owner: Some(owner.clone()),
             atlas_store: Some(store),
         };
-        let mut options = CreateOptions::default();
-        options.lock = true;
-        options.lock_reason = Some("Atlas workspace: retain until explicitly reviewed".into());
+        let options = CreateOptions {
+            lock: true,
+            lock_reason: Some("Atlas workspace: retain until explicitly reviewed".into()),
+            ..CreateOptions::default()
+        };
         manager.create(&owner.branch, &owner.path, options)
     }
 

@@ -47,6 +47,7 @@ struct Runner {
     preparing: bool,
     since: Instant,
     repository_identity: crate::repository_identity::Repository,
+    owner_intent: iso_code::restricted::OwnerIntent,
 }
 impl Drop for Runner {
     fn drop(&mut self) {
@@ -583,6 +584,7 @@ impl Server {
             preparing: true,
             since: Instant::now(),
             repository_identity: identity.clone(),
+            owner_intent: owner,
         };
         result?;
         Ok(runner)
@@ -592,6 +594,7 @@ impl Server {
         id: &str,
         identity: crate::repository_identity::Repository,
         worktree: crate::repository_identity::Worktree,
+        owner_intent: iso_code::restricted::OwnerIntent,
     ) -> Result<()> {
         let mut session = self.db.session(id)?;
         identity.validate()?;
@@ -602,7 +605,8 @@ impl Server {
             bail!("Worker identity contradicts session workspace");
         }
         worktree.validate(&identity)?;
-        session.base_commit = Some(review::creation_base(&session, identity.common())?);
+        let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
+        session.base_commit = Some(owner_record.base_commit.clone());
         self.db.save_session(&session)?;
         let mut child = Command::new(std::env::current_exe()?)
             .arg("supervise")
@@ -618,11 +622,13 @@ impl Server {
             preparing: false,
             since: Instant::now(),
             repository_identity: identity.clone(),
+            owner_intent,
         };
         let mut specification = serde_json::to_value(&session)?;
         specification["git_common_dir"] = json!(identity.common());
         specification["repository_identity"] = serde_json::to_value(identity)?;
         specification["worktree_identity"] = serde_json::to_value(worktree)?;
+        specification["atlas_owner_record"] = serde_json::to_value(owner_record)?;
         writeln!(input, "{}", specification)?;
         let (tx, rx) = mpsc::sync_channel(32);
         std::thread::spawn(move || control_writer(&mut input, rx));
@@ -1184,11 +1190,12 @@ pub fn run() -> Result<()> {
                     // Mark reaped to prevent Drop from signalling a reused worker PID.
                     runner.preparing = false;
                     let identity = runner.repository_identity.clone();
+                    let owner_intent = runner.owner_intent.clone();
                     server.runners.remove(&id);
                     if status.success() {
-                        if let Err(error) =
-                            diagnostic.and_then(|worktree| server.launch(&id, identity, worktree))
-                        {
+                        if let Err(error) = diagnostic.and_then(|worktree| {
+                            server.launch(&id, identity, worktree, owner_intent)
+                        }) {
                             server.fail(&id, format!("{error:#}"))?;
                         }
                     } else {

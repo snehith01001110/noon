@@ -18,3 +18,12 @@ remain. Log `build/L06B3aEvidence/targeted-2.log` retained. First scratch compil
 needed an explicit closure Result type; its reused shared scratch target is
 diagnostic only, excluded from acceptance. All subsequent acceptance uses immutable
 own-Git source and fresh per-snapshot target/TMPDIR.
+
+First full b/87dcf96 failed strict Clippy on two field-reassign-with-default
+initializers; fixed with struct initializers, without suppression. Parent inspection
+also requires carrying original owner intent through Runner and frozen owner record
+into supervisor: validate exact Locked metadata under launch operation lock before
+observer/provider probes and PTY. New paired valid/invalid direct-supervisor fixture
+covers missing/future/Creating ownership and missing metadata without recreation.
+Existing A12 negative supervisor fixtures now include valid owner evidence so their
+filesystem refusal cannot pass merely because the added owner field is missing.

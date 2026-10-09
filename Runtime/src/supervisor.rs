@@ -156,6 +156,20 @@ fn run_owned() -> Result<()> {
     worktree.validate(&identity)?;
     let launch_lock = identity.locked()?;
     worktree.validate(&identity)?;
+    let owner_record: iso_code::restricted::OwnerRecord =
+        serde_json::from_value(spec["atlas_owner_record"].clone())?;
+    if owner_record.intent.session_id != session.id
+        || owner_record.intent.project_id != session.project_id
+        || owner_record.intent.path != std::path::Path::new(&session.workspace)
+        || owner_record.intent.branch != session.branch
+        || Some(&owner_record.base_commit) != session.base_commit.as_ref()
+        || serde_json::to_value(&owner_record.intent.root)? != spec["repository_identity"]["root"]
+        || serde_json::to_value(&owner_record.intent.common)?
+            != spec["repository_identity"]["common"]
+        || iso_code::restricted::created_owner(&owner_record.intent)? != owner_record
+    {
+        anyhow::bail!("Session specification contradicts frozen retained Atlas ownership");
+    }
     let mut git_observer = spec["git_common_dir"].as_str().and_then(|common| {
         crate::git_activity::Observer::new(
             std::path::Path::new(&session.workspace),
