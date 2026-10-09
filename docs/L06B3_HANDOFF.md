@@ -9,3 +9,12 @@ State access must be bounded, fail closed on corrupt/oversized/future/invalid me
 Implementation scope: maintained ISO restricted API/state storage, Atlas creation worker request/validation and regression fixtures. Acceptance: failure-before new owner/sweep/path safety checks, success/retained failure, state symlink/temp/oversized/future/corrupt/unknown-field and lock cases, independent simultaneous creation, signed archived-runtime retention/downgrade, full L11 and signed/native creation/restart/live continuity plus fresh independent review. Broader non-destructive reconcile/adoption is the next bounded phase before L07 cleanup; A04 setup environment stays separate.
 
 Status: inspecting/implementing; no PASS or release readiness claim. Current is reviewed B5, verified without launch.
+
+First implementation4e59c60 targeted7 restricted state units PASS; runtime build
+PASS;11 black-box checks ran without skips,10 PASS and one fixture failed because
+its synthetic state omitted serde default fields while asserting entire-entry
+equality. Fixture now includes all standard fields; exact preservation assertions
+remain. Log `build/L06B3aEvidence/targeted-2.log` retained. First scratch compile
+needed an explicit closure Result type; its reused shared scratch target is
+diagnostic only, excluded from acceptance. All subsequent acceptance uses immutable
+own-Git source and fresh per-snapshot target/TMPDIR.

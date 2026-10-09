@@ -133,6 +133,20 @@ At most two inspections run concurrently, outside the control loop. Git commands
 
 Session JSON adds optional `base_commit`, `draft_id`, `integration`, and `agent_state` fields; older records remain readable without a schema reset. New sessions capture ISO’s starting commit before the executable launches. Historical sessions recover it from matching ISO metadata; a missing base produces an error, never a comparison against a moving HEAD.
 
+New creation privately passes frozen `atlas_owner_intent` to its worker. ISO stores
+an additive `atlas_owner` version1 alongside its own UUID/date/baseline: Atlas
+Session/Project IDs, private-data and registered root/common directory path/device/
+inode, exact workspace/branch and resolved creation base. Existing metadata and
+history are retained without implicit owner adoption. This is not a protocol
+cleanup capability. Restricted creation skips general startup/list sweeps, setup,
+ports and deletion, retains Creating/materialized artifacts on failure, and
+requires exact locked materialization and owner persistence before success.
+Restricted ISO state reads/writes are bounded to1MiB and reject symlink components,
+nonregular/multiply-linked files, unsupported/corrupt state and existing legacy
+temp files. Unknown fields survive supported read-modify-write; future versions
+remain unchanged and unavailable. Common operation lock precedes the state lock.
+Explicit reconciliation/adoption and cleanup remain separate gated work.
+
 ## Activity schema v1
 
 Transport stays at version 1. Additive SQLite schema 4 introduces a separate journal; it does not backfill provider activity from old session history. Each event has `seq`, `session_id`, `project_id`, `at` (Unix milliseconds at runtime receipt), `source`, `kind`, `value`, and optional `file_id`. G11-B adds optional `actor_id` (child actor; absent for root) and `call_id` (provider tool call), limited to 256/512 ASCII identifier bytes for `claude_hooks` and `codex_hooks` records. These are correlation metadata, not additional session owners. Older records decode with both absent. Session/project ownership and provider source/integration are checked in the append transaction, and stored payload ownership is checked again on read. Native attribution also requires the matching provider integration. File identity is canonical standard base64 of relative path bytes (up to 2,048 bytes; no absolute, empty, NUL, dot or parent components). Display paths never establish identity; the journal never reads file contents.

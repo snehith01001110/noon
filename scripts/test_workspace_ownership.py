@@ -86,8 +86,8 @@ class OwnershipTests(unittest.TestCase):
 
     def test_no_ttl_lease_or_orphan_sweeps_and_unknown_fields_survive(self):
         value=self.empty_state();branch='retained-old'
-        value['active_worktrees'][branch]=dict(path=str(self.root/'missing-retained'),branch=branch,base_commit=self.git('rev-parse','HEAD'),state='Locked',created_at='2020-01-01T00:00:00Z',creator_pid=99999999,creator_name='Legacy',session_uuid=str(uuid.uuid4()),future_entry={'keep':True})
-        value['stale_worktrees']['expired']=dict(original_path=str(self.root/'old'),branch='expired',base_commit=self.git('rev-parse','HEAD'),session_uuid=str(uuid.uuid4()),evicted_at='2020-01-01T00:00:00Z',expires_at='2020-01-02T00:00:00Z',future_stale={'keep':True})
+        value['active_worktrees'][branch]=dict(path=str(self.root/'missing-retained'),branch=branch,base_commit=self.git('rev-parse','HEAD'),state='Locked',created_at='2020-01-01T00:00:00Z',last_activity=None,creator_pid=99999999,creator_name='Legacy',session_uuid=str(uuid.uuid4()),adapter=None,setup_complete=False,port=None,future_entry={'keep':True})
+        value['stale_worktrees']['expired']=dict(original_path=str(self.root/'old'),branch='expired',base_commit=self.git('rev-parse','HEAD'),creator_name='',session_uuid=str(uuid.uuid4()),port=None,last_activity=None,eviction_reason='',evicted_at='2020-01-01T00:00:00Z',expires_at='2020-01-02T00:00:00Z',future_stale={'keep':True})
         value['port_leases']['expired']=dict(port=3150,branch='expired',session_uuid=str(uuid.uuid4()),pid=99999999,created_at='2020-01-01T00:00:00Z',expires_at='2020-01-02T00:00:00Z',status='active')
         self.write_state(value)
         session,_=self.launch();self.wait_state(session['id'],{'exited'})
@@ -147,6 +147,7 @@ class OwnershipTests(unittest.TestCase):
         with self.git_fault(action):
             session,_=self.launch();failed=self.wait_state(session['id'],{'failed'})
             self.assertEqual((Path(failed['workspace'])/'retain-me').read_bytes(),b'partial')
+            self.assertIn(failed['branch'],self.metadata()['active_worktrees'])
             entry=self.metadata()['active_worktrees'][failed['branch']]
             self.assertEqual(entry['state'],'Creating')
             self.assertEqual(entry['atlas_owner']['session_id'],failed['id'])

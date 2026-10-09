@@ -26,6 +26,16 @@ The package is vendored for reproducible builds, preserving MIT/Apache licenses 
 
 ## Maintained source
 
+L06.B3 adds the Unix-only `Manager::create_atlas` restricted entry point and
+`restricted` ownership/state module. It does not run general construction/list
+sweeps, setup, ports, attach or deletion. Frozen owner intent accompanies Creating
+and Locked ISO metadata; failed add or post-create checks preserve intent/files.
+Restricted state access is bounded to1MiB, component-by-component no-follow and
+descriptor-anchored, with checked retained directory/lock identity and atomic
+fsync/rename/directory-fsync writes. Future/corrupt metadata and legacy temp files
+fail closed. General ISO APIs remain unexposed; explicit reconciliation/cleanup
+still require their separate implementation and review.
+
 L06.B1 adds `StateLock::acquire_existing_checked`: validate historical directory
 ownership before every retry/open and after flock, before any lock payload write.
 Unix lock opens refuse symlinks; payload writes require the same regular, singly
