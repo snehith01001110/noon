@@ -39,11 +39,11 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** L05.B independently passed; local integration and Current rebuild in progress, then remaining L06.B ownership/reconciliation. Standing user-declared GPT-6.1 Sol / High override; parent model/effort not independently observed.
+- **Sprint/task:** L05.B independently passed/local mainbb9d6b4/Current verified without launch; remaining L06.B ownership/reconciliation next. Standing user-declared GPT-6.1 Sol / High override; parent model/effort not independently observed.
 - **Phase:** Fresh `/root/l05b_review` PASS at frozen `e578c4544db83330e5047022b78b073d8dac602c`, no required findings. Parent and independent first-run880 gates,14 archives/no migration skips/four optional ISO stress ignores. Signed native/deep strict signature, parent79 embedded/reviewer26 merge PASS. Comprehensive final private native UI/PID/input/Attention/Remove/Restore/restart PASS; all own processes closed, all293 frozen source inputs unchanged. Evidence `build/L05B5Evidence/`, `build/L05BReviewEvidence/REPORT.md`.
-- **Prerequisites:** reviewed priority L11.B.2 fixtureb0c92b8/L08.A13 runtimec785 integrated mainb91f86c; B UI/R1/R2 inputs unchanged from461897a. Current still reviewed A13, never launched; B reviewed source rebuild next.
+- **Prerequisites:** reviewed priority L11.B.2 fixtureb0c92b8/L08.A13 runtimec785 integrated mainb91f86c; B UI/R1/R2 inputs unchanged from461897a. Current rebuilt from immutable reviewed B5/default identity/deep strict signature/exact signed runtime92528e3 PASS, never launched (`build/L05B5Evidence/current-*`).
 - **Baseline:** L11.A original836 checks and native smoke retained in `build/L11Evidence/`; original failures preserved and causally addressed where documented. Broader A04/A05, lifecycle and release checks remain explicit.
-- **Next action:** Integrate reviewed B locally, rebuild Current from immutable B5 source/default identity, verify strict signature and exact signed-B5 runtime hash without launch. Start bounded remaining L06.B owner/create/reconciliation implementation before L07 destructive cleanup; retain separate A04 setup-environment work.
+- **Next action:** Reviewed B integrated/Current signature/hash verified without launch. Start bounded remaining L06.B owner/create/reconciliation implementation before L07 destructive cleanup; retain separate A04 setup-environment work.
 
 ## Sprint board / queue
 
@@ -69,13 +69,13 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 
 ## Morning handoff
 
-- **Last checkpoint:** L05.B fresh independent PASSe578c45; local integration/Current rebuild pending. Priority A13 locally integrated mainb91f86c, Current verified without launch. S2 bounded implementation done; remaining L06.B ownership/reconciliation and A04, L07 and S4 are open.
+- **Last checkpoint:** L05.B fresh independent PASSe578c45; locally integrated mainbb9d6b4; B Current signature/hash verified without launch. Priority A13 integrated mainb91f86c. S2 bounded implementation done; remaining L06.B ownership/reconciliation and A04, L07 and S4 are open.
 - **Goal:** native campaign goal **active** in this thread; no token budget requested.
 - **Declared execution setup:** GPT-6.1 Sol / High standing override; parent observed model/effort not established by metadata. Reviewers explicitly configured with no inherited conversation. Planning user-declared Astra, effort unknown.
 - **Completed tonight:** R15 independent review/local integration/Current rebuild; original-code 836-check baseline and private native task/terminal/diff/merge/history/continuity; initial audit and reviewed diagram contract; concrete native UI/layout audit/design.
 - **Verification:** all 13 archive hashes verified, no migration skips, four inherited optional ISO stress ignores. Baseline-summary and behavior-to-test matrix in `build/L11Evidence/`; earlier failures retained. New test-only L11.A.1 original seed passed full 837-check gate; review required a nonempty committed diff fixture, repaired targeted and full grouping18/18 passed independently. Evidence `build/L11A1ReviewEvidence/`, initial finding/failing repair retained. L03.A independently passed at `f4d1fe7` and locally integrated into main `294ee46`; full844-check gate, signed isolated native/embedded acceptance passed. Current rebuilt/signature verified without launch. L03.B independently passed at `acd26fa`, locally integrated in main `a33e49f`; Current rebuilt/strict signature verified without launch. L05.A independently passed at `c3479a6`, locally integrated main `96e34d8`; Current rebuilt/deep strict signature verified without launch; `build/L05A4Evidence/current-*`. L05.B resumed after priority A12; L06.A contract passed8bf5aba and docs integrated local main725b7ef. L06.B1 fresh independent PASSb4bdaef locally integrated main777f504; Current rebuild/deep strict signature/reviewed runtime hash PASS without launch.
 - **Pending reviews/human gates:** L11.A.1/L04 fresh review passed; L03.A source review passed at `f4d1fe7`; B fresh independent review PASS at `acd26fa`, full844/native/embedded checks passed. Spoken VoiceOver, installed authenticated providers, measured native latency and distribution remain unverified. A04/A05 test race/timing investigations retained.
-- **Exact next action:** Integrate PASSe578 B and rebuild/signature/hash Current without launch, then implement bounded L06.B owner/create/reconciliation with targeted/full/native/fresh review; A04 and release/human/provider gates remain.
+- **Exact next action:** Reviewed B integrated and Current verified without launch; implement bounded L06.B owner/create/reconciliation with targeted/full/native/fresh review; A04 and release/human/provider gates remain.
 
 - **Readiness:** not established; S2/S3 implementation and S4 candidate acceptance remain.
 
