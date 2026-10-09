@@ -161,3 +161,48 @@ Strict Clippy and fresh build pass. L11.B4's bounded Swift fixture-root correcti
 is included in this freeze; its147 checks pass, documented separately. Final full
 expected984, actual signed172, new private native and independent review pending.
 Rejected default-ID staging build/L06B4B1Current must never be promoted.
+
+
+## R4 — preserve malformed-main startup refusal with a retained WAL
+
+Parent exact frozen2d3 first full gate passed Runtime125 and ISO231, then stopped
+at the existing corrupt-main test: Python Runtime37 passed/1 failed. The new WAL
+retention permits logical reads from WAL even when the named main is malformed;
+startup returned success. Independent reviewer reproduced this and observed the
+corrupt main bytes still unchanged, so no actual overwrite/reset is claimed.
+Preserve first full log/exit/NOT ACCEPTED summary in build/L06B4B1cEvidence.
+Private signed C built/signature verified from2d3 (runtime0cc59fe6), but must never
+be promoted. No native launch or recovery was performed on that rejected bundle.
+
+The bounded repair reads the existing regular main header before SQLite opens it,
+with no-follow/nonblocking descriptors. Invalid/truncated magic/header refuses;
+an empty main with a nonempty/unsafe/unreadable WAL refuses. Absent main and valid
+new empty main without pending WAL retain normal initialization. SQLite still
+performs its existing version and quick_check checks; this is not a complete
+read-only audit of every possible damaged page. Existing corrupt-main assertion
+remains unchanged.
+
+Three permanent tests add entire main/WAL/SHM byte preservation for invalid,
+truncated and empty main with a retained WAL, plus valid empty-new initialization,
+project registration and restart. Actual signed2d3 causal run fails the original
+assertion and all three corrupt-family subcases; valid empty-new passes. Evidence
+build/L06B4B1CandidateEvidence/header-before.log and source/hash receipt. Fresh
+strict Clippy/build pass; repaired three focused methods and recovery47 are being
+checked. Final freeze must include the additional fail-closed WAL-metadata error
+handling. Full expected987, actual signed213 including Runtime41, new original-path
+native and fresh independent review remain required. Fresh A16-created private
+fixtures remain at build/L06B4B1CNativeEvidence's original paths, not renamed or
+cloned; the final signed bundle will operate on those same original identities.
+
+
+Reviewer further reproduced absent-main startup recreating the main, changing
+both sidecars and returning empty Projects rather than the original Project.
+Preserve finding-R4.md and missing-main-history-header-repair.log. Parent applied
+one retained-sidecar guard to absent and empty main alike: nonempty/nonregular
+WAL or SHM and unreadable metadata refuse before SQLite open. Added a permanent
+missing-main case preserving displaced original bytes, sidecar bytes and named
+main absence. Actual signed2d3 fails it; header-missing-before.log retained.
+Final HeaderMissingFinal strict Clippy/build and all four focused header methods
+PASS. Final recovery47 PASS with all18 archive hashes verified; source freeze follows.
+Final candidate runtime555396fe91c696404330565890f5da3f4807c56bcdcc780e9cd13db55a8f9f6c;
+header-missing-final-after.log and header-missing-final-recovery.log retained.

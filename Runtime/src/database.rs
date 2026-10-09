@@ -3,7 +3,7 @@ use anyhow::{bail, Context, Result};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::path::Path;
+use std::{fs::OpenOptions, io::Read, os::unix::fs::OpenOptionsExt, path::Path};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Session {
@@ -36,8 +36,61 @@ pub struct Session {
     pub effective_prompt: Option<String>,
 }
 pub struct Database(pub Connection);
+fn has_retained_sidecars(path: &Path) -> Result<bool> {
+    for suffix in ["-wal", "-shm"] {
+        let sidecar = path.with_file_name(format!(
+            "{}{suffix}",
+            path.file_name()
+                .context("database filename missing")?
+                .to_string_lossy()
+        ));
+        match std::fs::symlink_metadata(sidecar) {
+            Ok(metadata) if !metadata.is_file() || metadata.len() > 0 => return Ok(true),
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error)
+                    .context("read retained database sidecar metadata; data preserved")
+            }
+        }
+    }
+    Ok(false)
+}
 impl Database {
     pub fn open(path: &Path) -> Result<Self> {
+        // A retained WAL can make a corrupt named main logically readable.
+        // Refuse an invalid/truncated header before SQLite opens the family.
+        // An empty main with no pending WAL remains a valid new database.
+        match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+            .open(path)
+        {
+            Ok(mut file) => {
+                let metadata = file.metadata()?;
+                if !metadata.is_file() {
+                    bail!("Atlas database is not a regular file; data preserved");
+                }
+                if metadata.len() == 0 {
+                    if has_retained_sidecars(path)? {
+                        bail!("Atlas database header is missing with retained sidecars; data preserved");
+                    }
+                } else {
+                    let mut header = [0; 100];
+                    if file.read_exact(&mut header).is_err()
+                        || &header[..16] != b"SQLite format 3\0"
+                    {
+                        bail!("Atlas database header is invalid or truncated; data preserved");
+                    }
+                }
+            }
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                if has_retained_sidecars(path)? {
+                    bail!("Atlas database is missing with retained sidecars; data preserved");
+                }
+            }
+            Err(error) => return Err(error).context("read Atlas database header; data preserved"),
+        }
         let mut conn = Connection::open(path)
             .context("open Atlas database (existing data has not been reset)")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;

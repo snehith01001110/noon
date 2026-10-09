@@ -333,6 +333,38 @@ class RuntimeTests(unittest.TestCase):
         other=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=5)
         self.assertNotEqual(other.returncode,0)
         self.assertEqual(path.read_bytes(),b'corrupted database')
+    def test_invalid_main_with_retained_wal_preserves_entire_database_family(self):
+        self.client.close()
+        family={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
+        self.assertTrue(family['-wal'])
+        for index,invalid in enumerate((b'corrupted database',b'SQLite format 3\0',b'')):
+            with self.subTest(main=invalid):
+                directory=self.root/('corrupt-family-'+str(index));directory.mkdir()
+                expected=dict(family);expected['']=invalid
+                for suffix,value in expected.items():(directory/('atlas.sqlite3'+suffix)).write_bytes(value)
+                result=subprocess.run([str(BINARY),'serve','--data-dir',str(directory)],input=b'',capture_output=True,timeout=5)
+                self.assertNotEqual(result.returncode,0)
+                self.assertIn(b'data preserved',result.stderr)
+                self.assertEqual({suffix:(directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in expected},expected)
+    def test_empty_main_without_wal_initializes_and_retains_project(self):
+        directory=self.root/'empty-new-database';directory.mkdir();(directory/'atlas.sqlite3').touch()
+        other=Client(directory)
+        try:
+            project=other.call('project.add',{'path':str(self.repo)})
+            self.assertEqual(other.call('snapshot')['projects'][0]['id'],project['id'])
+        finally:other.close()
+        other=Client(directory)
+        try:self.assertEqual(other.call('snapshot')['projects'][0]['id'],project['id'])
+        finally:other.close()
+    def test_missing_main_with_retained_sidecars_is_not_recreated(self):
+        self.client.close()
+        original=self.root/'retained-main.sqlite3';path=self.directory/'atlas.sqlite3';path.rename(original)
+        before={p:p.read_bytes() for p in (original,self.directory/'atlas.sqlite3-wal',self.directory/'atlas.sqlite3-shm')}
+        result=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=5)
+        self.assertNotEqual(result.returncode,0)
+        self.assertIn(b'data preserved',result.stderr)
+        self.assertFalse(path.exists())
+        self.assertEqual({p:p.read_bytes() for p in before},before)
     def test_schema_upgrade_retains_projects(self):
         self.client.close()
         db=sqlite3.connect(self.directory/'atlas.sqlite3')

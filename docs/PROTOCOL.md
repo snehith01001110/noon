@@ -77,6 +77,16 @@ missing proof is captured only by this explicit action under the existing owner.
 Legacy owner adoption, missing materialization annotation and cleanup are
 separate slices, unavailable through this method.
 
+Recovery also requires the original runtime's named SQLite main/WAL/SHM files
+to retain their startup identities throughout the action; replacements, missing
+files and symlinks refuse. The runtime pins these transient identities rather than
+recapturing them in a worker. Retained sidecars survive normal close, including
+refusal, so SQLite does not unlink a named replacement during shutdown. A later
+runtime startup can own a legitimately restored original family. Before SQLite
+opens existing data, an invalid/truncated main header or an empty/missing main
+with retained sidecar data refuses and preserves the family. Genuinely new empty
+or absent databases without retained sidecar data continue to initialize.
+
 Before changing ISO, a FULL-synchronous SQLite transaction commits any missing
 original baseline, workspace proof and bounded version1 prepared intent in
 `workspace_reconciliation:{SessionUUID}` together. The baseline comes from exact
