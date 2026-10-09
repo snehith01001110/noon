@@ -130,3 +130,11 @@ The independent watchdog reaps even when main stdout delivery is blocked. If thi
 bounded cleanup fails, the private supervisor exits with failure to release every
 PTY descriptor/thread; it does not signal anything beyond its owned child/group.
 All output/control/shutdown/regression/native/review checks pending fresh freeze.
+
+Frozen63ac96b/source316 strict lint/build and focused shutdown4+Runtime55 PASS,
+independent exact direct3/watchdog/real serve-crash restart probes PASS. Parent
+full1005/all18 active19002; Runtime125 PASS before private C xcode build starts.
+Independent full, actual signed231, fresh native original-path A16 upgrade and
+A17 terminal acceptance, default staging verification and final review pending.
+Historical588 full1001 completed0 but NOT ACCEPTED for shutdown; receipt retained
+in aEvidence/full-summary.json. All retained failing parent child PIDs absent.
