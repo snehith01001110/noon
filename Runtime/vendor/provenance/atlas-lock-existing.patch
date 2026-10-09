@@ -1,0 +1,38 @@
+diff --git a/iso-code/src/lock.rs b/iso-code/src/lock.rs
+index 5e9759b..cf11b99 100644
+--- a/iso-code/src/lock.rs
++++ b/iso-code/src/lock.rs
+@@ -53,7 +53,13 @@ impl StateLock {
+         if let Some(parent) = lock_path.parent() {
+             fs::create_dir_all(parent)?;
+         }
++        Self::acquire_existing(lock_path, timeout_ms)
++    }
+ 
++    /// Like [`StateLock::acquire`], but never creates the lock's parent directory.
++    /// A missing parent (for example, a moved or deleted repository) is returned
++    /// as an `Io` error of kind `NotFound` instead of being recreated.
++    pub fn acquire_existing(lock_path: &Path, timeout_ms: u64) -> Result<Self, WorktreeError> {
+         // Emit a network-FS warning once per acquisition if applicable.
+         // Advisory flock may be unreliable on nfs/smbfs; we still attempt it.
+         if let Some(dir) = lock_path.parent() {
+@@ -349,6 +355,19 @@ mod tests {
+         assert!(started.elapsed() < std::time::Duration::from_secs(1));
+     }
+ 
++    #[test]
++    fn test_acquire_existing_never_creates_the_parent() {
++        let dir = setup_dir();
++        let missing = dir.path().join("moved").join(".git");
++        let result = StateLock::acquire_existing(&missing.join("state.lock"), 5000);
++        assert!(
++            matches!(&result, Err(WorktreeError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound)
++        );
++        assert!(!dir.path().join("moved").exists());
++        let lock = StateLock::acquire_existing(&dir.path().join("state.lock"), 5000);
++        assert!(lock.is_ok());
++    }
++
+     #[test]
+     fn test_dead_pid_holder_yields_to_new_acquirer() {
+         // When the previous holder crashed, the kernel auto-releases flock,

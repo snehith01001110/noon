@@ -16,4 +16,10 @@ permanent lock-open/write and Unix flock errors instead of disguising them as lo
 contention. Only actual contention retries. A regression checks that opening a
 directory as a lock file returns the I/O error immediately.
 
+G13B-R10 additionally applies `../provenance/atlas-lock-existing.patch`: a new
+`StateLock::acquire_existing` that never creates the lock's parent directory, so locking
+a moved or deleted repository returns `NotFound` instead of recreating its `.git`.
+`acquire` keeps creating the parent for ISO's own state directory. A regression checks
+that the missing parent is not created.
+
 The package is vendored for reproducible builds, preserving MIT/Apache licenses and tests. General-purpose ISO GC, adapters, deletion, and attachment have unresolved review findings and are not exposed by Atlas. See `../../../docs/ISO.md` (from the repository root, `docs/ISO.md`) for the restricted integration contract.

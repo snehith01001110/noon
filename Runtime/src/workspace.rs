@@ -92,7 +92,8 @@ pub fn create() -> Result<()> {
     let target = PathBuf::from(request["workspace"].as_str().context("missing workspace")?);
     let branch = request["branch"].as_str().context("missing branch")?;
     let (root, common) = identify(repo)?;
-    let _lock = iso_code::lock::StateLock::acquire(&common.join("atlas-operation.lock"), 5000)?;
+    let _lock =
+        iso_code::lock::StateLock::acquire_existing(&common.join("atlas-operation.lock"), 5000)?;
     let mut config = iso_code::Config::default();
     config.home_override = Some(common.join("atlas-iso"));
     config.creator_name = "Atlas".into();

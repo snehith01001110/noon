@@ -843,6 +843,61 @@ for _ in range(56):
         self.assertIn('background hook', row['detail'])
         self.assertIn('CAPTURE_BEFORE_CUTOFF', row['output'])
 
+    def test_recovery_never_recreates_a_moved_repository(self):
+        """G13B-R10: after a crash, the user moved the repository. Recovery reports it and
+        writes nothing at the old location."""
+        session, _ = self.agent_with_work()
+        pgid_file = self.blocking_hook('post-merge')
+        params = self.request(session)
+        self.client.call('session.integration.merge', params)
+        pgid = self.wait_for(pgid_file)
+        os.killpg(pgid, 9)
+        self.client.process.kill()
+        self.client.process.wait(timeout=5)
+        self.client.close()
+        moved = self.root/'moved-repo'
+        self.repo.rename(moved)
+        try:
+            self.client = runtime.Client(self.directory)
+            self.client.call('hello')
+            row = self.wait_merge(params['request_id'])
+            self.assertFalse(self.repo.exists(), 'recovery recreated the moved repository')
+        finally:
+            if not self.repo.exists():
+                moved.rename(self.repo)
+        self.assertEqual((row['state'], row['reason']), ('unknown', 'repository_missing'), row)
+        self.assertIn('moved or deleted', row['detail'])
+        self.assertEqual(list((self.directory/'merges').iterdir()), [])
+
+    def test_merge_never_recreates_a_moved_repository(self):
+        """G13B-R10: the repository moved between the check and the confirmed merge."""
+        session, _ = self.agent_with_work()
+        params = self.request(session)
+        moved = self.root/'moved-repo'
+        self.repo.rename(moved)
+        try:
+            row = self.merge(params)
+            self.assertFalse(self.repo.exists(), 'the merge recreated the moved repository')
+        finally:
+            if not self.repo.exists():
+                moved.rename(self.repo)
+        self.assertEqual((row['state'], row['reason']), ('rejected', 'repository_missing'), row)
+        self.assertEqual(self.git('rev-parse', 'main'), params['expected_target'])
+
+    def test_unwritable_operation_lock_is_not_reported_as_busy(self):
+        """G13B-R11: a permanent lock error names its cause instead of asking to retry."""
+        session, _ = self.agent_with_work()
+        lock = self.repo/'.git'/'atlas-operation.lock'
+        lock.touch()
+        lock.chmod(0o400)
+        try:
+            row = self.merge(self.request(session))
+        finally:
+            lock.chmod(0o600)
+        self.assertEqual((row['state'], row['reason']), ('rejected', 'lock_unavailable'), row)
+        self.assertIn(str(lock), row['detail'])
+        self.assertEqual(self.hook_log(), [])
+
     def test_clean_check_reports_a_dirty_target_worktree_read_only(self):
         """The Changes tab hides Merge… before confirmation when the target worktree has
         tracked changes; the check itself changes nothing and runs no fsmonitor."""

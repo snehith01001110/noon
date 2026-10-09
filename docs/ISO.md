@@ -14,7 +14,7 @@ Only workspace creation is exposed by Atlas. Its wrapper:
 6. Disables ecosystem hooks, port allocation, attach, deletion, and GC.
 7. Runs preparation in a separate process with a 45-second deadline and preserves files on failure/cancellation.
 
-Atlas's vendored patches remove recursive path deletion after failed `git worktree add`, propagate Creating/Active persistence errors, stop list from falling back to raw Git on unreadable state, preserve corrupt JSON unchanged, and fsync the containing directory after atomic state rename. The G13-B follow-up also preserves permanent lock I/O errors, retrying only actual contention so recovery cannot stall on an unwritable operation-lock file. Tests cover the retained corruption contract and actual Atlas failure paths.
+Atlas's vendored patches remove recursive path deletion after failed `git worktree add`, propagate Creating/Active persistence errors, stop list from falling back to raw Git on unreadable state, preserve corrupt JSON unchanged, and fsync the containing directory after atomic state rename. The G13-B follow-up also preserves permanent lock I/O errors, retrying only actual contention so recovery cannot stall on an unwritable operation-lock file. Atlas takes `atlas-operation.lock` with `acquire_existing`, which never creates a missing repository directory (G13B-R10). Tests cover the retained corruption contract and actual Atlas failure paths.
 
 ## Outstanding upstream hardening
 

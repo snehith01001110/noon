@@ -406,15 +406,27 @@ pub fn run(job: Job, deadline: Duration) {
     let request_id = job.request.request_id.clone();
     let result = (|| -> Result<()> {
         let conn = journal(&job.database)?;
-        let lock = iso_code::lock::StateLock::acquire(
-            &job.common.join("atlas-operation.lock"),
-            LOCK_TIMEOUT_MS,
-        );
-        let outcome = match lock {
-            Err(_) => Outcome::new(
+        let outcome = match hold(&job.common) {
+            Err(Locked::Busy) => Outcome::new(
                 "rejected",
                 "repository_busy",
                 "Another Atlas operation is using this repository. Nothing was merged; try again.",
+            ),
+            Err(Locked::Missing) => Outcome::new(
+                "rejected",
+                "repository_missing",
+                format!(
+                    "{} no longer exists; the repository was moved or deleted. Nothing was merged.",
+                    job.common.display()
+                ),
+            ),
+            Err(Locked::Failed(error)) => Outcome::new(
+                "rejected",
+                "lock_unavailable",
+                format!(
+                    "Atlas could not acquire {}: {error}. Nothing was merged; fix this error before trying again.",
+                    job.common.join("atlas-operation.lock").display()
+                ),
             ),
             Ok(_lock) => match prepare(&job) {
                 Err(error) => Outcome::new(
@@ -926,11 +938,15 @@ fn spawn_merge(plan: &Plan) -> Result<(Child, Child, std::io::PipeWriter)> {
 fn collector_program() -> Result<PathBuf> {
     let program = std::env::current_exe()?;
     #[cfg(test)]
-    let program = program
-        .parent()
-        .and_then(Path::parent)
-        .context("test binary has no target directory")?
-        .join("atlas-runtime");
+    let program = {
+        let program = program
+            .parent()
+            .and_then(Path::parent)
+            .context("test binary has no target directory")?
+            .join("atlas-runtime");
+        tests::require_current_collector(&program);
+        program
+    };
     Ok(program)
 }
 
@@ -1264,6 +1280,21 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
         let mut cutoff = |reason| record_cutoff(&conn, &request_id, reason);
         let mut outcome = match &lock {
             Ok(_lock) => recover_one(&row, common, &log, &mut cutoff),
+            Err(Locked::Missing) => {
+                // Never recreate a moved or deleted repository; only supervise our processes.
+                let stopped = recover_processes(&row, &log, &mut cutoff);
+                let note = stopped
+                    .map(|why| format!(" {}", stop_reason(why)))
+                    .unwrap_or_default();
+                let target = row["target_ref"].as_str().unwrap_or_default();
+                let mut outcome = Outcome::new(
+                    "unknown",
+                    "repository_missing",
+                    format!("Atlas stopped during this merge, and {} no longer exists; the repository was moved or deleted.{note} Inspect {} where the repository is now.", common.display(), branch_name(target)),
+                );
+                outcome.output = read_output(&log, stopped);
+                outcome
+            }
             Err(error) => {
                 // Supervise only our exact processes; without the repository lock,
                 // never classify Git state or attempt to repair it.
@@ -1292,12 +1323,39 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
     }
 }
 
-/// A bounded lock attempt. Permanent I/O errors propagate without retrying.
-fn hold(common: &Path) -> Result<iso_code::lock::StateLock> {
-    Ok(iso_code::lock::StateLock::acquire(
+/// Why the repository's operation lock was not acquired.
+#[derive(Debug)]
+enum Locked {
+    /// Another Atlas operation held it for the whole bounded wait.
+    Busy,
+    /// The repository's Git directory no longer exists.
+    Missing,
+    /// A permanent error, such as an unwritable lock file.
+    Failed(iso_code::error::WorktreeError),
+}
+impl std::fmt::Display for Locked {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Busy => write!(f, "another Atlas operation is using the repository"),
+            Self::Missing => write!(f, "the repository's Git directory no longer exists"),
+            Self::Failed(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+/// A bounded lock attempt. Permanent I/O errors propagate without retrying, and a
+/// moved or deleted repository is reported, never recreated by creating the lock.
+fn hold(common: &Path) -> Result<iso_code::lock::StateLock, Locked> {
+    use iso_code::error::WorktreeError;
+    iso_code::lock::StateLock::acquire_existing(
         &common.join("atlas-operation.lock"),
         LOCK_TIMEOUT_MS,
-    )?)
+    )
+    .map_err(|error| match error {
+        WorktreeError::StateLockContention { .. } => Locked::Busy,
+        WorktreeError::Io(io) if io.kind() == std::io::ErrorKind::NotFound => Locked::Missing,
+        error => Locked::Failed(error),
+    })
 }
 
 /// Waits for the journaled Git process, if it is still the same process. Returns why
@@ -1544,6 +1602,27 @@ mod tests {
             log: root.parent().unwrap().join("merges/fixture.log"),
         };
         (dir, plan)
+    }
+
+    /// `cargo test --bin atlas-runtime` does not build the runtime binary these tests run as
+    /// the collector, so a missing or stale build would test old code. Refuse it.
+    pub(super) fn require_current_collector(program: &Path) {
+        let modified = |path: &Path| fs::metadata(path).and_then(|m| m.modified());
+        let built = modified(program).unwrap_or_else(|_| {
+            panic!(
+                "{} is missing; run `cargo test` without --bin so Cargo builds the collector",
+                program.display()
+            )
+        });
+        let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for file in ["main.rs", "merge.rs"] {
+            let changed = modified(&source.join(file)).unwrap();
+            assert!(
+                built >= changed,
+                "{} is older than src/{file}; run `cargo test` without --bin so Cargo rebuilds the collector",
+                program.display()
+            );
+        }
     }
 
     fn hook(plan: &Plan, name: &str, body: &str) {
@@ -1940,6 +2019,27 @@ mod tests {
             recover_one(&row("merging"), common, &plan.log, &mut |_| Ok(())).state,
             "unknown"
         );
+    }
+
+    #[test]
+    fn operation_lock_never_recreates_a_moved_repository_and_names_permanent_errors() {
+        let dir = tempfile::tempdir().unwrap();
+        let moved = dir.path().join("project/.git");
+        assert!(matches!(hold(&moved), Err(Locked::Missing)));
+        assert!(
+            !dir.path().join("project").exists(),
+            "locking recreated the repository"
+        );
+        // A permanent error is not contention: it is reported at once, with its cause.
+        let common = dir.path().join("repo/.git");
+        fs::create_dir_all(common.join("atlas-operation.lock")).unwrap();
+        let began = Instant::now();
+        assert!(matches!(hold(&common), Err(Locked::Failed(_))));
+        assert!(began.elapsed() < Duration::from_secs(1));
+        fs::remove_dir(common.join("atlas-operation.lock")).unwrap();
+        let held = hold(&common).unwrap();
+        assert!(matches!(hold(&common), Err(Locked::Busy)));
+        drop(held);
     }
 
     #[test]
