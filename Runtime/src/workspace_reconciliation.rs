@@ -80,7 +80,7 @@ impl DatabaseFiles {
         Ok(())
     }
 
-    fn preserve_sidecars(conn: &Connection) -> Result<()> {
+    pub(crate) fn preserve_sidecars(conn: &Connection) -> Result<()> {
         // SQLite's default last-close cleanup unlinks the *named* WAL/SHM.
         // Retain them so replacement sentinels cannot be deleted on shutdown.
         let mut persist: libc::c_int = 1;
@@ -102,7 +102,7 @@ impl DatabaseFiles {
         Ok(())
     }
 
-    fn validate_files(&self) -> Result<()> {
+    pub(crate) fn validate_files(&self) -> Result<()> {
         check_cancelled()?;
         self.data.validate()?;
         for (path, file) in self.files.iter() {
@@ -137,18 +137,18 @@ struct Journal {
     state: String,
 }
 
-fn equal(a: &impl Serialize, b: &impl Serialize) -> Result<bool> {
+pub(crate) fn equal(a: &impl Serialize, b: &impl Serialize) -> Result<bool> {
     Ok(serde_json::to_value(a)? == serde_json::to_value(b)?)
 }
 
-fn lock_error(error: anyhow::Error) -> iso_code::error::WorktreeError {
+pub(crate) fn lock_error(error: anyhow::Error) -> iso_code::error::WorktreeError {
     iso_code::error::WorktreeError::Io(std::io::Error::new(
         std::io::ErrorKind::InvalidData,
         format!("{error:#}"),
     ))
 }
 
-fn text(conn: &Connection, key: &str) -> Result<Option<String>> {
+pub(crate) fn text(conn: &Connection, key: &str) -> Result<Option<String>> {
     let record: Option<(i64, Option<String>)> = conn
         .query_row(
             "SELECT length(CAST(value AS BLOB)),CASE WHEN length(CAST(value AS BLOB))<=?2 THEN value END FROM metadata WHERE key=?1",
@@ -167,7 +167,7 @@ fn text(conn: &Connection, key: &str) -> Result<Option<String>> {
     )?))
 }
 
-fn session(conn: &Connection, expected: &Session) -> Result<(Session, Value)> {
+pub(crate) fn session(conn: &Connection, expected: &Session) -> Result<(Session, Value)> {
     let (project, length, data): (String, i64, Option<String>) = conn.query_row(
         "SELECT project_id,length(CAST(data AS BLOB)),CASE WHEN length(CAST(data AS BLOB))<=131072 THEN data END FROM sessions WHERE id=?1",
         [&expected.id],

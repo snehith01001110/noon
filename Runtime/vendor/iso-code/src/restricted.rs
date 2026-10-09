@@ -752,3 +752,44 @@ pub fn retain_materialized(
     )?;
     Ok(())
 }
+
+/// Explicit legacy adoption only: add the absent owner to an exactly matched
+/// retained Locked entry. Caller holds the common lock and durable frozen
+/// adoption intent/proof. Never replace an owner or change lifecycle/baseline.
+pub fn adopt_legacy_owner(
+    owner: &OwnerRecord,
+    expected: &crate::state::ActiveWorktreeEntry,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+) -> Result<(), WorktreeError> {
+    owner.validate_metadata()?;
+    owner.intent.validate()?;
+    if expected.state != crate::types::WorktreeState::Locked
+        || expected.path != owner.intent.path.to_string_lossy()
+        || expected.branch != owner.intent.branch
+        || expected.base_commit != owner.base_commit
+        || expected.extra.contains_key(OWNER_KEY)
+    {
+        return Err(invalid("Exact ownerless Locked legacy entry required; retained"));
+    }
+    let store = Store::open_inner(&owner.intent, false)?;
+    store.update_checked(
+        |state| {
+            let entry = state
+                .active_worktrees
+                .get_mut(&owner.intent.branch)
+                .ok_or_else(|| invalid("Legacy adoption entry disappeared; retained"))?;
+            if serde_json::to_value(&*entry).map_err(|e| invalid(e.to_string()))?
+                != serde_json::to_value(expected).map_err(|e| invalid(e.to_string()))?
+            {
+                return Err(invalid("Legacy adoption evidence changed; retained"));
+            }
+            entry.extra.insert(
+                OWNER_KEY.into(),
+                serde_json::to_value(owner).map_err(|e| invalid(e.to_string()))?,
+            );
+            Ok(())
+        },
+        validate,
+    )?;
+    Ok(())
+}

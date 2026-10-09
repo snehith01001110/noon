@@ -20,6 +20,7 @@ python3 scripts/test_operation_lock.py
 python3 scripts/test_workspace_ownership.py
 python3 scripts/test_workspace_inspection.py
 python3 scripts/test_workspace_reconciliation.py
+python3 scripts/test_workspace_adoption.py
 python3 scripts/test_inspection_shutdown.py
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py

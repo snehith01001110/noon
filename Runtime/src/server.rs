@@ -101,7 +101,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1"],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1"],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -666,7 +666,10 @@ impl Server {
         if self.inspections.len() >= 2 {
             bail!("Two repository inspections are already in progress; refresh shortly");
         }
-        if request.method == "session.workspace.reconcile" {
+        if matches!(
+            request.method.as_str(),
+            "session.workspace.reconcile" | "session.workspace.adopt"
+        ) {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
             struct Reconcile {
@@ -694,15 +697,16 @@ impl Server {
             let repository =
                 crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
             let data = self.dir.clone();
+            let adopt = request.method == "session.workspace.adopt";
             let key = self.next_inspection;
             self.queue_inspection(request.id.clone(), move || {
                 crate::inspection::retained_operation(|| {
-                    crate::workspace_reconciliation::reconcile(
-                        session,
-                        repository,
-                        &data,
-                        database_files,
-                    )
+                    let action = if adopt {
+                        crate::workspace_adoption::adopt
+                    } else {
+                        crate::workspace_reconciliation::reconcile
+                    };
+                    action(session, repository, &data, database_files)
                 })
             })?;
             self.reconciling.insert(key, params.id);
@@ -1242,6 +1246,7 @@ pub fn run() -> Result<()> {
                     "session.changes"
                         | "session.workspace.inspect"
                         | "session.workspace.reconcile"
+                        | "session.workspace.adopt"
                         | "session.diff"
                         | "session.integration.preflight"
                         | "project.map"

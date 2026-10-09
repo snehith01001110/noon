@@ -21,6 +21,7 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 | `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks"`, optional `requested_scope` | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
 | `session.workspace.inspect` | `id` | Explicit read-only recovery inspection on the two-slot worker pool; never creates, adopts, reconciles, unlocks, removes or restarts a workspace |
 | `session.workspace.reconcile` | `id` | Explicit non-destructive recovery of an already-owned stopped workspace; durable original proof/base/intent, exact Locked Git validation, no legacy adoption or cleanup |
+| `session.workspace.adopt` | `id` | Explicit stopped Locked ownerless legacy adoption; separate durable intent, preserved original baseline/history, no launch or cleanup |
 | `project.map` | project `id` | Actual tracked and non-ignored files grouped by folder/package; read-only |
 | `project.graph` | project `id` | Versioned overview with stable areas, revision, coverage, and diagnostics |
 | `project.graph.files` | `id`, `revision`, `area_id`, optional `cursor`, `limit` | Revision-bound, byte-safe paginated area membership |
@@ -466,3 +467,34 @@ Limits: 1 MiB/source, 64 KiB/manifest, 32 MiB scan input, 512 configurations, 50
 Draft text preserves its exact literal whitespace. Draft and scope are saved/deleted atomically using `drafts` and the existing `metadata` key `draft_scope:<draft ID>`; database schema remains 4. Session scope is immutable launch context in the existing JSON record. Area rename/removal never rewrites it. Native details resolve availability against exact current project/area IDs and retain historical names.
 
 For observed Claude/Codex launches with scope, the runtime appends `\n\nAtlas requested areas (context only; file access is unrestricted):\n` followed by compact JSON of the captured area array to the exact user instructions. The resulting optional `effective_prompt` is persisted on the session and used as one literal provider argument. Session-ID retries compare scope and the recomputed effective prompt alongside the existing launch identity; linked-draft activation must also match scope. Neither field is inferred from touched files. Generic terminal launches retain scope in Atlas without automatically sending instructions and omit effective_prompt. Legacy unscoped records omit these fields; transport/activity/graph versions, provider trust and permissions are unchanged. Downgrade editing of new scoped records is not an acceptance guarantee.
+
+## Explicit legacy workspace adoption
+
+Negotiate `workspace_legacy_adoption_v1` before `session.workspace.adopt {id}`.
+Existing `session.workspace.reconcile` never adopts. The two-slot owned worker
+reserves only the exact stopped/exited/failed/interrupted Session, rejects a live
+runner, merge/recovery or duplicate recovery, and drains before runtime lease
+release. Other live input/Stop remains available.
+
+A valid existing registered repository binding, exact private workspaces/SessionUUID
+path, atlas/SessionUUID branch, ISO Locked entry and actual Locked Git registration
+must agree. Any owner (including malformed/null/future/foreign) is refused unless
+retrying this same frozen adoption intent. Creating/incomplete work is refused.
+Existing baseline/proof survives; absent baseline comes only from the original
+ISO commit, absent proof is captured once on this explicit action as current identity.
+Today's advanced HEAD and dirty retained work never replace the creation baseline.
+No provider, setup, source/ref write, launch, unlock, removal or sweep occurs.
+
+FULL/IMMEDIATE SQLite atomically freezes additive baseline/proof and version1
+`workspace_adoption:{SessionUUID}` before ISO changes. It stores exact original
+ownerless entry, proposed owner, repository and worktree proof; bounded64KiB,
+unknown/invalid/future intents retained. Session/ISO unknown fields, legacy UUID/date
+and events/output survive. Revalidate original pinned DB/WAL/SHM, Session,
+registered binding, intent, filesystem and actual Git lock under common then state
+locks before payload/staging/rename. ISO adds only the absent owner. Prepared retry
+accepts only the frozen original entry or its exact proposed-owner form; no proof
+recapture. Completion persists durably; repeated completed adoption is a nonmutating
+no-op without writable locks. Startup never automatically replays. Conflicting
+already-owned reconciliation intent refuses. Response `{version:1,session_id,
+kind:"adopted",mutation_performed,base_commit}` confers no cleanup authority.
+Namespace checks are bounded rather than atomic against arbitrary external changes.

@@ -1,6 +1,6 @@
 # L06.B4.B2 — explicit legacy owner adoption
 
-Queued after independently accepted B4.B1; no implementation or acceptance yet.
+Implementation beginning after independently accepted B4.B1/A17 c4eecdd; branch launch-l06b4b2 from mainf1f1a2c. No B2 acceptance yet.
 Standing user-declared GPT-6.1 Sol / High override; parent observed model/effort
 unknown. The reviewed L06.A lifecycle contract supplies authority and boundaries.
 This is the next bounded recovery slice, before incomplete annotations, native
@@ -57,3 +57,29 @@ upgrade/history acceptance before a fresh independent source review.
 The implementation may further split journal/library/runtime work when evidence
 requires it. Native adoption controls remain a later reviewed slice; no destructive
 authority or release readiness follows from this task.
+
+Implementation boundary: separate workspace_adoption module/journal and
+session.workspace.adopt with workspace_legacy_adoption_v1 capability. Reuse
+accepted DatabaseFiles pins and bounded raw-connection/session record readers;
+ordinary reconcile keeps its authority. Restricted ISO adopt_legacy_owner changes
+only absent owner on exact Locked entry with checked callbacks. Tests must use
+actual archived ownerless L05B5 and preserve original fixture paths; all final
+source/full/signed/native/review gates remain pending.
+
+Candidate implementation adds separate journal and owner-only ISO callback checks,
+reusing runtime-lifetime pinned database family and exact bounded recovery worker.
+First immutable candidate318 inputs strict Clippy/build PASS; permanent adoption51
+methods underway (including actual L05B5 ownerless and accepted B1/A17 archives).
+Root additionally completes draft/missing baseline versus proof/invalid proof/lock
+contention coverage for next freeze. No candidate inputs/targets mutated. Required
+full/signed/native/fresh independent gates remain pending; Current stays accepteda5bc.
+
+First candidate51-method gate:50 passed, one diagnostic fixture assertion failed.
+Strict ISO reader already refuses a null owner before the action-specific guard,
+with Invalid Atlas owner rather than Existing owner. Unchanged DB/ISO/common-lock
+assertions passed; the first failing fixture/log is retained in CandidateEvidence.
+Correct only the diagnostic match to owner, retaining every refusal/nonmutation
+assertion. No shipping change. Final permanent gate55 includes the additional
+proof/baseline, actual legacy draft and bounded lock checks; required full1060,
+signed adoption55+affected checks, native original-path upgrade and fresh review
+remain pending.
