@@ -12,7 +12,7 @@ The single place that says what we are working on. A new chat reads this and con
 
 **Scope:** project edits, generated artifacts, fixtures, private test data, scratch checkouts and build outputs stay inside `/Users/nayak/Documents/atlas`. Preserve the existing SwiftUI/AppKit, Rust, SQLite, SwiftTerm and ISO foundation and all user sessions. Normal installed tools/SDKs may be used. Keep temporary artifacts in ignored `build/` directories. Do not push, publish, modify other project checkouts, or launch/stop the production app. The separate ISO checkout is outside scope; maintain the library inside Atlas.
 
-**Current execution state:** scaffold prepared; overnight implementation has not started. The next new-session "continue" invokes this campaign, starting at Sprint S0. This planning session has not activated a goal or run application tests.
+**Current execution state:** campaign active. S0 independent R15 review is running at frozen commit `ffd01e1`; L11.A baseline is running from an isolated pristine copy of that commit. No campaign application edits yet.
 
 ## Persistent-goal bootstrap
 
@@ -39,12 +39,11 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** S0 / G13-B Explicit manual merge (guide § G13-B; status row G13-B).
-- **Phase:** **fresh-session review** of G13B-R15 (low; wording), which also closes the R14 review. Historical tag `[model:claude-opus-5-5] [effort:high+]`; standing campaign override **GPT-6.1 Sol / High** applies.
-- **State:** R15 implementation is committed on branch `g13b-r15` (from `g13b-r14`, not merged, not pushed). It passed an 836-check gate (exit 0) and built as signed `dev.thenoonlight.atlas.g13br15` (not launched), with 26/26 embedded merge fixtures. Evidence: `build/G13BR15Evidence/`; guide § "G13-B R15 implementation handoff".
-- **Next action:** in a fresh chat, run the **Review** procedure on `g13b-r15` against `a6fa5a8`. Check the wording against Git's `merge --abort`/`reset --merge` behavior for unstaged, staged and untracked changes. Put evidence in `build/G13BR15ReviewEvidence/`.
-- **Fresh session:** the October 9 chats that did the R14 review and the R15 implementation (both the paused one and the one that finished it) **cannot** review R15. Any other new chat can.
-- **After R15 passes review:** update Current, merge `g13b-r15` into `main` (it contains `g13b-r14`), record it in the guide and here; continue directly into S1 / L11.A and L01. Do not launch Current.
+- **Sprint/task:** S0 checkpoint → S1 / L11.A existing-code baseline and L01 initial audit.
+- **Phase:** R15 independent review **passed** at frozen `ffd01e1`; local merge/Current build checkpoint underway.
+- **State:** reviewer `/root/r15_review` (fresh context, GPT-6.1 Sol / High standing override) found no open findings. 122 runtime checks, 41 integration fixtures (26 merge), both archive migrations, 13 verified archive hashes, fmt/locked strict Clippy and independent staged/unstaged/untracked/metadata probes pass. Evidence `build/G13BR15ReviewEvidence/`.
+- **Baseline:** pristine `ffd01e1` copy in `build/L11Evidence/baseline-source`; private native smoke in `build/L11Evidence/native`. Failed runs retained: ISO process-environment race, nested-fixture Git-discovery assumptions, known Codex timing assertion. No campaign app edits yet.
+- **Next action:** finish local S0 checkpoint/build, then complete contained L11.A baseline with `python3 build/L11Evidence/run_baseline.py`; record failures/coverage and continue L01 → L02/L04 designs. Do not launch Current.
 
 ## Sprint board / queue
 
@@ -52,7 +51,7 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 
 | Sprint | Status | Ordered work | Exit evidence |
 | --- | --- | --- | --- |
-| S0 — Reviewed starting point | ready | R15 independent review → necessary repairs/re-review → local merge and Current build | Passed review at recorded commit, signature/required checks, Current not launched |
+| S0 — Reviewed starting point | in progress | R15 independent review → necessary repairs/re-review → local merge and Current build | Passed review at recorded commit, signature/required checks, Current not launched |
 | S1 — Existing app baseline and concrete design | queued | L11.A baseline → L01 full-platform audit → L02 systems-diagram design → L04 UI audit/design | Existing-code test results, native before screenshots, reproducible prioritized findings, inspected-area coverage, implementation-ready diagram/UI decisions |
 | S2 — Understandable diagram and configurable UI | queued | L03.A semantics/grouping → L03.B native diagram → L05.A pane controls → L05.B visual/interaction polish; L11.B throughout | Real-data before/after evidence, persistence and session-continuity checks, regressions and independent reviews |
 | S3 — ISO lifecycle and explicit cleanup | queued | L06.A maintained contract → L06.B lifecycle/ownership fixes → L07.A cleanup safety → L07.B native cleanup flow; L11.B throughout | Failure/concurrency/recovery fixtures, retained history/baselines, isolated cleanup acceptance and independent reviews |
@@ -70,13 +69,13 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 
 ## Morning handoff
 
-- **Last checkpoint:** October 9, planning scaffold prepared on `g13b-r15`; no campaign implementation yet.
-- **Goal:** not started here; activate in the next execution chat on "continue".
-- **Declared execution setup:** GPT-6.1 Sol / High, standing override; planning model user-declared Astra, effort unknown.
-- **Completed tonight:** none yet. Update with ticket IDs, commits and visible behavior changed.
+- **Last checkpoint:** October 9, R15 independent review passed at `ffd01e1`; parent recording local S0 integration and L11.A baseline.
+- **Goal:** native campaign goal **active** in this thread (created October 9 on the execution invocation); no token budget requested.
+- **Declared execution setup:** GPT-6.1 Sol / High, standing override; parent observed model/effort not established by session metadata. Fresh reviewer explicitly configured GPT-6.1 Sol / High, no inherited conversation. Planning model user-declared Astra, effort unknown.
+- **Completed tonight:** R15 independent review; private native task/terminal/diff/merge baseline smoke. No campaign application edits yet.
 - **Verification:** scaffold checks passed: 11 unique parent tickets, 5 sprint rows, baseline/change/final test gates, override/reviewer/goal instructions, local Markdown links and `git diff --check`. No application tests run during planning. The recorded 836-check R15 result is prior evidence, not a fresh campaign baseline.
-- **Pending reviews/human gates:** R15 review; spoken VoiceOver; any provider/release credentials actually found unavailable.
-- **Exact next action:** activate/reuse the campaign goal, inspect `g13b-r15` and the R15 handoff, and begin the independent R15 review against `a6fa5a8`.
+- **Pending reviews/human gates:** R15 passed; spoken VoiceOver, installed authenticated providers and public distribution remain unverified.
+- **Exact next action:** finish Current signature/hash checkpoint without launch, finish contained baseline and investigate recorded failures, then L01 audit/design handoff.
 - **Readiness:** not established. Summarize remaining launch blockers here after each sprint.
 
 ## Launch tickets — October 9, 2026
@@ -152,7 +151,7 @@ User-requested scope: thorough production-readiness work, an understandable syst
 ### L11 — Thorough verification of existing and new code
 
 - **Status:** queued; required across S1–S4. **Model:** `[model:gpt-6.1-sol] [effort:high]`. **Depends on:** no implementation for baseline; final regression depends on the actual release candidate. This is an explicit user requirement, not optional polish.
-- **L11.A — Existing-code baseline (queued):** before campaign application edits, inspect the existing suites and run the full `scripts/verify.sh` gate through the current archive-verifying launcher with every required archive enabled. Cover Runtime, vendored ISO, Core, Terminal, compiled app/model checks, graph/index/language corpus, Git/provider integration and actual migration archives. Record exact source/command/toolchain, exit status, passes/failures/skips and artifact identities. Run an isolated native smoke of current project/task/terminal/graph/diff/merge flows. Reuse exact-commit checks from S0 only where equivalent and identify them explicitly. Inventory coverage gaps in previously implemented code, then add targeted behavioral tests for risky untested paths; do not limit the audit to tonight's diff.
+- **L11.A — Existing-code baseline (in progress):** before campaign application edits, inspect the existing suites and run the full `scripts/verify.sh` gate through the current archive-verifying launcher with every required archive enabled. Cover Runtime, vendored ISO, Core, Terminal, compiled app/model checks, graph/index/language corpus, Git/provider integration and actual migration archives. Record exact source/command/toolchain, exit status, passes/failures/skips and artifact identities. Run an isolated native smoke of current project/task/terminal/graph/diff/merge flows. Reuse exact-commit checks from S0 only where equivalent and identify them explicitly. Inventory coverage gaps in previously implemented code, then add targeted behavioral tests for risky untested paths; do not limit the audit to tonight's diff.
 - **L11.B — Per-change verification (queued; repeats for every slice):** link each code change to observable acceptance and its tests. For bug fixes, reproduce the failure before and verify after where practical. For new behavior, cover success, failure, invalid input, persistence/relaunch and relevant concurrency/cancellation paths. Preserve existing behavior with regression coverage. New indexing must test both valid relationships and forbidden false edges; workspace/Git changes must test ownership/data preservation and interrupted operations; UI/layout changes must test saved state, narrow windows, keyboard access and live-session continuity. Inspect native rendered output for every affected visual flow. Use meaningful unit/integration tests; avoid tests that merely restate implementation details.
 - **L11.C — Final candidate verification (queued):** run the full integrated suite, formatting, strict lint/static checks and required archive upgrades on the final candidate; verify the built app's embedded runtime with relevant integration fixtures. Repeat changed end-to-end paths against the actual isolated candidate, including concurrent sessions, recovery, graph responsiveness and layout persistence. Independently review coverage of both old and new behavior. Record final commit/build hashes, reproducible commands, representative native evidence and every unmet acceptance item.
 - **Failure policy:** classify pre-existing versus introduced failures from evidence; preserve the first failing log. Investigate flakes under the triggering conditions. An isolated retry passing does not erase an unexplained full-suite failure. Do not weaken assertions, delete tests or silently skip coverage to obtain green results. Fixture defects may be corrected with explanation and review. Required unavailable tests remain blocked/unverified; optional stress skips must be named and justified. Stop dependent changes on introduced regressions and repair them.
@@ -217,3 +216,5 @@ One line per chat, newest last.
 - 2026-10-09 — Tracking assessment only: resume is explicit, but the post-R15 queue mixes release acceptance and feature expansion; recommended a launch-prioritized queue and separately scoped ISO tasks. ISO suggestions are recorded above, not scheduled implementation items. No workflow rules changed; Now, Queue and Waiting on the user remain unchanged.
 - 2026-10-09 — At the user's request, created L01–L10 with dependencies and acceptance for a full launch audit, systems diagram, thorough UI audit/polish and IDE-style layout controls, Atlas-focused ISO/cleanup, blocker repairs, native acceptance and distribution. Replaced the ambiguous next-task queue with launch priorities; preserved R15 as Now. Drafted a new-session execution prompt with the requested model override. Documentation only; no application code, review or launch performed.
 - 2026-10-09 — User requested that a new-session "continue" start the whole overnight campaign, declared GPT-6.1 Sol / High for execution and Astra for planning, and explicitly required thorough testing of existing and new code. Incorporated the prompt as the standing campaign contract; added S0–S4, bounded implementation slices, goal bootstrap, independent reviewer delegation, L11 baseline/per-change/final verification and Morning handoff. Updated AGENTS.md and the guide to honor the campaign override without repeated model questions. Planning effort remains unknown; documentation-only setup, no goal/application/test run activated.
+
+- 2026-10-09 — Campaign activated on continue; native goal active. Fresh `/root/r15_review` GPT-6.1 Sol / High review passed at `ffd01e1`, closing R14/R15 (122 runtime, 41 integration, archives/lint/Git probes). Parent began isolated L11 baseline and native task/terminal/diff/merge smoke; baseline failures retained for investigation. Standing model override honored without repeated confirmation.
