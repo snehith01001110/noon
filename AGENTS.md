@@ -4,6 +4,15 @@
 
 [docs/WORKTABLE.md](docs/WORKTABLE.md) tracks the current task, phase, next action and what is waiting on the user. When the user says "keep working", "continue" or similar without further instructions, follow its **How to resume** steps. Update it before ending each chat.
 
+## Autonomy
+
+The user asked (October 9, 2026) that agents work without asking for approval and contact them only when needed. This applies to every session in this repository.
+
+- Do without asking: reading, building, testing, probes in disposable repositories, building and launching isolated test bundles with private data, writing evidence and handoffs, updating the worktable, committing finished phases on a task branch, merging a branch into local `main` after its fresh-session review passes, updating `build/Current` after a passing review, and moving on to the next action or eligible task.
+- Contact the user only when blocked: the model check below warns (mismatch or unknown model/effort), a product or scope decision belongs to them (for example accepting a finding instead of fixing it), something needs credentials or a human (such as listening to spoken VoiceOver), or the next step is outside these rules.
+- Still require the user's explicit instruction: pushing to any remote, launching or relaunching the production app or `build/Current`, stopping or interrupting a user session, and any operation in a real user repository.
+- Never ask "should I proceed?" between steps. Report progress briefly and keep going.
+
 ## Implementation entry point
 
 Read [the product plan](docs/PLAN.md) and [the graph workspace execution guide](docs/GRAPH_WORKSPACE_IMPLEMENTATION.md) before starting the graph redesign. Use the task IDs G01–G12, their dependencies, and their acceptance checks. Work on one task at a time unless the user explicitly requests a broader scope.

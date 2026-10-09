@@ -15,35 +15,32 @@ When the user says "keep working", "continue", "next" or similar:
 ## Now
 
 - **Task:** G13-B Explicit manual merge (guide § G13-B; status row G13-B).
-- **Phase:** fresh-session **review** of the G13B-R13 repair. Tag `[model:claude-opus-5-5] [effort:high+]`.
-- **Read first:** guide handoffs "G13-B R13 implementation handoff", "G13-B R10–R12 fresh-session review handoff", "G13-B R10–R12 implementation handoff".
-- **Next action:** review the R13 change committed on branch `g13b-r13` (`git show g13b-r13`; `Runtime/src/merge.rs` `recover`: the `requested` short-circuit and lock lifetime; three new fixtures in `scripts/test_integration.py`; PROTOCOL/ARCHITECTURE wording). Use the review procedure. Before-runtimes: `build/G13BR10R12ReviewEvidence/reviewed-runtime` (`afead74`, SHA-256 `5315c83a…62cf8f7`) and `build/G13BR5R9ReviewEvidence/reviewed-runtime` (`7e7ce7b`, `342a24ca…8d51d60`). Archive manifest: `build/G13BR13Evidence/archives.json`. Evidence directory: `build/G13BR13ReviewEvidence/`.
-- **Fresh session:** the chat that implemented R13 (October 8) cannot review it. Any other chat can.
-- **If the review passes:** update Current (procedure below), then record it in the guide and here.
-- **If it finds defects:** record them as G13B-R14… in the guide; the next phase becomes their implementation (any Opus 5.5 / High+ chat), followed by another fresh review.
+- **Phase:** remaining G13-B **acceptance**: native GUI and quit-dialog acceptance, the 300-second real-time deadline, spoken VoiceOver. Tag `[model:claude-opus-5-5] [effort:high+]`.
+- **Read first:** guide handoffs "G13-B R13 fresh-session review handoff" (passed October 9; Current updated from `7d8d720`; merged into `main`) and "G13-A native acceptance handoff" (how native acceptance was run before).
+- **Next action:** build an isolated signed bundle (for example `dev.thenoonlight.atlas.g13baccept`) with private data and disposable repositories, and run the native merge acceptance, quit-during-merge dialog, the 300-second real-time deadline and VoiceOver checks. Record what could not be verified without the user (for example, listening to spoken VoiceOver).
+- **Fresh session:** not required for acceptance runs.
 
 ## Queue
 
-1. Review R13 (Now).
-2. Update Current after a passing review.
-3. G13-B remaining acceptance not yet run: native GUI and quit-dialog acceptance, 300-second real-time deadline, spoken VoiceOver. Native GUI work uses isolated bundles and data only.
-4. Then the next eligible task from the guide's status table (G10-E4–E7, G10-G, or remaining G12 items); confirm the choice with the user if more than one is eligible.
+1. G13-B remaining acceptance (Now).
+2. Then the next eligible task from the guide's status table (G10-E4–E7, G10-G, or remaining G12 items). If more than one is eligible, pick by the guide's dependency order and say which in the progress update.
 
 ## Waiting on the user
 
-- **Merging `g13b-r13` into `main`:** the R13 work is committed on branch `g13b-r13` (not pushed). Merge or push only when the user says so; a passing review is the natural point to ask.
-- **Open G13-B decisions:** (a) make `hook_timeout`/`output_capture_failed` crash-durable; (b) accept the 5 s bounded recovery lock; (c) a clearer message for a dangling `atlas-operation.lock` symlink (reported as `repository_missing`; nothing merged).
+- **Open G13-B decisions** (product choices; not blocking acceptance): (a) make `hook_timeout`/`output_capture_failed` crash-durable; (b) accept the 5 s bounded recovery lock (now applies only to `merging` rows); (c) a clearer message for a dangling `atlas-operation.lock` symlink (reported as `repository_missing`; nothing merged).
 
 ## Standing rules
 
 These come from AGENTS.md, the guide and the user's earlier instructions:
 
-- Never merge in a real user repository, stop or interrupt a user session, or relaunch the production app; launching or relaunching needs the user's explicit request.
+- **Work without asking for approval** (user instruction, October 9, 2026; see AGENTS.md § Autonomy). Contact the user only when blocked on something only they can provide.
+
+- Never merge in a real user repository, stop or interrupt a user session, or launch or relaunch the production app (`build/Current`, bundle `dev.thenoonlight.atlas`) without the user's explicit request. Isolated test bundles with private data and disposable repositories may be built and launched without asking.
 - Don't update `build/Current` until the phase's fresh-session review passes.
 - Disposable repositories and private runtime data only. Build any binary you test in a clean `CARGO_TARGET_DIR` in the session scratchpad. Never reuse a target directory across mutated source copies.
 - Verify archives against the manifest's SHA-256 before using them (`run_verify.py` does this).
 - Record checks actually run, failures included, and checks not run. Never record an unknown model or effort as verified.
-- Commit finished phases on a task branch (for example `g13b-r13`) when the user asks to commit. Never push, or merge into `main`, without the user's instruction.
+- Commit each finished phase on a task branch (for example `g13b-r13`) without asking. After a phase's fresh-session review passes, merge the branch into local `main` (fast-forward when possible) without asking. Never push without the user's instruction.
 
 ## Procedures
 
@@ -71,3 +68,4 @@ These come from AGENTS.md, the guide and the user's earlier instructions:
 One line per chat, newest last.
 
 - 2026-10-08 — R10–R12 fresh-session review at `afead74`: R10–R12 verified, found R13 (not passed). Same chat then implemented R13: 833-check gate exit 0, signed Debug build `dev.thenoonlight.atlas.g13br13`, 26/26 embedded merge fixtures. Added this worktable and CLAUDE.md. User said to commit: committed on branch `g13b-r13`, not pushed. This chat is not fresh for the R13 review.
+- 2026-10-09 — R13 fresh-session review at `7d8d720` (Opus 5.5 / High, match): passed, no findings. 26/26 merge fixtures, 2/2 archive migrations, fmt/Clippy, before/after on `afead74`/`7e7ce7b`, busy-lock probe. Current rebuilt from `7d8d720`, signed, not launched. Evidence `build/G13BR13ReviewEvidence/`. User said to commit to `main` and to stop asking for approval of routine actions: added AGENTS.md § Autonomy and updated the standing rules; committed and fast-forwarded `main` to `g13b-r13`.
