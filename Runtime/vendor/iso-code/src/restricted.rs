@@ -753,6 +753,53 @@ pub fn retain_materialized(
     Ok(())
 }
 
+/// Run a caller's diagnostic recording callback under the existing ISO lock.
+/// Caller holds the common operation lock. ISO entry/lifecycle/files are never
+/// rewritten, initialized or swept. This does not grant worktree ownership.
+pub fn with_owned_creating_checked<T>(
+    owner: &OwnerRecord,
+    expected: &crate::state::ActiveWorktreeEntry,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+    record: impl FnOnce() -> Result<T, WorktreeError>,
+) -> Result<T, WorktreeError> {
+    owner.validate_metadata()?;
+    owner.intent.validate()?;
+    if expected.state != crate::types::WorktreeState::Creating
+        || expected.path != owner.intent.path.to_string_lossy()
+        || expected.branch != owner.intent.branch
+        || expected.base_commit != owner.base_commit
+        || expected.extra.get(OWNER_KEY)
+            != Some(&serde_json::to_value(owner).map_err(|e| invalid(e.to_string()))?)
+    {
+        return Err(invalid("Exact owned Creating intent required; retained"));
+    }
+    let store = Store::open_inner(&owner.intent, false)?;
+    let _lock = crate::lock::StateLock::acquire_existing_checked(
+        &store.home.path.join("state.lock"),
+        5000,
+        || {
+            store.validate()?;
+            validate()
+        },
+    )?;
+    let before = store.fingerprint()?;
+    let state = store.read()?;
+    let observed = state.active_worktrees.get(&owner.intent.branch);
+    if observed.map(serde_json::to_value).transpose().map_err(|e| invalid(e.to_string()))?
+        != Some(serde_json::to_value(expected).map_err(|e| invalid(e.to_string()))?)
+    {
+        return Err(invalid("Retained creation evidence changed; preserved"));
+    }
+    validate()?;
+    store.validate()?;
+    store.read()?;
+    if store.fingerprint()? != before {
+        return Err(invalid("ISO state changed before diagnostic recording; retained"));
+    }
+    validate()?;
+    record()
+}
+
 /// Explicit legacy adoption only: add the absent owner to an exactly matched
 /// retained Locked entry. Caller holds the common lock and durable frozen
 /// adoption intent/proof. Never replace an owner or change lifecycle/baseline.

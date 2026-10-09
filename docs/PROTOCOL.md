@@ -498,3 +498,36 @@ no-op without writable locks. Startup never automatically replays. Conflicting
 already-owned reconciliation intent refuses. Response `{version:1,session_id,
 kind:"adopted",mutation_performed,base_commit}` confers no cleanup authority.
 Namespace checks are bounded rather than atomic against arbitrary external changes.
+
+
+## Explicit incomplete creation annotation
+
+Negotiate `workspace_incomplete_annotation_v1` before
+`session.workspace.record_incomplete {id}`. This separate explicit action records
+an incomplete owned Creating attempt for a stopped/exited/failed/interrupted
+Session. It uses the same bounded two-slot worker, exact-session reservation,
+merge/live-runner exclusions and retained-operation shutdown drain as recovery.
+Read-only `session.workspace.inspect` continues reporting current evidence; a
+recorded annotation never overrides conflicts or grants ownership/cleanup.
+
+Require the original registered repository, exact supported Creating owner,
+Session/private path/branch/base agreement and missing checkout or missing exact
+Git registration. Materialized or Locked work, ownerless/foreign/future/corrupt
+metadata, contradictory registration, existing historical worktree proof and
+adoption/reconciliation intents refuse unchanged. Baseline objects must remain
+valid original commits; no moving HEAD is recovered. An existing partial directory
+may be captured only as current diagnostic identity, never historical ownership.
+
+Under checked common then existing ISO state locks, revalidate pinned original
+SQLite/WAL/SHM, raw Session/project evidence, exact ISO owner/entry, original
+current diagnostic directory and Git observations. A single FULL/IMMEDIATE
+transaction inserts only bounded version1 `workspace_incomplete:{SessionUUID}`
+metadata (original raw Session/owner/entry/repository and diagnostic observation,
+`state:recorded`). No Session/base/worktree binding, ISO lifecycle/state, checkout,
+ref or source files change. State/common lock bookkeeping can change on the first
+explicit recording; a supported unchanged repeat is a true no-op, including lock
+payloads. Future/oversized/corrupt/changed annotations remain intact and refuse.
+Failure never removes partial files or recreates absent paths. Restart/downgrade
+retain the annotation, never replay it or start a provider. The result reports
+`kind:incomplete`, `annotation_recorded:true`, `mutation_performed`, a diagnostic
+reason and `cleanup_authorized:false`. Native recovery controls remain separate.

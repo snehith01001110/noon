@@ -29,6 +29,7 @@ mod web_resolve;
 mod web_syntax;
 mod workspace;
 mod workspace_adoption;
+mod workspace_incomplete;
 mod workspace_lifecycle;
 mod workspace_reconciliation;
 

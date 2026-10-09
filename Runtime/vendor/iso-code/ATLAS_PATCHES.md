@@ -54,3 +54,5 @@ independent-private-runtime creation regressions cover this macOS race.
 L06.B4.A adds restricted::retained_entry for bounded read-only recovery evidence. It validates the frozen owner and existing anchored state, preserves unknown fields, and never creates a missing state home, acquires writable locks, migrates state on disk or runs generic Manager/list sweeps. Atlas persists worker Worktree identity in its own private SQLite metadata before launch; advisory inspection does not adopt legacy owners or authorize cleanup.
 
 L06.B4.B2 adds restricted::adopt_legacy_owner: only the absent owner of an exact Locked legacy entry, under durable Atlas adoption intent and original proof with checked callbacks. It never replaces ownership, changes lifecycle/base/legacy UUID/date, sweeps, unlocks or removes. Native adoption/cleanup authority remains separate.
+
+L06.B4.B3 adds `with_owned_creating_checked`: exact already-owned Creating entry inspection under the existing state lock, with checked caller callbacks and no ISO write/init/sweep. Atlas uses it only for an explicit durable incomplete-creation diagnostic; it confers no ownership, unlock or deletion authority.

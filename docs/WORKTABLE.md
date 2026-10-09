@@ -39,10 +39,10 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** L06.B4.B2 explicit legacy owner adoption on `launch-l06b4b2` from reviewed mainf1f1a2c. Parent sole implementation agent; standing user-declared GPT-6.1 Sol / High override, observed setup unknown.
-- **Phase:** repaired080/source318 strict lint/build/focused164, parent1063/independent1063 full and actual signed289 PASS, all19 archive hashes/no required skips/four named optional ISO stress ignores. Original-path ownerless CLI36/native34/downgrade15 and independent copied-DB/native19/staging audits PASS. Fresh independent /root/l06b4b2_review PASS080, R1 resolved/no open required findings. All private app/CLI PIDs closed; production unchanged. Default staging runtime3a7 deep strict/all4 verified, never launched/promoted. Original897 rejected R1 and all first failures retained.
+- **Sprint/task:** L06.B4.B3 explicit incomplete creation annotation on `launch-l06b4b3` from reviewed mainf69decc. Parent sole implementation agent; standing user-declared GPT-6.1 Sol / High override, observed setup unknown.
+- **Phase:** bounded contract selected; implement additive durable diagnostic annotation with no baseline/proof insertion, ISO lifecycle write or partial-file removal. Fresh independent acceptance and all L11/full/signed/native gates required.
 - **Current:** accepted080/source318 locally integrated mainbfe8385; `build/Current/Build/Products/Debug/Atlas.app` runtime3a7cc17a34920217784e5492ca0a4c1d5d1674937ebab2f9903cd1b65905394f, deep strict/all4 artifact hashes verified, never launched. Previous accepteda5bc retained at `build/L08A17CurrentBeforeB4B2`; earlier archives retained. Proof `build/L06B4B2bEvidence/current-proof.json`, source canonical manifest19429a14/raw manifest file digest separately recorded. Production5369/5372 unchanged.
-- **Next action:** begin B4.B3 explicit incomplete creation annotation from reviewed local main; draft `build/L06B4B3Planning/contract-draft.md`. B2 acceptance [L06B4B2_HANDOFF.md](L06B4B2_HANDOFF.md). Native recovery controls, L07 cleanup, A04/A05 and human/provider/release gates remain separate.
+- **Next action:** implement [L06B4B3_HANDOFF.md](L06B4B3_HANDOFF.md): separate negotiated record_incomplete action, checked common→state exact-entry observation and one FULL/IMMEDIATE metadata transaction, then permanent failure/concurrency/archive/persistence/no-op and required gates. Native recovery controls, L07 cleanup, A04/A05 and human/provider/release gates remain separate.
 
 ## Sprint board / queue
 
