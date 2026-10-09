@@ -85,8 +85,7 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 if store.projects.filter({ !$0.isDemo }).isEmpty {
-                    EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects, together", detail: "Add a Git project to map its areas and start a task.")
-                        .overlay(alignment: .bottom) { Button("Add project…") { store.addProject() }.buttonStyle(.borderedProminent).padding(.bottom, 100) }
+                    EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its areas and start a task.", actionTitle: "Add project…", action: store.addProject)
                 } else if projection.projectIDs.isEmpty {
                     VStack(spacing: 12) {
                         if store.runtimeReady { ProgressView("Loading project maps…") }
@@ -325,7 +324,7 @@ struct WorkspaceCanvasView: View {
                 }
             }
         }.padding(5).background(AtlasTheme.background.opacity(0.94), in: RoundedRectangle(cornerRadius: 6))
-            .contextMenu { Button("Edit areas and membership…") { editingProjectID = id } }
+            .contextMenu { Button("Edit Areas…") { editingProjectID = id } }
     }
 
     private func coveragePopover(_ id: String, graph: ProjectGraphSnapshot) -> some View {
@@ -344,7 +343,7 @@ struct WorkspaceCanvasView: View {
     private var canvasControls: some View {
         VStack(alignment: .trailing, spacing: 10) {
             RelationshipFilterMenu()
-            HStack(spacing: 14) {
+            HStack(spacing: size.width <= 340 ? 8 : 14) {
                 Button { zoom(1 / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out").accessibilityLabel("Zoom out")
                 Text("\(Int(viewport.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 43)
                 Button { zoom(1.25) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in").accessibilityLabel("Zoom in")
@@ -352,7 +351,8 @@ struct WorkspaceCanvasView: View {
                 Button("Fit") { fit() }.help("Fit project scope (F with canvas focus)")
                 Button("Arrange") { store.workspace.arrange(scope: scope); fit() }.help("Arrange this scope; other projects keep their placement")
             }
-        }.buttonStyle(.plain).padding(12).background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(16)
+        }.fixedSize().buttonStyle(.plain).padding(size.width <= 340 ? 10 : 12)
+            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(size.width <= 340 ? 10 : 16)
     }
     private var connectionChooser: some View {
         VStack(alignment: .leading, spacing: 12) {

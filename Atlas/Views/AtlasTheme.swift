@@ -41,12 +41,17 @@ struct EmptyState: View {
     let icon: String
     let title: String
     let detail: String
+    var actionTitle: String? = nil
+    var action: (() -> Void)? = nil
     var body: some View {
         VStack(spacing: 14) {
             Image(systemName: icon).font(.system(size: 34, weight: .light)).foregroundStyle(AtlasTheme.accent)
             Text(title).font(.system(size: 21, weight: .semibold))
             Text(detail).font(.system(size: 13)).foregroundStyle(AtlasTheme.muted)
                 .multilineTextAlignment(.center).frame(maxWidth: 390)
+            if let actionTitle, let action {
+                Button(actionTitle, action: action).buttonStyle(.borderedProminent)
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
     }

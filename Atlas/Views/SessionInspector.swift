@@ -28,8 +28,8 @@ struct SessionInspector: View {
                     } label: {
                         Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                     }.buttonStyle(.plain)
-                        .accessibilityLabel(store.workspace.inspectorExpanded ? "Collapse session inspector" : "Expand session inspector")
-                        .help(store.workspace.inspectorExpanded ? "Restore the canvas beside this session" : "Expand this session; restore the sidebar with ⌘0")
+                        .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
+                        .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus session details (⌘⇧Return)")
                     Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                         .buttonStyle(.plain).accessibilityLabel("Hide session details").help("Hide details (⌘⇧W)")
                 }.padding(16)

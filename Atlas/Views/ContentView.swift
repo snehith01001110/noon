@@ -10,6 +10,7 @@ struct ContentView: View {
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
     @State private var launchDraft: TaskDraft?
+    @State private var editingProjectID: String?
     @State private var railResizeStart: Double?
     @State private var detailResizeStart: Double?
     @FocusState private var focusedDivider: String?
@@ -77,6 +78,9 @@ struct ContentView: View {
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store) }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store) }
+        .sheet(isPresented: Binding(get: { editingProjectID != nil }, set: { if !$0 { editingProjectID = nil } })) {
+            if let id = editingProjectID { GraphAreaEditor(projectID: id) }
+        }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -172,10 +176,12 @@ struct ContentView: View {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     agentSection("Live sessions", sessions: store.liveSessions.filter { !$0.isArchived && $0.state.isActive })
                     agentSection("History", sessions: store.liveSessions.filter { !$0.isArchived && !$0.state.isActive })
-                    let drafts = store.drafts.filter { draft in
+                    let availableDrafts = store.drafts.filter { draft in
                         WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: store.liveSessions)
-                            && (agentQuery.isEmpty || draft.title.localizedCaseInsensitiveContains(agentQuery)
-                                || (store.projects.first(where: { $0.id == draft.projectID })?.name.localizedCaseInsensitiveContains(agentQuery) == true))
+                    }
+                    let drafts = availableDrafts.filter { draft in
+                        agentQuery.isEmpty || draft.title.localizedCaseInsensitiveContains(agentQuery)
+                            || (store.projects.first(where: { $0.id == draft.projectID })?.name.localizedCaseInsensitiveContains(agentQuery) == true)
                     }
                     if !drafts.isEmpty {
                         Text("Drafts").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.top, 8)
@@ -186,14 +192,22 @@ struct ContentView: View {
                             }.buttonStyle(.plain)
                         }
                     }
-                    if store.liveSessions.allSatisfy(\.isArchived) && drafts.isEmpty {
-                        Text("Start a task to see an agent here and on its project map.")
-                            .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
+                    if agentQuery.isEmpty && store.liveSessions.allSatisfy(\.isArchived) && availableDrafts.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(store.liveSessions.isEmpty ? "No tasks yet" : "No visible tasks").font(.callout.weight(.medium))
+                            if realProjects.isEmpty {
+                                Text("Add a project to start a task.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                                Button("Add project…") { store.addProject() }.buttonStyle(.borderedProminent)
+                            } else {
+                                Button("New task…") { store.beginTask() }.buttonStyle(.borderedProminent)
+                                    .disabled(!store.runtimeReady)
+                            }
+                        }.padding(.vertical, 12)
                     }
                     if !agentQuery.isEmpty && drafts.isEmpty && !store.liveSessions.contains(where: {
                         !$0.isArchived && ($0.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: $0).localizedCaseInsensitiveContains(agentQuery))
                     }) {
-                        Text("No matching tasks. Try another search or check Removed.")
+                        Text("No matching tasks.")
                             .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
                     }
                     let removed = store.liveSessions.filter(\.isArchived)
@@ -206,7 +220,7 @@ struct ContentView: View {
                     }
                 }.padding(.horizontal, 10).padding(.bottom, 12)
             }
-            Text("Across all projects · closing details keeps agents running")
+            Text("Across all projects")
                 .font(.caption).foregroundStyle(AtlasTheme.muted).padding(12)
         }
     }
@@ -289,6 +303,8 @@ struct ContentView: View {
                             }.padding(.horizontal, 7).padding(.vertical, 4)
                                 .background(store.workspace.state.canvasScope == .project(id) ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
                                 .contextMenu {
+                                    Button("Edit Areas…") { editingProjectID = id }
+                                        .disabled(!store.runtimeReady || graph?.snapshot == nil)
                                     Button(collapsed.contains(id) ? "Expand on map" : "Collapse on map") {
                                         if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
                                     }

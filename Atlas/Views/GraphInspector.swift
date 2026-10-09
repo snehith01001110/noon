@@ -24,7 +24,8 @@ struct GraphInspector: View {
                 Spacer()
                 Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
                     Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }.buttonStyle(.plain).accessibilityLabel(store.workspace.inspectorExpanded ? "Collapse graph inspector" : "Expand graph inspector")
+                }.buttonStyle(.plain).accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
+                    .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus graph details (⌘⇧Return)")
                 Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                     .buttonStyle(.plain).accessibilityLabel("Hide graph details")
             }.padding(16)
@@ -130,7 +131,7 @@ struct GraphInspector: View {
                     Text("Origin: \(area.origin ?? "unavailable") · \(area.kind.rawValue)")
                         .foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                 }
-                Button("Edit areas and membership…") { editingAreas = true }
+                Button("Edit Areas…") { editingAreas = true }
             }
         }
         Text(workspaceOnly ? "Unmatched workspace files" : "Files (\(area?.fileCount ?? 0))").font(.headline)
