@@ -50,3 +50,20 @@ slot recovery and actual reviewed B4.A upgrade/downgrade. Controlled live
 background diagnostic finishes under existing two-second deadline; no added
 background observer defect established. Owned Rust2 and strict Clippy PASS.
 Full frozen gate, signed runtime/native acceptance and fresh review pending.
+
+Frozen97c641baf242ddd72ffbb33abced383f6ae2e4c9, own Git source304/fresh target
+in build/L08A15aEvidence; all17 actual archives verified. Parent full gate and
+fresh independent /root/l08a15_review full gate are running; no final PASS yet.
+Signed private L08A15A signature/embedded893254 exact; default-ID staging matches
+and is signature-verified, not promoted/launched. Native23 PASS in
+build/L08A15NativeEvidence/result.json: exact historical/current proof/history,
+PID/cwd/input once, navigation/unsent input, StopSessionsQuit/restart/noauto,
+clean original sources/Locked registration/filesystem identities, production
+unchanged. First live Quit had16 seconds after blocked observation: preserved
+and excluded from blocked-at-Quit claim. Immediate repeated native Quit during
+two actual blocked diagnostic processes closes all own app/runtime/Git in0.243s,
+before5s timeout, configurations restored only after closure. All owned native
+processes closed. Fresh review separately reproduced inherited A16 initial
+preflight validation blocking control5s; separately tracked open, not accepted.
+Parent may take that one bounded implementation while immutable A15 acceptance
+finishes; parent remains sole mutable implementation agent.
