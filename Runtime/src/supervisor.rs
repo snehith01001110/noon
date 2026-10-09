@@ -46,21 +46,25 @@ pub enum Event {
     },
 }
 
-struct OwnedChild {
+struct ChildState {
     child: Box<dyn portable_pty::Child + Send + Sync>,
+    exit_code: Option<u32>,
+}
+struct OwnedChild {
+    state: Arc<Mutex<ChildState>>,
     pid: i32,
-    reaped: bool,
-    lifetime: Arc<Mutex<bool>>,
     terminal: Arc<File>,
 }
 impl OwnedChild {
     fn signal(&self, signal: i32) {
-        // This PID is an owned, unreaped child: never a PID read from persisted state.
-        if !self.reaped {
-            signal_owned(self.pid, self.terminal.as_raw_fd(), &self.lifetime, signal);
-        }
+        // This PID is an owned child; reaping and signaling share the same lock.
+        signal_owned(self.pid, self.terminal.as_raw_fd(), &self.state, signal);
     }
     fn exited(&self) -> Result<bool> {
+        let state = self.state.lock().unwrap();
+        if state.exit_code.is_some() {
+            return Ok(true);
+        }
         let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
         let result = unsafe {
             libc::waitid(
@@ -76,25 +80,46 @@ impl OwnedChild {
         Ok(unsafe { info.si_pid() } != 0)
     }
     fn reap(&mut self) -> Result<u32> {
-        // Kill remaining members before reaping the group leader, preventing PID reuse races.
-        self.signal(libc::SIGKILL);
-        let mut reaped = self.lifetime.lock().unwrap();
-        let code = self.child.wait()?.exit_code();
-        self.reaped = true;
-        *reaped = true;
+        let mut state = self.state.lock().unwrap();
+        if let Some(code) = state.exit_code {
+            return Ok(code);
+        }
+        // Kill group members before reaping the leader, preventing PID reuse races.
+        signal_unreaped(self.pid, self.terminal.as_raw_fd(), libc::SIGKILL);
+        let code = state.child.wait()?.exit_code();
+        state.exit_code = Some(code);
         Ok(code)
     }
 }
 impl Drop for OwnedChild {
     fn drop(&mut self) {
-        if !self.reaped {
-            // Error unwinding cannot deliver the remaining terminal bytes. Kill
-            // first, then flush the owned terminal so Darwin exit-drain cannot
-            // leave an unreapable child behind a dropped output receiver.
-            self.signal(libc::SIGKILL);
-            discard_pending_output(&self.terminal);
-            let _ = self.reap();
+        // Error unwinding cannot deliver remaining bytes. A bounded discard/reap
+        // prevents Darwin exit-drain from waiting on a dropped output receiver.
+        let _ = reap_undeliverable(self.pid, &self.terminal, &self.state);
+    }
+}
+
+fn reap_undeliverable(pid: i32, terminal: &File, state: &Mutex<ChildState>) -> Result<()> {
+    let deadline = Instant::now() + Duration::from_millis(500);
+    loop {
+        {
+            let mut state = state.lock().unwrap();
+            if state.exit_code.is_some() {
+                return Ok(());
+            }
+            // Serialize kill, discard and exact-child reaping. Repeated discard
+            // covers bytes queued while the first kill is still being delivered.
+            signal_unreaped(pid, terminal.as_raw_fd(), libc::SIGKILL);
+            discard_pending_output(terminal);
+            if let Some(status) = state.child.try_wait()? {
+                state.exit_code = Some(status.exit_code());
+                return Ok(());
+            }
         }
+        if Instant::now() >= deadline {
+            bail!("Owned terminal child did not finish after bounded shutdown");
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -113,9 +138,9 @@ fn discard_pending_output(terminal: &File) {
         libc::tcflush(terminal.as_raw_fd(), libc::TCIOFLUSH);
     }
 }
-fn signal_owned(pid: i32, terminal_fd: i32, lifetime: &Mutex<bool>, signal: i32) {
-    let reaped = lifetime.lock().unwrap();
-    if !*reaped {
+fn signal_owned(pid: i32, terminal_fd: i32, state: &Mutex<ChildState>, signal: i32) {
+    let state = state.lock().unwrap();
+    if state.exit_code.is_none() {
         signal_unreaped(pid, terminal_fd, signal);
     }
 }
@@ -312,12 +337,14 @@ fn run_owned() -> Result<()> {
     let child = pair.slave.spawn_command(command)?;
     drop(launch_lock);
     let pid = child.process_id().context("PTY child has no PID")? as i32;
-    let lifetime = Arc::new(Mutex::new(false));
-    let mut owned = OwnedChild {
+    let state = Arc::new(Mutex::new(ChildState {
         child,
+        exit_code: None,
+    }));
+    let watchdog_state = Arc::clone(&state);
+    let mut owned = OwnedChild {
+        state,
         pid,
-        reaped: false,
-        lifetime: Arc::clone(&lifetime),
         terminal: Arc::clone(&terminal),
     };
     // On Darwin, closing the final slave can discard unread terminal bytes.
@@ -343,15 +370,20 @@ fn run_owned() -> Result<()> {
         }
         closed.store(true, Ordering::SeqCst);
         // Independent watchdog: stdout backpressure must not defeat parent-death cleanup.
-        signal_owned(pid, watchdog_terminal.as_raw_fd(), &lifetime, libc::SIGTERM);
+        signal_owned(
+            pid,
+            watchdog_terminal.as_raw_fd(),
+            &watchdog_state,
+            libc::SIGTERM,
+        );
         std::thread::sleep(Duration::from_millis(750));
-        // The parent may have stopped reading stdout entirely. Its exact child
-        // must still finish even if the bounded reader/output queues are full.
-        // Serialize kill/flush with reaping; never flush a normally reaped child.
-        let reaped = lifetime.lock().unwrap();
-        if !*reaped {
-            signal_unreaped(pid, watchdog_terminal.as_raw_fd(), libc::SIGKILL);
-            discard_pending_output(&watchdog_terminal);
+        // Reap independently of stdout: a dead but unreaped leader would remain
+        // while the main thread is blocked delivering output to a missing parent.
+        if reap_undeliverable(pid, &watchdog_terminal, &watchdog_state).is_err() {
+            // Delivery is impossible and bounded exact-child cleanup failed.
+            // Exit this supervisor to release all PTY descriptors, including
+            // reader/writer threads blocked behind undeliverable queues.
+            std::process::exit(1);
         }
     });
     let (output_tx, output_rx) = mpsc::sync_channel(64);

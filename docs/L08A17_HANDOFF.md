@@ -113,3 +113,20 @@ direct failures and real runtime death, restart/interrupted identity/history/sou
 preservation. Failed fixtures are retained; PID-file readiness waits for complete
 decimal content. Combined expected1005, signed231; all required gates pending on the
 new freeze, with before/after evidence retained.
+
+First cleanup freeze dc5a750/source316 passes strict lint/build but is NOT ACCEPTED.
+All four new tests reproduce failures on actual signed E (two timeouts and two live
+Darwin exit-drain children); original fixtures retained. On dc5 two pass, saturated
+EOF leaves an unreaped zombie, and real runtime death still intermittently leaves
+exit-drain. Independent direct/actual controls corroborate the one-flush race.
+Logs build/L08A17bEvidence/shutdown-before-E.log and focused-test_terminal_shutdown.py.log.
+
+Next repair shares exact child plus cached completion code under one ownership
+mutex. Watchdog and main cannot signal/reap concurrently or inspect a reused PID.
+Only undeliverable parent-loss/error teardown repeats kill/terminal discard and
+nonblocking exact-child reaping for at most500ms, covering bytes queued while kill
+is delivered. Main normal completion still preserves output and existing drain.
+The independent watchdog reaps even when main stdout delivery is blocked. If this
+bounded cleanup fails, the private supervisor exits with failure to release every
+PTY descriptor/thread; it does not signal anything beyond its owned child/group.
+All output/control/shutdown/regression/native/review checks pending fresh freeze.
