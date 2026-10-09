@@ -42,4 +42,11 @@ Unix lock opens refuse symlinks; payload writes require the same regular, singly
 linked inode at the lock path. This closes the contended-wait replacement gap while
 retaining bounded waits, permanent-error propagation and existing parent behavior.
 
+L08.A14 separates Unix existing-file opens from exclusive first creation. A
+competing creator's `EEXIST` reopens the existing file with a bounded handshake;
+other I/O failures propagate. Each attempt revalidates the anchored parent and
+historical ownership. Lock inode, no-follow, single-link, post-flock validation
+and same-descriptor payload guarantees remain. Simultaneous first-acquirer and
+independent-private-runtime creation regressions cover this macOS race.
+
 `Runtime/vendor/iso-code` is now the supported Atlas-owned in-repository library. The patches above describe historical changes already incorporated in this source, not a prescription to overwrite later maintained edits. Preserve upstream attribution, MIT/Apache licenses and regression tests. The lifecycle contract and bounded implementation/review records live in `docs/ISO_LIFECYCLE_CONTRACT.md` and the worktable. Current general-purpose GC/setup/attach/delete remain unexposed; new cleanup requires its separate ownership/destructive-operation review.
