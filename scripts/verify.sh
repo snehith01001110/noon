@@ -16,6 +16,7 @@ python3 scripts/test_repository_identity.py
 python3 scripts/test_operation_lock.py
 python3 scripts/test_workspace_ownership.py
 python3 scripts/test_workspace_inspection.py
+python3 scripts/test_inspection_shutdown.py
 python3 scripts/test_task_scope.py
 python3 scripts/test_graph.py
 python3 scripts/test_js_graph.py

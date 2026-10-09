@@ -37,7 +37,7 @@ enum Message {
     Workspace(String, Result<crate::repository_identity::Worktree>),
     Session(String, Event),
     Lost(String),
-    Inspection(Response),
+    Inspection(u64, Response),
     /// The merge worker (an attempt or startup recovery) finished.
     Merged,
 }
@@ -80,7 +80,8 @@ struct Server {
     dir: PathBuf,
     runners: HashMap<String, Runner>,
     tx: mpsc::SyncSender<Message>,
-    inspections: usize,
+    inspections: HashMap<u64, crate::inspection::Job>,
+    next_inspection: u64,
     graph_index: Arc<crate::graph_index::GraphIndex>,
     /// One merge attempt or recovery at a time, off the control loop.
     merging: bool,
@@ -655,7 +656,7 @@ impl Server {
             bail!("unsupported protocol version");
         }
         protocol::nonempty(&request.id, "request id", 128)?;
-        if self.inspections >= 2 {
+        if self.inspections.len() >= 2 {
             bail!("Two repository inspections are already in progress; refresh shortly");
         }
         if request.method == "session.workspace.inspect" {
@@ -670,15 +671,10 @@ impl Server {
                 crate::repository_identity::load_record(&self.db.0, &session.project_id);
             let binding = crate::workspace_lifecycle::binding(&self.db.0, &params.id);
             let data = self.dir.clone();
-            let tx = self.tx.clone();
             let id = request.id.clone();
-            std::thread::spawn(move || {
-                let result =
-                    crate::workspace_lifecycle::inspect(session, repository, binding, &data);
-                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+            return self.queue_inspection(id, move || {
+                crate::workspace_lifecycle::inspect(session, repository, binding, &data)
             });
-            self.inspections += 1;
-            return Ok(());
         }
         if matches!(
             request.method.as_str(),
@@ -692,20 +688,16 @@ impl Server {
             )?;
             let configuration =
                 crate::graph_config::Configuration::read(&self.db, query.project_id())?;
-            let tx = self.tx.clone();
             let id = request.id.clone();
             let index = self.graph_index.clone();
-            std::thread::spawn(move || {
-                let result = index.inspect_configured(
+            return self.queue_inspection(id, move || {
+                index.inspect_configured(
                     query,
                     Path::new(&root),
                     Path::new(&common),
                     &configuration,
-                );
-                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+                )
             });
-            self.inspections += 1;
-            return Ok(());
         }
         if request.method == "session.integration.preflight" {
             #[derive(Deserialize)]
@@ -733,24 +725,14 @@ impl Server {
                 .filter(|s| s.project_id == session.project_id)
                 .map(|s| PathBuf::from(s.workspace))
                 .collect();
-            let tx = self.tx.clone();
             let id = request.id.clone();
-            std::thread::spawn(move || {
-                let result = (|| {
-                    identity.validate()?;
-                    let result = crate::integration::preflight(
-                        session,
-                        &identity,
-                        p.target_ref,
-                        workspaces,
-                    )?;
-                    identity.validate()?;
-                    Ok(result)
-                })();
-                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+            return self.queue_inspection(id, move || {
+                identity.validate()?;
+                let result =
+                    crate::integration::preflight(session, &identity, p.target_ref, workspaces)?;
+                identity.validate()?;
+                Ok(result)
             });
-            self.inspections += 1;
-            return Ok(());
         }
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -766,14 +748,10 @@ impl Server {
                 [&p.id],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )?;
-            let tx = self.tx.clone();
             let id = request.id.clone();
-            std::thread::spawn(move || {
-                let result = code_map::index(&p.id, Path::new(&root), Path::new(&common));
-                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+            return self.queue_inspection(id, move || {
+                code_map::index(&p.id, Path::new(&root), Path::new(&common))
             });
-            self.inspections += 1;
-            return Ok(());
         }
         let session = self.db.session(&p.id)?;
         if session.state == "preparing" {
@@ -788,20 +766,34 @@ impl Server {
         if patch && p.file_id.is_none() {
             bail!("missing file_id");
         }
-        let tx = self.tx.clone();
         let id = request.id.clone();
-        std::thread::spawn(move || {
-            let result = (|| {
-                let review = review::Review::new(session, Path::new(&common))?;
-                if patch {
-                    review.patch(p.file_id.as_deref().unwrap())
-                } else {
-                    review.summary()
-                }
-            })();
-            let _ = tx.send(Message::Inspection(Response::new(id, result)));
-        });
-        self.inspections += 1;
+        self.queue_inspection(id, move || {
+            let review = review::Review::new(session, Path::new(&common))?;
+            if patch {
+                review.patch(p.file_id.as_deref().unwrap())
+            } else {
+                review.summary()
+            }
+        })
+    }
+    fn queue_inspection(
+        &mut self,
+        id: String,
+        operation: impl FnOnce() -> Result<Value> + Send + 'static,
+    ) -> Result<()> {
+        let key = self.next_inspection;
+        self.next_inspection = key
+            .checked_add(1)
+            .context("Inspection identity exhausted")?;
+        let tx = self.tx.clone();
+        let job = crate::inspection::Job::spawn(move || {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(operation))
+                .unwrap_or_else(|_| {
+                    Err(anyhow::anyhow!("Repository inspection ended unexpectedly"))
+                });
+            let _ = tx.send(Message::Inspection(key, Response::new(id, result)));
+        })?;
+        self.inspections.insert(key, job);
         Ok(())
     }
     fn event(&mut self, id: &str, event: Event) -> Result<()> {
@@ -914,6 +906,9 @@ impl Server {
         self.db.save_session(&session)
     }
     fn shutdown(&mut self, messages: &mpsc::Receiver<Message>) -> Result<()> {
+        for job in self.inspections.values() {
+            job.cancel();
+        }
         let ids: Vec<_> = self.runners.keys().cloned().collect();
         for id in ids {
             let runner = self.runners.get_mut(&id).unwrap();
@@ -950,6 +945,9 @@ impl Server {
         self.shutdown_fallback()
     }
     fn shutdown_fallback(&mut self) -> Result<()> {
+        for job in self.inspections.values() {
+            job.cancel();
+        }
         // Signal all children first, then reap. Workspaces are always retained.
         for runner in self.runners.values_mut() {
             if let Some(input) = &runner.input {
@@ -958,6 +956,7 @@ impl Server {
         }
         let ids: Vec<_> = self.runners.keys().cloned().collect();
         self.runners.clear();
+        self.cancel_inspections();
         for id in ids {
             let mut session = self.db.session(&id)?;
             session.state = "interrupted".into();
@@ -968,6 +967,15 @@ impl Server {
             self.db.save_session(&session)?;
         }
         Ok(())
+    }
+    fn cancel_inspections(&mut self) {
+        for job in self.inspections.values() {
+            job.cancel();
+        }
+        for job in self.inspections.values() {
+            job.drain_commands();
+        }
+        self.inspections.clear();
     }
     fn import_legacy(&mut self, value: &Value) -> Result<Value> {
         #[derive(Deserialize)]
@@ -1142,7 +1150,8 @@ pub fn run() -> Result<()> {
         dir,
         runners: HashMap::new(),
         tx,
-        inspections: 0,
+        inspections: HashMap::new(),
+        next_inspection: 0,
         merging: false,
     };
     // Classify merges left unfinished by a previous runtime before accepting new ones.
@@ -1200,8 +1209,10 @@ pub fn run() -> Result<()> {
                 ))?;
             }
             Ok(Message::Merged) => server.merging = false,
-            Ok(Message::Inspection(response)) => {
-                server.inspections = server.inspections.saturating_sub(1);
+            Ok(Message::Inspection(key, response)) => {
+                if let Some(job) = server.inspections.remove(&key) {
+                    job.finish();
+                }
                 responses
                     .try_send(response)
                     .context("client is not consuming review responses")?;
