@@ -92,3 +92,24 @@ fast-command output is discarded before reader startup; it does not claim the
 retained controlling-terminal positive child is fully reaped before reading. The
 shipping read/drain contract is unchanged. This is a declared documentation-only
 correction after frozen588; all shipping/test inputs remain identical.
+
+Independent shutdown finding: both frozen588 and the actual historical signed E74ea
+leave a noisy SIGTERM-ignoring owned child in Darwin exit-drain after output becomes
+undeliverable. Three direct supervisor controls (broken stdout plus EOF, saturated
+stdout plus EOF, invalid control plus closed stdout), watchdog with unread stdout,
+and actual serve-to-noisy-session followed by SIGKILL of the exact private runtime
+reproduce it. All exact owned probe processes were subsequently closed; first logs
+and fixtures remain in FinalReviewEvidence. This is pre-existing, not introduced
+by retaining the slave. Frozen588 full1001 and private signed A build are historical
+checks, not acceptance; pre-A17 staging remains ineligible.
+
+The bounded repair holds an owned CLOEXEC terminal File in Arc through watchdog
+cleanup. Only parent-loss/error teardown kills the exact unreaped child and flushes
+its undeliverable terminal queue before waiting. Watchdog kill/flush is serialized
+with reaping; a normally reaped child is never flushed. Natural output drain and
+its500ms cap are unchanged. Actual Darwin process closure, not just signal dispatch,
+must be proved before acceptance. Four permanent shutdown checks cover the three
+direct failures and real runtime death, restart/interrupted identity/history/source
+preservation. Failed fixtures are retained; PID-file readiness waits for complete
+decimal content. Combined expected1005, signed231; all required gates pending on the
+new freeze, with before/after evidence retained.

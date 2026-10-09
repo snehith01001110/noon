@@ -51,13 +51,13 @@ struct OwnedChild {
     pid: i32,
     reaped: bool,
     lifetime: Arc<Mutex<bool>>,
-    terminal_fd: i32,
+    terminal: Arc<File>,
 }
 impl OwnedChild {
     fn signal(&self, signal: i32) {
         // This PID is an owned, unreaped child: never a PID read from persisted state.
         if !self.reaped {
-            signal_owned(self.pid, self.terminal_fd, &self.lifetime, signal);
+            signal_owned(self.pid, self.terminal.as_raw_fd(), &self.lifetime, signal);
         }
     }
     fn exited(&self) -> Result<bool> {
@@ -88,21 +88,45 @@ impl OwnedChild {
 impl Drop for OwnedChild {
     fn drop(&mut self) {
         if !self.reaped {
+            // Error unwinding cannot deliver the remaining terminal bytes. Kill
+            // first, then flush the owned terminal so Darwin exit-drain cannot
+            // leave an unreapable child behind a dropped output receiver.
+            self.signal(libc::SIGKILL);
+            discard_pending_output(&self.terminal);
             let _ = self.reap();
         }
+    }
+}
+
+fn duplicate_terminal(fd: i32) -> Result<File> {
+    let duplicate = unsafe { libc::fcntl(fd, libc::F_DUPFD_CLOEXEC, 0) };
+    if duplicate < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    Ok(unsafe { File::from_raw_fd(duplicate) })
+}
+
+fn discard_pending_output(terminal: &File) {
+    // Only parent loss/error cleanup calls this; normal exits preserve queued
+    // output. The owned descriptor cannot refer to a subsequently reused TTY.
+    unsafe {
+        libc::tcflush(terminal.as_raw_fd(), libc::TCIOFLUSH);
     }
 }
 fn signal_owned(pid: i32, terminal_fd: i32, lifetime: &Mutex<bool>, signal: i32) {
     let reaped = lifetime.lock().unwrap();
     if !*reaped {
-        unsafe {
-            let foreground = libc::tcgetpgrp(terminal_fd);
-            if foreground > 0 && libc::getsid(foreground) == pid {
-                libc::kill(-foreground, signal);
-            }
-            libc::kill(-pid, signal);
-            libc::kill(pid, signal);
+        signal_unreaped(pid, terminal_fd, signal);
+    }
+}
+fn signal_unreaped(pid: i32, terminal_fd: i32, signal: i32) {
+    unsafe {
+        let foreground = libc::tcgetpgrp(terminal_fd);
+        if foreground > 0 && libc::getsid(foreground) == pid {
+            libc::kill(-foreground, signal);
         }
+        libc::kill(-pid, signal);
+        libc::kill(pid, signal);
     }
 }
 fn emit(event: Event) -> Result<()> {
@@ -283,30 +307,28 @@ fn run_owned() -> Result<()> {
     if iso_code::restricted::created_owner(&owner_record.intent)? != owner_record {
         anyhow::bail!("Atlas ownership changed during provider probes; workspace retained");
     }
+    let terminal_fd = pair.master.as_raw_fd().context("PTY has no descriptor")?;
+    let terminal = Arc::new(duplicate_terminal(terminal_fd)?);
     let child = pair.slave.spawn_command(command)?;
     drop(launch_lock);
     let pid = child.process_id().context("PTY child has no PID")? as i32;
     let lifetime = Arc::new(Mutex::new(false));
-    let terminal_fd = pair.master.as_raw_fd().context("PTY has no descriptor")?;
     let mut owned = OwnedChild {
         child,
         pid,
         reaped: false,
         lifetime: Arc::clone(&lifetime),
-        terminal_fd,
+        terminal: Arc::clone(&terminal),
     };
     // On Darwin, closing the final slave can discard unread terminal bytes.
     // Keep our slave alive through the bounded drain, including very short
     // children that finish before the output reader gets scheduled.
     let reader = pair.master.try_clone_reader()?;
-    let readiness_fd = unsafe { libc::fcntl(terminal_fd, libc::F_DUPFD_CLOEXEC, 0) };
-    if readiness_fd < 0 {
-        return Err(std::io::Error::last_os_error().into());
-    }
-    let readiness = unsafe { File::from_raw_fd(readiness_fd) };
+    let readiness = duplicate_terminal(terminal_fd)?;
     let mut writer = pair.master.take_writer()?;
     let disconnected = Arc::new(AtomicBool::new(false));
     let closed = Arc::clone(&disconnected);
+    let watchdog_terminal = Arc::clone(&terminal);
     let (control_tx, control_rx) = mpsc::sync_channel(32);
     std::thread::spawn(move || {
         while let Ok(Some(frame)) = read_frame(&mut input) {
@@ -321,9 +343,16 @@ fn run_owned() -> Result<()> {
         }
         closed.store(true, Ordering::SeqCst);
         // Independent watchdog: stdout backpressure must not defeat parent-death cleanup.
-        signal_owned(pid, terminal_fd, &lifetime, libc::SIGTERM);
+        signal_owned(pid, watchdog_terminal.as_raw_fd(), &lifetime, libc::SIGTERM);
         std::thread::sleep(Duration::from_millis(750));
-        signal_owned(pid, terminal_fd, &lifetime, libc::SIGKILL);
+        // The parent may have stopped reading stdout entirely. Its exact child
+        // must still finish even if the bounded reader/output queues are full.
+        // Serialize kill/flush with reaping; never flush a normally reaped child.
+        let reaped = lifetime.lock().unwrap();
+        if !*reaped {
+            signal_unreaped(pid, watchdog_terminal.as_raw_fd(), libc::SIGKILL);
+            discard_pending_output(&watchdog_terminal);
+        }
     });
     let (output_tx, output_rx) = mpsc::sync_channel(64);
     let child_done = Arc::new(AtomicBool::new(false));

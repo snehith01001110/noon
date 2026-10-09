@@ -11,6 +11,7 @@ cargo test --locked --manifest-path Runtime/Cargo.toml
 cargo test --locked --manifest-path Runtime/vendor/iso-code/Cargo.toml
 cargo build --locked --manifest-path Runtime/Cargo.toml
 python3 scripts/test_runtime.py
+python3 scripts/test_terminal_shutdown.py
 python3 scripts/test_codex_activity.py
 python3 scripts/test_git_activity.py
 python3 scripts/test_integration.py
