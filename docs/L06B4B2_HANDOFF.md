@@ -96,3 +96,13 @@ after-prepare ISO refusal/restart/original-proof explicit retry, and completed
 no-op conflict refusal. No timing sleeps guess readiness in the first control.
 New freeze/source318 and full1063/signed/native/fresh independent re-review required.
 Earlier first candidate diagnostic correction is separate from this real finding.
+
+Frozen897 historical focused161 PASS: adoption55 +already-owned47 +Runtime55
++terminal shutdown4; independent R1 still rejects this candidate. Parent paired new
+R1 controls on897: two late controls FAIL, completed existing-conflict refusal PASS;
+original logs/two additional failed fixtures retained in bEvidence/R1-before-897.
+New080/source318 immutable manifest19429a14, strict Clippy/build PASS; parent
+focused58 plus affected suites, parent full1063/all19 and fresh independent full
+underway. Both parent/independent Runtime125 completed before private signed B xcode
+build starts. Exact independent original probes and extra3 boundaries PASS on080.
+Actual signed/private native/staging/final independent acceptance still pending.
