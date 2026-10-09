@@ -130,8 +130,56 @@ private actor FixtureActivityLoader: ActivityLoading {
     for _ in 0..<rounds { coordinator.tick(); try await idle(coordinator.queue) }
 }
 
+@MainActor private func editorDismissalMembership() async throws {
+    for scenario in ["visible", "hidden", "other project"] {
+        let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader)
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        workspace.update(projectIDs: ["p", "q"], sessions: [])
+        coordinator.update(projectIDs: ["p", "q"], sessions: [])
+        try await idle(coordinator.queue)
+        let area = "dir:p:Lg", selectedProject = scenario == "other project" ? "q" : "p"
+        workspace.select(.area(projectID: selectedProject, areaID: "dir:\(selectedProject):Lg"))
+        if selectedProject == "q" {
+            coordinator.setExpandedAreas(["dir:q:Lg"], projectID: "q")
+            try await idle(coordinator.queue)
+        }
+        // Hold the first uncached page so early dismissal cannot be masked by completed inventory.
+        let first = GraphPageKey(projectID: "p", revision: "r1", areaID: area, cursor: nil)
+        let second = GraphPageKey(projectID: "p", revision: "r1", areaID: area, cursor: "next")
+        await loader.set(.files(first), value: page(first, total: 2, next: "next"))
+        await loader.set(.files(second), value: page(second, files: [Data("b.js".utf8).base64EncodedString()], total: 2))
+        await loader.hold(.files(first))
+        if scenario == "hidden" { workspace.hideDetails() }
+        coordinator.setExpandedAreas([area], projectID: "p")
+        try await started(loader, .files(first))
+        let selection = workspace.state.selection
+        coordinator.restoreAreaMembershipAfterEditing(projectID: "p")
+        await loader.release(.files(first)); try await idle(coordinator.queue)
+        try await settle(coordinator, rounds: 5)
+        let history = await loader.stats().history
+        if scenario == "visible" {
+            try check(history.contains(.files(second)), "editor dismissal stopped visible inspector pagination")
+            try check(coordinator.memberships["p"]?.filesByArea[area]?.count == 2 &&
+                      coordinator.memberships["p"]?.completeAreas.contains(area) == true,
+                      "visible inspector membership did not finish after editor dismissal")
+        } else {
+            try check(!history.contains(.files(second)), "dismissal requested files for a hidden or unrelated inspector")
+            if scenario == "other project" {
+                try check(coordinator.memberships["q"]?.completeAreas.contains("dir:q:Lg") == true,
+                          "closing another project's editor lost visible inspector membership")
+            }
+        }
+        try check(workspace.state.selection == selection && workspace.sessions.isEmpty,
+                  "editor dismissal changed selection or session ownership")
+        coordinator.shutdown()
+        print("PASS editor dismissal membership: \(scenario)")
+    }
+}
+
 @main struct InspectionCoordinatorFixture {
     @MainActor static func main() async throws {
+        try await editorDismissalMembership()
         try await queueFixtures()
         try await cacheFixtures()
         try await activityFixtures()

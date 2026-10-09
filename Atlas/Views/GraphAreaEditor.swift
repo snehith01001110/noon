@@ -128,7 +128,7 @@ struct GraphAreaEditor: View {
                 roleChoice = configuration?.roles[id]?.rawValue ?? ""
             }
             .onChange(of: graph?.revision) { _, _ in requestFiles() }
-            .onDisappear { store.inspections.setExpandedAreas([], projectID: projectID) }
+            .onDisappear { store.inspections.restoreAreaMembershipAfterEditing(projectID: projectID) }
             .confirmationDialog("Reset logical areas and assignments? Files remain on disk.", isPresented: $confirmingReset) {
                 Button("Reset grouping", role: .destructive) { save(.object(["op": .string("reset")])) }
             }

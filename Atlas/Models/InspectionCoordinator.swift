@@ -272,6 +272,18 @@ final class InspectionCoordinator: ObservableObject {
         tick()
     }
 
+    func restoreAreaMembershipAfterEditing(projectID: String) {
+        let areas: Set<String>
+        if workspace.detailsVisible,
+           case .area(let selectedProject, let areaID) = workspace.state.selection,
+           selectedProject == projectID {
+            areas = [areaID]
+        } else {
+            areas = []
+        }
+        setExpandedAreas(areas, projectID: projectID)
+    }
+
     /// One timer calls this; redraws do not create tasks or queues.
     func tick(now: Date = Date()) {
         pumpActivityRecovery()
