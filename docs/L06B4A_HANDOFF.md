@@ -53,3 +53,27 @@ The reviewer separately reproduced inherited admitted diagnostic processes
 surviving runtime shutdown on both3a5 and actual signed B3. Priority A15 is open
 in docs/L08A15_HANDOFF.md and LAUNCH_AUDIT; repair it before broader B4 recovery.
 This bounded inspection phase does not establish shutdown ownership acceptance.
+
+Repaired frozen f28f10ad9788a673d2adbd3a3c7c9d15fc2daf01, own source302
+inputs/fresh target in build/L06B4a3Evidence. Targeted50 PASS (inspection18,
+ownership15, identity17); actual signed runtime114 PASS (operation2, inspection18,
+ownership15, identity17, Git21, integration41), all16 archive hashes verified.
+Private native24 assertions PASS in build/L06B4ANativeEvidence/result.json;
+actual older signed B3 history/proof absence retained, new proof/PID/unsent input
+through project/area/history, stop/Quitwait, read-only actual runtime inspection,
+controlled restart exact retained snapshot/no auto start, all owned processes
+closed and production PID/start unchanged. First inspection harness order
+assertion excluded with script/log retained; corrected exact keyed Session and
+complete unchanged snapshot proved the cause. Private bundle L06B4A3 and default
+ID staging L06B4ACurrent signature/hash verified; fd4583212fc09919f0e7ec27fc63457bfd21c418223093a242c909f8e35947ae.
+Staging not promoted or launched. Full parent/reviewer gates remain running.
+
+Fresh reviewer independently closed R1 with root/admin during-copy controls and
+verified actual signed26 checks. First repaired full rejected one Codex launch
+before Session/creation with generic capability refusal; cause unestablished.
+All original logs retained; 5/5 candidate and 5/5 actual B3 diagnostic controls
+pass without erasing it. Separate unchanged-source settled full is running.
+A tooling interruption also did not pass the gate; reviewer resumed verification.
+No bounded PASS claimed until its final report. Parent now takes separate
+priority A15 implementation while this immutable inspection foundation finishes
+acceptance; one mutable implementation checkout/agent.
