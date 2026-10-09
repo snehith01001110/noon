@@ -83,3 +83,35 @@ actual signed160, private native and repaired independent review remain required
 Initial ac8 full and signed A build are retained nonacceptance evidence; never
 promote that candidate. Native private history/Creating fixtures were created by
 actual signed reviewed A16 at their original paths; no live preparer remains.
+
+Frozen repaired source653c803887e0b462ff4529650a6e2f6c84736c53: parent new35
+PASS/all18 actual archives/no required skips; causal priorac8 seven failures retained.
+Actual signed private B deep strict signature PASS, runtime
+bc520ffbdb4bcba0bf0c1ffa2625b6706a45243301ca20f6a6e6a28f41ac99e8.
+Original-path actual A16 Creating fixture recovery on signed B passed23 assertions;
+native presentation/navigation/requested read-only Check merge/restart passed23,
+with entire after-recovery DB/ISO/lock snapshots unchanged. Failed Session remains
+failed; no provider start or native recovery-control claim. Original base20eb478
+and legacy owner/date/UUID/history/output/draft/actual Locked worktree retained.
+All owned GUI/CLI/diagnostic PIDs closed; production5372 unchanged. Evidence
+build/L06B4B1NativeEvidence/after-cli.json/result.json/verify_native.py and screenshots.
+First tuple/list evidence shape assertion and immediate restart procNotFound
+capture were corrected and first logs/limitations retained; no runtime finding.
+
+Daemon restart lost PTY/reviewer handles, but all four exact running full/signed
+launchers survived under PPID1. Parent checked actual lineage/logs and preserved
+the runs; fresh none-context final reviewer /root/l06b4b1_final_review independently
+inspects exact frozen source and prior reviewer-owned gate/probes, adding own
+actual-signed focused4 probes. Prior reviewer own653 and signedB seven R1/R2/extra
+ownership probes PASS. Parent full972/independent972/signed160 remain pending.
+Initial ac8 parent full964 passed but source NOT ACCEPTED because requiredR1/R2;
+no aggregate pass erases those independently reproduced findings. Default-ID
+staging build may be prepared, never launched/promoted before final review.
+
+Existing verification harness limitation: macOS Foundation temporaryDirectory
+ignores explicit campaign TMPDIR, confirmed by a read-only Swift probe. Some
+Core/Terminal/application Swift tests use isolated OS temp fixtures, although
+B1 Python/migration/native fixtures stay under Atlas. No real repository/data is
+used; fixture cleanup is test-owned. Do not claim every pre-existing fixture
+stayed inside Atlas. L11.B4 test-only explicit-root repair is exact next before
+further campaign implementation, preserving the original gates and caveat.
