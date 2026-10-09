@@ -42,4 +42,4 @@ Native `build/L06B1Evidence/native/result.json` PASS: original legacy project in
 
 Reviewer own frozen-b4 runtime122/ISO222/format/strict-Clippy/integration41/identity17 and six independently authored replacement/rewiring/unsafe-lock/contended-supervisor/requested-recovery probes PASS. Final verdict PASS after assessment of final g/native evidence, no open required source findings. Own reviewer no-Git fixture and guessed-test-name failures retained and explained. Broader ISO ownership/reconciliation/A04, UI B polish and release/human/provider gates remain open.
 
-Fresh review artifact: `build/L06B1ReviewEvidence/review-summary.md`; own292 tracked inputs unchanged, own temporary fixtures/processes absent. Local integration and Current rebuild pending; production must not be launched.
+Fresh review artifact: `build/L06B1ReviewEvidence/review-summary.md`; own292 tracked inputs unchanged, own temporary fixtures/processes absent. Locally integrated main777f504. Current rebuilt from immutable f native/runtime inputs equal reviewedb4, deep strict signature/default bundle ID/reviewed embedded runtime hash PASS (`build/L06B1fEvidence/current-*`). Current never launched.
