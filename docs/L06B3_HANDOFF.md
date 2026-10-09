@@ -8,7 +8,7 @@ State access must be bounded, fail closed on corrupt/oversized/future/invalid me
 
 Implementation scope: maintained ISO restricted API/state storage, Atlas creation worker request/validation and regression fixtures. Acceptance: failure-before new owner/sweep/path safety checks, success/retained failure, state symlink/temp/oversized/future/corrupt/unknown-field and lock cases, independent simultaneous creation, signed archived-runtime retention/downgrade, full L11 and signed/native creation/restart/live continuity plus fresh independent review. Broader non-destructive reconcile/adoption is the next bounded phase before L07 cleanup; A04 setup environment stays separate.
 
-Status: inspecting/implementing; no PASS or release readiness claim. Current is reviewed B5, verified without launch.
+Status: final bounded acceptance at user-requested wind-down; review pending. Current is reviewed A14, verified without launch. Latest isolated B3f app built/private native acceptance passed and closed; campaign readiness remains unestablished.
 
 First implementation4e59c60 targeted7 restricted state units PASS; runtime build
 PASS;11 black-box checks ran without skips,10 PASS and one fixture failed because
@@ -52,3 +52,46 @@ Fresh final review required R4 on19b00da: actual Git administrative lock removed
 User requested winding down to a clean pause: finish current bounded repair verification, commit/cleanup/latest candidate build; do not start another ticket. Update Current only after required final review passes, otherwise retain latest isolated candidate and clearly record blockers. Pause native goal only at completed checkpoint; campaign remains incomplete.
 
 Winding-down repair frozen3e8796c34ba865528f7df6431149a06f29497ff6, parent final ownGit snapshot298 in build/L06B3fEvidence/source/new target/TMPDIR. New before fixture against actual19b runtime fails unlocked-before with actual provider probe/started, retained R4-new-fixture-before.log; initial incorrect unittest class name failed before execution and is separately excluded. Fresh reviewer repaired/source298/new target runs15-archive full gate session72759; latest signed L06B3f build and parent repaired full/native gates pending. Original private B5 legacy paths remain retained/closed.
+
+Final candidate build and parent acceptance: immutable3e8796c,298 exact tracked
+inputs; build/L06B3f privateIDdev.thenoonlight.atlas.l06b3f deep strict signature
+PASS. Embedded runtimeSHA256
+`c6656f869c694398e5964004e58907a2e3440c83e9cb6a2f544877dffb20c080`.
+Parent actual-signed97 PASS: operation2, ownership15, identity17, Git21,
+integration41 and one additional actual signed reviewed A14 upgrade/downgrade
+control. All15 archive hashes verified, no required skips. Evidence
+build/L06B3fEvidence/signed-summary.json/signed-results.json/signed-gate.log.
+Reviewer independently passed signed34 changed/identity/operation checks and two
+actual-signed killed-worker Creating/materialized restart controls, retaining
+original owner/state/files and proving a new valid creation can proceed.
+
+Private native15 assertions PASS at build/L06B3fEvidence/native/result.json:
+original actual B5 legacy Session/ISO(no owner adoption)/output exact; new exact
+owner IDs/path/branch/base/root/common/private-data identities and actual Git
+Locked; same ShellPID4902/starttime/cwd/session through project/area navigation,
+focus/restore and history inspection; unsent input retained, executes once;
+explicit Stop/controlled Quit/restart keeps exact stopped history/output/ISO,
+no auto-start. Reviewer independently checks raw12+7 native assertions and
+screenshots. Both native apps81529/37481, serves81555/37496 and owned
+worker/supervisor/Shell4348/4726/4902 absent; all-native-closed.json/app-closed.json.
+Original private B5 data/workspace/source paths retained. Early UI capture guard
+refused due a stale node_repl lexical identifier, with no implicit launch or UI
+action; corrected uniquely named guarded capture. An inline process assertion
+syntax error failed before execution; corrected process_snapshot.py. These are
+excluded harness attempts, not application failures.
+
+Parent pre-R4 merged19b full906 PASS is historical attribution only, not final
+acceptance. Final repaired full regression is independently run on exact3e source
+by fresh none-context /root/l06b3_final_review configured GPT-6.1 Sol/High. Its
+first run stopped on deterministic AF_UNIX fixture socket path overflow caused
+by the nested evidence TMPDIR; paired110-byte failure/99-byte success proves the
+harness cause. Original log/exit preserved; no source/assertion edits. Exact-source
+full rerun uses a61-byte private TMPDIR and remains pending. The earlier separate
+A14 opaque pre-lock Codex rejection remains preserved/A05 cause unestablished.
+No parent duplicate full rerun is used to claim final acceptance: final reviewer
+full plus parent's actual signed/native changed-path acceptance are the gates.
+
+Latest default-ID build staged in build/L06B3Current from the exact immutable
+source, deep strict signature and same runtime hash PASS, never launched.
+Authoritative build/Current remains reviewed A14 until final independent PASS.
+Do not start another ticket: user requested commit/cleanup and pause.
