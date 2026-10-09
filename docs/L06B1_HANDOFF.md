@@ -1,6 +1,6 @@
 # L06.B1 / A12 repository identity repair
 
-Implementation checkpoint on `launch-l06b1`, based on reviewed contract8bf5aba / local main725b7ef. Standing user-declared GPT-6.1 Sol / High override; parent model/effort not independently observed. Implementation is not independently reviewed or main/Current eligible yet.
+Implementation frozen `62f2a9ef3ef407926894856b642847cea2a7c604` on `launch-l06b1`, based on reviewed contract8bf5aba / local main725b7ef. Fresh `/root/l06b1_review` configured with no inherited conversation, GPT-6.1 Sol / High, independently inspecting source; full/native evidence pending. Standing user-declared GPT-6.1 Sol / High override; parent model/effort not independently observed. Implementation is not independently reviewed or main/Current eligible yet.
 
 ## Observable change
 
@@ -25,3 +25,9 @@ The synchronized b regression caught a gap in checking only before/after lock ac
 ## Remaining acceptance
 
 Final exact-source full regression with verified13 historical archives plus signed A4 pre-A12 compatibility archive, all original migration checks, added identity/orphan tests, lint/vendor/signature and26 signed embedded merge fixtures. Isolated native legacy launch refusal, explicit Add Project binding, retained history/new Shell, same-path replacement refusal with unrelated live Shell/PID/input/base continuity and no replacement lock/ref changes. Fresh independent correctness review with frozen commit/source/evidence, including actual worktree path/registration changes and every post-hook Git mutation. Only then integrate local main and rebuild Current without launch. Broader ISO owner/reconciliation and A04 remain separate L06 slices; B UI checkpoint ea39926 remains paused.
+
+Frozen-source match: all249 non-Markdown tracked inputs in f match62f2a9e exactly (`checkpoint-source-match.json`). Final required full/native acceptance is running/pending; no source edits after freeze.
+
+First f full gate passes Runtime122/ISO222/RuntimePython38/Codex10, then GitActivity21 has one fixture IndexError: observer available does not imply first terminal output was delivered. Bounded helper now awaits the actual default-shell PID marker before unchanged continuity assertions; targeted repaired continuity PASS. No runtime/UI code changed after62f2a9e. Exact live-orphan replacement recovery targeted PASS3.317s. Reviewer independently authored four probes PASS on f: alternate linked merge target replacement with unchanged registered root/common; .git rewiring to a same-common checkout without changing target root inode; symlink and hardlink lock refusal. No required finding so far; no review PASS yet.
+
+Signed native build is being produced from immutable f/62f2a9e source. Final upcoming checkpoint differs only in the GitActivity test helper and documentation; all native/runtime inputs must be checked identical and explicitly attributed. Separate final full gate/source match is still required.
