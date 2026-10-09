@@ -107,6 +107,13 @@ pub fn decode<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_str(text).context("Repository identity is invalid; binding retained")
 }
 pub fn load(conn: &Connection, project: &str) -> Result<Repository> {
+    let value = load_record(conn, project)?;
+    value.validate()?;
+    Ok(value)
+}
+/// Decode the historical binding without running Git on the control loop.
+/// Inspection workers must validate before accessing any repository evidence.
+pub fn load_record(conn: &Connection, project: &str) -> Result<Repository> {
     let key = format!("repository_identity:{project}");
     let length: Option<i64> = conn
         .query_row(
@@ -132,7 +139,6 @@ pub fn load(conn: &Connection, project: &str) -> Result<Repository> {
     if value.root() != Path::new(&root) || value.common() != Path::new(&common) {
         bail!("Repository identity contradicts the registered project; binding retained");
     }
-    value.validate()?;
     Ok(value)
 }
 
@@ -221,6 +227,12 @@ pub struct Worktree {
     branch: String,
 }
 impl Worktree {
+    pub fn validate_metadata(&self) -> Result<()> {
+        if self.version != 1 || !self.root.path.is_absolute() || !self.git_dir.path.is_absolute() {
+            bail!("Unsupported historical workspace identity; binding retained");
+        }
+        Ok(())
+    }
     pub fn capture(repository: &Repository, path: &Path, branch: &str) -> Result<Self> {
         repository.validate()?;
         let root = Directory::capture(path)?;

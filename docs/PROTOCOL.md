@@ -19,6 +19,7 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 | `draft.save` | UUID `id`, `project_id`, `title`, `provider`, optional `requested_scope` | Atomic draft/context insert; repeated ID must match project, literal instructions, provider and scope |
 | `draft.remove` | `id` | Remove draft metadata only |
 | `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks"`, optional `requested_scope` | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
+| `session.workspace.inspect` | `id` | Explicit read-only recovery inspection on the two-slot worker pool; never creates, adopts, reconciles, unlocks, removes or restarts a workspace |
 | `project.map` | project `id` | Actual tracked and non-ignored files grouped by folder/package; read-only |
 | `project.graph` | project `id` | Versioned overview with stable areas, revision, coverage, and diagnostics |
 | `project.graph.files` | `id`, `revision`, `area_id`, optional `cursor`, `limit` | Revision-bound, byte-safe paginated area membership |
@@ -42,6 +43,27 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 | `shutdown` | `{}` | Stop sessions, drain exits, flush response, release owner lock |
 
 Session/draft timestamps are Unix milliseconds. Output cursors are database-wide sequence numbers, but queries and truncation markers are scoped to a session. Persisted lifecycle events are available for diagnostics in SQLite. Snapshot polling is currently used instead of a push subscription.
+
+`workspace_inspection_v1` adds `session.workspace.inspect`. Its version1 reply is
+bounded to32KiB and includes session_id, kind, reason, message, base_commit,
+filesystem_identity_verified, owned, mutation_performed(false), observed_at and,
+when available, creation_base_commit. Kinds: preparing, retained, materialized,
+incomplete, legacy, conflict, unavailable. Retained requires exact Session/private
+workspace/branch/base, registered repository, Atlas owner, actual locked Git
+registration and historical workspace root/Git-admin filesystem identity. New
+launches save that existing worker identity in the additive metadata key
+worktree_identity:{SessionUUID}, atomically with their creation baseline before
+supervisor/provider startup. Old runtimes retain the key without gaining the new
+safety contract. Unknown/corrupt/future/oversized bindings remain unchanged.
+
+An older owner or workspace with no historical directory proof reports legacy,
+requiring separately explicit reconciliation/adoption; inspection never captures
+today's directory as historical proof or fills an absent session baseline from
+moving HEAD. Matching Creating materialization and partial/missing creation are
+reported without changing lifecycle, metadata or files. Reports are advisory,
+not cleanup or adoption authority. Inspection neither writes lock payloads nor
+initializes a missing ISO state directory, runs general Manager sweeps/setup,
+launches providers, prunes/removes files/refs or interrupts a running session.
 
 At most eight sessions prepare/run at once. Workspace creation has a 45-second deadline. Request handling rejects a full control queue rather than allocating indefinitely. Runtime mutation methods are not a public plugin API and should remain reachable only over the app-owned pipes.
 

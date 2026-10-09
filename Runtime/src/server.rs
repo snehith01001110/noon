@@ -96,7 +96,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1"],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1"],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -604,10 +604,10 @@ impl Server {
         ) {
             bail!("Worker identity contradicts session workspace");
         }
-        worktree.validate(&identity)?;
+        worktree.validate_locked(&identity)?;
         let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
         session.base_commit = Some(owner_record.base_commit.clone());
-        self.db.save_session(&session)?;
+        self.db.save_prepared_session(&session, &worktree)?;
         let mut child = Command::new(std::env::current_exe()?)
             .arg("supervise")
             .stdin(Stdio::piped())
@@ -657,6 +657,28 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         if self.inspections >= 2 {
             bail!("Two repository inspections are already in progress; refresh shortly");
+        }
+        if request.method == "session.workspace.inspect" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct InspectWorkspace {
+                id: String,
+            }
+            let params: InspectWorkspace = serde_json::from_value(request.params.clone())?;
+            let session = self.db.session(&params.id)?;
+            let repository =
+                crate::repository_identity::load_record(&self.db.0, &session.project_id);
+            let binding = crate::workspace_lifecycle::binding(&self.db.0, &params.id);
+            let data = self.dir.clone();
+            let tx = self.tx.clone();
+            let id = request.id.clone();
+            std::thread::spawn(move || {
+                let result =
+                    crate::workspace_lifecycle::inspect(session, repository, binding, &data);
+                let _ = tx.send(Message::Inspection(Response::new(id, result)));
+            });
+            self.inspections += 1;
+            return Ok(());
         }
         if matches!(
             request.method.as_str(),
@@ -1149,6 +1171,7 @@ pub fn run() -> Result<()> {
                 if matches!(
                     request.method.as_str(),
                     "session.changes"
+                        | "session.workspace.inspect"
                         | "session.diff"
                         | "session.integration.preflight"
                         | "project.map"

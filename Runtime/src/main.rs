@@ -27,6 +27,7 @@ mod task_scope;
 mod web_resolve;
 mod web_syntax;
 mod workspace;
+mod workspace_lifecycle;
 
 fn main() {
     // Private state, SQLite sidecars, and terminal output may contain credentials.

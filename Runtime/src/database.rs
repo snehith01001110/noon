@@ -121,7 +121,41 @@ impl Database {
         Ok(serde_json::from_str(&data)?)
     }
     pub fn save_session(&self, session: &Session) -> Result<()> {
+        self.save_session_binding(session, None)
+    }
+    /// Commit the worker's historical identity and creation baseline together.
+    pub fn save_prepared_session(
+        &self,
+        session: &Session,
+        worktree: &crate::repository_identity::Worktree,
+    ) -> Result<()> {
+        if session.state != "preparing"
+            || session.base_commit.is_none()
+            || !worktree.agrees(
+                Path::new(&session.workspace),
+                &format!("refs/heads/{}", session.branch),
+            )
+        {
+            bail!("Prepared workspace identity contradicts session; artifacts retained");
+        }
+        self.save_session_binding(session, Some(worktree))
+    }
+    fn save_session_binding(
+        &self,
+        session: &Session,
+        worktree: Option<&crate::repository_identity::Worktree>,
+    ) -> Result<()> {
         let tx = self.0.unchecked_transaction()?;
+        if let Some(worktree) = worktree {
+            tx.execute(
+                "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+                params![
+                    format!("worktree_identity:{}", session.id),
+                    serde_json::to_string(worktree)?
+                ],
+            )
+            .context("Cannot persist workspace identity; existing proof and files retained")?;
+        }
         let previous: Option<String> = tx
             .query_row(
                 "SELECT data FROM sessions WHERE id=?1",

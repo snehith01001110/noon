@@ -686,3 +686,18 @@ pub fn created_owner(intent: &OwnerIntent) -> Result<OwnerRecord, WorktreeError>
     record.validate_metadata()?;
     Ok(record)
 }
+
+/// Read-only restricted inspection. No mkdir, lock write, sweep or migration write.
+pub fn retained_entry(
+    intent: &OwnerIntent,
+) -> Result<Option<crate::state::ActiveWorktreeEntry>, WorktreeError> {
+    intent.validate()?;
+    match fs::symlink_metadata(intent.common.path.join("atlas-iso")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error.into()),
+        Ok(_) => {}
+    }
+    let store = Store::open_inner(intent, false)?;
+    let state = store.read()?;
+    Ok(state.active_worktrees.get(&intent.branch).cloned())
+}
