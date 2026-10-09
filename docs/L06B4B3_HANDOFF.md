@@ -22,3 +22,15 @@ source/target mutated. Final test contract adds accepted B2 runtime3a7 as verifi
 archive20 and uses it for original-path partial/history/draft upgrade, annotation,
 restart and compatible downgrade. Earlier C4 upgrade remains actual passing
 historical evidence; final full/signed/native/review still required.
+
+Parent source review of850 found Git diagnostics inside the annotation SQLite
+write transaction. Source inspection proves the two evidence calls could launch
+blocked Git while holding the global DB writer; the first38 PASS did not cover
+that phase and is not acceptance. Repair performs final Git diagnostics under
+common/state locks before BEGIN, then only bounded metadata/filesystem/ISO reads
+inside the short FULL/IMMEDIATE transaction. Add a real owned-Git/FIFO control
+after common acquisition that verifies a separate SQLite writer plus live input,
+provider reply and Stop remain responsive. It is regression coverage for the
+bounded worker, not claimed failing-before causality for the removed SQL scope.
+Final39/full1102/signed328/all20/native/fresh review required. First immutable850
+source/target/logs remain unchanged; no source finding silently accepted.

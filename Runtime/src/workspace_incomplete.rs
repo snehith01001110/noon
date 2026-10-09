@@ -343,18 +343,28 @@ pub fn record(
         || validate().map_err(lock_error),
         || {
             (|| {
+                // Keep potentially blocked Git outside SQLite's write
+                // transaction. Common and ISO locks already protect Atlas
+                // creation; the transaction checks only bounded records
+                // and original filesystem identities before its commit.
+                validate()?;
                 // One durable commit, while holding common then existing ISO lock.
                 // No prepared replay, Session update, baseline or binding insert.
                 let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
                 database(&tx, &expected, &annotation, &files, &previous)?;
-                evidence(&annotation, deadline)?;
                 tx.execute(
                     "INSERT INTO metadata(key,value) VALUES(?1,?2)",
                     params![key, bytes],
                 )?;
                 let persisted = Some(bytes.clone());
                 database(&tx, &expected, &annotation, &files, &persisted)?;
-                evidence(&annotation, deadline)?;
+                if !equal(
+                    &iso_code::restricted::retained_entry(&annotation.owner.intent)?
+                        .context("Creating evidence disappeared before annotation commit")?,
+                    &annotation.entry,
+                )? {
+                    bail!("Creating evidence changed before annotation commit; retained");
+                }
                 database(&tx, &expected, &annotation, &files, &persisted)?;
                 tx.commit()?;
                 Ok(())

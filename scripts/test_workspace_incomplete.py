@@ -299,6 +299,32 @@ class WorkspaceIncompleteTests(unittest.TestCase):
         self.wait_state(live['id'],{'stopped'});self.assertIn(b'INCOMPLETE_LIVE_INPUT',self.output(live['id']))
         self.assertEqual(self.state(partial['id']),partial)
 
+    def test_blocked_git_after_common_acquisition_preserves_live_controls_and_database_writes(self):
+        partial=self.partial();live,_=self.launch('while IFS= read -r line; do printf "ANNOTATION_REPLY=%s\\n" "$line"; done');live=self.wait_state(live['id'],{'running'})
+        iso=(self.iso/'state.json').read_bytes();config=self.repo/'.git/config';saved=config.read_bytes();blocked=None
+        with (self.iso/'state.lock').open('rb') as lock:
+            fcntl.flock(lock,fcntl.LOCK_EX);self.request(self.client.process,'blocked-owned-git','session.workspace.record_incomplete',{'id':partial['id']})
+            self.wait_common_owned();config.unlink();os.mkfifo(config)
+            try:
+                deadline=time.monotonic()+3;pids=[]
+                while time.monotonic()<deadline:
+                    rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                    pids=[int(r.split()[0]) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and str(self.repo) in r and '--get-regexp' in r]
+                    if pids:break
+                    time.sleep(.01)
+                self.assertEqual(len(pids),1);blocked=(config,saved,{pid:self.signature(pid) for pid in pids})
+                with closing(sqlite3.connect(self.directory/'atlas.sqlite3',timeout=.5)) as writer,writer:
+                    writer.execute('BEGIN IMMEDIATE');writer.execute("INSERT INTO metadata(key,value) VALUES('private_concurrent_writer','retained')")
+                start=time.monotonic();self.client.call('hello');self.client.call('session.input',{'id':live['id'],'data':base64.b64encode(b'RECORDING_RESPONSIVE\n').decode()})
+                deadline=time.monotonic()+2
+                while b'ANNOTATION_REPLY=RECORDING_RESPONSIVE' not in self.output(live['id']):self.assertLess(time.monotonic(),deadline)
+                self.client.call('session.stop',{'id':live['id']});self.assertLess(time.monotonic()-start,3)
+            finally:
+                self.unblock(blocked or (config,saved,{}));fcntl.flock(lock,fcntl.LOCK_UN)
+        reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'blocked-owned-git');self.assertNotIn('error',reply)
+        self.assertEqual(self.state(partial['id']),partial);self.assertEqual((self.iso/'state.json').read_bytes(),iso)
+        self.assertEqual(self.sql("SELECT value FROM metadata WHERE key='private_concurrent_writer'"),[('retained',)])
+
     def test_protocol_rejects_extra_authority_or_unsupported_version_without_mutation(self):
         session=self.partial();before=self.snapshot();self.assertIn('workspace_incomplete_annotation_v1',self.client.call('hello')['capabilities'])
         self.assertIn('unknown field',self.client.call('session.workspace.record_incomplete',{'id':session['id'],'remove':True},error=True))
