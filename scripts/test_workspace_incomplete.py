@@ -360,11 +360,11 @@ class WorkspaceIncompleteTests(unittest.TestCase):
     def test_shm_replacement_is_preserved_through_owned_shutdown(self):self.late_database(('-shm',))
     def test_original_database_restoration_allows_explicit_retry_without_automatic_annotation(self):self.late_database(('', '-wal', '-shm'),restore=True)
 
-    @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_ADOPTION_RUNTIME'),'actual accepted C4 archive required')
-    def test_actual_c4_partial_upgrade_and_compatible_downgrade_preserve_original_records(self):
+    @unittest.skipUnless(os.environ.get('ATLAS_PREVIOUS_INCOMPLETE_RUNTIME'),'actual accepted B2 archive required')
+    def test_actual_b2_partial_upgrade_and_compatible_downgrade_preserve_original_records(self):
         self.client.close();current=runtime.BINARY
         try:
-            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_ADOPTION_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_INCOMPLETE_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
             history=self.ended('printf ORIGINAL_INCOMPLETE_HISTORY')
             draft=self.client.call('draft.save',{'id':str(uuid.uuid4()),'project_id':self.project,'title':'Incomplete saved draft DEMO','provider':'Shell'})
             partial=self.partial();self.assertIn('unknown method',self.record(partial,error=True));before=self.snapshot();self.client.close()
@@ -373,7 +373,7 @@ class WorkspaceIncompleteTests(unittest.TestCase):
         self.record(partial);after=self.snapshot();marker=self.annotation(partial);self.assertEqual(self.state(history['id']),history)
         self.assertIn(b'ORIGINAL_INCOMPLETE_HISTORY',self.output(history['id']));self.assertEqual(self.client.call('snapshot')['drafts'][0]['id'],draft['id']);self.client.close()
         try:
-            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_ADOPTION_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
+            runtime.BINARY=Path(os.environ['ATLAS_PREVIOUS_INCOMPLETE_RUNTIME']);self.client=runtime.Client(self.directory);self.client.call('hello')
             self.assertEqual(self.snapshot(),after);self.assertEqual(self.annotation(partial),marker);self.client.close()
         finally:runtime.BINARY=current
         self.client=runtime.Client(self.directory);self.client.call('hello');self.assertFalse(self.record(partial)['mutation_performed']);self.assertEqual(self.snapshot(),after)
