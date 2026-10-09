@@ -39,11 +39,11 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** S0 checkpoint → S1 / L11.A existing-code baseline and L01 initial audit.
-- **Phase:** R15 independent review **passed** at frozen `ffd01e1`; local merge/Current build checkpoint underway.
+- **Sprint/task:** S1 / L11.A existing-code baseline and L01 initial audit.
+- **Phase:** R15 independent review **passed** at frozen `ffd01e1`; local `main` fast-forwarded to `d8fba3b`; Current build/signature passed without launch.
 - **State:** reviewer `/root/r15_review` (fresh context, GPT-6.1 Sol / High standing override) found no open findings. 122 runtime checks, 41 integration fixtures (26 merge), both archive migrations, 13 verified archive hashes, fmt/locked strict Clippy and independent staged/unstaged/untracked/metadata probes pass. Evidence `build/G13BR15ReviewEvidence/`.
 - **Baseline:** pristine `ffd01e1` copy in `build/L11Evidence/baseline-source`; private native smoke in `build/L11Evidence/native`. Failed runs retained: ISO process-environment race, nested-fixture Git-discovery assumptions, known Codex timing assertion. No campaign app edits yet.
-- **Next action:** finish local S0 checkpoint/build, then complete contained L11.A baseline with `python3 build/L11Evidence/run_baseline.py`; record failures/coverage and continue L01 → L02/L04 designs. Do not launch Current.
+- **Next action:** complete contained L11.A baseline with `python3 build/L11Evidence/run_baseline.py`; record failures/coverage and continue L01 → L02/L04 designs. Do not launch Current.
 
 ## Sprint board / queue
 
@@ -51,8 +51,8 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 
 | Sprint | Status | Ordered work | Exit evidence |
 | --- | --- | --- | --- |
-| S0 — Reviewed starting point | in progress | R15 independent review → necessary repairs/re-review → local merge and Current build | Passed review at recorded commit, signature/required checks, Current not launched |
-| S1 — Existing app baseline and concrete design | queued | L11.A baseline → L01 full-platform audit → L02 systems-diagram design → L04 UI audit/design | Existing-code test results, native before screenshots, reproducible prioritized findings, inspected-area coverage, implementation-ready diagram/UI decisions |
+| S0 — Reviewed starting point | done | R15 independent review → necessary repairs/re-review → local merge and Current build | Passed review at recorded commit, signature/required checks, Current not launched |
+| S1 — Existing app baseline and concrete design | in progress | L11.A baseline → L01 full-platform audit → L02 systems-diagram design → L04 UI audit/design | Existing-code test results, native before screenshots, reproducible prioritized findings, inspected-area coverage, implementation-ready diagram/UI decisions |
 | S2 — Understandable diagram and configurable UI | queued | L03.A semantics/grouping → L03.B native diagram → L05.A pane controls → L05.B visual/interaction polish; L11.B throughout | Real-data before/after evidence, persistence and session-continuity checks, regressions and independent reviews |
 | S3 — ISO lifecycle and explicit cleanup | queued | L06.A maintained contract → L06.B lifecycle/ownership fixes → L07.A cleanup safety → L07.B native cleanup flow; L11.B throughout | Failure/concurrency/recovery fixtures, retained history/baselines, isolated cleanup acceptance and independent reviews |
 | S4 — Release verification | queued | remaining L08 repairs → L09 end-to-end acceptance → L10 release candidate → L11.C final regression on candidate | Actual native/provider/performance/accessibility results, package/install/upgrade evidence, final independent review and explicit release blockers |
@@ -75,7 +75,7 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 - **Completed tonight:** R15 independent review; private native task/terminal/diff/merge baseline smoke. No campaign application edits yet.
 - **Verification:** scaffold checks passed: 11 unique parent tickets, 5 sprint rows, baseline/change/final test gates, override/reviewer/goal instructions, local Markdown links and `git diff --check`. No application tests run during planning. The recorded 836-check R15 result is prior evidence, not a fresh campaign baseline.
 - **Pending reviews/human gates:** R15 passed; spoken VoiceOver, installed authenticated providers and public distribution remain unverified.
-- **Exact next action:** finish Current signature/hash checkpoint without launch, finish contained baseline and investigate recorded failures, then L01 audit/design handoff.
+- **Exact next action:** Current signature/hash checkpoint passed without launch; finish contained baseline and investigate recorded failures, then L01 audit/design handoff.
 - **Readiness:** not established. Summarize remaining launch blockers here after each sprint.
 
 ## Launch tickets — October 9, 2026
@@ -86,13 +86,13 @@ User-requested scope: thorough production-readiness work, an understandable syst
 
 ### L01 — Whole-platform audit and launch definition
 
-- **Status:** queued. **Depends on:** none for inspection; preserve the pending R15 review.
+- **Status:** in progress; initial triage and bounded release contract in [LAUNCH_AUDIT.md](LAUNCH_AUDIT.md), baseline completion/review pending. **Depends on:** none for inspection; preserve the pending R15 review.
 - **Work:** inspect the Swift/AppKit UI, Rust runtime/bridge, terminal, providers, ISO, persistence/migrations, indexing, Git writes/recovery, permissions/privacy, dependency maintenance, performance, accessibility and distribution. Reconcile stale status summaries against actual source and evidence. Define a bounded first release and distinguish launch requirements from later enhancements.
 - **Acceptance:** a prioritized finding list with concrete reproduction/evidence, impact, affected code, ticket, dependencies and measurable completion checks. Record inspected areas with no findings and unverified areas. Assign known G12/G13 gaps and product decisions explicitly; do not silently accept risk. Set the exact next task. Keep recommendations proportional to demonstrated problems.
 
 ### L02 — Systems-diagram meaning and design
 
-- **Status:** queued. **Depends on:** L01 initial triage. **Related:** G10-B/F/H, selected G10-G scope.
+- **Status:** in progress; inspectable contract in [SYSTEMS_DIAGRAM_DESIGN.md](SYSTEMS_DIAGRAM_DESIGN.md), independent review pending. **Depends on:** L01 initial triage. **Related:** G10-B/F/H, selected G10-G scope.
 - **Work:** trace the complete inventory → grouping → relationship evidence → layout → presentation pipeline. Explain why current boxes lack meaning. Design familiar architecture views showing applications, services, modules, storage and external dependencies only where source/configuration evidence or explicit user declarations support them. Use Atlas and disposable varied-stack fixtures inside this repository.
 - **Acceptance:** documented node/edge meanings, labeled relationship direction where established, grouping and drill-down rules, evidence access, unsupported/unknown states, and a concrete native prototype or inspectable design. A user can answer what a box is, what it contains, what connects to it and why. Imports must not be presented as proven runtime calls or data flow. Select the smallest useful implementation and its fixtures; no decorative or guessed connections.
 
