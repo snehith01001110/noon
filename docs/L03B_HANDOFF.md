@@ -1,6 +1,6 @@
 # L03.B — Native systems diagram
 
-Implementation verified; awaiting independent review on `launch-l03b`, based on reviewed L03.A/local main `294ee46`. Standing user-declared GPT-6.1 Sol / High campaign override applies; parent active model/effort not independently observed. Independent source review remains required before local integration or updating Current.
+Independently reviewed and passed at frozen `acd26fae34af605308c3af116cedc2529b1aba9a` by fresh `/root/l03b_review`, configured GPT-6.1 Sol / High with no inherited conversation. Based on reviewed L03.A/local main `294ee46`. Standing user-declared GPT-6.1 Sol / High campaign override applies; parent active model/effort not independently observed. No open required findings; local integration and Current rebuild without launch are authorized.
 
 Consumes the reviewed [diagram contract](SYSTEMS_DIAGRAM_DESIGN.md). Native changes are limited to GraphAreaEditor, GraphInspector and WorkspaceCanvasView. Node geometry remains 200×76; roles and activity do not alter topology, membership, placements, task scopes, sessions or source contents. The editor offers the closed role vocabulary and explicit clearing only on exact existing authoritative user-area IDs and a negotiated role capability. Revision conflicts remain visible without a retry that would overwrite another edit. Details show grouping/provenance, files and typed directional evidence before separate requested/observed agent sections. Selected connection text has dedicated space outside routed nodes, with endpoint navigation and the existing revision-bound evidence inspector.
 
@@ -8,7 +8,7 @@ Final candidate evidence is `build/L03B3Evidence/`; earlier correct B candidate/
 
 Reviewed L03.A was locally integrated into main `294ee46`. Current rebuilt from immutable reviewed A source and strict signature passed, with hashes/logs in `build/L03A2Evidence/current-*`. Current was never launched. Do not launch Current or any production/user session for acceptance.
 
-Next: fresh independent source review of the frozen commit; repair any required findings, integrate locally and rebuild Current without launch only after PASS, then L05.A. Keep unavailable human/provider/performance/release gates explicit in L09/L10.
+Next: integrate locally and rebuild Current without launch, then L05.A. Keep unavailable human/provider/performance/release gates explicit in L09/L10.
 
 ## Native acceptance
 
@@ -27,3 +27,7 @@ Unchanged Core/runtime error, paging, malformed/unknown metadata, missing/stale/
 `python3 build/L03B3Evidence/run_verify.py` passed exit0: 122 Runtime +220 ISO Rust, 347 Python, 83 Core +25 Terminal Swift, and47 compiled app assertions =844. All13 archive hashes verified; actual migrations ran without skips; four inherited optional ISO stress ignores retained. Fmt, locked strict Clippy and vendor provenance checks pass. `summary.json`, `baseline-exit.txt`, `verify.log` and `source-match.json` record results. All245 tracked non-Markdown files still match the immutable tested source. Initial aggregate parser omitted Swift's `in N suites` phrase; corrected the parser without rerunning or changing tests (`summary-parser-correction.json`). Signed build/signature/hashes and26 actual embedded-runtime merge fixtures passed. Native Python capture09 shows package basis (`__init__.py`) without inferring a storage role; capture10 shows automatic grouping ineligible for role controls. The final reopened app PID37504 was also quit/verified absent.
 
 No additional implementation-shaped unit tests were added for this native-only slice. Existing behavior gates, actual native success/conflict/capability/persistence/identity/geometry tests and a fresh source review provide acceptance. The later complete native/provider/performance/release gates remain required.
+
+## Fresh independent review
+
+`build/L03BReviewEvidence/review.md`, `result.json`, `summary.json` and `cleanup.json` record PASS. The reviewer independently inspected source/contracts and matched all283 frozen tracked files and all245 non-Markdown parent gate inputs. A fresh first-run full844 gate exited0 (122 Runtime +220 ISO +347 Python +83 Core +25 Terminal +47 compiled app checks);13 actual archives verified, no Python migration skips, four inherited optional ISO stress ignores. Fmt/locked strict Clippy/vendor provenance passed. Separate clean native build `dev.thenoonlight.atlas.l03breview`, deep/strict signing and26 embedded-runtime merge fixtures passed. Both own repositories remain clean and own-path process scan empty. Reviewer did not operate GUI, Current, shared source or user sessions. Parent B2/B3 native reuse and excluded harness errors are individually attributed; later campaign gates remain open.
