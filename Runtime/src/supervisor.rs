@@ -153,9 +153,9 @@ fn run_owned() -> Result<()> {
         anyhow::bail!("Session specification contradicts frozen worktree identity");
     }
     identity.validate()?;
-    worktree.validate(&identity)?;
+    worktree.validate_locked(&identity)?;
     let launch_lock = identity.locked()?;
-    worktree.validate(&identity)?;
+    worktree.validate_locked(&identity)?;
     let owner_record: iso_code::restricted::OwnerRecord =
         serde_json::from_value(spec["atlas_owner_record"].clone())?;
     if owner_record.intent.session_id != session.id
@@ -234,7 +234,7 @@ fn run_owned() -> Result<()> {
     ] {
         command.env_remove(name);
     }
-    worktree.validate(&identity)?;
+    worktree.validate_locked(&identity)?;
     // Provider version/help probes may execute arbitrary installed code. Recheck
     // the original retained owner after those probes and before any PTY spawn.
     if iso_code::restricted::created_owner(&owner_record.intent)? != owner_record {

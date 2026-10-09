@@ -238,6 +238,14 @@ impl Worktree {
         Ok(value)
     }
     pub fn validate(&self, repository: &Repository) -> Result<()> {
+        self.validate_registration(repository, false)
+    }
+    /// Provider launch requires Git's current administrative lock as well as
+    /// retained ownership metadata. General inspection/merge keeps its contract.
+    pub fn validate_locked(&self, repository: &Repository) -> Result<()> {
+        self.validate_registration(repository, true)
+    }
+    fn validate_registration(&self, repository: &Repository, require_locked: bool) -> Result<()> {
         repository.validate()?;
         if self.version != 1 {
             bail!("Unsupported worktree identity version; evidence retained");
@@ -266,6 +274,13 @@ impl Worktree {
             if record.contains(&expected_path.as_bytes())
                 && record.contains(&expected_branch.as_bytes())
             {
+                if require_locked
+                    && !record
+                        .iter()
+                        .any(|field| *field == b"locked" || field.starts_with(b"locked "))
+                {
+                    bail!("Worktree is no longer locked in Git; provider launch refused, workspace retained");
+                }
                 found = true;
             }
         }

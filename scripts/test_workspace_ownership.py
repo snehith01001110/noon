@@ -229,14 +229,18 @@ class OwnershipTests(unittest.TestCase):
         with sqlite3.connect(self.directory/'atlas.sqlite3') as db:
             repository=json.loads(db.execute('SELECT value FROM metadata WHERE key=?',('repository_identity:'+self.project,)).fetchone()[0])
         worktree=self.worktree_binding(ended);initial=self.metadata();owner=initial['active_worktrees'][ended['branch']]['atlas_owner'];statepath=self.iso/'state.json'
-        for mutation in ['valid','remove','future']:
+        locked=Path(worktree['git_dir']['path'])/'locked';lockbytes=locked.read_bytes()
+        for mutation in ['valid','remove','future','unlocked_before','unlock']:
+            locked.write_bytes(lockbytes)
             self.write_state(initial);modified=json.loads(json.dumps(initial))
             if mutation=='remove':del modified['active_worktrees'][ended['branch']]['atlas_owner']
             if mutation=='future':modified['active_worktrees'][ended['branch']]['atlas_owner']['version']=99
             replacement=self.root/('replacement-'+mutation+'.json');replacement.write_text(json.dumps(modified))
             launched=self.root/('launch-'+mutation);probed=self.root/('probe-'+mutation);program=self.root/('claude-'+mutation)
-            program.write_text('#!/bin/sh\nif [ "$1" = --version ]; then\ncp '+shlex.quote(str(replacement))+' '+shlex.quote(str(statepath))+'\nprintf probe > '+shlex.quote(str(probed))+'\nprintf "2.1.289 (Claude Code)"\nexit 0\nfi\nprintf launched > '+shlex.quote(str(launched))+'\n');program.chmod(0o755)
+            action=('rm '+shlex.quote(str(locked))+'\n') if mutation=='unlock' else ''
+            program.write_text('#!/bin/sh\nif [ "$1" = --version ]; then\n'+action+'cp '+shlex.quote(str(replacement))+' '+shlex.quote(str(statepath))+'\nprintf probe > '+shlex.quote(str(probed))+'\nprintf "2.1.289 (Claude Code)"\nexit 0\nfi\nprintf launched > '+shlex.quote(str(launched))+'\n');program.chmod(0o755)
             spec=dict(ended,program=str(program),args=[],provider='Claude Code',integration='claude_hooks',repository_identity=repository,worktree_identity=worktree,git_common_dir=repository['common']['path'],atlas_owner_record=owner)
+            if mutation=='unlocked_before':locked.unlink()
             process=subprocess.Popen([str(runtime.BINARY),'supervise'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.PIPE)
             try:
                 process.stdin.write(json.dumps(spec).encode()+b'\n');process.stdin.flush()
@@ -244,12 +248,15 @@ class OwnershipTests(unittest.TestCase):
                 while process.poll() is None and not launched.exists() and time.monotonic()<deadline:time.sleep(.02)
                 process.stdin.close();process.wait(timeout=8)
                 out=process.stdout.read();err=process.stderr.read()
-                self.assertTrue(probed.exists(),(mutation,out,err))
+                self.assertEqual(probed.exists(),mutation!='unlocked_before',(mutation,out,err))
                 self.assertEqual(launched.exists(),mutation=='valid',(mutation,out,err))
                 if mutation!='valid':
                     self.assertNotEqual(process.returncode,0)
                     self.assertNotIn(b'"kind":"started"',out)
                     self.assertEqual(json.loads(statepath.read_bytes()),modified)
+                    if mutation in ['unlocked_before','unlock']:
+                        self.assertFalse(locked.exists())
+                        self.assertIn(b'no longer locked in Git',err)
             finally:
                 if process.poll() is None:process.kill();process.wait()
                 for stream in [process.stdin,process.stdout,process.stderr]:stream.close()
