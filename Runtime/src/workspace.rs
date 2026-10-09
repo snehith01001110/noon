@@ -91,22 +91,35 @@ pub fn create() -> Result<()> {
     let repo = request["repo"].as_str().context("missing repository")?;
     let target = PathBuf::from(request["workspace"].as_str().context("missing workspace")?);
     let branch = request["branch"].as_str().context("missing branch")?;
-    let (root, common) = identify(repo)?;
-    let _lock =
-        iso_code::lock::StateLock::acquire_existing(&common.join("atlas-operation.lock"), 5000)?;
+    let identity: crate::repository_identity::Repository =
+        serde_json::from_value(request["repository_identity"].clone())?;
+    identity.validate()?;
+    if Path::new(repo) != identity.root() {
+        bail!("Workspace request contradicts repository identity");
+    }
+    let _lock = identity.locked()?;
+    let root = identity.root();
+    let common = identity.common();
     let mut config = iso_code::Config::default();
     config.home_override = Some(common.join("atlas-iso"));
     config.creator_name = "Atlas".into();
     config.offline = true;
     config.lock_timeout_ms = 5000;
     // Fail closed before Manager's legacy startup reconciliation can run.
-    iso_code::state::read_state(&root, config.home_override.as_deref())?;
-    let manager = iso_code::Manager::new(&root, config)?;
+    iso_code::state::read_state(root, config.home_override.as_deref())?;
+    let manager = iso_code::Manager::new(root, config)?;
     let mut options = iso_code::CreateOptions::default();
     options.lock = true;
     options.lock_reason = Some("Atlas workspace: retain until explicitly reviewed".into());
+    identity.validate()?;
     let (handle, _) = manager.create(branch, &target, options)?;
-    let value = json!({"workspace":handle.path,"branch":handle.branch});
+    identity.validate()?;
+    let worktree = crate::repository_identity::Worktree::capture(
+        &identity,
+        &handle.path,
+        &format!("refs/heads/{}", handle.branch),
+    )?;
+    let value = json!({"worktree_identity":worktree});
     writeln!(std::io::stdout(), "{value}")?;
     Ok(())
 }

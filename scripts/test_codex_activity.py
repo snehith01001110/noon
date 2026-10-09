@@ -355,7 +355,11 @@ exec python3 BODY \"$0\" \"$@\"
         finally:
             runtime.BINARY = current_binary
         self.client = Client(self.directory)
-        session, _ = self.start_codex()
+        fake = self.fake_provider()
+        params = dict(id=str(uuid.uuid4()),project_id=self.project,title='Legacy binding refusal',provider='Codex',program=str(fake),args=[],integration='codex_hooks')
+        self.assertIn('Add Project',self.client.call('session.start',params,error=True))
+        self.assertEqual(self.client.call('project.add',{'path':str(self.repo)})['id'],self.project)
+        session, _ = self.start_codex(fake=fake)
         self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='persisted')
         self.client.call('session.stop', {'id':session['id']})
         before = self.wait_state(session['id'], {'stopped','exited'})

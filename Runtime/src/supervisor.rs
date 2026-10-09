@@ -129,10 +129,33 @@ impl Observer {
     }
 }
 pub fn run() -> Result<()> {
+    let result = run_owned();
+    if let Err(error) = &result {
+        let _ = emit(Event::Error {
+            message: format!("{error:#}. Workspace retained."),
+        });
+    }
+    result
+}
+fn run_owned() -> Result<()> {
     let mut input = BufReader::new(std::io::stdin());
     let first = read_frame(&mut input)?.context("missing session specification")?;
     let session: Session = serde_json::from_slice(&first)?;
     let spec: serde_json::Value = serde_json::from_slice(&first)?;
+    let identity: crate::repository_identity::Repository =
+        serde_json::from_value(spec["repository_identity"].clone())?;
+    let worktree: crate::repository_identity::Worktree =
+        serde_json::from_value(spec["worktree_identity"].clone())?;
+    if !worktree.agrees(
+        std::path::Path::new(&session.workspace),
+        &format!("refs/heads/{}", session.branch),
+    ) {
+        anyhow::bail!("Session specification contradicts frozen worktree identity");
+    }
+    identity.validate()?;
+    worktree.validate(&identity)?;
+    let launch_lock = identity.locked()?;
+    worktree.validate(&identity)?;
     let mut git_observer = spec["git_common_dir"].as_str().and_then(|common| {
         crate::git_activity::Observer::new(
             std::path::Path::new(&session.workspace),
@@ -197,7 +220,9 @@ pub fn run() -> Result<()> {
     ] {
         command.env_remove(name);
     }
+    worktree.validate(&identity)?;
     let child = pair.slave.spawn_command(command)?;
+    drop(launch_lock);
     let pid = child.process_id().context("PTY child has no PID")? as i32;
     let lifetime = Arc::new(Mutex::new(false));
     let terminal_fd = pair.master.as_raw_fd().context("PTY has no descriptor")?;

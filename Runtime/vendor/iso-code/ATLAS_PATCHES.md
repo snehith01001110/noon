@@ -26,4 +26,10 @@ The package is vendored for reproducible builds, preserving MIT/Apache licenses 
 
 ## Maintained source
 
+L06.B1 adds `StateLock::acquire_existing_checked`: validate historical directory
+ownership before every retry/open and after flock, before any lock payload write.
+Unix lock opens refuse symlinks; payload writes require the same regular, singly
+linked inode at the lock path. This closes the contended-wait replacement gap while
+retaining bounded waits, permanent-error propagation and existing parent behavior.
+
 `Runtime/vendor/iso-code` is now the supported Atlas-owned in-repository library. The patches above describe historical changes already incorporated in this source, not a prescription to overwrite later maintained edits. Preserve upstream attribution, MIT/Apache licenses and regression tests. The lifecycle contract and bounded implementation/review records live in `docs/ISO_LIFECYCLE_CONTRACT.md` and the worktable. Current general-purpose GC/setup/attach/delete remain unexposed; new cleanup requires its separate ownership/destructive-operation review.

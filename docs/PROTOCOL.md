@@ -14,7 +14,7 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 | `hello` | `{}` | Protocol/runtime versions, capabilities, maximum sessions |
 | `snapshot` | `{}` | Projects, drafts, session records |
 | `providers` | `{}` | Known executables and honest capability descriptors |
-| `project.add` | `path` | Canonical Git registration; returns stable `id` |
+| `project.add` | `path` | Explicit canonical Git registration and historical filesystem binding; returns stable `id` |
 | `project.remove` | `id` | Metadata removal; refuses referenced projects |
 | `draft.save` | UUID `id`, `project_id`, `title`, `provider`, optional `requested_scope` | Atomic draft/context insert; repeated ID must match project, literal instructions, provider and scope |
 | `draft.remove` | `id` | Remove draft metadata only |
@@ -44,6 +44,47 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 Session/draft timestamps are Unix milliseconds. Output cursors are database-wide sequence numbers, but queries and truncation markers are scoped to a session. Persisted lifecycle events are available for diagnostics in SQLite. Snapshot polling is currently used instead of a push subscription.
 
 At most eight sessions prepare/run at once. Workspace creation has a 45-second deadline. Request handling rejects a full control queue rather than allocating indefinitely. Runtime mutation methods are not a public plugin API and should remain reachable only over the app-owned pipes.
+
+## Historical repository identity (L06.B1)
+
+Explicit `project.add` persists a bounded version-1 private `metadata` record containing
+canonical registered root/common paths and both directory device/inode identities.
+Subfolder, symlink and linked-worktree aliases retain the existing registered tuple.
+A bound same-path replacement is refused; it cannot rebind retained project/session IDs.
+Missing, malformed, oversized or future bindings remain intact. A legacy project has
+no historical filesystem proof: select its original folder with Add Project to bind it
+explicitly after available retained workspace/branch/baseline evidence agrees.
+`legacy.import` does not manufacture a binding. History/output and existing session
+input/stop/archive remain available; new launch and merge/preflight refuse an unbound
+or unavailable identity before provider probes, Git inspection or journal/lock writes.
+
+The preparing worker receives the frozen project binding and validates before and
+under the common operation lock. Its exact resulting worktree directory/Git-directory
+identity and branch are passed to the parent and supervisor. The supervisor revalidates
+before observer/provider setup and immediately before PTY spawn under a bounded
+common lock, released after child startup. Failed paths and session history are retained.
+Lock retries validate ownership before each open and before payload writes; Unix opens
+anchor creation to the validated parent descriptor and refuse symlink/hardlinked locks.
+
+New merge intents atomically store `repository_identity` in their journal transaction;
+transition to `merging` atomically stores the actual target `worktree_identity`. Both
+are private additive schema-5 columns, absent from public attempt rows. The worker
+validates before/under the lock and before Git starts. Post-hook observation, index
+refresh, abort/reset and quit also require the frozen target identity. A replacement
+reports attention without inspecting or restoring it. Idempotent existing session or
+merge requests still return their historical result without invoking Git.
+
+For a `merging` recovery, missing/legacy, malformed, oversized, future or replaced
+historical identity refuses **before operation-lock writes or Git classification**,
+then still supervises exact journaled PID/start-time identities and retains bounded
+output using the existing deadlines. It reports `needs_attention` /
+`repository_identity_unavailable` (or `unknown` / `repository_missing` for a missing
+common directory). Explicit registration cannot backfill an old merge journal.
+`requested` retains no-repository/no-lock abandonment. Same-identity recovery remains
+unchanged. Older schema-5 runtimes retain these additive records but do not gain this
+safety guarantee; legacy merging rows require manual inspection of the original Git
+repository instead of automatic classification. The recovery description below assumes
+valid historical identity for every `merging` row.
 
 ## Shell semantics
 

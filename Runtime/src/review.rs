@@ -365,7 +365,7 @@ pub fn creation_base(session: &Session, common: &Path) -> Result<String> {
             .context("Missing starting commit")?,
     )
 }
-fn validate_oid(oid: &str) -> Result<String> {
+pub(crate) fn validate_oid(oid: &str) -> Result<String> {
     if !matches!(oid.len(), 40 | 64) || !oid.bytes().all(|b| b.is_ascii_hexdigit()) {
         bail!("Invalid starting commit");
     }

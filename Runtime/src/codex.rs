@@ -27,11 +27,17 @@ const EVENTS: [&str; 7] = [
 // A known contract is required, rather than treating newer version numbers as
 // compatible. These probes never start an agent or change its configuration.
 pub fn supported(program: &Path) -> bool {
+    supported_checked(program, || true)
+}
+pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_millis(450);
-    probe(program, &["--version"], deadline).is_some_and(|s| s.trim() == "codex-cli 0.160.0")
+    validate()
+        && probe(program, &["--version"], deadline).is_some_and(|s| s.trim() == "codex-cli 0.160.0")
+        && validate()
         && probe(program, &["--help"], deadline).is_some_and(|s| {
             s.contains("--no-daemon") && s.contains("--config") && s.contains("[PROMPT]")
         })
+        && validate()
         && probe(program, &["features", "list"], deadline).is_some_and(|s| {
             s.lines().any(|line| {
                 let fields: Vec<_> = line.split_whitespace().collect();
