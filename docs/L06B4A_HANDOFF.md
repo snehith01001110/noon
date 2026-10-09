@@ -77,3 +77,21 @@ A tooling interruption also did not pass the gate; reviewer resumed verification
 No bounded PASS claimed until its final report. Parent now takes separate
 priority A15 implementation while this immutable inspection foundation finishes
 acceptance; one mutable implementation checkout/agent.
+
+## Accepted bounded checkpoint
+
+Fresh /root/l06b4a_review PASS at exact f28f10ad9788a673d2adbd3a3c7c9d15fc2daf01;
+no open required B4.A source findings. Parent full924 exit0 and independent separate
+unchanged-source settled full924 exit0, all16 archive hashes/302 source inputs
+verified, zero required skips/four inherited optional ISO stress ignores. Actual
+signed114 and private native24 passed; reviewer signed26 plus native24/12 further
+preservation/process assertions accepted. Review summary:
+build/L06B4AReviewEvidence/review-summary.md. Parent full-summary.json and
+signed-summary.json are in build/L06B4a3Evidence.
+
+First independent repaired full exited1 on pre-preparation Codex capability
+refusal; original logs retained and cause unestablished. Separate settled pass
+and candidate/older controls do not erase it. A15 inherited shutdown ownership
+and A04 remain open. This verdict permits bounded local integration/Current
+promotion only; no broader recovery/cleanup or release-readiness claim. Parent
+will finish priority A15 before explicit B4.B reconciliation/adoption.
