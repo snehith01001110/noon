@@ -72,15 +72,18 @@ public struct GraphLayout: Equatable, Sendable {
 
 public enum GraphLayoutEngine {
     /// Scoped Arrange retains other projects and places the newly ranked group near its previous origin.
-    public static func arrangeProject(_ projectID: String, in input: GraphLayoutInput, preserving saved: GraphLayout) -> GraphLayout {
-        var result = layout(input, preserving: saved)
+    public static func arrangeProject(_ projectID: String, in input: GraphLayoutInput, preserving saved: GraphLayout,
+                                      reserving reserved: GraphLayout = GraphLayout()) -> GraphLayout {
+        var result = layout(input, preserving: saved, reserving: reserved)
         let scoped = GraphLayoutInput(nodes: input.nodes.filter { $0.projectID == projectID },
                                       connections: input.connections.filter { $0.source.projectID == projectID })
         let arranged = layout(scoped, arrange: true)
         guard let bounds = arranged.bounds() else { return result }
         let oldOrigin = result.projectBounds(projectID)?.origin ?? GraphPoint(x: 0, y: 0)
-        let otherProjects = Set(result.positions.keys.map(\.projectID)).subtracting([projectID])
-        let otherBounds = otherProjects.sorted().compactMap { result.projectBounds($0) }.sorted { $0.minY < $1.minY }
+        let occupied = GraphLayout(positions: reserved.positions.filter { WorkspaceLayoutPreferences.validPosition($0.value) }
+            .merging(result.positions) { _, loaded in loaded })
+        let otherProjects = Set(occupied.positions.keys.map(\.projectID)).subtracting([projectID])
+        let otherBounds = otherProjects.sorted().compactMap { occupied.projectBounds($0) }.sorted { $0.minY < $1.minY }
         var origin = oldOrigin
         for other in otherBounds {
             if GraphRect(origin: origin, size: bounds.size).intersects(other) { origin.y = other.maxY + GraphMetrics.projectGap }
@@ -92,17 +95,19 @@ public enum GraphLayoutEngine {
         return result
     }
 
-    /// Arrange deliberately ignores saved placement. Ordinary refresh retains every valid surviving position.
-    public static func layout(_ input: GraphLayoutInput, preserving saved: GraphLayout = GraphLayout(), arrange: Bool = false) -> GraphLayout {
+    /// Arrange ignores loaded saved placement. Unloaded project reservations only
+    /// occupy space; they never become nodes in the returned layout.
+    public static func layout(_ input: GraphLayoutInput, preserving saved: GraphLayout = GraphLayout(),
+                              reserving reserved: GraphLayout = GraphLayout(), arrange: Bool = false) -> GraphLayout {
         let nodes = Array(Set(input.nodes)).sorted()
         let valid = Set(nodes)
         let edges = Set(input.connections.filter {
             valid.contains($0.source) && valid.contains($0.target) && $0.source.projectID == $0.target.projectID
         })
         let automatic = initial(nodes: nodes, edges: edges)
-        guard !arrange else { return automatic }
-        var retained = saved.positions.filter { valid.contains($0.key) && WorkspaceLayoutPreferences.validPosition($0.value) }
-        guard !retained.isEmpty else { return automatic }
+        let reservations = reserved.positions.filter { !valid.contains($0.key) && WorkspaceLayoutPreferences.validPosition($0.value) }
+        var retained = arrange ? [:] : saved.positions.filter { valid.contains($0.key) && WorkspaceLayoutPreferences.validPosition($0.value) }
+        guard !retained.isEmpty || !reservations.isEmpty else { return automatic }
         let original = retained
         // Independently arriving projects must keep their automatic internal layout
         // and form a separate group, rather than filling holes inside another project.
@@ -111,13 +116,14 @@ public enum GraphLayoutEngine {
         let grouped = Dictionary(grouping: nodes, by: \.projectID)
         for project in newProjects.sorted() {
             guard let bounds = automatic.projectBounds(project) else { continue }
-            let originY = (GraphLayout(positions: retained).bounds()?.maxY ?? -GraphMetrics.projectGap) + GraphMetrics.projectGap
+            let occupied = reservations.merging(retained) { _, loaded in loaded }
+            let originY = (GraphLayout(positions: occupied).bounds()?.maxY ?? -GraphMetrics.projectGap) + GraphMetrics.projectGap
             for id in grouped[project] ?? [] {
                 let point = automatic.positions[id]!
                 retained[id] = GraphPoint(x: point.x - bounds.minX, y: point.y - bounds.minY + originY)
             }
         }
-        var occupancy = Occupancy(positions: retained)
+        var occupancy = Occupancy(positions: reservations.merging(retained) { _, loaded in loaded })
         var projectAnchors: [String: GraphPoint] = [:]
         for id in original.keys.sorted() { if projectAnchors[id.projectID] == nil { projectAnchors[id.projectID] = original[id] } }
         var neighbors: [GraphNodeID: [GraphNodeID]] = [:]

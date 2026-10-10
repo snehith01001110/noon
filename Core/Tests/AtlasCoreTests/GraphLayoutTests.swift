@@ -78,6 +78,45 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
     #expect(GraphLayoutEngine.layout(input, preserving: saved, arrange: true).positions[a] != saved.positions[a])
 }
 
+@Test func layoutNewProjectsReserveUnloadedPositionsWithoutExposingNodes() {
+    let reservedNode = node("old", "unloaded"), a = node("a"), b = node("b", "q")
+    let reserved = GraphLayout(positions: [reservedNode: GraphPoint(x: 0, y: 0)])
+    let input = GraphLayoutInput(nodes: [a, b], connections: [])
+    let placed = GraphLayoutEngine.layout(input, reserving: reserved)
+    #expect(Set(placed.positions.keys) == [a, b])
+    #expect(placed.projectBounds("unloaded") == nil)
+    for id in [a, b] { #expect(!placed.nodeBounds(id)!.intersects(reserved.nodeBounds(reservedNode)!)) }
+    #expect(placed == GraphLayoutEngine.layout(input, preserving: placed, reserving: reserved))
+    verifyNonoverlap(placed)
+    let invalid = GraphLayout(positions: [reservedNode: GraphPoint(x: .nan, y: .infinity), a: GraphPoint(x: 500, y: 500)])
+    #expect(GraphLayoutEngine.layout(input, reserving: invalid) == GraphLayoutEngine.layout(input))
+}
+
+@Test func layoutAddedNodesAvoidUnloadedOccupancyWithoutMovingSurvivors() {
+    let a = node("a"), b = node("b"), old = node("a", "unloaded")
+    let saved = GraphLayout(positions: [a: GraphPoint(x: 0, y: 0)])
+    let reserved = GraphLayout(positions: [old: GraphPoint(x: 0, y: 108)])
+    let placed = GraphLayoutEngine.layout(GraphLayoutInput(nodes: [a, b], connections: [edge(a, b)]), preserving: saved, reserving: reserved)
+    #expect(placed.positions[a] == saved.positions[a])
+    #expect(placed.positions[old] == nil)
+    #expect(!placed.nodeBounds(b)!.intersects(reserved.nodeBounds(old)!))
+    verifyNonoverlap(placed)
+}
+
+@Test func layoutArrangeRespectsUnloadedOtherProjectsWithoutReturningReservations() {
+    let a = node("a"), b = node("b"), old = node("a", "unloaded")
+    let input = GraphLayoutInput(nodes: [a, b], connections: [edge(a, b)])
+    let saved = GraphLayout(positions: [a: GraphPoint(x: 0, y: 0), b: GraphPoint(x: 0, y: 108)])
+    let reserved = GraphLayout(positions: [old: GraphPoint(x: 0, y: 0)])
+    let scoped = GraphLayoutEngine.arrangeProject("p", in: input, preserving: saved, reserving: reserved)
+    let all = GraphLayoutEngine.layout(input, preserving: saved, reserving: reserved, arrange: true)
+    for arranged in [scoped, all] {
+        #expect(Set(arranged.positions.keys) == [a, b])
+        #expect(!arranged.projectBounds("p")!.intersects(reserved.projectBounds("unloaded")!))
+        verifyNonoverlap(arranged)
+    }
+}
+
 @Test func layoutIgnoresSnapshotStatusAndDisplayMetadata() throws {
     func snapshot(_ revision: String, _ coverage: String, _ name: String, _ count: Int) throws -> ProjectGraphSnapshot {
         let raw = """
