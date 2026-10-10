@@ -35,6 +35,9 @@ struct SessionInspector: View {
                 }.padding(16)
                 HStack {
                     SessionActivityButton(session: session).id(session.id)
+                    if !session.state.isActive && !session.isArchived {
+                        SessionWorkspaceRecoveryButton(session: session, recovery: store.workspaceRecovery).id(session.id + ":recovery")
+                    }
                     if let scope = session.requestedScope { RequestedScopeButton(session: session, scope: scope).id(session.id + ":scope") }
                     Spacer()
                 }.padding(.horizontal, 16).padding(.bottom, 8)
@@ -94,6 +97,92 @@ struct SessionInspector: View {
     }
 }
 
+private struct SessionWorkspaceRecoveryButton: View {
+    let session: SessionRecord
+    @ObservedObject var recovery: WorkspaceRecoveryModel
+    @State private var showingInspection = false
+    private var snapshot: WorkspaceRecoverySnapshot { recovery.snapshot(sessionID: session.id) }
+    private var confirmation: Binding<WorkspaceRecoveryConfirmation?> {
+        Binding(get: { recovery.confirmation?.sessionID == session.id ? recovery.confirmation : nil },
+                set: { if $0 == nil { recovery.cancelConfirmation() } })
+    }
+
+    var body: some View {
+        Button {
+            showingInspection = true
+            Task { await recovery.inspect(sessionID: session.id) }
+        } label: {
+            HStack(spacing: 5) {
+                if snapshot.busy { ProgressView().controlSize(.mini) }
+                Label("Inspect workspace", systemImage: "folder.badge.questionmark")
+            }
+        }
+            .buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.muted)
+            .disabled(!recovery.available || snapshot.busy)
+            .help(recovery.available ? "Inspect this stopped session’s workspace without changing files"
+                  : "Workspace inspection is unavailable with this runtime")
+            .popover(isPresented: $showingInspection, arrowEdge: .leading) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Workspace inspection").font(.headline)
+                    ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                    Text(session.title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Text(session.workspace).font(.caption).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label(session.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
+                    Divider()
+                    if snapshot.busy { ProgressView("Checking workspace…").font(.caption) }
+                    if let report = snapshot.inspection {
+                        Text(report.kind.rawValue.capitalized).font(.subheadline.weight(.semibold))
+                        Text(report.message).font(.caption).fixedSize(horizontal: false, vertical: true)
+                    }
+                    if let outcome = snapshot.outcome { Text(outcome).font(.caption).foregroundStyle(.secondary) }
+                    if let error = snapshot.error {
+                        Text(error).font(.caption).foregroundStyle(AtlasTheme.amber)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    }
+                    Text("Current evidence only. Files and session history are retained.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 300)
+                    if let action = recovery.suggestedAction(sessionID: session.id) {
+                        Button(action.recoveryActionTitle + "…") {
+                            recovery.prepareConfirmation(sessionID: session.id)
+                            showingInspection = false
+                        }
+                    }
+                    HStack {
+                        Button("Refresh") { Task { await recovery.inspect(sessionID: session.id) } }
+                            .disabled(snapshot.busy || !recovery.available)
+                        Spacer()
+                        Button("Done") { showingInspection = false }.keyboardShortcut(.cancelAction)
+                    }
+                }.padding(16).frame(width: 370)
+            }
+            .sheet(item: confirmation) { captured in
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(captured.actionTitle + "?").font(.headline)
+                    Text(captured.title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Text(captured.workspace).font(.caption).textSelection(.enabled)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
+                    Text(captured.explanation).font(.body).fixedSize(horizontal: false, vertical: true)
+                    Text("No provider will start and no files will be removed. Your workspace files, branch and session history will be retained.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack {
+                        Spacer()
+                        Button("Cancel") { recovery.cancelConfirmation() }.keyboardShortcut(.cancelAction)
+                        Button(captured.actionTitle) {
+                            Task {
+                                await recovery.confirm(id: captured.id)
+                                if recovery.canPresent(sessionID: session.id) { showingInspection = true }
+                            }
+                        }.keyboardShortcut(.defaultAction)
+                    }
+                }.padding(24).frame(width: 420)
+            }
+    }
+}
 
 /// Reading observations never changes terminal presentation or lifecycle.
 private struct SessionActivityButton: View {

@@ -41,5 +41,6 @@ ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-p
 bash scripts/test_layout_workspace.sh
 bash scripts/test_graph_shell.sh
 bash scripts/test_session_inspector.sh
+bash scripts/test_workspace_recovery.sh
 ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_inspection_coordinator.sh
 ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Terminal

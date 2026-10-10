@@ -103,10 +103,12 @@ final class AtlasStore: ObservableObject {
     let workspace = WorkspaceModel()
     let terminalRegistry = TerminalRegistry()
     let sessionReviews = SessionReviewModel()
+    let workspaceRecovery = WorkspaceRecoveryModel()
     lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews)
     private var workspaceObservation: AnyCancellable?
     private var inspectionObservation: AnyCancellable?
     private var reviewObservation: AnyCancellable?
+    private var recoveryObservation: AnyCancellable?
     var liveSessions: [SessionRecord] { workspace.sessions }
     @Published var providers: [ProviderDescriptor] = []
     @Published private(set) var terminalFocusRequest: UInt64 = 0
@@ -144,7 +146,11 @@ final class AtlasStore: ObservableObject {
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
-        workspace.onPresentationChange = { [weak self] in self?.inspections.syncSelection() }
+        recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        workspace.onPresentationChange = { [weak self] in
+            self?.inspections.syncSelection()
+            self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)
+        }
         polling = Task { [weak self] in
             guard let self else { return }
             do {
@@ -177,12 +183,16 @@ final class AtlasStore: ObservableObject {
                 self.mergeAvailable = await client.supportsIntegrationMerge()
                 self.runtimeReady = true
                 self.inspections.start(client: client)
+                self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
+                    capabilities: await client.workspaceRecoveryCapabilities())
+                self.workspaceRecovery.select(sessionID: self.workspace.state.selection.sessionID)
                 while !Task.isCancelled && !self.shuttingDown {
                     try await self.refresh()
                     try await Task.sleep(for: .seconds(1))
                 }
-            } catch is CancellationError { }
+            } catch is CancellationError { self.workspaceRecovery.disconnect() }
             catch {
+                self.workspaceRecovery.disconnect()
                 if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
             }
         }
@@ -230,6 +240,8 @@ final class AtlasStore: ObservableObject {
         drafts = savedDrafts
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
+        workspaceRecovery.update(sessions: snapshot.sessions)
+        workspaceRecovery.select(sessionID: workspace.state.selection.sessionID)
         if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
         terminalRegistry.update(client: client, sessions: snapshot.sessions)
         absorb(snapshot.integrations, integrated: snapshot.integrated)
@@ -452,6 +464,7 @@ final class AtlasStore: ObservableObject {
         workspace.persistPresentation()
         shuttingDown = true; runtimeReady = false; polling?.cancel()
         inspections.shutdown()
+        workspaceRecovery.disconnect()
         do { try await client?.shutdown() }
         catch { runtimeError = error.localizedDescription }
         terminalRegistry.dispose()
