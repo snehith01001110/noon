@@ -88,3 +88,8 @@ Bounded repair adds opt-in `GitReader::original_objects_until` for cleanup root/
 
 
 R6 opt-in repair strict Clippy/build16838 closed0; confined Python22 passed49495 closed0/no skips (`build/L07A1-r4-preview.log`). Replacement/graft original-history refusal and actual fixture merge positive controls passed; other cleanup/lifecycle/input/Stop/owned shutdown/history preservation groups remain. Source freeze follows with entirely new final-artifact/full/signed checks. Source4994 old full17493/signed73752 remain pre-R6 evidence; source4c9 reviewer finishing original full87803 only, previous signed357/Core109 closed. No acceptance or Current promotion yet.
+
+
+## R6 final source freeze underway
+
+Frozen `2e5e84554b7e9ccbe8ac24fdcf556828818c2ec7`,340 tracked inputs/canonical `5e7c8f47df542d199d9ff31eefeac3f0f40cbd3628b50ec8df80dfe92243cb02`; exact separate Git source/private archive/all20 archive map in `build/L07A1R4Evidence/`. Parent full71068/private signed Xcode71566 underway under existing short confined a1r4-t/x fixtures. Expected full1163/signed360/Core109 remain expected until complete raw logs/skips/closure. Default staging/signed/Core/CLI and a new fresh independent review follow. Current4c9 reviewer full87803 still finishing original gates, signed33432/Core65232 closed0; no concurrent reviewer. Parent4994 full17493/signed73752 also finishing pre-R6 evidence. Current remains reviewed C2/294be, never launched; exact production5369/5372 identities unchanged. Native goal still paused with no resume API exposed; authorized continue work remains within this active turn, no duplicate or false native-active claim.
