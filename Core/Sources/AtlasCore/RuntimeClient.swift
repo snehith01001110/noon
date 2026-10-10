@@ -25,6 +25,7 @@ public final class RuntimeClient: @unchecked Sendable {
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
     private var workspaceCapabilities = WorkspaceRecoveryCapabilities()
+    private var handshakeGeneration: UInt64 = 0
     // ID -> normalized session UUID. Keep the reservation after local timeout
     // until the real response arrives; neither navigation nor retries can replay.
     private var workspaceRequestSessions: [String: String] = [:]
@@ -160,10 +161,11 @@ public final class RuntimeClient: @unchecked Sendable {
     }
     public func handshake() async throws {
         // A failed or unsupported hello must not retain earlier recovery permission.
-        await withCheckedContinuation { continuation in
+        let generation: UInt64 = await withCheckedContinuation { continuation in
             queue.async { [self] in
+                handshakeGeneration &+= 1
                 workspaceCapabilities = WorkspaceRecoveryCapabilities()
-                continuation.resume()
+                continuation.resume(returning: handshakeGeneration)
             }
         }
         let hello = try await request("hello")
@@ -174,6 +176,12 @@ public final class RuntimeClient: @unchecked Sendable {
         if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("project_graph_generations")) { version = 2 } else { version = 1 }
         await withCheckedContinuation { continuation in
             queue.async { [self] in
+                // An older hello cannot replace the latest accepted negotiation or
+                // restore permissions revoked by a newer failed negotiation.
+                guard !closed, generation == handshakeGeneration else {
+                    continuation.resume()
+                    return
+                }
                 graphVersion = version
                 graphConfigurationAvailable = configurationAvailable
                 graphDeclaredRolesAvailable = false
