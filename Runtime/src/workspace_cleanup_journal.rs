@@ -452,6 +452,21 @@ fn completed(
         .context("Corrupt or unsupported cleanup journal; existing bytes retained")?;
     original.owner.validate_metadata()?;
     original.worktree.validate_metadata()?;
+    // Metadata-only replay must retain the historical repository binding.
+    // Matching duplicate owner JSON in the entry is insufficient: both copies
+    // could contradict the unchanged original Repository. No path is recaptured.
+    let repository_value = serde_json::to_value(repository)?;
+    for (name, directory, path) in [
+        ("root", &original.owner.intent.root, repository.root()),
+        ("common", &original.owner.intent.common, repository.common()),
+    ] {
+        if directory.path != path
+            || repository_value[name]["device"].as_u64() != Some(directory.device)
+            || repository_value[name]["inode"].as_u64() != Some(directory.inode)
+        {
+            bail!("Original owner contradicts historical repository identity; retained");
+        }
+    }
     let stored_session: Session = serde_json::from_str(&original.raw_session)?;
     if original.version != 1
         || original.request != *request
@@ -479,7 +494,9 @@ fn completed(
     {
         bail!("Conflicting cleanup journal; original bytes retained");
     }
-    raw_session(conn, expected)?;
+    if raw_session(conn, expected)? != original.raw_session {
+        bail!("Original raw session bytes changed; cleanup history retained");
+    }
     bindings(conn, expected, repository, &original.worktree)?;
     match original.phase {
         Phase::Completed { outcome } => Ok(Recorded::AlreadyCompleted(outcome)),
@@ -1208,7 +1225,7 @@ mod tests {
 
     #[test]
     fn changed_common_lock_iso_state_and_refs_before_commit_roll_back_only_new_intent() {
-        for case in ["common", "iso", "head", "error"] {
+        for case in ["common", "state-lock", "iso", "head", "error"] {
             let f = Fixture::new();
             let before = f.tables();
             let reached = std::cell::Cell::new(false);
@@ -1216,8 +1233,12 @@ mod tests {
                 if matches!(boundary, Boundary::BeforeCommit) {
                     reached.set(true);
                     match case {
-                        "common" => {
-                            let path = f.repository.common().join("atlas-operation.lock");
+                        "common" | "state-lock" => {
+                            let path = f.repository.common().join(if case == "common" {
+                                "atlas-operation.lock"
+                            } else {
+                                "atlas-iso/state.lock"
+                            });
                             fs::rename(&path, path.with_extension("old"))?;
                             fs::write(path, b"replacement sentinel")?;
                         }
@@ -1509,5 +1530,64 @@ mod tests {
         assert!(format!("{:#}", f.record().unwrap_err()).contains("unfinished"));
         assert!(f.stored().is_none());
         assert_eq!(f.tables(), before);
+    }
+
+    #[test]
+    fn completed_replay_refuses_contradictory_owner_and_changed_raw_history() {
+        let f = Fixture::new();
+        f.record().unwrap();
+        let mut valid: Journal = serde_json::from_str(&f.stored().unwrap()).unwrap();
+        valid.phase = Phase::Completed {
+            outcome: CompletedOutcome::Removed,
+        };
+        let original = serde_json::to_string_pretty(&valid).unwrap();
+        f.set_record(&original);
+        assert_eq!(
+            f.record().unwrap(),
+            Recorded::AlreadyCompleted(CompletedOutcome::Removed)
+        );
+        let before = f.tables();
+        for case in ["root", "common", "device", "inode", "unknown", "format"] {
+            let mut corrupt = valid.clone();
+            match case {
+                "root" => {
+                    corrupt.owner.intent.root.path = PathBuf::from("/unrelated-original-root")
+                }
+                "common" => {
+                    corrupt.owner.intent.common.path = PathBuf::from("/unrelated-original-common")
+                }
+                "device" => corrupt.owner.intent.root.device ^= 1,
+                "inode" => corrupt.owner.intent.common.inode ^= 1,
+                "unknown" => {
+                    let mut raw: serde_json::Value =
+                        serde_json::from_str(&corrupt.raw_session).unwrap();
+                    raw["future_unknown"] = "changed bytes".into();
+                    corrupt.raw_session = serde_json::to_string_pretty(&raw).unwrap();
+                }
+                _ => {
+                    corrupt.raw_session = serde_json::to_string(
+                        &serde_json::from_str::<serde_json::Value>(&corrupt.raw_session).unwrap(),
+                    )
+                    .unwrap()
+                }
+            }
+            // Matching duplicated ISO owner must not hide disagreement with
+            // the unchanged historical repository or current raw Session.
+            corrupt.entry.extra.insert(
+                OWNER_KEY.into(),
+                serde_json::to_value(&corrupt.owner).unwrap(),
+            );
+            let bytes = serde_json::to_string(&corrupt).unwrap();
+            f.set_record(&bytes);
+            assert!(f.record().is_err(), "{case}");
+            assert_eq!(f.stored().unwrap(), bytes, "{case}");
+            assert_eq!(f.tables(), before, "{case}");
+        }
+        f.set_record(&original);
+        assert_eq!(
+            f.record().unwrap(),
+            Recorded::AlreadyCompleted(CompletedOutcome::Removed)
+        );
+        assert_eq!(f.stored().unwrap(), original);
     }
 }

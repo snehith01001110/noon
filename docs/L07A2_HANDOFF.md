@@ -139,3 +139,17 @@ Evidence build/L07A21bEvidence/initial-checks.json preserves original compile/ch
 ## A2.1b candidate freeze
 
 Final fresh runtime strict45619 CLOSED0 (strict-runtime2.log); vendor50864 CLOSED0 unchanged source. Focused16 actual PASS47311; final test-only retained-path assertion will execute during the immutable full gate's verified fixture export. Candidate source is being committed/frozen for parent full/signed/Core/all20 and fresh no-context Sol6.1/High source/behavior review. Counts/source hashes are established from the frozen tree and actual logs, not prior-ticket assumptions. No native flow changed or launched. Current23b remains latest accepted/unlaunched until all required gates close.
+
+
+## A2.1b first independent R1 and selected repair
+
+Frozen892685829172f21ad5b24a7cad350d218587fd0a/source342/canonical454c11421edda47fbb622c4894970842c17ed7a545fa32e40969fed2c613c770 is NOT_ACCEPTED R1. Fresh no-context configured Sol6.1/High /root/l07a21b_review independently reproduced two completed-replay corruption bypasses78171 CLOSED101: mutate owner root/common and mirror duplicate entry owner, or mutate raw_session future unknown/format bytes, then replay returns original Completed instead of refusing. Metadata/bytes remained preserved; no effect/removal/unlock claim. Receipt build/L07A21bReviewEvidence/r1-finding.json. Independent late actual ISO state.lock replacement refuses/rolls back as expected.
+
+Parent original private93752/default staging60367 CLOSED0/signature/source342/all20/all4 actual runtime1bf62a4e9823bcfa9383aae5fb208db352d89e7b64508bed663f16b875d64d7c. Parent signedCore5473 CLOSED0/raw109; review signedCore85854 CLOSED0/raw109. Original parent full56145/signed44879 and review full34299/signed53677 continue unchanged; those gates cannot accept R1 source. Current23b unchanged/unlaunched.
+
+Repair checks original owner root/common path/device/inode against unchanged historical Repository using metadata only; exact current raw Session must equal immutable original bytes. If Session bytes legitimately change later, this conservative internal replay refuses and retains history; no implicit recapture or completion rewrite. Future archival/native/history semantics remain separate. Permanent test covers unrelated root/common, device/inode mismatches, future unknown bytes and formatting, duplicated-owner consistency, no mutation and restored-original positive replay. Added permanent late held ISO state.lock boundary with reached-boundary assertion. R2 focused13417 underway in fresh clean target; strict/freeze/new fresh review and matching gates pending.
+
+
+## A2.1b R1 repair ready for immutable gates
+
+R2 focused13417 CLOSED0/raw17 with permanent replay root/common/device/inode/unknown/format corruption refusal and restored-original positive, plus permanent late held ISO state.lock replacement. Fresh runtime strict41049 CLOSED0; vendor source unchanged from strict50864. Freeze repaired source and run matching full/signed/Core/all20/actual old-new history acceptance. All original892/R1 parent and reviewer scopes remain separate and cannot deliver; allow their own original gates to close normally. One fresh reviewer at a time: start a new no-context R2 reviewer after original /root/l07a21b_review has closed its scopes/finalized NOT_ACCEPTED. Current23b remains accepted/unlaunched.
