@@ -130,7 +130,12 @@ final class WorkspaceModel: ObservableObject {
         layoutResetRevision += 1
     }
     func setDetailTab(_ tab: SessionDetailTab, sessionID: String) { state.detailTabBySessionID[sessionID] = tab; onPresentationChange?() }
-    func setSelectedFile(_ fileID: String?, sessionID: String) { state.selectedFileBySessionID[sessionID] = fileID; onPresentationChange?() }
+    func setSelectedFile(_ fileID: String?, sessionID: String) {
+        if state.selectedFileBySessionID[sessionID] != fileID {
+            state.selectedFileBySessionID[sessionID] = fileID
+        }
+        onPresentationChange?()
+    }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
         state.viewportByScope[scope] = viewport.normalized
         pendingSave?.cancel()

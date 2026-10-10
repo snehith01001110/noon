@@ -100,6 +100,41 @@ struct RefreshPublicationFixtures {
                     "Identical selected session update changed presentation")
         try require(tracker.delta(before).isEmpty, "Identical selected session refresh published unchanged values")
         scenarios.append(["scenario": "selected-session-identical", "notifications": tracker.delta(before), "selection_and_details_preserved": true])
+        let emptyChanges = try JSONValue.object([
+            "session_id": .string(s1.id), "base_commit": .string("base"), "head_commit": .string("head"),
+            "observed_at": .number(42), "files": .array([])]).decode(WorkspaceChanges.self)
+        try review.publishChanges(emptyChanges, sessionID: s1.id)
+        c.update(projectIDs: projects, sessions: [s1])
+        let emptyReviewState = w.state, emptyReviewPanes = w.panes
+        for index in 1...5 {
+            before = tracker.counts
+            w.update(projectIDs: projects, sessions: [s1]); c.update(projectIDs: projects, sessions: [s1])
+            try require(w.state == emptyReviewState && w.panes == emptyReviewPanes &&
+                        w.selectedSession?.id == s1.id && w.state.selectedFileBySessionID[s1.id] == nil,
+                        "Empty accepted review repeat changed selection or presentation")
+            try require(tracker.delta(before).isEmpty,
+                        "Identical selected empty accepted review must not publish unchanged values")
+            scenarios.append(["scenario": "selected-empty-accepted-review-repeat", "repeat": index,
+                              "notifications": tracker.delta(before), "selection_and_details_preserved": true])
+        }
+        let populatedChanges = try JSONValue.object([
+            "session_id": .string(s1.id), "base_commit": .string("base"), "head_commit": .string("head"),
+            "observed_at": .number(43), "files": .array([.object([
+                "id": .string("first-file"), "path": .string("fixture.txt"),
+                "status": .string("M"), "binary": .bool(false)])])]).decode(WorkspaceChanges.self)
+        try review.publishChanges(populatedChanges, sessionID: s1.id)
+        c.update(projectIDs: projects, sessions: [s1])
+        try require(w.state.selectedFileBySessionID[s1.id] == "first-file", "New accepted file was not selected")
+        scenarios.append(["scenario": "accepted-first-file-selected", "selected_file": "first-file"])
+        w.setSelectedFile("removed-file", sessionID: s1.id)
+        c.syncSelection()
+        try require(w.state.selectedFileBySessionID[s1.id] == "first-file", "Invalid file selection was not reconciled")
+        scenarios.append(["scenario": "invalid-selected-file-reconciled", "selected_file": "first-file"])
+        try review.publishChanges(emptyChanges, sessionID: s1.id)
+        c.syncSelection()
+        try require(w.state.selectedFileBySessionID[s1.id] == nil && w.selectedSession?.id == s1.id,
+                    "Last file removal did not clear only the file selection")
+        scenarios.append(["scenario": "last-file-removal-clears-file-selection", "session_selection_preserved": true])
         let s2 = try record(s1.id, project: project, title: "After", state: "exited")
         before = tracker.counts
         w.update(projectIDs: projects, sessions: [s2]); c.update(projectIDs: projects, sessions: [s2])
@@ -156,7 +191,26 @@ struct RefreshPublicationFixtures {
         try require(requests == ["graph:" + project], "Identical refresh or removal launched unexpected fixture graph requests")
         loadedC.shutdown()
         let metadataCases = try sessionMetadataFixtures(project: project)
+        try selectedFileCallbackFixture()
+        scenarios.append(["scenario": "unchanged-file-setter-preserves-presentation-callback", "calls": 17, "state_publications": 2])
         FileHandle.standardOutput.write(Data("PASS \(scenarios.count + metadataCases) refresh publication fixtures: unchanged empty/selected/loaded graph, changed session fields/order, removal and scheduling controls\n".utf8))
+    }
+    @MainActor private static func selectedFileCallbackFixture() throws {
+        let w = WorkspaceModel()
+        var callbacks = 0, publications = 0
+        w.onPresentationChange = { callbacks += 1 }
+        let token = w.$state.dropFirst().sink { _ in publications += 1 }
+        for _ in 0..<5 { w.setSelectedFile(nil, sessionID: "fixture-session") }
+        try require(publications == 0 && callbacks == 5, "Unchanged nil file must retain callbacks without publications")
+        w.setSelectedFile("file", sessionID: "fixture-session")
+        for _ in 0..<5 { w.setSelectedFile("file", sessionID: "fixture-session") }
+        try require(publications == 1 && callbacks == 11 && w.state.selectedFileBySessionID["fixture-session"] == "file",
+                    "Changed file must publish once and repeated explicit actions retain callbacks")
+        w.setSelectedFile(nil, sessionID: "fixture-session")
+        for _ in 0..<5 { w.setSelectedFile(nil, sessionID: "fixture-session") }
+        try require(publications == 2 && callbacks == 17 && w.state.selectedFileBySessionID["fixture-session"] == nil,
+                    "Cleared file must publish once and retain subsequent explicit callbacks")
+        withExtendedLifetime(token) {}
     }
     @MainActor private static func sessionMetadataFixtures(project: String) throws -> Int {
         let baseline: [String: JSONValue] = [
