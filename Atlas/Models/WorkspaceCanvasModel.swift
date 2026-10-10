@@ -78,6 +78,37 @@ struct WorkspaceCanvasModel {
         return WorkspaceViewport(x: bounds.center.x - size.width / (2 * scale),
                                  y: bounds.center.y - size.height / (2 * scale), scale: scale)
     }
+    /// Relationship inspection must not leave a project-only overview blank.
+    /// Frame both endpoints when they fit at readable zoom, otherwise show the
+    /// source; the existing endpoint buttons still navigate to a distant target.
+    func viewportRevealing(_ selection: WorkspaceSelection, viewport: WorkspaceViewport, size: GraphSize) -> WorkspaceViewport? {
+        switch selection {
+        case .area(let project, let area):
+            return viewportRevealing(GraphNodeID(projectID: project, areaID: area), viewport: viewport, size: size)
+        case .dependency(let project, let edgeID):
+            guard size.isUsable, let graph = graphs[project],
+                  let edge = graph.edges.first(where: { $0.id == edgeID }), includes(edge, projectID: project),
+                  graph.areas.contains(where: { $0.id == edge.sourceAreaID }),
+                  graph.areas.contains(where: { $0.id == edge.targetAreaID }) else { return nil }
+            let source = GraphNodeID(projectID: project, areaID: edge.sourceAreaID)
+            let target = GraphNodeID(projectID: project, areaID: edge.targetAreaID)
+            guard nodes.contains(source), nodes.contains(target),
+                  let a = layout.nodeBounds(source), let b = layout.nodeBounds(target),
+                  a.origin.isFinite, b.origin.isFinite, a.center.isFinite, b.center.isFinite else { return nil }
+            let bounds = a.union(b)
+            let fittingScale = min(size.width / bounds.size.width, size.height / bounds.size.height)
+            guard fittingScale >= 0.65 else { return viewportRevealing(source, viewport: viewport, size: size) }
+            let current = viewport.normalized
+            let topLeft = current.viewPoint(from: bounds.origin)
+            let bottomRight = current.viewPoint(from: GraphPoint(x: bounds.maxX, y: bounds.maxY))
+            if current.scale >= 0.65, topLeft.x >= 0, topLeft.y >= 0,
+               bottomRight.x <= size.width, bottomRight.y <= size.height { return nil }
+            let scale = min(max(0.65, current.scale), fittingScale)
+            return WorkspaceViewport(x: bounds.center.x - size.width / (2 * scale),
+                                     y: bounds.center.y - size.height / (2 * scale), scale: scale)
+        case .none, .session, .declaredRelationship: return nil
+        }
+    }
     func includes(_ edge: GraphEdge, projectID: String) -> Bool {
         categories.contains(edge.category) && (relationshipFocus == nil ||
             (relationshipFocus!.projectID == projectID && (edge.sourceAreaID == relationshipFocus!.areaID || edge.targetAreaID == relationshipFocus!.areaID)))
