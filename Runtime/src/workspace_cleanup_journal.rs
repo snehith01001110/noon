@@ -26,6 +26,7 @@ use rusqlite::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{
+    collections::BTreeMap,
     fs,
     io::Read,
     os::unix::fs::{MetadataExt, OpenOptionsExt},
@@ -163,6 +164,38 @@ enum NamedProof {
         parent: DirectoryIdentity,
         missing: PathBuf,
     },
+}
+
+#[derive(PartialEq, Eq)]
+enum OriginalFingerprint {
+    Directory(u64, u64),
+    File(u64, u64, String),
+}
+
+fn bind_original_path(
+    paths: &mut BTreeMap<PathBuf, OriginalFingerprint>,
+    path: &Path,
+    fingerprint: OriginalFingerprint,
+) -> Result<()> {
+    if let Some(original) = paths.get(path) {
+        if original != &fingerprint {
+            bail!("Contradictory original cleanup path fingerprints; retained");
+        }
+    } else {
+        paths.insert(path.into(), fingerprint);
+    }
+    Ok(())
+}
+
+fn bind_original_directory(
+    paths: &mut BTreeMap<PathBuf, OriginalFingerprint>,
+    directory: &DirectoryIdentity,
+) -> Result<()> {
+    bind_original_path(
+        paths,
+        &directory.path,
+        OriginalFingerprint::Directory(directory.device, directory.inode),
+    )
 }
 impl NamedProof {
     fn capture(path: &Path, limit: u64) -> Result<Self> {
@@ -353,6 +386,60 @@ impl Journal {
                         && path.starts_with(missing) => {}
                 _ => bail!("Malformed original administrative proof; retained"),
             }
+        }
+        self.validate_original_paths()?;
+        Ok(())
+    }
+
+    // Historical consistency only: Completed replay must work after the
+    // original paths have disappeared, without recapturing today's namespace.
+    fn validate_original_paths(&self) -> Result<()> {
+        let mut paths = BTreeMap::new();
+        for directory in [
+            &self.owner.intent.data,
+            &self.owner.intent.root,
+            &self.owner.intent.common,
+            &self.iso_home,
+        ]
+        .into_iter()
+        .chain(self.directories.iter())
+        {
+            bind_original_directory(&mut paths, directory)?;
+        }
+        bind_original_path(
+            &mut paths,
+            &self.iso_state.path,
+            OriginalFingerprint::File(
+                self.iso_state.device,
+                self.iso_state.inode,
+                self.iso_state.digest.clone(),
+            ),
+        )?;
+        let mut absent = Vec::new();
+        for proof in &self.administrative {
+            match proof {
+                NamedProof::File { parent, file } => {
+                    bind_original_directory(&mut paths, parent)?;
+                    bind_original_path(
+                        &mut paths,
+                        &file.path,
+                        OriginalFingerprint::File(file.device, file.inode, file.digest.clone()),
+                    )?;
+                }
+                NamedProof::Directory { directory } => {
+                    bind_original_directory(&mut paths, directory)?;
+                }
+                NamedProof::Absent { parent, missing } => {
+                    bind_original_directory(&mut paths, parent)?;
+                    absent.push(missing);
+                }
+            }
+        }
+        if absent
+            .iter()
+            .any(|missing| paths.keys().any(|path| path.starts_with(missing)))
+        {
+            bail!("Original cleanup absence contradicts a present path; retained");
         }
         Ok(())
     }
@@ -894,6 +981,10 @@ mod tests {
     }
     impl Fixture {
         fn new() -> Self {
+            Self::with_linked_root(false)
+        }
+
+        fn with_linked_root(linked: bool) -> Self {
             let temp = std::env::var_os("ATLAS_TEST_TMPDIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|| {
@@ -907,7 +998,7 @@ mod tests {
                 .prefix("journal-")
                 .tempdir_in(temp)
                 .unwrap();
-            let root = home.path().join("repo");
+            let mut root = home.path().join("repo");
             let data = home.path().join("data");
             fs::create_dir(&root).unwrap();
             fs::create_dir_all(data.join("workspaces")).unwrap();
@@ -915,7 +1006,22 @@ mod tests {
             fs::write(root.join("README"), b"original committed content\n").unwrap();
             git(&root, &["add", "README"]);
             git(&root, &["commit", "-m", "original"]);
-            let repository = Repository::capture(&root, &root.join(".git")).unwrap();
+            let common_dir = root.join(".git");
+            if linked {
+                let linked_root = home.path().join("linked-project");
+                git(
+                    &root,
+                    &[
+                        "worktree",
+                        "add",
+                        "-b",
+                        "linked-project",
+                        linked_root.to_str().unwrap(),
+                    ],
+                );
+                root = linked_root;
+            }
+            let repository = Repository::capture(&root, &common_dir).unwrap();
             let session_id = uuid::Uuid::new_v4().to_string();
             let project_id = uuid::Uuid::new_v4().to_string();
             let intent =
@@ -1743,6 +1849,130 @@ mod tests {
             Recorded::AlreadyCompleted(CompletedOutcome::Removed)
         );
         assert_eq!(f.stored().unwrap(), original);
+    }
+
+    #[test]
+    fn completed_replay_refuses_repeated_path_contradictions_for_main_and_linked_roots() {
+        for linked in [false, true] {
+            let f = Fixture::with_linked_root(linked);
+            assert_eq!(f.record().unwrap(), Recorded::Requested);
+            let mut valid: Journal = serde_json::from_str(&f.stored().unwrap()).unwrap();
+            assert_eq!(
+                matches!(valid.administrative[1], NamedProof::File { .. }),
+                linked
+            );
+            valid.phase = Phase::Completed {
+                outcome: CompletedOutcome::Removed,
+            };
+            let original = serde_json::to_string_pretty(&valid).unwrap();
+            f.set_record(&original);
+            fs::rename(
+                Path::new(&f.session.workspace),
+                f.data.join("retained-original-workspace"),
+            )
+            .unwrap();
+            fs::rename(
+                f.repository.common().join("atlas-iso"),
+                f.repository.common().join("retained-original-iso"),
+            )
+            .unwrap();
+            fs::remove_file(f.repository.common().join("atlas-operation.lock")).unwrap();
+            let before = f.tables();
+            for case in [
+                "workspace-parent-device",
+                "workspace-parent-inode",
+                "root-admin-inode",
+                "root-git-device",
+                "root-head-parent-device",
+                "absent-parent-inode",
+                "present-below-absent",
+                "directory-file-conflict",
+            ] {
+                let mut corrupt = valid.clone();
+                match case {
+                    "workspace-parent-device" | "workspace-parent-inode" => {
+                        let NamedProof::File { parent, .. } = &mut corrupt.administrative[0] else {
+                            panic!("Workspace .git must be a file");
+                        };
+                        if case.ends_with("device") {
+                            parent.device ^= 1;
+                        } else {
+                            parent.inode ^= 1;
+                        }
+                    }
+                    "root-admin-inode" => corrupt.directories[2].inode ^= 1,
+                    "root-git-device" => match &mut corrupt.administrative[1] {
+                        NamedProof::Directory { directory } => directory.device ^= 1,
+                        NamedProof::File { parent, .. } => parent.device ^= 1,
+                        _ => panic!("Root .git must exist"),
+                    },
+                    "root-head-parent-device" => {
+                        let NamedProof::File { parent, .. } = &mut corrupt.administrative[2] else {
+                            panic!("Original HEAD must be a file");
+                        };
+                        parent.device ^= 1;
+                    }
+                    "absent-parent-inode" => {
+                        let NamedProof::Absent { parent, .. } = &mut corrupt.administrative[9]
+                        else {
+                            panic!("Fixture packed-refs must be absent");
+                        };
+                        parent.inode ^= 1;
+                    }
+                    "present-below-absent" => {
+                        corrupt.administrative[10] = NamedProof::Absent {
+                            parent: valid.owner.intent.common.clone(),
+                            missing: valid.owner.intent.common.path.join("refs"),
+                        };
+                    }
+                    "directory-file-conflict" => {
+                        // Root administration is pinned as a directory. A
+                        // main root .git cannot also be a regular file; in a
+                        // linked root its real file parent must remain a dir.
+                        if linked {
+                            let NamedProof::File { parent, .. } = &mut corrupt.administrative[1]
+                            else {
+                                panic!("Linked root .git must be a file");
+                            };
+                            parent.inode ^= 1;
+                        } else {
+                            corrupt.administrative[1] = NamedProof::File {
+                                parent: valid.owner.intent.root.clone(),
+                                file: FileProof {
+                                    path: valid.owner.intent.common.path.clone(),
+                                    device: valid.owner.intent.common.device,
+                                    inode: valid.owner.intent.common.inode,
+                                    digest: "0".repeat(64),
+                                    limit: 4096,
+                                },
+                            };
+                        }
+                    }
+                    _ => unreachable!(),
+                }
+                let bytes = serde_json::to_string(&corrupt).unwrap();
+                f.set_record(&bytes);
+                f.db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+                let result = f.record();
+                f.db.0.execute_batch("ROLLBACK").unwrap();
+                assert!(result.is_err(), "linked={linked}, case={case}: {result:?}");
+                assert_eq!(f.stored().unwrap(), bytes, "{case}");
+                assert_eq!(f.tables(), before, "{case}");
+                assert!(!Path::new(&f.session.workspace).exists());
+                assert!(!f.repository.common().join("atlas-iso").exists());
+                assert!(!f.repository.common().join("atlas-operation.lock").exists());
+            }
+            f.set_record(&original);
+            f.db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+            let result = f.record();
+            f.db.0.execute_batch("ROLLBACK").unwrap();
+            assert_eq!(
+                result.unwrap(),
+                Recorded::AlreadyCompleted(CompletedOutcome::Removed)
+            );
+            assert_eq!(f.stored().unwrap(), original);
+            assert_eq!(f.tables(), before);
+        }
     }
 
     #[test]
