@@ -42,7 +42,7 @@ For destructive acceptance use real disposable positive clean tracked integrated
 
 ## Next action
 
-Close original892 reviewer full/process/CWD/shared/ALL Atlas scope with FINAL NOT_ACCEPTED R1. Then run frozen87b matching full/signed/Core/all20/private history gates and one new no-context independent review. Retain first failures and Current CLI deviation; do not execute Current. Local integration and guarded Current promotion require matching fresh acceptance. A2.2/A3/native gates follow separately.
+Finish frozen87b R3 reviewfull31513 normally and coordinate final parent/reviewer command/CWD/shared/ALL Atlas/archive/test census; FINAL remains NOT_ACCEPTED R2. Parent original gates all closed1201/signed367/Core109/history22; reviewer signed367/Core109 closed. Then run frozen7649e4e R4 matching full/signed/Core/all20+separately private accepted23b/history gates and delegate one fresh no-context Sol6.1/High review. Source342/canonical3c9d7520/private-default runtime8b844de0/focused19/strict verified. Retain first failures and Current CLI deviation; never execute Current or default stage. Local integration and guarded Current promotion require matching fresh acceptance. A2.2/A3/native gates follow separately.
 
 ## Design verdict and selected A2.1a
 
