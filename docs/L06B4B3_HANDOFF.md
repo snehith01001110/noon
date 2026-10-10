@@ -43,3 +43,29 @@ active14037 and full1102 active60691. Fresh no-conversation Sol6.1/High reviewer
 /root/l06b4b3_review independently matched source/archive hashes, source analysis
 clear so far, additional3 conflict/replacement probes PASS; full active62454.
 Signed328/private native/staging/final independent verdict still required.
+
+Parent actual focused203 PASS =new39+reconcile47+adoption58+Runtime55+shutdown4,
+no required skips; source321 and all20 actual archive hashes still exact. Actual
+signed private B3 dev.thenoonlight.atlas.l06b4b3b runtime
+c6b1e3b105819c82c3fa39b1cf31dccb075c339d10a755517ecfdd16c5a748d1,
+default staging same embedded runtime; all4 artifacts/deep strict verified.
+First Xcode exit74 missing owned TMPDIR before compilation retained, directory
+created and build succeeded without source edits. Planned native harness owned
+flag/raw Session column mistakes corrected before execution, no failing run.
+
+Actual accepted B2 signed archive3a7 creates original-path partial/absent failed
+histories and ordinary exited history/output/draft. Explicit signed annotation31,
+native before/after/compatibility restart41 and actual B2 downgrade/re-upgrade19
+assertions PASS; only two marker keys inserted, complete protected rows/ISO bytes/
+owner/base/UUID/date/unknown fields/partial sentinel/dev/inodes/source HEAD/status/
+refs/registration unchanged, absent path stays absent. Ordinary history/draft/
+output survives project focus and draft cancel. All owned app/CLI/runtime PIDs
+closed, production5369/5372 unchanged. Capture19 AX/18 JPEG with correct .jpg
+names, project menu13 AX-only. Early06/15 disconnected startup captures retained
+and excluded; settled07/16 establish loaded history. Independent reviewer copied
+complete closed DB/WAL/SHM family before reads and passed56 native assertions plus
+private/default staging audits; own first over-specific Connected literal harness
+failure retained/repaired without a source finding. Parent full1102 active60691,
+signed328 active67533, independent full62454/final verdict still pending. No
+integration/Current promotion yet. Evidence build/L06B4B3NativeEvidence/result.json,
+after-cli.json/downgrade.json and build/L06B4B3ReviewEvidence/native-audit.json.
