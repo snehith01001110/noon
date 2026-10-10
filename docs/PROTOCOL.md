@@ -569,9 +569,14 @@ Reads share a 30 second deadline and bounded diagnostics. No status/diff, filter
 hook, optional index write, writable lock, journal, ISO metadata update, Finder
 metadata removal, unlock or removal runs. Named Git administrative identities are
 captured before direct-ref/commit resolution and compared after slow diagnostics.
-Cleanup refuses every positive filter attribute, including unconfigured names.
+Cleanup uses check-attr --all and refuses every emitted filter attribute, including
+unconfigured, empty and reserved names. Negative -filter is indistinguishable
+from literal filter=unset and is retained for manual inspection; actual absence
+and explicit !filter reset remain eligible for the other clean checks.
 Bounded active configuration origins, default system/global configuration and
-attribute filenames, and local configuration/info attributes are pinned; source
+attribute filenames, local configuration/info attributes, and declared include
+paths (including empty/missing and conditional sources) are pinned. Include
+paths use Git path expansion and their origin directory for relative values; source
 topology is reread after the final attribute diagnostic. Configuration values are
 not included in reports. Unsupported source diagnostics fail closed;
 the final filesystem inventory follows all Git/filter/SQL reads, with no further

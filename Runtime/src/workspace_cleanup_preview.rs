@@ -103,6 +103,72 @@ fn configuration_paths(reader: &GitReader) -> Result<BTreeSet<PathBuf>> {
             bail!("Configuration source inventory exceeds its limit; retained");
         }
     }
+    // A comments-only or absent included file emits no origin above. Pin every
+    // declared include path as well, including conservative inactive contexts.
+    // Only include-path values are read, never credentials or unrelated values.
+    let (missing, includes, truncated) = reader.status_bytes(
+        &[
+            "config",
+            "--includes",
+            "--null",
+            "--show-origin",
+            "--path",
+            "--get-regexp",
+            r"^(include\.path|includeif\..*\.path)$",
+        ],
+        4 * 1024 * 1024,
+    )?;
+    if truncated || missing && !includes.is_empty() {
+        bail!("Include source inventory is unavailable; retained");
+    }
+    if !includes.is_empty() {
+        let fields = includes
+            .strip_suffix(&[0])
+            .context("Incomplete include source records")?
+            .split(|b| *b == 0)
+            .collect::<Vec<_>>();
+        if fields.len() % 2 != 0 {
+            bail!("Ambiguous include source records; retained");
+        }
+        for pair in fields.chunks_exact(2) {
+            check_cancelled()?;
+            let origin = pair[0]
+                .strip_prefix(b"file:")
+                .context("Unsupported include origin; retained")?;
+            let origin = PathBuf::from(std::str::from_utf8(origin)?);
+            let origin = if origin.is_absolute() {
+                origin
+            } else {
+                reader.root.join(origin)
+            };
+            let newline = pair[1]
+                .iter()
+                .position(|b| *b == b'\n')
+                .context("Incomplete include path; retained")?;
+            let (key, value) = pair[1].split_at(newline);
+            let value = &value[1..];
+            if !(key == b"include.path"
+                || key.starts_with(b"includeif.") && key.ends_with(b".path"))
+                || value.is_empty()
+            {
+                bail!("Ambiguous include path; retained");
+            }
+            // Git --path performs tilde/runtime-prefix expansion. Relative
+            // includes resolve against their originating config directory.
+            let path = PathBuf::from(std::str::from_utf8(value)?);
+            paths.insert(if path.is_absolute() {
+                path
+            } else {
+                origin
+                    .parent()
+                    .context("Include origin directory is unavailable")?
+                    .join(path)
+            });
+            if paths.len() > 512 {
+                bail!("Configuration source inventory exceeds its limit; retained");
+            }
+        }
+    }
     // Capture absent default files as well: newly created configuration or
     // attributes must not appear after an earlier clean diagnostic unnoticed.
     for name in [

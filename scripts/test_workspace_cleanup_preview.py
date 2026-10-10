@@ -338,15 +338,85 @@ class CleanupPreviewTests(unittest.TestCase):
         self.assertEqual(answer['kind'],'refused');self.assertEqual(answer['reason'],'content_filter');self.assertFalse(answer['cleanup_authorized']);self.assertEqual(self.state(s['id']),s)
         attributes.unlink();self.git('config','--remove-section','filter.previewprobe');self.assertEqual(self.preview(s)['kind'],'ready')
 
+    def test_empty_or_missing_relative_include_changed_after_final_git_read_is_not_ready(self):
+        s=self.ended('printf INCLUDED_FILTER_HISTORY');included=self.root/'empty-included-config'
+        padding=self.root/'padded-config';padding.write_bytes(b'[include]\n path=empty-included-config\n'+b'# benign inert comment padding\n'*2000000)
+        self.git('config','include.path','../../padded-config')
+        attributes=self.root/'included-attributes';attributes.write_text('README.md filter=unconfigured-included-driver\n')
+        metadata=self.metadata();metadata['padding']={str(i):'x' for i in range(55000)};self.write_state(metadata)
+        self.assertLess((self.iso/'state.json').stat().st_size,1048576)
+        config=self.repo/'.git/config';original_config=config.read_bytes();identity=(config.stat().st_dev,config.stat().st_ino)
+        for missing in [False,True]:
+            if missing:included.unlink(missing_ok=True)
+            else:included.write_text('# initially no configuration keys\n')
+            self.assertEqual(self.preview(s)['kind'],'ready');observed={};errors=[]
+            process=self.client.process;request_id='include-after-final-'+str(missing)
+            def watch():
+                try:
+                    seen=set();deadline=time.monotonic()+30
+                    while time.monotonic()<deadline:
+                        rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                        for row in rows:
+                            fields=row.split(None,2)
+                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or 'var GIT_ATTR_GLOBAL' not in fields[2] or s['workspace'] not in fields[2]:continue
+                            pid=int(fields[0])
+                            if pid in seen:continue
+                            seen.add(pid)
+                            if len(seen)!=2:continue
+                            self.assertIsNone(process.poll());observed.update(pid=pid,argv=fields[2],runtime_pid=process.pid)
+                            os.kill(process.pid,signal.SIGSTOP);observed['runtime_suspended']=True
+                            child_deadline=time.monotonic()+5
+                            while time.monotonic()<child_deadline:
+                                child=subprocess.run(['ps','-p',str(pid),'-o','pid=,ppid=,stat=,command='],capture_output=True,text=True).stdout.strip()
+                                if not child or child.split()[2].startswith('Z'):
+                                    observed['terminal_child_identity']=child;break
+                                self.assertEqual(child.split()[1],str(process.pid));time.sleep(.002)
+                            self.assertIn('terminal_child_identity',observed)
+                            included.write_text('[core]\n attributesFile = '+str(attributes)+'\n')
+                            observed['include_changed_after_last_git_exit']=True
+                            os.kill(process.pid,signal.SIGCONT);observed['runtime_resumed']=True;return
+                        time.sleep(.002)
+                    raise AssertionError('Actual last workspace attribute-source diagnostic was not observed')
+                except BaseException as error:errors.append(error)
+            before=self.protected();thread=threading.Thread(target=watch);thread.start();started=time.monotonic()
+            try:
+                self.request(process,request_id,'session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
+                response=self.client.messages.get(timeout=33)
+            finally:
+                thread.join(timeout=31)
+                if observed.get('runtime_suspended') and not observed.get('runtime_resumed'):os.kill(process.pid,signal.SIGCONT)
+            self.assertLess(time.monotonic()-started,31);self.assertFalse(thread.is_alive());self.assertFalse(errors)
+            self.assertTrue(observed.get('include_changed_after_last_git_exit'),observed)
+            self.assertEqual(response['id'],request_id);answer=response['result']
+            self.assertNotEqual(answer['kind'],'ready',json.dumps(dict(missing=missing,observed=observed,answer=answer)))
+            self.assertFalse(answer['mutation_performed']);self.assertFalse(answer['cleanup_authorized']);self.assertEqual(self.protected(),before)
+            self.assertEqual(config.read_bytes(),original_config);self.assertEqual((config.stat().st_dev,config.stat().st_ino),identity);self.assertEqual(self.state(s['id']),s)
+            self.assertEqual(self.preview(s)['reason'],'content_filter')
+            included.write_text('# restored empty source\n');self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def test_reserved_filter_names_are_never_confused_with_absent_attributes(self):
+        s=self.ended('printf RESERVED_FILTER_HISTORY');attributes=self.repo/'.git/info/attributes'
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        for value in ['unset','unspecified','set','unknown-name','']:
+            attributes.write_text('README.md filter='+value+'\n')
+            self.assertEqual(self.preview(s)['reason'],'content_filter',value)
+            self.assertEqual(self.state(s['id']),s)
+        # Git cannot distinguish the negative sentinel from the literal driver
+        # name "unset". Cleanup retains both for manual inspection. !filter has
+        # no attribute in --all and supports the explicit positive control.
+        attributes.write_text('README.md -filter\n');self.assertEqual(self.preview(s)['reason'],'content_filter')
+        attributes.write_text('README.md !filter\n');self.assertEqual(self.preview(s)['kind'],'ready')
+        attributes.write_text('README.md text\n');self.assertEqual(self.preview(s)['kind'],'ready')
+
     def test_filter_added_during_final_attribute_diagnostic_never_reports_stale_ready(self):
         attributes=self.repo/'.git/info/attributes';marker=self.root/'late-filter-ran';observed_attribute={}
-        self.git('config','filter.initialprobe.clean','/bin/cat');attributes.write_text('* -filter\n')
+        self.git('config','filter.initialprobe.clean','/bin/cat');attributes.write_text('* !filter\n')
         config=self.repo/'.git/config';saved=config.read_bytes()
         def edit(s):
             attributes.unlink();os.mkfifo(attributes);deadline=time.monotonic()+3
             while time.monotonic()<deadline:
                 rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
-                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin filter' in r and s['workspace'] in r),None)
+                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin --all' in r and s['workspace'] in r),None)
                 if match:observed_attribute.update(pid=int(match[0]),argv=match[2]);break
                 time.sleep(.002)
             self.assertTrue(observed_attribute,'Final actual owned attribute diagnostic was not observed')
@@ -362,24 +432,24 @@ class CleanupPreviewTests(unittest.TestCase):
         s,answer,observed=self.during_real_content_check(edit)
         self.assertNotEqual(answer['kind'],'ready',json.dumps(dict(hash=observed,attribute=observed_attribute,answer=answer)));self.assertFalse(marker.exists());self.assertEqual(self.state(s['id']),s)
         self.assertEqual(self.preview(s)['reason'],'content_filter')
-        config.write_bytes(saved);attributes.write_text('* -filter\n');self.assertEqual(self.preview(s)['kind'],'ready')
+        config.write_bytes(saved);attributes.write_text('* !filter\n');self.assertEqual(self.preview(s)['kind'],'ready')
         # Unknown positive filter names also require manual inspection; no
         # configured-name snapshot may turn them into deletion authority.
         attributes.write_text('README.md filter=unconfigured-name\n');self.assertEqual(self.preview(s)['reason'],'content_filter');self.assertEqual(self.state(s['id']),s);self.assertFalse(marker.exists())
-        attributes.write_text('* -filter\n');self.assertEqual(self.preview(s)['kind'],'ready')
+        attributes.write_text('* !filter\n');self.assertEqual(self.preview(s)['kind'],'ready')
 
     def test_files_changed_during_final_attribute_diagnostic_cannot_report_ready(self):
         attributes=self.repo/'.git/info/attributes';observed_attribute={}
         # Install inert configuration before the preview. Only the final
         # attribute read and workspace bytes change during diagnostics; named
         # HEAD/index/ref/lock evidence remains unchanged in this case.
-        self.git('config','filter.finalprobe.clean','/bin/cat');attributes.write_text('* -filter\n')
+        self.git('config','filter.finalprobe.clean','/bin/cat');attributes.write_text('* !filter\n')
         def edit(s):
             attributes.unlink();os.mkfifo(attributes)
             deadline=time.monotonic()+3
             while time.monotonic()<deadline:
                 rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
-                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin filter' in r and s['workspace'] in r),None)
+                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin --all' in r and s['workspace'] in r),None)
                 if match:
                     observed_attribute.update(pid=int(match[0]),argv=match[2]);break
                 time.sleep(.002)
@@ -393,7 +463,7 @@ class CleanupPreviewTests(unittest.TestCase):
                 except OSError:
                     if time.monotonic()>=deadline:raise
                     time.sleep(.002)
-            os.write(fd,b'* -filter\n');os.close(fd);attributes.unlink();attributes.write_text('* -filter\n')
+            os.write(fd,b'* !filter\n');os.close(fd);attributes.unlink();attributes.write_text('* !filter\n')
         s,answer,observed=self.during_real_content_check(edit)
         self.assertEqual(answer['kind'],'unavailable',json.dumps(dict(hash=observed,attribute=observed_attribute,answer=answer)));self.assertIn('changed',answer['message']);self.assertFalse(answer['cleanup_authorized']);self.assertFalse(answer['mutation_performed'])
         self.assertEqual(Path(s['workspace'],'README.md').read_text(),'late dirty bytes retained\n');self.assertEqual(self.state(s['id']),s)

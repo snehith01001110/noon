@@ -113,23 +113,58 @@ impl GitReader {
         let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
         self.paths_use_disabled_filter(paths, None)
     }
-    /// Cleanup refuses every positive filter attribute, even if its driver was
-    /// absent when this reader captured configuration. No filter is executed.
+    /// Cleanup retains every observed filter attribute. `--all` distinguishes
+    /// absent attributes from literal "unspecified"; "unset" remains ambiguous
+    /// with a negative attribute and is conservatively retained as well.
     pub fn has_filter_attributes(&self) -> Result<bool> {
         let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
-        self.filter_attributes(paths, None, true)
+        if paths.is_empty() {
+            return Ok(false);
+        }
+        let names = paths
+            .strip_suffix(&[0])
+            .context("Incomplete tracked attribute paths")?
+            .split(|b| *b == 0)
+            .collect::<BTreeSet<_>>();
+        let (output, truncated) = self.command_with_config(
+            &["check-attr", "-z", "--stdin", "--all"],
+            LIST_LIMIT,
+            false,
+            self.preserve_config,
+            Some(paths.clone()),
+        )?;
+        if truncated {
+            bail!("Git attributes exceed the inspection limit");
+        }
+        if output.is_empty() {
+            return Ok(false);
+        }
+        let fields = output
+            .strip_suffix(&[0])
+            .context("Incomplete Git attribute response")?
+            .split(|b| *b == 0)
+            .collect::<Vec<_>>();
+        if fields.len() % 3 != 0 {
+            bail!("Incomplete Git attribute records");
+        }
+        let mut seen = BTreeSet::new();
+        for record in fields.chunks_exact(3) {
+            crate::inspection::check_cancelled()?;
+            if !names.contains(record[0])
+                || record[1].is_empty()
+                || !seen.insert((record[0], record[1]))
+            {
+                bail!("Mismatched Git attribute response");
+            }
+            if record[1] == b"filter" {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
     /// NUL-terminated raw paths; attributes come from `source` when given.
     pub fn paths_use_disabled_filter(&self, paths: Vec<u8>, source: Option<&str>) -> Result<bool> {
-        self.filter_attributes(paths, source, false)
-    }
-    fn filter_attributes(
-        &self,
-        paths: Vec<u8>,
-        source: Option<&str>,
-        any_filter: bool,
-    ) -> Result<bool> {
-        if (!any_filter && self.disabled_filters.is_empty()) || paths.is_empty() {
+        if self.disabled_filters.is_empty() || paths.is_empty() {
             return Ok(false);
         }
         let mut args = vec!["check-attr".to_owned(), "-z".into()];
@@ -160,9 +195,7 @@ impl GitReader {
             if fields[0] != *path || fields[1] != b"filter" {
                 bail!("Mismatched Git filter attributes");
             }
-            if (any_filter && !matches!(fields[2], b"unspecified" | b"unset"))
-                || std::str::from_utf8(fields[2])
-                    .is_ok_and(|name| self.disabled_filters.contains(name))
+            if std::str::from_utf8(fields[2]).is_ok_and(|name| self.disabled_filters.contains(name))
             {
                 return Ok(true);
             }
