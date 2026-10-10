@@ -225,6 +225,7 @@ fn administrative_evidence(
     common: &Path,
     workspace_git: &Path,
     root_git: &Path,
+    root: &Path,
     target: &str,
     branch: &str,
     configuration: &BTreeSet<PathBuf>,
@@ -236,12 +237,17 @@ fn administrative_evidence(
         common.join("config"),
         common.join("config.worktree"),
         common.join("info/attributes"),
+        // A registered root may itself be a linked worktree. Its .git pointer
+        // and both administrative pointers must survive the final diagnostics.
+        root.join(".git"),
     ]);
     paths.extend(configuration.iter().cloned());
     for dir in [workspace_git, root_git] {
         paths.insert(dir.to_owned());
         for name in [
             "HEAD",
+            "gitdir",
+            "commondir",
             "index",
             "locked",
             "HEAD.lock",
@@ -462,6 +468,7 @@ pub fn preview(
             repository.common(),
             binding.git_dir(),
             &root_git_dir,
+            repository.root(),
             &target,
             &current.branch,
             &configuration,
@@ -697,6 +704,7 @@ pub fn preview(
                 repository.common(),
                 binding.git_dir(),
                 &root_git_dir,
+                repository.root(),
                 &target,
                 &current.branch,
                 &configuration,

@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Owned noisy terminals must finish even when their parent cannot read output."""
 from contextlib import closing
+import base64
 import json
 import os
 import shlex
@@ -147,7 +148,13 @@ class TerminalShutdownTests(unittest.TestCase):
                 supervisors.append(int(value))
         self.assertEqual(len(supervisors), 1)
         deadline = time.monotonic() + 3
-        while b'ATLAS_NOISY_TERMINAL_OUTPUT' not in self.output(session['id']):
+        # A live producer may always outrun a helper that drains until empty.
+        # Poll one bounded page so the original deadline remains reachable.
+        while True:
+            page = self.client.call('session.output', {'id': session['id'], 'after': 0})
+            output = b''.join(base64.b64decode(chunk['data']) for chunk in page['chunks'])
+            if b'ATLAS_NOISY_TERMINAL_OUTPUT' in output:
+                break
             self.assertLess(time.monotonic(), deadline)
             time.sleep(.02)
         self.client.process.kill()

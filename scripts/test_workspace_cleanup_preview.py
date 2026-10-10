@@ -394,6 +394,89 @@ class CleanupPreviewTests(unittest.TestCase):
             self.assertEqual(self.preview(s)['reason'],'content_filter')
             included.write_text('# restored empty source\n');self.assertEqual(self.preview(s)['kind'],'ready')
 
+    def test_original_administrative_pointers_changed_after_last_git_read_are_not_ready(self):
+        linked=self.root/'registered-linked'
+        self.git('worktree','add','-qb','registered',str(linked))
+        self.client.close();self.directory=self.root/'linked-state';self.client=runtime.Client(self.directory)
+        self.client.call('hello');self.project=self.client.call('project.add',{'path':str(linked)})['id']
+        s=self.ended('printf ADMINISTRATIVE_POINTER_HISTORY')
+        gitdir=Path(self.wgit(s,'rev-parse','--absolute-git-dir'))
+        padding=self.root/'pointer-padded-config';padding.write_bytes(b'# benign inert comment padding\n'*2000000)
+        self.git('config','include.path','../../pointer-padded-config')
+        attributes=self.root/'pointer-attributes';attributes.write_text('# benign source\n')
+        self.git('config','core.attributesFile',str(attributes))
+        metadata=self.metadata();metadata['padding']={str(i):'x' for i in range(55000)};self.write_state(metadata)
+        self.assertLess((self.iso/'state.json').stat().st_size,1048576)
+        unrelated=self.root/'unrelated-repository';subprocess.run(['/usr/bin/git','init','-q',str(unrelated)],check=True)
+        def fingerprint(path):
+            st=path.stat();return(st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns,st.st_ctime_ns,hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else None)
+        def linked_files():
+            return {str(p):fingerprint(p) for p in linked.rglob('*') if p.is_file()}
+        cases=[(gitdir/'gitdir',os.fsencode(self.root/'unrelated-backlink/.git')+b'\n'),
+               (gitdir/'commondir',b'.././..\n'),
+               (linked/'.git',b'gitdir: '+os.fsencode(unrelated/'.git')+b'\n')]
+        for index,(pointer,replacement) in enumerate(cases):
+            with self.subTest(pointer=str(pointer)):
+                original=pointer.read_bytes();pointer_before=fingerprint(pointer);parent_before=fingerprint(pointer.parent)
+                self.assertNotEqual(original,replacement);self.assertEqual(self.preview(s)['kind'],'ready')
+                before=self.protected();linked_before=linked_files();config_before=fingerprint(self.repo/'.git/config');attributes_before=fingerprint(attributes)
+                process=self.client.process;signature=self.signature(process.pid);observed={};errors=[];request_id='pointer-after-final-'+str(index)
+                self.assertIsNotNone(signature);self.assertIn(str(self.directory),signature)
+                def watch():
+                    try:
+                        seen=set();deadline=time.monotonic()+30
+                        while time.monotonic()<deadline:
+                            rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                            for row in rows:
+                                fields=row.split(None,2)
+                                if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or 'var GIT_ATTR_GLOBAL' not in fields[2] or s['workspace'] not in fields[2]:continue
+                                pid=int(fields[0])
+                                if pid in seen:continue
+                                seen.add(pid)
+                                if len(seen)!=2:continue
+                                self.assertIsNone(process.poll());self.assertEqual(self.signature(process.pid),signature)
+                                observed.update(pid=pid,argv=fields[2],runtime_signature=signature)
+                                os.kill(process.pid,signal.SIGSTOP);observed['runtime_suspended']=True
+                                end=time.monotonic()+5
+                                while time.monotonic()<end:
+                                    child=subprocess.run(['ps','-p',str(pid),'-o','pid=,ppid=,stat=,command='],capture_output=True,text=True).stdout.strip()
+                                    if not child or child.split()[2].startswith('Z'):
+                                        observed['terminal_child_identity']=child;break
+                                    self.assertEqual(child.split()[1],str(process.pid));time.sleep(.002)
+                                self.assertIn('terminal_child_identity',observed)
+                                pointer.write_bytes(replacement);observed['pointer_changed_after_last_git_exit']=True
+                                self.assertEqual(self.signature(process.pid),signature);os.kill(process.pid,signal.SIGCONT);observed['runtime_resumed']=True;return
+                            time.sleep(.002)
+                        raise AssertionError('Actual last workspace Git diagnostic was not observed')
+                    except BaseException as error:errors.append(repr(error))
+                thread=threading.Thread(target=watch);thread.start();started=time.monotonic()
+                try:
+                    try:
+                        self.request(process,request_id,'session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
+                        response=self.client.messages.get(timeout=33)
+                    finally:
+                        thread.join(timeout=31)
+                        if observed.get('runtime_suspended') and not observed.get('runtime_resumed'):
+                            self.assertIsNone(process.poll());self.assertEqual(self.signature(process.pid),signature);os.kill(process.pid,signal.SIGCONT)
+                    self.assertLess(time.monotonic()-started,31);self.assertFalse(thread.is_alive());self.assertFalse(errors,errors)
+                    self.assertTrue(observed.get('pointer_changed_after_last_git_exit'),observed);self.assertEqual(response['id'],request_id)
+                    answer=response['result'];after=self.protected();linked_after=linked_files()
+                    self.assertEqual(before[0],after[0]);self.assertEqual(before[2:4],after[2:4])
+                    before_files=dict(before[1]);after_files=dict(after[1]);before_files.pop(str(pointer),None);after_files.pop(str(pointer),None)
+                    linked_before.pop(str(pointer),None);linked_after.pop(str(pointer),None)
+                    self.assertEqual(before_files,after_files);self.assertEqual(linked_before,linked_after)
+                    self.assertEqual(fingerprint(pointer)[:3],pointer_before[:3]);self.assertEqual(fingerprint(pointer.parent),parent_before)
+                    self.assertEqual(fingerprint(self.repo/'.git/config'),config_before);self.assertEqual(fingerprint(attributes),attributes_before);self.assertEqual(self.state(s['id']),s)
+                    self.assertFalse(answer['mutation_performed']);self.assertFalse(answer['cleanup_authorized'])
+                    if pointer.name=='gitdir':self.assertNotEqual(before[4],after[4])
+                    else:self.assertEqual(before[4],after[4])
+                    fresh=self.preview(s)
+                    if pointer.name=='commondir':self.assertEqual(fresh['kind'],'ready')
+                    else:self.assertNotEqual(fresh['kind'],'ready')
+                    self.assertNotEqual(answer['kind'],'ready',json.dumps(dict(pointer=str(pointer),observed=observed,answer=answer,fresh=fresh)))
+                finally:pointer.write_bytes(original)
+                self.assertEqual(self.preview(s)['kind'],'ready');self.assertEqual(self.state(s['id']),s)
+
     def test_significant_source_path_whitespace_is_pinned_and_ambiguous_newlines_are_retained(self):
         s=self.ended('printf SIGNIFICANT_SOURCE_PATH_HISTORY');marker=self.root/'path-filter-ran'
         self.git('config','filter.pathproof.clean','/usr/bin/touch '+shlex.quote(str(marker))+'; /bin/cat')

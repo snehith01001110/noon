@@ -569,6 +569,8 @@ Reads share a 30 second deadline and bounded diagnostics. No status/diff, filter
 hook, optional index write, writable lock, journal, ISO metadata update, Finder
 metadata removal, unlock or removal runs. Named Git administrative identities are
 captured before direct-ref/commit resolution and compared after slow diagnostics.
+This includes each worktree administration directory's gitdir and commondir
+leaves and the registered root's .git pointer when the root is a linked worktree.
 Cleanup uses check-attr --all and refuses every emitted filter attribute, including
 unconfigured, empty and reserved names. Negative -filter is indistinguishable
 from literal filter=unset and is retained for manual inspection; actual absence
