@@ -24,6 +24,10 @@ public final class RuntimeClient: @unchecked Sendable {
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
+    private var workspaceCapabilities = WorkspaceRecoveryCapabilities()
+    // ID -> normalized session UUID. Keep the reservation after local timeout
+    // until the real response arrives; neither navigation nor retries can replay.
+    private var workspaceRequestSessions: [String: String] = [:]
 
     public init(executable: URL, dataDirectory: URL) throws {
         process.executableURL = executable
@@ -74,6 +78,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 let response = try JSONDecoder().decode(RPCResponse.self, from: frame)
                 guard response.version == 1 else { throw RuntimeFailure("Incompatible runtime protocol \(response.version)") }
                 if response.id == activityRequestID { activityRequestID = nil }
+                workspaceRequestSessions.removeValue(forKey: response.id)
                 guard let continuation = pending.removeValue(forKey: response.id) else { continue }
                 if let error = response.error { continuation.resume(throwing: RuntimeFailure(error.message, code: error.code)) }
                 else if let result = response.result { continuation.resume(returning: result) }
@@ -87,11 +92,17 @@ public final class RuntimeClient: @unchecked Sendable {
         let waiting = pending.values
         pending.removeAll()
         activityRequestID = nil
+        workspaceRequestSessions.removeAll()
+        workspaceCapabilities = WorkspaceRecoveryCapabilities()
         for continuation in waiting { continuation.resume(throwing: error) }
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
     }
     public func request(_ method: String, params: JSONValue = .object([:]), timeout: TimeInterval = 15) async throws -> JSONValue {
+        let workspaceOperation = WorkspaceRecoveryOperation(method: method)
+        if workspaceOperation != nil, (!timeout.isFinite || timeout <= 0) {
+            throw RuntimeFailure("Workspace request timeout must be finite and positive.")
+        }
         let id = UUID().uuidString
         var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
         bytes.append(10)
@@ -103,10 +114,30 @@ public final class RuntimeClient: @unchecked Sendable {
                 if method == "activity.read", activityRequestID != nil {
                     continuation.resume(throwing: RuntimeFailure("Previous activity read is still pending.")); return
                 }
+                var workspaceSession: String?
+                if let workspaceOperation {
+                    guard workspaceCapabilities.supports(workspaceOperation) else {
+                        continuation.resume(throwing: RuntimeFailure("This runtime does not support this workspace action.")); return
+                    }
+                    guard case .object(let fields) = params, fields.count == 1,
+                          let session = fields["id"]?.string, let uuid = UUID(uuidString: session) else {
+                        continuation.resume(throwing: RuntimeFailure("Workspace requests require one exact session UUID.")); return
+                    }
+                    let normalized = uuid.uuidString.lowercased()
+                    guard !workspaceRequestSessions.values.contains(normalized) else {
+                        continuation.resume(throwing: RuntimeFailure("Previous workspace request for this session is still pending. Wait for its response before refreshing.")); return
+                    }
+                    guard workspaceRequestSessions.count < 2 else {
+                        continuation.resume(throwing: RuntimeFailure("Two workspace requests are still pending. Terminal controls remain available.")); return
+                    }
+                    workspaceSession = normalized
+                }
                 let expiredActivity = activityRequestID.map { pending[$0] == nil ? 1 : 0 } ?? 0
-                guard pending.count + expiredActivity < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                let expiredWorkspace = workspaceRequestSessions.keys.filter { pending[$0] == nil }.count
+                guard pending.count + expiredActivity + expiredWorkspace < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
                 pending[id] = continuation
                 if method == "activity.read" { activityRequestID = id }
+                if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
                     catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
@@ -115,6 +146,11 @@ public final class RuntimeClient: @unchecked Sendable {
                     guard pending[id] != nil else { return }
                     if method == "activity.read" {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Activity read timed out; waiting for its response. Terminal controls remain available."))
+                    } else if let workspaceOperation {
+                        let message = workspaceOperation == .inspect
+                            ? "Workspace inspection timed out; waiting for its response. Terminal controls remain available."
+                            : "Workspace recovery timed out; its outcome is uncertain. Wait for its response, then refresh the read-only workspace inspection. Files and history are retained; terminal controls remain available."
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message))
                     } else {
                         fail(RuntimeFailure("Runtime request '\(method)' timed out; connection closed and workspaces retained."))
                     }
@@ -134,6 +170,11 @@ public final class RuntimeClient: @unchecked Sendable {
                 graphVersion = version
                 graphConfigurationAvailable = configurationAvailable
                 graphDeclaredRolesAvailable = false
+                let advertised: Set<String>
+                if case .array(let capabilities) = hello["capabilities"] {
+                    advertised = Set(capabilities.compactMap(\.string))
+                } else { advertised = [] }
+                workspaceCapabilities = WorkspaceRecoveryCapabilities(advertised: advertised)
                 if case .array(let capabilities) = hello["capabilities"] {
                     graphDeclaredRolesAvailable = configurationAvailable && version == 2 && capabilities.contains(.string("project_graph_declared_roles_v1"))
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
@@ -144,6 +185,24 @@ public final class RuntimeClient: @unchecked Sendable {
                 continuation.resume()
             }
         }
+    }
+    public func workspaceRecoveryCapabilities() async -> WorkspaceRecoveryCapabilities {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: workspaceCapabilities) }
+        }
+    }
+    public func inspectWorkspace(sessionID: String, timeout: TimeInterval = 45) async throws -> WorkspaceInspection {
+        let response = try await request(WorkspaceRecoveryOperation.inspect.method,
+                                         params: .object(["id": .string(sessionID)]), timeout: timeout)
+        return try WorkspaceInspection(response: response, sessionID: sessionID)
+    }
+    /// The UI must obtain separate confirmation for the captured history before
+    /// calling this. A timeout never cancels or automatically repeats the operation.
+    public func recoverWorkspace(sessionID: String, operation: WorkspaceRecoveryOperation,
+                                 timeout: TimeInterval = 45) async throws -> WorkspaceRecoveryOutcome {
+        guard operation != .inspect else { throw RuntimeFailure("Use read-only workspace inspection.") }
+        let response = try await request(operation.method, params: .object(["id": .string(sessionID)]), timeout: timeout)
+        return try WorkspaceRecoveryOutcome(response: response, sessionID: sessionID, operation: operation)
     }
     public func graphSchemaVersion() async -> Int {
         await withCheckedContinuation { continuation in

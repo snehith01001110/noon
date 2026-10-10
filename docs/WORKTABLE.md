@@ -39,10 +39,10 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Sprint/task:** resume L06.B2/A04 setup environment on separate `launch-l06b2-env` (checkpoint8767b7a, frozen0099002/source324). Sole parent implementation; standing user-declared GPT-6.1 Sol / High override, observed setup unknown.
-- **Phase:** B3 final fresh independent PASS7b/source321/canonical00230b/no open findings; parent1102/independent1102/signed328, exact318 shipping-input reuse of c1dbe/runtimec6 native CLI31/native41/downgrade19/independent56. Original observer/SQL-scope failures retained/resolved. Local main fast-forward2074f16; guarded Current promotion completed without launch. A04 default-parallel ISO238/strict vendor lint/actual signed CLI20/native51/downgrade16 PASS; parent full1109 active31769/signed328 active48759. Fresh A04 review now eligible; no A04 integration/Current promotion before its final PASS.
+- **Sprint/task:** L06.B4.C1 safe native-client recovery transport on `launch-l06b4c1` from44ad196. Sole parent implementation; standing user-declared GPT-6.1 Sol / High override, observed setup unknown.
+- **Phase:** accepted B3 prerequisite7b/Currentc6; bounded C1 contract [L06B4C1_HANDOFF.md](L06B4C1_HANDOFF.md). Reproduce old fatal workspace timeout, implement only exact negotiated workspace admission/two retained wire slots/nonfatal timeout/strict outcomes. C2 UI remains separate. A04 frozen009/source324 fresh independent `/root/l06b2_review` active; parent full1109 active31769/signed328 active48759, parallelISO238/strictvendor/native51 PASS. No A04 integration or promotion before final PASS; retain accepted A04 source in final C1 freeze.
 - **Current:** accepted7b/source321 shippingc1dbe, `build/Current/Build/Products/Debug/Atlas.app` runtimec6b1e3b105819c82c3fa39b1cf31dccb075c339d10a755517ecfdd16c5a748d1, all4 artifact hashes/deep strict signature verified, never launched. Previous acceptedB2/runtime3a7 preserved at `build/L06B4B2CurrentBeforeB4B3`; earlier archives and owned A15 stash retained. Proof `build/L06B4B3cEvidence/current-proof.json`; canonical files-map00230b/raw manifest file70369e digests separate. Production5369/5372 unchanged.
-- **Next action:** A04 branch includes docs-only B3 acceptance facts; finish final A04 full/signed gates and obtain fresh independent review. Native recovery transport C1 now eligible on a separate branch while immutable A04 review runs; plan in build/L06B4C1Planning/contract.md. Native controls C2, L07 cleanup, A05 and human/provider/release gates remain.
+- **Next action:** execute C1 contract while immutable A04 review runs; after A04 PASS integrate its branch locally and promote guarded staging, then freeze/verify C1 on accepted prerequisite. Native controls C2, L07 cleanup, A05 and human/provider/release gates remain.
 
 ## Sprint board / queue
 
@@ -333,3 +333,5 @@ One line per chat, newest last.
 
 - 2026-10-09 — Started independent L06.B2/A04 bounded per-call setup environment repair while B3 final immutable7b automated review runs; no setup exposure or acceptance claim.
 - 2026-10-09 — B3 final fresh independent PASS7b/source321/full1102+1102/signed328; retained/resolved observer failures and exact318-shipping reuse. Locally integrated2074f16 and guarded Currentc6 promoted/all4/deep strict verified without launch, prior3a7 preserved, production unchanged. A04 separate phase remains under verification; native recovery client transport now eligible.
+
+- 2026-10-09 — Started bounded L06.B4.C1 safe recovery transport after B3 fresh PASS/integration/Currentc6; A04 independent freeze009 review delegated fresh no-context Sol6.1/High. Sole parent implementation, no UI exposure yet.
