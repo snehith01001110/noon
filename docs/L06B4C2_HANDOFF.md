@@ -1,6 +1,6 @@
 # L06.B4.C2 — explicit native workspace recovery
 
-Planning contract; implementation begins only after repaired C1 freeze910d450 passes its independent final review and is locally integrated. Standing user-declared GPT-6.1 Sol / High override applies to implementation and fresh review; parent observed setup remains unknown. Parent owns all implementation. Reviewers do not edit shipping source or drive the GUI concurrently.
+Implementation entry contract: repaired C1 freeze910d450 has passed fresh independent final review and was locally integrated c389c87; Current runtime45e verified without launch, previous A05 preserved. Standing user-declared GPT-6.1 Sol / High override applies to implementation and fresh review; parent observed setup remains unknown. Parent owns all implementation. Reviewers do not edit shipping source or drive the GUI concurrently.
 
 ## Observable behavior
 

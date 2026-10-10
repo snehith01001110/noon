@@ -20,7 +20,7 @@ Atlas's vendored patches remove recursive path deletion after failed `git worktr
 
 L06.B1 closes the reproduced A12 replacement-repository gap with persistent registered filesystem identity and checked lock acquisition. Path equality alone does not prove ownership. L06.B3 adds durable original owner intent and locked-worktree launch validation; future/corrupt or conflicting metadata is retained.
 
-L06.B4.A provides read-only advisory workspace inspection. Independently reviewed B1/B2/B3 recovery slices provide separate explicit already-owned reconciliation, exact legacy owner adoption, and incomplete-creation annotation. They preserve original files/history/baselines, require their own capability and current evidence, and never authorize cleanup. No startup, navigation or polling performs those mutations. Native recovery controls remain a separate C2 task; the C1 transport/DTO candidate is under review, not accepted solely because the runtime methods exist. See the worktable and L06.B4 handoffs for frozen commits and evidence.
+L06.B4.A provides read-only advisory workspace inspection. Independently reviewed B1/B2/B3 recovery slices provide separate explicit already-owned reconciliation, exact legacy owner adoption, and incomplete-creation annotation. They preserve original files/history/baselines, require their own capability and current evidence, and never authorize cleanup. No startup, navigation or polling performs those mutations. Native recovery controls remain a separate C2 task; C1 transport/DTO freeze910 is independently accepted with parent/independent full1123 and actual signed338 checks. See the worktable and L06.B4 handoffs for frozen commits and evidence.
 
 ## Outstanding maintained-library hardening
 
