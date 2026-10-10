@@ -31,14 +31,25 @@ pub fn supported(program: &Path) -> bool {
 }
 pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_millis(450);
+    supported_with_probes(program, validate, deadline, probe)
+}
+// Keep coordination separate from process observation so the shared budget can
+// be verified without assuming that the test thread is scheduled within it.
+fn supported_with_probes(
+    program: &Path,
+    validate: impl Fn() -> bool,
+    deadline: Instant,
+    mut run_probe: impl FnMut(&Path, &[&str], Instant) -> Option<String>,
+) -> bool {
     validate()
-        && probe(program, &["--version"], deadline).is_some_and(|s| s.trim() == "codex-cli 0.160.0")
+        && run_probe(program, &["--version"], deadline)
+            .is_some_and(|s| s.trim() == "codex-cli 0.160.0")
         && validate()
-        && probe(program, &["--help"], deadline).is_some_and(|s| {
+        && run_probe(program, &["--help"], deadline).is_some_and(|s| {
             s.contains("--no-daemon") && s.contains("--config") && s.contains("[PROMPT]")
         })
         && validate()
-        && probe(program, &["features", "list"], deadline).is_some_and(|s| {
+        && run_probe(program, &["features", "list"], deadline).is_some_and(|s| {
             s.lines().any(|line| {
                 let fields: Vec<_> = line.split_whitespace().collect();
                 fields == ["hooks", "stable", "true"]
@@ -833,13 +844,69 @@ mod tests {
     }
 
     #[test]
+    fn review_capability_budget_is_shared_independent_of_test_scheduling() {
+        for (durations, expected, expected_calls) in [
+            ([200, 0, 0], true, 3),
+            ([400, 200, 200], false, 2),
+            ([200, 200, 200], false, 3),
+            ([450, 0, 0], false, 1),
+        ] {
+            let start = Instant::now();
+            let deadline = start + Duration::from_millis(450);
+            let program = Path::new("/private/capability-budget-fixture");
+            let mut calls = 0;
+            let mut elapsed = Duration::ZERO;
+            let supported = supported_with_probes(
+                program,
+                || true,
+                deadline,
+                |received_program, args, received_deadline| {
+                    assert_eq!(received_program, program);
+                    assert_eq!(
+                        received_deadline, deadline,
+                        "a later stage reset the budget"
+                    );
+                    let expected_args: &[&str] = [
+                        &["--version"][..],
+                        &["--help"][..],
+                        &["features", "list"][..],
+                    ][calls];
+                    assert_eq!(args, expected_args);
+                    elapsed += Duration::from_millis(durations[calls]);
+                    calls += 1;
+                    if start + elapsed >= received_deadline {
+                        return None;
+                    }
+                    Some(
+                        match args {
+                            ["--version"] => "codex-cli 0.160.0",
+                            ["--help"] => "--no-daemon --config [PROMPT]",
+                            ["features", "list"] => "hooks stable true",
+                            _ => unreachable!(),
+                        }
+                        .into(),
+                    )
+                },
+            );
+            assert_eq!(supported, expected, "stage durations {durations:?}");
+            assert_eq!(calls, expected_calls, "probing must stop at the deadline");
+        }
+    }
+
+    #[test]
     fn review_capability_stages_share_one_total_deadline() {
         let dir = tempfile::tempdir().unwrap();
         let fake = dir.path().join("codex");
         let known = "case \"$1\" in --version) /bin/sleep 0.2; echo 'codex-cli 0.160.0';; --help) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
-        std::fs::write(&fake, format!("#!/bin/sh\n{known}\n")).unwrap();
+        // Logical slow-success budget coverage is above. The real-process
+        // success control does not spend most of its budget sleeping.
+        let prompt = known.replace("/bin/sleep 0.2; ", "");
+        std::fs::write(&fake, format!("#!/bin/sh\n{prompt}\n")).unwrap();
         std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o700)).unwrap();
-        assert!(supported(&fake), "a slow first stage fits the total budget");
+        assert!(
+            supported(&fake),
+            "the real capability contract is supported"
+        );
         let all_slow = known.replace("case", "/bin/sleep 0.2; case");
         std::fs::write(&fake, format!("#!/bin/sh\n{all_slow}\n")).unwrap();
         let start = Instant::now();
