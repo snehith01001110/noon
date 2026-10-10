@@ -137,7 +137,6 @@ final class AtlasStore: ObservableObject {
     private(set) var client: RuntimeClient?
     private var polling: Task<Void, Never>?
     private var shuttingDown = false
-    private let defaults = UserDefaults.standard
     private let projectsKey = "atlas.projects.v1"
     private let draftsKey = "atlas.drafts.v1"
 
@@ -157,15 +156,15 @@ final class AtlasStore: ObservableObject {
                 guard let executable = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
                     throw RuntimeFailure("The bundled Atlas runtime is missing. Rebuild Atlas using Xcode.")
                 }
-                var directory = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
-                    .appendingPathComponent(Bundle.main.bundleIdentifier ?? "dev.thenoonlight.atlas", isDirectory: true)
-                var importPreferences = true
-                #if DEBUG
-                if let fixture = ProcessInfo.processInfo.environment["ATLAS_TEST_DATA_DIR"], fixture.hasPrefix("/") {
-                    directory = URL(fileURLWithPath: fixture, isDirectory: true)
-                    importPreferences = false
-                }
-                #endif
+                let configuration = try AtlasLaunchConfiguration.resolve(
+                    bundleIdentifier: Bundle.main.bundleIdentifier,
+                    environment: ProcessInfo.processInfo.environment,
+                    applicationSupportDirectory: {
+                        try FileManager.default.url(for: .applicationSupportDirectory,
+                            in: .userDomainMask, appropriateFor: nil, create: true)
+                    })
+                let directory = configuration.dataDirectory
+                let importPreferences = configuration.importsLegacyPreferences
                 let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
                     navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
                     navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
@@ -331,6 +330,7 @@ final class AtlasStore: ObservableObject {
         }
     }
     private func importLegacy(using client: RuntimeClient) async throws {
+        let defaults = UserDefaults.standard
         let oldProjects = try defaults.data(forKey: projectsKey).map { try JSONDecoder().decode([AtlasProject].self, from: $0) } ?? []
         let oldDrafts = try defaults.data(forKey: draftsKey).map { try JSONDecoder().decode([TaskDraft].self, from: $0) } ?? []
         let projectValues: [JSONValue] = oldProjects.filter { !$0.isDemo }.map {

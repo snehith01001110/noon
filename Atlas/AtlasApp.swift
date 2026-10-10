@@ -16,8 +16,8 @@ struct AtlasApp: App {
                 .frame(minWidth: 1120, minHeight: 720)
         }
         #if DEBUG
-        .defaultSize(width: UserDefaults.standard.bool(forKey: "atlas.g04MinimumWindow") ? 1120 : 1360,
-                     height: UserDefaults.standard.bool(forKey: "atlas.g04MinimumWindow") ? 720 : 850)
+        .defaultSize(width: minimumTestWindow ? 1120 : 1360,
+                     height: minimumTestWindow ? 720 : 850)
         #else
         .defaultSize(width: 1360, height: 850)
         #endif
@@ -39,6 +39,16 @@ struct AtlasApp: App {
                 .environmentObject(store)
         }
     }
+
+    #if DEBUG
+    private var minimumTestWindow: Bool {
+        let environment = ProcessInfo.processInfo.environment
+        if environment["ATLAS_TEST_DATA_DIR"] != nil {
+            return environment["ATLAS_TEST_MINIMUM_WINDOW"] == "1"
+        }
+        return UserDefaults.standard.bool(forKey: "atlas.g04MinimumWindow")
+    }
+    #endif
 }
 
 struct AtlasWorkspaceActions {
