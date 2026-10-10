@@ -1,6 +1,6 @@
 # L07.A2 — confirmed cleanup design and implementation handoff
 
-Status: internal A2.1 design permitted; A2.1a fresh FINAL PASS at e8b/source341 and delivered locally; A2.1b journal next. A2.2 destructive boundary NOT_ACCEPTED R1–R4. Parent is sole implementer. Standing user-declared GPT-6.1 Sol / High campaign override applies; parent observed setup unknown. A1 accepted immutable d940/source340/Current95d, local integration13268e0, delivery docs68683b0. No removal capability or native cleanup control exists. Read AGENTS.md, WORKTABLE.md, ISO_LIFECYCLE_CONTRACT.md and accepted L07A1_HANDOFF.md.
+Status: A2.1a accepted/delivered at e8b/source341; latest accepted Current23b. A2.1b R3 repaired candidate87b5357/source342 has focused18/strict/private/default build e6aa0ed6 PASS; matching full/signed/Core/history and fresh review pending after original892 reviewer final closure. Original892 NOT_ACCEPTED R1; intermediate ebfc1c1/1e1e21e preparation-only. Parent sole implementer, standing user-declared GPT-6.1 Sol / High override, observed unknown. Current all4/deep strict unchanged; transient reviewer private-fixture Current CLI violation documented below and in L07A21bEvidence/current-boundary-deviation.json, no GUI launch. A2.2 destructive R1–R4/A3/native/release remain unaccepted. Read AGENTS.md, WORKTABLE.md, ISO_LIFECYCLE_CONTRACT.md and accepted L07A1_HANDOFF.md.
 
 ## Observable outcome and unchanged foundation
 
@@ -42,8 +42,7 @@ For destructive acceptance use real disposable positive clean tracked integrated
 
 ## Next action
 
-Complete A2.1a lint/full regression and signed build acceptance on immutable source, then fresh independent implementation review. Continue A2.1b only after the bounded callback passes. Design review is FINAL as recorded below; it does not substitute for implementation review or accept destructive A2.2.
-
+Close original892 reviewer full/process/CWD/shared/ALL Atlas scope with FINAL NOT_ACCEPTED R1. Then run frozen87b matching full/signed/Core/all20/private history gates and one new no-context independent review. Retain first failures and Current CLI deviation; do not execute Current. Local integration and guarded Current promotion require matching fresh acceptance. A2.2/A3/native gates follow separately.
 
 ## Design verdict and selected A2.1a
 
