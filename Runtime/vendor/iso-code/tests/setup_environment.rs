@@ -182,7 +182,13 @@ fn overlapping_setups(attach: bool, fail: bool) {
         assert_eq!(Path::new(&environment.repo), root);
         assert_eq!(&environment.branch, branch);
         assert_eq!(environment.name, format!("creator-{index}"));
-        assert!(!environment.port.is_empty());
+        // Existing attach recovers a stale lease, but does not allocate a new
+        // lease for an unmanaged Git worktree. Preserve that behavior.
+        if attach {
+            assert!(environment.port.is_empty());
+        } else {
+            assert!(!environment.port.is_empty());
+        }
         uuid::Uuid::parse_str(&environment.uuid).unwrap();
         assert_eq!(
             *mode,
@@ -214,7 +220,10 @@ fn overlapping_setups(attach: bool, fail: bool) {
                 .find(|(path, _, _)| path == &handle.path)
                 .unwrap();
             assert_eq!(handle.session_uuid, environment.uuid);
-            assert_eq!(handle.port.unwrap().to_string(), environment.port);
+            assert_eq!(
+                handle.port.map(|port| port.to_string()).unwrap_or_default(),
+                environment.port
+            );
             assert_eq!(handle.setup_complete, !fail);
             assert!(
                 handle.path.exists(),

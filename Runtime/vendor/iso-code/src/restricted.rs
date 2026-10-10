@@ -785,7 +785,10 @@ pub fn with_owned_creating_checked<T>(
     let before = store.fingerprint()?;
     let state = store.read()?;
     let observed = state.active_worktrees.get(&owner.intent.branch);
-    if observed.map(serde_json::to_value).transpose().map_err(|e| invalid(e.to_string()))?
+    if observed
+        .map(serde_json::to_value)
+        .transpose()
+        .map_err(|e| invalid(e.to_string()))?
         != Some(serde_json::to_value(expected).map_err(|e| invalid(e.to_string()))?)
     {
         return Err(invalid("Retained creation evidence changed; preserved"));
@@ -794,7 +797,9 @@ pub fn with_owned_creating_checked<T>(
     store.validate()?;
     store.read()?;
     if store.fingerprint()? != before {
-        return Err(invalid("ISO state changed before diagnostic recording; retained"));
+        return Err(invalid(
+            "ISO state changed before diagnostic recording; retained",
+        ));
     }
     validate()?;
     record()
@@ -816,7 +821,9 @@ pub fn adopt_legacy_owner(
         || expected.base_commit != owner.base_commit
         || expected.extra.contains_key(OWNER_KEY)
     {
-        return Err(invalid("Exact ownerless Locked legacy entry required; retained"));
+        return Err(invalid(
+            "Exact ownerless Locked legacy entry required; retained",
+        ));
     }
     let store = Store::open_inner(&owner.intent, false)?;
     store.update_checked(
