@@ -557,7 +557,9 @@ and retained ISO Locked entry, actual original Git registration and exact Atlas
 retention lock reason. Both the target and workspace branch must be direct local
 refs; symbolic branch redirects, including local aliases to remote refs, refuse.
 Use original commit objects/ancestry, excluding Git replacement refs and legacy
-graft parent overrides. Prove exact clean tracked contents/index/modes, account for untracked/ignored and
+graft parent overrides. Compare owner execute permission with Git canonical index mode;
+other/group execute cannot replace missing owner permission, including when
+core.filemode hides the change. Prove exact clean tracked contents/index/modes, account for untracked/ignored and
 empty directories, retain creation ancestry and prove HEAD integrated into the
 explicit local target commit. Dirty, unmerged, symlink/shared/special/nested,
 submodule/sparse/index-flag, operation/lock, filter or missing/future/conflicting

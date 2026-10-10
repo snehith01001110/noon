@@ -127,6 +127,21 @@ class CleanupPreviewTests(unittest.TestCase):
         self.git('merge','--no-edit',s['branch']);answer=self.preview(s)
         self.assertEqual(answer['kind'],'ready');self.assertEqual(answer['workspace_head'],head);self.assertEqual(answer['base_commit'],s['base_commit'])
 
+    def test_tracked_executable_owner_permission_loss_is_refused_even_with_other_execute_bits(self):
+        executable=self.repo/'executable.sh';executable.write_text('#!/bin/sh\nprintf retained\n');executable.chmod(0o755)
+        self.git('add','executable.sh');self.git('commit','-qm','Tracked executable fixture')
+        s=self.ended();p=Path(s['workspace'])/'executable.sh'
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        for mode in [0o645,0o654]:
+            for filemode in ['true','false']:
+                self.wgit(s,'config','core.filemode',filemode);p.chmod(mode)
+                status=self.wgit(s,'status','--porcelain')
+                self.assertEqual(bool(status),filemode=='true')
+                answer=self.preview(s)
+                self.assertEqual(answer['kind'],'refused');self.assertEqual(answer['reason'],'content_uncertain')
+                self.assertEqual(self.state(s['id']),s);self.assertEqual(p.stat().st_mode & 0o777,mode)
+                p.chmod(0o755);self.assertEqual(self.preview(s)['kind'],'ready')
+
     def test_missing_owner_binding_and_future_owner_are_not_adopted(self):
         s=self.ended();v=self.metadata();saved=json.loads(json.dumps(v));v['active_worktrees'][s['branch']].pop('atlas_owner');self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')
         self.write_state(saved);v=self.metadata();v['active_worktrees'][s['branch']]['atlas_owner']['version']=999;self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')

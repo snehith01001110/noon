@@ -391,8 +391,12 @@ pub fn preview(
                 ));
             }
             let observed = before.get(&p).context("Tracked file is absent; retained")?;
-            let executable = observed.3 & 0o111 != 0;
-            if executable != (parts[0] == "100755") {
+            // Git records the owner's execute bit as the canonical executable
+            // mode. Group/other execute bits cannot substitute for that bit.
+            let owner_executable = observed.3 & 0o100 != 0;
+            if owner_executable != (parts[0] == "100755")
+                || (!owner_executable && observed.3 & 0o011 != 0)
+            {
                 return Err(refuse(
                     "content_uncertain",
                     "Workspace executable mode differs from the saved index; retained",
