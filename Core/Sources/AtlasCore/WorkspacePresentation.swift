@@ -139,7 +139,6 @@ public struct WorkspacePresentationStorage: Sendable {
         guard bytes.count <= Self.byteLimit else { throw WorkspacePresentationStorageError.invalidPreferences }
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
-        try bytes.write(to: fileURL, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        try WorkspacePreferenceFile.write(bytes, to: fileURL)
     }
 }

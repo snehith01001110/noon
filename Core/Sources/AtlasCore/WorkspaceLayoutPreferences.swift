@@ -96,8 +96,7 @@ public struct WorkspaceLayoutStorage: Sendable {
         guard bytes.count <= Self.byteLimit else { throw WorkspaceLayoutStorageError.invalidPreferences }
         try FileManager.default.createDirectory(at: fileURL.deletingLastPathComponent(), withIntermediateDirectories: true,
                                                attributes: [.posixPermissions: 0o700])
-        try bytes.write(to: fileURL, options: .atomic)
-        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: fileURL.path)
+        try WorkspacePreferenceFile.write(bytes, to: fileURL)
     }
 
     private static func validID(_ id: String) -> Bool { !id.isEmpty && id.utf8.count <= 16_384 }
