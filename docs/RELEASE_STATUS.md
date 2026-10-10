@@ -17,8 +17,8 @@ The launch campaign is in progress. The current local build is a reviewed develo
 
 | Check | Actual evidence | Acceptance boundary |
 | --- | --- | --- |
-| Current development checkpoint | Accepted journal source `84be0b3`, default Debug build in `build/Current`, runtime `e169530c…`; all four binary hashes and deep strict signature verified. The prior checkpoint is preserved. | Current was not executable-launched during this delivery. The separately recorded historical Current CLI boundary event remains in the worktable. No public distribution claim. |
-| Combined private launch configuration | Frozen `3d80484`, 345 source files/modes; matching private and default-stage Debug builds verified, signed Core 113 checks passed. Matching full and signed-runtime regressions and fresh independent review are still running. | Awaiting acceptance; not integrated into Current. Private data selection alone does not establish complete native isolation. |
+| Current development checkpoint | Accepted private launch configuration `3d80484` including journal `84be0b3`, integrated locally at `8783827`; default Debug build in `build/Current`, runtime `a127b648…`; all four binary hashes and deep strict signature verified. The prior checkpoint is preserved. | Current was not executable-launched during this delivery. The separately recorded historical Current CLI boundary event remains in the worktable. No public distribution claim. |
+| Combined private launch configuration | Accepted `3d80484`, 345 source files/modes; parent and fresh reviewer original full 1,207, signed runtime 367 and signed Core 113 checks each passed. Independent optimized QA 20 and strict checks passed; FINAL review has no required findings. | Integrated into Current after fresh acceptance. Private data selection alone does not establish complete native isolation. |
 | Matching private Release compilation | Frozen `3d80484`, ARM64, declared minimum macOS 14.0, SDK 27, ad-hoc hardened signature; independent read-only artifact inspection passed. Actual private embedded Release protocol/shutdown checks passed 59 tests. | Release app GUI not launched; Release cleanup suite not rerun or claimed here. Compiler settings do not establish minimum-OS or Intel execution. |
 | Local Release package | Private ARM64 ZIP extraction preserved all 62 bundle entries, contents, modes and symlinks; extracted signature verified. | Local unregistered installation only. Not a final public package, notarization result, native install/upgrade acceptance or LaunchServices test. |
 | Native isolation prerequisites | Private data configuration avoids the support-directory lookup and legacy defaults. Host probes verified a contained file-write boundary, symlink/child denial and blocked preferences-service lookups. | Guarded preferences probes read owned seeds and update memory, but positive file persistence remains unproved. Framework preferences, cache and restoration behavior require further evidence before native Release launch. |
@@ -28,10 +28,10 @@ Matching evidence is in `build/L10A2Evidence/` and `build/L10A2ReviewEvidence/`;
 ## Remaining launch work
 
 - Settle and implement the finished-workspace cleanup contract, then verify recovery and native confirmation independently.
-- Finish the matching launch-configuration review and prove private native preferences/cache/restoration isolation.
+- Prove private native preferences/cache/restoration isolation; bounded launch-configuration review is complete.
 - Run final native flows with live-session continuity, keyboard/accessibility and measured interaction/performance evidence.
 - Complete applicable authenticated provider checks and human spoken VoiceOver acceptance.
 - Verify the final Release candidate's architectures, supported operating systems, installation/upgrade/recovery and distribution signing/notarization.
-- Reconcile the main product documentation with the final accepted behavior and run the final candidate regression/review. The older README's planned grouping/dependency/merge descriptions are superseded by accepted implementation records; its rewrite is still pending.
+- Run the final candidate regression/review and keep support documentation aligned with final acceptance. The README now describes the accepted grouping, source connections, merge and layout behavior conservatively.
 
 Nothing has been pushed, published or authorized for production launch by this record.

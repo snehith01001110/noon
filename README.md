@@ -13,17 +13,23 @@ Open **atlas.xcodeproj**, choose **atlas → My Mac**, and Run. Xcode builds and
 - Installation discovery for Claude Code, Codex, Gemini CLI, OpenCode, and zsh, plus arbitrary executable/argument launches. Existing user environment and logins are reused.
 - Process supervision, bounded queues, shutdown escalation, parent-disconnect cleanup, and conservative crash recovery.
 - Real workspace changes and selectable diffs against each workspace’s starting commit, including committed, staged, unstaged, and untracked files.
-- A live project inventory grouped by source/package folders, with changed-file badges linked to sessions.
-- Claude task submission and observed working/input/approval/response-finished states through a session-only local plugin.
+- An evidence-backed source diagram with grouping provenance, editable logical areas, static relationships, coverage details and session-linked changes.
+- Resizable, hideable and restorable workspace panes, focus controls, search and saved layout.
+- Explicit review, merge and retained recovery controls for committed workspace changes.
+- Claude task submission and conservative observed working/input/approval/response-finished states through a session-only local plugin; a version-scoped Codex activity adapter.
 - Global attention for observed provider events, errors, unsuccessful exits, and interruptions. Closing the window leaves sessions running; Quit offers keeping Atlas running or stopping sessions.
 
-Add a Git repository with an initial commit. For Claude Code, use **New task → Run with Claude** to send the instructions directly into an isolated session. Existing installations, authentication, and permission settings are reused. Respond to questions and approvals in the embedded terminal. Optional target areas are saved context; they do not restrict file access or establish observed edits. Other providers and custom commands use **Save draft → Run…**; advanced launches report process status only.
+Add a Git repository with an initial commit. For Claude Code, use **New task → Run with Claude** to send the instructions directly into an isolated session. Existing installations, authentication, and permission settings are reused. Respond to questions and approvals in the embedded terminal. Optional target areas are saved context; they do not restrict file access or establish observed edits. Other providers and custom commands use **Save draft → Run…**; activity detail depends on the supported provider and version, with process status retained when observation is unavailable.
 
-Use **Code map** to browse actual source/package folders and open associated agent sessions. Use **Changes** to select a workspace and review its entire delta from creation, including changes an agent has committed. Updates are read-only; the original checkout stays separate. Renames currently appear as deletion/addition pairs, ignored new files are excluded, and previews are limited to 256 KiB with an explicit notice. Binary changes are listed without a text preview.
+Use the map to browse source groups and logical areas, select a connection to inspect its evidence, and open associated sessions. Use a session’s changes view to review its entire delta from creation, including committed changes. Explicit merge controls recheck the selected commits before writing. Renames currently appear as deletion/addition pairs, ignored new files are excluded, and previews are limited to 256 KiB with an explicit notice. Binary changes are listed without a text preview.
+
+Use **Layout** to show, resize, focus and restore panes or reset the saved layout. These presentation controls preserve running sessions. Removing a session retains its history and workspace files; restoring it does not restart its process. Finished-workspace filesystem cleanup and its native confirmation remain separate unfinished campaign work.
 
 Claude observation applies to newly launched observed sessions. Existing terminal sessions cannot gain hooks without a new launch. `Response finished` means a turn ended, not that tests passed or the task is complete. When hooks are unavailable or disabled by provider policy, inspect the terminal; Atlas does not guess status from screen text. Generic terminals display `Terminal open` while the process lives.
 
-Editable logical grouping, semantic dependency links, other providers’ structured adapters, conversation resumption, verified test results, and merging remain planned. The payments project remains a labeled demo.
+Static connections describe the supported observed source inputs, not runtime calls or verified deployment architecture. JS/TS/web, Python, Swift, Go and Rust each have bounded static subsets; other languages remain inspectable through inventory and grouping. See [language coverage](docs/REPOSITORY_INDEXING_COVERAGE.md).
+
+Provider conversation attachment/resumption, verified test-result ingestion, further language/provider adapters and execution after full app exit remain outside the current release scope. Installed Codex 0.162.0 currently uses terminal-only fallback; structured activity remains pinned to its tested contract. Sample projects and provider activity stay labeled as demos.
 
 ## Build and verify
 
@@ -35,7 +41,7 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build build
 ```
 
-The app is `build/Build/Products/Debug/Atlas.app`. Its runtime is self-contained; users of the built app do not need Rust or a sibling ISO checkout. Development builds use ad-hoc signing. Distribution/notarization remains deferred.
+The app is `build/Build/Products/Debug/Atlas.app`. Its runtime is self-contained; users of the built app do not need Rust or a sibling ISO checkout. Development builds use ad-hoc signing. Public distribution is a campaign goal with separate Release, supported-platform, install/upgrade, signing and notarization gates. Ad-hoc signing does not establish distribution readiness. See [release status](docs/RELEASE_STATUS.md) for actual evidence and remaining checks.
 
 ## Documentation
 
@@ -46,12 +52,13 @@ The app is `build/Build/Products/Debug/Atlas.app`. Its runtime is self-contained
 - [Runtime protocol](docs/PROTOCOL.md)
 - [ISO integration boundaries](docs/ISO.md)
 - [Development, verification, and recovery](docs/DEVELOPMENT.md)
+- [Current launch work and resume steps](docs/WORKTABLE.md)
+- [Release support, evidence and remaining gates](docs/RELEASE_STATUS.md)
 
 Dependencies are locked or vendored. ISO is a vendored snapshot of the existing ISO project with local safety patches and preserved licenses. Its original working directory is untouched. SwiftTerm 1.18.0 supplies terminal rendering from a vendored library snapshot with a documented macOS conceal-rendering patch and preserved MIT license; it does not spawn or own Atlas processes. The verification gate checks SwiftTerm's upstream hashes after reversing the recorded patch.
 
-### Latest graph stage
+### Current launch campaign
 
-G10-B adds discovered source subsystems with folder context and editable logical areas/primary membership. Area edits persist with revision conflict checks; unresolved paths remain available for repair. PixelPane's current read-only inventory exposes 16 areas across 193 files. The final isolated Debug build and 404-check verification pass are recorded in [the execution guide](docs/GRAPH_WORKSPACE_IMPLEMENTATION.md#G10-B-implementation-and-review-handoff--2026-10-02). Swift dependency evidence is the next scoped task (G10-C); observed activity and Git workspace cards remain later tasks.
-
+The source-diagram and configurable-UI slices have independent reviews and bounded native acceptance. ISO lifecycle and recovery fixes are accepted for their recorded contracts; safe finished-workspace cleanup is still in progress. Release isolation, final native/provider/accessibility/performance checks and distribution acceptance remain unfinished. The [worktable](docs/WORKTABLE.md) identifies the latest reviewed development checkpoint and the active candidate without treating test counts as public-release sign-off.
 
 Workspace shortcuts: **⌘N** creates a task, **⌘P/⌘F** searches areas and sessions (including history), **⌘1** focuses the selected terminal, **⌘2** opens its changes, **⌘⇧I** opens searchable attention, **⌘⇧A** shows all tasks, and **⌘⇧W** closes details while sessions keep running.
