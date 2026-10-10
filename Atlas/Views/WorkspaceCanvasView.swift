@@ -120,14 +120,17 @@ struct WorkspaceCanvasView: View {
                 }
                 fitInitially(); revealSelection()
             }
-            .onChange(of: scope) { _, _ in fitInitially() }
+            .onChange(of: scope) { _, _ in fitInitially(); revealSelection() }
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
-            .onChange(of: store.workspace.graphLayout.positions.count) { _, _ in fitInitially() }
-            .onChange(of: selectedNode) { _, current in
-                if current != nil { autoFitScopes.remove(scope); pendingFit?.cancel() }
-                revealSelection()
+            .onChange(of: store.workspace.graphLayout.positions.count) { _, _ in fitInitially(); revealSelection() }
+            .onChange(of: store.workspace.state.selection) { _, current in
+                switch current {
+                case .area, .dependency: autoFitScopes.remove(scope); pendingFit?.cancel()
+                default: break
+                }
+                revealSelection(expandingRelationship: true)
             }
             .onChange(of: Set(mapSessions.map(\.projectID))) { previous, current in
                 var before = model
@@ -404,8 +407,19 @@ struct WorkspaceCanvasView: View {
             applyFit()
         }
     }
-    private func revealSelection() {
-        if let revealed = model.viewportRevealing(selectedNode, viewport: viewport, size: GraphSize(width: size.width, height: size.height)) {
+    private func revealSelection(expandingRelationship: Bool = false) {
+        var projection = model
+        // Searching a valid relationship explicitly opens its source project.
+        // Validate through the same scoped/filter-aware geometry before changing collapse.
+        if expandingRelationship, case .dependency(let project, _) = store.workspace.state.selection, collapsed.contains(project) {
+            var expanded = projection
+            expanded.collapsed.remove(project)
+            if expanded.viewportRevealing(store.workspace.state.selection, viewport: WorkspaceViewport(scale: 0.01),
+                                          size: GraphSize(width: size.width, height: size.height)) != nil {
+                collapsed.remove(project); projection = expanded
+            }
+        }
+        if let revealed = projection.viewportRevealing(store.workspace.state.selection, viewport: viewport, size: GraphSize(width: size.width, height: size.height)) {
             setViewport(revealed)
         }
     }

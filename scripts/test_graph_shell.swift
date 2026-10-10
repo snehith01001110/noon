@@ -65,6 +65,79 @@ private actor EvidenceLoader: InspectionLoading {
         try check(focused.viewportRevealing(selected, viewport: revealed, size: detailSize) == nil, "Selection reveal escaped scope/collapse")
         try check(model.layout.positions == layout.positions, "Selection framing rearranged source nodes")
         say("PASS inspected area remains readable after overview zoom or pane resize without moving topology")
+        // Relationship-first search previously passed an area-only nil into
+        // reveal, leaving deep project maps below the card visibility threshold.
+        let source = GraphNodeID(projectID: "p", areaID: "area0")
+        let target = GraphNodeID(projectID: "p", areaID: "area1")
+        let third = GraphNodeID(projectID: "p", areaID: "area2")
+        let nearLayout = GraphLayout(positions: [source: GraphPoint(x: 4200, y: -6100),
+            target: GraphPoint(x: 4480, y: -6100), third: GraphPoint(x: 4800, y: -6100)])
+        let relationshipModel = WorkspaceCanvasModel(layout: nearLayout, graphs: ["p": graphs[0]], scope: .project("p"), collapsed: [])
+        let relationship = WorkspaceSelection.dependency(projectID: "p", edgeID: "edge0")
+        let distantOverview = WorkspaceViewport(x: -50, y: 60, scale: 0.02)
+        guard let firstRelationship = relationshipModel.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) else {
+            throw RuntimeFailure("Relationship-first selection left source cards hidden in project-only overview")
+        }
+        func fullyVisible(_ id: GraphNodeID, in projection: WorkspaceCanvasModel, viewport: WorkspaceViewport, size: GraphSize) -> Bool {
+            guard let bounds = projection.layout.nodeBounds(id) else { return false }
+            let a = viewport.viewPoint(from: bounds.origin)
+            let b = viewport.viewPoint(from: GraphPoint(x: bounds.maxX, y: bounds.maxY))
+            return viewport.scale >= 0.65 && a.x >= -0.000001 && a.y >= -0.000001 && b.x <= size.width + 0.000001 && b.y <= size.height + 0.000001
+        }
+        try check(fullyVisible(source, in: relationshipModel, viewport: firstRelationship, size: detailSize) &&
+                  fullyVisible(target, in: relationshipModel, viewport: firstRelationship, size: detailSize), "Readable adjacent relationship endpoints were not both framed")
+        try check(relationshipModel.viewportRevealing(relationship, viewport: firstRelationship, size: detailSize) == nil, "Already readable relationship moved the viewpoint")
+        let zoomed = relationshipModel.viewportRevealing(relationship, viewport: WorkspaceViewport(x: 4200, y: -6100, scale: 4), size: detailSize)!
+        try check(fullyVisible(source, in: relationshipModel, viewport: zoomed, size: detailSize) && fullyVisible(target, in: relationshipModel, viewport: zoomed, size: detailSize), "Zoomed relationship did not fit both readable endpoints")
+        let nextRelationship = relationshipModel.viewportRevealing(.dependency(projectID: "p", edgeID: "edge1"), viewport: firstRelationship, size: detailSize)!
+        try check(nextRelationship != firstRelationship && fullyVisible(third, in: relationshipModel, viewport: nextRelationship, size: detailSize), "Dependency-to-dependency selection did not reframe its endpoints")
+        try check(relationshipModel.layout == nearLayout, "Relationship selection rearranged source nodes")
+        say("PASS relationship-first and repeated edge selection reveal readable endpoints while preserving already visible views")
+
+        var farRelationshipModel = relationshipModel
+        farRelationshipModel.layout.positions[target] = GraphPoint(x: 4480, y: 8000)
+        let farLayout = farRelationshipModel.layout
+        let far = farRelationshipModel.viewportRevealing(relationship, viewport: distantOverview, size: detailSize)!
+        try check(fullyVisible(source, in: farRelationshipModel, viewport: far, size: detailSize), "Distant endpoints hid source by fitting below readable zoom")
+        let narrowSize = GraphSize(width: 180, height: 160)
+        let narrow = farRelationshipModel.viewportRevealing(relationship, viewport: far, size: narrowSize)!
+        try check(fullyVisible(source, in: farRelationshipModel, viewport: narrow, size: narrowSize), "Pane resize hid selected relationship source")
+        let followedTarget = farRelationshipModel.viewportRevealing(.area(projectID: "p", areaID: "area1"), viewport: narrow, size: narrowSize)!
+        try check(fullyVisible(target, in: farRelationshipModel, viewport: followedTarget, size: narrowSize) && farRelationshipModel.layout == farLayout, "Explicit distant endpoint navigation lost readable area or placement")
+        say("PASS distant relationship and narrow pane retain readable source with explicit target navigation")
+
+        for selection in [WorkspaceSelection.none, .session("owned-running"), .declaredRelationship("future"),
+                          .dependency(projectID: "missing", edgeID: "edge0"), .dependency(projectID: "p", edgeID: "gone")] {
+            try check(relationshipModel.viewportRevealing(selection, viewport: distantOverview, size: detailSize) == nil, "Invalid/non-source selection fabricated framing")
+        }
+        try check(relationshipModel.viewportRevealing(relationship, viewport: distantOverview, size: GraphSize(width: 0, height: 700)) == nil, "Unusable view accepted relationship framing")
+        var excluded = relationshipModel
+        excluded.scope = .project("q")
+        try check(excluded.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) == nil, "Relationship framing escaped project scope")
+        excluded = relationshipModel; excluded.collapsed = ["p"]
+        try check(excluded.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) == nil && excluded.collapsed == ["p"], "Pure reveal changed collapsed project state")
+        excluded = relationshipModel; excluded.categories = []
+        try check(excluded.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) == nil && excluded.categories.isEmpty, "Framing enabled a hidden relationship type")
+        excluded = relationshipModel; excluded.relationshipFocus = GraphNodeID(projectID: "q", areaID: "area0")
+        try check(excluded.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) == nil, "Framing bypassed relationship focus")
+        excluded = relationshipModel; excluded.layout.positions.removeValue(forKey: target)
+        try check(excluded.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) == nil, "Missing endpoint fabricated a relationship")
+        excluded = relationshipModel; excluded.layout.positions[target] = GraphPoint(x: .infinity, y: 0)
+        try check(excluded.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) == nil, "Nonfinite endpoint produced a saved viewport")
+        excluded = relationshipModel
+        if case .object(var fields) = snapshot("p") {
+            fields["areas"] = .array([.object(["id": .string("area0"), "name": .string("Source"), "kind": .string("directory"), "file_count": .number(1)])])
+            excluded.graphs["p"] = try JSONValue.object(fields).decode(ProjectGraphSnapshot.self)
+        }
+        try check(excluded.viewportRevealing(relationship, viewport: distantOverview, size: detailSize) == nil, "Stale layout invented a missing graph area")
+        var selfModel = relationshipModel
+        if case .object(var fields) = snapshot("p") {
+            fields["edges"] = .array([.object(["id": .string("self"), "source_area_id": .string("area0"), "target_area_id": .string("area0"), "kind": .string("js_import"), "evidence_count": .number(1), "evidence_sample": .array([])])])
+            selfModel.graphs["p"] = try JSONValue.object(fields).decode(ProjectGraphSnapshot.self)
+        }
+        let selfView = selfModel.viewportRevealing(.dependency(projectID: "p", edgeID: "self"), viewport: distantOverview, size: detailSize)!
+        try check(fullyVisible(source, in: selfModel, viewport: selfView, size: detailSize) && selfModel.layout == nearLayout, "Self relationship lost readable source or placement")
+        say("PASS relationship reveal respects invalid selections, missing endpoints, scope, collapse, type and focus filters")
         var withAgents = model
         withAgents.agentProjectIDs = ["p", "q"]
         let cards = withAgents.agentCardBounds

@@ -1,0 +1,13 @@
+# L08.A19 — reveal a relationship selected from search
+
+Standing user-declared GPT-6.1 Sol / High campaign override; parent observed setup unknown. Work stays inside Atlas with private fixtures. Required fresh independent review follows the frozen commit; no Current or production executable launch.
+
+The retained source350 dense native screenshot009 selected a located relationship from search and showed a blank canvas. WorkspaceCanvasView observed only an area-derived selectedNode. Dependencies therefore passed nil into area reveal; switching between two dependencies did not change that observed value.
+
+The view now observes the full selection. The canvas model frames both valid endpoints when they fit at readable zoom (at least65%); otherwise it shows a readable source with existing explicit endpoint navigation. Already visible geometry remains still. Scoped/category/focus, missing/stale/nonfinite endpoint and non-source selections cannot fabricate framing. Selecting a valid relationship can explicitly expand its collapsed project; later pane resize does not undo a manual collapse. Node positions and runtime ownership remain unchanged.
+
+Meaningful before control compiles the exact old model with its view’s old area-only selection mapping. It executes and fails at “Relationship-first selection left source cards hidden in project-only overview” (originalSDK83293/SIGTRAP). Its first launch83288 failed DYLD because the fixture library had a relative install name; original receipt/raw failure retained, same binary run from original build root establishes meaningful failure. No assertion/deadline changes.
+
+Production compiled graph-shell fixtures passed21 actual PASS rows (three new scenario groups), including first/repeated dependency selection, adjacent/far/readable endpoints, high zoom, narrow pane and explicit target navigation, no placement changes, invalid/missing/stale/nonfinite/self edges and scope/collapse/type/focus boundaries. The historical graph-shell footer still says18; raw PASS rows are authoritative. Final focused originaltool53070 closed0; earlier passing runs precede the final boundary refinement and are retained separately.
+
+Full frozen source/all20 archive regression, signed Debug/runtime/Core checks, actual matching Release relationship-first search/endpoint navigation and native placement/session persistence, and fresh independent source/evidence review remain pending. Accepted A18 Current runtime4c7/source6287 remains unlaunched; this repair is not integrated. Low-zoom headers, actual input latency, human/providers, cleanup choice and distribution remain separate open launch gates.
