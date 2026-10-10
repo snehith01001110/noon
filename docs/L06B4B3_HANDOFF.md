@@ -85,3 +85,21 @@ admission flag/full1102/new-script signed328/fresh independent re-review require
 Shipping code/native private+staging c6 artifact inputs unchanged since c1dbe;
 existing signed/native receipts may be reused only with independent exact input
 comparison and clear original shipping-source attribution. Current3a7 unchanged.
+
+Final test-contract freeze7b93fda75c1908657b4753d79f55817a8c9d905d/source321,
+documented sortedJSON files-map SHA256
+00230b5b62e9f016b832f56fa4ec3d87ebd7164c3e097245b456723effcf9583.
+Final stable-admission-flag8/8 controls PASS; independent same-original-binary3/3
+PASS captures two config reads and the previously excluded rev-parse read, with
+all write/input/Stop and held-process checks unchanged. Independent causal first
+probe now likewise reproduces0!=1/blocked rev-parse and preserves first fixture.
+Frozen parent build/L06B4B3cEvidence/source ownGit/fresh target/all20 archives;
+full1102 active89649, actualsigned328 with final script active7410. Fresh reviewer
+own final/source/target/full99397. Exact diff fromc1dbe only2docs+1test, all318 other
+inputs including shipping/packaging match; unchanged-shipping-inputs.json preserves
+original private/staging/native attribution. Original c1dbe signed oldscript328
+completed PASS but remains nonacceptance due independently failed test. Prior
+staging-proof compact serialization receipt retained; corrected source-map digest
+uses manifest's documented json.dumps(files,sort_keys=True), rawfile hash separate.
+No Current action executed. Parent may take independent A04 on separate branch
+while frozen B3 verification continues, then integrate/promote only after final PASS.
