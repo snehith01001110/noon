@@ -217,11 +217,15 @@ final class WorkspaceModel: ObservableObject {
     }
 
     func update(projectIDs: Set<String>, sessions: [SessionRecord]) {
-        self.sessions = sessions
+        if self.sessions != sessions { self.sessions = sessions }
         if let focus = lastSelectedArea, !projectIDs.contains(focus.projectID) { lastSelectedArea = nil }
         let previous = state
-        state.reconcile(projectIDs: projectIDs, sessionIDs: Set(sessions.map(\.id)))
-        panes.reconcile(hasSelection: hasDetailSelection)
+        var nextState = state
+        nextState.reconcile(projectIDs: projectIDs, sessionIDs: Set(sessions.map(\.id)))
+        if nextState != state { state = nextState }
+        var nextPanes = panes
+        nextPanes.reconcile(hasSelection: hasDetailSelection)
+        if nextPanes != panes { panes = nextPanes }
         let removed = Set(graphs.keys).subtracting(projectIDs)
         graphs = graphs.filter { projectIDs.contains($0.key) }
         let oldLayout = savedLayout
