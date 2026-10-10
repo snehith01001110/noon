@@ -13,7 +13,7 @@ use iso_code::restricted::{OwnerIntent, OwnerRecord, OWNER_KEY};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs,
     os::unix::fs::MetadataExt,
     path::{Path, PathBuf},
@@ -34,7 +34,67 @@ fn refuse(reason: &'static str, message: &'static str) -> anyhow::Error {
 
 // File identity/stat inventory detects evidence changing during diagnostics.
 // Raw no-filter blob hashes below independently check index-cached contents.
-type Inventory = BTreeMap<PathBuf, (u64, u64, u64, u32, i64, i64, i64, i64)>;
+type Stat = (u64, u64, u64, u32, i64, i64, i64, i64);
+type Inventory = BTreeMap<PathBuf, Stat>;
+fn stat(m: &fs::Metadata) -> Stat {
+    (
+        m.dev(),
+        m.ino(),
+        m.len(),
+        m.mode(),
+        m.mtime(),
+        m.mtime_nsec(),
+        m.ctime(),
+        m.ctime_nsec(),
+    )
+}
+/// Cheap named evidence protects earlier Git observations while later commands
+/// are still running. No Git command follows its final comparison.
+fn administrative_evidence(
+    common: &Path,
+    workspace_git: &Path,
+    root_git: &Path,
+    target: &str,
+    branch: &str,
+) -> Result<BTreeMap<PathBuf, Option<Stat>>> {
+    let mut paths = BTreeSet::from([
+        common.to_owned(),
+        common.join("packed-refs"),
+        common.join("packed-refs.lock"),
+    ]);
+    for dir in [workspace_git, root_git] {
+        paths.insert(dir.to_owned());
+        for name in ["HEAD", "index", "locked", "HEAD.lock", "index.lock"] {
+            paths.insert(dir.join(name));
+        }
+    }
+    for name in [target.to_owned(), format!("refs/heads/{branch}")] {
+        let mut relative = PathBuf::new();
+        for component in Path::new(&name).components() {
+            if !matches!(component, std::path::Component::Normal(_)) {
+                bail!("Invalid exact ref evidence; retained");
+            }
+            relative.push(component);
+            paths.insert(common.join(&relative));
+        }
+        let mut lock = common.join(relative).into_os_string();
+        lock.push(".lock");
+        paths.insert(PathBuf::from(lock));
+    }
+    let mut evidence = BTreeMap::new();
+    for path in paths {
+        check_cancelled()?;
+        let value = match fs::symlink_metadata(&path) {
+            Ok(_) if path.file_name().and_then(|name| name.to_str()).is_some_and(|name| name.ends_with(".lock")) => return Err(refuse("git_operation", "A Git reference or administrative lock is present; retained")),
+            Ok(m) if m.is_dir() || m.is_file() && m.nlink() == 1 => Some(stat(&m)),
+            Ok(_) => bail!("Git administrative evidence is not an original regular file or directory; retained"),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(e.into()),
+        };
+        evidence.insert(path, value);
+    }
+    Ok(evidence)
+}
 fn inventory(path: &Path, deadline: Instant) -> Result<Inventory> {
     let mut result = BTreeMap::new();
     let mut pending = vec![path.to_owned()];
@@ -60,19 +120,7 @@ fn inventory(path: &Path, deadline: Instant) -> Result<Inventory> {
                 ));
             }
             name_bytes += relative.as_os_str().len();
-            result.insert(
-                relative,
-                (
-                    m.dev(),
-                    m.ino(),
-                    m.len(),
-                    m.mode(),
-                    m.mtime(),
-                    m.mtime_nsec(),
-                    m.ctime(),
-                    m.ctime_nsec(),
-                ),
-            );
+            result.insert(relative, stat(&m));
             if m.is_dir() {
                 if p.join(".git").symlink_metadata().is_ok() {
                     return Err(refuse(
@@ -229,6 +277,13 @@ pub fn preview(
         }
         operations(&root_git_dir)?;
         operations(repository.common())?;
+        let administrative_before = administrative_evidence(
+            repository.common(),
+            binding.git_dir(),
+            &root_git_dir,
+            &target,
+            &current.branch,
+        )?;
         if workspace.has_filtered_tracked_files()? {
             return Err(refuse("content_filter", "Tracked content requires a configured filter; cleanup evidence is unavailable without executing it"));
         }
@@ -376,8 +431,7 @@ pub fn preview(
                 "Workspace HEAD no longer retains its original creation ancestry; retained",
             ));
         }
-        if inventory(Path::new(&current.workspace), deadline)? != before
-            || workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != head
+        if workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != head
             || integration::commit(&root, &target)?.as_deref() != Some(&target_commit)
             || workspace.bytes(&["ls-files", "--stage", "-z"])? != raw
             || workspace.bytes(&["ls-files", "-v", "-z"])? != flags
@@ -420,6 +474,20 @@ pub fn preview(
         )? || text(&conn, &format!("workspace_cleanup:{}", current.id))?.is_some()
         {
             bail!("An integration or cleanup operation began during preview; retained");
+        }
+        operations(binding.git_dir())?;
+        operations(&root_git_dir)?;
+        operations(repository.common())?;
+        if inventory(Path::new(&current.workspace), deadline)? != before
+            || administrative_evidence(
+                repository.common(),
+                binding.git_dir(),
+                &root_git_dir,
+                &target,
+                &current.branch,
+            )? != administrative_before
+        {
+            bail!("Workspace files or original Git reference/index evidence changed during final diagnostics; refresh");
         }
         repository.validate_directories()?;
         binding.validate_directories()?;

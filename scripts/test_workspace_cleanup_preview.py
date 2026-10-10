@@ -284,4 +284,35 @@ class CleanupPreviewTests(unittest.TestCase):
         self.assertEqual(answer['kind'],'refused');self.assertEqual(answer['reason'],'content_filter');self.assertFalse(answer['cleanup_authorized']);self.assertEqual(self.state(s['id']),s)
         attributes.unlink();self.git('config','--remove-section','filter.previewprobe');self.assertEqual(self.preview(s)['kind'],'ready')
 
+    def test_files_changed_during_final_attribute_diagnostic_cannot_report_ready(self):
+        attributes=self.repo/'.git/info/attributes';observed_attribute={}
+        # Install inert configuration before the preview. Only the final
+        # attribute read and workspace bytes change during diagnostics; named
+        # HEAD/index/ref/lock evidence remains unchanged in this case.
+        self.git('config','filter.finalprobe.clean','/bin/cat');attributes.write_text('* -filter\n')
+        def edit(s):
+            attributes.unlink();os.mkfifo(attributes)
+            deadline=time.monotonic()+3
+            while time.monotonic()<deadline:
+                rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin filter' in r and s['workspace'] in r),None)
+                if match:
+                    observed_attribute.update(pid=int(match[0]),argv=match[2]);break
+                time.sleep(.002)
+            self.assertTrue(observed_attribute,'Final actual owned attribute diagnostic was not observed')
+            Path(s['workspace'],'README.md').write_text('late dirty bytes retained\n')
+            # Release only this fixture's admitted FIFO reader. The content
+            # change happens while the final Git command is demonstrably active.
+            deadline=time.monotonic()+2
+            while True:
+                try:fd=os.open(attributes,os.O_WRONLY|os.O_NONBLOCK);break
+                except OSError:
+                    if time.monotonic()>=deadline:raise
+                    time.sleep(.002)
+            os.write(fd,b'* -filter\n');os.close(fd);attributes.unlink();attributes.write_text('* -filter\n')
+        s,answer,observed=self.during_real_content_check(edit)
+        self.assertEqual(answer['kind'],'unavailable',json.dumps(dict(hash=observed,attribute=observed_attribute,answer=answer)));self.assertIn('changed',answer['message']);self.assertFalse(answer['cleanup_authorized']);self.assertFalse(answer['mutation_performed'])
+        self.assertEqual(Path(s['workspace'],'README.md').read_text(),'late dirty bytes retained\n');self.assertEqual(self.state(s['id']),s)
+        Path(s['workspace'],'README.md').write_text('fixture\n');attributes.unlink();self.git('config','--remove-section','filter.finalprobe');self.assertEqual(self.preview(s)['kind'],'ready')
+
 if __name__=='__main__':unittest.main()
