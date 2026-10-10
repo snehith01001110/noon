@@ -16,7 +16,10 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
     io::Read,
-    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    os::unix::{
+        ffi::OsStrExt,
+        fs::{MetadataExt, OpenOptionsExt},
+    },
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -171,17 +174,34 @@ fn configuration_paths(reader: &GitReader) -> Result<BTreeSet<PathBuf>> {
     }
     // Capture absent default files as well: newly created configuration or
     // attributes must not appear after an earlier clean diagnostic unnoticed.
+    // Git var frames paths with LF, without escaping significant pathname LF.
+    // Global config can legitimately contain two paths. Reject LF in its two
+    // inherited path inputs so one filename cannot masquerade as that pair.
+    // Cleanup's GitReader removes GIT_* configuration overrides; HOME and XDG
+    // remain inherited. Other whitespace is part of the filename and retained.
+    for name in ["HOME", "XDG_CONFIG_HOME"] {
+        if std::env::var_os(name).is_some_and(|value| value.as_bytes().contains(&b'\n')) {
+            bail!("Ambiguous configuration or attribute source paths; retained");
+        }
+    }
     for name in [
         "GIT_CONFIG_SYSTEM",
         "GIT_CONFIG_GLOBAL",
         "GIT_ATTR_SYSTEM",
         "GIT_ATTR_GLOBAL",
     ] {
-        let raw = reader.text(&["var", name])?;
-        let lines: Vec<_> = raw.lines().collect();
+        let raw = reader.bytes(&["var", name])?;
+        let body = raw
+            .strip_suffix(b"\n")
+            .context("Incomplete configuration or attribute source paths; retained")?;
+        let body = std::str::from_utf8(body)?;
+        // Remove exactly the framing LF, and do not use lines(): it also strips
+        // a significant CR before LF. A single-path record containing LF is
+        // ambiguous and refused rather than pinning a different file.
+        let lines: Vec<_> = body.split('\n').collect();
         if lines.is_empty()
             || lines.len() > if name == "GIT_CONFIG_GLOBAL" { 2 } else { 1 }
-            || lines.iter().any(|p| p.is_empty())
+            || lines.iter().any(|p| p.is_empty() || p.contains('\0'))
         {
             bail!("Ambiguous configuration or attribute source paths; retained");
         }

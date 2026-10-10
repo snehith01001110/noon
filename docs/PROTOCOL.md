@@ -577,8 +577,11 @@ Bounded active configuration origins, default system/global configuration and
 attribute filenames, local configuration/info attributes, and declared include
 paths (including empty/missing and conditional sources) are pinned. Include
 paths use Git path expansion and their origin directory for relative values; source
-topology is reread after the final attribute diagnostic. Configuration values are
-not included in reports. Unsupported source diagnostics fail closed;
+topology is reread after the final attribute diagnostic. Git var pathname records
+lose exactly one framing LF; significant spaces, tabs and CR are preserved.
+Ambiguous LF-bearing attribute paths or inherited HOME/XDG_CONFIG_HOME paths
+are retained with unavailable evidence rather than pinning a different file.
+Configuration values are not included in reports. Unsupported source diagnostics fail closed;
 the final filesystem inventory follows all Git/filter/SQL reads, with no further
 Git command after that comparison. Changes make the observation unavailable or
 refused, with original history/output/baseline and all files retained. This is

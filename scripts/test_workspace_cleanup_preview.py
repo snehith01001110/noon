@@ -394,6 +394,92 @@ class CleanupPreviewTests(unittest.TestCase):
             self.assertEqual(self.preview(s)['reason'],'content_filter')
             included.write_text('# restored empty source\n');self.assertEqual(self.preview(s)['kind'],'ready')
 
+    def test_significant_source_path_whitespace_is_pinned_and_ambiguous_newlines_are_retained(self):
+        s=self.ended('printf SIGNIFICANT_SOURCE_PATH_HISTORY');marker=self.root/'path-filter-ran'
+        self.git('config','filter.pathproof.clean','/usr/bin/touch '+shlex.quote(str(marker))+'; /bin/cat')
+        # Git var does not escape pathname LF. Removing all trailing LFs would
+        # pin a different absent path and allow the actual source to change.
+        for suffix in ['\n','\nnext']:
+            attributes=self.root/('attribute-source'+suffix);attributes.write_text('# benign source\n')
+            self.git('config','core.attributesFile',str(attributes))
+            raw=subprocess.check_output(['/usr/bin/git','-C',s['workspace'],'var','GIT_ATTR_GLOBAL'])
+            self.assertEqual(raw,os.fsencode(attributes)+b'\n')
+            self.assertNotEqual(self.preview(s)['kind'],'ready',repr(suffix))
+            self.assertEqual(self.state(s['id']),s);self.assertFalse(marker.exists())
+        self.git('config','--unset','core.attributesFile');self.assertEqual(self.preview(s)['kind'],'ready')
+
+        padding=self.root/'path-padded-config';padding.write_bytes(b'# benign inert comment padding\n'*2000000)
+        self.git('config','include.path','../../path-padded-config')
+        metadata=self.metadata();metadata['padding']={str(i):'x' for i in range(55000)};self.write_state(metadata)
+        self.assertLess((self.iso/'state.json').stat().st_size,1048576)
+        def fingerprint(path):
+            st=path.stat();return(st.st_dev,st.st_ino,st.st_mode,st.st_size,st.st_mtime_ns,st.st_ctime_ns,hashlib.sha256(path.read_bytes()).hexdigest())
+        for index,suffix in enumerate([' ','\t','\r']):
+            attributes=self.root/('attribute-source'+suffix);attributes.write_text('# benign source\n')
+            self.git('config','core.attributesFile',str(attributes));config=self.repo/'.git/config';config_before=fingerprint(config)
+            self.assertEqual(self.preview(s)['kind'],'ready',repr(suffix));source_inode=attributes.stat().st_ino
+            process=self.client.process;runtime_signature=self.signature(process.pid);observed={};errors=[];request_id='source-path-after-final-'+str(index)
+            self.assertIsNotNone(runtime_signature);self.assertIn(str(self.directory),runtime_signature)
+            def watch():
+                try:
+                    seen=set();deadline=time.monotonic()+30
+                    while time.monotonic()<deadline:
+                        rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                        for row in rows:
+                            fields=row.split(None,2)
+                            if len(fields)!=3 or fields[1]!=str(process.pid) or '/usr/bin/git' not in fields[2] or 'var GIT_ATTR_GLOBAL' not in fields[2] or s['workspace'] not in fields[2]:continue
+                            pid=int(fields[0])
+                            if pid in seen:continue
+                            seen.add(pid)
+                            if len(seen)!=2:continue
+                            self.assertIsNone(process.poll());self.assertEqual(self.signature(process.pid),runtime_signature)
+                            observed.update(pid=pid,argv=fields[2],runtime_signature=runtime_signature)
+                            os.kill(process.pid,signal.SIGSTOP);observed['runtime_suspended']=True
+                            child_deadline=time.monotonic()+5
+                            while time.monotonic()<child_deadline:
+                                child=subprocess.run(['ps','-p',str(pid),'-o','pid=,ppid=,stat=,command='],capture_output=True,text=True).stdout.strip()
+                                if not child or child.split()[2].startswith('Z'):
+                                    observed['terminal_child_identity']=child;break
+                                self.assertEqual(child.split()[1],str(process.pid));time.sleep(.002)
+                            self.assertIn('terminal_child_identity',observed)
+                            attributes.write_text('README.md filter=pathproof\n');observed['actual_source_changed_after_last_git_exit']=True
+                            os.kill(process.pid,signal.SIGCONT);observed['runtime_resumed']=True;return
+                        time.sleep(.002)
+                    raise AssertionError('Actual last workspace source diagnostic was not observed')
+                except BaseException as error:errors.append(error)
+            before=self.protected();thread=threading.Thread(target=watch);thread.start();started=time.monotonic()
+            try:
+                self.request(process,request_id,'session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
+                response=self.client.messages.get(timeout=33)
+            finally:
+                thread.join(timeout=31)
+                if observed.get('runtime_suspended') and not observed.get('runtime_resumed'):
+                    self.assertIsNone(process.poll());self.assertEqual(self.signature(process.pid),runtime_signature);os.kill(process.pid,signal.SIGCONT)
+            self.assertLess(time.monotonic()-started,31);self.assertFalse(thread.is_alive());self.assertFalse(errors)
+            self.assertTrue(observed.get('actual_source_changed_after_last_git_exit'),observed);self.assertEqual(response['id'],request_id)
+            answer=response['result'];self.assertNotEqual(answer['kind'],'ready',json.dumps(dict(suffix=repr(suffix),observed=observed,answer=answer)))
+            self.assertFalse(answer['mutation_performed']);self.assertFalse(answer['cleanup_authorized']);self.assertFalse(marker.exists())
+            self.assertEqual(self.protected(),before);self.assertEqual(fingerprint(config),config_before);self.assertEqual(attributes.stat().st_ino,source_inode);self.assertEqual(self.state(s['id']),s)
+            self.assertEqual(self.preview(s)['reason'],'content_filter');self.assertFalse(marker.exists())
+            attributes.write_text('# restored benign source\n');self.assertEqual(self.preview(s)['kind'],'ready')
+        self.git('config','--unset','core.attributesFile')
+        # Both default global files are legitimate. LF in their inherited path
+        # inputs must not make one pathname look like two complete records.
+        before=self.protected()
+        for suffix in [' ','\t','\r','\n','\nnext']:
+            fixture_home=self.root/('home'+suffix);fixture_xdg=self.root/('xdg'+suffix)
+            fixture_home.mkdir();(fixture_xdg/'git').mkdir(parents=True)
+            (fixture_home/'.gitconfig').write_text('# benign global home\n');(fixture_xdg/'git/config').write_text('# benign global xdg\n')
+            self.client.close()
+            with patch.dict(os.environ,{'HOME':str(fixture_home),'XDG_CONFIG_HOME':str(fixture_xdg)}):
+                self.client=runtime.Client(self.directory)
+            self.client.call('hello');answer=self.preview(s)
+            if '\n' in suffix:self.assertNotEqual(answer['kind'],'ready',repr(suffix))
+            else:self.assertEqual(answer['kind'],'ready',repr(suffix))
+            self.assertEqual(self.state(s['id']),s);self.assertFalse(marker.exists())
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
+        self.assertEqual(self.protected(),before);self.assertEqual(self.preview(s)['kind'],'ready')
+
     def test_reserved_filter_names_are_never_confused_with_absent_attributes(self):
         s=self.ended('printf RESERVED_FILTER_HISTORY');attributes=self.repo/'.git/info/attributes'
         self.assertEqual(self.preview(s)['kind'],'ready')
