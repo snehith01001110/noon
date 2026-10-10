@@ -478,6 +478,118 @@ mod tests {
         assert!(!lock.exists());
         assert_eq!(fs::read(state).unwrap(), before);
     }
+
+    fn change_lock(path: &Path, retained: &Path, change: &str) {
+        if change == "hardlink" {
+            fs::hard_link(path, retained).unwrap();
+        } else {
+            fs::rename(path, retained).unwrap();
+            match change {
+                "replacement" => fs::write(path, b"retain replacement lock").unwrap(),
+                "symlink" => std::os::unix::fs::symlink(retained, path).unwrap(),
+                "missing" => {}
+                _ => panic!("Unknown fixture change"),
+            }
+        }
+    }
+
+    #[test]
+    fn locked_recording_final_validator_refuses_changed_held_lock() {
+        for change in ["missing", "replacement", "symlink", "hardlink"] {
+            let (_tmp, owner, entry, store, _common) = locked_fixture();
+            let state = store.home.path.join("state.json");
+            let before = fs::read(&state).unwrap();
+            let inode = fs::metadata(&state).unwrap().ino();
+            let lock = store.home.path.join("state.lock");
+            let initial_payload = fs::read(&lock).unwrap();
+            let retained = store.home.path.join("retained-lock");
+            let changed = std::cell::Cell::new(false);
+            let called = std::cell::Cell::new(false);
+            let result = with_owned_locked_checked(
+                &owner,
+                &entry,
+                || {
+                    // Acquisition writes its payload after its own checks.
+                    // Change the lock in the later final caller validator.
+                    if !changed.get() && fs::read(&lock)? != initial_payload {
+                        change_lock(&lock, &retained, change);
+                        changed.set(true);
+                    }
+                    Ok(())
+                },
+                |_| {
+                    called.set(true);
+                    Ok(())
+                },
+            );
+            assert!(changed.get(), "Final caller boundary was exercised");
+            assert!(result.is_err(), "Changed lock must refuse: {change}");
+            assert!(!called.get());
+            assert_eq!(fs::read(&state).unwrap(), before);
+            assert_eq!(fs::metadata(&state).unwrap().ino(), inode);
+            if change == "replacement" {
+                assert_eq!(fs::read(&lock).unwrap(), b"retain replacement lock");
+            }
+        }
+    }
+
+    #[test]
+    fn locked_recording_scoped_validator_refuses_changed_held_lock() {
+        for change in ["missing", "replacement", "symlink", "hardlink"] {
+            let (_tmp, owner, entry, store, _common) = locked_fixture();
+            let state = store.home.path.join("state.json");
+            let before = fs::read(&state).unwrap();
+            let lock = store.home.path.join("state.lock");
+            let retained = store.home.path.join("retained-lock");
+            let committed = std::cell::Cell::new(false);
+            let result = with_owned_locked_checked(
+                &owner,
+                &entry,
+                || Ok(()),
+                |pinned| {
+                    pinned()?;
+                    change_lock(&lock, &retained, change);
+                    pinned()?;
+                    committed.set(true);
+                    Ok(())
+                },
+            );
+            assert!(result.is_err(), "Changed scoped lock must refuse: {change}");
+            assert!(!committed.get());
+            assert_eq!(fs::read(&state).unwrap(), before);
+            if change == "replacement" {
+                assert_eq!(fs::read(&lock).unwrap(), b"retain replacement lock");
+            }
+        }
+    }
+
+    #[test]
+    fn locked_recording_postrecord_lock_change_keeps_original_intent() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let state = store.home.path.join("state.json");
+        let before = fs::read(&state).unwrap();
+        let lock = store.home.path.join("state.lock");
+        let retained = store.home.path.join("retained-lock");
+        let original_intent = owner.intent.data.path.join("fixture-original-intent");
+        let result = with_owned_locked_checked(
+            &owner,
+            &entry,
+            || Ok(()),
+            |pinned| {
+                pinned()?;
+                fs::write(&original_intent, b"original recorded intent")?;
+                change_lock(&lock, &retained, "replacement");
+                Ok(())
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(
+            fs::read(original_intent).unwrap(),
+            b"original recorded intent"
+        );
+        assert_eq!(fs::read(&state).unwrap(), before);
+        assert_eq!(fs::read(&lock).unwrap(), b"retain replacement lock");
+    }
 }
 fn name(value: &str) -> CString {
     CString::new(value).expect("fixed filename")
@@ -1129,7 +1241,7 @@ pub fn with_owned_locked_checked<T>(
         store.validate()
     };
     pinned()?;
-    let _lock = crate::lock::StateLock::acquire_present_checked(
+    let lock = crate::lock::StateLock::acquire_present_checked(
         &store.home.path.join("state.lock"),
         5000,
         || {
@@ -1137,12 +1249,18 @@ pub fn with_owned_locked_checked<T>(
             pinned()
         },
     )?;
+    let locked_pinned = || -> Result<(), WorktreeError> {
+        pinned()?;
+        lock.validate_held()?;
+        owner.intent.validate()?;
+        store.validate()
+    };
     // No potentially slow caller/Git/SQL validator may follow this last exact
     // filesystem/state proof before entering the recording callback.
     validate()?;
-    pinned()?;
-    let result = record(&pinned)?;
-    pinned()?;
+    locked_pinned()?;
+    let result = record(&locked_pinned)?;
+    locked_pinned()?;
     Ok(result)
 }
 

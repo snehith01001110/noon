@@ -84,6 +84,28 @@ impl StateLock {
         Self::acquire_checked(lock_path, timeout_ms, validate, false)
     }
 
+    /// Recheck that the named lock still refers to the file whose flock we hold.
+    /// A detached descriptor cannot exclude writers using a replacement file.
+    #[cfg(unix)]
+    pub(crate) fn validate_held(&self) -> Result<(), WorktreeError> {
+        use std::os::unix::fs::MetadataExt;
+        let opened = self._file.metadata()?;
+        let named = fs::symlink_metadata(&self.lock_path)?;
+        if !opened.is_file()
+            || !named.is_file()
+            || opened.dev() != named.dev()
+            || opened.ino() != named.ino()
+            || opened.nlink() != 1
+        {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "held operation lock identity changed or is unsafe",
+            )
+            .into());
+        }
+        Ok(())
+    }
+
     fn acquire_checked(
         lock_path: &Path,
         timeout_ms: u64,
