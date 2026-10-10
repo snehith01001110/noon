@@ -73,21 +73,97 @@ fn retention_lock(git_dir: &Path) -> Result<()> {
 }
 /// Cheap named evidence protects earlier Git observations while later commands
 /// are still running. No Git command follows its final comparison.
+fn configuration_paths(reader: &GitReader) -> Result<BTreeSet<PathBuf>> {
+    let mut paths = BTreeSet::new();
+    // Origins are requested without values: no credential/config payload is
+    // copied into the preview. Include files and conditional sources are pinned.
+    let origins = reader.bytes(&["config", "--null", "--name-only", "--show-origin", "--list"])?;
+    let body = origins
+        .strip_suffix(&[0])
+        .context("Incomplete configuration origins")?;
+    let fields: Vec<_> = body.split(|b| *b == 0).collect();
+    if fields.len() % 2 != 0 {
+        bail!("Ambiguous configuration origins; retained");
+    }
+    for pair in fields.chunks_exact(2) {
+        check_cancelled()?;
+        if pair[0] == b"command line:" {
+            continue;
+        }
+        let path = pair[0]
+            .strip_prefix(b"file:")
+            .context("Unsupported configuration origin; retained")?;
+        let path = PathBuf::from(std::str::from_utf8(path)?);
+        paths.insert(if path.is_absolute() {
+            path
+        } else {
+            reader.root.join(path)
+        });
+        if paths.len() > 512 {
+            bail!("Configuration source inventory exceeds its limit; retained");
+        }
+    }
+    // Capture absent default files as well: newly created configuration or
+    // attributes must not appear after an earlier clean diagnostic unnoticed.
+    for name in [
+        "GIT_CONFIG_SYSTEM",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_ATTR_SYSTEM",
+        "GIT_ATTR_GLOBAL",
+    ] {
+        let raw = reader.text(&["var", name])?;
+        let lines: Vec<_> = raw.lines().collect();
+        if lines.is_empty()
+            || lines.len() > if name == "GIT_CONFIG_GLOBAL" { 2 } else { 1 }
+            || lines.iter().any(|p| p.is_empty())
+        {
+            bail!("Ambiguous configuration or attribute source paths; retained");
+        }
+        for path in lines {
+            check_cancelled()?;
+            let path = PathBuf::from(path);
+            paths.insert(if path.is_absolute() {
+                path
+            } else {
+                reader.root.join(path)
+            });
+            if paths.len() > 512 {
+                bail!("Configuration source inventory exceeds its limit; retained");
+            }
+        }
+    }
+    Ok(paths)
+}
+
 fn administrative_evidence(
     common: &Path,
     workspace_git: &Path,
     root_git: &Path,
     target: &str,
     branch: &str,
+    configuration: &BTreeSet<PathBuf>,
 ) -> Result<BTreeMap<PathBuf, Option<Stat>>> {
     let mut paths = BTreeSet::from([
         common.to_owned(),
         common.join("packed-refs"),
         common.join("packed-refs.lock"),
+        common.join("config"),
+        common.join("config.worktree"),
+        common.join("info/attributes"),
     ]);
+    paths.extend(configuration.iter().cloned());
     for dir in [workspace_git, root_git] {
         paths.insert(dir.to_owned());
-        for name in ["HEAD", "index", "locked", "HEAD.lock", "index.lock"] {
+        for name in [
+            "HEAD",
+            "index",
+            "locked",
+            "HEAD.lock",
+            "index.lock",
+            "config",
+            "config.worktree",
+            "info/attributes",
+        ] {
             paths.insert(dir.join(name));
         }
     }
@@ -278,6 +354,9 @@ pub fn preview(
             bail!("Original owner, data, branch, baseline or Locked lifecycle disagrees; retained");
         }
         let root = GitReader::original_objects_until(repository.root(), deadline)?;
+        let workspace = GitReader::original_objects_until(Path::new(&current.workspace), deadline)?;
+        let mut configuration = configuration_paths(&root)?;
+        configuration.extend(configuration_paths(&workspace)?);
         if !target.starts_with("refs/heads/") || integration::target_ref(&target)? != target {
             return Err(refuse(
                 "target_invalid",
@@ -299,6 +378,7 @@ pub fn preview(
             &root_git_dir,
             &target,
             &current.branch,
+            &configuration,
         )?;
         retention_lock(binding.git_dir())?;
         // Snapshot the named leaves before resolving their commits. Symbolic
@@ -319,13 +399,12 @@ pub fn preview(
         }
         let target_commit = integration::commit(&root, &target)?
             .context("The exact local target branch is unavailable")?;
-        let workspace = GitReader::original_objects_until(Path::new(&current.workspace), deadline)?;
         let head = workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])?;
         crate::review::validate_oid(&head)?;
         report["workspace_head"] = json!(head);
         report["target_commit"] = json!(target_commit);
-        if workspace.has_filtered_tracked_files()? {
-            return Err(refuse("content_filter", "Tracked content requires a configured filter; cleanup evidence is unavailable without executing it"));
+        if workspace.has_filter_attributes()? {
+            return Err(refuse("content_filter", "Tracked content has a filter attribute; cleanup requires manual inspection without executing it"));
         }
         let before = inventory(Path::new(&current.workspace), deadline)?;
         // Do not run status/diff on workspace contents: a new filter can be
@@ -487,12 +566,17 @@ pub fn preview(
             bail!("Root Git directory changed during preview; retained");
         }
         if GitReader::original_objects_until(Path::new(&current.workspace), deadline)?
-            .has_filtered_tracked_files()?
+            .has_filter_attributes()?
         {
             return Err(refuse(
                 "content_filter",
-                "Tracked content gained a configured filter during preview; retained",
+                "Tracked content has a filter attribute during preview; retained",
             ));
+        }
+        let mut final_configuration = configuration_paths(&root)?;
+        final_configuration.extend(configuration_paths(&workspace)?);
+        if final_configuration != configuration {
+            bail!("Git configuration or attribute source paths changed; refresh");
         }
         owner.intent.validate()?;
         if !equal(
@@ -529,6 +613,7 @@ pub fn preview(
                 &root_git_dir,
                 &target,
                 &current.branch,
+                &configuration,
             )? != administrative_before
         {
             bail!("Workspace files or original Git reference/index evidence changed during final diagnostics; refresh");

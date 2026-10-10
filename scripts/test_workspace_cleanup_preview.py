@@ -338,6 +338,36 @@ class CleanupPreviewTests(unittest.TestCase):
         self.assertEqual(answer['kind'],'refused');self.assertEqual(answer['reason'],'content_filter');self.assertFalse(answer['cleanup_authorized']);self.assertEqual(self.state(s['id']),s)
         attributes.unlink();self.git('config','--remove-section','filter.previewprobe');self.assertEqual(self.preview(s)['kind'],'ready')
 
+    def test_filter_added_during_final_attribute_diagnostic_never_reports_stale_ready(self):
+        attributes=self.repo/'.git/info/attributes';marker=self.root/'late-filter-ran';observed_attribute={}
+        self.git('config','filter.initialprobe.clean','/bin/cat');attributes.write_text('* -filter\n')
+        config=self.repo/'.git/config';saved=config.read_bytes()
+        def edit(s):
+            attributes.unlink();os.mkfifo(attributes);deadline=time.monotonic()+3
+            while time.monotonic()<deadline:
+                rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                match=next((r.split(None,2) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and 'check-attr -z --stdin filter' in r and s['workspace'] in r),None)
+                if match:observed_attribute.update(pid=int(match[0]),argv=match[2]);break
+                time.sleep(.002)
+            self.assertTrue(observed_attribute,'Final actual owned attribute diagnostic was not observed')
+            # Append in place: config inode and common-directory stat remain.
+            with config.open('ab') as f:f.write(b'\n[filter "latefinalprobe"]\n\tclean = /usr/bin/touch '+str(marker).encode()+b'; /bin/cat\n')
+            deadline=time.monotonic()+2
+            while True:
+                try:fd=os.open(attributes,os.O_WRONLY|os.O_NONBLOCK);break
+                except OSError:
+                    if time.monotonic()>=deadline:raise
+                    time.sleep(.002)
+            os.write(fd,b'README.md filter=latefinalprobe\n');os.close(fd);attributes.unlink();attributes.write_text('README.md filter=latefinalprobe\n')
+        s,answer,observed=self.during_real_content_check(edit)
+        self.assertNotEqual(answer['kind'],'ready',json.dumps(dict(hash=observed,attribute=observed_attribute,answer=answer)));self.assertFalse(marker.exists());self.assertEqual(self.state(s['id']),s)
+        self.assertEqual(self.preview(s)['reason'],'content_filter')
+        config.write_bytes(saved);attributes.write_text('* -filter\n');self.assertEqual(self.preview(s)['kind'],'ready')
+        # Unknown positive filter names also require manual inspection; no
+        # configured-name snapshot may turn them into deletion authority.
+        attributes.write_text('README.md filter=unconfigured-name\n');self.assertEqual(self.preview(s)['reason'],'content_filter');self.assertEqual(self.state(s['id']),s);self.assertFalse(marker.exists())
+        attributes.write_text('* -filter\n');self.assertEqual(self.preview(s)['kind'],'ready')
+
     def test_files_changed_during_final_attribute_diagnostic_cannot_report_ready(self):
         attributes=self.repo/'.git/info/attributes';observed_attribute={}
         # Install inert configuration before the preview. Only the final

@@ -568,7 +568,12 @@ ownership evidence fails closed without adoption or repair.
 Reads share a 30 second deadline and bounded diagnostics. No status/diff, filter,
 hook, optional index write, writable lock, journal, ISO metadata update, Finder
 metadata removal, unlock or removal runs. Named Git administrative identities are
-captured before direct-ref/commit resolution and compared after slow diagnostics;
+captured before direct-ref/commit resolution and compared after slow diagnostics.
+Cleanup refuses every positive filter attribute, including unconfigured names.
+Bounded active configuration origins, default system/global configuration and
+attribute filenames, and local configuration/info attributes are pinned; source
+topology is reread after the final attribute diagnostic. Configuration values are
+not included in reports. Unsupported source diagnostics fail closed;
 the final filesystem inventory follows all Git/filter/SQL reads, with no further
 Git command after that comparison. Changes make the observation unavailable or
 refused, with original history/output/baseline and all files retained. This is

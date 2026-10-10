@@ -113,9 +113,23 @@ impl GitReader {
         let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
         self.paths_use_disabled_filter(paths, None)
     }
+    /// Cleanup refuses every positive filter attribute, even if its driver was
+    /// absent when this reader captured configuration. No filter is executed.
+    pub fn has_filter_attributes(&self) -> Result<bool> {
+        let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
+        self.filter_attributes(paths, None, true)
+    }
     /// NUL-terminated raw paths; attributes come from `source` when given.
     pub fn paths_use_disabled_filter(&self, paths: Vec<u8>, source: Option<&str>) -> Result<bool> {
-        if self.disabled_filters.is_empty() || paths.is_empty() {
+        self.filter_attributes(paths, source, false)
+    }
+    fn filter_attributes(
+        &self,
+        paths: Vec<u8>,
+        source: Option<&str>,
+        any_filter: bool,
+    ) -> Result<bool> {
+        if (!any_filter && self.disabled_filters.is_empty()) || paths.is_empty() {
             return Ok(false);
         }
         let mut args = vec!["check-attr".to_owned(), "-z".into()];
@@ -146,7 +160,9 @@ impl GitReader {
             if fields[0] != *path || fields[1] != b"filter" {
                 bail!("Mismatched Git filter attributes");
             }
-            if std::str::from_utf8(fields[2]).is_ok_and(|name| self.disabled_filters.contains(name))
+            if (any_filter && !matches!(fields[2], b"unspecified" | b"unset"))
+                || std::str::from_utf8(fields[2])
+                    .is_ok_and(|name| self.disabled_filters.contains(name))
             {
                 return Ok(true);
             }
