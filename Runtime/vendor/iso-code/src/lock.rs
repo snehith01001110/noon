@@ -76,7 +76,7 @@ impl StateLock {
     /// Acquire an already present lock file without creating it or its parent.
     /// Restricted intent recording must not initialize missing replacement
     /// state. The existing acquisition APIs keep their creation behavior.
-    pub(crate) fn acquire_present_checked(
+    pub fn acquire_present_checked(
         lock_path: &Path,
         timeout_ms: u64,
         validate: impl Fn() -> Result<(), WorktreeError>,
@@ -87,7 +87,7 @@ impl StateLock {
     /// Recheck that the named lock still refers to the file whose flock we hold.
     /// A detached descriptor cannot exclude writers using a replacement file.
     #[cfg(unix)]
-    pub(crate) fn validate_held(&self) -> Result<(), WorktreeError> {
+    pub fn validate_held(&self) -> Result<(), WorktreeError> {
         use std::os::unix::fs::MetadataExt;
         let opened = self._file.metadata()?;
         let named = fs::symlink_metadata(&self.lock_path)?;

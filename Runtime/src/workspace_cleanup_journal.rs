@@ -1,0 +1,1513 @@
+//! Internal intent recording only. No wire method, deletion token, unlock,
+//! removal, startup retry or history update. A2.2 must obtain fresh admission
+//! and content/helper evidence independently before any filesystem effect.
+use crate::{
+    database::Session,
+    inspection::check_cancelled,
+    integration,
+    repository_identity::{self, Repository, Worktree},
+    review::GitReader,
+    workspace_lifecycle,
+    workspace_reconciliation::{equal, lock_error, text, DatabaseFiles},
+};
+use anyhow::{bail, Context, Result};
+use iso_code::{
+    lock::StateLock,
+    restricted::{
+        with_owned_locked_checked, DirectoryIdentity, OwnerIntent, OwnerRecord, OWNER_KEY,
+    },
+    state::ActiveWorktreeEntry,
+    types::WorktreeState,
+};
+use rusqlite::{
+    hooks::{AuthAction, AuthContext, Authorization},
+    params, Connection, OpenFlags, Transaction, TransactionBehavior,
+};
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::Read,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+const RECORD_LIMIT: usize = 64 * 1024;
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Request {
+    pub version: u32,
+    pub request_id: String,
+    pub confirmed: bool,
+    pub session_id: String,
+    pub workspace: String,
+    pub branch: String,
+    pub base_commit: String,
+    pub expected_head: String,
+    pub target_ref: String,
+    pub expected_target: String,
+}
+impl Request {
+    fn validate(&self, expected: &Session) -> Result<()> {
+        uuid::Uuid::parse_str(&self.request_id)?;
+        uuid::Uuid::parse_str(&self.session_id)?;
+        for oid in [
+            &self.base_commit,
+            &self.expected_head,
+            &self.expected_target,
+        ] {
+            crate::review::validate_oid(oid)?;
+        }
+        if self.version != 1
+            || !self.confirmed
+            || self.session_id != expected.id
+            || self.workspace != expected.workspace
+            || self.branch != expected.branch
+            || expected.base_commit.as_ref() != Some(&self.base_commit)
+            || !self.target_ref.starts_with("refs/heads/")
+            || self.target_ref.len() > 1024
+            || self
+                .target_ref
+                .split('/')
+                .any(|s| s.is_empty() || s == "." || s == "..")
+            || self.target_ref.contains(['\n', '\r', '\0'])
+        {
+            bail!("Explicit original cleanup request is invalid; retained");
+        }
+        Ok(())
+    }
+}
+
+/// Historical result only; this is never authority to repeat an effect.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", deny_unknown_fields)]
+pub enum CompletedOutcome {
+    Removed,
+    Retained { reason: String },
+}
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "phase", deny_unknown_fields)]
+enum Phase {
+    Requested,
+    Completed { outcome: CompletedOutcome },
+    Uncertain { reason: String },
+}
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Recorded {
+    Requested,
+    AlreadyCompleted(CompletedOutcome),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct FileProof {
+    path: PathBuf,
+    device: u64,
+    inode: u64,
+    digest: String,
+    limit: u64,
+}
+impl FileProof {
+    fn capture(path: &Path, limit: u64) -> Result<Self> {
+        DirectoryIdentity::capture(path.parent().context("File parent is missing")?)?;
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK)
+            .open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() || meta.nlink() != 1 || meta.len() > limit {
+            bail!("Original administrative file is unsafe or oversized; retained");
+        }
+        let mut bytes = Vec::new();
+        file.take(limit + 1).read_to_end(&mut bytes)?;
+        let named = fs::symlink_metadata(path)?;
+        if bytes.len() as u64 > limit
+            || !named.is_file()
+            || named.nlink() != 1
+            || named.dev() != meta.dev()
+            || named.ino() != meta.ino()
+        {
+            bail!("Original administrative file changed; retained");
+        }
+        Ok(Self {
+            path: path.into(),
+            device: meta.dev(),
+            inode: meta.ino(),
+            digest: format!("{:x}", Sha256::digest(bytes)),
+            limit,
+        })
+    }
+    fn validate(&self) -> Result<()> {
+        if Self::capture(&self.path, self.limit)? != *self {
+            bail!("Original administrative bytes or identity changed; retained");
+        }
+        Ok(())
+    }
+}
+
+// Pin the closest existing parent of absent loose refs, so packed refs are
+// supported without accepting a newly created or symlinked intermediate path.
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(tag = "kind", deny_unknown_fields)]
+enum NamedProof {
+    File {
+        parent: DirectoryIdentity,
+        file: FileProof,
+    },
+    Directory {
+        directory: DirectoryIdentity,
+    },
+    Absent {
+        parent: DirectoryIdentity,
+        missing: PathBuf,
+    },
+}
+impl NamedProof {
+    fn capture(path: &Path, limit: u64) -> Result<Self> {
+        match fs::symlink_metadata(path) {
+            Ok(m) if m.is_dir() => Ok(Self::Directory {
+                directory: DirectoryIdentity::capture(path)?,
+            }),
+            Ok(_) => Ok(Self::File {
+                parent: DirectoryIdentity::capture(path.parent().context("Missing parent")?)?,
+                file: FileProof::capture(path, limit)?,
+            }),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                let mut missing = path.to_path_buf();
+                loop {
+                    let parent = missing
+                        .parent()
+                        .context("Absent path has no existing parent")?;
+                    match fs::symlink_metadata(parent) {
+                        Ok(_) => {
+                            return Ok(Self::Absent {
+                                parent: DirectoryIdentity::capture(parent)?,
+                                missing,
+                            })
+                        }
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                            missing = parent.into()
+                        }
+                        Err(e) => return Err(e.into()),
+                    }
+                }
+            }
+            Err(e) => Err(e.into()),
+        }
+    }
+    fn validate(&self) -> Result<()> {
+        match self {
+            Self::File { parent, file } => {
+                parent.validate()?;
+                file.validate()?;
+                parent.validate()?;
+            }
+            Self::Directory { directory } => directory.validate()?,
+            Self::Absent { parent, missing } => {
+                parent.validate()?;
+                match fs::symlink_metadata(missing) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                    _ => bail!("Previously absent administrative path changed; retained"),
+                }
+                parent.validate()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Journal {
+    version: u32,
+    request: Request,
+    raw_session: String,
+    repository: Repository,
+    worktree: Worktree,
+    owner: OwnerRecord,
+    entry: ActiveWorktreeEntry,
+    directories: Vec<DirectoryIdentity>,
+    administrative: Vec<NamedProof>,
+    iso_home: DirectoryIdentity,
+    iso_state: FileProof,
+    phase: Phase,
+}
+
+fn live(deadline: Instant) -> Result<()> {
+    check_cancelled()?;
+    if Instant::now() >= deadline {
+        bail!("Cleanup journal deadline elapsed; retained");
+    }
+    Ok(())
+}
+fn authorize(context: AuthContext<'_>, writable: bool) -> Authorization {
+    // A parameterized INSERT can still execute a schema-installed trigger.
+    // Deny all trigger/view origin and every nonmetadata mutation, including DDL.
+    if context.accessor.is_some() || context.database_name.is_some_and(|n| n != "main") {
+        return Authorization::Deny;
+    }
+    match context.action {
+        AuthAction::Select | AuthAction::Transaction { .. } | AuthAction::Recursive => {
+            Authorization::Allow
+        }
+        AuthAction::Read {
+            table_name: "sessions" | "projects" | "metadata" | "integrations",
+            ..
+        } => Authorization::Allow,
+        AuthAction::Function {
+            function_name: "length" | "count",
+        } => Authorization::Allow,
+        AuthAction::Insert {
+            table_name: "metadata",
+        } if writable => Authorization::Allow,
+        _ => Authorization::Deny,
+    }
+}
+fn open(
+    data: &Path,
+    files: &DatabaseFiles,
+    deadline: Instant,
+    writable: bool,
+) -> Result<Connection> {
+    live(deadline)?;
+    files.validate_cleanup_files(data)?;
+    let conn = Connection::open_with_flags(
+        data.join("atlas.sqlite3"),
+        (if writable {
+            OpenFlags::SQLITE_OPEN_READ_WRITE
+        } else {
+            OpenFlags::SQLITE_OPEN_READ_ONLY
+        }) | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    // No Database::open: startup recovery is forbidden on this worker.
+    DatabaseFiles::preserve_sidecars(&conn)?;
+    conn.progress_handler(
+        1000,
+        Some(move || Instant::now() >= deadline || check_cancelled().is_err()),
+    )?;
+    conn.busy_timeout(
+        deadline
+            .saturating_duration_since(Instant::now())
+            .min(Duration::from_secs(2)),
+    )?;
+    files.validate_connection(&conn)?;
+    if writable {
+        conn.pragma_update(None, "synchronous", "FULL")?;
+    }
+    conn.authorizer(Some(move |c: AuthContext<'_>| authorize(c, writable)))?;
+    live(deadline)?;
+    Ok(conn)
+}
+
+fn raw_session(conn: &Connection, expected: &Session) -> Result<String> {
+    let (project, size, raw): (String, i64, Option<String>) = conn.query_row(
+        "SELECT project_id,length(CAST(data AS BLOB)),CASE WHEN length(CAST(data AS BLOB))<=131072 THEN data END FROM sessions WHERE id=?1",
+        [&expected.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    if !(0..=131072).contains(&size) {
+        bail!("Original session exceeds its bound; retained");
+    }
+    let raw = raw.context("Original session is missing")?;
+    let current: Session = serde_json::from_str(&raw)?;
+    if project != expected.project_id
+        || current.id != expected.id
+        || current.project_id != expected.project_id
+        || current.workspace != expected.workspace
+        || current.branch != expected.branch
+        || current.base_commit != expected.base_commit
+        || current.created_at != expected.created_at
+        || !equal(&current, expected)?
+        || !matches!(
+            current.state.as_str(),
+            "stopped" | "exited" | "failed" | "interrupted"
+        )
+    {
+        bail!("Original session identity, baseline or stopped lifecycle changed; retained");
+    }
+    Ok(raw)
+}
+fn bindings(
+    conn: &Connection,
+    expected: &Session,
+    repository: &Repository,
+    worktree: &Worktree,
+) -> Result<()> {
+    if !equal(
+        &repository_identity::load_record(conn, &expected.project_id)?,
+        repository,
+    )? || !equal(
+        &workspace_lifecycle::binding(conn, &expected.id)?
+            .context("Historical workspace binding is required")?,
+        worktree,
+    )? {
+        bail!("Historical repository or workspace proof changed; retained");
+    }
+    Ok(())
+}
+fn database_proof(
+    conn: &Connection,
+    expected: &Session,
+    journal: &Journal,
+    files: &DatabaseFiles,
+    absent: bool,
+) -> Result<()> {
+    if raw_session(conn, expected)? != journal.raw_session {
+        bail!("Raw original session changed; retained");
+    }
+    bindings(conn, expected, &journal.repository, &journal.worktree)?;
+    if absent && text(conn, &format!("workspace_cleanup:{}", expected.id))?.is_some() {
+        bail!("Cleanup journal already exists; original bytes retained");
+    }
+    let busy: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM integrations WHERE state IN ('requested','merging'))",
+        [],
+        |r| r.get(0),
+    )?;
+    if busy {
+        bail!("An integration is unfinished; retained");
+    }
+    files.validate_connection(conn)
+}
+fn filesystem(journal: &Journal) -> Result<()> {
+    journal.owner.intent.validate()?;
+    journal.repository.validate_directories()?;
+    journal.worktree.validate_directories()?;
+    for directory in &journal.directories {
+        directory.validate()?;
+    }
+    for named in &journal.administrative {
+        named.validate()?;
+    }
+    journal.iso_home.validate()?;
+    journal.iso_state.validate()?;
+    Ok(())
+}
+fn git_proof(journal: &Journal, deadline: Instant) -> Result<()> {
+    live(deadline)?;
+    filesystem(journal)?;
+    journal
+        .worktree
+        .validate_locked_until(&journal.repository, deadline)?;
+    let root = GitReader::original_objects_until(journal.repository.root(), deadline)?;
+    let workspace = GitReader::original_objects_until(&journal.owner.intent.path, deadline)?;
+    let (invalid, _, truncated) =
+        root.status_bytes(&["check-ref-format", &journal.request.target_ref], 4096)?;
+    if invalid || truncated {
+        bail!("Target is not an exact local ref; retained");
+    }
+    for reference in [
+        &journal.request.target_ref,
+        &format!("refs/heads/{}", journal.request.branch),
+    ] {
+        let (direct, bytes, truncated) =
+            root.status_bytes(&["symbolic-ref", "--quiet", reference], 4096)?;
+        if !direct || !bytes.is_empty() || truncated {
+            bail!("Direct local refs are required; retained");
+        }
+    }
+    if workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != journal.request.expected_head
+        || integration::commit(&root, &journal.request.target_ref)?.as_ref()
+            != Some(&journal.request.expected_target)
+        || workspace.text(&["cat-file", "-t", &journal.owner.base_commit])? != "commit"
+    {
+        bail!("Original head, baseline or target changed; retained");
+    }
+    let (not_ancestor, bytes, truncated) = root.status_bytes(
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &journal.request.expected_head,
+            &journal.request.expected_target,
+        ],
+        4096,
+    )?;
+    if not_ancestor || !bytes.is_empty() || truncated {
+        bail!("Original head is not integrated; retained");
+    }
+    let (not_ancestor, bytes, truncated) = root.status_bytes(
+        &[
+            "merge-base",
+            "--is-ancestor",
+            &journal.owner.base_commit,
+            &journal.request.expected_head,
+        ],
+        4096,
+    )?;
+    if not_ancestor || !bytes.is_empty() || truncated {
+        bail!("Original creation baseline is not retained in HEAD; retained");
+    }
+    live(deadline)?;
+    filesystem(journal)
+}
+
+fn completed(
+    conn: &Connection,
+    expected: &Session,
+    repository: &Repository,
+    request: &Request,
+    raw: &str,
+) -> Result<Recorded> {
+    let original: Journal = serde_json::from_str(raw)
+        .context("Corrupt or unsupported cleanup journal; existing bytes retained")?;
+    original.owner.validate_metadata()?;
+    original.worktree.validate_metadata()?;
+    let stored_session: Session = serde_json::from_str(&original.raw_session)?;
+    if original.version != 1
+        || original.request != *request
+        || !equal(&original.repository, repository)?
+        || stored_session.id != expected.id
+        || stored_session.project_id != expected.project_id
+        || stored_session.workspace != expected.workspace
+        || stored_session.branch != expected.branch
+        || stored_session.base_commit != expected.base_commit
+        || stored_session.created_at != expected.created_at
+        || original.owner.intent.session_id != expected.id
+        || original.owner.intent.project_id != expected.project_id
+        || original.owner.intent.path != Path::new(&expected.workspace)
+        || original.owner.intent.branch != expected.branch
+        || original.owner.base_commit != request.base_commit
+        || original.entry.state != WorktreeState::Locked
+        || original.entry.path != expected.workspace
+        || original.entry.branch != expected.branch
+        || original.entry.base_commit != request.base_commit
+        || original.entry.extra.get(OWNER_KEY) != Some(&serde_json::to_value(&original.owner)?)
+        || !original.worktree.agrees(
+            Path::new(&expected.workspace),
+            &format!("refs/heads/{}", expected.branch),
+        )
+    {
+        bail!("Conflicting cleanup journal; original bytes retained");
+    }
+    raw_session(conn, expected)?;
+    bindings(conn, expected, repository, &original.worktree)?;
+    match original.phase {
+        Phase::Completed { outcome } => Ok(Recorded::AlreadyCompleted(outcome)),
+        _ => bail!("Unresolved cleanup intent requires separate recovery; no retry performed"),
+    }
+}
+
+/// Record a new immutable Requested intent. Caller supplies runtime-original
+/// DatabaseFiles and historical Session/Repository, never an advisory preview.
+/// No operation is advertised until later admission/removal/recovery gates pass.
+pub fn record_requested(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+    request: Request,
+) -> Result<Recorded> {
+    record_until(
+        expected,
+        repository,
+        data,
+        files,
+        request,
+        Instant::now() + Duration::from_secs(30),
+        |_| Ok(()),
+    )
+}
+
+#[derive(Clone, Copy)]
+enum Boundary {
+    BeforeTransaction,
+    BeforeInsert,
+    BeforeCommit,
+    AfterCommit,
+}
+fn record_until(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+    request: Request,
+    deadline: Instant,
+    boundary: impl Fn(Boundary) -> Result<()>,
+) -> Result<Recorded> {
+    request.validate(&expected)?;
+    let key = format!("workspace_cleanup:{}", expected.id);
+    let read = open(data, &files, deadline, false)?;
+    if let Some(previous) = text(&read, &key)? {
+        let result = completed(&read, &expected, &repository, &request, &previous)?;
+        live(deadline)?;
+        files.validate_cleanup_files(data)?;
+        files.validate_connection(&read)?;
+        return Ok(result);
+    }
+    let raw = raw_session(&read, &expected)?;
+    let worktree = workspace_lifecycle::binding(&read, &expected.id)?
+        .context("Original historical workspace binding is required; no adoption")?;
+    bindings(&read, &expected, &repository, &worktree)?;
+    drop(read);
+    repository.validate_until(deadline)?;
+    let intent = OwnerIntent::capture(
+        &expected.id,
+        &expected.project_id,
+        data,
+        repository.root(),
+        repository.common(),
+    )?;
+    let entry = iso_code::restricted::retained_entry(&intent)?
+        .context("Original ISO entry is missing; no initialization")?;
+    let owner: OwnerRecord = serde_json::from_value(
+        entry
+            .extra
+            .get(OWNER_KEY)
+            .context("Original Atlas owner is required")?
+            .clone(),
+    )?;
+    let mut comparable = intent;
+    comparable.extra = owner.intent.extra.clone();
+    if owner.intent != comparable
+        || owner.base_commit != request.base_commit
+        || !worktree.agrees(
+            Path::new(&expected.workspace),
+            &format!("refs/heads/{}", expected.branch),
+        )
+    {
+        bail!("Original owner or worktree contradicts request; retained");
+    }
+    let common = StateLock::acquire_present_checked(
+        &repository.common().join("atlas-operation.lock"),
+        2000,
+        || {
+            live(deadline).map_err(lock_error)?;
+            owner.intent.validate()?;
+            repository.validate_lock()
+        },
+    )?;
+    common.validate_held()?;
+    let conn = open(data, &files, deadline, true)?;
+    let result = with_owned_locked_checked(
+        &owner,
+        &entry,
+        || {
+            live(deadline).map_err(lock_error)?;
+            files.validate_connection(&conn).map_err(lock_error)?;
+            common.validate_held()?;
+            repository.validate_lock()
+        },
+        |pinned| {
+            let operation = || -> Result<Recorded> {
+                let iso_home =
+                    DirectoryIdentity::capture(&owner.intent.common.path.join("atlas-iso"))?;
+                let iso_state = FileProof::capture(&iso_home.path.join("state.json"), 1024 * 1024)?;
+                let root_reader = GitReader::original_objects_until(repository.root(), deadline)?;
+                let raw_admin = root_reader.bytes(&["rev-parse", "--absolute-git-dir"])?;
+                let admin = raw_admin
+                    .strip_suffix(b"\n")
+                    .context("Incomplete root administration path")?;
+                if admin.contains(&b'\n') {
+                    bail!("Ambiguous root administration path; retained");
+                }
+                let root_admin = Path::new(std::str::from_utf8(admin)?);
+                let directories = vec![
+                    DirectoryIdentity::capture(&owner.intent.path)?,
+                    DirectoryIdentity::capture(worktree.git_dir())?,
+                    DirectoryIdentity::capture(root_admin)?,
+                ];
+                let mut administrative = Vec::new();
+                for (path, limit) in [
+                    (owner.intent.path.join(".git"), 4096),
+                    (repository.root().join(".git"), 4096),
+                    (root_admin.join("HEAD"), 4096),
+                    (root_admin.join("gitdir"), 4096),
+                    (root_admin.join("commondir"), 4096),
+                    (worktree.git_dir().join("HEAD"), 4096),
+                    (worktree.git_dir().join("gitdir"), 4096),
+                    (worktree.git_dir().join("commondir"), 4096),
+                    (worktree.git_dir().join("locked"), 128),
+                    (repository.common().join("packed-refs"), 2 * 1024 * 1024),
+                    (repository.common().join(&request.target_ref), 4096),
+                    (
+                        repository
+                            .common()
+                            .join(format!("refs/heads/{}", request.branch)),
+                        4096,
+                    ),
+                ] {
+                    administrative.push(NamedProof::capture(&path, limit)?);
+                }
+                if FileProof::capture(&worktree.git_dir().join("locked"), 128)?.digest
+                    != format!(
+                        "{:x}",
+                        Sha256::digest(b"Atlas workspace: retain until explicitly reviewed\n")
+                    )
+                {
+                    bail!("Original Atlas retention reason changed; retained");
+                }
+                let journal = Journal {
+                    version: 1,
+                    request: request.clone(),
+                    raw_session: raw.clone(),
+                    repository: repository.clone(),
+                    worktree: worktree.clone(),
+                    owner: owner.clone(),
+                    entry: entry.clone(),
+                    directories,
+                    administrative,
+                    iso_home,
+                    iso_state,
+                    phase: Phase::Requested,
+                };
+                let encoded = serde_json::to_string(&journal)?;
+                if encoded.len() > RECORD_LIMIT {
+                    bail!("Cleanup journal exceeds existing metadata bound; retained");
+                }
+                // Shared immutable connection permits the ISO validator and this
+                // single synchronous transaction to inspect the same connection.
+                // new_unchecked refuses a nested transaction; no RefCell/unsafe alias.
+                boundary(Boundary::BeforeTransaction)?;
+                live(deadline)?;
+                let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+                database_proof(&tx, &expected, &journal, &files, true)?;
+                git_proof(&journal, deadline)?;
+                boundary(Boundary::BeforeInsert)?;
+                live(deadline)?;
+                database_proof(&tx, &expected, &journal, &files, true)?;
+                tx.execute(
+                    "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+                    params![key, encoded],
+                )?;
+                boundary(Boundary::BeforeCommit)?;
+                database_proof(&tx, &expected, &journal, &files, false)?;
+                // All SQL and slow Git checks finish before final cheap pins.
+                live(deadline)?;
+                filesystem(&journal)?;
+                pinned()?;
+                common.validate_held()?;
+                files.validate_cleanup_files(data)?;
+                files.validate_connection(&tx)?;
+                live(deadline)?;
+                tx.commit()?;
+                boundary(Boundary::AfterCommit)?;
+                filesystem(&journal)?;
+                common.validate_held()?;
+                files.validate_cleanup_files(data)?;
+                files.validate_connection(&conn)?;
+                Ok(Recorded::Requested)
+            };
+            operation().map_err(lock_error)
+        },
+    )?;
+    common.validate_held()?;
+    files.validate_connection(&conn)?;
+    Ok(result)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::database::Database;
+    use std::{collections::BTreeMap, os::unix::fs::symlink, process::Command};
+
+    // Direct permitted table reads, with no view/trigger/CTE origin. Three
+    // fixture metadata rows raised to twenty ensure the VM itself is bounded.
+    fn long_query() -> String {
+        format!(
+            "SELECT count(*) FROM {}",
+            (0..20)
+                .map(|n| format!("metadata m{n}"))
+                .collect::<Vec<_>>()
+                .join(" CROSS JOIN ")
+        )
+    }
+
+    struct Fixture {
+        _home: tempfile::TempDir,
+        root: PathBuf,
+        data: PathBuf,
+        db: Database,
+        files: DatabaseFiles,
+        repository: Repository,
+        worktree: Worktree,
+        session: Session,
+        request: Request,
+    }
+    fn git(root: &Path, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .env("GIT_AUTHOR_NAME", "Journal fixture")
+            .env("GIT_AUTHOR_EMAIL", "fixture@invalid")
+            .env("GIT_COMMITTER_NAME", "Journal fixture")
+            .env("GIT_COMMITTER_EMAIL", "fixture@invalid")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout)
+            .unwrap()
+            .trim_end_matches('\n')
+            .into()
+    }
+    impl Fixture {
+        fn new() -> Self {
+            let temp = std::env::var_os("ATLAS_TEST_TMPDIR")
+                .map(PathBuf::from)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .parent()
+                        .unwrap()
+                        .join("build")
+                });
+            fs::create_dir_all(&temp).unwrap();
+            let home = tempfile::Builder::new()
+                .prefix("journal-")
+                .tempdir_in(temp)
+                .unwrap();
+            let root = home.path().join("repo");
+            let data = home.path().join("data");
+            fs::create_dir(&root).unwrap();
+            fs::create_dir_all(data.join("workspaces")).unwrap();
+            git(&root, &["init", "-b", "main"]);
+            fs::write(root.join("README"), b"original committed content\n").unwrap();
+            git(&root, &["add", "README"]);
+            git(&root, &["commit", "-m", "original"]);
+            let repository = Repository::capture(&root, &root.join(".git")).unwrap();
+            let session_id = uuid::Uuid::new_v4().to_string();
+            let project_id = uuid::Uuid::new_v4().to_string();
+            let intent =
+                OwnerIntent::capture(&session_id, &project_id, &data, &root, repository.common())
+                    .unwrap();
+            let common = repository.locked().unwrap();
+            iso_code::Manager::create_atlas(intent.clone()).unwrap();
+            drop(common);
+            let worktree = Worktree::capture(
+                &repository,
+                &intent.path,
+                &format!("refs/heads/{}", intent.branch),
+            )
+            .unwrap();
+            let base = git(&root, &["rev-parse", "HEAD"]);
+            let session: Session = serde_json::from_value(serde_json::json!({
+                "id":session_id,"project_id":project_id,"title":"Original title", "provider":"fixture",
+                "program":"/usr/bin/true","args":[],"workspace":intent.path,"branch":intent.branch,
+                "state":"stopped","created_at":123,"exit_code":0,"error":null,"attention":false,
+                "base_commit":base,"archived":false
+            })).unwrap();
+            let db = Database::open(&data.join("atlas.sqlite3")).unwrap();
+            db.0.execute(
+                "INSERT INTO projects(id,name,path,common_dir) VALUES(?1,'Original project',?2,?3)",
+                params![project_id, root.to_str(), repository.common().to_str()],
+            )
+            .unwrap();
+            let mut raw = serde_json::to_value(&session).unwrap();
+            raw["future_unknown"] = serde_json::json!({"nested":["retain",23]});
+            let raw = format!("  {}\n\n", serde_json::to_string_pretty(&raw).unwrap());
+            db.0.execute(
+                "INSERT INTO sessions(id,project_id,data) VALUES(?1,?2,?3)",
+                params![session_id, project_id, raw],
+            )
+            .unwrap();
+            for (key, value) in [
+                (
+                    format!("repository_identity:{project_id}"),
+                    serde_json::to_string(&repository).unwrap(),
+                ),
+                (
+                    format!("worktree_identity:{session_id}"),
+                    serde_json::to_string(&worktree).unwrap(),
+                ),
+                ("unrelated".into(), "  exact unrelated bytes\n".into()),
+            ] {
+                db.0.execute(
+                    "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+                    params![key, value],
+                )
+                .unwrap();
+            }
+            db.0.execute("INSERT INTO drafts(id,project_id,title,provider,created_at) VALUES('draft',?1,'Preserve draft','fixture',77)", [&project_id]).unwrap();
+            db.0.execute("INSERT INTO events(session_id,at,state,detail) VALUES(?1,123,'stopped','original event')", [&session_id]).unwrap();
+            db.0.execute(
+                "INSERT INTO output(session_id,bytes) VALUES(?1,?2)",
+                params![session_id, b"original output\0\xff".as_slice()],
+            )
+            .unwrap();
+            db.0.execute("INSERT INTO integrations(request_id,session_id,project_id,target_ref,expected_source,expected_target,skip_hooks,state,created_at,updated_at) VALUES('prior',?1,?2,'refs/heads/main',?3,?3,0,'completed',101,102)", params![session_id,project_id,base]).unwrap();
+            let files = DatabaseFiles::capture(&db.0, &data).unwrap();
+            let request = Request {
+                version: 1,
+                request_id: uuid::Uuid::new_v4().to_string(),
+                confirmed: true,
+                session_id: session_id.clone(),
+                workspace: session.workspace.clone(),
+                branch: session.branch.clone(),
+                base_commit: base.clone(),
+                expected_head: base.clone(),
+                target_ref: "refs/heads/main".into(),
+                expected_target: base,
+            };
+            Self {
+                _home: home,
+                root,
+                data,
+                db,
+                files,
+                repository,
+                worktree,
+                session,
+                request,
+            }
+        }
+        fn key(&self) -> String {
+            format!("workspace_cleanup:{}", self.session.id)
+        }
+        fn record(&self) -> Result<Recorded> {
+            record_requested(
+                self.session.clone(),
+                self.repository.clone(),
+                &self.data,
+                self.files.clone(),
+                self.request.clone(),
+            )
+        }
+        fn boundary(&self, operation: impl Fn(Boundary) -> Result<()>) -> Result<Recorded> {
+            record_until(
+                self.session.clone(),
+                self.repository.clone(),
+                &self.data,
+                self.files.clone(),
+                self.request.clone(),
+                Instant::now() + Duration::from_secs(30),
+                operation,
+            )
+        }
+        fn stored(&self) -> Option<String> {
+            text(&self.db.0, &self.key()).unwrap()
+        }
+        fn set_record(&self, value: &str) {
+            self.db
+                .0
+                .execute(
+                    "INSERT OR REPLACE INTO metadata(key,value) VALUES(?1,?2)",
+                    params![self.key(), value],
+                )
+                .unwrap();
+        }
+        fn tables(&self) -> BTreeMap<String, Vec<Vec<rusqlite::types::Value>>> {
+            let mut result = BTreeMap::new();
+            for table in [
+                "sessions",
+                "metadata",
+                "projects",
+                "drafts",
+                "events",
+                "output",
+                "integrations",
+            ] {
+                let sql = if table == "metadata" {
+                    "SELECT * FROM metadata WHERE key<>?1 ORDER BY rowid".into()
+                } else {
+                    format!("SELECT * FROM {table} WHERE ?1 IS NOT NULL ORDER BY rowid")
+                };
+                let mut statement = self.db.0.prepare(&sql).unwrap();
+                let columns = statement.column_count();
+                let rows = statement
+                    .query_map([self.key()], |row| {
+                        (0..columns).map(|i| row.get(i)).collect()
+                    })
+                    .unwrap()
+                    .map(|r| r.unwrap())
+                    .collect();
+                result.insert(table.into(), rows);
+            }
+            result
+        }
+        fn unchanged(
+            &self,
+            before: &BTreeMap<String, Vec<Vec<rusqlite::types::Value>>>,
+            iso: &[u8],
+        ) {
+            assert_eq!(&self.tables(), before);
+            assert_eq!(
+                fs::read(self.repository.common().join("atlas-iso/state.json")).unwrap(),
+                iso
+            );
+            assert_eq!(
+                fs::read(Path::new(&self.session.workspace).join("README")).unwrap(),
+                b"original committed content\n"
+            );
+            assert_eq!(
+                git(&self.root, &["rev-parse", "refs/heads/main"]),
+                self.request.expected_target
+            );
+            assert_eq!(
+                git(Path::new(&self.session.workspace), &["rev-parse", "HEAD"]),
+                self.request.expected_head
+            );
+            assert_eq!(
+                fs::read(self.worktree.git_dir().join("locked")).unwrap(),
+                b"Atlas workspace: retain until explicitly reviewed\n"
+            );
+            self.files.validate_cleanup_files(&self.data).unwrap();
+        }
+    }
+
+    #[test]
+    fn durable_requested_preserves_exact_history_unknown_session_and_original_state() {
+        let f = Fixture::new();
+        let before = f.tables();
+        let iso = fs::read(f.repository.common().join("atlas-iso/state.json")).unwrap();
+        assert_eq!(f.record().unwrap(), Recorded::Requested);
+        let stored = f.stored().unwrap();
+        let journal: Journal = serde_json::from_str(&stored).unwrap();
+        assert_eq!(journal.phase, Phase::Requested);
+        assert!(journal.raw_session.starts_with("  {\n"));
+        assert!(journal.raw_session.contains("future_unknown"));
+        assert!(journal.raw_session.ends_with("\n\n"));
+        assert!(f.record().unwrap_err().to_string().contains("Unresolved"));
+        assert_eq!(f.stored().unwrap(), stored);
+        f.unchanged(&before, &iso);
+        // Fresh read-only handle observes the committed WAL record, not an
+        // uncommitted connection-local result. It performs no startup recovery.
+        let reopened = Connection::open_with_flags(
+            f.data.join("atlas.sqlite3"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY,
+        )
+        .unwrap();
+        DatabaseFiles::preserve_sidecars(&reopened).unwrap();
+        assert_eq!(text(&reopened, &f.key()).unwrap().unwrap(), stored);
+        drop(reopened);
+        // The acceptance launcher can retain this already-verified private
+        // fixture for actual old/new runtime history round trips. No wire
+        // method or shipping export path is introduced.
+        if let Some(destination) = std::env::var_os("ATLAS_JOURNAL_FIXTURE_MANIFEST") {
+            let destination = PathBuf::from(destination);
+            let build = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                .ancestors()
+                .find(|p| p.file_name().is_some_and(|n| n == "build"))
+                .map(Path::to_path_buf)
+                .unwrap_or_else(|| {
+                    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+                        .parent()
+                        .unwrap()
+                        .join("build")
+                });
+            assert!(destination.starts_with(build));
+            fs::write(destination, serde_json::to_vec_pretty(&serde_json::json!({"data":f.data,"session":f.session,"request":f.request,"journal":stored})).unwrap()).unwrap();
+            let retained = f._home.keep();
+            assert_eq!(retained, f.data.parent().unwrap());
+        }
+    }
+
+    #[test]
+    fn completed_replay_is_readonly_without_workspace_iso_or_common_lock() {
+        let f = Fixture::new();
+        f.record().unwrap();
+        let mut journal: Journal = serde_json::from_str(&f.stored().unwrap()).unwrap();
+        // Only a fixture creates Completed. This slice has no completion writer.
+        journal.phase = Phase::Completed {
+            outcome: CompletedOutcome::Retained {
+                reason: "original result".into(),
+            },
+        };
+        let original = serde_json::to_string_pretty(&journal).unwrap();
+        f.set_record(&original);
+        let before = f.tables();
+        fs::rename(
+            Path::new(&f.session.workspace),
+            f.data.join("retained-workspace"),
+        )
+        .unwrap();
+        fs::rename(
+            f.repository.common().join("atlas-iso"),
+            f.repository.common().join("retained-iso"),
+        )
+        .unwrap();
+        fs::remove_file(f.repository.common().join("atlas-operation.lock")).unwrap();
+        f.db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+        assert_eq!(
+            f.record().unwrap(),
+            Recorded::AlreadyCompleted(CompletedOutcome::Retained {
+                reason: "original result".into()
+            })
+        );
+        assert_eq!(f.stored().unwrap(), original);
+        assert_eq!(f.tables(), before);
+        assert!(!f.repository.common().join("atlas-iso").exists());
+        assert!(!f.repository.common().join("atlas-operation.lock").exists());
+        assert!(!Path::new(&f.session.workspace).exists());
+        f.db.0.execute_batch("ROLLBACK").unwrap();
+    }
+
+    #[test]
+    fn conflicting_unknown_corrupt_oversized_and_unresolved_records_preserve_bytes() {
+        let f = Fixture::new();
+        f.record().unwrap();
+        let original = f.stored().unwrap();
+        let mut variants = vec![
+            "broken json".into(),
+            "x".repeat(RECORD_LIMIT + 1),
+            original.clone(),
+        ];
+        for field in ["version", "request", "phase", "unknown"] {
+            let mut value: serde_json::Value = serde_json::from_str(&original).unwrap();
+            match field {
+                "version" => value["version"] = 2.into(),
+                "request" => {
+                    value["request"]["request_id"] = uuid::Uuid::new_v4().to_string().into()
+                }
+                "phase" => value["phase"] = serde_json::json!({"phase":"future"}),
+                _ => value["unknown"] = true.into(),
+            }
+            variants.push(serde_json::to_string(&value).unwrap());
+        }
+        for value in variants {
+            f.set_record(&value);
+            assert!(f.record().is_err());
+            let raw: String =
+                f.db.0
+                    .query_row("SELECT value FROM metadata WHERE key=?1", [f.key()], |r| {
+                        r.get(0)
+                    })
+                    .unwrap();
+            assert_eq!(raw, value);
+        }
+    }
+
+    #[test]
+    fn missing_confirmation_active_or_changed_session_and_missing_history_refuse() {
+        for case in ["confirm", "running", "title", "base", "binding", "large"] {
+            let mut f = Fixture::new();
+            match case {
+                "confirm" => f.request.confirmed = false,
+                "binding" => {
+                    f.db.0
+                        .execute(
+                            "DELETE FROM metadata WHERE key=?1",
+                            [format!("worktree_identity:{}", f.session.id)],
+                        )
+                        .unwrap();
+                }
+                _ => {
+                    let raw: String =
+                        f.db.0
+                            .query_row(
+                                "SELECT data FROM sessions WHERE id=?1",
+                                [&f.session.id],
+                                |r| r.get(0),
+                            )
+                            .unwrap();
+                    let mut raw: serde_json::Value = serde_json::from_str(&raw).unwrap();
+                    match case {
+                        "running" => raw["state"] = "running".into(),
+                        "title" => raw["title"] = "changed".into(),
+                        "base" => raw["base_commit"] = "a".repeat(40).into(),
+                        _ => raw["future_unknown"] = "x".repeat(RECORD_LIMIT).into(),
+                    }
+                    f.db.0
+                        .execute(
+                            "UPDATE sessions SET data=?1 WHERE id=?2",
+                            params![serde_json::to_string(&raw).unwrap(), f.session.id],
+                        )
+                        .unwrap();
+                }
+            }
+            let before = f.tables();
+            assert!(f.record().is_err(), "{case}");
+            assert!(f.stored().is_none(), "{case}");
+            assert_eq!(f.tables(), before, "{case}");
+        }
+    }
+
+    #[test]
+    fn foreign_owner_manual_git_lock_symbolic_or_moving_target_refuse() {
+        for case in ["owner", "manual", "symbolic", "target"] {
+            let f = Fixture::new();
+            match case {
+                "owner" => {
+                    let state = f.repository.common().join("atlas-iso/state.json");
+                    let mut value: serde_json::Value =
+                        serde_json::from_slice(&fs::read(&state).unwrap()).unwrap();
+                    value["active_worktrees"][&f.session.branch][OWNER_KEY]["project_id"] =
+                        uuid::Uuid::new_v4().to_string().into();
+                    fs::write(state, serde_json::to_vec(&value).unwrap()).unwrap();
+                }
+                "manual" => {
+                    fs::write(f.worktree.git_dir().join("locked"), b"human retention\n").unwrap()
+                }
+                "symbolic" => {
+                    git(
+                        &f.root,
+                        &[
+                            "symbolic-ref",
+                            "refs/heads/main",
+                            &format!("refs/heads/{}", f.session.branch),
+                        ],
+                    );
+                }
+                _ => {
+                    git(
+                        &f.root,
+                        &["commit", "--allow-empty", "-m", "changed target"],
+                    );
+                }
+            }
+            let before = f.tables();
+            assert!(f.record().is_err(), "{case}");
+            assert!(f.stored().is_none());
+            assert_eq!(f.tables(), before);
+        }
+    }
+
+    #[test]
+    fn missing_symlinked_hardlinked_common_and_iso_locks_are_never_recreated() {
+        for name in ["atlas-operation.lock", "atlas-iso/state.lock"] {
+            for kind in ["missing", "symlink", "hardlink"] {
+                let f = Fixture::new();
+                let path = f.repository.common().join(name);
+                let original = path.with_extension("original");
+                fs::rename(&path, &original).unwrap();
+                match kind {
+                    "symlink" => symlink(&original, &path).unwrap(),
+                    "hardlink" => fs::hard_link(&original, &path).unwrap(),
+                    _ => {}
+                }
+                let before = f.tables();
+                assert!(f.record().is_err(), "{name} {kind}");
+                assert!(f.stored().is_none());
+                assert_eq!(f.tables(), before);
+                if kind == "missing" {
+                    assert!(fs::symlink_metadata(path).is_err());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn database_family_replacements_symlinks_and_hardlinks_refuse_preserving_sentinels() {
+        for suffix in ["", "-wal", "-shm"] {
+            for kind in ["replacement", "symlink", "hardlink", "missing"] {
+                let f = Fixture::new();
+                let path = f.data.join(format!("atlas.sqlite3{suffix}"));
+                let original = path.with_extension("original");
+                fs::rename(&path, &original).unwrap();
+                match kind {
+                    "replacement" => fs::write(&path, b"replacement sentinel").unwrap(),
+                    "symlink" => symlink(&original, &path).unwrap(),
+                    "hardlink" => fs::hard_link(&original, &path).unwrap(),
+                    _ => {}
+                }
+                assert!(f.record().is_err(), "{suffix} {kind}");
+                if kind == "replacement" {
+                    assert_eq!(fs::read(&path).unwrap(), b"replacement sentinel");
+                }
+                if kind == "missing" {
+                    assert!(fs::symlink_metadata(path).is_err());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn changed_common_lock_iso_state_and_refs_before_commit_roll_back_only_new_intent() {
+        for case in ["common", "iso", "head", "error"] {
+            let f = Fixture::new();
+            let before = f.tables();
+            let reached = std::cell::Cell::new(false);
+            let result = f.boundary(|boundary| {
+                if matches!(boundary, Boundary::BeforeCommit) {
+                    reached.set(true);
+                    match case {
+                        "common" => {
+                            let path = f.repository.common().join("atlas-operation.lock");
+                            fs::rename(&path, path.with_extension("old"))?;
+                            fs::write(path, b"replacement sentinel")?;
+                        }
+                        "iso" => {
+                            let path = f.repository.common().join("atlas-iso/state.json");
+                            let bytes = fs::read(&path)?;
+                            fs::rename(&path, path.with_extension("old"))?;
+                            fs::write(path, bytes)?;
+                        }
+                        "head" => {
+                            git(&f.root, &["commit", "--allow-empty", "-m", "late target"]);
+                        }
+                        _ => bail!("fixture commit refusal"),
+                    }
+                }
+                Ok(())
+            });
+            assert!(result.is_err(), "{case}");
+            assert!(reached.get(), "{case} never reached commit boundary");
+            assert!(f.stored().is_none(), "{case}");
+            assert_eq!(f.tables(), before, "{case}");
+        }
+    }
+
+    #[test]
+    fn postcommit_lock_failure_keeps_original_requested_intent_unresolved() {
+        let f = Fixture::new();
+        let before = f.tables();
+        let result = f.boundary(|boundary| {
+            if matches!(boundary, Boundary::AfterCommit) {
+                let path = f.repository.common().join("atlas-operation.lock");
+                fs::rename(&path, path.with_extension("old"))?;
+                fs::write(path, b"replacement sentinel")?;
+            }
+            Ok(())
+        });
+        assert!(result.is_err());
+        let original = f.stored().unwrap();
+        let journal: Journal = serde_json::from_str(&original).unwrap();
+        assert_eq!(journal.phase, Phase::Requested);
+        assert!(f.record().unwrap_err().to_string().contains("Unresolved"));
+        assert_eq!(f.stored().unwrap(), original);
+        assert_eq!(f.tables(), before);
+    }
+
+    #[test]
+    fn trigger_originated_history_or_metadata_writes_are_denied_and_rolled_back() {
+        for action in [
+            "UPDATE sessions SET data='destroyed'",
+            "INSERT INTO metadata(key,value) VALUES('trigger','forbidden')",
+            "SELECT length('indirect')",
+        ] {
+            let f = Fixture::new();
+            f.db.0
+                .execute_batch(&format!(
+                    "CREATE TRIGGER hostile AFTER INSERT ON metadata BEGIN {action}; END;"
+                ))
+                .unwrap();
+            let before = f.tables();
+            let error = f.record().unwrap_err();
+            assert!(format!("{error:#}").contains("authorized"), "{error:#}");
+            assert!(f.stored().is_none());
+            assert_eq!(f.tables(), before);
+        }
+    }
+
+    #[test]
+    fn sql_worker_denies_nonmetadata_mutations_and_bounds_actual_vm_deadline() {
+        let f = Fixture::new();
+        let before = f.tables();
+        let conn = open(
+            &f.data,
+            &f.files,
+            Instant::now() + Duration::from_millis(100),
+            true,
+        )
+        .unwrap();
+        for sql in [
+            "DELETE FROM output",
+            "UPDATE sessions SET data='bad'",
+            "CREATE TABLE forbidden(x)",
+            "ATTACH ':memory:' AS other",
+        ] {
+            assert_eq!(
+                conn.execute_batch(sql).unwrap_err().sqlite_error_code(),
+                Some(rusqlite::ErrorCode::AuthorizationForStatementDenied)
+            );
+        }
+        let start = Instant::now();
+        let error = conn
+            .query_row(&long_query(), [], |r| r.get::<_, i64>(0))
+            .unwrap_err();
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::OperationInterrupted)
+        );
+        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(conn.is_autocommit());
+        assert_eq!(f.tables(), before);
+    }
+
+    #[test]
+    fn sql_vm_uses_real_inspection_job_cancellation_and_does_not_admit_journal() {
+        use std::sync::mpsc;
+        let f = Fixture::new();
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (run_tx, run_rx) = mpsc::channel();
+        let (result_tx, result_rx) = mpsc::channel();
+        let data = f.data.clone();
+        let files = f.files.clone();
+        let job = crate::inspection::Job::spawn(move || {
+            let conn = open(
+                &data,
+                &files,
+                Instant::now() + Duration::from_secs(30),
+                true,
+            )
+            .unwrap();
+            ready_tx.send(()).unwrap();
+            run_rx.recv().unwrap();
+            let error = conn
+                .query_row(&long_query(), [], |r| r.get::<_, i64>(0))
+                .unwrap_err();
+            result_tx.send(error.sqlite_error_code()).unwrap();
+        })
+        .unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        job.cancel();
+        run_tx.send(()).unwrap();
+        assert_eq!(
+            result_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Some(rusqlite::ErrorCode::OperationInterrupted)
+        );
+        job.finish();
+        assert!(f.stored().is_none());
+        assert!(record_until(
+            f.session.clone(),
+            f.repository.clone(),
+            &f.data,
+            f.files.clone(),
+            f.request.clone(),
+            Instant::now(),
+            |_| Ok(())
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn changed_raw_unknown_session_or_historical_proof_before_transaction_refuses() {
+        for case in ["unknown", "format", "repository", "worktree", "active"] {
+            let f = Fixture::new();
+            let reached = std::cell::Cell::new(false);
+            let result = f.boundary(|boundary| {
+                if matches!(boundary, Boundary::BeforeTransaction) {
+                    reached.set(true);
+                    match case {
+                        "repository" | "worktree" => {
+                            let key = if case == "repository" {
+                                format!("repository_identity:{}", f.session.project_id)
+                            } else {
+                                format!("worktree_identity:{}", f.session.id)
+                            };
+                            let mut raw: serde_json::Value =
+                                serde_json::from_str(&text(&f.db.0, &key)?.unwrap())?;
+                            raw["version"] = 2.into();
+                            f.db.0.execute(
+                                "UPDATE metadata SET value=?1 WHERE key=?2",
+                                params![serde_json::to_string(&raw)?, key],
+                            )?;
+                        }
+                        _ => {
+                            let raw: String = f.db.0.query_row(
+                                "SELECT data FROM sessions WHERE id=?1",
+                                [&f.session.id],
+                                |r| r.get(0),
+                            )?;
+                            let mut value: serde_json::Value = serde_json::from_str(&raw)?;
+                            match case {
+                                "unknown" => {
+                                    value["future_unknown"] = "changed future bytes".into()
+                                }
+                                "active" => value["state"] = "running".into(),
+                                _ => {}
+                            }
+                            f.db.0.execute(
+                                "UPDATE sessions SET data=?1 WHERE id=?2",
+                                params![serde_json::to_string(&value)?, f.session.id],
+                            )?;
+                        }
+                    }
+                }
+                Ok(())
+            });
+            assert!(reached.get(), "{case}");
+            assert!(result.is_err(), "{case}");
+            assert!(f.stored().is_none(), "{case}");
+        }
+    }
+
+    #[test]
+    fn changed_original_data_iso_home_and_root_administration_refuse_without_recreation() {
+        for case in ["data", "iso-home", "iso-state", "root-admin"] {
+            let f = Fixture::new();
+            let reached = std::cell::Cell::new(false);
+            let result = f.boundary(|boundary| {
+                if matches!(boundary, Boundary::BeforeCommit) {
+                    reached.set(true);
+                    let path = match case {
+                        "data" => f.data.clone(),
+                        "iso-home" => f.repository.common().join("atlas-iso"),
+                        "iso-state" => f.repository.common().join("atlas-iso/state.json"),
+                        _ => f.repository.common().join("HEAD"),
+                    };
+                    let original = path.with_extension("retained-original");
+                    fs::rename(&path, &original)?;
+                    symlink(original, path)?;
+                }
+                Ok(())
+            });
+            assert!(reached.get(), "{case}");
+            assert!(result.is_err(), "{case}");
+            assert!(f.stored().is_none(), "{case}");
+        }
+        let f = Fixture::new();
+        let alternate = f._home.path().join("different-data");
+        fs::create_dir(&alternate).unwrap();
+        assert!(record_requested(
+            f.session.clone(),
+            f.repository.clone(),
+            &alternate,
+            f.files.clone(),
+            f.request.clone()
+        )
+        .is_err());
+        assert!(fs::read_dir(alternate).unwrap().next().is_none());
+    }
+
+    #[test]
+    fn concurrent_requests_commit_one_original_intent_and_preserve_history() {
+        let f = Fixture::new();
+        let before = f.tables();
+        let iso = fs::read(f.repository.common().join("atlas-iso/state.json")).unwrap();
+        let barrier = std::sync::Arc::new(std::sync::Barrier::new(3));
+        let mut workers = Vec::new();
+        for _ in 0..2 {
+            let barrier = barrier.clone();
+            let (session, repository, data, files) = (
+                f.session.clone(),
+                f.repository.clone(),
+                f.data.clone(),
+                f.files.clone(),
+            );
+            let mut request = f.request.clone();
+            request.request_id = uuid::Uuid::new_v4().to_string();
+            workers.push(std::thread::spawn(move || {
+                barrier.wait();
+                record_requested(session, repository, &data, files, request)
+            }));
+        }
+        barrier.wait();
+        let results: Vec<_> = workers.into_iter().map(|w| w.join().unwrap()).collect();
+        assert_eq!(results.iter().filter(|r| r.is_ok()).count(), 1);
+        assert!(results.iter().any(|r| r.is_err()));
+        let original = f.stored().unwrap();
+        assert!(f.record().is_err());
+        assert_eq!(f.stored().unwrap(), original);
+        f.unchanged(&before, &iso);
+    }
+
+    #[test]
+    fn sql_busy_wait_is_bounded_and_unfinished_integrations_refuse() {
+        let f = Fixture::new();
+        let before = f.tables();
+        f.db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let start = Instant::now();
+        let error = f.record().unwrap_err();
+        assert!(format!("{error:#}").contains("locked"), "{error:#}");
+        assert!(start.elapsed() < Duration::from_secs(5));
+        f.db.0.execute_batch("ROLLBACK").unwrap();
+        assert!(f.stored().is_none());
+        assert_eq!(f.tables(), before);
+        f.db.0
+            .execute(
+                "UPDATE integrations SET state='merging' WHERE request_id='prior'",
+                [],
+            )
+            .unwrap();
+        let before = f.tables();
+        assert!(format!("{:#}", f.record().unwrap_err()).contains("unfinished"));
+        assert!(f.stored().is_none());
+        assert_eq!(f.tables(), before);
+    }
+}

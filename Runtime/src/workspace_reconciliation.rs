@@ -122,6 +122,22 @@ impl DatabaseFiles {
         Self::connection_file(conn)?;
         self.validate_files()
     }
+
+    /// Narrow admission for cleanup intent workers. Keep existing recovery
+    /// contracts unchanged; these workers require the supplied original data
+    /// path and single-linked original main/WAL/SHM, including the held files.
+    pub(crate) fn validate_cleanup_files(&self, data: &Path) -> Result<()> {
+        if self.data.path != data {
+            bail!("Cleanup data path differs from runtime-original private data");
+        }
+        self.validate_files()?;
+        for (path, file) in self.files.iter() {
+            if file.metadata()?.nlink() != 1 || std::fs::symlink_metadata(path)?.nlink() != 1 {
+                bail!("Cleanup database family is hardlinked; retained");
+            }
+        }
+        self.validate_files()
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
