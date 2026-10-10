@@ -235,6 +235,129 @@ struct Journal {
     phase: Phase,
 }
 
+fn absolute_metadata_path(path: &Path) -> bool {
+    path.is_absolute()
+        && !path.components().any(|c| {
+            matches!(
+                c,
+                std::path::Component::ParentDir | std::path::Component::CurDir
+            )
+        })
+}
+fn file_metadata(file: &FileProof, path: &Path, limit: u64) -> Result<()> {
+    if file.path != path
+        || !absolute_metadata_path(path)
+        || file.limit != limit
+        || file.digest.len() != 64
+        || !file
+            .digest
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+    {
+        bail!("Malformed original file fingerprint; cleanup history retained");
+    }
+    Ok(())
+}
+impl Journal {
+    fn validate_shape(&self) -> Result<()> {
+        if self.directories.len() != 3
+            || self.administrative.len() != 12
+            || self.iso_home.path != self.owner.intent.common.path.join("atlas-iso")
+            || !absolute_metadata_path(&self.iso_home.path)
+        {
+            bail!("Incomplete original cleanup proof shape; retained");
+        }
+        file_metadata(
+            &self.iso_state,
+            &self.iso_home.path.join("state.json"),
+            1024 * 1024,
+        )?;
+        let worktree = serde_json::to_value(&self.worktree)?;
+        for (index, key, path) in [
+            (0, "root", self.owner.intent.path.as_path()),
+            (1, "git_dir", self.worktree.git_dir()),
+        ] {
+            let directory = &self.directories[index];
+            if directory.path != path
+                || !absolute_metadata_path(path)
+                || worktree[key]["device"].as_u64() != Some(directory.device)
+                || worktree[key]["inode"].as_u64() != Some(directory.inode)
+            {
+                bail!("Original directory proof contradicts historical workspace; retained");
+            }
+        }
+        let root_admin = &self.directories[2].path;
+        if !absolute_metadata_path(root_admin) {
+            bail!("Malformed original root administration path; retained");
+        }
+        let paths = [
+            (self.owner.intent.path.join(".git"), 4096, false),
+            (self.repository.root().join(".git"), 4096, false),
+            (root_admin.join("HEAD"), 4096, false),
+            (root_admin.join("gitdir"), 4096, true),
+            (root_admin.join("commondir"), 4096, true),
+            (self.worktree.git_dir().join("HEAD"), 4096, false),
+            (self.worktree.git_dir().join("gitdir"), 4096, false),
+            (self.worktree.git_dir().join("commondir"), 4096, false),
+            (self.worktree.git_dir().join("locked"), 128, false),
+            (
+                self.repository.common().join("packed-refs"),
+                2 * 1024 * 1024,
+                true,
+            ),
+            (
+                self.repository.common().join(&self.request.target_ref),
+                4096,
+                true,
+            ),
+            (
+                self.repository
+                    .common()
+                    .join(format!("refs/heads/{}", self.request.branch)),
+                4096,
+                true,
+            ),
+        ];
+        for (index, (named, (path, limit, absent))) in
+            self.administrative.iter().zip(paths).enumerate()
+        {
+            match named {
+                NamedProof::File { parent, file } => {
+                    if Some(parent.path.as_path()) != path.parent()
+                        || !absolute_metadata_path(&parent.path)
+                    {
+                        bail!("Malformed original file parent; retained");
+                    }
+                    file_metadata(file, &path, limit)?;
+                    if index == 8
+                        && file.digest
+                            != format!(
+                                "{:x}",
+                                Sha256::digest(
+                                    b"Atlas workspace: retain until explicitly reviewed\n"
+                                )
+                            )
+                    {
+                        bail!(
+                            "Original retention fingerprint contradicts Atlas ownership; retained"
+                        );
+                    }
+                }
+                NamedProof::Directory { directory }
+                    if index == 1 && directory.path == path && absolute_metadata_path(&path) => {}
+                NamedProof::Absent { parent, missing }
+                    if absent
+                        && absolute_metadata_path(&parent.path)
+                        && absolute_metadata_path(missing)
+                        && missing.parent() == Some(parent.path.as_path())
+                        && path.starts_with(missing) => {}
+                _ => bail!("Malformed original administrative proof; retained"),
+            }
+        }
+        Ok(())
+    }
+}
+
 fn live(deadline: Instant) -> Result<()> {
     check_cancelled()?;
     if Instant::now() >= deadline {
@@ -452,6 +575,7 @@ fn completed(
         .context("Corrupt or unsupported cleanup journal; existing bytes retained")?;
     original.owner.validate_metadata()?;
     original.worktree.validate_metadata()?;
+    original.validate_shape()?;
     // Metadata-only replay must retain the historical repository binding.
     // Matching duplicate owner JSON in the entry is insufficient: both copies
     // could contradict the unchanged original Repository. No path is recaptured.
@@ -668,6 +792,7 @@ fn record_until(
                     phase: Phase::Requested,
                 };
                 let encoded = serde_json::to_string(&journal)?;
+                journal.validate_shape()?;
                 if encoded.len() > RECORD_LIMIT {
                     bail!("Cleanup journal exceeds existing metadata bound; retained");
                 }
@@ -1589,5 +1714,92 @@ mod tests {
             Recorded::AlreadyCompleted(CompletedOutcome::Removed)
         );
         assert_eq!(f.stored().unwrap(), original);
+    }
+
+    #[test]
+    fn completed_replay_refuses_malformed_original_proof_shape_without_filesystem_access() {
+        let f = Fixture::new();
+        f.record().unwrap();
+        let mut valid: Journal = serde_json::from_str(&f.stored().unwrap()).unwrap();
+        valid.phase = Phase::Completed {
+            outcome: CompletedOutcome::Removed,
+        };
+        let original = serde_json::to_string(&valid).unwrap();
+        f.set_record(&original);
+        fs::rename(
+            Path::new(&f.session.workspace),
+            f.data.join("retained-original-workspace"),
+        )
+        .unwrap();
+        fs::rename(
+            f.repository.common().join("atlas-iso"),
+            f.repository.common().join("retained-original-iso"),
+        )
+        .unwrap();
+        fs::remove_file(f.repository.common().join("atlas-operation.lock")).unwrap();
+        assert_eq!(
+            f.record().unwrap(),
+            Recorded::AlreadyCompleted(CompletedOutcome::Removed)
+        );
+        let before = f.tables();
+        for case in [
+            "digest",
+            "limit",
+            "state-path",
+            "home",
+            "directories",
+            "administrative",
+            "directory-path",
+            "file-parent",
+            "file-path",
+            "absent-path",
+            "locked-digest",
+        ] {
+            let mut corrupt = valid.clone();
+            match case {
+                "digest" => corrupt.iso_state.digest = "not-a-sha256-fingerprint".into(),
+                "limit" => corrupt.iso_state.limit = u64::MAX,
+                "state-path" => corrupt.iso_state.path = PathBuf::from("/unrelated-state"),
+                "home" => corrupt.iso_home.path = PathBuf::from("/unrelated-home"),
+                "directories" => corrupt.directories.clear(),
+                "administrative" => corrupt.administrative.clear(),
+                "directory-path" => {
+                    corrupt.directories[0].path = PathBuf::from("/unrelated-workspace")
+                }
+                "file-parent" => {
+                    if let NamedProof::File { parent, .. } = &mut corrupt.administrative[0] {
+                        parent.path = PathBuf::from("/unrelated-parent");
+                    }
+                }
+                "file-path" => {
+                    if let NamedProof::File { file, .. } = &mut corrupt.administrative[0] {
+                        file.path = PathBuf::from("/unrelated-file");
+                    }
+                }
+                "absent-path" => {
+                    corrupt.administrative[9] = NamedProof::Absent {
+                        parent: valid.owner.intent.common.clone(),
+                        missing: PathBuf::from("/unrelated-absent"),
+                    }
+                }
+                _ => {
+                    if let NamedProof::File { file, .. } = &mut corrupt.administrative[8] {
+                        file.digest = "0".repeat(64);
+                    }
+                }
+            }
+            let bytes = serde_json::to_string(&corrupt).unwrap();
+            f.set_record(&bytes);
+            assert!(f.record().is_err(), "{case}");
+            assert_eq!(f.stored().unwrap(), bytes, "{case}");
+            assert_eq!(f.tables(), before, "{case}");
+        }
+        f.set_record(&original);
+        assert_eq!(
+            f.record().unwrap(),
+            Recorded::AlreadyCompleted(CompletedOutcome::Removed)
+        );
+        assert!(!f.repository.common().join("atlas-iso").exists());
+        assert!(!f.repository.common().join("atlas-operation.lock").exists());
     }
 }
