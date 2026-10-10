@@ -167,8 +167,8 @@ final class WorkspaceModel: ObservableObject {
         let input = GraphLayoutInput(snapshots: Array(graphs.values))
         let arranged: GraphLayout
         if case .project(let id) = scope {
-            arranged = GraphLayoutEngine.arrangeProject(id, in: input, preserving: savedLayout)
-        } else { arranged = GraphLayoutEngine.layout(input, arrange: true) }
+            arranged = GraphLayoutEngine.arrangeProject(id, in: input, preserving: savedLayout, reserving: unloadedPlacements)
+        } else { arranged = GraphLayoutEngine.layout(input, reserving: unloadedPlacements, arrange: true) }
         let projectIDs = Set(graphs.keys)
         savedLayout.positions = savedLayout.positions.filter { !projectIDs.contains($0.key.projectID) }
             .merging(arranged.positions) { _, new in new }
@@ -184,9 +184,16 @@ final class WorkspaceModel: ObservableObject {
         persistLayout()
     }
 
+    /// A graph that has not arrived (or was evicted) still owns its saved space.
+    /// Removed areas in a loaded graph are deliberately excluded and can be pruned.
+    private var unloadedPlacements: GraphLayout {
+        GraphLayout(positions: savedLayout.positions.filter { graphs[$0.key.projectID] == nil })
+    }
+
     private func rebuildLayout() {
         let previousSaved = savedLayout
-        let next = GraphLayoutEngine.layout(GraphLayoutInput(snapshots: Array(graphs.values)), preserving: savedLayout)
+        let next = GraphLayoutEngine.layout(GraphLayoutInput(snapshots: Array(graphs.values)),
+                                           preserving: savedLayout, reserving: unloadedPlacements)
         let loaded = Set(graphs.keys)
         savedLayout.positions = savedLayout.positions.filter { !loaded.contains($0.key.projectID) }
             .merging(next.positions) { _, new in new }

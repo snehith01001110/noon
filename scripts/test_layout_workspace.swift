@@ -45,6 +45,59 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         try check(model.graphLayout == saved, "independent graph arrival moved nodes")
         print("PASS independent project loading and focus restoration")
 
+        // A saved project can arrive after a new project's first graph. Its
+        // coordinates still occupy space even while its snapshot is unloaded.
+        let arrivalDirectory = directory.appendingPathComponent("late-arrival")
+        let arrivalStorage = WorkspaceLayoutStorage(dataDirectory: arrivalDirectory)
+        let reserved = GraphLayout(positions: [a: GraphPoint(x: 0, y: 0), b: GraphPoint(x: 0, y: 108)])
+        for order in [["new-1", "new-2", "p", "q"], ["p", "q", "new-1", "new-2"]] {
+            try arrivalStorage.save(WorkspaceLayoutPreferences(layout: reserved))
+            let arrival = WorkspaceModel()
+            arrival.configureLayoutStorage(dataDirectory: arrivalDirectory)
+            arrival.update(projectIDs: ["p", "q", "new-1", "new-2"], sessions: [])
+            arrival.select(.session("owned-running"))
+            for project in order {
+                arrival.updateGraph(try graph(project, areas: project.hasPrefix("new-") ? ["a", "b"] : ["a"]))
+            }
+            try check(arrival.graphLayout.positions[a] == reserved.positions[a] && arrival.graphLayout.positions[b] == reserved.positions[b],
+                      "arrival moved saved positions")
+            let nodes = arrival.graphLayout.positions.keys.sorted()
+            for (index, left) in nodes.enumerated() {
+                for right in nodes.dropFirst(index + 1) {
+                    try check(!arrival.graphLayout.nodeBounds(left)!.intersects(arrival.graphLayout.nodeBounds(right)!),
+                              "new project overlapped a late arriving saved graph")
+                }
+            }
+            try check(arrival.state.selection == .session("owned-running"), "arrival changed session selection")
+            try check(try arrivalStorage.load().layout == arrival.graphLayout, "arrival result did not persist")
+        }
+        print("PASS new projects avoid unloaded saved positions in either arrival order")
+
+        let evictionDirectory = directory.appendingPathComponent("eviction-reservations")
+        let eviction = WorkspaceModel(); eviction.configureLayoutStorage(dataDirectory: evictionDirectory)
+        eviction.update(projectIDs: ["p", "q", "new"], sessions: [])
+        eviction.updateGraph(try graph("p", areas: ["a", "deleted"]))
+        eviction.updateGraph(try graph("q", areas: ["a"]))
+        let evictedPoint = eviction.graphLayout.positions[b]!
+        eviction.removeGraphSnapshot(projectID: "q")
+        try check(eviction.graphLayout.positions[b] == nil, "evicted graph stayed visible")
+        eviction.updateGraph(try graph("new", areas: ["a", "b"]))
+        eviction.arrange(scope: .project("new"))
+        eviction.arrange(scope: .allProjects)
+        eviction.updateGraph(try graph("q", areas: ["a"]))
+        try check(eviction.graphLayout.positions[b] == evictedPoint, "eviction lost saved coordinates")
+        for id in eviction.graphLayout.positions.keys where id.projectID != "q" {
+            try check(!eviction.graphLayout.nodeBounds(id)!.intersects(eviction.graphLayout.nodeBounds(b)!), "Arrange overlapped an evicted project")
+        }
+        eviction.updateGraph(try graph("p", areas: []))
+        let loadedEmpty = try WorkspaceLayoutStorage(dataDirectory: evictionDirectory).load()
+        try check(!loadedEmpty.layout.positions.keys.contains { $0.projectID == "p" }, "empty loaded graph kept reservations")
+        eviction.removeGraphSnapshot(projectID: "q")
+        eviction.update(projectIDs: ["p", "new"], sessions: [])
+        let removedProject = try WorkspaceLayoutStorage(dataDirectory: evictionDirectory).load()
+        try check(!removedProject.layout.positions.keys.contains { $0.projectID == "q" }, "removed project kept reservations")
+        print("PASS eviction, scoped and all Arrange, empty graph and project removal preserve reservation boundaries")
+
         let moved = GraphPoint(x: 480, y: -108)
         model.moveNode(a, to: moved)
         model.updateGraph(try graph("p", areas: ["a"], revision: "status-only"))
