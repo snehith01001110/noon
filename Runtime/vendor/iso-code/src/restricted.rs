@@ -200,6 +200,284 @@ mod tests {
         assert_eq!(state.extra["future"], serde_json::json!({"nested":[1,2]}));
         assert_eq!(state.extra["new"], true);
     }
+
+    fn locked_fixture() -> (
+        tempfile::TempDir,
+        OwnerRecord,
+        crate::state::ActiveWorktreeEntry,
+        Store,
+        crate::lock::StateLock,
+    ) {
+        let (tmp, intent) = fixture();
+        let owner = OwnerRecord {
+            intent,
+            base_commit: "a".repeat(40),
+        };
+        let mut extra = HashMap::new();
+        extra.insert(OWNER_KEY.into(), serde_json::to_value(&owner).unwrap());
+        extra.insert("future_entry".into(), serde_json::json!({"keep":7}));
+        let entry = crate::state::ActiveWorktreeEntry {
+            path: owner.intent.path.to_string_lossy().into_owned(),
+            branch: owner.intent.branch.clone(),
+            base_commit: owner.base_commit.clone(),
+            state: crate::types::WorktreeState::Locked,
+            created_at: chrono::Utc::now(),
+            last_activity: None,
+            creator_pid: std::process::id(),
+            creator_name: "owned fixture".into(),
+            session_uuid: uuid::Uuid::new_v4().to_string(),
+            adapter: None,
+            setup_complete: false,
+            port: None,
+            extra,
+        };
+        let store = Store::open(&owner.intent).unwrap();
+        store
+            .update(|state| {
+                state
+                    .active_worktrees
+                    .insert(entry.branch.clone(), entry.clone());
+                state
+                    .extra
+                    .insert("future_state".into(), serde_json::json!(9));
+                Ok(())
+            })
+            .unwrap();
+        let common_lock = owner.intent.common.path.join("atlas-operation.lock");
+        fs::write(&common_lock, b"").unwrap();
+        let common =
+            crate::lock::StateLock::acquire_existing_checked(&common_lock, 100, || Ok(())).unwrap();
+        (tmp, owner, entry, store, common)
+    }
+
+    #[test]
+    fn locked_recording_holds_both_locks_and_preserves_full_iso_state() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let path = store.home.path.join("state.json");
+        let before = fs::read(&path).unwrap();
+        let inode = fs::metadata(&path).unwrap().ino();
+        let answer = with_owned_locked_checked(
+            &owner,
+            &entry,
+            || Ok(()),
+            |pinned| {
+                for path in [
+                    owner.intent.common.path.join("atlas-operation.lock"),
+                    store.home.path.join("state.lock"),
+                ] {
+                    let file = fs::OpenOptions::new().read(true).write(true).open(path)?;
+                    assert_eq!(
+                        unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) },
+                        -1
+                    );
+                    assert_eq!(
+                        std::io::Error::last_os_error().raw_os_error(),
+                        Some(libc::EWOULDBLOCK)
+                    );
+                }
+                pinned()?;
+                Ok("original intent recorded")
+            },
+        )
+        .unwrap();
+        assert_eq!(answer, "original intent recorded");
+        assert_eq!(fs::read(&path).unwrap(), before);
+        assert_eq!(fs::metadata(&path).unwrap().ino(), inode);
+    }
+
+    #[test]
+    fn locked_recording_refuses_nonlocked_and_wrong_original_owner() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let before = fs::read(store.home.path.join("state.json")).unwrap();
+        let called = std::cell::Cell::new(false);
+        for state in [
+            crate::types::WorktreeState::Creating,
+            crate::types::WorktreeState::Active,
+            crate::types::WorktreeState::Deleted,
+        ] {
+            let mut wrong = entry.clone();
+            wrong.state = state;
+            assert!(with_owned_locked_checked(
+                &owner,
+                &wrong,
+                || Ok(()),
+                |_| {
+                    called.set(true);
+                    Ok(())
+                }
+            )
+            .is_err());
+        }
+        let mut wrong_owner = owner.clone();
+        wrong_owner.base_commit = "b".repeat(40);
+        assert!(with_owned_locked_checked(
+            &wrong_owner,
+            &entry,
+            || Ok(()),
+            |_| {
+                called.set(true);
+                Ok(())
+            }
+        )
+        .is_err());
+        assert!(!called.get());
+        assert_eq!(
+            fs::read(store.home.path.join("state.json")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn locked_recording_refuses_changed_full_entry_without_rewriting_it() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let mut expected = entry.clone();
+        expected
+            .extra
+            .insert("future_entry".into(), serde_json::json!({"keep":8}));
+        let before = fs::read(store.home.path.join("state.json")).unwrap();
+        let called = std::cell::Cell::new(false);
+        assert!(with_owned_locked_checked(
+            &owner,
+            &expected,
+            || Ok(()),
+            |_| {
+                called.set(true);
+                Ok(())
+            }
+        )
+        .is_err());
+        assert!(!called.get());
+        assert_eq!(
+            fs::read(store.home.path.join("state.json")).unwrap(),
+            before
+        );
+    }
+
+    #[test]
+    fn locked_recording_rechecks_full_fingerprint_after_caller_validation() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let path = store.home.path.join("state.json");
+        let calls = std::cell::Cell::new(0);
+        let called = std::cell::Cell::new(false);
+        let validate = || {
+            calls.set(calls.get() + 1);
+            let mut state: serde_json::Value =
+                serde_json::from_slice(&fs::read(&path)?).map_err(|e| invalid(e.to_string()))?;
+            // An external writer changes unrelated valid state on every slow
+            // validation. The original entry itself still agrees throughout.
+            state["external_generation"] = serde_json::json!(calls.get());
+            fs::write(&path, serde_json::to_vec(&state).unwrap())?;
+            Ok(())
+        };
+        assert!(with_owned_locked_checked(&owner, &entry, validate, |_| {
+            called.set(true);
+            Ok(())
+        })
+        .is_err());
+        assert!(!called.get());
+        let state: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(state["external_generation"], calls.get());
+        assert_eq!(
+            state["active_worktrees"][&entry.branch],
+            serde_json::to_value(&entry).unwrap()
+        );
+    }
+
+    #[test]
+    fn locked_recording_scoped_validator_refuses_changed_state_before_record_commit() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let path = store.home.path.join("state.json");
+        let committed = std::cell::Cell::new(false);
+        let mut state: serde_json::Value =
+            serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        state["external_writer"] = serde_json::json!("retain this replacement");
+        let replacement = serde_json::to_vec(&state).unwrap();
+        assert!(with_owned_locked_checked(
+            &owner,
+            &entry,
+            || Ok(()),
+            |pinned| {
+                fs::write(&path, &replacement)?;
+                pinned()?;
+                committed.set(true);
+                Ok(())
+            }
+        )
+        .is_err());
+        assert!(!committed.get());
+        assert_eq!(fs::read(&path).unwrap(), replacement);
+    }
+
+    #[test]
+    fn locked_recording_callback_failure_preserves_original_state() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let path = store.home.path.join("state.json");
+        let before = fs::read(&path).unwrap();
+        let result: Result<(), WorktreeError> = with_owned_locked_checked(
+            &owner,
+            &entry,
+            || Ok(()),
+            |pinned| {
+                pinned()?;
+                Err(invalid("Fixture durable recording refused"))
+            },
+        );
+        assert!(result.is_err());
+        assert_eq!(fs::read(path).unwrap(), before);
+    }
+
+    #[test]
+    fn locked_recording_missing_or_replaced_state_home_is_never_initialized() {
+        for replace in [false, true] {
+            let (_tmp, owner, entry, store, _common) = locked_fixture();
+            let retained = owner.intent.common.path.join("retained-original-state");
+            fs::rename(&store.home.path, &retained).unwrap();
+            if replace {
+                fs::create_dir(&store.home.path).unwrap();
+            }
+            let called = std::cell::Cell::new(false);
+            assert!(with_owned_locked_checked(
+                &owner,
+                &entry,
+                || Ok(()),
+                |_| {
+                    called.set(true);
+                    Ok(())
+                }
+            )
+            .is_err());
+            assert!(!called.get());
+            assert!(retained.join("state.json").is_file());
+            if replace {
+                assert_eq!(fs::read_dir(&store.home.path).unwrap().count(), 0);
+            } else {
+                assert!(!store.home.path.exists());
+            }
+        }
+    }
+
+    #[test]
+    fn locked_recording_missing_lock_file_is_never_created() {
+        let (_tmp, owner, entry, store, _common) = locked_fixture();
+        let state = store.home.path.join("state.json");
+        let before = fs::read(&state).unwrap();
+        let lock = store.home.path.join("state.lock");
+        fs::remove_file(&lock).unwrap();
+        let called = std::cell::Cell::new(false);
+        assert!(with_owned_locked_checked(
+            &owner,
+            &entry,
+            || Ok(()),
+            |_| {
+                called.set(true);
+                Ok(())
+            }
+        )
+        .is_err());
+        assert!(!called.get());
+        assert!(!lock.exists());
+        assert_eq!(fs::read(state).unwrap(), before);
+    }
 }
 fn name(value: &str) -> CString {
     CString::new(value).expect("fixed filename")
@@ -803,6 +1081,69 @@ pub fn with_owned_creating_checked<T>(
     }
     validate()?;
     record()
+}
+
+/// Record an original intent under an existing, exactly owned Locked entry.
+/// Caller holds the common operation lock. This never rewrites ISO state,
+/// initializes a home, unlocks or removes anything. The callback may record an
+/// original intent only; neither its result nor the scoped validator grants
+/// deletion authority. A later SQL recorder must call the scoped validator
+/// after its own checks immediately before committing its transaction.
+///
+/// If the callback already committed before a later validation fails, its
+/// original intent remains unresolved; this function cannot roll it back.
+pub fn with_owned_locked_checked<T>(
+    owner: &OwnerRecord,
+    expected: &crate::state::ActiveWorktreeEntry,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+    record: impl FnOnce(&dyn Fn() -> Result<(), WorktreeError>) -> Result<T, WorktreeError>,
+) -> Result<T, WorktreeError> {
+    owner.validate_metadata()?;
+    owner.intent.validate()?;
+    if expected.state != crate::types::WorktreeState::Locked
+        || expected.path != owner.intent.path.to_string_lossy()
+        || expected.branch != owner.intent.branch
+        || expected.base_commit != owner.base_commit
+        || expected.extra.get(OWNER_KEY)
+            != Some(&serde_json::to_value(owner).map_err(|e| invalid(e.to_string()))?)
+    {
+        return Err(invalid("Exact owned Locked entry required; retained"));
+    }
+    let store = Store::open_inner(&owner.intent, false)?;
+    let before = store.fingerprint()?;
+    let expected_value = serde_json::to_value(expected).map_err(|e| invalid(e.to_string()))?;
+    let pinned = || -> Result<(), WorktreeError> {
+        owner.intent.validate()?;
+        store.validate()?;
+        let state = store.read()?;
+        let observed = state
+            .active_worktrees
+            .get(&owner.intent.branch)
+            .map(serde_json::to_value)
+            .transpose()
+            .map_err(|e| invalid(e.to_string()))?;
+        if observed.as_ref() != Some(&expected_value) || store.fingerprint()? != before {
+            return Err(invalid("Original Locked state changed; intent retained"));
+        }
+        owner.intent.validate()?;
+        store.validate()
+    };
+    pinned()?;
+    let _lock = crate::lock::StateLock::acquire_present_checked(
+        &store.home.path.join("state.lock"),
+        5000,
+        || {
+            validate()?;
+            pinned()
+        },
+    )?;
+    // No potentially slow caller/Git/SQL validator may follow this last exact
+    // filesystem/state proof before entering the recording callback.
+    validate()?;
+    pinned()?;
+    let result = record(&pinned)?;
+    pinned()?;
+    Ok(result)
 }
 
 /// Explicit legacy adoption only: add the absent owner to an exactly matched

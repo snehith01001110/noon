@@ -70,6 +70,26 @@ impl StateLock {
         timeout_ms: u64,
         validate: impl Fn() -> Result<(), WorktreeError>,
     ) -> Result<Self, WorktreeError> {
+        Self::acquire_checked(lock_path, timeout_ms, validate, true)
+    }
+
+    /// Acquire an already present lock file without creating it or its parent.
+    /// Restricted intent recording must not initialize missing replacement
+    /// state. The existing acquisition APIs keep their creation behavior.
+    pub(crate) fn acquire_present_checked(
+        lock_path: &Path,
+        timeout_ms: u64,
+        validate: impl Fn() -> Result<(), WorktreeError>,
+    ) -> Result<Self, WorktreeError> {
+        Self::acquire_checked(lock_path, timeout_ms, validate, false)
+    }
+
+    fn acquire_checked(
+        lock_path: &Path,
+        timeout_ms: u64,
+        validate: impl Fn() -> Result<(), WorktreeError>,
+        create_file: bool,
+    ) -> Result<Self, WorktreeError> {
         // Emit a network-FS warning once per acquisition if applicable.
         // Advisory flock may be unreliable on nfs/smbfs; we still attempt it.
         if let Some(dir) = lock_path.parent() {
@@ -86,7 +106,7 @@ impl StateLock {
 
         for attempt in 0..Self::MAX_ATTEMPTS {
             validate()?;
-            match Self::try_acquire(lock_path, &uuid, &validate) {
+            match Self::try_acquire(lock_path, &uuid, &validate, create_file) {
                 Ok(lock) => return Ok(lock),
                 Err(WorktreeError::StateLockContention { .. }) => {
                     // Check total timeout
@@ -121,6 +141,7 @@ impl StateLock {
         lock_path: &Path,
         uuid: &str,
         validate: &impl Fn() -> Result<(), WorktreeError>,
+        create_file: bool,
     ) -> Result<Self, WorktreeError> {
         #[cfg(unix)]
         let mut file = {
@@ -181,7 +202,7 @@ impl StateLock {
                     break;
                 }
                 let error = std::io::Error::last_os_error();
-                if error.kind() != std::io::ErrorKind::NotFound {
+                if error.kind() != std::io::ErrorKind::NotFound || !create_file {
                     return Err(error.into());
                 }
                 validate_parent()?;
@@ -212,7 +233,11 @@ impl StateLock {
         #[cfg(not(unix))]
         let mut file = {
             let mut options = fs::OpenOptions::new();
-            options.create(true).truncate(false).write(true).read(true);
+            options
+                .create(create_file)
+                .truncate(false)
+                .write(true)
+                .read(true);
             options.open(lock_path)?
         };
 
