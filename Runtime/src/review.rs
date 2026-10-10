@@ -24,6 +24,7 @@ pub struct GitReader {
     overrides: Vec<OsString>,
     disabled_filters: BTreeSet<String>,
     preserve_config: bool,
+    original_objects: bool,
     deadline: Instant,
 }
 impl GitReader {
@@ -33,6 +34,13 @@ impl GitReader {
     pub fn for_observation(root: &Path, deadline: Instant) -> Result<Self> {
         Self::with_config(root, deadline, true)
     }
+    /// Cleanup ancestry and content must come from immutable original objects,
+    /// never repository replacement refs or legacy graft parent overrides.
+    pub fn original_objects_until(root: &Path, deadline: Instant) -> Result<Self> {
+        let mut reader = Self::until(root, deadline)?;
+        reader.original_objects = true;
+        Ok(reader)
+    }
     fn with_config(root: &Path, deadline: Instant, preserve_config: bool) -> Result<Self> {
         let mut reader = Self {
             root: root
@@ -41,6 +49,7 @@ impl GitReader {
             overrides: vec![],
             disabled_filters: BTreeSet::new(),
             preserve_config,
+            original_objects: false,
             deadline,
         };
         // --no-textconv does not disable clean filters. Override all configured
@@ -239,6 +248,11 @@ impl GitReader {
             if key.as_bytes().starts_with(b"GIT_") && !(preserve_config && config_key) {
                 command.env_remove(key);
             }
+        }
+        if self.original_objects {
+            command
+                .env("GIT_NO_REPLACE_OBJECTS", "1")
+                .env("GIT_GRAFT_FILE", "/dev/null");
         }
         command
             .env("GIT_OPTIONAL_LOCKS", "0")

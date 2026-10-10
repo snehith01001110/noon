@@ -277,7 +277,7 @@ pub fn preview(
         {
             bail!("Original owner, data, branch, baseline or Locked lifecycle disagrees; retained");
         }
-        let root = GitReader::until(repository.root(), deadline)?;
+        let root = GitReader::original_objects_until(repository.root(), deadline)?;
         if !target.starts_with("refs/heads/") || integration::target_ref(&target)? != target {
             return Err(refuse(
                 "target_invalid",
@@ -319,7 +319,7 @@ pub fn preview(
         }
         let target_commit = integration::commit(&root, &target)?
             .context("The exact local target branch is unavailable")?;
-        let workspace = GitReader::until(Path::new(&current.workspace), deadline)?;
+        let workspace = GitReader::original_objects_until(Path::new(&current.workspace), deadline)?;
         let head = workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])?;
         crate::review::validate_oid(&head)?;
         report["workspace_head"] = json!(head);
@@ -482,7 +482,7 @@ pub fn preview(
         if Path::new(&root.text(&["rev-parse", "--absolute-git-dir"])?) != root_git_dir {
             bail!("Root Git directory changed during preview; retained");
         }
-        if GitReader::until(Path::new(&current.workspace), deadline)?
+        if GitReader::original_objects_until(Path::new(&current.workspace), deadline)?
             .has_filtered_tracked_files()?
         {
             return Err(refuse(

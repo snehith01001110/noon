@@ -113,6 +113,20 @@ class CleanupPreviewTests(unittest.TestCase):
         self.git('worktree','lock','--reason','Atlas workspace: retain until explicitly reviewed',s['workspace'])
         self.assertEqual(self.preview(s)['kind'],'ready')
 
+    def test_replacement_refs_and_legacy_grafts_never_hide_unmerged_original_commits(self):
+        s=self.ended();self.wgit(s,'commit','--allow-empty','-qm','Unmerged workspace commit')
+        head=self.wgit(s,'rev-parse','HEAD');self.git('commit','--allow-empty','-qm','Unrelated target commit');target=self.git('rev-parse','HEAD')
+        self.assertEqual(self.preview(s)['reason'],'unmerged_commits')
+        self.git('replace','--graft',target,head)
+        self.assertEqual(self.preview(s)['reason'],'unmerged_commits');self.assertEqual(self.state(s['id']),s)
+        self.git('replace','-d',target)
+        graft=self.repo/'.git/info/grafts';graft.write_text(target+' '+head+'\n')
+        self.assertEqual(self.preview(s)['reason'],'unmerged_commits');self.assertEqual(graft.read_text(),target+' '+head+'\n');self.assertEqual(self.state(s['id']),s)
+        graft.unlink()
+        # Explicit fixture integration supplies actual original commit ancestry.
+        self.git('merge','--no-edit',s['branch']);answer=self.preview(s)
+        self.assertEqual(answer['kind'],'ready');self.assertEqual(answer['workspace_head'],head);self.assertEqual(answer['base_commit'],s['base_commit'])
+
     def test_missing_owner_binding_and_future_owner_are_not_adopted(self):
         s=self.ended();v=self.metadata();saved=json.loads(json.dumps(v));v['active_worktrees'][s['branch']].pop('atlas_owner');self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')
         self.write_state(saved);v=self.metadata();v['active_worktrees'][s['branch']]['atlas_owner']['version']=999;self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')

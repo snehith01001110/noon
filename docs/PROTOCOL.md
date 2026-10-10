@@ -556,7 +556,8 @@ Require original registered repository/worktree bindings, exact Atlas owner/data
 and retained ISO Locked entry, actual original Git registration and exact Atlas
 retention lock reason. Both the target and workspace branch must be direct local
 refs; symbolic branch redirects, including local aliases to remote refs, refuse.
-Prove exact clean tracked contents/index/modes, account for untracked/ignored and
+Use original commit objects/ancestry, excluding Git replacement refs and legacy
+graft parent overrides. Prove exact clean tracked contents/index/modes, account for untracked/ignored and
 empty directories, retain creation ancestry and prove HEAD integrated into the
 explicit local target commit. Dirty, unmerged, symlink/shared/special/nested,
 submodule/sparse/index-flag, operation/lock, filter or missing/future/conflicting
