@@ -69,3 +69,19 @@ failure retained/repaired without a source finding. Parent full1102 active60691,
 signed328 active67533, independent full62454/final verdict still pending. No
 integration/Current promotion yet. Evidence build/L06B4B3NativeEvidence/result.json,
 after-cli.json/downgrade.json and build/L06B4B3ReviewEvidence/native-audit.json.
+
+Independent first full c1dbe failed new blocked-Git test315, PID observation0!=1;
+38 of39 passed. First fixture2mjaqwxh/full log retained, own processes closed.
+Parent reproduced the identical unchanged-test failure on actual signedc6, second
+controlled attempt; repeated PS evidence shows exact owned Git PID62375/runtime61767
+blocked in rev-parse --show-toplevel while the test required --get-regexp. Thus
+FIFO can catch a later identity command, and the argv-only harness assumption is
+wrong; no DB writer or input/Stop assertion failed. Preserve RaceEvidence original
+probe/log/rows and qgwinv_8 fixture. Test-only repair selects exact runtime-owned
+source Git group, requires stable PID/start/command and PGID==PID, and requires it
+still blocked after writer/input/provider reply/Stop. Same3s observer/.5s writer/
+2s reply/3s stop bounds remain. First repaired diagnostic8/8 PASS; final stable
+admission flag/full1102/new-script signed328/fresh independent re-review required.
+Shipping code/native private+staging c6 artifact inputs unchanged since c1dbe;
+existing signed/native receipts may be reused only with independent exact input
+comparison and clear original shipping-source attribution. Current3a7 unchanged.

@@ -306,19 +306,28 @@ class WorkspaceIncompleteTests(unittest.TestCase):
             fcntl.flock(lock,fcntl.LOCK_EX);self.request(self.client.process,'blocked-owned-git','session.workspace.record_incomplete',{'id':partial['id']})
             self.wait_common_owned();config.unlink();os.mkfifo(config)
             try:
-                deadline=time.monotonic()+3;pids=[]
+                deadline=time.monotonic()+3;pids=[];stable=False
                 while time.monotonic()<deadline:
                     rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
-                    pids=[int(r.split()[0]) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and str(self.repo) in r and '--get-regexp' in r]
-                    if pids:break
+                    # FIFO replacement can catch any successive identity read,
+                    # including rev-parse after the filter-config query finished.
+                    # Require the exact runtime-owned source Git group, stable
+                    # before AND after controls, rather than one incidental argv.
+                    pids=[int(r.split()[0]) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r and '-C '+str(self.repo)+' ' in r]
+                    if len(pids)==1:
+                        signature=self.signature(pids[0]);time.sleep(.05)
+                        if signature is not None and self.signature(pids[0])==signature:stable=True;break
                     time.sleep(.01)
-                self.assertEqual(len(pids),1);blocked=(config,saved,{pid:self.signature(pid) for pid in pids})
+                self.assertTrue(stable,rows);self.assertEqual(len(pids),1,rows);self.assertIsNotNone(self.signature(pids[0]))
+                self.assertEqual(int(subprocess.check_output(['ps','-p',str(pids[0]),'-o','pgid='],text=True)),pids[0])
+                blocked=(config,saved,{pid:self.signature(pid) for pid in pids})
                 with closing(sqlite3.connect(self.directory/'atlas.sqlite3',timeout=.5)) as writer,writer:
                     writer.execute('BEGIN IMMEDIATE');writer.execute("INSERT INTO metadata(key,value) VALUES('private_concurrent_writer','retained')")
                 start=time.monotonic();self.client.call('hello');self.client.call('session.input',{'id':live['id'],'data':base64.b64encode(b'RECORDING_RESPONSIVE\n').decode()})
                 deadline=time.monotonic()+2
                 while b'ANNOTATION_REPLY=RECORDING_RESPONSIVE' not in self.output(live['id']):self.assertLess(time.monotonic(),deadline)
                 self.client.call('session.stop',{'id':live['id']});self.assertLess(time.monotonic()-start,3)
+                for pid,signature in blocked[2].items():self.assertEqual(self.signature(pid),signature,'Owned Git must remain blocked throughout writer/input/Stop checks')
             finally:
                 self.unblock(blocked or (config,saved,{}));fcntl.flock(lock,fcntl.LOCK_UN)
         reply=self.client.messages.get(timeout=12);self.assertEqual(reply['id'],'blocked-owned-git');self.assertNotIn('error',reply)
