@@ -26,7 +26,7 @@ L07.A2 implements separately confirmed cleanup with all guards revalidated under
 
 ## Status
 
-Initial implementation is on `launch-l07a1`, based on reviewed C2 integration `365f302`. Runtime supplies a bounded read-only proof; Core negotiates the separate capability and retains workspace admission after nonfatal deadlines. No removal capability or native control exists. Source is not frozen or reviewed yet; Current remains accepted C2 runtime294be, never launched.
+Latest final R7 source is frozen `9c72a86823f903a68137057b807d783ba1988bca` on `launch-l07a1`,340/canonicalafa1b. New fresh no-context configured Sol6.1/High `/root/l07a1r5_review` independently reviews source and own gates under `build/L07A1R5ReviewEvidence`; parent full90005/signed68223 pending, signedCore109/default/private7c73b/CLI guards passed. First signed provider450ms failure/control remains explicit below. Earlier8a/959/4c9/4994/2e5e candidates NOT_ACCEPTED; all previous reviewer handles/censuses closed. Runtime remains advisory only; no removal capability/native controls. Current accepted C2/294be remains unchanged and never launched.
 
 Initial evidence is retained under `build/L07A1Evidence/`. First Rust compilation failed on Darwin libc mode constant types (`build/L07A1-initial-clippy.log`); explicit u32 conversions repaired compilation. First filtered Core run omitted ATLAS_RUNTIME and skipped a required real bridge check, recorded NOT_ACCEPTED (`first-core-skip.json`). Corrected confined focused Core passed41 with the actual runtime and no skips (`build/L07A1-core-new-first.log`). Initial preview Python10 passed but used system temporary paths after a missing TMPDIR fallback; it is NOT_ACCEPTED for campaign scope (`first-scope-incident.json`). No signal was sent during the attempted already-exited runner check. Confined corrected Python10 passed (`build/L07A1-preview-confined.log`); explicit fixture creation/scoped tempfile selection now prevents silent fallback.
 
@@ -137,3 +137,6 @@ While A1 gates run, preparation-only local probe (`build/L07A2Preparation/normal
 
 
 Current2e5e reviewer machine closure/full-counts confirms full49787 closed0/1163, signed15 handle44780 closed0/360, signedCore109 and all owned probes closed, final own340/all20/all4 hashes match and census clear (`build/L07A1R4ReviewEvidence/process-closure.json`). Earlier prose `1544780` concatenated suite count15 and actual handle44780; exact machine handle44780 authoritative. Final2e5e verdict remains NOT_ACCEPTED R7; next fresh9c72 reviewer starts only after final agent result.
+
+
+Fresh final R7 `/root/l07a1r5_review` started with no inherited conversation, explicitly configured GPT-6.1 Sol / High under user override; full contract `build/L07A1R5Evidence/fresh-review-contract.txt`. Previous2e5e reviewer final NOT_ACCEPTED R7/all9 handles closed/census clear, exact signed44780 (not concatenated1544780), full1163/signed360/Core109/all20/source340/all4/production verified. Parent alone integrates/docs; next review evidence isolated. Final9c72 acceptance remains pending independent gates/no required findings and parent full90005/signed68223 closure.
