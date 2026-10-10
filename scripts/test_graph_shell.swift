@@ -211,9 +211,60 @@ private actor EvidenceLoader: InspectionLoading {
         let stressRoutes = stress.routes()
         try check(stressVisible.count < 100 && stressRoutes.count == 5994, "Stress rendering failed to cull controls or retain relationships")
         say("PASS 6000-node/5994-edge render projection; \(stressVisible.count) visible controls; projection \(start.duration(to:.now))")
+        try overviewHeaderFixtures()
         try routingFixtures()
         try await evidenceFixtures()
         say("G09/G10-F: 18 graph shell fixtures passed")
+    }
+    @MainActor static func overviewHeaderFixtures() throws {
+        let graphs = try (0..<12).map { try snapshot(String(format: "overview%02d", $0), count: 1).decode(ProjectGraphSnapshot.self) }
+        let positions = Dictionary(uniqueKeysWithValues: graphs.enumerated().map { i, graph in
+            (GraphNodeID(projectID: graph.projectID, areaID: "area0"), GraphPoint(x: 0, y: Double(i) * 174))
+        })
+        let model = WorkspaceCanvasModel(layout: GraphLayout(positions: positions),
+            graphs: Dictionary(uniqueKeysWithValues: graphs.map { ($0.projectID, $0) }), scope: .allProjects, collapsed: [])
+        let viewport = WorkspaceViewport(x: -2000, y: -3000, scale: 0.02)
+        let size = GraphSize(width: 1000, height: 720)
+        let headers = model.overviewHeaders(viewport: viewport, size: size)
+        func validate(_ result: CanvasProjectHeaders, size: GraphSize) throws {
+            let rectangles = Array(result.frames.values) + (result.overflowFrame.map { [$0] } ?? [])
+            for (i, a) in rectangles.enumerated() {
+                try check(a.origin.isFinite && a.size.isUsable && a.minX >= 8 && a.minY >= 8 && a.maxX <= size.width - 8 && a.maxY <= size.height - 8, "Overview header left usable canvas bounds")
+                for b in rectangles.dropFirst(i + 1) {
+                    try check(!a.intersects(b), "Zoomed-out project headers overlap in screen space")
+                }
+            }
+            try check(Set(result.frames.keys).intersection(result.overflow).isEmpty, "Overflow duplicates a displayed project")
+        }
+        try validate(headers, size: size)
+        try check(headers.frames.count == 12 && headers.overflow.isEmpty && headers.frames.values.allSatisfy { $0.size.width >= 280 }, "Clustered overview lost readable project labels")
+        let order = headers.frames.sorted { $0.value.minY < $1.value.minY }.map(\.key)
+        try check(order == graphs.map(\.projectID), "Overview annotations changed relative project order")
+        var reordered = model
+        reordered.graphs = Dictionary(uniqueKeysWithValues: graphs.reversed().map { ($0.projectID, $0) })
+        try check(reordered.overviewHeaders(viewport: viewport, size: size) == headers, "Dictionary insertion order shifted overview labels")
+        try check(model.layout.positions == positions && model.routes() == reordered.routes() && viewport == WorkspaceViewport(x: -2000, y: -3000, scale: 0.02), "Overview label packing changed saved topology or viewpoint")
+        say("PASS zoomed-out clustered project headers separate readable labels without changing topology or viewport")
+
+        let narrowSize = GraphSize(width: 180, height: 180)
+        let narrow = model.overviewHeaders(viewport: viewport, size: narrowSize)
+        try validate(narrow, size: narrowSize)
+        try check(narrow.overflowFrame != nil && !narrow.overflow.isEmpty && Set(narrow.frames.keys).union(narrow.overflow) == Set(model.projectIDs), "Constrained canvas silently lost overflow project controls")
+        var scoped = model; scoped.scope = .project("overview03"); scoped.collapsed = ["overview03"]
+        let scopedHeaders = scoped.overviewHeaders(viewport: viewport, size: size)
+        try check(Set(scopedHeaders.frames.keys) == ["overview03"] && scopedHeaders.overflow.isEmpty && scoped.collapsed == ["overview03"], "Overview escaped project scope or expanded a collapsed group")
+        scoped = model; scoped.graphs["empty"] = try snapshot("empty", count: 0).decode(ProjectGraphSnapshot.self)
+        try check(scoped.overviewHeaders(viewport: viewport, size: size).frames["empty"] != nil, "Empty repository lost its overview controls")
+        try check(model.overviewHeaders(viewport: WorkspaceViewport(x: 1e7, y: 1e7, scale: 0.02), size: size).frames.isEmpty, "Offscreen project got fabricated overview controls")
+        for invalid in [WorkspaceViewport(x: .infinity, y: 0, scale: 0.02), WorkspaceViewport(x: 0, y: .nan, scale: 0.02), WorkspaceViewport(x: 0, y: 0, scale: .nan), WorkspaceViewport(x: 0, y: 0, scale: -1), WorkspaceViewport(x: 0, y: 0, scale: 0.4)] {
+            try check(model.overviewHeaders(viewport: invalid, size: size) == CanvasProjectHeaders(), "Invalid/readable viewport produced low-zoom annotations")
+        }
+        for invalid in [GraphSize(width: 0, height: 720), GraphSize(width: .nan, height: 720), GraphSize(width: 1000, height: .infinity)] {
+            try check(model.overviewHeaders(viewport: viewport, size: invalid) == CanvasProjectHeaders(), "Unusable size produced overview annotations")
+        }
+        try validate(model.overviewHeaders(viewport: viewport, size: GraphSize(width: 1000, height: Double.greatestFiniteMagnitude)), size: GraphSize(width: 1000, height: Double.greatestFiniteMagnitude))
+        try check(model.overviewHeaders(viewport: WorkspaceViewport(x: viewport.x, y: viewport.y, scale: 1), size: size) == CanvasProjectHeaders(), "Readable zoom rendering was replaced by overview annotations")
+        say("PASS overview headers retain scoped collapsed empty groups and explicit constrained overflow with invalid geometry boundaries")
     }
     @MainActor static func routingFixtures() throws {
         let a = GraphNodeID(projectID:"p",areaID:"a"), b = GraphNodeID(projectID:"p",areaID:"b"), block = GraphNodeID(projectID:"p",areaID:"block")
