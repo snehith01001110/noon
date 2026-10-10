@@ -352,6 +352,17 @@ fn operations(git_dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn bound_sqlite_reads(conn: &Connection, deadline: Instant) -> Result<()> {
+    // A busy timeout bounds lock waits, not SQLite's own virtual machine.
+    // Keep every query on this read-only worker connection within the same
+    // inspection deadline and cancellation scope, including corrupt schemas.
+    conn.progress_handler(
+        1000,
+        Some(move || Instant::now() >= deadline || check_cancelled().is_err()),
+    )?;
+    Ok(())
+}
+
 pub fn preview(
     expected: Session,
     repository: Repository,
@@ -372,6 +383,7 @@ pub fn preview(
             data.join("atlas.sqlite3"),
             OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
         )?;
+        bound_sqlite_reads(&conn, deadline)?;
         files.validate_connection(&conn)?;
         DatabaseFiles::preserve_sidecars(&conn)?;
         conn.busy_timeout(Duration::from_secs(2))?;
@@ -744,4 +756,60 @@ pub fn preview(
         report["message"] = json!(format!("{error:#}").chars().take(2048).collect::<String>());
     }
     crate::graph::bounded(report, 32 * 1024)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const LONG_QUERY: &str = "WITH RECURSIVE many(x) AS (VALUES(0) UNION ALL \
+        SELECT x+1 FROM many WHERE x<1000000000) SELECT sum(x) FROM many";
+
+    #[test]
+    fn sqlite_vm_deadline_interrupts_work_and_retains_the_connection() {
+        let conn = Connection::open_in_memory().unwrap();
+        let started = Instant::now();
+        bound_sqlite_reads(&conn, started + Duration::from_millis(100)).unwrap();
+        assert_eq!(
+            conn.query_row("SELECT 7", [], |r| r.get::<_, i64>(0))
+                .unwrap(),
+            7
+        );
+        let error = conn
+            .query_row(LONG_QUERY, [], |r| r.get::<_, i64>(0))
+            .unwrap_err();
+        assert_eq!(
+            error.sqlite_error_code(),
+            Some(rusqlite::ErrorCode::OperationInterrupted)
+        );
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert!(conn.is_autocommit());
+    }
+
+    #[test]
+    fn sqlite_vm_observes_the_actual_inspection_job_cancellation() {
+        use std::sync::mpsc;
+        let (ready_tx, ready_rx) = mpsc::channel();
+        let (run_tx, run_rx) = mpsc::channel();
+        let (result_tx, result_rx) = mpsc::channel();
+        let job = crate::inspection::Job::spawn(move || {
+            let conn = Connection::open_in_memory().unwrap();
+            bound_sqlite_reads(&conn, Instant::now() + Duration::from_secs(30)).unwrap();
+            ready_tx.send(()).unwrap();
+            run_rx.recv().unwrap();
+            let error = conn
+                .query_row(LONG_QUERY, [], |r| r.get::<_, i64>(0))
+                .unwrap_err();
+            result_tx.send(error.sqlite_error_code()).unwrap();
+        })
+        .unwrap();
+        ready_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        job.cancel();
+        run_tx.send(()).unwrap();
+        assert_eq!(
+            result_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+            Some(rusqlite::ErrorCode::OperationInterrupted)
+        );
+        job.finish();
+    }
 }

@@ -61,6 +61,48 @@ class CleanupPreviewTests(unittest.TestCase):
         self.assertIn('unknown',self.client.call('session.workspace.cleanup',{'id':s['id']},error=True).lower())
         self.client.call('session.archive',{'id':s['id'],'archived':True});self.assertEqual(self.preview(self.state(s['id']))['kind'],'ready')
 
+    def test_corrupt_sqlite_query_is_bounded_nonfatal_and_retains_original_history(self):
+        # Corrupt-schema negative control, not evidence of an ordinary-schema
+        # performance failure. The read must still release its real wire slot.
+        s=self.ended('printf BOUNDED_SQL_HISTORY');before=self.protected()
+        dbpath=self.directory/'atlas.sqlite3'
+        paths=[self.directory,dbpath,self.directory/'atlas.sqlite3-wal',self.directory/'atlas.sqlite3-shm']
+        family={p.name:(p.stat().st_dev,p.stat().st_ino) for p in paths}
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        with closing(sqlite3.connect(dbpath)) as db,db:
+            self.assertEqual(db.execute('SELECT count(*) FROM integrations').fetchone()[0],0)
+            schema=db.execute("SELECT sql FROM sqlite_master WHERE tbl_name='integrations' AND sql IS NOT NULL ORDER BY type DESC").fetchall()
+            self.assertTrue(schema[0][0].startswith('CREATE TABLE '))
+            db.execute('DROP TABLE integrations')
+            db.execute("CREATE VIEW integrations AS WITH RECURSIVE many(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM many WHERE x<1000000000) SELECT CAST(x AS TEXT) AS state FROM many")
+        process=self.client.process;identity=self.signature(process.pid)
+        self.assertIsNotNone(identity);self.assertIn(str(self.directory),identity)
+        replies={}
+        try:
+            started=time.monotonic()
+            self.request(process,'bounded-sql-preview','session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
+            self.request(process,'bounded-sql-live-control','hello')
+            self.assertNotIn('error',self.raw_reply('bounded-sql-live-control',replies,timeout=3))
+            answer=self.raw_reply('bounded-sql-preview',replies,timeout=33)['result']
+            self.assertLess(time.monotonic()-started,33)
+            self.assertEqual(answer['kind'],'unavailable');self.assertFalse(answer['eligible'])
+            self.assertFalse(answer['mutation_performed']);self.assertFalse(answer['cleanup_authorized'])
+            self.assertEqual(answer['session_id'],s['id']);self.assertEqual(answer['base_commit'],s['base_commit'])
+            self.assertIn('interrupt',answer['message'].lower());self.assertFalse(replies)
+            self.assertEqual(self.signature(process.pid),identity)
+            with closing(sqlite3.connect(dbpath)) as db:
+                self.assertEqual(db.execute("SELECT type FROM sqlite_master WHERE name='integrations'").fetchone()[0],'view')
+        finally:
+            # Restore the exact originally empty table/index SQL even when the
+            # original unfixed worker outlives this observer. No user signals.
+            with closing(sqlite3.connect(dbpath)) as db,db:
+                db.execute('DROP VIEW integrations')
+                for (sql,) in schema:db.execute(sql)
+        self.assertEqual(self.state(s['id']),s);self.assertEqual(self.protected(),before)
+        self.assertEqual({p.name:(p.stat().st_dev,p.stat().st_ino) for p in paths},family)
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        self.assertEqual(self.signature(process.pid),identity)
+
     def test_dirty_staged_untracked_ignored_and_finder_metadata_are_never_removed(self):
         s=self.ended();p=Path(s['workspace']);readme=p/'README.md';original=readme.read_bytes()
         readme.write_text('dirty');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')

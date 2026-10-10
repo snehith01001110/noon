@@ -565,7 +565,10 @@ explicit local target commit. Dirty, unmerged, symlink/shared/special/nested,
 submodule/sparse/index-flag, operation/lock, filter or missing/future/conflicting
 ownership evidence fails closed without adoption or repair.
 
-Reads share a 30 second deadline and bounded diagnostics. No status/diff, filter,
+Reads share a 30 second deadline and bounded diagnostics. The cleanup-only
+read-only SQLite connection interrupts virtual-machine work at that deadline or
+inspection cancellation, including corrupt-schema queries; its separate 2 second
+busy timeout bounds lock waits. No status/diff, filter,
 hook, optional index write, writable lock, journal, ISO metadata update, Finder
 metadata removal, unlock or removal runs. Named Git administrative identities are
 captured before direct-ref/commit resolution and compared after slow diagnostics.
