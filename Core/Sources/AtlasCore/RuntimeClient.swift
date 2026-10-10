@@ -159,6 +159,13 @@ public final class RuntimeClient: @unchecked Sendable {
         }
     }
     public func handshake() async throws {
+        // A failed or unsupported hello must not retain earlier recovery permission.
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in
+                workspaceCapabilities = WorkspaceRecoveryCapabilities()
+                continuation.resume()
+            }
+        }
         let hello = try await request("hello")
         guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Atlas runtime") }
         let configurationAvailable: Bool

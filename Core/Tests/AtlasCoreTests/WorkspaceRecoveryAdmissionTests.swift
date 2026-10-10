@@ -82,7 +82,7 @@ private func withRecoveryFixture(_ configuration: [String: JSONValue] = ["capabi
         method = request['method']
         options = config()
         if method == 'hello':
-            hello = {'protocol_version': 1}
+            hello = {'protocol_version': options.get('protocol_version', 1)}
             if 'capabilities' in options:
                 hello['capabilities'] = options['capabilities']
             send(request, hello)
@@ -239,5 +239,36 @@ private func withRecoveryFixture(_ configuration: [String: JSONValue] = ["capabi
         try fixture.configure(["capabilities": .array(allCapabilities)])
         let recovered = try await fixture.client.inspectWorkspace(sessionID: sessionA)
         #expect(recovered.sessionID == sessionA)
+    }
+}
+
+@Test func rejectedProtocolHandshakeRevokesWorkspaceSupportUntilRenegotiated() async throws {
+    try await withRecoveryFixture { fixture in
+        let before = try await fixture.client.request("ping")
+        for protocolValue: JSONValue in [.number(2), .null, .string("1")] {
+            try fixture.configure(["capabilities": .array(allCapabilities)])
+            try await fixture.client.handshake()
+            let accepted = await fixture.client.workspaceRecoveryCapabilities()
+            #expect(WorkspaceRecoveryOperation.allCases.allSatisfy { accepted.supports($0) })
+            try fixture.configure(["capabilities": .array(allCapabilities), "protocol_version": protocolValue])
+            do { try await fixture.client.handshake(); Issue.record("Unsupported protocol handshake succeeded") }
+            catch { #expect(error.localizedDescription.contains("Unsupported Atlas runtime")) }
+            let revoked = await fixture.client.workspaceRecoveryCapabilities()
+            #expect(WorkspaceRecoveryOperation.allCases.allSatisfy { !revoked.supports($0) })
+            for operation in WorkspaceRecoveryOperation.allCases {
+                do {
+                    _ = try await fixture.client.request(operation.method, params: .object(["id": .string(sessionA)]))
+                    Issue.record("Rejected handshake retained workspace permission")
+                } catch { #expect(error.localizedDescription.contains("does not support")) }
+            }
+            let during = try await fixture.client.request("session.input")
+            #expect(during["pid"] == before["pid"])
+        }
+        #expect(try fixture.wireRequests().allSatisfy { $0["method"].string?.hasPrefix("session.workspace.") != true })
+        try fixture.configure(["capabilities": .array(allCapabilities)])
+        try await fixture.client.handshake()
+        let report = try await fixture.client.inspectWorkspace(sessionID: sessionA)
+        #expect(report.kind == .retained)
+        #expect(try fixture.wireRequests().filter { $0["method"].string?.hasPrefix("session.workspace.") == true }.count == 1)
     }
 }
