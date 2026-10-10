@@ -39,4 +39,6 @@ Latest A20 evidence is in `build/L08A20Evidence/` and `build/L08A20ReviewEvidenc
 - Verify the final Release candidate's architectures, supported operating systems, installation/upgrade/recovery and distribution signing/notarization.
 - Run the final candidate regression/review and keep support documentation aligned with final acceptance. The README now describes the accepted grouping, source connections, merge and layout behavior conservatively.
 
+Latest L09.B3 diagnostic method independently passed after recording-helper ownership/event repairs. Its private app normally quit with protected fixtures/Current retained, but the recording was aborted for storage growth and losslessly archived; no performance measurement or shipping fix is accepted. A storage-bounded SwiftUI attempt needs fresh method review before restart. See [L09.B3 handoff](L09B3_HANDOFF.md).
+
 Nothing has been pushed, published or authorized for production launch by this record.
