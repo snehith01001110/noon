@@ -88,6 +88,31 @@ class CleanupPreviewTests(unittest.TestCase):
             self.assertNotEqual(self.preview(s,target)['kind'],'ready',target)
         self.assertEqual(self.preview(s)['kind'],'ready')
 
+    def test_symbolic_local_targets_and_workspace_branches_never_grant_authority(self):
+        s=self.ended();base=s['base_commit']
+        for destination in ['refs/heads/nested/destination','refs/remotes/origin/only-remote']:
+            self.git('update-ref',destination,base);self.git('symbolic-ref','refs/heads/main',destination)
+            answer=self.preview(s)
+            self.assertEqual(answer['kind'],'refused');self.assertEqual(answer['reason'],'target_invalid')
+            self.assertEqual(self.state(s['id']),s)
+            self.git('update-ref','--no-deref','refs/heads/main',base)
+            self.assertEqual(self.preview(s)['kind'],'ready')
+        self.git('symbolic-ref','refs/heads/'+s['branch'],'refs/heads/nested/destination')
+        self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertEqual(self.state(s['id']),s)
+        self.git('update-ref','--no-deref','refs/heads/'+s['branch'],base)
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        self.git('pack-refs','--all');self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def test_git_lock_requires_original_atlas_retention_reason(self):
+        s=self.ended();self.git('worktree','unlock',s['workspace'])
+        self.git('worktree','lock','--reason','Unrelated manual lock: preserve this checkout',s['workspace'])
+        answer=self.preview(s)
+        self.assertEqual(answer['kind'],'refused');self.assertEqual(answer['reason'],'retention_lock_uncertain')
+        self.assertEqual(self.state(s['id']),s)
+        self.git('worktree','unlock',s['workspace'])
+        self.git('worktree','lock','--reason','Atlas workspace: retain until explicitly reviewed',s['workspace'])
+        self.assertEqual(self.preview(s)['kind'],'ready')
+
     def test_missing_owner_binding_and_future_owner_are_not_adopted(self):
         s=self.ended();v=self.metadata();saved=json.loads(json.dumps(v));v['active_worktrees'][s['branch']].pop('atlas_owner');self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')
         self.write_state(saved);v=self.metadata();v['active_worktrees'][s['branch']]['atlas_owner']['version']=999;self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')

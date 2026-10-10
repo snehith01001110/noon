@@ -15,7 +15,8 @@ use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs,
-    os::unix::fs::MetadataExt,
+    io::Read,
+    os::unix::fs::{MetadataExt, OpenOptionsExt},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
@@ -47,6 +48,28 @@ fn stat(m: &fs::Metadata) -> Stat {
         m.ctime(),
         m.ctime_nsec(),
     )
+}
+fn retention_lock(git_dir: &Path) -> Result<()> {
+    let file = fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC)
+        .open(git_dir.join("locked"))?;
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 || meta.len() > 128 {
+        return Err(refuse(
+            "retention_lock_uncertain",
+            "The original Atlas retention lock is unavailable; retained",
+        ));
+    }
+    let mut bytes = Vec::new();
+    file.take(129).read_to_end(&mut bytes)?;
+    if bytes != b"Atlas workspace: retain until explicitly reviewed\n" {
+        return Err(refuse(
+            "retention_lock_uncertain",
+            "Git lock reason differs from Atlas retention; manual lock retained",
+        ));
+    }
+    Ok(())
 }
 /// Cheap named evidence protects earlier Git observations while later commands
 /// are still running. No Git command follows its final comparison.
@@ -262,13 +285,6 @@ pub fn preview(
             ));
         }
         root.bytes(&["check-ref-format", &target])?;
-        let target_commit = integration::commit(&root, &target)?
-            .context("The exact local target branch is unavailable")?;
-        let workspace = GitReader::until(Path::new(&current.workspace), deadline)?;
-        let head = workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])?;
-        crate::review::validate_oid(&head)?;
-        report["workspace_head"] = json!(head);
-        report["target_commit"] = json!(target_commit);
         operations(binding.git_dir())?;
         let root_git_dir = PathBuf::from(root.text(&["rev-parse", "--absolute-git-dir"])?);
         let root_git_identity = fs::symlink_metadata(&root_git_dir)?;
@@ -284,6 +300,30 @@ pub fn preview(
             &target,
             &current.branch,
         )?;
+        retention_lock(binding.git_dir())?;
+        // Snapshot the named leaves before resolving their commits. Symbolic
+        // branches can redirect into remote refs or unsnapshotted destinations;
+        // refuse them rather than borrowing that destination's authority.
+        for (reference, reason) in [
+            (target.clone(), "target_invalid"),
+            (format!("refs/heads/{}", current.branch), "branch_uncertain"),
+        ] {
+            let (direct, output, truncated) =
+                root.status_bytes(&["symbolic-ref", "--quiet", &reference], 4096)?;
+            if !direct || !output.is_empty() || truncated {
+                return Err(refuse(
+                    reason,
+                    "Cleanup requires direct local branch refs; symbolic branches are retained",
+                ));
+            }
+        }
+        let target_commit = integration::commit(&root, &target)?
+            .context("The exact local target branch is unavailable")?;
+        let workspace = GitReader::until(Path::new(&current.workspace), deadline)?;
+        let head = workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])?;
+        crate::review::validate_oid(&head)?;
+        report["workspace_head"] = json!(head);
+        report["target_commit"] = json!(target_commit);
         if workspace.has_filtered_tracked_files()? {
             return Err(refuse("content_filter", "Tracked content requires a configured filter; cleanup evidence is unavailable without executing it"));
         }

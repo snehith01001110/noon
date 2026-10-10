@@ -22,6 +22,7 @@ Failures have `error: {"code":"operation_failed","message":"..."}` instead of a 
 | `session.workspace.inspect` | `id` | Explicit read-only recovery inspection on the two-slot worker pool; never creates, adopts, reconciles, unlocks, removes or restarts a workspace |
 | `session.workspace.reconcile` | `id` | Explicit non-destructive recovery of an already-owned stopped workspace; durable original proof/base/intent, exact Locked Git validation, no legacy adoption or cleanup |
 | `session.workspace.adopt` | `id` | Explicit stopped Locked ownerless legacy adoption; separate durable intent, preserved original baseline/history, no launch or cleanup |
+| `session.workspace.cleanup.preview` | `id`, exact local `target_ref` (`refs/heads/…`) | Advisory stopped owned workspace eligibility; negotiate `workspace_cleanup_preview_v1`; never authorizes or performs removal |
 | `project.map` | project `id` | Actual tracked and non-ignored files grouped by folder/package; read-only |
 | `project.graph` | project `id` | Versioned overview with stable areas, revision, coverage, and diagnostics |
 | `project.graph.files` | `id`, `revision`, `area_id`, optional `cursor`, `limit` | Revision-bound, byte-safe paginated area membership |
@@ -531,3 +532,43 @@ Failure never removes partial files or recreates absent paths. Restart/downgrade
 retain the annotation, never replay it or start a provider. The result reports
 `kind:incomplete`, `annotation_recorded:true`, `mutation_performed`, a diagnostic
 reason and `cleanup_authorized:false`. Native recovery controls remain separate.
+
+## Advisory workspace cleanup preview
+
+Negotiate `workspace_cleanup_preview_v1` before explicitly requesting
+`session.workspace.cleanup.preview {id,target_ref}`. Unknown parameters refuse.
+The exact historical stopped/exited/failed/interrupted Session must have no live
+runner/preparation or competing merge/recovery. The two-slot owned read-only pool
+keeps terminal input/Stop available. Core shares retained workspace admission:
+at most two actual requests, same-session exclusion, nonfatal local deadlines,
+and reservations retained until the actual response or connection closure.
+Unsupported capability or invalid target sends no request.
+
+The bounded 32 KiB version 1 report contains `session_id`, original `workspace`,
+`branch`, immutable `base_commit`, observed `workspace_head`, exact `target_ref`
+and `target_commit`, `kind` (`ready`, `refused`, `unavailable`), `eligible`,
+`reason`, bounded `message`, and `observed_at`. Commit evidence may be null on a
+refusal/unavailable result. Ready requires all three exact commit OIDs and reason
+`clean_integrated_owned`. Every report has `mutation_performed:false` and
+`cleanup_authorized:false`; no preview value authorizes later removal.
+
+Require original registered repository/worktree bindings, exact Atlas owner/data
+and retained ISO Locked entry, actual original Git registration and exact Atlas
+retention lock reason. Both the target and workspace branch must be direct local
+refs; symbolic branch redirects, including local aliases to remote refs, refuse.
+Prove exact clean tracked contents/index/modes, account for untracked/ignored and
+empty directories, retain creation ancestry and prove HEAD integrated into the
+explicit local target commit. Dirty, unmerged, symlink/shared/special/nested,
+submodule/sparse/index-flag, operation/lock, filter or missing/future/conflicting
+ownership evidence fails closed without adoption or repair.
+
+Reads share a 30 second deadline and bounded diagnostics. No status/diff, filter,
+hook, optional index write, writable lock, journal, ISO metadata update, Finder
+metadata removal, unlock or removal runs. Named Git administrative identities are
+captured before direct-ref/commit resolution and compared after slow diagnostics;
+the final filesystem inventory follows all Git/filter/SQL reads, with no further
+Git command after that comparison. Changes make the observation unavailable or
+refused, with original history/output/baseline and all files retained. This is
+bounded current evidence, not an atomic guarantee against arbitrary later
+external changes; destructive confirmation/removal is a separate capability and
+reviewed operation, unavailable in this slice.
