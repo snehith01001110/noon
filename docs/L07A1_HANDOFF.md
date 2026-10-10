@@ -134,3 +134,6 @@ Parent old2e5e full71068 closed0/raw-audited1163 =126Runtime+238ISO+597Python/28
 
 
 While A1 gates run, preparation-only local probe (`build/L07A2Preparation/normal-git-remove-result.json`) established installed Git2.54.0 ordinary noforce worktree removal deletes an ignored uncommitted fixture file despite empty ordinary status. Only disposable worktree removed, original source tracked file/branch preserved; no shipping source changed. Future A2 needs explicit ignored-content final-boundary protection and late-content acceptance/destructive independent review; normal noforce alone is insufficient. This does not broaden A1 scope or expose removal.
+
+
+Current2e5e reviewer machine closure/full-counts confirms full49787 closed0/1163, signed15 handle44780 closed0/360, signedCore109 and all owned probes closed, final own340/all20/all4 hashes match and census clear (`build/L07A1R4ReviewEvidence/process-closure.json`). Earlier prose `1544780` concatenated suite count15 and actual handle44780; exact machine handle44780 authoritative. Final2e5e verdict remains NOT_ACCEPTED R7; next fresh9c72 reviewer starts only after final agent result.
