@@ -661,6 +661,7 @@ fn completed(
 ) -> Result<Recorded> {
     let original: Journal = serde_json::from_str(raw)
         .context("Corrupt or unsupported cleanup journal; existing bytes retained")?;
+    original.repository.validate_metadata()?;
     original.owner.validate_metadata()?;
     original.worktree.validate_metadata()?;
     original.validate_shape()?;
@@ -1849,6 +1850,93 @@ mod tests {
             Recorded::AlreadyCompleted(CompletedOutcome::Removed)
         );
         assert_eq!(f.stored().unwrap(), original);
+    }
+
+    #[test]
+    fn completed_replay_refuses_unsupported_repository_versions_without_live_paths() {
+        let mut accepted_versions = Vec::new();
+        for linked in [false, true] {
+            let f = Fixture::with_linked_root(linked);
+            assert_eq!(f.record().unwrap(), Recorded::Requested);
+            let mut valid: Journal = serde_json::from_str(&f.stored().unwrap()).unwrap();
+            valid.phase = Phase::Completed {
+                outcome: CompletedOutcome::Removed,
+            };
+            let original = serde_json::to_string_pretty(&valid).unwrap();
+            let repository_key = format!("repository_identity:{}", f.session.project_id);
+            let original_binding = text(&f.db.0, &repository_key).unwrap().unwrap();
+            f.set_record(&original);
+            fs::rename(
+                Path::new(&f.session.workspace),
+                f.data.join("retained-original-workspace"),
+            )
+            .unwrap();
+            fs::rename(
+                f.repository.common().join("atlas-iso"),
+                f.repository.common().join("retained-original-iso"),
+            )
+            .unwrap();
+            fs::remove_file(f.repository.common().join("atlas-operation.lock")).unwrap();
+            for version in [0, 2, u32::MAX] {
+                let mut value = serde_json::to_value(&f.repository).unwrap();
+                value["version"] = version.into();
+                let unsupported: Repository = serde_json::from_value(value).unwrap();
+                let mut journal = valid.clone();
+                journal.repository = unsupported.clone();
+                let bytes = serde_json::to_string_pretty(&journal).unwrap();
+                f.db.0
+                    .execute(
+                        "UPDATE metadata SET value=?1 WHERE key=?2",
+                        params![serde_json::to_string(&unsupported).unwrap(), repository_key],
+                    )
+                    .unwrap();
+                f.set_record(&bytes);
+                let supplied =
+                    repository_identity::load_record(&f.db.0, &f.session.project_id).unwrap();
+                assert!(equal(&supplied, &unsupported).unwrap());
+                let before = f.tables();
+                f.db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+                let result = record_requested(
+                    f.session.clone(),
+                    supplied,
+                    &f.data,
+                    f.files.clone(),
+                    f.request.clone(),
+                );
+                eprintln!("Repository version={version} linked={linked}: {result:?}");
+                if result.is_ok() {
+                    accepted_versions.push((linked, version));
+                }
+                assert_eq!(f.stored().unwrap(), bytes);
+                assert_eq!(f.tables(), before);
+                assert!(!Path::new(&f.session.workspace).exists());
+                assert!(!f.repository.common().join("atlas-iso").exists());
+                assert!(!f.repository.common().join("atlas-operation.lock").exists());
+                f.db.0.execute_batch("ROLLBACK").unwrap();
+                // Restoring only the original supported binding/record must
+                // replay read-only even though the original paths stay absent.
+                f.db.0
+                    .execute(
+                        "UPDATE metadata SET value=?1 WHERE key=?2",
+                        params![original_binding, repository_key],
+                    )
+                    .unwrap();
+                f.set_record(&original);
+                let restored = f.tables();
+                f.db.0.execute_batch("BEGIN IMMEDIATE").unwrap();
+                assert_eq!(
+                    f.record().unwrap(),
+                    Recorded::AlreadyCompleted(CompletedOutcome::Removed)
+                );
+                assert_eq!(f.tables(), restored);
+                assert_eq!(f.stored().unwrap(), original);
+                f.db.0.execute_batch("ROLLBACK").unwrap();
+            }
+        }
+        assert!(
+            accepted_versions.is_empty(),
+            "Unsupported historical Repository versions accepted: {accepted_versions:?}"
+        );
     }
 
     #[test]

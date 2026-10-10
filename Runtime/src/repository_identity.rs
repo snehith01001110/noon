@@ -67,6 +67,16 @@ impl Repository {
     pub fn common(&self) -> &Path {
         &self.common.path
     }
+    /// Check a historical binding without recapturing today's filesystem.
+    pub fn validate_metadata(&self) -> Result<()> {
+        if self.version != 1 {
+            bail!("Unsupported repository identity version; binding retained");
+        }
+        if !self.root.path.is_absolute() || !self.common.path.is_absolute() {
+            bail!("Repository identity requires absolute historical paths; binding retained");
+        }
+        Ok(())
+    }
     pub fn validate(&self) -> Result<()> {
         self.validate_until(Instant::now() + Duration::from_secs(10))
     }
