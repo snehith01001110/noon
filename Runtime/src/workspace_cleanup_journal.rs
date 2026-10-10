@@ -566,6 +566,7 @@ fn git_proof(journal: &Journal, deadline: Instant) -> Result<()> {
 
 fn completed(
     conn: &Connection,
+    files: &DatabaseFiles,
     expected: &Session,
     repository: &Repository,
     request: &Request,
@@ -576,6 +577,7 @@ fn completed(
     original.owner.validate_metadata()?;
     original.worktree.validate_metadata()?;
     original.validate_shape()?;
+    files.validate_cleanup_data_identity(&original.owner.intent.data)?;
     // Metadata-only replay must retain the historical repository binding.
     // Matching duplicate owner JSON in the entry is insufficient: both copies
     // could contradict the unchanged original Repository. No path is recaptured.
@@ -669,7 +671,7 @@ fn record_until(
     let key = format!("workspace_cleanup:{}", expected.id);
     let read = open(data, &files, deadline, false)?;
     if let Some(previous) = text(&read, &key)? {
-        let result = completed(&read, &expected, &repository, &request, &previous)?;
+        let result = completed(&read, &files, &expected, &repository, &request, &previous)?;
         live(deadline)?;
         files.validate_cleanup_files(data)?;
         files.validate_connection(&read)?;
@@ -708,6 +710,7 @@ fn record_until(
     {
         bail!("Original owner or worktree contradicts request; retained");
     }
+    files.validate_cleanup_data_identity(&owner.intent.data)?;
     let common = StateLock::acquire_present_checked(
         &repository.common().join("atlas-operation.lock"),
         2000,
@@ -1671,8 +1674,32 @@ mod tests {
             f.record().unwrap(),
             Recorded::AlreadyCompleted(CompletedOutcome::Removed)
         );
+        fs::rename(
+            Path::new(&f.session.workspace),
+            f.data.join("retained-original-workspace"),
+        )
+        .unwrap();
+        fs::rename(
+            f.repository.common().join("atlas-iso"),
+            f.repository.common().join("retained-original-iso"),
+        )
+        .unwrap();
+        fs::remove_file(f.repository.common().join("atlas-operation.lock")).unwrap();
+        assert_eq!(
+            f.record().unwrap(),
+            Recorded::AlreadyCompleted(CompletedOutcome::Removed)
+        );
         let before = f.tables();
-        for case in ["root", "common", "device", "inode", "unknown", "format"] {
+        for case in [
+            "root",
+            "common",
+            "device",
+            "inode",
+            "data-device",
+            "data-inode",
+            "unknown",
+            "format",
+        ] {
             let mut corrupt = valid.clone();
             match case {
                 "root" => {
@@ -1683,6 +1710,8 @@ mod tests {
                 }
                 "device" => corrupt.owner.intent.root.device ^= 1,
                 "inode" => corrupt.owner.intent.common.inode ^= 1,
+                "data-device" => corrupt.owner.intent.data.device ^= 1,
+                "data-inode" => corrupt.owner.intent.data.inode ^= 1,
                 "unknown" => {
                     let mut raw: serde_json::Value =
                         serde_json::from_str(&corrupt.raw_session).unwrap();

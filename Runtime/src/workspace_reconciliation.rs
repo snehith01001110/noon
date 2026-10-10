@@ -123,6 +123,24 @@ impl DatabaseFiles {
         self.validate_files()
     }
 
+    /// Metadata-only comparison with the runtime-original private data folder.
+    /// Completed replay must not recapture absent workspace/ISO paths or adopt
+    /// a replacement folder identity from the stored journal.
+    pub(crate) fn validate_cleanup_data_identity(
+        &self,
+        original: &DirectoryIdentity,
+    ) -> Result<()> {
+        if original.path != self.data.path
+            || original.device != self.data.device
+            || original.inode != self.data.inode
+        {
+            bail!(
+                "Cleanup owner data identity differs from runtime-original private data; retained"
+            );
+        }
+        Ok(())
+    }
+
     /// Narrow admission for cleanup intent workers. Keep existing recovery
     /// contracts unchanged; these workers require the supplied original data
     /// path and single-linked original main/WAL/SHM, including the held files.
