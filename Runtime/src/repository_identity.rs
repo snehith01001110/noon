@@ -230,6 +230,9 @@ pub struct Worktree {
     branch: String,
 }
 impl Worktree {
+    pub fn git_dir(&self) -> &Path {
+        &self.git_dir.path
+    }
     pub fn validate_metadata(&self) -> Result<()> {
         if self.version != 1 || !self.root.path.is_absolute() || !self.git_dir.path.is_absolute() {
             bail!("Unsupported historical workspace identity; binding retained");

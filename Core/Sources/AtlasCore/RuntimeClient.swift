@@ -25,6 +25,7 @@ public final class RuntimeClient: @unchecked Sendable {
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
     private var workspaceCapabilities = WorkspaceRecoveryCapabilities()
+    private var cleanupPreviewAvailable = false
     private var handshakeGeneration: UInt64 = 0
     // ID -> normalized session UUID. Keep the reservation after local timeout
     // until the real response arrives; neither navigation nor retries can replay.
@@ -95,13 +96,16 @@ public final class RuntimeClient: @unchecked Sendable {
         activityRequestID = nil
         workspaceRequestSessions.removeAll()
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
+        cleanupPreviewAvailable = false
         for continuation in waiting { continuation.resume(throwing: error) }
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
     }
     public func request(_ method: String, params: JSONValue = .object([:]), timeout: TimeInterval = 15) async throws -> JSONValue {
         let workspaceOperation = WorkspaceRecoveryOperation(method: method)
-        if workspaceOperation != nil, (!timeout.isFinite || timeout <= 0) {
+        let cleanupPreview = method == "session.workspace.cleanup.preview"
+        let admittedWorkspace = workspaceOperation != nil || cleanupPreview
+        if admittedWorkspace, (!timeout.isFinite || timeout <= 0) {
             throw RuntimeFailure("Workspace request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
@@ -116,13 +120,16 @@ public final class RuntimeClient: @unchecked Sendable {
                     continuation.resume(throwing: RuntimeFailure("Previous activity read is still pending.")); return
                 }
                 var workspaceSession: String?
-                if let workspaceOperation {
-                    guard workspaceCapabilities.supports(workspaceOperation) else {
+                if admittedWorkspace {
+                    guard cleanupPreview ? cleanupPreviewAvailable : workspaceOperation.map(workspaceCapabilities.supports) == true else {
                         continuation.resume(throwing: RuntimeFailure("This runtime does not support this workspace action.")); return
                     }
-                    guard case .object(let fields) = params, fields.count == 1,
+                    guard case .object(let fields) = params, fields.count == (cleanupPreview ? 2 : 1),
                           let session = fields["id"]?.string, let uuid = UUID(uuidString: session) else {
-                        continuation.resume(throwing: RuntimeFailure("Workspace requests require one exact session UUID.")); return
+                        continuation.resume(throwing: RuntimeFailure("Workspace requests require the exact session UUID and action fields.")); return
+                    }
+                    if cleanupPreview, (fields["target_ref"]?.string).map(validCleanupTarget) != true {
+                        continuation.resume(throwing: RuntimeFailure("Cleanup preview requires an exact local target branch ref.")); return
                     }
                     let normalized = uuid.uuidString.lowercased()
                     guard !workspaceRequestSessions.values.contains(normalized) else {
@@ -147,8 +154,8 @@ public final class RuntimeClient: @unchecked Sendable {
                     guard pending[id] != nil else { return }
                     if method == "activity.read" {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Activity read timed out; waiting for its response. Terminal controls remain available."))
-                    } else if let workspaceOperation {
-                        let message = workspaceOperation == .inspect
+                    } else if admittedWorkspace {
+                        let message = workspaceOperation == .inspect || cleanupPreview
                             ? "Workspace inspection timed out; waiting for its response. Terminal controls remain available."
                             : "Workspace recovery timed out; its outcome is uncertain. Wait for its response, then refresh the read-only workspace inspection. Files and history are retained; terminal controls remain available."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message))
@@ -165,6 +172,7 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in
                 handshakeGeneration &+= 1
                 workspaceCapabilities = WorkspaceRecoveryCapabilities()
+                cleanupPreviewAvailable = false
                 continuation.resume(returning: handshakeGeneration)
             }
         }
@@ -190,6 +198,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     advertised = Set(capabilities.compactMap(\.string))
                 } else { advertised = [] }
                 workspaceCapabilities = WorkspaceRecoveryCapabilities(advertised: advertised)
+                cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
                     graphDeclaredRolesAvailable = configurationAvailable && version == 2 && capabilities.contains(.string("project_graph_declared_roles_v1"))
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
@@ -205,6 +214,16 @@ public final class RuntimeClient: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: workspaceCapabilities) }
         }
+    }
+    public func supportsWorkspaceCleanupPreview() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: cleanupPreviewAvailable) }
+        }
+    }
+    public func previewWorkspaceCleanup(sessionID: String, targetRef: String, timeout: TimeInterval = 45) async throws -> WorkspaceCleanupPreview {
+        let response = try await request("session.workspace.cleanup.preview",
+                                         params: .object(["id": .string(sessionID), "target_ref": .string(targetRef)]), timeout: timeout)
+        return try WorkspaceCleanupPreview(response: response, sessionID: sessionID, targetRef: targetRef)
     }
     public func inspectWorkspace(sessionID: String, timeout: TimeInterval = 45) async throws -> WorkspaceInspection {
         let response = try await request(WorkspaceRecoveryOperation.inspect.method,

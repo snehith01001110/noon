@@ -1,0 +1,408 @@
+//! Advisory cleanup eligibility only. No locks, journal, index writes or removal.
+use crate::{
+    database::Session,
+    inspection::check_cancelled,
+    integration,
+    repository_identity::{self, Repository},
+    review::GitReader,
+    workspace_lifecycle,
+    workspace_reconciliation::{equal, session, text, DatabaseFiles},
+};
+use anyhow::{bail, Context, Result};
+use iso_code::restricted::{OwnerIntent, OwnerRecord, OWNER_KEY};
+use rusqlite::{Connection, OpenFlags};
+use serde_json::{json, Value};
+use std::{
+    collections::BTreeMap,
+    fs,
+    os::unix::fs::MetadataExt,
+    path::{Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+#[derive(Debug)]
+struct Refusal(&'static str, &'static str);
+impl std::fmt::Display for Refusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.1)
+    }
+}
+impl std::error::Error for Refusal {}
+fn refuse(reason: &'static str, message: &'static str) -> anyhow::Error {
+    Refusal(reason, message).into()
+}
+
+// File identity/stat inventory detects evidence changing during diagnostics.
+// Raw no-filter blob hashes below independently check index-cached contents.
+type Inventory = BTreeMap<PathBuf, (u64, u64, u64, u32, i64, i64, i64, i64)>;
+fn inventory(path: &Path, deadline: Instant) -> Result<Inventory> {
+    let mut result = BTreeMap::new();
+    let mut pending = vec![path.to_owned()];
+    let mut name_bytes = 0;
+    while let Some(dir) = pending.pop() {
+        check_cancelled()?;
+        if Instant::now() >= deadline || result.len() > 20_000 || name_bytes > 4 * 1024 * 1024 {
+            bail!("Cleanup inventory exceeds its bounded inspection budget; retained");
+        }
+        for item in fs::read_dir(dir)? {
+            check_cancelled()?;
+            if Instant::now() >= deadline || result.len() >= 20_000 || name_bytes > 4 * 1024 * 1024
+            {
+                bail!("Cleanup inventory exceeds its bounded inspection budget; retained");
+            }
+            let p = item?.path();
+            let relative = p.strip_prefix(path)?.to_owned();
+            let m = fs::symlink_metadata(&p)?;
+            if m.is_symlink() || !(m.is_file() || m.is_dir()) || m.is_file() && m.nlink() != 1 {
+                return Err(refuse(
+                    "filesystem_uncertain",
+                    "Symlink, special or shared file evidence requires manual inspection; retained",
+                ));
+            }
+            name_bytes += relative.as_os_str().len();
+            result.insert(
+                relative,
+                (
+                    m.dev(),
+                    m.ino(),
+                    m.len(),
+                    m.mode(),
+                    m.mtime(),
+                    m.mtime_nsec(),
+                    m.ctime(),
+                    m.ctime_nsec(),
+                ),
+            );
+            if m.is_dir() {
+                if p.join(".git").symlink_metadata().is_ok() {
+                    return Err(refuse(
+                        "nested_repository",
+                        "A nested repository is retained; cleanup is unavailable",
+                    ));
+                }
+                pending.push(p);
+            }
+        }
+    }
+    Ok(result)
+}
+
+fn operations(git_dir: &Path) -> Result<()> {
+    for name in [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-apply",
+        "rebase-merge",
+        "sequencer",
+        "BISECT_LOG",
+        "index.lock",
+        "HEAD.lock",
+    ] {
+        match fs::symlink_metadata(git_dir.join(name)) {
+            Ok(_) => {
+                return Err(refuse(
+                    "git_operation",
+                    "Git operation or lock evidence is present; retained",
+                ))
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    Ok(())
+}
+
+pub fn preview(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+    target: String,
+) -> Result<Value> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut report = json!({"version":1,"session_id":expected.id,"workspace":expected.workspace,
+        "branch":expected.branch,"base_commit":expected.base_commit,"target_ref":target,
+        "workspace_head":null,"target_commit":null,"kind":"unavailable","eligible":false,
+        "reason":"evidence_unavailable","message":"Workspace evidence is unavailable; retained",
+        "mutation_performed":false,"cleanup_authorized":false,"observed_at":crate::protocol::now()});
+    let checked: Result<()> = (|| {
+        check_cancelled()?;
+        files.validate_files()?;
+        let conn = Connection::open_with_flags(
+            data.join("atlas.sqlite3"),
+            OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+        )?;
+        files.validate_connection(&conn)?;
+        DatabaseFiles::preserve_sidecars(&conn)?;
+        conn.busy_timeout(Duration::from_secs(2))?;
+        let (current, original_session) = session(&conn, &expected)?;
+        if current.base_commit != expected.base_commit
+            || current.state != expected.state
+            || current.archived != expected.archived
+        {
+            bail!("Session baseline or lifecycle changed during preview; retained");
+        }
+        if !equal(
+            &repository_identity::load_record(&conn, &current.project_id)?,
+            &repository,
+        )? {
+            bail!("Original project proof changed; retained");
+        }
+        let conflicts: bool = conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM integrations WHERE state IN ('requested','merging'))",
+            [],
+            |r| r.get(0),
+        )?;
+        if conflicts {
+            return Err(refuse(
+                "operation_busy",
+                "An integration operation is unfinished; retained",
+            ));
+        }
+        if text(&conn, &format!("workspace_cleanup:{}", current.id))?.is_some() {
+            return Err(refuse(
+                "cleanup_intent_present",
+                "An earlier cleanup intent needs its separate recovery flow; retained",
+            ));
+        }
+        repository.validate_until(deadline)?;
+        let binding = workspace_lifecycle::binding(&conn, &current.id)?.context(
+            "Original historical workspace proof is required; no current occupant was adopted",
+        )?;
+        if !binding.agrees(
+            Path::new(&current.workspace),
+            &format!("refs/heads/{}", current.branch),
+        ) {
+            bail!("Historical workspace proof contradicts the session; retained");
+        }
+        binding.validate_locked_until(&repository, deadline)?;
+        let intent = OwnerIntent::capture(
+            &current.id,
+            &current.project_id,
+            data,
+            repository.root(),
+            repository.common(),
+        )?;
+        let entry = iso_code::restricted::retained_entry(&intent)?
+            .context("Original retained ISO metadata is unavailable")?;
+        let owner: OwnerRecord = serde_json::from_value(
+            entry
+                .extra
+                .get(OWNER_KEY)
+                .context("Original Atlas owner is required")?
+                .clone(),
+        )?;
+        owner.validate_metadata()?;
+        owner.intent.validate()?;
+        let mut comparable = intent.clone();
+        comparable.extra = owner.intent.extra.clone();
+        if owner.intent != comparable
+            || entry.state != iso_code::types::WorktreeState::Locked
+            || entry.path != current.workspace
+            || entry.branch != current.branch
+            || owner.base_commit != entry.base_commit
+            || current.base_commit.as_deref() != Some(&owner.base_commit)
+        {
+            bail!("Original owner, data, branch, baseline or Locked lifecycle disagrees; retained");
+        }
+        let root = GitReader::until(repository.root(), deadline)?;
+        if !target.starts_with("refs/heads/") || integration::target_ref(&target)? != target {
+            return Err(refuse(
+                "target_invalid",
+                "Cleanup preview requires an exact local branch ref",
+            ));
+        }
+        root.bytes(&["check-ref-format", &target])?;
+        let target_commit = integration::commit(&root, &target)?
+            .context("The exact local target branch is unavailable")?;
+        let workspace = GitReader::until(Path::new(&current.workspace), deadline)?;
+        let head = workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])?;
+        crate::review::validate_oid(&head)?;
+        report["workspace_head"] = json!(head);
+        report["target_commit"] = json!(target_commit);
+        operations(binding.git_dir())?;
+        operations(Path::new(&root.text(&["rev-parse", "--absolute-git-dir"])?))?;
+        if workspace.has_filtered_tracked_files()? {
+            return Err(refuse("content_filter", "Tracked content requires a configured filter; cleanup evidence is unavailable without executing it"));
+        }
+        let before = inventory(Path::new(&current.workspace), deadline)?;
+        if !workspace
+            .bytes(&[
+                "status",
+                "--porcelain=v1",
+                "-z",
+                "--untracked-files=all",
+                "--ignored=matching",
+            ])?
+            .is_empty()
+        {
+            return Err(refuse(
+                "workspace_dirty",
+                "Tracked, untracked, ignored or conflicted work is retained",
+            ));
+        }
+        let flags = workspace.bytes(&["ls-files", "-v", "-z"])?;
+        if flags
+            .split(|b| *b == 0)
+            .filter(|x| !x.is_empty())
+            .any(|x| !x.starts_with(b"H "))
+        {
+            return Err(refuse(
+                "index_uncertain",
+                "Skipped, assumed or nonstandard index evidence requires manual inspection",
+            ));
+        }
+        let raw = workspace.bytes(&["ls-files", "--stage", "-z"])?;
+        let mut tracked = BTreeMap::new();
+        for record in raw.split(|b| *b == 0).filter(|x| !x.is_empty()) {
+            let record = std::str::from_utf8(record)
+                .context("Non-UTF8 tracked path needs manual inspection")?;
+            let (fields, path) = record
+                .split_once('\t')
+                .context("Invalid tracked path evidence")?;
+            let parts: Vec<_> = fields.split(' ').collect();
+            if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[2] != "0" {
+                return Err(refuse(
+                    "index_uncertain",
+                    "Submodule, symlink, conflicted or nonstandard index evidence is retained",
+                ));
+            }
+            crate::review::validate_oid(parts[1])?;
+            let p = PathBuf::from(path);
+            let observed = before.get(&p).context("Tracked file is absent; retained")?;
+            let executable = observed.3 & 0o111 != 0;
+            if executable != (parts[0] == "100755") {
+                return Err(refuse(
+                    "content_uncertain",
+                    "Workspace executable mode differs from the saved index; retained",
+                ));
+            }
+            if p.is_absolute()
+                || p.components()
+                    .any(|c| !matches!(c, std::path::Component::Normal(_)))
+                || tracked.insert(p, parts[1].to_owned()).is_some()
+            {
+                bail!("Invalid or ambiguous tracked path; retained");
+            }
+        }
+        // Git status omits empty directories. Refuse any inventory entry outside
+        // the exact tracked tree, except the original linked-worktree .git file.
+        for (path, (_, _, _, mode, _, _, _, _)) in &before {
+            if path == Path::new(".git")
+                && mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFREG)
+            {
+                continue;
+            }
+            if mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR) {
+                if tracked.keys().any(|p| p.starts_with(path)) {
+                    continue;
+                }
+            } else if tracked.contains_key(path) {
+                continue;
+            }
+            return Err(refuse("untracked_content", "An untracked file or directory is retained, including ignored and empty directories"));
+        }
+        if tracked.keys().any(|p| !before.contains_key(p)) {
+            return Err(refuse(
+                "content_uncertain",
+                "A tracked file is missing from the original checkout; retained",
+            ));
+        }
+        let paths: Vec<_> = tracked.keys().collect();
+        for batch in paths.chunks(64) {
+            let mut args = vec!["hash-object".to_owned(), "--no-filters".into(), "--".into()];
+            args.extend(batch.iter().map(|p| format!("./{}", p.to_str().unwrap())));
+            let args: Vec<_> = args.iter().map(String::as_str).collect();
+            let hashes = workspace.text(&args)?;
+            let values: Vec<_> = hashes.lines().collect();
+            if values.len() != batch.len()
+                || batch.iter().zip(values).any(|(p, h)| tracked[*p] != h)
+            {
+                return Err(refuse("content_uncertain", "Workspace bytes differ from the saved index or require content conversion; retained"));
+            }
+        }
+        let (unmerged, _, truncated) = root.status_bytes(
+            &["merge-base", "--is-ancestor", &head, &target_commit],
+            4096,
+        )?;
+        if truncated {
+            bail!("Unexpected ancestry result; retained");
+        }
+        if unmerged {
+            return Err(refuse(
+                "unmerged_commits",
+                "The exact workspace HEAD is not integrated into the named target commit; retained",
+            ));
+        }
+        let (invalid_base, _, truncated) = workspace.status_bytes(
+            &["merge-base", "--is-ancestor", &owner.base_commit, &head],
+            4096,
+        )?;
+        if invalid_base || truncated {
+            return Err(refuse(
+                "baseline_conflict",
+                "Workspace HEAD no longer retains its original creation ancestry; retained",
+            ));
+        }
+        if inventory(Path::new(&current.workspace), deadline)? != before
+            || workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != head
+            || integration::commit(&root, &target)?.as_deref() != Some(&target_commit)
+            || workspace.bytes(&["ls-files", "--stage", "-z"])? != raw
+            || workspace.bytes(&["ls-files", "-v", "-z"])? != flags
+            || !workspace
+                .bytes(&[
+                    "status",
+                    "--porcelain=v1",
+                    "-z",
+                    "--untracked-files=all",
+                    "--ignored=matching",
+                ])?
+                .is_empty()
+        {
+            bail!("Workspace files, HEAD or target changed during preview; refresh");
+        }
+        binding.validate_locked_until(&repository, deadline)?;
+        operations(binding.git_dir())?;
+        owner.intent.validate()?;
+        if !equal(
+            &iso_code::restricted::retained_entry(&intent)?,
+            &Some(entry),
+        )? || !equal(&session(&conn, &expected)?.1, &original_session)?
+            || !equal(
+                &repository_identity::load_record(&conn, &current.project_id)?,
+                &repository,
+            )?
+            || !equal(
+                &workspace_lifecycle::binding(&conn, &current.id)?,
+                &Some(binding.clone()),
+            )?
+        {
+            bail!("Original durable evidence changed during preview; refresh");
+        }
+        files.validate_connection(&conn)?;
+        if conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM integrations WHERE state IN ('requested','merging'))",
+            [],
+            |r| r.get::<_, bool>(0),
+        )? || text(&conn, &format!("workspace_cleanup:{}", current.id))?.is_some()
+        {
+            bail!("An integration or cleanup operation began during preview; retained");
+        }
+        repository.validate_directories()?;
+        binding.validate_directories()?;
+        report["kind"] = json!("ready");
+        report["eligible"] = json!(true);
+        report["reason"] = json!("clean_integrated_owned");
+        report["message"]=json!("The original stopped workspace is clean and its exact HEAD is integrated into the named local target commit. This advisory preview does not authorize removal.");
+        Ok(())
+    })();
+    if let Err(error) = checked {
+        if let Some(Refusal(reason, _)) = error.downcast_ref::<Refusal>() {
+            report["kind"] = json!("refused");
+            report["reason"] = json!(reason);
+        }
+        report["message"] = json!(format!("{error:#}").chars().take(2048).collect::<String>());
+    }
+    crate::graph::bounded(report, 32 * 1024)
+}

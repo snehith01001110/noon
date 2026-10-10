@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+"""Advisory cleanup against original disposable Git paths; never removes work."""
+from contextlib import closing
+import base64, hashlib, json, os, signal, sqlite3, subprocess, time, unittest
+from pathlib import Path
+import test_runtime as runtime
+import test_workspace_inspection as inspection
+import test_workspace_ownership as ownership
+import test_inspection_shutdown as shutdown
+from unittest.mock import patch
+
+class CleanupPreviewTests(unittest.TestCase):
+    def setUp(self):
+        fixtures=Path(os.environ.get('ATLAS_TEST_TMPDIR',runtime.ROOT/'build/test-fixtures')).resolve()
+        fixtures.mkdir(parents=True,exist_ok=True)
+        # Explicit creation prevents tempfile silently falling back when TMPDIR
+        # is absent. The patch ends before the test and never changes os.environ.
+        with patch.object(runtime.tempfile,'tempdir',str(fixtures)):
+            runtime.RuntimeTests.setUp(self)
+        self.assertTrue(self.root.is_relative_to(fixtures))
+    tearDown=runtime.RuntimeTests.tearDown
+    git=runtime.RuntimeTests.git
+    launch=runtime.RuntimeTests.launch
+    state=runtime.RuntimeTests.state
+    wait_state=runtime.RuntimeTests.wait_state
+    output=runtime.RuntimeTests.output
+    ended=inspection.WorkspaceInspectionTests.ended
+    metadata=ownership.OwnershipTests.metadata
+    iso=ownership.OwnershipTests.iso
+    write_state=ownership.OwnershipTests.write_state
+    request=shutdown.InspectionShutdownTests.request
+    signature=shutdown.InspectionShutdownTests.signature
+    assert_gone=shutdown.InspectionShutdownTests.assert_gone
+
+    def protected(self):
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            records={t:db.execute('SELECT * FROM '+t+' ORDER BY 1').fetchall() for t in ['sessions','metadata','events','drafts','projects','integrations','output']}
+        files={}
+        for root in [self.repo,self.directory/'workspaces']:
+            for p in root.rglob('*'):
+                if p.is_file():
+                    s=p.lstat();files[str(p)]=(s.st_dev,s.st_ino,s.st_mode,hashlib.sha256(p.read_bytes()).hexdigest())
+        return records,files,self.git('rev-parse','HEAD'),self.git('show-ref'),self.git('worktree','list','--porcelain')
+
+    def preview(self,s,target='refs/heads/main'):
+        before=self.protected();answer=self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':target});self.assertEqual(self.protected(),before)
+        self.assertFalse(answer['mutation_performed']);self.assertFalse(answer['cleanup_authorized']);self.assertEqual(answer['session_id'],s['id']);self.assertEqual(answer['target_ref'],target)
+        self.assertEqual(answer['eligible'],answer['kind']=='ready')
+        return answer
+
+    def wgit(self,s,*args):
+        return subprocess.check_output(['/usr/bin/git','-C',s['workspace'],*args],stderr=subprocess.STDOUT,text=True).strip()
+
+    def test_positive_clean_owned_tracked_checkout_is_advisory_and_archived_history_retained(self):
+        s=self.ended('printf CLEANUP_HISTORY_RETAINED');a=self.preview(s)
+        self.assertEqual(a['kind'],'ready');self.assertEqual(a['reason'],'clean_integrated_owned')
+        self.assertEqual(a['workspace_head'],s['base_commit']);self.assertEqual(a['target_commit'],s['base_commit'])
+        self.assertEqual(Path(s['workspace'],'README.md').read_text(),'fixture\n')
+        self.assertIn('workspace_cleanup_preview_v1',self.client.call('hello')['capabilities'])
+        self.assertNotIn('workspace_cleanup_v1',self.client.call('hello')['capabilities'])
+        self.assertIn('unknown',self.client.call('session.workspace.cleanup',{'id':s['id']},error=True).lower())
+        self.client.call('session.archive',{'id':s['id'],'archived':True});self.assertEqual(self.preview(self.state(s['id']))['kind'],'ready')
+
+    def test_dirty_staged_untracked_ignored_and_finder_metadata_are_never_removed(self):
+        s=self.ended();p=Path(s['workspace']);readme=p/'README.md';original=readme.read_bytes()
+        readme.write_text('dirty');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        self.wgit(s,'add','README.md');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        self.wgit(s,'reset','-q','HEAD','README.md');readme.write_bytes(original)
+        extra=p/'untracked';extra.write_text('keep');self.assertEqual(self.preview(s)['reason'],'workspace_dirty');extra.unlink()
+        (self.repo/'.git/info/exclude').write_text('ignored\n.DS_Store\n')
+        for name in ['ignored','.DS_Store']:
+            extra=p/name;extra.write_text('keep');self.assertEqual(self.preview(s)['reason'],'workspace_dirty');self.assertEqual(extra.read_text(),'keep');extra.unlink()
+        self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def test_empty_directory_and_nested_git_repository_refused(self):
+        s=self.ended();p=Path(s['workspace']);empty=p/'empty';empty.mkdir();self.assertEqual(self.preview(s)['reason'],'untracked_content')
+        nested=p/'nested';nested.mkdir();subprocess.run(['/usr/bin/git','init','-q',str(nested)],check=True)
+        self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertTrue((nested/'.git').is_dir())
+
+    def test_new_commits_require_exact_integration_and_original_baseline_stays_unchanged(self):
+        s=self.ended();p=Path(s['workspace']);(p/'README.md').write_text('committed result\n');self.wgit(s,'add','README.md');self.wgit(s,'commit','-qm','workspace work')
+        self.assertEqual(self.preview(s)['reason'],'unmerged_commits');head=self.wgit(s,'rev-parse','HEAD')
+        self.git('merge','--ff-only',s['branch']);a=self.preview(s);self.assertEqual(a['kind'],'ready');self.assertEqual(a['workspace_head'],head);self.assertEqual(a['base_commit'],s['base_commit']);self.assertEqual(self.state(s['id']),s)
+
+    def test_exact_local_ref_validation_missing_and_remote_fallback_refused(self):
+        s=self.ended();self.git('update-ref','refs/remotes/refs/heads/missing',s['base_commit'])
+        for target in ['refs/heads/missing','refs/remotes/origin/main','refs/tags/main','main','refs/heads/*','refs/heads/main..x','refs/heads/main/']:
+            self.assertNotEqual(self.preview(s,target)['kind'],'ready',target)
+        self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def test_missing_owner_binding_and_future_owner_are_not_adopted(self):
+        s=self.ended();v=self.metadata();saved=json.loads(json.dumps(v));v['active_worktrees'][s['branch']].pop('atlas_owner');self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')
+        self.write_state(saved);v=self.metadata();v['active_worktrees'][s['branch']]['atlas_owner']['version']=999;self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready')
+        self.write_state(saved)
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:db.execute('DELETE FROM metadata WHERE key=?',('worktree_identity:'+s['id'],))
+        self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertEqual(self.state(s['id']),s)
+
+    def test_unlocked_symlink_and_replaced_original_workspace_refused(self):
+        s=self.ended();p=Path(s['workspace']);self.git('worktree','unlock',str(p));self.assertNotEqual(self.preview(s)['kind'],'ready')
+        self.git('worktree','lock','--reason','Atlas workspace: retain until explicitly reviewed',str(p));self.assertEqual(self.preview(s)['kind'],'ready')
+        held=p.with_name(p.name+'-held');p.rename(held);self.assertNotEqual(self.preview(s)['kind'],'ready');p.symlink_to(held,target_is_directory=True);self.assertNotEqual(self.preview(s)['kind'],'ready');p.unlink();p.mkdir();(p/'unrelated').write_text('retain replacement');self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertEqual((p/'unrelated').read_text(),'retain replacement')
+
+    def test_replaced_registered_root_and_common_directory_refused(self):
+        s=self.ended();held=self.repo.with_name('original-held');self.repo.rename(held);self.repo.mkdir();subprocess.run(['/usr/bin/git','init','-q',str(self.repo)],check=True)
+        before=list(self.repo.rglob('*'));answer=self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'});self.assertEqual(answer['kind'],'unavailable');self.assertEqual(list(self.repo.rglob('*')),before)
+        self.assertFalse((self.repo/'.git/atlas-operation.lock').exists());self.assertTrue(Path(s['workspace']).is_dir())
+
+    def test_filter_marker_git_operation_and_index_flags_refused_without_execution(self):
+        s=self.ended();p=Path(s['workspace']);marker=self.root/'filter-executed'
+        self.git('config','filter.demo.clean','touch '+str(marker));(p/'.gitattributes').write_text('README.md filter=demo\n')
+        self.assertEqual(self.preview(s)['reason'],'content_filter');self.assertFalse(marker.exists());(p/'.gitattributes').unlink();self.git('config','--remove-section','filter.demo')
+        gitdir=Path(self.wgit(s,'rev-parse','--absolute-git-dir'));(gitdir/'MERGE_HEAD').write_text(s['base_commit']+'\n');self.assertEqual(self.preview(s)['reason'],'git_operation');(gitdir/'MERGE_HEAD').unlink()
+        for flag,undo in [('--assume-unchanged','--no-assume-unchanged'),('--skip-worktree','--no-skip-worktree')]:
+            self.wgit(s,'update-index',flag,'README.md');self.assertEqual(self.preview(s)['reason'],'index_uncertain');self.wgit(s,'update-index',undo,'README.md')
+        self.assertEqual(self.preview(s)['kind'],'ready');self.assertFalse(marker.exists())
+
+    def test_active_session_refused_and_live_terminal_controls_preserved(self):
+        s,_=self.launch('printf LIVE_READY; while IFS= read -r line; do printf "REPLY=%s\\n" "$line"; done');s=self.wait_state(s['id'],{'running'})
+        self.assertIn('Stop',self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'},error=True))
+        self.client.call('session.input',{'id':s['id'],'data':base64.b64encode(b'after-refusal\n').decode()});deadline=time.monotonic()+2
+        while b'REPLY=after-refusal' not in self.output(s['id']) and time.monotonic()<deadline:time.sleep(.02)
+        self.assertIn(b'REPLY=after-refusal',self.output(s['id']));self.client.call('session.stop',{'id':s['id']});self.wait_state(s['id'],{'stopped'})
+
+    def test_false_clean_bytes_executable_modes_detached_and_submodule_are_retained(self):
+        s=self.ended();p=Path(s['workspace']);readme=p/'README.md';stat=readme.stat()
+        self.git('config','core.trustctime','false');self.git('config','core.checkStat','minimal')
+        self.wgit(s,'status','--porcelain');readme.write_bytes(b'damage!\n');os.utime(readme,ns=(stat.st_atime_ns,stat.st_mtime_ns))
+        self.assertNotEqual(self.preview(s)['kind'],'ready');readme.write_text('fixture\n')
+        self.git('config','core.filemode','false');readme.chmod(0o755)
+        self.assertEqual(self.wgit(s,'status','--porcelain'),'');self.assertEqual(self.preview(s)['reason'],'content_uncertain');readme.chmod(0o644)
+        self.wgit(s,'checkout','--detach','-q',s['base_commit']);self.assertNotEqual(self.preview(s)['kind'],'ready')
+        self.wgit(s,'checkout','-q',s['branch']);self.wgit(s,'update-index','--add','--cacheinfo','160000,'+s['base_commit']+',module')
+        self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertTrue(readme.is_file())
+
+    def test_original_baseline_rewrite_and_wrong_owner_refused_without_recapture(self):
+        s=self.ended();v=self.metadata();saved=json.loads(json.dumps(v));v['active_worktrees'][s['branch']]['atlas_owner']['session_id']='00000000-0000-4000-8000-000000000000'
+        self.write_state(v);self.assertNotEqual(self.preview(s)['kind'],'ready');self.write_state(saved)
+        tree=self.git('rev-parse','HEAD^{tree}');unrelated=self.git('commit-tree',tree,'-m','unrelated baseline')
+        self.wgit(s,'reset','--hard',unrelated);self.git('update-ref','refs/heads/main',unrelated)
+        self.assertEqual(self.preview(s)['reason'],'baseline_conflict');self.assertEqual(self.state(s['id']),s)
+
+    def block_previews(self, sessions):
+        config=self.repo/'.git/config';held=config.with_name('config-preview-fixture-held');config.rename(held);os.mkfifo(config)
+        try:
+            for index,s in enumerate(sessions):self.request(self.client.process,'blocked-preview-'+str(index),'session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
+            deadline=time.monotonic()+3;children=[]
+            while time.monotonic()<deadline:
+                rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                children=[int(r.split()[0]) for r in rows if len(r.split(None,2))==3 and r.split(None,2)[1]==str(self.client.process.pid) and '/usr/bin/git' in r.split(None,2)[2] and str(self.repo) in r]
+                if len(children)==len(sessions):break
+                time.sleep(.02)
+            self.assertEqual(len(children),len(sessions));owned={pid:self.signature(pid) for pid in children}
+            for pid,sig in owned.items():
+                self.assertIsNotNone(sig);self.assertEqual(int(subprocess.check_output(['ps','-p',str(pid),'-o','pgid='],text=True)),pid)
+            return config,held,owned
+        except BaseException:
+            fd=os.open(config,os.O_RDWR|os.O_NONBLOCK);config.unlink();held.rename(config);os.close(fd)
+            raise
+
+    def unblock(self, blocked):
+        config,held,owned=blocked
+        fd=os.open(config,os.O_RDWR|os.O_NONBLOCK);config.unlink();held.rename(config);os.close(fd)
+        deadline=time.monotonic()+3
+        while any(self.signature(pid)==sig for pid,sig in owned.items()) and time.monotonic()<deadline:time.sleep(.02)
+        for pid,sig in owned.items():
+            if self.signature(pid)==sig:
+                self.assertEqual(int(subprocess.check_output(['ps','-p',str(pid),'-o','pgid='],text=True)),pid);os.killpg(pid,signal.SIGKILL)
+
+    def raw_reply(self, identity, replies, timeout=12):
+        deadline=time.monotonic()+timeout
+        while identity not in replies:
+            response=self.client.messages.get(timeout=max(.01,deadline-time.monotonic()))
+            self.assertIsNotNone(response);self.assertNotIn(response['id'],replies);replies[response['id']]=response
+        return replies.pop(identity)
+
+    def test_two_actual_blocked_previews_timeout_without_delaying_input_or_stop(self):
+        a=self.ended('printf PREVIEW_A');b=self.ended('printf PREVIEW_B')
+        live,_=self.launch('printf "PREVIEW_PID=%s\\n" "$$"; while IFS= read -r line; do printf "PREVIEW_REPLY=%s\\n" "$line"; done');self.wait_state(live['id'],{'running'})
+        deadline=time.monotonic()+3
+        while b'PREVIEW_PID=' not in self.output(live['id']) and time.monotonic()<deadline:time.sleep(.02)
+        pid=int(self.output(live['id']).split(b'PREVIEW_PID=')[1].split()[0]);signature=self.signature(pid)
+        blocked=self.block_previews([a,b]);replies={}
+        try:
+            start=time.monotonic();self.request(self.client.process,'third-preview','session.workspace.cleanup.preview',{'id':a['id'],'target_ref':'refs/heads/main'})
+            self.assertIn('Two repository inspections',self.raw_reply('third-preview',replies)['error']['message']);self.assertLess(time.monotonic()-start,2)
+            self.request(self.client.process,'input-preview','session.input',{'id':live['id'],'data':base64.b64encode(b'during-preview\n').decode()})
+            self.assertNotIn('error',self.raw_reply('input-preview',replies));self.assertEqual(self.signature(pid),signature)
+            self.request(self.client.process,'output-preview','session.output',{'id':live['id'],'after':0})
+            # Output is durable asynchronously; poll using independently identified
+            # requests while held preview replies are collected by their real IDs.
+            for index in range(60):
+                answer=self.raw_reply('output-preview',replies)['result']
+                rendered=b''.join(base64.b64decode(x['data']) for x in answer['chunks'])
+                if b'PREVIEW_REPLY=during-preview' in rendered:break
+                time.sleep(.02);self.request(self.client.process,'output-preview','session.output',{'id':live['id'],'after':0})
+            self.assertEqual(rendered.count(b'PREVIEW_REPLY=during-preview'),1);self.assertEqual(self.signature(pid),signature)
+            start=time.monotonic();self.request(self.client.process,'stop-preview','session.stop',{'id':live['id']});self.assertNotIn('error',self.raw_reply('stop-preview',replies));self.assertLess(time.monotonic()-start,2)
+            for index in range(2):
+                result=self.raw_reply('blocked-preview-'+str(index),replies)['result'];self.assertEqual(result['kind'],'unavailable');self.assertFalse(result['cleanup_authorized']);self.assertIn('timed out',result['message'])
+            self.assert_gone(blocked[2]);self.assertFalse(replies)
+        finally:self.unblock(blocked)
+        self.wait_state(live['id'],{'stopped'});self.assertEqual(self.state(a['id']),a);self.assertEqual(self.state(b['id']),b)
+        for s in [a,b]:self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def test_shutdown_cancels_two_owned_preview_git_groups_and_retains_histories(self):
+        a=self.ended('printf SHUTDOWN_PREVIEW_A');b=self.ended('printf SHUTDOWN_PREVIEW_B');before=self.protected();blocked=self.block_previews([a,b])
+        try:
+            self.request(self.client.process,'shutdown-preview','shutdown');self.assertEqual(self.client.process.wait(timeout=5),0);self.assert_gone(blocked[2])
+        finally:self.unblock(blocked)
+        self.assertEqual(self.protected(),before);self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
+        for s in [a,b]:self.assertEqual(self.state(s['id']),s);self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def test_history_changed_after_capture_refuses_stale_preview_then_explicit_refresh(self):
+        s=self.ended('printf CHANGING_PREVIEW_HISTORY');config=self.repo/'.git/config';identity=(config.stat().st_dev,config.stat().st_ino)
+        blocked=self.block_previews([s]);replies={}
+        try:
+            self.request(self.client.process,'archive-during-preview','session.archive',{'id':s['id'],'archived':True})
+            self.assertNotIn('error',self.raw_reply('archive-during-preview',replies))
+        finally:self.unblock(blocked)
+        result=self.raw_reply('blocked-preview-0',replies)['result']
+        self.assertEqual(result['kind'],'unavailable');self.assertIn('changed',result['message']);self.assertFalse(result['cleanup_authorized']);self.assertFalse(replies)
+        self.assertEqual((config.stat().st_dev,config.stat().st_ino),identity)
+        current=self.state(s['id']);self.assertTrue(current['archived'])
+        for key in ('id','workspace','branch','base_commit','created_at'):self.assertEqual(current[key],s[key])
+        self.assertEqual(self.preview(current)['kind'],'ready')
+
+    def test_prior_cleanup_intent_future_binding_and_corrupt_iso_never_grant_authority(self):
+        s=self.ended()
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:
+            db.execute('INSERT INTO metadata(key,value) VALUES(?,?)',('workspace_cleanup:'+s['id'],'unknown prior intent'))
+        self.assertEqual(self.preview(s)['reason'],'cleanup_intent_present')
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:
+            db.execute('DELETE FROM metadata WHERE key=?',('workspace_cleanup:'+s['id'],))
+            key='worktree_identity:'+s['id'];raw=db.execute('SELECT value FROM metadata WHERE key=?',(key,)).fetchone()[0];value=json.loads(raw);value['version']=999
+            db.execute('UPDATE metadata SET value=? WHERE key=?',(json.dumps(value),key))
+        self.assertNotEqual(self.preview(s)['kind'],'ready')
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:db.execute('UPDATE metadata SET value=? WHERE key=?',(raw,key))
+        state=self.iso/'state.json';original=state.read_bytes();state.write_bytes(b'{corrupt retained state')
+        self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertEqual(state.read_bytes(),b'{corrupt retained state');state.write_bytes(original)
+        self.assertEqual(self.preview(s)['kind'],'ready')
+
+if __name__=='__main__':unittest.main()
