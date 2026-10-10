@@ -229,3 +229,8 @@ R11 repair now reads raw Git var bytes, removes exactly one framing LF, splits e
 
 
 R11 focused27 groups79053 closed0/no skips357.009s; strict29704/build6020 closed0 on fresh r8a target. Permanent newline static failure-before80661 closed1 against actual signed2d0c8dd0 retained. All causal space/tab/CR changes after final Git exit refused, fresh filter and restored positive controls pass with raw7/config stat+SHA/source inode/history preserved, no marker execution; global HOME/XDG whitespace positives and LF refusal pass. New frozen source/full/signed/Core/private/default/fresh review required. Expected full1168/Python602 and signed365 are expected, not completed gates. No Current promotion.
+
+
+## R11 repaired final source freeze underway
+
+Frozen `1a4948f6855e2df632b67602e9ab4e8acad0a292`,340 tracked inputs/canonical `a1e5c5c6dd390ec9387d5350d205c21ada48af7192de6eb0e261256440a84b1e`, separate own Git source/private archive/all20 verified in L07A1R8Evidence. Parent full23340/private Xcode5870 underway with fresh a1r8-t/x confinement and two build jobs. Strict29704/build6020/permanent27 79053 closed0/no skips357.009s. Fresh no-context configured GPT-6.1 Sol / High /root/l07a1r8_review independently inspects source and starts own regression; previous r7 review FINAL NOT_ACCEPTED R11/all9 handles/census closed. Expected1168/signed365/Core109 are not completed acceptance until raw complete gates and fresh verdict. Private/default/signed/Core/data-preservation checks follow private actual artifact proof. Current C2/294be unchanged/unlaunched; production preserved.
