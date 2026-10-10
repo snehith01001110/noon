@@ -163,6 +163,7 @@ User-requested scope: thorough production-readiness work, an understandable syst
 - **Spoken VoiceOver** for the merge sheet and outcome needs a person listening (not blocking).
 - **Open G13-B decisions** (product choices; not blocking): (a) make `hook_timeout`/`output_capture_failed` crash-durable; (b) accept the 5 s bounded recovery lock (now applies only to `merging` rows); (c) a clearer message for a dangling `atlas-operation.lock` symlink (reported as `repository_missing`; nothing merged).
 - **Potential L09/L10 human dependencies:** unavailable provider authentication, spoken accessibility checks, signing/notarization credentials or release authorization. Record an actual blocker when encountered; continue independent local work.
+- **L10 local prerequisite evidence:** both Rust architecture targets installed; Release declares arm64+x86_64/minimum macOS14.0/ad-hoc identity. This Mac27.0.1/SDK27 rejected a freshly compiled known-empty x86_64 fixture with Bad CPU type (exit1); basic Intel execution remains unavailable here, not an Atlas candidate failure. No system software installed. Release excludes DEBUG-only private-data override, so native Release isolation needs a tested solution before launch. Local inventory `build/L10Inventory/prerequisites.json`; actual universal artifact, minimum-OS execution, packaging/install/upgrade/notarization remain unperformed. Continue C1/C2/L07.
 
 ## Standing rules
 
