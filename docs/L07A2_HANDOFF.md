@@ -42,7 +42,7 @@ For destructive acceptance use real disposable positive clean tracked integrated
 
 ## Next action
 
-Finish frozen87b R3 reviewfull31513 normally and coordinate final parent/reviewer command/CWD/shared/ALL Atlas/archive/test census; FINAL remains NOT_ACCEPTED R2. Parent original gates all closed1201/signed367/Core109/history22; reviewer signed367/Core109 closed. Then run frozen7649e4e R4 matching full/signed/Core/all20+separately private accepted23b/history gates and delegate one fresh no-context Sol6.1/High review. Source342/canonical3c9d7520/private-default runtime8b844de0/focused19/strict verified. Retain first failures and Current CLI deviation; never execute Current or default stage. Local integration and guarded Current promotion require matching fresh acceptance. A2.2/A3/native gates follow separately.
+Complete frozen7649e4e matching parent full15547/signed52656/Core52533/actual all20+accepted private23b/newcandidate history and fresh no-context /root/l07a21br4_review independent source/behavior/gates/final census. Original87b FINAL NOT_ACCEPTED R2/all scopes closed; receipts retained. Only matching fresh acceptance permits local integration/guarded Current promotion preserving accepted23b, without executing Current or default stage. A2.2/A3/native/release remain separate unaccepted gates.
 
 ## Design verdict and selected A2.1a
 
@@ -213,3 +213,9 @@ R3 parent signed99248 CLOSED0/raw367 across15, summary explicitly NOT_ACCEPTED_R
 ## R3 parent original gates closed — NOT_ACCEPTED R2
 
 Parent full39139 CLOSED0/raw1201: Runtime146/ISO249/Python604 across28/Core109/compiled application68/Terminal25, exactly four historical optional ISO stress ignores/no required skips. Signed99248 CLOSED0/raw367 across15, actual signedCore54229 CLOSED0/109, private actual all20+accepted23b/e6 history22 CLOSED0. All original parent R3 scopes closed; summary/disposition explicitly NOT_ACCEPTED_R2 even with passing aggregates. Fresh R3 review signed70858 CLOSED0/raw367 and Core2183 CLOSED0/109; own full31513 active, no new diagnostics. Final shared command/CWD/ALL Atlas/archive/unit-test census held until normal review full closure; Current23b unchanged, no R4 full/signed/history/Core or new reviewer started yet.
+
+## R3 FINAL closure and R4 matching gates active
+
+Fresh /root/l07a21br3_review FINAL NOT_ACCEPTED87b/R2; own1201/signed367/15/Core109/strict and QA6(5pass1fail, actual four contradictions) all normally closed. Own source/private342/modes/all20/all4/deep strict and coordinated exact command/CWD/shared ALL Atlas/archive20/unit-name clear. Parent final close_parent_scope.py CLOSED0 and parent-process-closure.json same clear source/modes/all20/all4/Current23b. New reviewer is separate no-context configured Sol6.1/High /root/l07a21br4_review; parent implemented7649, old reviewer never reviews repair.
+
+Matching R4 full15547/signed52656/Core52533 running, actual private history launched separately; no completed counts claimed. First parent ledger preflight used nonexistent prior verdict field without archive20_unit suffix and threw KeyError before updates. Shell lacked set-e and still started matching full15547 after failed metadata preparation. Actual prior FINAL/all scopes/censuses had already closed and were established before launch; exact corrected schema plus parent closure SHA verified. Receipt prior-final-first-schema-error.json preserves setup error/control-flow limitation; dependent launches now set-e/validated, full continues normally on authorized frozen candidate. No test or source failure hidden, no Current/defaultstage/GUI execution.
