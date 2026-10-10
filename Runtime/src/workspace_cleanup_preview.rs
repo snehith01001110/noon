@@ -222,25 +222,44 @@ pub fn preview(
         report["workspace_head"] = json!(head);
         report["target_commit"] = json!(target_commit);
         operations(binding.git_dir())?;
-        operations(Path::new(&root.text(&["rev-parse", "--absolute-git-dir"])?))?;
+        let root_git_dir = PathBuf::from(root.text(&["rev-parse", "--absolute-git-dir"])?);
+        let root_git_identity = fs::symlink_metadata(&root_git_dir)?;
+        if !root_git_identity.is_dir() {
+            bail!("Root Git directory identity is unavailable; retained");
+        }
+        operations(&root_git_dir)?;
+        operations(repository.common())?;
         if workspace.has_filtered_tracked_files()? {
             return Err(refuse("content_filter", "Tracked content requires a configured filter; cleanup evidence is unavailable without executing it"));
         }
         let before = inventory(Path::new(&current.workspace), deadline)?;
-        if !workspace
-            .bytes(&[
-                "status",
-                "--porcelain=v1",
-                "-z",
-                "--untracked-files=all",
-                "--ignored=matching",
-            ])?
-            .is_empty()
-        {
-            return Err(refuse(
-                "workspace_dirty",
-                "Tracked, untracked, ignored or conflicted work is retained",
-            ));
+        // Do not run status/diff on workspace contents: a new filter can be
+        // configured after GitReader snapshots its overrides. Compare the exact
+        // index to HEAD and raw no-filter bytes instead, with all filesystem
+        // entries accounted for (including ignored and empty directories).
+        let tree = workspace.bytes(&["ls-tree", "-r", "-z", "--full-tree", &head])?;
+        let mut head_files = BTreeMap::new();
+        for record in tree.split(|b| *b == 0).filter(|x| !x.is_empty()) {
+            let (fields, path) = std::str::from_utf8(record)?
+                .split_once('\t')
+                .context("Invalid HEAD tree evidence")?;
+            let parts: Vec<_> = fields.split(' ').collect();
+            if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[1] != "blob" {
+                return Err(refuse(
+                    "index_uncertain",
+                    "Submodule, symlink or nonstandard HEAD tree is retained",
+                ));
+            }
+            crate::review::validate_oid(parts[2])?;
+            if head_files
+                .insert(
+                    PathBuf::from(path),
+                    (parts[0].to_owned(), parts[2].to_owned()),
+                )
+                .is_some()
+            {
+                bail!("Ambiguous HEAD tree evidence; retained");
+            }
         }
         let flags = workspace.bytes(&["ls-files", "-v", "-z"])?;
         if flags
@@ -270,6 +289,12 @@ pub fn preview(
             }
             crate::review::validate_oid(parts[1])?;
             let p = PathBuf::from(path);
+            if head_files.get(&p) != Some(&(parts[0].to_owned(), parts[1].to_owned())) {
+                return Err(refuse(
+                    "workspace_dirty",
+                    "Staged work differs from the exact HEAD tree; retained",
+                ));
+            }
             let observed = before.get(&p).context("Tracked file is absent; retained")?;
             let executable = observed.3 & 0o111 != 0;
             if executable != (parts[0] == "100755") {
@@ -286,6 +311,12 @@ pub fn preview(
                 bail!("Invalid or ambiguous tracked path; retained");
             }
         }
+        if tracked.len() != head_files.len() {
+            return Err(refuse(
+                "workspace_dirty",
+                "Staged deletions differ from the exact HEAD tree; retained",
+            ));
+        }
         // Git status omits empty directories. Refuse any inventory entry outside
         // the exact tracked tree, except the original linked-worktree .git file.
         for (path, (_, _, _, mode, _, _, _, _)) in &before {
@@ -301,7 +332,7 @@ pub fn preview(
             } else if tracked.contains_key(path) {
                 continue;
             }
-            return Err(refuse("untracked_content", "An untracked file or directory is retained, including ignored and empty directories"));
+            return Err(refuse(if mode & u32::from(libc::S_IFMT) == u32::from(libc::S_IFDIR) { "untracked_content" } else { "workspace_dirty" }, "An untracked file or directory is retained, including ignored and empty directories"));
         }
         if tracked.keys().any(|p| !before.contains_key(p)) {
             return Err(refuse(
@@ -319,7 +350,7 @@ pub fn preview(
             if values.len() != batch.len()
                 || batch.iter().zip(values).any(|(p, h)| tracked[*p] != h)
             {
-                return Err(refuse("content_uncertain", "Workspace bytes differ from the saved index or require content conversion; retained"));
+                return Err(refuse("workspace_dirty", "Workspace bytes differ from the saved index or require content conversion; retained"));
             }
         }
         let (unmerged, _, truncated) = root.status_bytes(
@@ -350,20 +381,21 @@ pub fn preview(
             || integration::commit(&root, &target)?.as_deref() != Some(&target_commit)
             || workspace.bytes(&["ls-files", "--stage", "-z"])? != raw
             || workspace.bytes(&["ls-files", "-v", "-z"])? != flags
-            || !workspace
-                .bytes(&[
-                    "status",
-                    "--porcelain=v1",
-                    "-z",
-                    "--untracked-files=all",
-                    "--ignored=matching",
-                ])?
-                .is_empty()
         {
             bail!("Workspace files, HEAD or target changed during preview; refresh");
         }
         binding.validate_locked_until(&repository, deadline)?;
-        operations(binding.git_dir())?;
+        if Path::new(&root.text(&["rev-parse", "--absolute-git-dir"])?) != root_git_dir {
+            bail!("Root Git directory changed during preview; retained");
+        }
+        if GitReader::until(Path::new(&current.workspace), deadline)?
+            .has_filtered_tracked_files()?
+        {
+            return Err(refuse(
+                "content_filter",
+                "Tracked content gained a configured filter during preview; retained",
+            ));
+        }
         owner.intent.validate()?;
         if !equal(
             &iso_code::restricted::retained_entry(&intent)?,
@@ -391,6 +423,22 @@ pub fn preview(
         }
         repository.validate_directories()?;
         binding.validate_directories()?;
+        let final_root_git_identity = fs::symlink_metadata(&root_git_dir)?;
+        if !final_root_git_identity.is_dir()
+            || (final_root_git_identity.dev(), final_root_git_identity.ino())
+                != (root_git_identity.dev(), root_git_identity.ino())
+        {
+            bail!("Root Git directory identity changed during preview; retained");
+        }
+        // These cheap operation checks follow all potentially slow Git/SQL
+        // diagnostics. A new operation during any diagnostic stays ineligible.
+        operations(binding.git_dir())?;
+        operations(&root_git_dir)?;
+        operations(repository.common())?;
+        check_cancelled()?;
+        if Instant::now() >= deadline {
+            bail!("Cleanup preview exceeded its inspection deadline; retained");
+        }
         report["kind"] = json!("ready");
         report["eligible"] = json!(true);
         report["reason"] = json!("clean_integrated_owned");

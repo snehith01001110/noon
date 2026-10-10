@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Advisory cleanup against original disposable Git paths; never removes work."""
 from contextlib import closing
-import base64, hashlib, json, os, signal, sqlite3, subprocess, time, unittest
+import base64, hashlib, json, os, shlex, signal, sqlite3, subprocess, threading, time, unittest
 from pathlib import Path
 import test_runtime as runtime
 import test_workspace_inspection as inspection
@@ -238,5 +238,50 @@ class CleanupPreviewTests(unittest.TestCase):
         state=self.iso/'state.json';original=state.read_bytes();state.write_bytes(b'{corrupt retained state')
         self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertEqual(state.read_bytes(),b'{corrupt retained state');state.write_bytes(original)
         self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def during_real_content_check(self, edit):
+        large=self.repo/'large-tracked.bin'
+        with large.open('wb') as stream:
+            for _ in range(128):stream.write(b'original tracked proof\n'.ljust(1024*1024,b'x'))
+        self.git('add','large-tracked.bin');self.git('commit','-qm','bounded content check fixture')
+        s=self.ended();process=self.client.process;observed={};errors=[]
+        def watch():
+            try:
+                deadline=time.monotonic()+10
+                while time.monotonic()<deadline:
+                    rows=subprocess.check_output(['ps','-axo','pid=,ppid=,command='],text=True).splitlines()
+                    for row in rows:
+                        fields=row.split(None,2)
+                        if len(fields)==3 and fields[1]==str(process.pid) and '/usr/bin/git' in fields[2] and 'hash-object --no-filters' in fields[2] and s['workspace'] in fields[2]:
+                            edit(s);observed.update(pid=int(fields[0]),argv=fields[2]);return
+                    time.sleep(.002)
+            except BaseException as error:errors.append(error)
+        thread=threading.Thread(target=watch);thread.start()
+        try:
+            answer=self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
+        finally:thread.join(timeout=12)
+        self.assertFalse(thread.is_alive());self.assertFalse(errors);self.assertTrue(observed,'Actual owned Git content read was not observed; causal fixture unavailable')
+        return s,answer,observed
+
+    def test_root_operation_started_during_real_content_check_refuses_stale_ready(self):
+        marker=self.repo/'.git/MERGE_HEAD'
+        s,answer,observed=self.during_real_content_check(lambda s:marker.write_text(s['base_commit']+'\n'))
+        self.assertTrue(marker.exists());self.assertEqual(answer['kind'],'refused',json.dumps(dict(observed=observed,answer=answer)));self.assertEqual(answer['reason'],'git_operation')
+        self.assertFalse(answer['cleanup_authorized']);self.assertFalse(answer['mutation_performed']);self.assertEqual(self.state(s['id']),s)
+        marker.unlink();self.assertEqual(self.preview(s)['kind'],'ready')
+
+    def test_late_configured_filter_never_runs_and_requires_manual_inspection(self):
+        marker=self.root/'filter-ran';attributes=self.repo/'.git/info/attributes'
+        def edit(s):
+            self.git('config','filter.previewprobe.clean','/usr/bin/touch '+shlex.quote(str(marker))+'; /bin/cat')
+            attributes.write_text('README.md filter=previewprobe\n')
+            oid=self.wgit(s,'rev-parse','HEAD:README.md')
+            # Same staged tree, deliberately uncached stat data: a content-aware
+            # status command would execute the newly configured filter.
+            self.wgit(s,'update-index','--cacheinfo','100644,'+oid+',README.md')
+        s,answer,observed=self.during_real_content_check(edit)
+        self.assertFalse(marker.exists(),json.dumps(dict(observed=observed,answer=answer)))
+        self.assertEqual(answer['kind'],'refused');self.assertEqual(answer['reason'],'content_filter');self.assertFalse(answer['cleanup_authorized']);self.assertEqual(self.state(s['id']),s)
+        attributes.unlink();self.git('config','--remove-section','filter.previewprobe');self.assertEqual(self.preview(s)['kind'],'ready')
 
 if __name__=='__main__':unittest.main()
