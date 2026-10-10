@@ -8,6 +8,7 @@ struct WorkspaceCanvasView: View {
     @State private var coverageProjectID: String?
     @State private var connectionChoices: [CanvasEdgeID] = []
     @State private var showConnectionChoices = false
+    @State private var showOverflowProjects = false
     @State private var size = CGSize.zero
     @State private var lastFocusMode = WorkspaceFocusMode.workspace
     @State private var fittedScopes: Set<CanvasScope> = []
@@ -37,12 +38,21 @@ struct WorkspaceCanvasView: View {
     var body: some View {
         GeometryReader { geometry in
             let projection = model
+            let headers = projection.overviewHeaders(viewport: viewport, size: GraphSize(width: geometry.size.width, height: geometry.size.height))
             let routes = moving == nil ? projection.filteredRoutes(store.workspace.connectionRoutes) : projection.routes(searchBudget: 0)
             let visible = projection.visibleNodes(viewport: viewport, size: GraphSize(width: geometry.size.width, height: geometry.size.height))
             let neighbors = selectedNode.map(projection.neighbors) ?? []
             ZStack(alignment: .topLeading) {
                 Canvas { context, canvasSize in
                     drawGroups(context: &context, model: projection)
+                    for (id, frame) in headers.frames {
+                        if let anchor = headers.anchors[id], abs(anchor.y - frame.minY) > 4 || abs(anchor.x - frame.minX) > 4 {
+                            var guide = Path()
+                            guide.move(to: CGPoint(x: anchor.x, y: anchor.y + 18))
+                            guide.addLine(to: CGPoint(x: frame.minX, y: frame.minY + 18))
+                            context.stroke(guide, with: .color(AtlasTheme.muted.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [2, 4]))
+                        }
+                    }
                     if viewport.scale >= 0.4 { drawEdges(context: &context, routes: routes, model: projection, size: canvasSize) }
                 }.allowsHitTesting(false).accessibilityHidden(true)
                 CanvasInputSurface(onPan: { delta in setViewport(viewport.panned(by: delta)) },
@@ -65,7 +75,16 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 ForEach(projection.projectIDs, id: \.self) { id in
-                    if let bounds = projection.groupBounds(id) {
+                    if viewport.scale < 0.4 {
+                        if let frame = headers.frames[id] {
+                            projectHeader(id, graph: projection.graphs[id])
+                                .frame(width: frame.size.width, height: frame.size.height, alignment: .leading)
+                                .offset(x: frame.minX, y: frame.minY)
+                                .popover(isPresented: Binding(get: { coverageProjectID == id }, set: { if !$0 { coverageProjectID = nil } })) {
+                                    if let graph = projection.graphs[id] { coveragePopover(id, graph: graph) }
+                                }
+                        }
+                    } else if let bounds = projection.groupBounds(id) {
                         let point = viewport.viewPoint(from: bounds.origin)
                         if point.x < geometry.size.width, point.x + bounds.size.width * viewport.scale > 0,
                            point.y < geometry.size.height, point.y + bounds.size.height * viewport.scale > 0 {
@@ -83,6 +102,27 @@ struct WorkspaceCanvasView: View {
                             .scaleEffect(viewport.scale, anchor: .topLeading)
                             .offset(x: viewport.viewPoint(from: bounds.origin).x, y: viewport.viewPoint(from: bounds.origin).y)
                     }
+                }
+                if let frame = headers.overflowFrame {
+                    Button("\(headers.overflow.count) more projects…") { showOverflowProjects = true }
+                        .buttonStyle(.plain).font(.system(size: 13, weight: .semibold))
+                        .padding(5).frame(width: frame.size.width, height: frame.size.height, alignment: .leading)
+                        .background(AtlasTheme.background.opacity(0.94), in: RoundedRectangle(cornerRadius: 6))
+                        .offset(x: frame.minX, y: frame.minY)
+                        .accessibilityLabel("Show \(headers.overflow.count) more projects")
+                        .popover(isPresented: $showOverflowProjects) {
+                            ScrollView {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ForEach(headers.overflow, id: \.self) { id in
+                                        projectHeader(id, graph: projection.graphs[id])
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                            .popover(isPresented: Binding(get: { coverageProjectID == id }, set: { if !$0 { coverageProjectID = nil } })) {
+                                                if let graph = projection.graphs[id] { coveragePopover(id, graph: graph) }
+                                            }
+                                    }
+                                }.padding(12)
+                            }.frame(width: 340, height: min(440, CGFloat(headers.overflow.count) * 44 + 24))
+                        }
                 }
                 if store.projects.filter({ !$0.isDemo }).isEmpty {
                     EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its areas and start a task.", actionTitle: "Add project…", action: store.addProject)

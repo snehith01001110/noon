@@ -9,6 +9,14 @@ struct CanvasEdgeID: Hashable, Comparable {
     }
 }
 
+/// View-space annotations only; never saved as graph placement or connection geometry.
+struct CanvasProjectHeaders: Equatable {
+    var frames: [String: GraphRect] = [:]
+    var anchors: [String: GraphPoint] = [:]
+    var overflow: [String] = []
+    var overflowFrame: GraphRect?
+}
+
 /// Rendering and hit testing share the same routed, scoped geometry. No runtime ownership.
 struct WorkspaceCanvasModel {
     var layout: GraphLayout
@@ -60,6 +68,52 @@ struct WorkspaceCanvasModel {
         return result
     }
     var bounds: GraphRect? { (projectIDs.compactMap(groupBounds) + Array(agentCardBounds.values)).reduce(nil) { $0?.union($1) ?? $1 } }
+    func overviewHeaders(viewport: WorkspaceViewport, size: GraphSize) -> CanvasProjectHeaders {
+        guard size.isUsable, size.width > 32, size.height >= 52,
+              viewport.x.isFinite, viewport.y.isFinite, viewport.scale.isFinite,
+              viewport.scale > 0, viewport.scale < 0.4 else { return CanvasProjectHeaders() }
+        let width = min(300, size.width - 16), height = 36.0, stride = 44.0
+        // Leave the bottom controls clear. A small canvas uses a single overflow control.
+        let available = max(height, size.height - 100)
+        let capacity = max(1, Int(min(Double(projectIDs.count + 1), floor((available + 8) / stride))))
+        let candidates: [(id: String, point: GraphPoint)] = projectIDs.compactMap { id in
+            guard let bounds = groupBounds(id), bounds.origin.isFinite,
+                  bounds.size.isUsable else { return nil }
+            let point = viewport.viewPoint(from: bounds.origin)
+            let right = point.x + bounds.size.width * viewport.scale
+            let bottom = point.y + bounds.size.height * viewport.scale
+            guard point.isFinite, right.isFinite, bottom.isFinite,
+                  point.x < size.width, right > 0, point.y < size.height, bottom > 0 else { return nil }
+            return (id, GraphPoint(x: point.x + 12, y: point.y + min(8, 48 * viewport.scale - 32)))
+        }.sorted {
+            if $0.point.y != $1.point.y { return $0.point.y < $1.point.y }
+            if $0.point.x != $1.point.x { return $0.point.x < $1.point.x }
+            return $0.id < $1.id
+        }
+        guard !candidates.isEmpty else { return CanvasProjectHeaders() }
+        let shown = candidates.count <= capacity ? candidates.count : capacity - 1
+        var result = CanvasProjectHeaders()
+        result.overflow = candidates.dropFirst(shown).map(\.id)
+        let rowCount = shown + (result.overflow.isEmpty ? 0 : 1)
+        var rows = candidates.prefix(rowCount).map { max(8, min($0.point.y, 8 + available - height)) }
+        for i in rows.indices.dropFirst() { rows[i] = max(rows[i], rows[i - 1] + stride) }
+        rows[rows.count - 1] = min(rows.last!, 8 + available - height)
+        for i in rows.indices.dropLast().reversed() { rows[i] = min(rows[i], rows[i + 1] - stride) }
+        for i in 0..<shown {
+            let candidate = candidates[i]
+            result.frames[candidate.id] = GraphRect(
+                origin: GraphPoint(x: max(8, min(candidate.point.x, size.width - width - 8)), y: rows[i]),
+                size: GraphSize(width: width, height: height))
+            result.anchors[candidate.id] = candidate.point
+        }
+        if !result.overflow.isEmpty {
+            let point = candidates[shown].point
+            result.overflowFrame = GraphRect(
+                origin: GraphPoint(x: max(8, min(point.x, size.width - width - 8)), y: rows.last!),
+                size: GraphSize(width: width, height: height))
+        }
+        return result
+    }
     func visibleNodes(viewport: WorkspaceViewport, size: GraphSize) -> [GraphNodeID] {
         let visible = viewport.visibleWorldBounds(viewSize: size)
         let allowed = nodes
