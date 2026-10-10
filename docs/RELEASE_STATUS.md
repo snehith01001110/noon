@@ -42,3 +42,5 @@ Latest A20 evidence is in `build/L08A20Evidence/` and `build/L08A20ReviewEvidenc
 Latest L09.B3 diagnostic method independently passed after recording-helper ownership/event repairs. Its private app normally quit with protected fixtures/Current retained, but the recording was aborted for storage growth and losslessly archived; no performance measurement or shipping fix is accepted. A storage-bounded SwiftUI attempt needs fresh method review before restart. See [L09.B3 handoff](L09B3_HANDOFF.md).
 
 Nothing has been pushed, published or authorized for production launch by this record.
+
+L09.B3 R4 diagnostic checkpoint: fresh storage/relaunch method46b3 passed; isolated17468 normalquit0, SwiftUI19577 storage-stop1/no accepted latency metrics. Both incomplete recordings losslessly retained; closed protected source/data/312/native/current checks passed. Exact-source Combine probe reproduces3workspace+5inspection notifications on identical updates; independent diagnosis review pending, no shipping change yet. Latest accepted program remainsf275/Current13cc, unexecuted.
