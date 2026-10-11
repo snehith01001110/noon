@@ -10,5 +10,5 @@ swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directo
     -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift \
     Atlas/Models/WorkspaceCanvasModel.swift Atlas/Models/SessionReviewModel.swift \
     Atlas/Models/InspectionQueue.swift Atlas/Models/InspectionCoordinator.swift \
-    scripts/test_graph_shell.swift -o "$task_directory/graph-shell-fixture"
+    scripts/test_graph_shell.swift scripts/test_refresh_publications.swift -o "$task_directory/graph-shell-fixture"
 "$task_directory/graph-shell-fixture"

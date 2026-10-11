@@ -214,7 +214,8 @@ private actor EvidenceLoader: InspectionLoading {
         try overviewHeaderFixtures()
         try routingFixtures()
         try await evidenceFixtures()
-        say("G09/G10-F: 18 graph shell fixtures passed")
+        try await RefreshPublicationFixtures.run()
+        say("G09/G10-F: 18 graph shell fixtures plus refresh publication regression passed")
     }
     @MainActor static func overviewHeaderFixtures() throws {
         let graphs = try (0..<12).map { try snapshot(String(format: "overview%02d", $0), count: 1).decode(ProjectGraphSnapshot.self) }

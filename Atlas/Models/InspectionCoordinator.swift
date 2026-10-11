@@ -171,11 +171,19 @@ final class InspectionCoordinator: ObservableObject {
         if finalRefreshIDs.count > maximumCachedSessions { finalRefreshIDs = Set(finalRefreshIDs.sorted().prefix(maximumCachedSessions)) }
         self.projectIDs = projectIDs.sorted(); self.sessions = sessions
         reviews.reconcile(sessionIDs: Set(sessions.map(\.id)))
-        graphs = graphs.filter { projectIDs.contains($0.key) }
-        memberships = memberships.filter { projectIDs.contains($0.key) }
-        attributions = attributions.filter { projectIDs.contains($0.key) }
+        if graphs.keys.contains(where: { !projectIDs.contains($0) }) {
+            graphs = graphs.filter { projectIDs.contains($0.key) }
+        }
+        if memberships.keys.contains(where: { !projectIDs.contains($0) }) {
+            memberships = memberships.filter { projectIDs.contains($0.key) }
+        }
+        if attributions.keys.contains(where: { !projectIDs.contains($0) }) {
+            attributions = attributions.filter { projectIDs.contains($0.key) }
+        }
         attributionRevision = attributionRevision.filter { projectIDs.contains($0.key) }
-        staleAttributionProjects.formIntersection(projectIDs)
+        if !staleAttributionProjects.isSubset(of: projectIDs) {
+            staleAttributionProjects.formIntersection(projectIDs)
+        }
         expandedAreas = expandedAreas.filter { projectIDs.contains($0.key) }
         queue.retainProjects(projectIDs)
         syncSelection()
@@ -417,7 +425,7 @@ final class InspectionCoordinator: ObservableObject {
     private func syncEvidence() {
         guard case .dependency(let project, let edge) = workspace.state.selection,
               let graph = graphs[project]?.snapshot, graph.edges.contains(where: { $0.id == edge }) else {
-            evidence = nil
+            if evidence != nil { evidence = nil }
             queue.invalidate { if case .evidence = $0 { return true }; return false }
             return
         }

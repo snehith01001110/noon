@@ -83,7 +83,7 @@ public struct DraftRecord: Codable, Identifiable, Sendable {
     }
     enum CodingKeys: String, CodingKey { case id, title, provider; case projectID = "project_id", createdAt = "created_at", requestedScope = "requested_scope" }
 }
-public struct SessionRecord: Codable, Identifiable, Sendable {
+public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     public let id: String; public let projectID: String; public let title: String; public let provider: String
     public let program: String; public let args: [String]; public let workspace: String; public let branch: String
     public let state: SessionState; public let createdAt: Int64; public let exitCode: UInt32?; public let error: String?; public let attention: Bool
