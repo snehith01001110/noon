@@ -855,6 +855,78 @@ private actor RecoveryLoader: InspectionLoading {
         coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator, revision: "r2")
         print("PASS expired evidence recovery: background revision retains \(failure) error until Retry")
     }
+    for failure in ["failed", "stale"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        if failure == "failed" { await loader.configure(graphError: "Overview retry failed") }
+        else { await loader.stale("Overview retry stale") }
+        coordinator.retryEvidence();try await idle(coordinator.queue)
+        let expectedError = coordinator.evidence?.error
+        try check(expectedError != nil && coordinator.evidence?.requiresOverviewRefresh == true,
+                  "cache recovery failure control absent")
+        await loader.configure();await loader.stale(nil)
+        let projects = Set(["p"] + (0..<32).map { String(format: "z%02d", $0) })
+        workspace.update(projectIDs: projects, sessions: []);coordinator.update(projectIDs: projects, sessions: [])
+        try await idle(coordinator.queue)
+        try check(coordinator.graphs.count == 32 && coordinator.graphs["p"] == nil &&
+                  workspace.state.selection == .dependency(projectID: "p", edgeID: "link"),
+                  "selected overview cache eviction control absent")
+        let before = await loader.calls().count
+        coordinator.tick();try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == expectedError && coordinator.evidence?.requiresOverviewRefresh == true,
+                  "cache eviction silently cleared explicit recovery failure")
+        coordinator.tick(now: Date().addingTimeInterval(6));try await idle(coordinator.queue)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(coordinator.evidence?.error == expectedError &&
+                  !added.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                  "cache reload silently resumed paging without explicit Retry")
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        try check(coordinator.graphs.count <= 32 && coordinator.queue.maximumObservedInFlight <= 2 && workspace.sessions.isEmpty,
+                  "cache recovery exceeded existing bounds or created sessions")
+        print("PASS expired evidence recovery: cache eviction retains \(failure) error until Retry")
+    }
+    for outcome in ["success", "failed", "stale", "edge removed"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        if outcome == "failed" { await loader.configure(graphError: "Held overview failed") }
+        else if outcome == "stale" { await loader.stale("Held overview stale") }
+        else if outcome == "edge removed" { await loader.removeEdge() }
+        await loader.hold(.graph("p"));coordinator.retryEvidence();try await recoveryStarted(loader, .graph("p"), count: 2)
+        let before = await loader.calls().count
+        let projects = Set(["p"] + (0..<32).map { String(format: "z%02d", $0) })
+        workspace.update(projectIDs: projects, sessions: []);coordinator.update(projectIDs: projects, sessions: [])
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while coordinator.queue.pendingCount > 0 || coordinator.queue.inFlightCount > 1 {
+            try check(ContinuousClock.now < deadline, "held recovery cache eviction did not drain unrelated work")
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try check(coordinator.graphs.count == 32 && coordinator.graphs["p"] == nil,
+                  "in-flight recovery cache eviction control absent")
+        coordinator.tick()
+        try await Task.sleep(for: .milliseconds(10))
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(coordinator.evidence?.error == expiryMessage && coordinator.evidence?.requiresOverviewRefresh == true &&
+                  !added.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                  "cache eviction revoked in-flight recovery or raced its page")
+        await loader.release(.graph("p"));try await idle(coordinator.queue)
+        if outcome == "success" { try recovered(coordinator) }
+        else {
+            let completed = Array(await loader.calls().dropFirst(before))
+            try check(!completed.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                      "held unsuccessful overview resumed paging")
+            if outcome == "edge removed" { try check(coordinator.evidence == nil, "known edge removal retained recovery") }
+            else {
+                let expectedError = outcome == "failed" ? "Held overview failed" : "Held overview stale"
+                try check(coordinator.evidence?.error == expectedError && coordinator.evidence?.requiresOverviewRefresh == true,
+                          "held unsuccessful overview lost its completed error")
+                await loader.configure();await loader.stale(nil)
+                coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+            }
+        }
+        try check(coordinator.queue.maximumObservedInFlight <= 2 && coordinator.graphs.count <= 32,
+                  "held recovery exceeded existing bounds")
+        print("PASS expired evidence recovery: in-flight overview cache eviction \(outcome)")
+    }
     for message in ["Unrelated diagnostic quoting: " + expiryMessage, expiryMessage + "; another problem", "Generation expired", "Ordinary unavailable page"] {
         let loader = RecoveryLoader();await loader.configure(pageError: message)
         let (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }

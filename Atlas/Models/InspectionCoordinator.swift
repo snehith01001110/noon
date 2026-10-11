@@ -457,7 +457,8 @@ final class InspectionCoordinator: ObservableObject {
     private func syncEvidence() {
         if let recovery = evidenceRecovery, !recoveryMatchesSelection(recovery) { evidenceRecovery = nil }
         guard case .dependency(let project, let edge) = workspace.state.selection,
-              let graph = graphs[project]?.snapshot, graph.edges.contains(where: { $0.id == edge }) else {
+              projectIDs.contains(project),
+              graphs[project]?.snapshot.map({ $0.edges.contains(where: { $0.id == edge }) }) ?? true else {
             evidenceRecovery = nil
             if evidence != nil { evidence = nil }
             queue.invalidate { if case .evidence = $0 { return true }; return false }
@@ -467,9 +468,15 @@ final class InspectionCoordinator: ObservableObject {
         guard evidenceRecovery == nil else { return }
         // A background overview does not fulfill the user's failed recovery
         // request. Retain its visible error until Retry/Refresh explicitly
-        // restores this relationship, including across a revision change.
+        // restores this relationship, including across a revision change or
+        // eviction of its cached overview. Missing cache data is not removal.
         if let value = evidence, value.projectID == project, value.edgeID == edge,
            value.requiresOverviewRefresh { return }
+        guard let graph = graphs[project]?.snapshot else {
+            if evidence != nil { evidence = nil }
+            queue.invalidate { if case .evidence = $0 { return true }; return false }
+            return
+        }
         if evidence?.projectID != project || evidence?.edgeID != edge || evidence?.revision != graph.revision {
             evidence = SelectedGraphEvidence(projectID: project, revision: graph.revision, edgeID: edge)
             queue.invalidate { if case .evidence(let key) = $0 { return !evidenceMatches(key) }; return false }
