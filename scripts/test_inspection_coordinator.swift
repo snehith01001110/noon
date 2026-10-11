@@ -837,6 +837,36 @@ private actor RecoveryLoader: InspectionLoading {
         await loader.stale(nil);coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator, revision: revision)
         print("PASS expired evidence recovery: stale overview \(revision) remains visible until explicit retry")
     }
+    for failure in ["failed", "stale"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        if failure == "failed" { await loader.configure(graphError: "Overview retry failed") }
+        else { await loader.stale("Overview retry stale") }
+        coordinator.retryEvidence();try await idle(coordinator.queue)
+        let expectedError = coordinator.evidence?.error
+        try check(expectedError != nil, "background recovery failure control absent")
+        await loader.configure(revision: "r2");await loader.stale(nil)
+        let before = await loader.calls().count
+        coordinator.tick(now: Date().addingTimeInterval(6));try await idle(coordinator.queue)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(coordinator.graphs["p"]?.snapshot?.revision == "r2" && coordinator.evidence?.error == expectedError &&
+                  !added.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                  "background revision silently cleared explicit recovery failure")
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator, revision: "r2")
+        print("PASS expired evidence recovery: background revision retains \(failure) error until Retry")
+    }
+    for message in ["Unrelated diagnostic quoting: " + expiryMessage, expiryMessage + "; another problem", "Generation expired", "Ordinary unavailable page"] {
+        let loader = RecoveryLoader();await loader.configure(pageError: message)
+        let (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        workspace.select(.dependency(projectID: "p", edgeID: "link"));try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == message, "quoted error control absent")
+        await loader.configure();let before = await loader.calls().count
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(added.count == 1 && !added.contains(where: { if case .graph = $0.0 { true } else { false } }),
+                  "unrelated diagnostic triggered overview recovery")
+        print("PASS evidence recovery: nonexact diagnostic stays page-only")
+    }
     for change in ["other", "none", "remove", "edge removed"] {
         let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
         try await expiredSelection(loader, workspace, coordinator)

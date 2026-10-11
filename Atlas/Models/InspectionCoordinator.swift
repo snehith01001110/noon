@@ -465,6 +465,11 @@ final class InspectionCoordinator: ObservableObject {
         }
         // No page may race the explicitly requested restoring overview.
         guard evidenceRecovery == nil else { return }
+        // A background overview does not fulfill the user's failed recovery
+        // request. Retain its visible error until Retry/Refresh explicitly
+        // restores this relationship, including across a revision change.
+        if let value = evidence, value.projectID == project, value.edgeID == edge,
+           value.requiresOverviewRefresh { return }
         if evidence?.projectID != project || evidence?.edgeID != edge || evidence?.revision != graph.revision {
             evidence = SelectedGraphEvidence(projectID: project, revision: graph.revision, edgeID: edge)
             queue.invalidate { if case .evidence(let key) = $0 { return !evidenceMatches(key) }; return false }
@@ -587,7 +592,7 @@ final class InspectionCoordinator: ObservableObject {
         case .evidence(let page):
             if evidenceMatches(page) {
                 evidence?.error = message
-                evidence?.requiresOverviewRefresh = message.contains(Self.expiredEvidenceMessage)
+                evidence?.requiresOverviewRefresh = (error as? RuntimeFailure)?.message == Self.expiredEvidenceMessage
             }
         case .files(let page):
             var membership = memberships[page.projectID] ?? ProjectMembership(revision: page.revision)
