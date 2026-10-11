@@ -1,6 +1,6 @@
 # Atlas release status — October 10, 2026
 
-The launch campaign is in progress. The current local build is a reviewed development checkpoint, not a public release. [The worktable](WORKTABLE.md) records the active source, artifact, review and next action; historical acceptance reports apply to their named candidates.
+The launch campaign is paused at the user's request after the L08.A22 regression checkpoint. The current local build is a reviewed development checkpoint, not a public release. [The worktable](WORKTABLE.md) records the active source, artifact, review and next action; historical acceptance reports apply to their named candidates.
 
 ## Available behavior and its limits
 
@@ -33,7 +33,7 @@ Latest accepted A21 evidence is in `build/L08A21R2Evidence/` and `build/L08A21Re
 ## Remaining launch work
 
 - Settle and implement the finished-workspace cleanup contract, then verify recovery and native confirmation independently.
-- Finish expired relationship-evidence recovery's matching regressions, native Retry/map-refresh/session-preservation checks and independent shipping review.
+- Finish expired relationship-evidence recovery's native Retry/map-refresh/session-preservation checks and independent shipping review; the current matching regression checkpoint is recorded in the A22 handoff.
 - Finish native OS restoration/cache and installation isolation checks; private JSON pane/graph/filter restore and guarded native continuity are accepted for their bounded contract.
 - Complete final native flows with live-session continuity, keyboard/accessibility and measured interaction/performance evidence. A20 closes its bounded readable overview/overflow contract; native responsiveness diagnosis is next.
 - Complete applicable authenticated provider checks and human spoken VoiceOver acceptance.
@@ -57,3 +57,5 @@ Native method M04: independent malformed-preserved-layout control reproduced tha
 M04 repaired layout blocks independently pass21 controls, preparer8 negatives and own parking7 cases pass. Final explicit closed33snapshot/receipt dependency contract-r5 and r4Shellpreparer review remains pending. No native app start; original gates remain active.
 
 October11 02:47UTC: matching parent+independent signed367 and Core119 genuinely0; signed report0ed3be73/seal8fd787e8 parent-bound836 files. Bounded native method74c5db0b/sealc8087510 independently passes final repaired auditors/contract-r5/Shellr4, parent31734 verifies942 regular/198 immutable origins/raw14/native444/Current4/historical19. Original parser/binding first failures retained. Both matching full1253 scopes and actual native acceptance remain pending, so A22 is not integrated or delivered.
+
+Current pause checkpoint — October11 03:01UTC: user requested stopping for low credits. Current bounded A22 R3 automated phase complete: parent original64916/final2a0d32 and independent85918/final3bbdd5 each genuinely0/1253, no requiredskips/four exact inherited optionalISOignores; both signed367/Core119 and latest private Debug/universal Release/optimizedCore119/Release59/package preparations closed0. Independent full report053633c9/seale6269cfd750 SHA/mode bindings parent4461/toold274a9 normal0. Latest private R3 candidate is saved; accepted A21 Current remains unchanged and strict-signature verified without launch. Native24 Retry/Refresh/quit-relaunch,33 absent-cache fallback,34ShellISO and fresh FINAL remain unperformed; no integration/delivery or public-release acceptance. Only unbound closed compiler caches removed; all evidence/fixtures/builds retained. Original historical cleanup timeout causes remain unresolved. Campaign paused; no active scope or new phase. Resume from [A22 handoff](L08A22_HANDOFF.md).
