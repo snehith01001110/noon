@@ -29,4 +29,4 @@ No UI testing performed for C2. User manual checklist: remove finished chat; rem
 
 ## Delivery
 
-Reviewed source is integrated into local `main`; completed task branch can be removed after fast-forward. Worktable and log are updated. Xcode Play builds this source (atlas → My Mac, project-local build/XcodePlay derived data); user stops the existing run and presses Cmd-R. Production was neither launched nor stopped. build/Current remains separate accepted A21; paused A22 and evidence worktrees remain preserved.
+Reviewed source is integrated into local `main`; completed task branch removed after fast-forward. Worktable and log are updated. Xcode Play builds this source (atlas → My Mac, project-local build/XcodePlay derived data); user stops the existing run and presses Cmd-R. Production was neither launched nor stopped. build/Current remains separate accepted A21; paused A22 and evidence worktrees remain preserved.
