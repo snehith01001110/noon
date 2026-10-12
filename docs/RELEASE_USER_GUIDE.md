@@ -33,8 +33,17 @@ Intel and older macOS versions are outside this release's support scope.
 Download the published ZIP and compare its SHA256 with the published checksum.
 Extract it, move Atlas.app to Applications, then open it normally. The accepted
 download must be Developer ID signed, notarized and stapled; development copies
-are not substitutes for this distribution check. Rust and Xcode are not required
-to run the downloaded app.
+are not substitutes for this distribution check. Rust and the full Xcode IDE are not required
+to run the downloaded app. A working Apple Git installation is required: Atlas
+invokes `/usr/bin/git` for project and workspace operations. Xcode supplies these
+tools on development Macs; otherwise install Apple's Command Line Tools.
+Before adding a project, open Terminal and run `/usr/bin/git --version`. If macOS
+asks to install developer tools, complete the installation. You can also run
+`xcode-select --install` to request the tools through the system installer; see
+[Apple's installation instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools).
+After installation, verify `/usr/bin/git --version` succeeds and reopen Atlas.
+The release still needs clean-machine acceptance; this guide does not claim that
+missing-tool detection or provider rescanning is implemented.
 
 Install and authenticate Claude Code or Codex separately using the provider's
 instructions. Atlas reuses the installed tools, account and permission settings;

@@ -74,6 +74,11 @@ PRODUCT_BUNDLE_IDENTIFIER=dev.thenoonlight.atlas.ui-revision build` (exit 0,
 App executable SHA256: `9d17b8c15eb12bc750536b9169645710a1c00066a4b708171a8308c6c5fbfa8b`;
 embedded runtime SHA256: `ffdee1ae4c36ecc95de7f72cb59ede1d7f311e1dbe50ef0b1e3513ebd1e1f9eb`.
 The app is `build/UIRevision/DerivedData/Build/Products/Debug/Atlas.app`.
+A focused re-execution using that exact embedded runtime passed (exit 0, one
+test): `ATLAS_RUNTIME=/Users/nayak/Documents/atlas/build/UIRevision/DerivedData/Build/Products/Debug/Atlas.app/Contents/MacOS/atlas-runtime
+swift test --package-path Core --filter inspectionTimeoutPreservesTwoLiveSessions`.
+Evidence: `build/ReleaseReadiness-embedded-live.log`. This verifies the signed
+embedded executable's changed artifact conditions without repeating the full suite.
 The prior private app was preserved by APFS clone as
 `build/ReleaseReadinessPreviousUI.app`. No app launch occurred. Concurrent
 systems-map documentation edits remained untouched and were not accepted as
