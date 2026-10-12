@@ -2,6 +2,15 @@
 
 The single place that says what we are working on. A new chat reads this and continues without the user pasting instructions. The [execution guide](GRAPH_WORKSPACE_IMPLEMENTATION.md) remains the detailed record of G-series tasks. The launch tickets below track the newly requested production, systems-diagram, UI and ISO work without duplicating those tasks.
 
+## Current release direction — overrides the historical campaign queue
+
+- **Confirmed:** public launch, limited initial feature set; early users likely friends. Release readiness comes before completing all historical L01–L11 features. Unsupported/deferred features must be honestly documented and unavailable if unsafe.
+- **Ownership:** agent handles backend development, builds and automated correctness checks; user handles UI testing and supplies UI tweaks. No automated UI testing or GUI test-tool work. Manual release acceptance is pending, not waived or claimed passed.
+- **Workflow:** apply [AGENTS.md release-first execution](../AGENTS.md#release-first-execution--current-user-direction): scoped deliverable, affected automated checks, one fresh source review, local integration; full backend/CLI/migration regression on the final candidate. Avoid duplicate full runs and elaborate new evidence tooling without a specific need. Preserve all data/process safety requirements.
+- **Planning state:** sequential multiple-choice interview is still in progress. Audience answered **B: public launch**. Next question: whether disk-space cleanup of finished agent workspaces must ship or can be deferred. Platform, provider, distribution and other scope decisions are not settled. No final backlog or date promised yet.
+- **Resume rule:** while this interview is incomplete, continue with its next unanswered question. Do not execute the historical A22 GUI procedure, resume all campaign tickets, or create the old all-features goal. After the release backlog is agreed, replace the historical queue and goal objective with that scope before autonomous execution.
+
+
 ## Campaign contract — say "continue" to execute
 
 **Authorized October 9:** the user requested autonomous overnight execution using **GPT-6.1 Sol / High**, with Astra used for this planning session. The earlier full execution prompt is incorporated into these instructions and tickets; no second prompt is needed. The model override is standing across this campaign's tasks, phases and resumed sessions, including reviews and repairs of existing G-series prerequisites. Record it as user-declared/override, not an observed match to historical Opus tags. No model/effort question is needed.
@@ -29,6 +38,8 @@ Goals are thread-scoped, so a new chat must actually activate its own goal. Clie
 
 ## How to resume
 
+**Current override:** follow the release-direction section above while the backlog interview is open. The historical campaign procedure below is suspended and will be replaced with the agreed release queue.
+
 When the user says "keep working", "continue", "next" or similar:
 
 1. Read [AGENTS.md](../AGENTS.md), this campaign contract, **Now**, and its named handoff. Inspect the current branch/working tree before editing. The ordinary checkout is parked on `main`; paused A22 source is on `launch-l08a22-evidence-recovery`. On an explicit campaign resume, switch to that existing task branch with a clean tree before A22 execution; do not create a replacement branch from main or restart completed phases. Preserve unrelated changes.
@@ -39,7 +50,7 @@ When the user says "keep working", "continue", "next" or similar:
 
 ## Now
 
-- **Current task — release backlog revision:** user wants release ASAP and explicitly requests multiple-choice questions one at a time before the backlog is finalized. Interview in progress; first decision is release audience (small external beta, public launch, or personal daily-use build). Existing release/audit tickets are being reconciled, not automatically resumed. Do not begin A22, UI testing, implementation, distribution or a new campaign goal during this planning conversation. Preserve the user’s no-UI-testing instruction; user owns manual checks. Final backlog will distinguish required launch work, conditional gates and deferred improvements, with scope based on the answers.
+- **Current task — release backlog revision:** audience answered B: public release with incomplete features deferred and friends as likely initial users. User explicitly delegates backend development/automated checks to agents and owns UI testing. Release-first execution policy is now recorded in AGENTS.md. Ask one multiple-choice question at a time; next: is disk-space cleanup of finished workspaces required in v1? Backlog is not final; no campaign/GUI/implementation/distribution restart during this interview.
 - **Latest explicit UI request — L05.C2:** implemented and independently source-reviewed at `277949b` (implementation `7f6c288`). Removed chats disappear; only running tasks block removing projects; chat sidebar includes a bottom composer; full row hit targets, continuous trackpad gestures over map cards, zoom-correct area dragging and project-gap compaction are implemented. Signed private Debug build, embedded Core122/122 with no skips, and five focused runtime protocol checks pass. Fresh reviewer closed one padding finding and passed the repaired freeze. User explicitly owns manual UI testing; no C2 UI testing or app launching performed. [Handoff](L05C2_HANDOFF.md), evidence `build/L05C2Evidence/`, review `build/L05C2ReviewEvidence/review.md`. Integrated into local `main` with a clean working tree; do not resume A22/campaign.
 - **Previous C1 gate:** frozen `cb7dcd3` full regression completed exit0 (`build/L05C1Evidence/baseline-exit.txt`). This predates C2 and is not represented as its full regression. C1's all-history removal restriction and Removed list are superseded by C2. Native C1 work remained partial before the user stopped it; no further UI testing.
 - **Xcode Play / housekeeping:** use `atlas.xcodeproj`, scheme `atlas → My Mac`, on local `main` for the latest UI. Play builds the checked-out source into the ignored per-user `build/XcodePlay/` derived-data location. Stop the existing Xcode run yourself before pressing Run; this session never replaced its running product or restarted it. Latest verified private app is in `build/L05C1Private/`; `build/Current` remains accepted A21 and is separate from Xcode Play.
@@ -74,6 +85,7 @@ Sprints are ordered deliverables, not promises that all work fits into one night
 
 ## Morning handoff
 
+- **Current planning checkpoint:** public limited-feature release selected; backend agent work/UI user testing split confirmed. Release-first AGENTS policy replaces duplicated full gates and GUI automation; scope interview continues with workspace cleanup. No implementation or tests this planning turn.
 - **Latest user-directed work:** C1/C2 UI follow-ups complete in local source; C2 review PASS at `277949b`, signed build/Core122/runtime5 pass, no UI testing. Main includes the reviewed source; user tests via Xcode Play. See [C2 handoff](L05C2_HANDOFF.md). Broader campaign remains paused.
 - **Last checkpoint:** A22 R3 product `dd9817444b7980684fa9db5a9ab5a88f48a38a15`, source357/canonicald976; targeted48, bounded independent source and signed/Core reviews, fresh private builds/package and repaired native-method prerequisites complete. Parent original full1253 closed0; independent original full85918/final3bbdd5 closed0/1253 and bounded full report053633c9/seale6269cfd parent-bound750 files by4461/toold274a9. No active scope remains. A21 Current9e1 remains accepted, unchanged/signature-verified, unlaunched. Branch `launch-l08a22-evidence-recovery`; no A22 shipping acceptance or promotion.
 - **Goal:** explicit user pause requested: “complete your current task and stop. record properlu”. Already-running gates are now closed; existing native goal remains paused (explicit request reaffirmed). No duplicate or complete status. No new phase or token budget.
@@ -194,6 +206,7 @@ User-requested scope: thorough production-readiness work, an understandable syst
 
 ## Waiting on the user
 
+- **Release scope interview:** audience is public launch. Next pending decision is whether actual disk-space cleanup belongs in v1; removing chats/projects from view already works and is distinct. Ask one question at a time.
 - **C2 usability:** user explicitly will test in Xcode; no automated UI testing. Check removed chats/projects, bottom composer, full row clicks, trackpad over cards, area dragging and Arrange → Tidy projects. No implementation permission question is pending.
 - **Campaign pause:** user explicitly asked to finish the current task and stop because credits are low. No more campaign work until an explicit resume; this is a requested pause, not a completed campaign.
 - **Current L07:** A2.1b no-effect journal slice accepted/integrated/delivered without Current launch. For the separate A2.2 product boundary, an asynchronous archive-versus-permanent-deletion question remains pending; no answer inferred from elapsed time. Actual independent Git probes demonstrated late-added-file deletion. A2.2/A3/native cleanup remain blocked on that scope; continue eligible release isolation work.
