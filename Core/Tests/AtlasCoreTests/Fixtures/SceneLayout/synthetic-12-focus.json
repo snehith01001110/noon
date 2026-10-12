@@ -1,0 +1,200 @@
+{
+ "schema": "atlas.scene-layout-input",
+ "schema_version": 1,
+ "bin_table_version": 1,
+ "options": {
+  "profile": "focus",
+  "direction": "right"
+ },
+ "nodes": [
+  {
+   "id": "c:top",
+   "kind": "card",
+   "size_bin": "M3"
+  },
+  {
+   "id": "c:side",
+   "kind": "card",
+   "size_bin": "S-external"
+  },
+  {
+   "id": "ext:right",
+   "kind": "port",
+   "size_bin": "P"
+  },
+  {
+   "id": "ext:left",
+   "kind": "port",
+   "size_bin": "P"
+  },
+  {
+   "id": "g:lonely",
+   "kind": "group"
+  },
+  {
+   "id": "g:outer",
+   "kind": "group",
+   "children": [
+    "c:b",
+    "g:inner",
+    "c:a"
+   ],
+   "ports": [
+    {
+     "id": "g:outer#out",
+     "side": "east"
+    },
+    {
+     "id": "g:outer#in",
+     "side": "west"
+    },
+    {
+     "id": "g:outer#free"
+    }
+   ]
+  },
+  {
+   "id": "g:inner",
+   "kind": "group",
+   "children": [
+    "c:z",
+    "c:y",
+    "c:x"
+   ],
+   "ports": [
+    {
+     "id": "g:inner#in"
+    }
+   ]
+  },
+  {
+   "id": "c:a",
+   "kind": "card",
+   "size_bin": "M1",
+   "ports": [
+    {
+     "id": "c:a#p",
+     "side": "north"
+    }
+   ]
+  },
+  {
+   "id": "c:b",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "c:x",
+   "kind": "card",
+   "size_bin": "M2"
+  },
+  {
+   "id": "c:y",
+   "kind": "card",
+   "size_bin": "S-datastore"
+  },
+  {
+   "id": "c:z",
+   "kind": "card",
+   "size_bin": "M4+"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e01-enter",
+   "source": "ext:left",
+   "target": "g:outer",
+   "target_port": "g:outer#in",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e02-inside",
+   "source": "g:outer",
+   "target": "c:a",
+   "source_port": "g:outer#in",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e03-a-b",
+   "source": "c:a",
+   "target": "c:b",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e04-a-inner",
+   "source": "c:a",
+   "target": "g:inner",
+   "source_port": "c:a#p",
+   "target_port": "g:inner#in"
+  },
+  {
+   "id": "e05-inner-x",
+   "source": "g:inner",
+   "target": "c:x",
+   "source_port": "g:inner#in"
+  },
+  {
+   "id": "e06-x-y",
+   "source": "c:x",
+   "target": "c:y",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e07-y-x",
+   "source": "c:y",
+   "target": "c:x"
+  },
+  {
+   "id": "e08-y-self",
+   "source": "c:y",
+   "target": "c:y",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e09-x-top",
+   "source": "c:x",
+   "target": "c:top",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e10-b-out",
+   "source": "c:b",
+   "target": "g:outer",
+   "target_port": "g:outer#out"
+  },
+  {
+   "id": "e11-out-right",
+   "source": "g:outer",
+   "target": "ext:right",
+   "source_port": "g:outer#out",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e12-top-side",
+   "source": "c:top",
+   "target": "c:side",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e13-side-top",
+   "source": "c:side",
+   "target": "c:top"
+  },
+  {
+   "id": "e14-top-side-shared",
+   "source": "c:top",
+   "target": "c:side"
+  },
+  {
+   "id": "e15-z-free",
+   "source": "c:z",
+   "target": "g:outer",
+   "target_port": "g:outer#free"
+  },
+  {
+   "id": "e16-lonely-right",
+   "source": "g:lonely",
+   "target": "ext:right"
+  }
+ ]
+}

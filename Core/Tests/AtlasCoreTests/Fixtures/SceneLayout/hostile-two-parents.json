@@ -1,0 +1,31 @@
+{
+ "schema": "atlas.scene-layout-input",
+ "schema_version": 1,
+ "bin_table_version": 1,
+ "options": {
+  "profile": "focus",
+  "direction": "right"
+ },
+ "nodes": [
+  {
+   "id": "g1",
+   "kind": "group",
+   "children": [
+    "c"
+   ]
+  },
+  {
+   "id": "g2",
+   "kind": "group",
+   "children": [
+    "c"
+   ]
+  },
+  {
+   "id": "c",
+   "kind": "card",
+   "size_bin": "S"
+  }
+ ],
+ "edges": []
+}

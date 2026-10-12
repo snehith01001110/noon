@@ -1,0 +1,73 @@
+{
+ "schema": "atlas.scene-layout-input",
+ "schema_version": 1,
+ "bin_table_version": 1,
+ "options": {
+  "profile": "overview",
+  "direction": "right"
+ },
+ "nodes": [
+  {
+   "id": "service:playwright",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "service:mailpit",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "service:db",
+   "kind": "card",
+   "size_bin": "S-datastore"
+  },
+  {
+   "id": "service:backend",
+   "kind": "card",
+   "size_bin": "M4"
+  },
+  {
+   "id": "service:adminer",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "service:proxy",
+   "kind": "card",
+   "size_bin": "S"
+  }
+ ],
+ "edges": [
+  {
+   "id": "config:playwright->backend",
+   "source": "service:playwright",
+   "target": "service:backend",
+   "label_bin": "L160"
+  },
+  {
+   "id": "route:proxy->backend",
+   "source": "service:proxy",
+   "target": "service:backend",
+   "label_bin": "L120"
+  },
+  {
+   "id": "route:proxy->adminer",
+   "source": "service:proxy",
+   "target": "service:adminer",
+   "label_bin": "L120"
+  },
+  {
+   "id": "config:backend->db",
+   "source": "service:backend",
+   "target": "service:db",
+   "label_bin": "L120"
+  },
+  {
+   "id": "config:backend->mailpit",
+   "source": "service:backend",
+   "target": "service:mailpit",
+   "label_bin": "L120"
+  }
+ ]
+}

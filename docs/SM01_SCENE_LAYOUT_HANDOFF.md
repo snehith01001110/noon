@@ -1,0 +1,129 @@
+# SM01 — scene-layout contract, fixtures and validator — October 12, 2026
+
+Result: AtlasCore defines `SceneLayoutInput v1` / `SceneGeometry v1`, the
+`SceneLayoutEngine` protocol, the version 1 size/label bin table, a validator,
+canonical JSON plus digest, the fixture set, and a `NativeSceneLayout` reference
+engine. This is pure Swift, with no helper, ELK, UI or projection. Ticket contract:
+[execution plan §SM01](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md).
+
+Model: session metadata reports Claude Opus 5.5. The user's `/effort` output
+reported high effort. This matches the plan's Claude Opus 5.5 / high tag. A
+fresh independent Opus 5.5 / high review follows before integration.
+
+## Source
+
+- `Core/Sources/AtlasCore/SceneLayout.swift` holds the following:
+  - Limits and enums.
+  - `SceneBinTable` v1:
+    - Cards: `S` 220×88, with `S-datastore` and `S-external` variants at the same size.
+    - `M1`–`M4`: 280×(112 + 28·rows).
+    - `M4+`: `M4` plus the 24 pt "+N more" footer.
+    - Port node: `P` 160×40.
+    - Ports: 8×8.
+    - Group header 32, group padding 24.
+    - Labels: `L80`/`L120`/`L160` × 18.
+  - `SceneTypography` (13/11/12 pt; edge labels 12 pt).
+  - Input and geometry types.
+  - Canonicalization and canonical JSON (fixed key order, UTF-8 byte-order sort,
+    `0.5` numbers printed exactly).
+  - `sha256:` digest.
+  - Strict decoders:
+    - The byte cap is checked before parsing.
+    - Array counts are checked before any element is decoded.
+    - Unknown fields are rejected, and so are duplicate keys, including escaped
+      spellings of the same key.
+    - Missing fields, wrong types and unknown enum values produce specific errors
+      that include the field path.
+- `Core/Sources/AtlasCore/SceneValidator.swift`, input rules:
+  - Count limits: nodes ≤ 2,000, edges ≤ 5,000, ports ≤ 10,000 (≤ 64 per node)
+    and listed children ≤ 2,000.
+  - IDs must be non-empty, at most 4,096 bytes and free of control characters.
+  - IDs are unique across nodes, ports and edges. Uniqueness uses Swift String
+    equality, so byte-distinct but canonically equivalent IDs are also rejected.
+  - Kind/bin compatibility. Overview scenes are flat. Only groups have children,
+    and a child has one parent.
+  - Cycle detection, and depth ≤ 2.
+  - Edge endpoints and port ownership.
+- `Core/Sources/AtlasCore/SceneValidator.swift`, geometry rules:
+  - The view key matches the input digest and options.
+  - Numbers are finite and on the 0.5 grid.
+  - Each frame matches its bin size.
+  - Everything lies inside the 16 pt boundary margin and within the 1,000,000 pt extent.
+  - Ports sit on their owner's boundary band, on the declared side.
+  - Groups contain their children. Siblings never overlap, and no two leaves overlap.
+  - Edges have 1–8 sections of 2–256 points. Endpoints lie on the source and target
+    frame or port.
+  - A label exists exactly when the edge has a label bin, matches that bin's size
+    and does not overlap any card or port node.
+  - Canonical output is ≤ 4 MiB.
+- `Core/Sources/AtlasCore/NativeSceneLayout.swift` is the reference engine:
+  - It extends `GraphLayoutEngine`'s Kosaraju rank and shelf packing to bins,
+    groups and ports.
+  - Labelled containers get 176 pt channels.
+  - Labels are placed at channel midpoints and step away from collisions.
+    Unplaceable labels go to a lane below the scene.
+  - Ancestor-port edges are routed inside the group.
+  - `down` scenes are laid out transposed.
+  - The engine validates its own output before returning it.
+- `Core/Tests/AtlasCoreTests/Fixtures/SceneLayout/` contains the fixtures:
+  - `fastapi-overview`: six default-context services and the SM03 oracle relations.
+  - `fastapi-backend-focus`: app, api_router, frontend assets and
+    settings/engine, plus boundary ports to proxy, db and mailpit.
+  - `synthetic-30-overview`: cycles, a self-loop, shared edges and a disconnected pair.
+  - `synthetic-12-focus`: a depth-2 nesting, an empty group, cross-hierarchy and
+    labelled ancestor edges, and ports with and without sides.
+  - 15 hostile files.
+  - The 10,000-node, 1 MiB and 5 MiB cases are generated in tests rather than stored.
+  - `Core/Package.swift` copies `Fixtures` as test resources.
+- `Core/Tests/AtlasCoreTests/SceneLayoutTests.swift` (15 tests).
+- `scripts/test_scene_canonical.{sh,swift}`: builds AtlasCore with `swiftc`. Two
+  separate processes, with different permutation seeds and independent Swift hash
+  seeds, must write byte-identical canonical input and geometry. The script is
+  added to `scripts/verify.sh`.
+
+Deliberate choices beyond the plan text:
+- Explicit sizes are not accepted: cards and port nodes must name a bin, and
+  groups are sized by their content. This holds the "bins are the only sizes"
+  review focus.
+- `NaN`/`Infinity` cannot occur in layout input, which has no coordinates. These
+  hostile cases therefore target geometry: JSON `NaN` and `1e999` are malformed,
+  and in-memory non-finite values are rejected.
+- The "1 MiB label" case is tested three ways: in the `label_bin` field, as an
+  unknown `label` text field, and as an ID. Each is rejected with a clipped
+  diagnostic.
+
+## Verification
+
+Evidence is under `build/SM01/`.
+
+- `swift test --package-path Core --filter SceneLayoutTests`: 15 tests, exit 0.
+- Full Core run, exit 0, 144 tests passed (129 existing + 15 new), log
+  `build/SM01/core-swift-test.log`:
+  `ATLAS_TEST_TMPDIR=$PWD/build/test-fixtures ATLAS_RUNTIME=$PWD/Runtime/target/debug/atlas-runtime swift test --package-path Core`.
+  The existing `legacyRuntimeGroupingDoesNotImplyDeclaredRoleSupport` skipped
+  because its archive environment variable was unset. That is pre-existing and
+  unrelated.
+- `bash scripts/test_scene_canonical.sh`, exit 0: 8 files identical across processes.
+- Negative control: temporarily replaced edge sorting with Set-order iteration.
+  The script then failed (exit 1). The source was restored and the check re-passed.
+- Native reference extents: `fastapi-overview` 1104×376,
+  `fastapi-backend-focus` 1944×480, `synthetic-12-focus` 2328×698,
+  `synthetic-30-overview` 1768×3984. The 1100×650 fit is SM02's ELK gate, not a
+  native requirement. In `synthetic-12-focus`, one ancestor-edge label
+  (`e02-inside`) uses the fallback lane.
+
+Not performed / not in scope: ELK helper, signing, the layout memo (SM02),
+projection from facts (SM07), UI and app launch.
+
+## Build
+
+`xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug
+-derivedDataPath build/SM01/DerivedData PRODUCT_BUNDLE_IDENTIFIER=dev.thenoonlight.atlas.sm01 build`
+exited 0 (`build/SM01/native-build.log`). Then
+`codesign --verify --deep --strict --all-architectures` passed on
+`build/SM01/DerivedData/Build/Products/Debug/Atlas.app` (exit 0). App executable SHA256:
+`9e5444d2acaff7aff093cdb2d31fe92a77cee5a9fda04ec457962abcd3961062`. The app was not launched.
+
+## Review
+
+Pending: fresh independent Opus 5.5 / high review of the frozen commit.

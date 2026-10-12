@@ -1,0 +1,128 @@
+{
+ "schema": "atlas.scene-layout-input",
+ "schema_version": 1,
+ "bin_table_version": 1,
+ "options": {
+  "profile": "focus",
+  "direction": "right"
+ },
+ "nodes": [
+  {
+   "id": "service:backend",
+   "kind": "group",
+   "children": [
+    "backend:settings-engine",
+    "backend:app",
+    "backend:frontend-assets",
+    "backend:api-router"
+   ],
+   "ports": [
+    {
+     "id": "service:backend#db",
+     "side": "east"
+    },
+    {
+     "id": "service:backend#proxy",
+     "side": "west"
+    },
+    {
+     "id": "service:backend#mailpit",
+     "side": "east"
+    }
+   ]
+  },
+  {
+   "id": "backend:app",
+   "kind": "card",
+   "size_bin": "M2"
+  },
+  {
+   "id": "backend:api-router",
+   "kind": "card",
+   "size_bin": "M4+"
+  },
+  {
+   "id": "backend:frontend-assets",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "backend:settings-engine",
+   "kind": "card",
+   "size_bin": "M1"
+  },
+  {
+   "id": "service:proxy",
+   "kind": "port",
+   "size_bin": "P"
+  },
+  {
+   "id": "service:db",
+   "kind": "port",
+   "size_bin": "P"
+  },
+  {
+   "id": "service:mailpit",
+   "kind": "port",
+   "size_bin": "P"
+  }
+ ],
+ "edges": [
+  {
+   "id": "route:proxy->backend",
+   "source": "service:proxy",
+   "target": "service:backend",
+   "target_port": "service:backend#proxy",
+   "label_bin": "L120"
+  },
+  {
+   "id": "enter:backend->app",
+   "source": "service:backend",
+   "target": "backend:app",
+   "source_port": "service:backend#proxy"
+  },
+  {
+   "id": "include:app->api-router",
+   "source": "backend:app",
+   "target": "backend:api-router",
+   "label_bin": "L80"
+  },
+  {
+   "id": "serve:app->frontend-assets",
+   "source": "backend:app",
+   "target": "backend:frontend-assets",
+   "label_bin": "L80"
+  },
+  {
+   "id": "use:api-router->settings-engine",
+   "source": "backend:api-router",
+   "target": "backend:settings-engine"
+  },
+  {
+   "id": "leave:settings-engine->db",
+   "source": "backend:settings-engine",
+   "target": "service:backend",
+   "target_port": "service:backend#db"
+  },
+  {
+   "id": "leave:settings-engine->mailpit",
+   "source": "backend:settings-engine",
+   "target": "service:backend",
+   "target_port": "service:backend#mailpit"
+  },
+  {
+   "id": "config:backend->db",
+   "source": "service:backend",
+   "target": "service:db",
+   "source_port": "service:backend#db",
+   "label_bin": "L120"
+  },
+  {
+   "id": "config:backend->mailpit",
+   "source": "service:backend",
+   "target": "service:mailpit",
+   "source_port": "service:backend#mailpit",
+   "label_bin": "L120"
+  }
+ ]
+}
