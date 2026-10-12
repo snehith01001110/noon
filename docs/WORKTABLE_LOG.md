@@ -525,3 +525,9 @@ Release follow-up: one real live-session/restart check passed against the exact 
 - 2026-10-12 — Release session ended at user request. Verified reviewed timeout implementation/evidence/install-guide commits on local main; removed its clean merged ReleaseReadinessWorktree and release/readiness-timeouts branch. Retained evidence, dependency inventory, current private app and prior private-app backup. Preserved the separate indexing agent's uncommitted status notes. No new implementation/testing, production interruption, push or publication.
 
 - 2026-10-12 — Second systems-map plan review at the user's request. Three read-only reconnaissance passes over the runtime, app and research workspace; critical anchors spot-checked. Asked seven product questions (layout engine, priority stacks, replacement vs toggle, agent overlay, release coupling, disk, review model). Rewrote the execution plan as Opus-sized tickets SM00–SM18 with verified ground truth; added REPO_SYSTEMS_MAP_REVIEW_2.md; banners on the L02 design contract and research plan; AGENTS.md map paragraph retargeted to Claude Opus 5.5 / high. Documentation only: no build, implementation, app/provider launch, cloning or publication. About 828 MiB disk free; the user frees space before implementation.
+
+- 2026-10-12 — SM01 implemented after the user said to begin working. The model check matched: Opus 5.5 / high.
+  - Scope: scene contract, bins, strict decoders, canonical JSON and digest, validator, fixtures, native reference engine, cross-process check.
+  - Review: fresh Opus review workflow (48 agents), no blockers. All 16 findings were repaired. The repair review (14 agents) and the final delta review (PASS) produced further findings, all fixed.
+  - Checks: Core 151 passed; canonical script passed; private Debug build and codesign passed.
+  - Integration: merged to local main as `a7d1305`. No app launch, push or publication.
