@@ -1,26 +1,36 @@
-# Repository systems maps — Sol execution plan
+# Repository systems maps — execution plan
 
-> **Current next action: Claude review and revision.** The user's latest request
-> is for a fresh Claude session to thoroughly review and improve this proposal
-> before implementation. Read [the review handoff](CLAUDE_REPO_MAP_REVIEW_HANDOFF.md).
-> All SM tickets remain pending; the later Sol bootstrap is not the current task.
+**Status: revised by the October 12 Claude plan review; implementation pending.**
+This is the single authoritative implementation plan for the systems map. The
+[Claude review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md) records the findings, evidence
+and changes behind this revision. The pre-review proposal is preserved at
+`git show a6e5a76:docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md`; its SM00–SM15 IDs are
+superseded by the renumbered SM00–SM13 below (mapping in §8).
+[The research plan](REPO_SYSTEMS_MAP_PLAN.md) retains interview, corpus and
+technology rationale. [AGENTS.md](../AGENTS.md) and [WORKTABLE.md](WORKTABLE.md)
+retain authority over execution, reviews, process ownership and release gates.
 
-**Status: analysis complete; implementation pending.** Prepared October 12, 2026
-after the user's request for further analysis and a plan to execute with Sol.
-Application source baseline: `b4e3b0e`; research documentation baseline: `56880b8`.
-This document makes the sequence in [the research plan](REPO_SYSTEMS_MAP_PLAN.md)
-concrete and supersedes its M0–M7 table where this document is more specific.
-[AGENTS.md](../AGENTS.md) and [WORKTABLE.md](WORKTABLE.md) retain authority over
-execution, reviews, process ownership and release gates.
+Application source baseline: `b4e3b0e`. Review baseline: `9e35fdd`.
 
-**Recommended outcome:** a native, automatic systems diagram that explains the
-repo's declared applications, components and supported interactions at a glance,
-then exposes source evidence and deeper structure as the user explores. Keep
-local analysis and deterministic generation as the foundation. Ship built-in
-adapters behind a shared contract; add third-party plugins or AI only after a
-measured need appears.
+**Recommended outcome:** a native, automatic systems diagram that explains a
+repository's declared applications, components and evidenced interactions at a
+glance, then exposes source evidence and deeper structure as the user explores.
+Deterministic local analysis is the foundation. Built-in adapters sit behind a
+shared contract. Third-party plugins and AI wait for a measured need.
+
+**What changed in review, in short:** the first user-visible result now arrives
+after SM05 instead of the old SM09. The layout/signing unknown is retired before
+analysis work begins. The new map ships first as an opt-in preview beside the
+unchanged legacy map, so task scoping and release work are not held hostage.
+Incremental caching becomes a pure per-file cache with full resolution, which
+removes a class of convergence bugs. Concrete corrections cover the Compose
+default context, tracked `.env` files, global Git excludes, the FastAPI settings
+validator, Kustomize, the two-slot inspection lane and Atlas's scripted runtime
+embedding.
 
 ## 1. Decisions that are settled
+
+These come from the user and are not reopened by this plan.
 
 - Support diverse local repositories through composable manifest, language,
   framework and interface/configuration adapters. Inventory and honest source
@@ -29,687 +39,737 @@ measured need appears.
   node positioning or hidden dependence on prior editing/navigation history.
 - Draw only relationships supported by source/configuration evidence. A static
   call is not observed traffic; a configured endpoint is not a successful
-  connection; a package import is not data flow.
+  connection; a package import is not data flow; a name is not a role.
 - Show major systems and immediate component previews together. Nested boxes
   visibly advertise their children; zoom/focus reveals further detail.
-- Keep facts and canonical geometry reproducible for identical input and the
-  same declared analyzer/layout/view versions. No host environment, installed
-  tool discovery, random UUIDs, timing or optional AI in the canonical input.
-- Preserve the native app, provider sessions, ISO workspaces, creation baselines,
-  permissions, historical task context and existing repository identities.
-- Keep project changes in `Documents/atlas`. Keep test repos, probes, temporary
-  outputs and helper evidence in `Documents/helpatlas`.
+- Identical repository input with the same declared analyzer/layout/view
+  versions yields the same completed map. No host environment, installed-tool
+  discovery, random UUIDs, timing or optional AI in the canonical input.
+- Keep the app responsive and native. Preserve the October spacing/click
+  targets, framing, blank-space deselection, Escape dismissal, chat Return/IME
+  behavior, provider sessions, ISO workspaces, creation baselines, permissions,
+  historical task context and existing repository identities.
+- Project changes stay in `Documents/atlas`. Test repos, probes, temporary
+  outputs and helper evidence stay in `Documents/helpatlas`.
 
-The execution target is **GPT-6.1 Sol / High**, consistent with the user's request
-to execute with Sol and their existing campaign selection. These are the model
-tags for the SM implementation/design/review tickets below, not an observation
-of this planning session's model/effort. Honor the standing override where it
-applies; the bootstrap prompt explicitly selects this setup for the new map
-tickets as well. Do not switch global settings.
+**Model tags.** Implementation, scoped UI and independent source reviews for SM
+tickets target **GPT-6.1 Sol / High**, the user's stated choice for executing
+this plan and their standing campaign override. These tags do not describe the
+model of any planning or review session. The October 12 plan review was done by
+Claude at the user's explicit request; that does not change the Sol tags.
 
-The current independent **plan review** is explicitly assigned to Claude by the
-user. The Sol tags above concern later implementation and its source reviews;
-they do not override that newer review request.
+**Open user decisions.** Two product questions belong to the user and are not
+assumed settled. Neither blocks starting SM00–SM05.
 
-## 2. Findings that change implementation
+1. Whether the v1 public release waits for any map checkpoint. This plan assumes
+   it does not: SM00 is shared with the release queue, and the new map ships as
+   a preview until the user accepts it. Release blockers stay in the worktable.
+2. Whether the legacy area editor stays reachable once the systems map becomes
+   the default (SM09). This plan assumes the legacy source map stays available
+   read-only as a "Source dependencies" lens, keeping area-scoped task creation,
+   with its grouping editor hidden. Ask the user before SM09 starts.
+
+## 2. Findings that shape implementation
+
+Verified against source and the pinned corpus unless marked as a proposal. The
+[review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md) gives file/line evidence.
 
 | Finding | Consequence |
 | --- | --- |
-| Existing unchanged ripgrep scans produced different revisions/coverage diagnostics, while visible nodes/edges stayed identical. | Separate semantic/evidence/progress revisions. Timeouts cannot define a completed map's facts. |
-| The fully expanded FastAPI example fits 13-point text at only **6.88 points** in an 1100 × 650 canvas. A compact overview is **1056 × 428**, fitting at 1:1. | Build a readable projection before applying layout. Merely replacing the engine will not fix the map. |
-| Expanded synthetic 12-/30-system diagrams shrink text to about **3.92/1.60 points** on fit; collapsed cards alone are still too dense. | Use bounded component previews, an outline and focused scenes. Arbitrary large graphs cannot be completely readable in one small viewport. |
-| Fifteen follow-up ELK runs across five small/synthetic cases produce one geometry per case after canonical ordering. Limited overlap checks pass. | ELK remains the preferred candidate, subject to native worker, rendering and signing gates. These results do not establish production performance or general layout quality. |
-| Existing task scopes only accept source-area IDs and are preserved in draft/session history. | Introduce separately negotiated architecture context. Never disguise an architecture entity as an existing area. |
-| FastAPI uses `app.frontend()` and a settings validator; Online Boutique uses Skaffold image bindings and Go helper functions. | Versioned API rules and bounded local value-flow analysis are necessary. Names, folder proximity and shared interface definitions are insufficient. |
-| A slow inspection RPC can still close the provider-owning runtime. | Repair that defect before integrating heavier indexing. Use owned map workers and bounded admission. |
+| A slow inspection RPC takes the client's fatal path, which terminates the runtime; runtime exit stops every session through the supervisor watchdog. Activity and workspace reads already use a non-fatal timeout pattern. | SM00 first. Extend the existing non-fatal pattern; do not raise deadlines. |
+| Client and runtime both cap repository inspections at **two** concurrent jobs, shared by map, changes, diff and merge preflight. | Long architecture analysis must not occupy the inspection lane. It gets its own job lane (SM03). |
+| Every existing language index publishes output shaped by wall-clock budgets; diagnostics enter the graph revision. | Reuse parsers/queries, not publication. Completed facts use deterministic byte/node budgets only. |
+| The Git reader strips `GIT_*` variables but keeps the user's global config, so `--exclude-standard` applies their personal `core.excludesFile`. | Untracked-file admission is host-dependent today. The map inventory uses repository-local ignore rules only (SM03). |
+| `docker compose` merges `compose.override.yml` by default. In the FastAPI pin that adds `mailpit`, `playwright`, published ports and `FASTAPI_ENV: development`, which activates the private router. | The default Compose context is the documented file pair, not `compose.yml` alone. Other Compose files stay separate unpaired contexts. |
+| The FastAPI pin tracks a `.env` containing `changethis` credentials and `FASTAPI_ENV=development`. | Tracked env files are repository inputs, never substituted. Interpolation stays symbolic with declared defaults. Untracked env files are never read. |
+| `DATABASE_URL` passes through `_use_psycopg_driver`, an arbitrary `mode="before"` validator, before `create_engine`. | Under the plan's own rule this ends value flow. Bind code to the *setting identity*; the system-level DB arrow comes from Compose alone (SM07). |
+| The backend image copies the `frontend-build` stage output to the exact directory `app.frontend("/", directory=FRONTEND_DIR)` serves. The stage's `RUN bun run build` is opaque. | "Packages and serves the frontend build" is provable from Dockerfile + Python path arithmetic, with the build step labeled opaque. Vite's `outDir` is corroboration, not a required link. |
+| Skaffold deploys `kubernetes-manifests` through Kustomize `resources`; `loadgenerator.yaml` is excluded there. | Online Boutique needs a literal Kustomize `resources` subset to establish the deployment context (SM11). |
+| Atlas embeds `atlas-runtime` through a Run Script phase that calls `scripts/build-runtime.sh`. | Atlas's most important internal link cannot be proven without interpreting a repository script. Show it as an explicit unresolved binding (SM10). |
+| The compact FastAPI projection fits 1056 × 428 at 1:1; expanded scenes shrink text to 6.88 points or less. | Readable projection precedes layout. Bounded previews, outline and focus scenes remain required. |
+| Fifteen ELK runs over five small cases gave one geometry per case; Node and JavaScriptCore matched. JavaScriptCore is supplied by macOS, not pinned by Atlas. | Geometry determinism is claimed per Atlas build **and** JavaScriptCore version until a cross-version check proves more. |
+| `elkjs` 0.12.0 is `EPL-2.0 OR GPL-3.0-or-later`, a 1.6 MB bundle. | Distribution needs the EPL notice and a source-availability statement, not just a license file. Helper startup cost must be measured. |
+| Task scopes accept only `dir`/`logical`/`module-family` area IDs, 1–16 areas, 16 KiB, and are written into the effective prompt. | Architecture context needs its own field (SM08). Until then the legacy map keeps scoping tasks. |
 
-The [follow-up analysis](../../helpatlas/repo-map-research-2026-10-12/research/followup-analysis.md)
-contains the source findings and limits. The
+Retained research limits: [follow-up analysis](../../helpatlas/repo-map-research-2026-10-12/research/followup-analysis.md),
 [proof obligations](../../helpatlas/repo-map-research-2026-10-12/research/proof-obligations.json)
-record 25 verified source anchors for five manually reviewed cases, with remaining
-binding obligations. They seed the test oracle; they are not extractor results.
-The [compact diagram preview](../../helpatlas/repo-map-research-2026-10-12/design/compact-overview-followup.png)
-uses actual layout coordinates with manually supplied facts/previews.
+(25 anchors, five manually reviewed claims, seeds rather than extractor results),
+[compact preview](../../helpatlas/repo-map-research-2026-10-12/design/compact-overview-followup.png)
+(actual ELK coordinates, manually supplied facts). The preview's "Database
+administration" subtitle came from the image name; the shipped map must take
+such text from a pinned catalog with its basis shown, or omit it (§3.3).
 
-## 3. Architecture and contracts to implement
+## 3. Architecture and contracts
 
 ```mermaid
 flowchart LR
-    R[Local repository] --> I[Bounded read-only inventory]
-    I --> W[Owned indexing worker]
-    W --> A[Built-in adapters and binding resolver]
-    A --> F[Versioned facts and source evidence]
-    F --> S[Atomic immutable snapshot]
-    S --> P[Deterministic overview or focus projection]
-    P --> L[Owned native layout helper]
+    R[Local repository] --> I[Repository-local inventory]
+    I --> W[One-shot analysis worker]
+    W --> X[Pure per-file extraction, cached by digest]
+    X --> B[Full resolution and binding]
+    B --> S[Immutable publication]
+    S --> P[Deterministic overview or focus scene]
+    P --> L[Signed layout helper]
     L --> C[Native canvas and accessible outline]
     S --> E[Evidence inspector and task context]
 ```
 
-### 3.1 A shared fact model, with explicit meanings
+### 3.1 Fact model and arrow meanings
 
-Create a new `architecture_map_v1` capability and model. Preserve `project.graph`
-schema 1/2 and its source-area identities for existing clients/history.
-Recommended implementation home: `Runtime/src/architecture/` with a matching
-`ArchitectureProtocol.swift` in AtlasCore. Freeze wire details in a short protocol
-document during SM01; these are proposed names, not existing APIs.
+Add a new `architecture_map_v1` capability. Preserve `project.graph` schemas 1/2
+and source-area identities for existing clients and history. Proposed homes:
+`Runtime/src/architecture/` and `Core/Sources/AtlasCore/ArchitectureProtocol.swift`.
+SM02 freezes wire names in a short protocol document; names here are proposals.
 
-Minimum records: `Entity`, `Relation`, `Evidence`, `Context`, `Coverage`,
-`ViewOccurrence`, `Snapshot`. Entity kinds cover application, module/library,
-component, source group, interface/endpoint, datastore and channel. Occurrences
-let one source entity participate in several deployment contexts without
-inventing duplicate facts or forcing multiple logical parents into a single tree.
+Records: `Entity`, `Relation`, `Evidence`, `Context`, `Coverage`,
+`ViewOccurrence`, `Publication`. Entity kinds: application, library/module,
+component, source group, interface/endpoint, datastore, channel, external
+endpoint. Occurrences let one entity appear in several deployment contexts
+without duplicating facts or forcing a single parent.
 
-| Relationship family | What the diagram may claim |
-| --- | --- |
-| Contains / builds / packages | Declared containment or artifact construction; no implied successful build or deployment. |
-| Imports / references | Source or build dependency; separate from interaction arrows. |
-| Registers / serves | A resolved framework registration with path/prefix/condition evidence. |
-| Configured endpoint | An explicit address/binding in a named configuration context. |
-| Calls | A resolved call site and target interface/client; possible static interaction. |
-| Reads / writes | A recognized operation and supported receiver-to-storage binding. Importing an ORM is insufficient. |
-| Publishes / receives | Explicit producer/consumer operation and channel binding, retained as distinct directions. |
-| Starts after | Deployment ordering only; hidden from the default interaction view. |
+| Family | Claim | Default view |
+| --- | --- | --- |
+| Contains | Declared containment (target membership, registration tree, Compose project) | Nesting |
+| Builds / packages | Declared artifact construction; never implies a successful build | Dependency lens, except "packages and serves" shown inside its application |
+| Imports / references | Source or build dependency | Dependency lens only |
+| Registers / serves | Resolved framework registration with path/prefix/condition | Inside the application |
+| Routes | Resolved proxy/ingress rule binding an entrypoint to a declared service | Interaction, dashed |
+| Configured endpoint | An explicit address in a named context resolving to a declared destination | Interaction, dashed |
+| Calls | A resolved call site on a resolved client/interface; existence in code, not reachability | Interaction, solid |
+| Reads / writes | A recognized operation plus a proven receiver-to-store binding | Interaction, solid |
+| Publishes / receives | Explicit producer/consumer operations and channel binding | Producer → channel → consumer |
+| Starts after | Deployment ordering only | Dependency lens only |
 
-Freeze arrow directions with the schema: calls/queries/writes run from the
-initiating component to the receiving service/store and use those explicit
-verbs; message flow runs producer → channel → consumer. A query arrow describes
-the request, with returned data/schema in its evidence details. Configured
-endpoint arrows are visibly distinct. Do not silently reverse an operation into
-a response-data arrow or reuse import arrows as data flow.
+Direction runs from the initiator (the holder of the address or the call site)
+to the receiver. Returned data stays in evidence details, never a reversed
+arrow. Configured and routed arrows use a dashed line plus text; code-proven
+arrows are solid. Color is never the only signal.
 
-Every relation carries supporting evidence, conditions and context. Multiple
-facts may form a proof chain. Preserve unresolved endpoints as unresolved
-interfaces or coverage items; never match separate projects by name/port alone.
-An aggregated arrow retains exact member relation IDs and its semantic family.
-Opposite directions, different protocols and mutually exclusive conditions must
-not disappear into an ambiguous count.
+Every relation carries evidence, conditions and context; several facts may form
+a proof chain. Unresolved destinations stay as unresolved interfaces or coverage
+items. Separate projects never match by name or port. Aggregated arrows keep
+member relation IDs and never merge opposite directions, protocols or mutually
+exclusive conditions.
 
-Use source lines/configuration pointers in the inspector. Evidence is bound to
-the captured file content digest, not just a path and current line number. A
-stale source location offers refresh rather than opening an unrelated line as
-proof. Redact known credential fields, URL credentials and sensitive query
-values from derived labels, evidence snippets, persisted facts and logs. Retain
-proof locations and safe structural bindings. Keep raw captured source/CST data
-in bounded memory by default; persistent caches should retain validated facts,
-safe summaries and input hashes rather than copying unredacted source files.
+A **published host port or proxy entrypoint** is a declared fact and appears as
+an ingress marker on its system. Atlas does not invent a "User" or "Browser"
+actor.
 
-### 3.2 Deterministic input and publication
+Evidence binds to the captured content digest plus range. A stale location
+offers refresh rather than opening a different line as proof. Redact credential
+fields, URL userinfo and sensitive query values from labels, snippets, persisted
+facts and logs. Raw source stays in bounded worker memory; persisted caches hold
+validated facts, safe summaries and digests, never copies of source files.
 
-Define four separate identities:
+### 3.2 Identity, determinism and publication
 
-1. **Input fingerprint:** admitted relative path bytes, file kind/content,
-   relevant ignore/configuration inputs and explicit analysis context. Include
-   working-tree changes and eligible untracked files; HEAD alone is insufficient.
-2. **Semantic revision:** stable entities, typed relationships, conditions,
-   supported role facts and deterministic coverage. Exclude timing, absolute
-   roots, project UUIDs and source-coordinate churn.
-3. **Evidence revision / publication ID:** exact source digests/ranges and the
-   input/analysis version that backs those semantic facts. All pages and task
-   captures reference an immutable publication.
-4. **View revision:** projected entities/relations, labels, fixed dimensions,
-   projection policy and layout-engine/profile version. A comment-only edit can
-   update evidence without moving the diagram.
+Four identities, all hashes:
 
-Entity keys use versioned repository-relative qualified identities. Keep Atlas's
-project UUID in the envelope/UI namespace, outside equivalent-repo canonical
-facts. Renames may change an entity key; never reuse its key for a different
-entity because the label happens to match. Canonical sorting uses byte order,
-not locale, hash-map iteration or asynchronous completion order.
+1. **Input fingerprint:** admitted relative path bytes, file kind/content
+   digests, repository-local ignore/configuration inputs and the analysis
+   profile. Includes working-tree edits and admitted untracked files.
+2. **Semantic revision:** canonical entities, relations, conditions, contexts and
+   deterministic coverage. Excludes timing, absolute roots, project UUIDs and
+   source-coordinate churn.
+3. **Publication ID:** semantic revision plus evidence digests/ranges and adapter
+   versions. Pages and task captures reference one immutable publication.
+4. **View key:** a cache key for geometry: projected scene, label bins, projection
+   policy, layout engine/profile version and the JavaScriptCore version.
 
-Enforce deterministic size/count/AST-work budgets, reserving a declaration phase
-before deeper source analysis. A supported subset can complete with explicit,
-reproducible omissions. Wall-clock cancellation, transient unreadability or
-worker termination leaves an incomplete job and the last completed snapshot;
-it cannot publish an arbitrary prefix as a finished analysis. Do not include
-elapsed-time diagnostic counts in the semantic revision.
+Entity keys use versioned repository-relative qualified identities. A merged
+Compose service is keyed by its context and service name, not by one file path.
+The project UUID stays in the envelope. Renames may change a key; a key is never
+reused for a different entity. Canonical sorting uses byte order.
 
-Capture immutable admitted input bytes or content-addressed input records.
-Analyze one captured generation consistently; source changes enqueue another
-generation. Revalidate freshness before presenting it as current. Stale data is
-visibly stale, and late worker results cannot replace a newer publication.
+**Inventory admission.** Tracked files from the index (with working-tree content)
+plus untracked files not ignored by the repository's own `.gitignore` files and
+`.git/info/exclude`. Disable `core.excludesFile` for this inventory so a user's
+global excludes cannot change the map; record the rule in coverage. Never read
+untracked or ignored env/credential files. No symlink escape; gitlinks are
+recorded as submodule boundaries without descending.
 
-Cache parsing in bounded memory by bytes + parser/version/options; cache facts by their full
-input dependencies; invalidate resolution for new competing declarations,
-deleted files, changed manifests/profiles and previously absent dependencies.
-Cold rebuild and incremental rebuild must converge to identical canonical
-output. Treat watchers as hints and reconcile after event loss/restart.
+**Budgets.** Deterministic byte, file, nesting-depth and syntax-node budgets
+produce reproducible, explicit omissions. Wall-clock limits and worker failure
+produce an *incomplete job* and keep the last completed publication. They never
+publish a prefix as finished. Declaration parsing is admitted before deeper
+source analysis so oversized source cannot starve manifests.
 
-Do not execute repository scripts, build files, package hooks, interpreters,
-language servers, plugins, template renderers or dependency installation during
-import. Reuse the constrained Git reader, which already disables hooks,
-fsmonitor and lazy fetching. Do not follow source symlinks out of the root,
-fetch remote references, inspect running services, or expand the host's secrets
-and environment. Parse configuration variables symbolically.
+**Consistency.** The worker reads each admitted file once into memory and
+digests it. All analysis uses those bytes. At the end the runtime re-checks the
+index and file metadata; any change discards the result and schedules a new
+generation, with a bounded retry count before showing "Repository is changing".
+No on-disk copy of the repository is made.
 
-### 3.3 Adapter composition and coverage
+**Caching.** Per-file extraction is a pure function of (content digest, path,
+adapter ID/version, profile). Cache its output by that key in a bounded store
+outside the session database. Cross-file resolution and binding always rerun in
+full. Cold and warm runs therefore converge by construction; a test still
+proves it. Move to incremental resolution only after a measured need.
 
-Each built-in adapter declares its version, input formats, supported API/version
-range, required fact kinds, emitted fact kinds and deterministic budget. It
-consumes read-only bounded inputs and emits facts, proof references and explicit
-unsupported/ambiguous items. Core validation owns namespaces, limits,
-deduplication, ordering and provenance integrity.
+**Safety.** Never execute repository scripts, build files, package hooks,
+interpreters, language servers, plugins, template renderers or dependency
+installs. Reuse the constrained Git reader (hooks, fsmonitor and lazy fetch
+disabled). No network, no running-service inspection, no host environment or
+secret expansion. Interpolation stays symbolic: `${DOMAIN:-localhost}` is shown
+as that expression, never substituted from any `.env` file.
 
-Use four responsibilities: declarations/build bindings, language bindings,
-framework operations, and deployment/interfaces. Shared bounded value-flow
-rules handle literal strings, assignments, qualified imports, receiver aliases
-and explicitly supported local helper summaries. Do not start with a general
-whole-program analyzer. Unsupported reflection, metaprogramming, dynamic DI,
-arbitrary configuration validators or runtime-generated routes terminate that
-proof chain without suppressing independent facts.
+### 3.3 Adapters, contexts and coverage
 
-Represent deployment variants as named contexts. The automatic initial view
-shows base declarations, with conditional items visibly conditional. If several
-independent configurations exist, expose them in a deterministic context list;
-do not guess which is deployed. Selecting a context is a view filter, not manual
-map editing. Compose merges/profiles must follow documented semantics for the
-implemented subset; unsupported overrides stay separate/unresolved.
-[Compose merge rules](https://docs.docker.com/reference/compose-file/merge/),
-[profiles](https://docs.docker.com/reference/compose-file/profiles/) and
+Each built-in adapter declares ID/version, input formats, supported API/version
+range, consumed and emitted fact kinds and its deterministic budget. Core
+validation owns namespaces, limits, deduplication, ordering and provenance.
+
+Responsibilities: declarations/build bindings, language bindings, framework
+operations, and deployment/interfaces. Shared bounded value-flow handles literal
+strings, assignments, qualified imports, receiver aliases and explicitly
+supported helper summaries. No general whole-program analysis. Unsupported
+reflection, metaprogramming, dynamic DI, arbitrary validators or generated routes
+end that proof chain without suppressing independent facts.
+
+**Contexts.** Deployment variants are named contexts. For Compose, the default
+context is the documented default lookup: the first of `compose.yaml`,
+`compose.yml`, `docker-compose.yaml`, `docker-compose.yml`, merged with its
+`*.override.*` file when present. Services behind `profiles` are outside the
+default context. Other Compose files (for example `compose.deploy.yml`) appear as
+separate unpaired files; Atlas does not guess their `-f` combination. Conditions
+in code are displayed as text in v1; evaluating them per context is a later
+enhancement. Selecting a context filters the view; it is not manual editing.
+References: [Compose merge](https://docs.docker.com/reference/compose-file/merge/),
+[profiles](https://docs.docker.com/reference/compose-file/profiles/),
 [interpolation](https://docs.docker.com/compose/how-tos/environment-variables/variable-interpolation/).
 
-An initial FastAPI rule must recognize the pinned repo's actual
-[`app.frontend()` API](https://fastapi.tiangolo.com/tutorial/frontend/). An Online
-Boutique rule needs its explicit [Skaffold image/context mapping](https://skaffold.dev/docs/design/config/).
-Framework recognition based on a dependency name alone cannot authorize an
-operation rule. Checked-in generated bindings can supply explicit interface
-evidence; a blanket generated-file exclusion must not silently break that proof.
+**Well-known technology catalog.** Technology labels and kinds for third-party
+images (for example `postgres` → PostgreSQL datastore) come from a small pinned,
+versioned catalog keyed by exact image repository. The box shows its basis
+("image postgres:18"). Unlisted images show the image reference only. No
+purpose text is derived from names, folders or image tags outside the catalog.
 
-Publish capabilities per subproject: declarations, supported interactions,
-unresolved bindings, excluded inputs and freshness. Avoid a misleading
-"95% understood" based on files counted. A library gets modules and dependencies;
-an infrastructure repo gets declared resources/bindings; an unsupported language
-gets labeled source structure with no invented service/data-flow semantics.
+**Coverage** is published per subproject: declarations found, interactions
+supported, unresolved bindings, excluded inputs, freshness. No percentage based
+on file counts. A library shows modules and dependencies; an infrastructure repo
+shows declared resources and bindings; an unsupported language shows labeled
+source structure and no invented service or flow semantics.
 
-### 3.4 Projection and native interaction
+### 3.4 Scenes and native interaction
 
-Use two deterministic scene types over the same facts:
+Two deterministic scene types over the same publication:
 
-- **Overview:** major declared systems with up to four immediate component
-  previews per card and an explicit remaining-child count. Rank previews by
-  declared entry/registration role, evidenced boundary interaction, then stable
-  identity; mark this as a preview, never exhaustive contents. Do not create
-  architectural boundaries from visual clustering or folder names alone.
-- **Focus:** the selected component's internal graph plus a bounded set of
-  external interfaces/reference nodes. Breadcrumbs, the outline and Back retain
-  context. Every boundary port identifies the underlying entity/relation.
+- **Overview:** declared systems, each with up to four immediate children from
+  its declared containment tree (never flattened leaves) and an explicit
+  remaining-child count. Rank previews by registration/entry role, evidenced
+  boundary interaction, then stable key. Previews are labeled as previews.
+- **Focus:** one entity's internal graph plus bounded boundary ports to external
+  entities. Breadcrumbs, outline and Back keep context.
 
-Semantic zoom changes detail within the current scene; it does not repeatedly
-invoke layout or move siblings at a threshold. Entering a deeper focus scene is
-an explicit navigation transition (disclosure/double-click/keyboard, or an
-intentional zoom-into action with hysteresis). Store canonical geometry per
-scene; preserve the camera/selection separately. Merely scrolling through the
-threshold must not oscillate between layouts.
+Semantic zoom changes detail inside the current scene without relayout. Entering
+focus is an explicit navigation (disclosure, double-click, keyboard, or a
+deliberate zoom-into action with hysteresis). Canonical geometry is stored per
+scene; camera and selection are separate presentation state.
 
-Use fixed, versioned geometry/label bins and a pinned layout profile instead of
-feeding platform-dependent font measurements into canonical positioning. Native
-system typography renders inside those bounds. Use SF system text for labels,
-monospaced system text for symbols/paths, and readable secondary text. Truncate
-with full text in the outline/inspector; do not shrink labels to make arbitrary
-graphs fit. An accessibility text-size profile is an explicit presentation
-profile, not an unexplained canonical-map change.
+Fixed, versioned size bins and label bins feed layout; native system fonts render
+inside them and truncate with full text in the outline and inspector. SF system
+text for labels, system monospaced text for paths/symbols. Accessibility text
+size is an explicit presentation profile.
 
 The FastAPI overview must fit the 1100 × 650 reference canvas at approximately
-normal size with labels at least 12 points. For larger scenes, maintain a
-readable entry viewport and provide a minimap/outline; a full-extent Fit may be
-an orientation view with reduced detail, never the only way to find components.
-Use declaration-backed hierarchy to reduce clutter, not fabricated "business
-domains" or forced frontend/API/database tiers.
+1:1 with labels at least 12 points. Larger scenes open on a readable entry
+viewport with an outline; full Fit is an orientation view, never the only way to
+find things. No fabricated "domains" or forced frontend/API/database tiers.
 
-Draw directed orthogonal connections with short typed labels, stable ports and
-evidence in the inspector. Keep configured relationships visually distinct from
-code calls and use both text/line style and color. The default view prioritizes
-interactions; imports/build/startup relationships remain accessible through a
-dependency lens. A selected static path can highlight supported links, but must
-not invent a runtime trace or ordered execution sequence.
+Preserve the October UI repairs: margins, click targets, blank-canvas
+deselection, Escape dismissal, focus/All Projects framing, Return-to-send. Graph
+shortcuts apply only while the graph has focus and never intercept terminal
+input or IME composition. Native disclosure, tooltips, focus rings and an
+accessible outline mirroring the graph. Session cards stay overlays outside
+canonical geometry. Node dragging is disabled in this map; dragging pans.
 
-Preserve the October UI repairs: proper content margins, comfortable click
-targets, blank-canvas deselection, Escape dismissal, focus/All Projects framing
-and Return-to-send in chat. Graph shortcuts apply only while the graph owns
-focus; they cannot intercept terminal input, composing text or IME confirmation.
-Use native disclosure, tooltips, focus rings and an accessible outline mirroring
-the graph. Verify minimum window, light/dark appearance, Increase Contrast,
-Reduce Motion and keyboard navigation. Keep session cards/activity outside the
-canonical source geometry so live work does not rearrange the repo.
+User-facing states, adjusted to the actual condition:
 
-Treat partial coverage as useful output, not a failed import. Suggested state
-copy, adjusted to the actual condition:
-
-| State | User-facing explanation/action |
+| State | Copy and action |
 | --- | --- |
-| Declarations ready; deeper analysis active | "Structure ready. Mapping supported connections…" Keep the current view usable. |
-| Unsupported semantics | "Source structure ready. Connections for this stack aren't mapped yet." Offer source/dependency navigation. |
-| Ambiguous destination | "This connection's destination couldn't be resolved from source." Show the relevant declaration and limitation. |
-| Interrupted update with a prior snapshot | "Map update didn't finish. Showing the previous map." Offer a bounded Retry. |
-| Stale source proof | "This file changed after the map was built." Offer Refresh map. |
+| Declarations ready, deeper analysis running | "Structure ready. Mapping supported connections…" View stays usable. |
+| Unsupported semantics | "Source structure ready. Connections for this stack aren't mapped yet." Offer source navigation. |
+| Unresolved destination | "This connection's destination couldn't be resolved from source." Show the declaration and limit. |
+| Interrupted update | "Map update didn't finish. Showing the previous map." Offer Retry. |
+| Repository changing during analysis | "Files changed while mapping. Showing the previous map." Retry automatically within bounds. |
+| Stale proof | "This file changed after the map was built." Offer Refresh map. |
 
-Reserve error alerts for actual failures. Keep internal adapter codes, parser
-stacks and protocol details in expandable diagnostics, not the primary message.
+Errors use alerts only for actual failures. Adapter codes and parser details go
+in expandable diagnostics.
 
-### 3.5 Worker and protocol boundaries
+### 3.5 Process and protocol boundaries
 
-- Keep provider lifecycle ownership in its existing runtime. Add a separately
-  owned indexing-worker mode to the trusted runtime executable, with bounded
-  read-only inputs and validated fact output. Run at most one deep analysis job
-  initially; coalesce superseded generations and yield between deterministic
-  units. A worker has no session database mutation or provider-control authority.
-- Host pinned local ELK/JavaScriptCore in a separate signed native layout helper.
-  Prefer a small Swift `Process` helper with explicit PID ownership and bounded
-  JSON I/O for the first implementation; XPC is an alternative if it meets the
-  same hard-cancellation/ownership requirements. No browser canvas or Node
-  runtime dependency in the shipping application.
-- Timeouts terminate only the owned worker, never the provider runtime or a
-  process group shared with a user session. Validate worker exit, late replies,
-  bounded stderr, restart and stale-generation rejection. A background thread
-  alone does not contain a native parser/engine crash.
-- Add a small negotiated job/snapshot interface, provisionally
-  `project.architecture.refresh/read/children/evidence`. Refresh acknowledges a
-  bounded idempotent/coalesced job quickly; reads return completed snapshots and
-  status. Pagination binds to a publication ID. Do not keep a normal UI RPC open
-  for a long indexing operation, and do not let polling consume control capacity.
-- Validate geometry IDs, finite coordinates, dimensions, hierarchy, edge
-  endpoints, counts and output size. Strip engine-only fields such as `$H` and
-  quantize the whitelisted geometry before checksumming. Validate after
-  quantization, including boundary/label safety margins.
+- **Provider ownership is untouched.** Runtime death already stops every session,
+  so new parsers never run inside the runtime.
+- **Analysis worker:** a one-shot `atlas-runtime` worker mode per generation,
+  spawned and owned by the runtime, reading only admitted repository paths and
+  writing a bounded facts frame. The runtime kills it on timeout, cancellation,
+  supersession or shutdown. At most one worker runs at a time initially; each
+  project keeps at most one pending newest generation. No database, session or
+  provider authority. A one-shot worker needs no restart protocol and returns
+  memory on exit. Panics, aborts, stack overflow and out-of-memory stay contained.
+- **Lanes:** analysis never occupies the two-slot inspection lane. Reads of a
+  completed publication (`project.architecture.read/children`) are bounded,
+  in-memory and answered without filesystem work. Evidence reads that re-check a
+  source file use the inspection lane under SM00 semantics.
+- **Protocol:** provisionally `project.architecture.refresh/read/children/evidence`.
+  Refresh acknowledges quickly and is idempotent per generation; reads return the
+  latest completed publication plus job status. Pages bind to a publication ID.
+  No long-running RPC; status comes with reads, not a polling loop.
+- **Layout helper:** a separate signed Swift helper hosting the pinned ELK bundle
+  in JavaScriptCore, launched with `Process`, explicit PID ownership and bounded
+  JSON I/O. Long-lived with lazy start, killed and restarted on timeout. Any JIT
+  entitlement it needs stays on the helper; the main app's hardened runtime is not
+  relaxed. XPC remains an alternative only if it meets the same hard-kill
+  requirement. No Node or browser runtime ships.
+- **Validation:** whitelist geometry fields (dropping engine-only data such as
+  `$H`), quantize, then validate IDs, finite coordinates, sizes, hierarchy,
+  endpoints, counts and output size, with label/boundary margins.
 
-The existing JavaScriptCore CLI shim only establishes feasibility. Do not ship
-its dummy cancellation/timer behavior. The native helper must work under the
-actual hardened signing settings without relaxing the main app's security just
-to make the engine work. Bundle dependency licenses/notices as part of that task.
-If two bounded native attempts yield no new diagnosis, checkpoint the blocker
-and compare Graphviz/current native layout on the same projection fixtures.
+### 3.6 Task context and migration
 
-### 3.6 Existing tasks and migration
+Legacy `TaskScope` records stay byte-for-byte in drafts and session history.
+While the systems map is a preview, area-scoped task creation continues from the
+legacy map unchanged. SM08 adds a separately negotiated
+`architecture_task_context_v1`: project ID, publication ID and at most 16 entity
+selections, each with kind, name and repository-relative source paths, inside the
+existing 16 KiB metadata bound. The server validates the capture against that
+publication, persists it with the draft once, and appends a labeled context block
+to the effective prompt. Launch uses the captured context and existing draft
+identity checks, never a reinterpreted map. Historical contexts remain
+historical if entities disappear; nothing is silently mapped to source areas,
+widened to the project or rewritten.
 
-Keep legacy `TaskScope` records byte-for-byte in draft/session history. Add a
-separate capability, provisionally `architecture_task_context_v1`, with a bounded
-capture of project ID, publication ID and at most 16 selected entity identities,
-names and safe source references. The server validates capture against that
-publication. Persist the resulting context once with the draft; launch uses that
-captured context and existing draft identity checks, not a freshly reinterpreted
-map. Keep it within the existing request/metadata bounds (initially 16 KiB).
+Old manual area configurations and saved positions are preserved but never
+influence the canonical map. Presentation state and caches for the new map are
+separate. Capabilities are negotiated both ways before any request field is
+added.
 
-Context remains a request to the provider, not a file-access boundary or proof
-that the provider worked there. Show the exact captured summary before launch.
-If an entity later disappears, show the historical context as historical. Do
-not silently map it to an unrelated source area, widen it to the project, or
-rewrite the effective prompt of an existing task.
-
-Preserve old manual area configurations and saved positions for history/rollback,
-but do not let them influence the new canonical map. Remove their editing
-controls from the automatic map. Add separate architecture presentation state
-and caches; no destructive conversion of existing preferences or project data.
-Negotiate old/new capabilities in both directions before adding request fields.
-
-## 4. Ordered implementation tickets
+## 4. Ordered tickets
 
 All tickets are **pending**. Implementation, scoped UI and independent review
-target for each is **GPT-6.1 Sol / High** as described above. Work on
-one observable implementation result at a time. Substeps with separate diffs
-receive their own fresh review; do not accumulate an unreviewable mega-change.
+target **GPT-6.1 Sol / High** (§1). Work on one observable result at a time.
+**Review granularity:** one fresh independent review per ticket-level result
+integrated to `main`. Substeps that touch process lifecycle, persistence or Git
+(SM00, SM01, SM03, SM08, SM09) are integrated and reviewed separately; other
+substeps may share their ticket's review.
 
-### SM00 — Contain inspection timeouts
+### Stage 0 — prerequisite
 
-**Result:** a slow map/diff/preflight read cannot stop unrelated sessions.
-**Depends on:** nothing; this is the existing release blocker.
+#### SM00 — Contain inspection timeouts
+
+**Result:** a slow map, changes, diff or merge-preflight read cannot stop
+unrelated sessions. **Depends on:** nothing. Also release blocker 1 in
+[the release review](PUBLIC_RELEASE_REVIEW_OCT12.md).
 
 Start in `RuntimeClient.swift`, `InspectionQueue.swift`, `server.rs` and existing
-timeout/inspection tests. Classify exact observational methods; retain wire
-reservations after local timeout until completion/disconnection; bound both
-in-flight and expired requests. Preserve uncertain-outcome rules for mutations.
-Do not simply increase deadlines or make every operation freely retryable.
+timeout/inspection tests. Extend the existing activity/workspace non-fatal
+pattern to the observational methods `project.map`, `project.graph*`,
+`session.changes`, `session.diff` and `session.integration.preflight`. A timed-out
+request keeps its wire reservation and queue slot until its reply or
+disconnection, and counts toward the pending cap. Mutations keep uncertain-outcome
+rules. No deadline increases or blanket retries. The `session.start` launch
+timeout is release blocker 2 and is not in scope here.
 
-**Pass:** delayed/late replies, repeated refresh, queue saturation, navigation
-cancellation and malformed inspection payloads behave as specified; concurrent terminal
-input/resize/explicit stop remain usable; an inspection timeout never calls the
-runtime-wide failure path. Include process ownership and shutdown/restart cases.
-Keep actual runtime EOF/corrupt transport distinct from a bad inspection result;
-do not silently accept a broken control protocol to make this test pass.
+**Pass:** delayed and late replies, repeated refresh, a saturated queue,
+navigation cancellation and malformed inspection payloads behave as specified.
+Two concurrent disposable sessions keep terminal input, resize and explicit stop
+working throughout. An inspection timeout never calls the runtime-wide failure
+path. Real runtime EOF or corrupt transport still fails as a dead connection.
+Include shutdown/restart cases.
 
-### SM01 — Freeze the canonical contract and independent oracle
+### Stage 1 — first useful map, as an opt-in preview
 
-**Result:** Swift/Rust agree on typed facts, evidence, contexts and revisions.
-**Depends on:** none; complete before downstream implementation.
+#### SM01 — Qualify the layout helper
 
-Add the versioned model/protocol and hand-authored fixtures. Seed them from the
-pinned seven-repo corpus and five proof-obligation cases, then finish the source
-binding/negative expectations before implementing each adapter. Put permanent
-small regression fixtures in Atlas's normal test locations; corpus checkouts and
-temporary oracle/probe artifacts stay in helpatlas.
+**Result:** a signed, hardened helper lays out hand-authored overview and focus
+scenes deterministically, can be killed and restarted, and a written decision
+selects ELK or the fallback. **Depends on:** nothing in the analysis path; may
+start after SM00.
+
+Define the scene-layout input v1 (nodes with size bins, hierarchy, ports, edges
+with label bins) independently of the fact schema. Fixtures: the research FastAPI
+compact overview, one focus scene, the synthetic 30-system summary, and hostile
+inputs (deep nesting, oversized counts, dangling endpoints, non-finite numbers).
+Integrate pinned ELK with JavaScriptCore in the helper; add build, embedding and
+signing configuration. Determine whether JavaScriptCore needs a JIT entitlement
+under the hardened runtime and keep any such entitlement on the helper only.
+Record the JavaScriptCore/macOS build in the view key. Measure helper start time
+(the bundle is 1.6 MB), peak memory and per-scene latency. Add the EPL-2.0 notice
+and a source-availability statement. Do not copy the research timer shim.
+
+**Pass:** validated finite geometry; nested ports and labels; self, cyclic and
+shared edges; no node/label overlap on the fixtures; repeat and cross-process
+geometry equality; kill/restart without affecting a concurrent disposable
+session; packaged signature/notice checks; compact FastAPI scene meets the
+readability target. After two bounded attempts without a new diagnosis, record
+the blocker and compare Graphviz and a compound extension of the current native
+layout on the same fixtures.
+
+#### SM02 — Freeze the contract and the slice oracle
+
+**Result:** Swift and Rust agree on facts, evidence, contexts, revisions and the
+refresh/read protocol, and source-reviewed expectations exist for the first slice.
+**Depends on:** none (may precede or follow SM01).
+
+Add the versioned model, codecs, validation and a short protocol document.
+Write the oracle for the cases this stage must handle, not every corpus repo:
+
+- **FastAPI default Compose context:** proxy, db, adminer, backend, mailpit,
+  playwright as declared services; proxy → backend and proxy → adminer routes;
+  backend → db configured `DATABASE_URL`; backend → mailpit configured
+  `SMTP_HOST` (override); playwright → backend configured `PLAYWRIGHT_BASE_URL`;
+  frontend packaged into and served by backend; private router conditional on
+  `FASTAPI_ENV == "development"`. **Forbidden:** a separately deployed frontend
+  service; adminer → db; any edge from `depends_on`; any substituted `.env` value;
+  any engine → db arrow that assumes the validator preserves the host.
+- **`compose.yml`-only and `compose.deploy.yml`:** listed separately, unmerged.
+- **ripgrep:** custom `rg` binary path and local crate path dependencies;
+  optional/target predicates kept; no web tiers.
+- **Atlas:** app/library/binary targets; app → `atlas-runtime` embedding shown as
+  unresolved because it is scripted.
+- **Synthetic negatives:** a `database` folder with no datastore, an unused
+  dependency, unrelated `get` functions, ambiguous hosts, mutually exclusive
+  profiles, cycles, symlinks/gitlinks, raw/Unicode paths, an infrastructure-only
+  repo and an unsupported-language repo.
+
+Permanent fixtures live in Atlas's normal test locations as minimal reductions
+with license attribution, or synthetic equivalents. Corpus checkouts stay in
+helpatlas. Online Boutique and other stacks get their oracle in their own ticket.
 
 **Pass:** round-trip and rejection tests cover IDs, byte-safe paths, bounds,
-invalid/cyclic containment, dangling proof references, incompatible conditions
-and mixed protocol versions. The expected answers are source-reviewed, not
-snapshots copied from the future extractor. Equivalent repo roots produce equal
-canonical identities after removing the project envelope.
+cyclic containment, dangling proof references, incompatible conditions and mixed
+protocol versions. Expected answers come from source review, not extractor
+output. Equivalent roots produce equal canonical identities.
 
-### SM02 — Capture bounded deterministic inputs
+#### SM03 — Inventory, analysis lane and publication
 
-**Result:** unchanged admitted input produces the same captured inventory/profile.
-**Depends on:** SM01.
+**Result:** each project gets a deterministic inventory-only architecture
+publication through refresh/read, produced by the owned worker without using the
+inspection lane. **Depends on:** SM00, SM02.
 
-Reuse safe inventory/Git-reading components in `code_map.rs`, `review.rs` and
-`graph_index.rs`; keep new publication semantics separate. Define deterministic
-file/byte/configuration/AST-work budgets and typed exclusions. Preserve independent
-declaration work when source parsing is unsupported or oversized.
+Implement inventory admission (§3.2) reusing the constrained Git reader with
+global excludes disabled; the one-shot worker mode; deterministic budgets; the
+end-of-run consistency check; the pure per-file extraction cache; job
+coalescing; atomic publication retaining the last complete one; and the
+protocol. Reuse framing and child-process ownership patterns from the existing
+supervisor where their contracts fit. Keep caches separate from session records.
 
-**Pass:** shuffled traversal, changed mtimes, relocated checkout and cold/warm
-inputs match; source edits/renames/deletes/ignore changes invalidate correctly.
-Fixtures cover symlinks, gitlinks, raw/Unicode paths, binaries, malformed config,
-oversized files and source changes during capture. Sentinel hooks/build scripts
-never execute. Cancellation cannot become a completed semantic omission.
+**Pass:** shuffled traversal, changed mtimes, relocated checkout, cold/warm cache
+and different global excludes give identical publications. Edits, renames,
+deletes and repository ignore changes invalidate correctly. Symlinks, gitlinks,
+raw/Unicode paths, binaries, malformed config, oversized files and edits during
+capture are covered. Sentinel hooks/build scripts never execute. Worker
+kill/crash/hang/out-of-memory, superseded generations, malformed worker output
+and refresh storms keep the last publication and leave concurrent session
+controls, changes/diff inspections and any project/session/workspace unchanged.
 
-### SM03 — Add owned background analysis and immutable snapshots
+#### SM04 — Package, target and workspace declarations
 
-**Result:** indexing progresses behind a responsive, bounded snapshot API.
-**Depends on:** SM00–SM02.
+**Result:** web, Python, Rust and Swift/Xcode projects show declared packages,
+targets and binaries instead of folder boxes. **Depends on:** SM03.
 
-Add the trusted index-worker mode, job ownership/coalescing, short RPCs and atomic
-publication. Start with an honest inventory-only publication, not a large
-framework implementation. Reuse framing and process-management components where
-their ownership contracts fit. Keep caches separate from session records.
+Substeps: (a) `package.json` workspaces and Python project metadata, including uv
+workspaces; (b) Cargo workspace members, `[[bin]]`, path dependencies and
+optional/target predicates; (c) a literal `Package.swift` subset and Xcode
+`project.pbxproj` targets, products and build phases, with script phases recorded
+as opaque declared outputs. Ambiguous globs, dynamic settings and conditions stay
+explicit. Reuse existing parsers without their timing-dependent publication.
 
-**Pass:** cancel/crash/hang/restart tests retain the last complete snapshot;
-superseded results never publish; malformed output is contained; refresh storms
-remain bounded; concurrent session controls keep working. Interrupted publication
-cannot leave mixed-generation pages or alter a project/session/workspace.
+**Pass:** FastAPI frontend/backend packages; ripgrep `rg` binary and local
+crates; Atlas app, AtlasCore, Terminal and `atlas-runtime` with embedding
+unresolved; a directory named `api` or `database` creates nothing.
 
-### SM04 — Establish useful package/workspace structure
+#### SM05 — Native preview of the systems map
 
-**Result:** web, Python and Rust projects show declared modules/targets instead of
-only folder boxes. **Depends on:** SM01–SM03.
+**Result:** with a "Systems map (preview)" option enabled, every project shows the
+deterministic overview and focus scenes for whatever its publication contains,
+with outline, inspector evidence and honest states. The legacy map stays the
+default and unchanged. **Depends on:** SM01, SM03, SM04.
 
-Implement the adapter contract and bounded JSON/TOML declarations for package.json
-workspaces, Python project metadata and Cargo workspace/target/path dependencies.
-Keep ambiguous globs, optional dependencies, build conditions and dynamic settings
-explicit. Split the format adapters into small reviewed changes. Reuse existing
-parsers without importing timing-dependent old graph publication behavior.
+Implement the projection as testable model code: occurrence/parent selection,
+four-child previews from the containment tree, remaining counts, context filter,
+typed aggregation, ingress markers and boundary ports. Integrate through
+AtlasCore workspace state, `WorkspaceModel`, `WorkspaceCanvasModel`, graph views
+and the inspection coordinator. Separate all-project packing from each project's
+canonical coordinates. Read-only: no structural editing or node dragging.
 
-**Pass:** the FastAPI frontend/backend packages and ripgrep's custom `rg` binary
-path/local crate references are correct. Optional/conditional dependencies remain
-conditional. A directory named `api`/`database` alone creates no service/datastore.
+**Pass:** every drawn item traces to canonical facts; aggregation loses no
+direction, type or context; hidden content is discoverable; source order,
+project UUIDs, sessions and navigation history do not change scene payloads.
+Model/navigation tests and a build pass. User-owned acceptance covers readable
+text, click targets, trackpad behavior, framing, blank-space deselection,
+Escape, input ownership and keyboard/VoiceOver outline access; record it as
+pending until performed. Disabling the preview restores the legacy map exactly.
 
-### SM05 — Extract declared systems and build bindings
+#### SM06 — Deployment declarations and configured flows
 
-**Result:** the FastAPI base Compose context has proxy, backend, database and
-Adminer with correctly typed configuration relationships. **Depends on:** SM04.
+**Result:** the FastAPI preview shows its declared services, routes and
+configured connections from the oracle. **Depends on:** SM04, SM05.
 
-Add bounded Compose and literal Dockerfile stage/COPY/context parsing, with a
-pinned parser dependency and notices. Implement a documented subset of aliases,
-merges, profiles and symbolic interpolation. Keep startup ordering separate from
-connections. Resolve the backend image/source context and packaged frontend
-artifact declaration without executing a build. Add a separate, bounded Traefik
-Docker-label rule for the illustrated HTTP routes: prove provider enablement,
-router/service/port binding and supported conditions. Document any framework
-default used in the proof; do not invent routing from a proxy image name.
-[Traefik's service-assignment rules](https://doc.traefik.io/traefik/reference/routing-configuration/other-providers/docker/)
-cover the one-service label case; ambiguous multiple-service cases need explicit
-binding or an unresolved result. Keep Compose, Dockerfile and routing rules as
-separate reviewed substeps.
+Substeps, each with negative fixtures:
 
-**Pass:** no invented separately deployed frontend; no Adminer→DB traffic arrow
-from `depends_on` alone; no host `.env` expansion. Invalid/ambiguous URLs or
-overrides or proxy-service bindings withhold only the affected claim. YAML expansion/depth/output limits
-and configuration redaction have negative fixtures.
+- **(a) Compose:** default-context discovery and override merge for the
+  documented subset of merge rules, anchors/aliases with expansion limits,
+  profiles, symbolic interpolation, networks, published ports as ingress, and
+  configured endpoints. An endpoint resolves only when a URL-valued or
+  host-valued setting names a service in the same context and shared network.
+  `depends_on` is ordering only. Use a pinned parser dependency with notices and
+  depth/size/alias limits.
+- **(b) Dockerfile:** stages, `COPY`/`COPY --from`, `WORKDIR`, build context and
+  `.dockerignore`. Derive "image packages stage output at path P" and map image
+  paths back to source paths. `RUN` steps are opaque.
+- **(c) Traefik Docker labels:** provider enablement from the proxy's command
+  and socket mount, `exposedbydefault`, `traefik.enable`, router rule and
+  entrypoint, and the documented single-service assignment default.
+  Multiple-service ambiguity stays unresolved. [Traefik service assignment](https://doc.traefik.io/traefik/reference/routing-configuration/other-providers/docker/).
+- **(d) Technology catalog:** the pinned image catalog from §3.3.
 
-### SM06 — Prove the first code-level interaction slice
+**Pass:** the SM02 FastAPI oracle facts are present, the forbidden facts are
+absent, and malformed, ambiguous or templated inputs withhold only the affected
+claim. Redaction holds for `.env`-sourced and inline credentials.
 
-**Result:** FastAPI app/router/component relationships explain what the backend
-contains and expose their source proof. **Depends on:** SM04–SM05.
+#### SM07 — FastAPI code-level slice
 
-Add bounded Python binding/value-flow support and versioned FastAPI registration,
-frontend-serving and SQLModel/Pydantic rules. Start with app→API routers and
-conditional private routes. Add session/operation/storage chains only when the
-receiver and settings transformation are supported. Do not label the configured
-DB endpoint as a proven read/write operation while that chain is incomplete.
+**Result:** opening the backend shows its registration tree, served frontend and
+settings-bound database engine with source proof. **Depends on:** SM06.
 
-**Pass:** all designated critical FastAPI facts and zero forbidden facts;
-alias/shadowing/reassignment, unused imports, dynamic factories and changed
-validators break unsupported claims correctly. Every arrow's proof opens the
-right captured source. Coverage explains omissions in ordinary language.
+Bounded Python module/object binding (qualified imports, aliases, reassignment,
+shadowing) and versioned FastAPI rules: `include_router` with literal prefixes,
+`APIRouter(prefix=...)`, conditional registration displayed as text, and
+`app.frontend(path, directory=...)` bound to the SM06 packaged path through
+literal `Path` arithmetic. Pydantic-settings rule: a `BaseSettings` field binds to
+the same-named environment variable under the documented case rules. Link
+`create_engine(str(settings.DATABASE_URL))` and `SessionDep` to the setting
+identity. The validator is shown as an unanalyzed transformation. No read/write
+claims.
 
-### SM07 — Build deterministic overview and focus projections
+**Pass:** all oracle facts and zero forbidden facts. Alias, shadowing,
+reassignment, unused imports, dynamic factories, a non-literal prefix and a
+changed validator break exactly the dependent claims. Every arrow opens the
+right captured source. Coverage explains omissions in plain language.
 
-**Result:** a small evidence graph becomes an understandable systems/component
-diagram before rendering. **Depends on:** SM01 and representative SM05–SM06 facts.
+**Checkpoint A — preview:** SM00–SM07, plus the SM12 checks that apply to them,
+plus user acceptance of the preview on FastAPI, ripgrep and Atlas. The map stays
+opt-in.
 
-Implement occurrence/parent selection, four-component previews, remaining-child
-counts, context filters, typed edge aggregation, boundary ports and focused
-subgraphs in testable model code. Keep unresolved endpoints visible without
-connecting them to guessed implementations. Separate all-project packing from
-each repository's canonical coordinates.
+### Stage 2 — make it the default
 
-**Pass:** each rendered item traces to canonical facts; aggregation loses no
-direction/type/context distinction; cycles and shared modules stay explainable;
-source order, project UUIDs, active sessions and navigation history do not affect
-the scene's canonical payload. All hidden content remains discoverable.
+#### SM08 — Architecture task context
 
-### SM08 — Qualify the native layout helper
+**Result:** a new task can capture selected map entities as explicit context
+while old tasks keep theirs. **Depends on:** SM05.
 
-**Result:** a bounded, cancellable native helper returns deterministic valid
-geometry for overview and focus fixtures. **Depends on:** SM07 fixtures.
+Implement §3.6 through AtlasCore, `task_scope.rs` or an adjacent module,
+draft/session metadata, server launch validation, `NewTaskView`, `AtlasStore` and
+the inspector.
 
-Integrate pinned ELK with JavaScriptCore in the owned helper and add its build,
-embedding and signing configuration. Measure startup, peak memory, queue behavior
-and cancellation. Compare Node research/JSC/native geometry after normalization;
-shipping runtime must not depend on Node. Do not copy the research host shim as
-the production implementation.
+**Pass:** preserved-data migration; draft retry/idempotency; restart;
+stale/deleted entity; foreign publication; oversized input; old/new
+client-runtime combinations. The same saved draft always launches with the same
+captured context. Ordinary task creation still works when analysis is
+unsupported.
 
-**Pass:** finite/bounded validated output, nested ports/labels, self/cyclic/shared
-connections, collision checks and repeat/cross-process geometry equality;
-worker kill/restart leaves sessions alive; hardened helper/signature and packaged
-license checks pass. The compact FastAPI scene meets the readability target.
-Retain concrete failures; use the bounded alternative-engine gate if necessary.
+#### SM09 — Default switch, refresh and upgrade
 
-### SM09 — Integrate the native map and navigation
+**Result:** the systems map becomes the default view, refreshes on change, and a
+preserved-copy upgrade loses nothing. **Depends on:** SM07, SM08 and the user's
+answer to open decision 2.
 
-**Result:** the user can understand, enter, inspect and leave nested components
-without losing their place or disrupting a session. **Depends on:** SM03, SM07–SM08.
+Watcher events are hints, with periodic reconciliation and debounce, reusing the
+existing graph-index watcher pattern. Move the legacy map to the agreed lens.
+Preserve old area configurations and positions without applying them to the new
+map.
 
-Integrate through AtlasCore workspace state and the relevant `WorkspaceModel`,
-`WorkspaceCanvasModel`, graph views and inspection coordinator. Keep models
-testable without launching the production app. Deliver overview, focus,
-breadcrumbs, child cues, outline/search, evidence inspector and coherent loading,
-partial, stale and failure states. Disable manual structural editing in this map.
+**Pass:** cold, warm, restart and relocated runs, and two edit histories reaching
+the same content, give identical publications and geometry. A comment-only edit
+refreshes proof without moving the diagram. Projects, scopes, sessions, baselines
+and workspace ownership survive a preserved-copy upgrade and a cache wipe.
+Release checklist items about node dragging and gap compaction are updated for
+the new default.
 
-**Pass:** navigation/model tests plus a build; bounded isolated UI checks or user
-acceptance for readable text, large click targets, native trackpad behavior,
-focus/All Projects framing, blank-space deselection, Escape, text-input ownership
-and keyboard/VoiceOver outline access. Actual UI acceptance stays pending until
-performed; rendering/build success alone does not establish it.
+**Checkpoint B — default map:** SM08–SM09 plus their SM12 checks and user
+acceptance.
 
-### SM10 — Bridge architecture selection into task creation safely
+### Stage 3 — breadth
 
-**Result:** a new task can capture the selected component as explicit context
-while old tasks retain their original context. **Depends on:** SM01, SM03, SM09.
+#### SM10 — Native app and CLI/library maps
 
-Implement the separately negotiated architecture context through AtlasCore,
-`task_scope.rs` or an adjacent new module, draft/session metadata, server launch
-validation, `NewTaskView`, `AtlasStore` and inspector display. Keep the legacy
-field and effective-prompt history unchanged. No silent area-ID conversion.
+**Result:** Atlas and ripgrep show useful, honest maps beyond web apps.
+**Depends on:** SM04, SM05.
 
-**Pass:** preserved-data migration, draft retry/idempotency, restart, stale/deleted
-entity, foreign publication, oversized input and old/new client-runtime cases.
-The same saved draft always launches with the same captured context. Ordinary
-project task creation remains available if architecture analysis is unsupported.
+Add a Swift rule for `Process` launches whose executable comes from
+`Bundle.url(forAuxiliaryExecutable:)` with a literal name, producing "launches
+auxiliary executable atlas-runtime". Bind it to the Cargo binary only through a
+declared, non-script link; Atlas's current script-based embedding stays
+unresolved and says why. Add pipe/storage construction rules only where source
+proves them. No special cases for Atlas directory names.
 
-### SM11 — Finish incremental convergence and upgrade behavior
+**Pass:** Atlas targets, the launch relation and the explicit unresolved binding;
+ripgrep CLI/crate structure without web tiers; source-proof and determinism
+checks; the user can explain each map from it.
 
-**Result:** edits/reopen/upgrade converge to the clean map while preserving data.
-**Depends on:** SM02–SM10.
+#### SM11 — Distributed services without guessing
 
-Complete dependency-aware invalidation, negative dependency tracking, bounded
-cache retention/eviction and presentation migration. Preserve old area/manual
-layout data without applying it to the new automatic scene. Test worker
-interruption and the immutable publication pointer around persistence boundaries.
+**Result:** Online Boutique explains at least one complete cross-service
+interaction. **Depends on:** SM05, SM06.
 
-**Pass:** cold/warm/restart/relocated and two converging edit histories produce
-identical completed facts/geometry. Comment-only edits refresh proof without
-unnecessary layout movement. Existing projects, scopes, sessions, baselines and
-workspace ownership survive a preserved-copy upgrade and cache removal/rebuild.
+Write its oracle first. Substeps: (a) Skaffold artifacts (image → context) and
+the manifests source, including a literal Kustomize `resources` subset with no
+patches, overlays or components; concrete Deployment, Service and selector
+resolution; (b) Go package-scoped, field-based flow: enumerate every write to a
+struct field; accept only literal env names, `os.Getenv`, and helper summaries
+for small local functions such as `mustMapEnv` and `mustConnGRPC`; then a
+qualified generated client call such as
+`NewProductCatalogServiceClient(conn).ListProducts`, with checked-in generated
+code as interface evidence.
 
-### SM12 — Validate native-app and library maps
+**Pass:** frontend → productcatalogservice `ListProducts` has a reviewable chain
+from env value through Service selector and Skaffold context to the server
+registration. An unused proto, a colliding name, an unmatched namespace, a dynamic
+helper, an extra unresolved field write or a missing binding cannot create the
+edge. The loadgenerator stays outside the Kustomize context. Large service maps
+stay navigable.
 
-**Result:** Atlas and ripgrep demonstrate that the design is useful beyond web
-apps. **Depends on:** SM04 and SM07–SM11.
+### Stage 4 — qualify and release
 
-First add literal SwiftPM/Xcode target/product/source membership in a separate
-reviewed adapter change. Then add reusable, resolved native process/pipe and
-local-storage construction rules for the Atlas snapshot where source proves
-them. Do not special-case Atlas directory names or infer an IPC connection from
-a module import. Keep the CLI/library dependency view first-class.
+#### SM12 — Scale, accessibility and capability claims
 
-**Pass:** correct native targets/components and the designated proven interaction;
-unresolved packaging/call bindings remain explicit. ripgrep has CLI/crate
-structure with no fake web tiers. Both cases pass source-proof, determinism and
-human comprehension checks appropriate to their supported capability level.
+**Result:** measured limits and a truthful support matrix for the accepted
+checkpoint. **Depends on:** the tickets in that checkpoint.
 
-### SM13 — Validate distributed services without guessing
+Run the corpus and synthetic negatives, plus a larger monorepo and a
+generated-heavy case when disk allows. Measure inventory and analysis time,
+worker peak memory, cache size, added control latency during analysis, helper
+latency and pan/zoom on the documented Apple Silicon host. Review copy against
+real partial, unresolved and failed states.
 
-**Result:** Online Boutique explains at least one complete, evidenced cross-service
-interaction. **Depends on:** the shared model, bindings, contexts and renderer.
+**Pass:** all critical oracle facts and zero forbidden ones; convergence
+matrix; no obstructing geometry in accepted scenes; actual keyboard, VoiceOver
+and minimum-window results. The 30-second comprehension check is the user's
+recorded acceptance on the representative cases, not a usability study; record
+misses and fix their cause.
 
-Implement two bounded changes: (a) concrete Kubernetes resources plus Skaffold
-image/source mappings; (b) Go environment/receiver/local-helper flow and a
-qualified gRPC client operation, with checked-in binding/protobuf evidence.
-Resolve Service ports/selectors and deployment context explicitly. Keep optional
-service/configuration variants distinct.
+#### SM13 — Release the accepted map checkpoint
 
-**Pass:** frontend→ProductCatalog `ListProducts` has a reviewable proof chain.
-An unused proto, colliding service name, unmatched namespace, dynamic helper,
-missing binding or stale/contradictory interface cannot manufacture the edge.
-Larger service maps remain navigable and do not attempt to fit all nested text.
+**Result:** one source-matching candidate with accurate support, privacy and
+install documentation. **Depends on:** SM12 and the existing release gates.
 
-### SM14 — Qualify scale, accessibility and capability claims
+Run the frozen-candidate backend/CLI/migration regression, the accepted UI and
+provider journeys, independent source/artifact review, dependency notices
+including ELK and the Compose/YAML parser, signing/notarization and
+preserved-data installation. Release blockers in
+[the release review](PUBLIC_RELEASE_REVIEW_OCT12.md) remain separate. No push,
+publication or production launch without explicit instruction.
 
-**Result:** publish measured limits and a truthful support matrix for the accepted
-map checkpoint. **Depends on:** the tickets included in that checkpoint.
+**Pass:** the candidate's exact identity matches the passing evidence;
+human/credential gates not performed stay pending and block a release-ready
+claim.
 
-Run the pinned corpus and synthetic negatives, then add an infrastructure-only
-fixture, unsupported-language fixture and larger monorepo/generated-heavy case
-when storage permits. Measure indexing latency, memory, cache size, control
-latency and visible-scene pan/zoom on the documented Apple Silicon host. Review
-labels/errors with actual partial/unknown/failed states.
+## 5. Checkpoints and expansion
 
-**Pass:** all critical oracle facts; zero forbidden connections; convergence
-matrix passes; accepted projections have no obstructing node/label geometry;
-users can identify main systems, one supported interaction and its proof in
-roughly 30 seconds on the small representative cases. Record unsuccessful
-answers and fix the cause. VoiceOver/keyboard/minimum-window checks need actual
-results, not inferred accessibility from an element tree.
-
-### SM15 — Release the accepted map checkpoint
-
-**Result:** one source-matching candidate with accurate support/privacy/install
-documentation. **Depends on:** SM14 and the existing release gates.
-
-Run the required frozen-candidate backend/CLI/migration regression and accepted
-UI/provider journeys. Complete independent source/artifact review, current build,
-dependency notices, signing/notarization and preserved-data installation checks.
-Retain the independent launch/provider/packaging blockers in
-[the release review](PUBLIC_RELEASE_REVIEW_OCT12.md); map work does not resolve
-them implicitly. No push, publication or production launch without the user's
-explicit instruction.
-
-**Pass:** the candidate's exact source/artifact identity matches the passing
-regression, migration, review and performed acceptance evidence; signing,
-notarization/stapling and installation checks are verified on that artifact.
-Unperformed human/credential-dependent gates remain pending and prevent a
-release-ready claim. Preparing an accepted candidate does not authorize publication.
-
-## 5. Delivery checkpoints and expansion
-
-**Checkpoint A — useful local map:** SM00–SM11 plus the relevant SM14 checks.
-FastAPI provides the first complete declaration-to-components-to-native-diagram
-slice; package/workspace and truthful fallback behavior serve other repos.
-Keep it a development preview until data preservation and UI acceptance pass.
-
-**Checkpoint B — representative map release, recommended:** add SM12 and SM13,
-then SM14–SM15. Atlas/native, ripgrep/CLI, FastAPI/full-stack and Online
-Boutique/distributed demonstrate distinct repo shapes. The recommendation is a
-map-quality target, not an instruction to reopen every historical release
-feature or silently make all future language adapters pre-release requirements.
-The user may ship the narrower accepted capability set with honest limits.
-
-**Expansion queue — one adapter at a time:**
-
-| Next family | Start with | Add only with a complete proof chain |
+| Checkpoint | Tickets | Meaning |
 | --- | --- | --- |
-| TypeScript/JavaScript frameworks | package/workspace and existing syntax support | Express/Fastify/Next routes, client operations, stores and workers; preserve server/client/build distinctions. |
-| JVM | Maven modules and literal Gradle declarations | Spring endpoint, DI and repository calls with profile conditions; qualify against Petclinic. |
-| .NET | csproj/solution references | ASP.NET endpoints, supported DI and storage operations; qualify against eShopOnWeb. |
-| PHP/Ruby | Composer and literal package/autoload/route declarations | Laravel/Rails framework bindings without evaluating application config. |
-| Other Python/Go/Rust apps | Existing language bindings plus entry/build declarations | Framework-specific handlers, client operations and supported async/message APIs. |
-| C/C++ and additional native stacks | CMake/Bazel literal declarations and supplied compilation metadata | Qualified interface/process/device/storage bindings; no implicit compiler/build execution. |
-| Data, messaging and infrastructure | SQL schemas, OpenAPI/AsyncAPI/protobuf, concrete resource declarations | Query, producer/consumer and resource bindings; never treat a schema as evidence of a caller. |
+| A — preview | SM00–SM07 | Opt-in map. FastAPI shows deployment-level flows and its backend internals; every repo gets declarations or honest structure. |
+| B — default | + SM08–SM09 | The systems map is the default view; tasks can be scoped from it; upgrade is safe. |
+| C — representative | + SM10–SM11 | Native app, CLI/library, full-stack and distributed shapes each demonstrated. |
+| Release | + SM12–SM13 | Only if the user chooses to ship a map checkpoint with a release. |
 
-Each extension declares its supported subset/version, adds independent positive
-and negative examples, passes deterministic/provenance/convergence tests and
-updates coverage documentation. Broad import support is a platform capability;
-complete runtime-flow inference for arbitrary code is not a release claim.
+What Checkpoint A's arrows mean, honestly: proxy routes, configured endpoints and
+packaging/serving between systems, plus registration inside the backend.
+Code-level reads/writes and client calls arrive with later adapters (SM11 and the
+expansion queue).
 
-Third-party plugins are deferred. Keep the adapter boundary suitable for a later
-pinned, explicit, isolated plugin host; do not add native dynamic-library loading
-or repository-installed plugins now. AI is also deferred. If later evaluation
-shows a real explanation gap, an opt-in summary over proven facts can be added
-without changing the canonical graph or making it require network access.
+**Expansion queue, one adapter at a time.** Each declares its subset/version,
+adds positive and negative fixtures, passes determinism/provenance tests and
+updates coverage.
 
-## 6. Verification and execution discipline
+| Family | Start with | Add only with a complete proof chain |
+| --- | --- | --- |
+| TypeScript/JavaScript | existing syntax support, workspaces | Express/Fastify/Next routes, generated OpenAPI clients with literal paths and same-origin base URLs, stores, workers |
+| JVM | Maven, literal Gradle | Spring endpoints, DI, repositories with profile conditions (Petclinic) |
+| .NET | csproj/solution references | ASP.NET endpoints, supported DI and storage (eShopOnWeb) |
+| PHP/Ruby | Composer, literal routes | Laravel/Rails bindings without evaluating config |
+| Python/Go/Rust beyond the slice | existing bindings | framework handlers, client operations, async/message APIs |
+| C/C++ and other native | literal CMake/Bazel, supplied compile metadata | interface/process/storage bindings, no build execution |
+| Data, messaging, infrastructure | SQL, OpenAPI/AsyncAPI/protobuf, concrete resources | query, producer/consumer and resource bindings; a schema is never a caller |
 
-For each implementation change: define the result/checks, implement, run affected
-unit/integration suites and an applicable build, obtain the required fresh Sol
-review of the frozen diff/evidence, repair findings, integrate locally, and
-update the worktable. Reviewers use a fresh context and inspect source; they do
-not duplicate unchanged full suites automatically. One concise handoff records
-commit, commands/results, review and unperformed checks. Documentation-only
-changes need link/diff checks rather than builds.
+A FastAPI candidate for the TypeScript row: the SPA's generated client uses
+literal `/api/v1/...` paths with `baseURL` from `VITE_API_URL ?? ""`, and the
+Dockerfile sets `ARG VITE_API_URL=` empty, so calls are same-origin to the serving
+backend. That is a plausible proof chain, not a v1 commitment.
 
-Test matrix required across the accepted checkpoint:
+Third-party plugins and AI stay deferred. Keep the adapter boundary suitable for
+a later pinned, isolated plugin host. Any future AI summary works over proven
+facts and never changes the canonical graph or requires network access.
 
-- **Truth:** all designated critical facts and zero forbidden relationships in
-  source-reviewed fixtures. Distinguish inventory coverage from semantic recall.
-- **Determinism:** cold/warm/restart/relocated input, shuffled work completion,
-  changed mtimes, converging edit histories, profile/adapter upgrades and stable
-  per-project geometry with different session/workspace presentation state.
-- **Safety:** no repository-code execution; bounded malformed inputs; no source
-  mutation; worker timeout/crash/cancel isolation; no task/session data loss;
-  mixed protocol versions and stale proof rejection.
+## 6. Verification discipline
+
+For each change: define the result and checks, implement, run affected
+unit/integration suites and an applicable build, get the fresh Sol review at the
+granularity in §4, repair, integrate locally and update the worktable. Reviewers
+inspect source and do not rerun unchanged full suites by default. Documentation
+changes need link/diff checks only.
+
+Required across an accepted checkpoint:
+
+- **Truth:** critical facts present, forbidden facts absent, inventory coverage
+  reported separately from semantic recall.
+- **Determinism:** cold/warm/restart/relocated, shuffled completion, mtime-only
+  changes, different global Git excludes, converging edit histories, version
+  bumps changing the right identity, and stable geometry regardless of sessions.
+  Geometry equality is asserted per JavaScriptCore version; run a cross-version
+  check when a macOS update is available.
+- **Safety:** no repository code execution, no `.env` substitution, bounded
+  malformed input, no source mutation, worker and helper failure isolation, no
+  task/session loss, mixed protocol versions and stale-proof rejection.
 - **Usability:** readable first view, visible hidden children, source drill-down,
-  accurate edge meaning, working Back/All Projects, keyboard/input ownership,
-  small windows and accessible non-canvas navigation.
-- **Performance:** measure before advertising. Starting targets from the research
-  plan are a structural view around 1 second and supported full view around
-  5 seconds for roughly 2,500 eligible files/25 MiB; 60 fps for an accepted visible
-  scene; less than 50 ms p95 added terminal/control latency; initial 256 MiB
-  per-worker memory target. These are gates to test/revise, not proven results.
-  Larger 25,000-file/250 MiB cases require an explicit bounded profile; do not
-  silently remove the current inventory/scan limits to meet a size claim.
+  accurate arrow meaning, Back/All Projects, input ownership, small windows,
+  accessible outline.
+- **Performance targets to measure, not promises:** structure about 1 s and the
+  supported view about 5 s for roughly 2,500 files/25 MiB; under 50 ms p95 added
+  terminal/control latency during analysis; 60 fps for an accepted visible scene;
+  a starting 256 MiB worker memory target. Larger repositories need an explicit
+  profile; do not silently remove existing limits.
 
-**Storage precondition:** this analysis observed only about 235 MiB free at its
-start. Recheck space before builds, worker integration or larger corpus work.
-Use the existing scoped build/evidence locations and helpatlas for new helpers.
-If there is insufficient capacity, record the exact blocked check; do not delete
-unrelated projects, user files or retained release evidence. No large dependency
-installation/build was performed during this follow-up analysis.
+**Storage:** about 432 MiB was free during this review. Recheck before builds,
+helper integration or corpus work. If space is insufficient, record the blocked
+check. Never delete unrelated projects, user files or retained release evidence.
 
-## 7. Start a later Sol implementation session after plan review
+## 7. Starting the implementation session
 
-Use this prompt only after Claude has delivered the plan review and the user
-resumes implementation. Read the revised plan/worktable rather than treating
-the pre-review ticket sequence as frozen:
+Use this prompt when the user resumes implementation:
 
-> Execute `docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md`. I select GPT-6.1 Sol / High
-> for all SM tasks and their reviews, extending my existing override to this plan.
-> Read AGENTS.md and WORKTABLE.md, then start with SM00:
-> contain inspection timeouts without interrupting sessions. Work one observable
-> result at a time, run the affected checks, obtain the required fresh independent
-> review and integrate locally before advancing. Keep application changes in
-> Documents/atlas and test repos/helpers in Documents/helpatlas. Preserve the
-> local, automatic, evidence-only and deterministic map contracts. Record real
-> UI acceptance and storage/credential blockers honestly. Do not push, publish,
+> Execute `docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md` (revised by the Claude review).
+> I select GPT-6.1 Sol / High for all SM tasks and their reviews, extending my
+> existing override to this plan. Read AGENTS.md and WORKTABLE.md, then start with
+> SM00: contain inspection timeouts without interrupting sessions. Work one
+> observable result at a time, run the affected checks, obtain the required fresh
+> independent review and integrate locally before advancing. Keep application
+> changes in Documents/atlas and test repos/helpers in Documents/helpatlas.
+> Preserve the local, automatic, evidence-only and deterministic map contracts.
+> Ask me the two open decisions in §1 when their tickets arrive. Record real UI
+> acceptance and storage/credential blockers honestly. Do not push, publish,
 > launch production or expand the release scope implicitly.
 
-This planning turn starts none of those implementation tickets. The next session
-reviews and revises the plan with Claude, then reports back without implementing.
-A later implementation session must inspect current source/status before applying
-the baseline assumptions.
+A later session inspects current source and status before relying on the
+baselines above.
+
+## 8. Mapping from the pre-review ticket IDs
+
+| Pre-review | Revised | Change |
+| --- | --- | --- |
+| SM00 | SM00 | Scope made exact; follows the existing non-fatal pattern; `session.start` excluded. |
+| SM08 | SM01 | Moved first after SM00; scene schema decoupled; JIT entitlement, JavaScriptCore version and EPL notice added. |
+| SM01 | SM02 | Oracle narrowed to the slice; FastAPI expectations corrected for the default Compose context. |
+| SM02 + SM03 | SM03 | Merged; one-shot worker; separate lane; repository-local ignores; pure per-file cache. |
+| SM04 + SwiftPM/Xcode part of SM12 | SM04 | Swift/Xcode declarations moved earlier because Atlas is a primary target. |
+| SM07 + display part of SM09 | SM05 | First visible result, as an opt-in preview. |
+| SM05 | SM06 | Override merge, `.env` policy, network resolution, technology catalog. |
+| SM06 | SM07 | Binds to setting identity; validator not assumed; no read/write claims. |
+| SM10 | SM08 | Now a prerequisite for the default switch rather than for any display. |
+| SM11 + rest of SM09 | SM09 | Default switch, watcher refresh and upgrade; incremental resolution deferred. |
+| SM12 | SM10 | Explicit unresolved embedding for Atlas. |
+| SM13 | SM11 | Kustomize subset; field-based Go flow made concrete. |
+| SM14 | SM12 | Comprehension check reframed as user acceptance. |
+| SM15 | SM13 | Unchanged in intent; release coupling is the user's decision. |

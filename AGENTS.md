@@ -4,27 +4,16 @@
 
 [docs/WORKTABLE.md](docs/WORKTABLE.md) tracks the current task, phase, next action and what is waiting on the user. When the user says "keep working", "continue" or similar without further instructions, follow its **How to resume** steps. Update it before ending each chat.
 
-## Current priority — Claude plan review before implementation
+## Systems-map plan — reviewed
 
-The user's latest October 12 instruction is to open a fresh **Claude** session
-to thoroughly review the systems-map plan and make necessary modifications before
-continuing. Read [the review handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md), then
-review/revise [the execution plan](docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) against
-the source, pinned research and settled user decisions. The next action is this
-review, **not SM00 implementation or the release campaign**. This instruction
-supersedes conflicting continuation/bootstrap steps below while review is pending.
-
-Claude is explicitly selected for this documentation/planning review; its exact
-version/effort was not specified. The older Sol / High implementation/review tags
-do not apply to this review or require a model-confirmation question. Do not
-delegate the requested review back to Sol. Record actual model metadata only
-when known. This does not waive future independent implementation reviews.
-
-Modify the plan as necessary, record findings and update the worktable. Finish
-with the revised plan; leave application implementation unstarted in the review
-session. Do not start a persistent goal, launch apps/providers or resume the old
-campaign for this task. After delivering the review, retire this pending-review
-section and update the next action so later sessions do not repeat it.
+The October 12 Claude plan review is delivered. The authoritative plan is
+[the revised execution plan](docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md); findings are
+in [the review](docs/REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md). Do not repeat the review.
+[The handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md) is historical context only.
+When the user resumes implementation, follow the worktable's next action: start
+with SM00, which is also release blocker 1, under the plan's Sol / High tags and
+the release-first rules below. Ask the plan's two open user decisions when their
+tickets arrive.
 
 ## Release-first execution — current user direction
 

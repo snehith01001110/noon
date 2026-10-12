@@ -1,12 +1,12 @@
 # Atlas graph workspace implementation
 
-> Latest user direction: [Claude reviews and revises the systems-map plan](CLAUDE_REPO_MAP_REVIEW_HANDOFF.md)
-> before implementation. This documentation/planning review takes precedence over
-> older continuation/model directions below; all SM implementation remains pending.
+> Systems-map plan review complete: [revised execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)
+> and [Claude review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md). All SM implementation
+> remains pending; the worktable gives the next action.
 
 > Current release scope and execution order are in [WORKTABLE.md](WORKTABLE.md), revised from the completed user interview. Older implementation/status/next-action entries below remain historical evidence, not the active queue. User-owned UI testing and the release-first rules in [AGENTS.md](../AGENTS.md) supersede old automatic GUI and blanket repeated-gate procedures.
 
-> October 12 systems-map redesign: use [the Sol execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)
+> October 12 systems-map redesign: use [the revised execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)
 > for the new SM contracts/model tags and [the research plan](REPO_SYSTEMS_MAP_PLAN.md)
 > for rationale. Its automatic, evidence-only nested-map direction supersedes
 > historical manual-area/agent-grouping proposals for this redesign. No SM task

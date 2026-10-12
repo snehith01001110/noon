@@ -1,5 +1,10 @@
 # Claude handoff — review the systems-map plan before implementation
 
+> **Historical — review delivered October 12, 2026.** See
+> [the Claude review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md) and
+> [the revised execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md). Do not repeat
+> this review; the instructions below record the request as it was given.
+
 **Current task: independent plan review and revision. Implementation has not
 started.** The user explicitly wants a fresh Claude chat to review the plan
 thoroughly and make necessary changes before work continues. This handoff records

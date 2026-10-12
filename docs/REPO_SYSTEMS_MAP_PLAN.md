@@ -1,13 +1,12 @@
 # Deterministic repository systems maps
 
-> Latest next action: [Claude's independent plan review and revision](CLAUDE_REPO_MAP_REVIEW_HANDOFF.md)
-> before implementation. The research and proposed execution sequence below are
-> inputs to that review, not instructions to begin coding now.
-
-> Follow-up analysis is complete. Use [the Sol execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)
-> for the concrete SM00–SM15 task sequence, clarified contracts, readiness checks
-> and bootstrap prompt. This document retains the original research, corpus and
-> technology rationale. Neither plan is implemented yet.
+> The October 12 [Claude review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md) is complete.
+> Use [the revised execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) for the
+> authoritative SM00–SM13 sequence, contracts, checks and Sol prompt. Where this
+> research document differs (for example the M0–M7 phases, the "base declarations"
+> default context, `.env` handling or the incremental-invalidation design), the
+> execution plan wins. This document retains the original research, corpus and
+> technology rationale. Nothing is implemented yet.
 
 Research and implementation plan · October 12, 2026 · **Planning complete; application implementation has not started.**
 
