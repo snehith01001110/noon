@@ -1,5 +1,10 @@
 # Deterministic repository systems maps
 
+> Follow-up analysis is complete. Use [the Sol execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)
+> for the concrete SM00–SM15 task sequence, clarified contracts, readiness checks
+> and bootstrap prompt. This document retains the original research, corpus and
+> technology rationale. Neither plan is implemented yet.
+
 Research and implementation plan · October 12, 2026 · **Planning complete; application implementation has not started.**
 
 Build an automatically generated, nested architecture diagram that explains the repository's major systems, their components and their evidenced interactions. Keep the native Mac canvas. Add a shared architecture model and modular local analyzers above the existing source index; use a compound layout engine to turn that model into a readable whiteboard diagram.

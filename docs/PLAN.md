@@ -1,6 +1,6 @@
 # Atlas implementation plan
 
-> October 12 map direction: [Deterministic repository systems maps](REPO_SYSTEMS_MAP_PLAN.md) records the new interview, research, measured baseline and proposed implementation. Automatic local evidence-backed nested maps replace the older manual-grouping/agent-scan direction for this redesign. The plan is not yet implemented; historical status below remains evidence of the existing app.
+> October 12 map direction: [Deterministic repository systems maps](REPO_SYSTEMS_MAP_PLAN.md) records the interview, research and measured baseline; [the Sol execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) adds the follow-up analysis, concrete SM00–SM15 sequence and completion checks. Automatic local evidence-backed nested maps replace the older manual-grouping/agent-scan direction for this redesign. The plan is not yet implemented; historical status below remains evidence of the existing app.
 
 > Current release scope and execution order are in [WORKTABLE.md](WORKTABLE.md), revised from the completed user interview. Older implementation/status/next-action entries below remain historical evidence, not the active queue. User-owned UI testing and the release-first rules in [AGENTS.md](../AGENTS.md) supersede old automatic GUI and blanket repeated-gate procedures.
 
