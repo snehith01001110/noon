@@ -1,14 +1,18 @@
 # Direct-download Release packaging
 
-This is a build procedure, not a release-readiness claim. Cleanup implementation,
-the final backend/migration gate and independent candidate review have passed.
-Notarization and user-owned install/UI/provider acceptance remain required by
+This is a build procedure, not a release-readiness claim. Cleanup implementation
+and the historical candidate backend/migration gate and review passed within
+their recorded scope. Current-source fixes and matching final checks, notarization
+and user-owned install/UI/provider acceptance remain required by
 [the worktable](WORKTABLE.md). Do not publish a preliminary ZIP.
 
-The current signed candidate is already built and independently reviewed; use
-the exact frozen ZIP recorded in [the R4 handoff](R4_RELEASE_HANDOFF.md) for
-notarization. The build instructions below are for a source change or an identified
-packaging defect, not a reason to rebuild an unchanged candidate.
+The signed candidate recorded in [the R4 handoff](R4_RELEASE_HANDOFF.md) is
+historical: it predates the October 12 wheel/UI/protocol changes. Preserve its
+evidence, but freeze and verify a new matching Release candidate after the
+[public-release review findings](PUBLIC_RELEASE_REVIEW_OCT12.md) are addressed.
+Include dependency notices and curated user documentation before signing; the
+existing bundles omit notices and copy internal development handoffs. Do not
+notarize the old ZIP as though it contains the current source.
 
 The public Release settings select arm64 and macOS 27.0 minimum; the current
 tested host is 27.0.1. They disable injected base debugging entitlements while
