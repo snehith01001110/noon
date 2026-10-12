@@ -1,5 +1,8 @@
 # Atlas launch audit — October 9, 2026
 
+> Current release scope and execution order are in [WORKTABLE.md](WORKTABLE.md), revised from the completed user interview. Older implementation/status/next-action entries below remain historical evidence, not the active queue. User-owned UI testing and the release-first rules in [AGENTS.md](../AGENTS.md) supersede old automatic GUI and blanket repeated-gate procedures.
+
+
 L01 inspection and launch scope; L11.A supplies the executable baseline. This is a launch work record, not release sign-off. Source inspected: frozen `ffd01e1` and the unchanged application source after local documentation checkpoint `d8fba3b`. Campaign execution uses user-declared GPT-6.1 Sol / High standing override; the parent's active model/effort are not separately established by metadata.
 
 ## First release contract

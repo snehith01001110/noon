@@ -1,5 +1,8 @@
 # Atlas graph workspace implementation
 
+> Current release scope and execution order are in [WORKTABLE.md](WORKTABLE.md), revised from the completed user interview. Older implementation/status/next-action entries below remain historical evidence, not the active queue. User-owned UI testing and the release-first rules in [AGENTS.md](../AGENTS.md) supersede old automatic GUI and blanket repeated-gate procedures.
+
+
 This is the execution guide for replacing Atlas's separate map, agent, and review screens with one workspace. It breaks the design in [PLAN.md](PLAN.md#workspace-design-revision) into independently reviewable tasks. Task status and verification evidence are recorded below. The blue theme already exists in source; the graph concept is illustrative, not live repository analysis.
 
 ## Model and effort

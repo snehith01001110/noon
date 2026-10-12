@@ -1,5 +1,10 @@
 # L08.A22 expired relationship evidence
 
+## Current release queue override
+
+A22 is now **R2** in [the release backlog](WORKTABLE.md): bring the existing frozen R3 product repair onto current main, preserve C2 removal/UI changes, run relevant coordinator/selection/removal regressions and obtain fresh source review of the combined change. User-owned UI acceptance replaces further agent-run GUI testing. Do not automatically restart Shell34, review a run-name helper, or build more UI automation. Retain all original evidence and findings; this reprioritization does not itself integrate or accept the new combined source. The older exact resume procedures below are historical and superseded where they conflict.
+
+
 Selected after bounded A21 acceptance and Current delivery. Standing user-declared GPT-6.1 Sol / High override; parent model/effort unobserved. Product implementation and targeted controls now pass; shipping acceptance remains pending. Keep one implementation ticket active and preserve all A21 frozen source/builds and acceptance seals.
 
 Current authoritative checkpoint — housekeeping: campaign remains paused. The ordinary checkout is parked on `main`; switch to the retained `launch-l08a22-evidence-recovery` branch only on explicit resume. Both full1253 gates and signed/Core gates are closed; the later 24-project baseline/relaunch and 33-project extension are recorded as passed with seals below. Shell34 is prepared; its first run stopped before UI actions and the run-name auditor variant `audit-shell-extension-r2-opus.py` remains unreviewed. Next: fresh review of that variant, actual Shell34 continuity/persistence/normal-quit audits using `shellflow2`, then fresh independent shipping FINAL. No A22 integration or Current promotion. The [worktable](WORKTABLE.md) **Now** section is the exact resume procedure. Earlier checkpoint paragraphs below are historical; do not restore pristine baseline data or repeat completed phases from an older paragraph.

@@ -9,13 +9,15 @@ Launch `atlas-runtime serve --data-dir /absolute/private/directory`. Only one ow
 
 Failures have `error: {"code":"operation_failed","message":"..."}` instead of a result. Unknown protocol versions and methods are rejected. Malformed JSON receives an error with an empty ID; oversized/truncated frames close the connection and trigger cleanup. The app treats an unexpected disconnect or deadline as a failure and retains local data.
 
+Removed retained projects reject `draft.save` and `session.start` until explicitly re-added. `project.remove` is presentation/registration removal, not filesystem cleanup. Existing archived session records remain in snapshots for ownership/history; the app excludes them from chat, search and attention presentation.
+
 | Method | Parameters | Behavior |
 | --- | --- | --- |
 | `hello` | `{}` | Protocol/runtime versions, capabilities, maximum sessions |
-| `snapshot` | `{}` | Projects, drafts, session records |
+| `snapshot` | `{}` | Visible projects/drafts and retained session records, including archived sessions |
 | `providers` | `{}` | Known executables and honest capability descriptors |
-| `project.add` | `path` | Explicit canonical Git registration and historical filesystem binding; returns stable `id` |
-| `project.remove` | `id` | Metadata removal; refuses referenced projects |
+| `project.add` | `path` | Explicit canonical Git registration and historical filesystem binding; returns stable `id`. Re-adding a retained removed project restores its visibility, not removed chats |
+| `project.remove` | `id` | Refuses preparing/running/stopping tasks. Unregisters unreferenced projects; otherwise hides the project/drafts and archives inactive sessions. Preserves source files, workspaces and referenced history |
 | `draft.save` | UUID `id`, `project_id`, `title`, `provider`, optional `requested_scope` | Atomic draft/context insert; repeated ID must match project, literal instructions, provider and scope |
 | `draft.remove` | `id` | Remove draft metadata only |
 | `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks"`, optional `requested_scope` | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |

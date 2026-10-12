@@ -1,5 +1,8 @@
 # Atlas implementation plan
 
+> Current release scope and execution order are in [WORKTABLE.md](WORKTABLE.md), revised from the completed user interview. Older implementation/status/next-action entries below remain historical evidence, not the active queue. User-owned UI testing and the release-first rules in [AGENTS.md](../AGENTS.md) supersede old automatic GUI and blanket repeated-gate procedures.
+
+
 Atlas is a macOS agent orchestrator for developers working across repositories, technology stacks, and agent providers. Users choose the tasks and agents. Atlas manages their workspaces, sessions, visibility, and review workflow.
 
 ## Agreed product behavior
