@@ -53,6 +53,7 @@ The app is `build/Build/Products/Debug/Atlas.app`. Xcode Play uses the same chec
 - [Development, verification, and recovery](docs/DEVELOPMENT.md)
 - [Current launch work and resume steps](docs/WORKTABLE.md)
 - [Release support, evidence and remaining gates](docs/RELEASE_STATUS.md)
+- [Release install, retention, privacy and support guide](docs/RELEASE_USER_GUIDE.md)
 
 Dependencies are locked or vendored. ISO is a vendored snapshot of the existing ISO project with local safety patches and preserved licenses. Its original working directory is untouched. SwiftTerm 1.18.0 supplies terminal rendering from a vendored library snapshot with a documented macOS conceal-rendering patch and preserved MIT license; it does not spawn or own Atlas processes. The verification gate checks SwiftTerm's upstream hashes after reversing the recorded patch.
 

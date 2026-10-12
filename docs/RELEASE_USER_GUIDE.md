@@ -1,0 +1,82 @@
+# Atlas 0.1.0 — install, use and report problems
+
+These instructions are prepared for the first public release. The candidate is
+currently signed but unnotarized; release acceptance and publication are pending.
+Use only the eventual accepted download, not a preliminary development ZIP.
+
+## Requirements and installation
+
+An Apple Silicon Mac with macOS 27.0 or later is required. The tested host is
+27.0.1; future macOS compatibility is maintained as versions become available.
+Intel and older macOS versions are outside this release's support scope.
+
+Download the published ZIP and compare its SHA256 with the published checksum.
+Extract it, move Atlas.app to Applications, then open it normally. The accepted
+download must be Developer ID signed, notarized and stapled; development copies
+are not substitutes for this distribution check. Rust and Xcode are not required
+to run the downloaded app.
+
+Install and authenticate Claude Code or Codex separately using the provider's
+instructions. Atlas reuses the installed tools, account and permission settings;
+it does not install tools or log in for you. See the [provider contract](PROVIDER_RELEASE_CONTRACT.md)
+for tested versions and fallback behavior. Add a Git repository with an initial
+commit, create a task and answer approvals or questions in its terminal.
+
+For an upgrade, finish or explicitly stop tasks and quit the old app before
+replacing the application bundle. Keep its Application Support data and original
+project repositories; replacing the app is not a data reset. Install/upgrade
+retention must still be accepted by the user on the final candidate.
+
+## What this release provides
+
+Atlas manages local projects, isolated agent workspaces and interactive terminals.
+You can review changes, explicitly merge reviewed work and browse the project map.
+Claude's supported hooks provide conservative activity observations; current
+Codex uses managed terminal/process status. A finished response does not establish
+that tests passed. Map connections represent bounded static source evidence.
+
+Removing a chat hides it while keeping internal history and workspace files.
+Projects with only inactive tasks can be removed without deleting their source.
+Use File → Workspace Cleanup to reclaim eligible stopped, clean, merged workspace
+files. Close external editors, terminals and other processes using that workspace
+until cleanup finishes, check eligibility and confirm permanent deletion. There
+is no recovery copy. Branches, source repositories, baselines and history remain;
+locked Git/ISO registration remains bookkeeping. Interrupted cleanup reports
+needs attention and never automatically retries deletion.
+
+Gemini/OpenCode are experimental. Automatic updates, automatic cleanup, recovery
+copies, provider conversation attachment, verified test reporting and execution
+after Atlas fully quits are deferred. [Release status](RELEASE_STATUS.md) records
+the current verified scope and acceptance gaps.
+
+## Data and privacy
+
+Atlas stores project/session metadata, drafts, baselines, terminal output and
+operation records in local application data. Workspace files are local Git
+worktrees; they share the source repository's object store. Removing a chat or
+project does not erase those records. Uninstalling the app bundle does not remove
+its application data, source repositories or retained workspaces.
+
+Atlas launches installed coding agents with the task instructions in the
+workspace. Those agents may send prompts, code and other information to their
+provider under that provider's settings and policies. Existing provider account
+credentials and access permissions remain in effect. Requested map areas are
+context, not an operating-system access sandbox. Review provider approvals before
+granting access.
+
+Supported activity hooks use a temporary local Unix socket and normalized event
+metadata. Atlas's Claude side channel excludes transcripts, prompt/tool contents
+and credentials; terminal output is still retained separately and can contain
+sensitive information. Source indexing reads supported files locally and does
+not run project package scripts to infer relationships. Explicit merges may run
+repository hooks under the chosen merge settings.
+
+## Reporting a problem
+
+During the initial friends rollout, report problems directly to the person who
+gave you the Atlas download. Include Atlas/macOS/provider versions, the action
+you took, the observed result and a small reproduction in a disposable project.
+Share only relevant excerpts of terminal output; inspect them for sensitive
+information before sharing. Describe UI click/trackpad/layout problems so they
+can be reproduced manually. A public support contact/link must accompany the
+download before broader publication; no address has been invented here.

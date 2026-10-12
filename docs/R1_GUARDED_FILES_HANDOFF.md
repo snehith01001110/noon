@@ -62,7 +62,9 @@ This is not waived by boundary A. The repair reopens and checks the saved comple
 relative parent chain after the callback, then uses that fresh descriptor for the
 exact unlink. Added a failing-before regression retaining both moved original and
 replacement data. Repaired focused tests: 8/8, exit 0;
-`build/R1FilesEvidence/repaired-tests.log`. Final repair review remains required.
+`build/R1FilesEvidence/repaired-tests.log`. Fresh independent repair review passed
+at `0c58e28`, including the saved reproducer. Combined caller review subsequently
+passed at `907484b`; see [R1 handoff](R1_CLEANUP_HANDOFF.md).
 
 The per-entry validator now receives whether the manifest still includes the
 original `.git` pointer, so the future journal caller can require that pointer

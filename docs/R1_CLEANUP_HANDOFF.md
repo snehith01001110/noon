@@ -1,8 +1,8 @@
 # R1 — confirmed permanent workspace file cleanup
 
 Boundary A is accepted: external editors, terminals and other workspace users
-remain closed until cleanup finishes. Implementation is on a task branch pending
-fresh combined review. User UI acceptance and final R5 migration/regression are
+remain closed until cleanup finishes. Frozen source `907484b` passed fresh
+combined review and is integrated on local main. User UI acceptance and final R5 migration/regression are
 not claimed. No real user workspace was deleted.
 
 ## Result and preservation
@@ -113,12 +113,16 @@ strict signature check passed (`private-build-admin-repair.log`). Eight actual
 embedded-runtime fixtures passed (`embedded-admin-repair.log`, exit 0), including
 late index/index.lock/MERGE_HEAD changes with raw history/source/refs/ISO retained.
 Other unchanged Core/ISO/preview results above are reused within their scope.
-The repaired frozen source still requires the independent repair review.
+The repaired source received independent PASS at `907484b`; the saved original
+lock-window reproducer now refuses and retains files (1/1, exit 0). Final report:
+`build/R1CommitReview/review.md`. The full repaired Rust runtime suite also passed:
+158 unit tests and one integration test, exit 0 (`runtime-full-repaired.log`).
 
 Standing user-declared GPT-6.1 Sol / High override applies; parent selection remains
-unverified. Combined fresh no-history source review is required before integrating
-R1.2/R1.3 locally. The primitive's earlier limited PASS does not accept this caller,
-journal, wire or UI binding. User UI acceptance, full final matching backend and
+unverified. Combined fresh no-history source review passed for R1.2/R1.3 and
+primitive integration at `907484b`; the completed task branch was removed after
+local fast-forward integration. Native binding was inspected as source only.
+User UI acceptance, full final matching backend and
 hash-verified migrations remain R5. The final Release package must be rebuilt
 from this source and notarized; saved Keychain profile name is pending. No Current
 promotion, user-session interruption, production launch, push or publication.
