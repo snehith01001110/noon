@@ -93,3 +93,14 @@ acceptance, notarization and install/upgrade remain pending. The cause of origin
 remains unresolved; containing their bridge timeout consequence does not diagnose
 those causes. No app/provider was launched, no user session stopped, and no push
 or publication occurred. All shell processes/data here are disposable test fixtures.
+
+## Session closeout
+
+The user ended this release session and requested cleanup. All implementation and
+evidence/install-guide updates are committed on local main. The clean merged
+`build/ReleaseReadinessWorktree` and `release/readiness-timeouts` branch were
+removed; their commits remain on main. Tests can run directly from main. Logs,
+independent review, dependency inventory and both private app artifacts are
+retained. The other indexing agent's uncommitted documentation edits were
+preserved without staging them. Further release implementation is stopped for
+this session; remaining gates and the next release action stay in WORKTABLE.md.
