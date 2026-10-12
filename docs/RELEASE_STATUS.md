@@ -1,5 +1,7 @@
 # Atlas release status — October 10, 2026
 
+Latest housekeeping checkpoint: campaign paused; ordinary checkout on `main`, unaccepted A22 source retained on `launch-l08a22-evidence-recovery`. Both R3 full1253 gates and signed/Core gates closed; 24-project native baseline/relaunch and 33-project cache extension are recorded as passed and sealed. Shell34 live-session acceptance, fresh shipping FINAL, integration and Current promotion remain pending. A21 remains the accepted Current build. See [worktable](WORKTABLE.md) and [A22 handoff](L08A22_HANDOFF.md) for the exact resume action; older checkpoints below are historical.
+
 The launch campaign is paused at the user's request after the L08.A22 regression checkpoint. The current local build is a reviewed development checkpoint, not a public release. [The worktable](WORKTABLE.md) records the active source, artifact, review and next action; historical acceptance reports apply to their named candidates.
 
 ## Available behavior and its limits
