@@ -4,6 +4,26 @@ These instructions are prepared for the first public release. The candidate is
 currently signed but unnotarized; release acceptance and publication are pending.
 Use only the eventual accepted download, not a preliminary development ZIP.
 
+## 0.1.0 release notes — draft for publication
+
+The first release brings local project navigation, isolated coding-agent tasks,
+interactive terminals, change review, explicit Git merges and a project map to
+Apple Silicon Macs. Claude Code and Codex use your separately installed tools
+and existing accounts; current Codex activity is shown through terminal/process
+status.
+
+Chats disappear when removed, and finished task history no longer prevents
+project removal. The task composer, click targets, map panning, group dragging
+and map spacing have been revised; manual usability acceptance is still pending.
+File → Workspace Cleanup provides confirmed permanent removal of eligible
+stopped, clean, merged workspace files while retaining source repositories,
+branches and history.
+
+This version requires macOS 27.0 or later, with 27.0.1 as the tested host. Intel,
+older macOS, automatic updates and automatic cleanup are deferred. Final download,
+checksum and support contact must be added after notarization and acceptance;
+these draft notes do not announce availability.
+
 ## Requirements and installation
 
 An Apple Silicon Mac with macOS 27.0 or later is required. The tested host is
