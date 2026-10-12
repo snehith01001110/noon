@@ -1,5 +1,7 @@
 # Atlas implementation plan
 
+> October 12 map direction: [Deterministic repository systems maps](REPO_SYSTEMS_MAP_PLAN.md) records the new interview, research, measured baseline and proposed implementation. Automatic local evidence-backed nested maps replace the older manual-grouping/agent-scan direction for this redesign. The plan is not yet implemented; historical status below remains evidence of the existing app.
+
 > Current release scope and execution order are in [WORKTABLE.md](WORKTABLE.md), revised from the completed user interview. Older implementation/status/next-action entries below remain historical evidence, not the active queue. User-owned UI testing and the release-first rules in [AGENTS.md](../AGENTS.md) supersede old automatic GUI and blanket repeated-gate procedures.
 
 
@@ -9,8 +11,8 @@ Atlas is a macOS agent orchestrator for developers working across repositories, 
 
 - Reuse installed agents and existing authentication. Launch sessions inside Atlas by default; connect to or resume existing sessions only where the provider supports it.
 - Support simultaneous projects and agents on a shared graph workspace, with project focus and a global attention inbox. The proposed default is an overview of several projects; users can focus one without hiding other projects' agents or attention requests.
-- Make logical areas the primary map organization. Support file drill-down, stable area positions, editable membership, and directory fallback.
-- Offer an optional architecture scan through a developer-selected installed agent. This uses that provider's usage allowance. Local analysis maintains the map afterward.
+- Generate deterministic nested systems/components automatically from repository evidence, with source drill-down, semantic zoom and explicit fallback/coverage. The new map has no manual structural editing; preserve existing task/source identities and historical metadata during migration.
+- Use local analysis for the systems map. Optional future AI must address a measured gap and stay separate from the evidence-only canonical graph; it is not required for indexing.
 - Surface observed activity, approval requests, questions, errors, and work ready for review. Selecting an agent opens its detailed session and terminal/workspace views.
 - Use ISO for isolated workspace lifecycle, after its reliability issues are fixed. ISO uses Git worktrees underneath; this is not an execution sandbox.
 - Include built-in diffs and an explicit manual merge action.
