@@ -93,7 +93,7 @@ struct ContentView: View {
                 Button("Cancel", role: .cancel) { }
             }
         } message: { project in
-            Text(removalBlockReason(project) ?? "Remove \(project.name) from Atlas? Its source folder and files will stay on disk.")
+            Text(removalBlockReason(project) ?? "Remove \(project.name) and its chats from Atlas? Source files and agent workspaces will stay on disk.")
         }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store) }
@@ -364,16 +364,18 @@ struct ContentView: View {
                         let id = project.id.uuidString.lowercased()
                         let graph = store.inspections.graphs[id]
                         VStack(alignment: .leading, spacing: 5) {
-                            HStack(spacing: 6) {
+                            HStack(spacing: 0) {
                                 Button { if expandedNavigator.contains(id) { expandedNavigator.remove(id) } else { expandedNavigator.insert(id) } } label: {
                                     Image(systemName: expandedNavigator.contains(id) ? "chevron.down" : "chevron.right")
-                                        .font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 30).contentShape(Rectangle())
+                                        .font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 30)
+                                        .padding(.leading, 7).padding(.vertical, 4).contentShape(Rectangle())
                                 }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") areas in \(project.name)")
                                 Button { store.workspace.focus(.project(id)) } label: {
                                     Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
-                                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading).contentShape(Rectangle())
+                                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                                        .padding(.leading, 6).padding(.trailing, 7).padding(.vertical, 4).contentShape(Rectangle())
                                 }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
-                            }.padding(.horizontal, 7).padding(.vertical, 4)
+                            }
                                 .background(store.workspace.state.canvasScope == .project(id) ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
                                 .contextMenu {
                                     projectContextMenu(project)
