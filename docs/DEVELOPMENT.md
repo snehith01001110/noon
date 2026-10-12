@@ -23,7 +23,7 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build build
 ```
 
-Debug builds use the active architecture; Release supports a universal helper. Do not commit generated build directories, user settings, or signing teams. The app bundle does not depend on the source ISO checkout or Cargo at runtime.
+Debug builds use the active architecture. Public Release builds target Apple Silicon and macOS 27.0 or later; the tested host is 27.0.1, and future compatibility still needs validation. Release disables injected debugging entitlements. Signing identity/team remain command-line or local settings, not committed credentials. See [release packaging](RELEASE_PACKAGING.md) for the Developer ID build and remaining notarization steps. The app bundle does not depend on the source ISO checkout or Cargo at runtime.
 
 ## Automated checks
 
