@@ -4,6 +4,29 @@ Backend development, source review and the final automated release gate passed.
 The remaining gates need your notarization profile name and manual acceptance.
 No additional feature work is required before these checks.
 
+## First UI pass when you return
+
+Start with current main in Xcode (atlas → My Mac → Cmd-R) and the disposable
+projects below. The reported UI fixes are already integrated; this pass establishes
+whether they work comfortably in actual use. Every row is awaiting your check.
+
+| Order | Try | Expected result / fix priority |
+| --- | --- | --- |
+| UI1 | Remove a finished chat, then a project with only stopped/exited tasks. | Chat disappears with no Removed collection; inactive history does not block project removal. A real running task must still block removal. Fix incorrect blockers first. |
+| UI2 | Start from the bottom composer; check project selection and Cmd-Return. | Clear destination, successful launch and preserved draft if launch fails. Try Options for provider selection. Fix lost text, wrong destination or failed submission first. |
+| UI3 | Click padded/blank parts of project, area and chat rows; right-click a different project from the selected one. | Full rows respond; the menu acts on the right-clicked project. Open/remove actions are understandable; disabled actions explain the blocker. Record any confusing action for a small wording/menu fix. |
+| UI4 | Pan across map cards, pinch, and drag an area at 50% and 100% zoom. | Continuous pan over cards, drag follows the pointer, clicks still select. Remove one fixture project and inspect remaining spacing; use Arrange → Tidy projects for old gaps. |
+| UI5 | Narrow the window, navigate controls by keyboard, and switch projects/panes during a real task. | Composer and essential controls remain reachable; focus and terminal input survive. Fix clipped controls or lost input before cosmetic spacing. |
+| UI6 | Open File → Workspace Cleanup for the disposable stopped task. | Eligible/refused state is clear; permanent deletion names the intended workspace; completion or failure is visible. Use the detailed safe cleanup steps below. |
+
+Report results as `UI4 — pan stops over a card at 50%`, or simply mark a row
+passed. We fix demonstrated blockers first, then small usability issues such as
+unclear labels, missing disabled-state explanations, focus behavior and clipping.
+Purely cosmetic preferences can follow after the core flows pass. Agents implement
+and run affected code checks; you retest the changed interaction. No new redesign
+or UI automation is planned. Provider and final install acceptance below remain
+separate required checks.
+
 ## 1. Provide the notarization profile name
 
 Send the name of your existing `notarytool` Keychain profile, not a password.
