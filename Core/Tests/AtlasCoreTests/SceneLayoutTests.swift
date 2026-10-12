@@ -409,3 +409,158 @@ private func randomScene(_ seed: UInt64, focus: Bool) -> SceneLayoutInput {
     #expect(geometry.width == 100.5 && geometry.height == 50.5 && geometry.nodes[0].frame == SceneRect(x: 1, y: 2, width: 3.5, height: 4.5))
     #expect(geometry.edges[0].sections[0][0] == GraphPoint(x: 0, y: 1))
 }
+
+// MARK: - Review repairs
+
+@Test func identifiersAndReferencesAreByteExact() throws {
+    let nfc = "caf\u{E9}", nfd = "cafe\u{301}"
+    #expect(nfc == nfd && !nfc.utf8.elementsEqual(nfd.utf8))
+    let card = { (id: String) in SceneNode(id: id, kind: .card, sizeBin: .s, ports: [ScenePort(id: id + "#p")]) }
+    let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus),
+                                 nodes: [card(nfc), card("b"), SceneNode(id: "g", kind: .group, children: ["b"])],
+                                 edges: [SceneEdge(id: "e\u{E9}", source: nfc, target: "b", sourcePort: nfc + "#p")])
+    let geometry = try NativeSceneLayout.layout(input)
+    var renamed = geometry
+    renamed.nodes[renamed.nodes.firstIndex { $0.id == nfc }!].id = nfd
+    expectError({ if case .geometryMismatch = $0 { true } else { false } }) { try SceneValidator.validate(renamed, for: input) }
+    var renamedEdge = geometry
+    renamedEdge.edges[0].id = "ee\u{301}"
+    expectError({ if case .geometryMismatch = $0 { true } else { false } }) { try SceneValidator.validate(renamedEdge, for: input) }
+    var renamedPort = geometry
+    let owner = renamedPort.nodes.firstIndex { $0.id == nfc }!
+    renamedPort.nodes[owner].ports[0].id = nfd + "#p"
+    expectError({ if case .geometryMismatch = $0 { true } else { false } }) { try SceneValidator.validate(renamedPort, for: input) }
+
+    var source = input
+    source.edges[0].source = nfd
+    expectError({ if case .danglingReference(path: "edges[0].source", _) = $0 { true } else { false } }) { _ = try SceneValidator.validate(source) }
+    var port = input
+    port.edges[0].sourcePort = nfd + "#p"
+    expectError({ if case .danglingReference(path: "edges[0].source_port", _) = $0 { true } else { false } }) { _ = try SceneValidator.validate(port) }
+    var child = input
+    child.nodes[2].children = [nfd]
+    child.nodes[0].id = nfc
+    expectError({ if case .danglingReference = $0 { true } else { false } }) { _ = try SceneValidator.validate(child) }
+}
+
+@Test func decodingIsUTF8OnlyAndReportsUnknownFieldsInByteOrder() throws {
+    let text = #"{"schema":"atlas.scene-layout-input","schema_version":1,"bin_table_version":1,"options":{"profile":"overview"},"nodes":[{"id":"Ģ","kind":"card","size_bin":"S"}],"edges":[]}"#
+    _ = try SceneLayoutInput.decode(Data(text.utf8))
+    let duplicate = text.replacingOccurrences(of: #""profile":"overview""#, with: #""profile":"overview","profile":"focus""#)
+    for encoding: String.Encoding in [.utf16LittleEndian, .utf16BigEndian, .utf16, .utf32] {
+        let data = try #require(duplicate.data(using: encoding))
+        expectError(.malformedJSON("scene JSON must be UTF-8")) { _ = try SceneLayoutInput.decode(data) }
+    }
+    var invalid = Data(text.utf8)
+    invalid[invalid.count - 3] = 0xFF
+    expectError(.malformedJSON("scene JSON must be UTF-8")) { _ = try SceneLayoutInput.decode(invalid) }
+    let unknown = text.replacingOccurrences(of: #""kind":"card""#, with: #""zeta":1,"kind":"card","alpha":2,"mid":3,"qq":4"#)
+    for _ in 0 ..< 20 { expectError(.unknownField(path: "nodes[0].alpha")) { _ = try SceneLayoutInput.decode(Data(unknown.utf8)) } }
+}
+
+@Test func validatedInputsAlwaysFitTheDecoderCap() throws {
+    let long = String(repeating: "x", count: 4_000)
+    let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview),
+                                 nodes: (0 ..< 2_000).map { SceneNode(id: "\($0)" + long, kind: .card, sizeBin: .s) }, edges: [])
+    expectError({ if case .inputTooLarge = $0 { true } else { false } }) { _ = try SceneValidator.validate(input) }
+    let fitting = try fixture("synthetic-30-overview")
+    #expect(try SceneValidator.validate(fitting).digest == fitting.digest)
+}
+
+@Test func endpointsSectionsGroupsAndPortsFollowTheGeometryContract() throws {
+    let focusInput = try fixture("fastapi-backend-focus")
+    let focus = try NativeSceneLayout.layout(focusInput)
+    func index(_ id: String, _ geometry: SceneGeometry) -> Int { geometry.nodes.firstIndex { $0.id == id }! }
+    let group = index("service:backend", focus), app = index("backend:app", focus), api = index("backend:api-router", focus)
+
+    // An end without a port lies on the outline, not in the interior (e.g. on a child card).
+    let synthetic = try fixture("synthetic-12-focus")
+    var interior = try NativeSceneLayout.layout(synthetic)
+    let lonely = interior.edges.firstIndex { $0.id == "e16-lonely-right" }!
+    let lonelyFrame = interior.nodes[index("g:lonely", interior)].frame
+    interior.edges[lonely].sections[0][0] = GraphPoint(x: lonelyFrame.x + 20, y: lonelyFrame.y + 40)
+    expectError(.detachedEndpoint(edge: "e16-lonely-right", end: "source")) { try SceneValidator.validate(interior, for: synthetic) }
+    var onChild = focus
+    let route = onChild.edges.firstIndex { $0.id == "include:app->api-router" }!
+    let apiFrame = onChild.nodes[api].frame
+    onChild.edges[route].sections[0][onChild.edges[route].sections[0].count - 1] = GraphPoint(x: apiFrame.x + 40, y: apiFrame.y + 40)
+    expectError(.detachedEndpoint(edge: "include:app->api-router", end: "target")) { try SceneValidator.validate(onChild, for: focusInput) }
+
+    var twoSections = focus
+    twoSections.edges[route].sections.append(twoSections.edges[route].sections[0])
+    expectError({ if case .geometryMismatch = $0 { true } else { false } }) { try SceneValidator.validate(twoSections, for: focusInput) }
+
+    // Children keep the header band and padding; ELK's default 12 pt padding is not enough.
+    var header = focus
+    header.nodes[app].frame.y = header.nodes[group].frame.y + 12
+    expectError(.notContained(child: "backend:app", parent: "service:backend")) { try SceneValidator.validate(header, for: focusInput) }
+    var tight = focus
+    tight.nodes[app].frame.x = tight.nodes[group].frame.x + 12
+    expectError(.notContained(child: "backend:app", parent: "service:backend")) { try SceneValidator.validate(tight, for: focusInput) }
+    var empty = try NativeSceneLayout.layout(synthetic)
+    let lonelyIndex = index("g:lonely", empty)
+    #expect(empty.nodes[lonelyIndex].frame.width == SceneBinTable.minimumGroupSize.width)
+    #expect(empty.nodes[lonelyIndex].frame.height == SceneBinTable.minimumGroupSize.height)
+    empty.nodes[lonelyIndex].frame.height = 20
+    expectError({ if case let .geometryMismatch(_, reason) = $0 { reason == "group smaller than its header and padding" } else { false } }) {
+        try SceneValidator.validate(empty, for: synthetic)
+    }
+
+    // Ports never cover another card or port, and labels never cover ports.
+    let overviewInput = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview), nodes: [
+        SceneNode(id: "a", kind: .card, sizeBin: .s, ports: [ScenePort(id: "a#p", side: .east)]),
+        SceneNode(id: "b", kind: .card, sizeBin: .s, ports: [ScenePort(id: "b#p", side: .west)]),
+    ], edges: [SceneEdge(id: "e", source: "a", target: "b", sourcePort: "a#p", targetPort: "b#p", labelBin: .l80)])
+    let overview = try NativeSceneLayout.layout(overviewInput)
+    let a = index("a", overview), b = index("b", overview)
+    var covering = overview
+    covering.nodes[b].frame.x = covering.nodes[a].frame.maxX + 2
+    covering.nodes[b].ports[0].frame.x = covering.nodes[b].frame.x - 4
+    covering.edges[0].sections[0] = [covering.edges[0].sections[0][0], GraphPoint(x: covering.nodes[b].ports[0].frame.x + 4, y: covering.edges[0].sections[0][0].y)]
+    covering.edges[0].label = SceneRect(x: covering.nodes[b].frame.maxX + 20, y: 16, width: 80, height: 18)
+    covering.width = covering.nodes[b].frame.maxX + 200
+    expectError({ if case .overlap = $0 { true } else { false } }) { try SceneValidator.validate(covering, for: overviewInput) }
+    var labelled = overview
+    let port = labelled.nodes[a].ports[0].frame
+    // Clear of card a's outline; only its protruding east port is covered.
+    labelled.edges[0].label = SceneRect(x: port.x + 5, y: port.y - 4, width: 80, height: 18)
+    #expect(!labelled.edges[0].label!.intersects(labelled.nodes[a].frame))
+    expectError(.labelOverlap(edge: "e", node: "a")) { try SceneValidator.validate(labelled, for: overviewInput) }
+    // A port moved off its owner's boundary band is rejected.
+    var protruding = focus
+    let inner = index("backend:settings-engine", protruding)
+    #expect(protruding.nodes[inner].ports.isEmpty)
+    let groupPort = protruding.nodes[group].ports.firstIndex { $0.id == "service:backend#db" }!
+    protruding.nodes[group].ports[groupPort].frame.x = protruding.nodes[group].frame.maxX + 12
+    expectError({ if case .geometryMismatch = $0 { true } else { false } }) { try SceneValidator.validate(protruding, for: focusInput) }
+
+    #expect(SceneBinTable.cardBin(previewRows: 2, hiddenChildren: 5) == .m4More)
+    #expect(SceneBinTable.cardBin(previewRows: 4, hiddenChildren: 0) == .m4)
+}
+
+@Test func oversizedRoutesAreRejectedBeforeSerialization() throws {
+    let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview), nodes: [SceneNode(id: "a", kind: .card, sizeBin: .s)],
+                                 edges: (0 ..< 5_000).map { SceneEdge(id: "e\($0)", source: "a", target: "a") })
+    var geometry = try NativeSceneLayout.layout(input)
+    for index in geometry.edges.indices {
+        let first = geometry.edges[index].sections[0][0]
+        geometry.edges[index].sections = [Array(repeating: first, count: 256)]
+    }
+    let clock = ContinuousClock(), start = clock.now
+    expectError(.outputTooLarge(bytes: 5_000 * 256 * 6, limit: 4 * 1024 * 1024)) { try SceneValidator.validate(geometry, for: input) }
+    #expect(clock.now - start < .seconds(2))
+}
+
+@Test func referenceEngineStaysBoundedForLargeNestedGroups() throws {
+    var nodes = [SceneNode(id: "G", kind: .group, children: ["H"]),
+                 SceneNode(id: "H", kind: .group, children: (0 ..< 1_998).map { "n\($0)" })]
+    nodes += (0 ..< 1_998).map { SceneNode(id: "n\($0)", kind: .card, sizeBin: .m4More) }
+    var edges = (1 ..< 999).map { SceneEdge(id: "chain\($0)", source: "n\($0 - 1)", target: "n\($0)", labelBin: .l120) }
+    edges += (999 ..< 1_998).map { SceneEdge(id: "star\($0)", source: "n500", target: "n\($0)") }
+    let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus), nodes: nodes, edges: edges)
+    let clock = ContinuousClock(), start = clock.now
+    let geometry = try NativeSceneLayout.layout(input)
+    #expect(geometry.nodes.count == 2_000)
+    // Debug builds previously took over 2 s and 500 MB here because group frames filled the fine grid.
+    #expect(clock.now - start < .seconds(10))
+}

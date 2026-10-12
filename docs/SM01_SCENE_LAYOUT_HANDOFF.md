@@ -73,6 +73,8 @@ fresh independent Opus 5.5 / high review follows before integration.
   - `synthetic-12-focus`: a depth-2 nesting, an empty group, cross-hierarchy and
     labelled ancestor edges, and ports with and without sides.
   - 15 hostile files.
+  - Group geometry, single-section routes, outline endpoints and port checks were
+    added after review; see Review.
   - The 10,000-node, 1 MiB and 5 MiB cases are generated in tests rather than stored.
   - `Core/Package.swift` copies `Fixtures` as test resources.
 - `Core/Tests/AtlasCoreTests/SceneLayoutTests.swift` (15 tests).
@@ -96,7 +98,7 @@ Deliberate choices beyond the plan text:
 
 Evidence is under `build/SM01/`.
 
-- `swift test --package-path Core --filter SceneLayoutTests`: 15 tests, exit 0.
+- Before review: `swift test --package-path Core --filter SceneLayoutTests`, 15 tests, exit 0.
 - Full Core run, exit 0, 144 tests passed (129 existing + 15 new), log
   `build/SM01/core-swift-test.log`:
   `ATLAS_TEST_TMPDIR=$PWD/build/test-fixtures ATLAS_RUNTIME=$PWD/Runtime/target/debug/atlas-runtime swift test --package-path Core`.
@@ -126,4 +128,60 @@ exited 0 (`build/SM01/native-build.log`). Then
 
 ## Review
 
-Pending: fresh independent Opus 5.5 / high review of the frozen commit.
+The fresh independent review ran as an Opus 5.5 / high workflow with no
+implementation context, over frozen `f8f4a4a`:
+- 5 reviewers (contract, hostile input, determinism, geometry/ELK compatibility, engine).
+- 2 adversarial verifiers per finding.
+- 1 completeness critic.
+- 48 agents in total. Each probed its own `git archive` export; the shared checkout
+  was not touched.
+
+Result: no blockers. Fourteen findings were confirmed and seven refuted, and the
+critic added two minor findings. Every confirmed finding was repaired; none was waived:
+
+- **Byte-exact identity** (three overlapping findings): references (children,
+  edge endpoints, ports) and geometry node/port/edge IDs must repeat the input bytes
+  exactly. Swift String lookup treats canonically equivalent spellings as equal, so
+  this is checked separately. `ValidatedScene.node(_:)` and `portOwner(_:)` are
+  byte-exact.
+- **Deterministic unknown-field diagnostics:** the byte-order first unknown key is
+  reported. Before the fix, the reported key varied by process.
+- **UTF-8 only:** NUL bytes and invalid UTF-8 are rejected before decoding. The
+  check runs in the shared decoder, so it covers input and geometry. UTF-16/32 input
+  previously bypassed the duplicate-key scan.
+- **Input size:** `validate(input)` enforces the 4 MiB cap on the canonical bytes
+  and derives the digest from those same bytes. Previously an input that passed
+  validation could still be rejected by the decoder.
+- **Edge endpoints and sections:**
+  - An end without a port must lie on the node outline (within 1 pt), not inside
+    it. Before the fix, an end could sit on a child card.
+  - v1 allows exactly one section per edge; neither engine emits more.
+- **Group geometry is now part of the contract:**
+  - Children keep `groupPadding` on all sides and `groupHeader` above them,
+    with 0.5 pt of slack.
+  - `minimumGroupSize` (48×80) is the size of an empty group.
+  - SM02 must pass ELK padding to match: top 56, other sides 24.
+- **Output size:** total points are bounded before any per-point work, and
+  canonical serialization stops once it passes 4 MiB. Before the fix, a 205 MB
+  string was built before being rejected.
+- **Engine grid scaling:** `SceneGrid` stores large rectangles in 8,192 pt coarse
+  cells. Before the fix, a 2,000-card nested group cost about 0.5 GB RSS; the same
+  shape now runs in 0.48 s in the debug suite.
+- **Ports (critic):** a port may not cover another card or another node's port,
+  and may not leave its owner's group. Labels may not cover ports. The native
+  engine inflates its obstacles by half a port. Ports of the same node may still
+  touch, because more ports can be declared than fit on a small bin's side.
+- **`cardBin` (critic):** any hidden child selects `M4+`.
+- **Version fields (nit):** no change. JSON numbers equal to 1 (`1.0`, `1e0`) are the
+  same value, and every other value is rejected.
+
+Six regression tests cover the repairs; the suite is now 21 tests. Repaired checks:
+- `swift test --filter SceneLayoutTests`: 21 passed.
+- Full Core run: **150 passed**, exit 0 (`build/SM01/core-swift-test-repair.log`),
+  with the same unrelated skip as before.
+- `scripts/test_scene_canonical.sh`: exit 0.
+- Native Debug rebuild exit 0 (`build/SM01/native-build-repair.log`); strict
+  codesign verify exit 0; app executable SHA256
+  `5a88bdac7df94af900723903f91a3c53e65d0e69979df91ef30a3e70ee742a9e`.
+
+A focused fresh review of the repair diff follows before integration.

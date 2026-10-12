@@ -13,6 +13,19 @@ public struct ValidatedScene: Sendable {
     public let children: [[Int]]
     /// Port ID → owning node index.
     public let portOwner: [String: Int]
+
+    /// The node whose ID has exactly these UTF-8 bytes. String-keyed tables match
+    /// canonically equivalent spellings, which the contract treats as different IDs.
+    public func node(_ id: String) -> Int? {
+        guard let index = nodeIndex[id], input.nodes[index].id.utf8.elementsEqual(id.utf8) else { return nil }
+        return index
+    }
+
+    /// The node owning the port whose ID has exactly these UTF-8 bytes.
+    public func portOwner(_ id: String) -> Int? {
+        guard let owner = portOwner[id], input.nodes[owner].ports.contains(where: { $0.id.utf8.elementsEqual(id.utf8) }) else { return nil }
+        return owner
+    }
 }
 
 public enum SceneValidator {
@@ -57,6 +70,11 @@ public enum SceneValidator {
             }
         }
         for (index, edge) in scene.edges.enumerated() { try admit(edge.id, "edges[\(index)].id") }
+        // References must repeat an ID byte for byte, not merely an equivalent spelling.
+        func lookup(_ id: String) -> Int? {
+            guard let index = nodeIndex[id], scene.nodes[index].id.utf8.elementsEqual(id.utf8) else { return nil }
+            return index
+        }
 
         var parent = Array(repeating: -1, count: scene.nodes.count)
         for (index, node) in scene.nodes.enumerated() {
@@ -71,7 +89,7 @@ public enum SceneValidator {
                 guard node.children.isEmpty else { throw SceneLayoutError.invalidHierarchy(id: id, reason: "only groups have children") }
             }
             for child in node.children {
-                guard let childIndex = nodeIndex[child] else {
+                guard let childIndex = lookup(child) else {
                     throw SceneLayoutError.danglingReference(path: "nodes[\(index)].children", id: SceneLayoutError.clip(child))
                 }
                 guard childIndex != index else { throw SceneLayoutError.invalidHierarchy(id: id, reason: "contains itself") }
@@ -100,19 +118,22 @@ public enum SceneValidator {
             depth[index] = steps
         }
         var children = Array(repeating: [Int](), count: scene.nodes.count)
-        for (index, node) in scene.nodes.enumerated() { children[index] = node.children.map { nodeIndex[$0]! } }
+        for (index, spec) in scene.nodes.enumerated() { children[index] = spec.children.map { nodeIndex[$0]! } }
 
         for (index, edge) in scene.edges.enumerated() {
             for (end, port, path) in [(edge.source, edge.sourcePort, "source"), (edge.target, edge.targetPort, "target")] {
-                guard let owner = nodeIndex[end] else {
+                guard let owner = lookup(end) else {
                     throw SceneLayoutError.danglingReference(path: "edges[\(index)].\(path)", id: SceneLayoutError.clip(end))
                 }
-                if let port, portOwner[port] != owner {
+                if let port, portOwner[port] != owner || !scene.nodes[owner].ports.contains(where: { $0.id.utf8.elementsEqual(port.utf8) }) {
                     throw SceneLayoutError.danglingReference(path: "edges[\(index)].\(path)_port", id: SceneLayoutError.clip(port))
                 }
             }
         }
-        return ValidatedScene(input: scene, digest: scene.digest, nodeIndex: nodeIndex, parent: parent, depth: depth,
+        // The helper decodes these exact bytes under the input cap, so a valid scene must fit it.
+        let canonical = scene.canonicalJSON()
+        guard canonical.count <= L.maxInputBytes else { throw SceneLayoutError.inputTooLarge(bytes: canonical.count, limit: L.maxInputBytes) }
+        return ValidatedScene(input: scene, digest: SceneOrder.sha256(canonical), nodeIndex: nodeIndex, parent: parent, depth: depth,
                               children: children, portOwner: portOwner)
     }
 
@@ -142,6 +163,24 @@ public enum SceneValidator {
         guard geometry.edges.count == input.edges.count else {
             throw SceneLayoutError.geometryMismatch(path: "edges", reason: "\(geometry.edges.count) routes for \(input.edges.count) edges")
         }
+        // Route sizes are bounded before any point is examined. A point needs at least
+        // six canonical bytes ("[0,0],"), so more points than that cannot fit the output cap.
+        var pointTotal = 0
+        for (position, route) in geometry.edges.enumerated() {
+            guard (1 ... L.maxSectionsPerEdge).contains(route.sections.count) else {
+                throw SceneLayoutError.geometryMismatch(path: "edges[\(position)].sections", reason: "1 to \(L.maxSectionsPerEdge) sections")
+            }
+            for (sectionIndex, section) in route.sections.enumerated() {
+                guard (2 ... L.maxPointsPerSection).contains(section.count) else {
+                    throw SceneLayoutError.geometryMismatch(path: "edges[\(position)].sections[\(sectionIndex)]",
+                                                            reason: "2 to \(L.maxPointsPerSection) points")
+                }
+                pointTotal += section.count
+            }
+        }
+        guard pointTotal * 6 <= L.maxOutputBytes else {
+            throw SceneLayoutError.outputTooLarge(bytes: pointTotal * 6, limit: L.maxOutputBytes)
+        }
         let key = geometry.viewKey
         guard key.inputDigest == scene.digest else { throw SceneLayoutError.geometryMismatch(path: "view_key.input_digest", reason: "different input") }
         guard key.binTableVersion == SceneBinTable.version, key.profile == input.options.profile,
@@ -156,9 +195,10 @@ public enum SceneValidator {
 
         var frames = Array(repeating: nil as SceneRect?, count: input.nodes.count)
         var portFrames: [String: SceneRect] = [:]
+        var ports: [(owner: Int, id: String, frame: SceneRect)] = []
         for (position, node) in geometry.nodes.enumerated() {
             let path = "nodes[\(position)]"
-            guard let index = scene.nodeIndex[node.id] else {
+            guard let index = scene.node(node.id) else {
                 throw SceneLayoutError.geometryMismatch(path: path, reason: "unknown node \(SceneLayoutError.clip(node.id))")
             }
             guard frames[index] == nil else { throw SceneLayoutError.duplicateIdentifier(SceneLayoutError.clip(node.id)) }
@@ -169,8 +209,11 @@ public enum SceneValidator {
                 guard node.frame.width == size.width, node.frame.height == size.height else {
                     throw SceneLayoutError.geometryMismatch(path: path, reason: "size differs from bin \(bin.rawValue)")
                 }
-            } else if node.frame.width <= 0 || node.frame.height <= 0 {
-                throw SceneLayoutError.geometryMismatch(path: path, reason: "empty group frame")
+            } else {
+                let minimum = SceneBinTable.minimumGroupSize
+                guard node.frame.width >= minimum.width - L.quantum, node.frame.height >= minimum.height - L.quantum else {
+                    throw SceneLayoutError.geometryMismatch(path: path, reason: "group smaller than its header and padding")
+                }
             }
             frames[index] = node.frame
             guard node.ports.count == spec.ports.count else {
@@ -178,7 +221,7 @@ public enum SceneValidator {
             }
             for (portPosition, port) in node.ports.enumerated() {
                 let portPath = "\(path).ports[\(portPosition)]"
-                guard scene.portOwner[port.id] == index else {
+                guard scene.portOwner(port.id) == index, let declared = spec.ports.first(where: { $0.id.utf8.elementsEqual(port.id.utf8) }) else {
                     throw SceneLayoutError.geometryMismatch(path: portPath, reason: "unknown port \(SceneLayoutError.clip(port.id))")
                 }
                 guard portFrames[port.id] == nil else { throw SceneLayoutError.duplicateIdentifier(SceneLayoutError.clip(port.id)) }
@@ -192,8 +235,7 @@ public enum SceneValidator {
                 let outer = node.frame.insetBy(-band), inner = node.frame.insetBy(band)
                 let onBand = outer.contains(port.frame) && !(inner.width > 0 && inner.height > 0 && inner.contains(port.frame))
                 let mid = GraphPoint(x: port.frame.x + size.width / 2, y: port.frame.y + size.height / 2)
-                let side = spec.ports.first { $0.id == port.id }?.side
-                let onSide = switch side {
+                let onSide = switch declared.side {
                 case nil: true
                 case .east: mid.x >= node.frame.maxX - band
                 case .west: mid.x <= node.frame.minX + band
@@ -202,13 +244,19 @@ public enum SceneValidator {
                 }
                 guard onBand, onSide else { throw SceneLayoutError.geometryMismatch(path: portPath, reason: "port is not on its node's boundary") }
                 portFrames[port.id] = port.frame
+                ports.append((index, port.id, port.frame))
             }
         }
         let resolved = frames.map { $0! }
 
+        // Children keep the group's padding on every side and its header band above them;
+        // one quantum of slack absorbs independent rounding of group and child coordinates.
+        let pad = SceneBinTable.groupPadding, header = SceneBinTable.groupHeader, slack = L.quantum
         for index in input.nodes.indices where scene.parent[index] != -1 {
             let owner = scene.parent[index]
-            guard resolved[owner].contains(resolved[index]) else {
+            let group = resolved[owner], child = resolved[index]
+            guard child.minX >= group.minX + pad - slack, child.maxX <= group.maxX - pad + slack,
+                  child.minY >= group.minY + header + pad - slack, child.maxY <= group.maxY - pad + slack else {
                 throw SceneLayoutError.notContained(child: SceneLayoutError.clip(input.nodes[index].id),
                                                     parent: SceneLayoutError.clip(input.nodes[owner].id))
             }
@@ -226,7 +274,7 @@ public enum SceneValidator {
                 }
             }
         }
-        // Leaves have bin sizes, so each occupies only a few grid cells.
+        // Leaves and ports have bin sizes, so each occupies only a few grid cells.
         var grid = SceneGrid()
         for index in input.nodes.indices where input.nodes[index].kind != .group {
             if let other = grid.firstIntersection(resolved[index]) {
@@ -234,35 +282,55 @@ public enum SceneValidator {
             }
             grid.insert(resolved[index], index)
         }
+        // Ports may share their owner's edge, but never cover another card, another node's
+        // port, or poke out of the group that contains their owner. Ports of one node may
+        // touch when more are declared than fit a small bin's side.
+        var portGrid = SceneGrid()
+        for port in ports {
+            let id = SceneLayoutError.clip(port.id)
+            if let other = grid.firstIntersection(port.frame, excluding: port.owner) {
+                throw SceneLayoutError.overlap(id, SceneLayoutError.clip(input.nodes[other].id))
+            }
+            if let other = portGrid.firstIntersection(port.frame, excluding: port.owner) {
+                throw SceneLayoutError.overlap(id, SceneLayoutError.clip(input.nodes[other].id))
+            }
+            if scene.parent[port.owner] != -1, !resolved[scene.parent[port.owner]].contains(port.frame) {
+                throw SceneLayoutError.notContained(child: id, parent: SceneLayoutError.clip(input.nodes[scene.parent[port.owner]].id))
+            }
+            portGrid.insert(port.frame, port.owner)
+        }
 
-        var edgeIndex: [String: Int] = [:]
-        for (index, edge) in input.edges.enumerated() { edgeIndex[edge.id] = index }
-        var routed = Array(repeating: false, count: input.edges.count)
         for (position, route) in geometry.edges.enumerated() {
             let path = "edges[\(position)]"
-            let found = edgeIndex[route.id]
-            guard let found, !routed[found] else {
-                throw SceneLayoutError.geometryMismatch(path: path, reason: "unknown or repeated edge \(SceneLayoutError.clip(route.id))")
-            }
-            routed[found] = true
-            let edge = input.edges[found]
-            guard (1 ... L.maxSectionsPerEdge).contains(route.sections.count) else {
-                throw SceneLayoutError.geometryMismatch(path: "\(path).sections", reason: "1 to \(L.maxSectionsPerEdge) sections")
-            }
-            for (sectionIndex, section) in route.sections.enumerated() {
-                guard (2 ... L.maxPointsPerSection).contains(section.count) else {
-                    throw SceneLayoutError.geometryMismatch(path: "\(path).sections[\(sectionIndex)]", reason: "2 to \(L.maxPointsPerSection) points")
-                }
+            for section in route.sections {
                 for point in section {
                     try checkNumber(point.x, "\(path).points"); try checkNumber(point.y, "\(path).points")
                     guard content.contains(point) else { throw SceneLayoutError.outsideBounds(path: "\(path).points") }
                 }
             }
+        }
+        var edgeIndex: [String: Int] = [:]
+        for (index, edge) in input.edges.enumerated() { edgeIndex[edge.id] = index }
+        var routed = Array(repeating: false, count: input.edges.count)
+        for (position, route) in geometry.edges.enumerated() {
+            let path = "edges[\(position)]"
+            guard let found = edgeIndex[route.id], input.edges[found].id.utf8.elementsEqual(route.id.utf8), !routed[found] else {
+                throw SceneLayoutError.geometryMismatch(path: path, reason: "unknown or repeated edge \(SceneLayoutError.clip(route.id))")
+            }
+            routed[found] = true
+            let edge = input.edges[found]
             let clipped = SceneLayoutError.clip(edge.id)
-            let sourceFrame = edge.sourcePort.flatMap { portFrames[$0] } ?? resolved[scene.nodeIndex[edge.source]!]
-            let targetFrame = edge.targetPort.flatMap { portFrames[$0] } ?? resolved[scene.nodeIndex[edge.target]!]
-            guard sourceFrame.insetBy(-1).contains(route.sections[0][0]) else { throw SceneLayoutError.detachedEndpoint(edge: clipped, end: "source") }
-            guard targetFrame.insetBy(-1).contains(route.sections[route.sections.count - 1].last!) else {
+            // Without a port, an end lies on the node's outline (within 1 pt), never in its interior.
+            func attached(_ point: GraphPoint, node: String, port: String?) -> Bool {
+                if let port { return portFrames[port]!.insetBy(-1).contains(point) }
+                let frame = resolved[scene.node(node)!]
+                let interior = point.x > frame.minX + 1 && point.x < frame.maxX - 1 && point.y > frame.minY + 1 && point.y < frame.maxY - 1
+                return frame.insetBy(-1).contains(point) && !interior
+            }
+            guard attached(route.sections[0][0], node: edge.source, port: edge.sourcePort) else {
+                throw SceneLayoutError.detachedEndpoint(edge: clipped, end: "source")
+            }
+            guard attached(route.sections[route.sections.count - 1].last!, node: edge.target, port: edge.targetPort) else {
                 throw SceneLayoutError.detachedEndpoint(edge: clipped, end: "target")
             }
             switch (edge.labelBin, route.label) {
@@ -273,7 +341,7 @@ public enum SceneValidator {
                 guard label.width == size.width, label.height == size.height else {
                     throw SceneLayoutError.geometryMismatch(path: "\(path).label", reason: "size differs from bin \(bin.rawValue)")
                 }
-                if let node = grid.firstIntersection(label) {
+                if let node = grid.firstIntersection(label) ?? portGrid.firstIntersection(label) {
                     throw SceneLayoutError.labelOverlap(edge: clipped, node: SceneLayoutError.clip(input.nodes[node].id))
                 }
             default:
@@ -281,8 +349,7 @@ public enum SceneValidator {
             }
         }
 
-        let bytes = try geometry.canonicalJSON().count
-        guard bytes <= L.maxOutputBytes else { throw SceneLayoutError.outputTooLarge(bytes: bytes, limit: L.maxOutputBytes) }
+        _ = try geometry.canonicalJSON(limit: L.maxOutputBytes)
     }
 
     static func checkNumber(_ value: Double, _ path: String) throws {
@@ -296,28 +363,47 @@ public enum SceneValidator {
     }
 }
 
-/// Uniform hash grid for bin-sized rectangles (callers never insert unbounded frames).
+/// Hash grid for collision queries. Bin-sized rectangles use 256 pt cells; larger
+/// rectangles (group frames in the reference engine) use coarse cells, so an insert
+/// touches few cells however large a group grows.
 struct SceneGrid {
     struct Cell: Hashable { let x: Int; let y: Int }
     static let cellSize = 256.0
+    static let coarseCellSize = 8_192.0
     private var cells: [Cell: [(SceneRect, Int)]] = [:]
+    private var coarse: [Cell: [(SceneRect, Int)]] = [:]
+    private var hasCoarse = false
 
-    private func range(_ rect: SceneRect) -> [Cell] {
-        let x0 = Int((rect.minX / Self.cellSize).rounded(.down)), x1 = Int((rect.maxX / Self.cellSize).rounded(.down))
-        let y0 = Int((rect.minY / Self.cellSize).rounded(.down)), y1 = Int((rect.maxY / Self.cellSize).rounded(.down))
+    private static func range(_ rect: SceneRect, _ size: Double) -> [Cell] {
+        let x0 = Int((rect.minX / size).rounded(.down)), x1 = Int((rect.maxX / size).rounded(.down))
+        let y0 = Int((rect.minY / size).rounded(.down)), y1 = Int((rect.maxY / size).rounded(.down))
         return (x0 ... x1).flatMap { x in (y0 ... y1).map { Cell(x: x, y: $0) } }
     }
 
+    private static func isLarge(_ rect: SceneRect) -> Bool { rect.width > 4 * cellSize || rect.height > 4 * cellSize }
+
     mutating func insert(_ rect: SceneRect, _ tag: Int) {
-        for cell in range(rect) { cells[cell, default: []].append((rect, tag)) }
+        if Self.isLarge(rect) {
+            hasCoarse = true
+            for cell in Self.range(rect, Self.coarseCellSize) { coarse[cell, default: []].append((rect, tag)) }
+        } else {
+            for cell in Self.range(rect, Self.cellSize) { cells[cell, default: []].append((rect, tag)) }
+        }
     }
 
-    /// Lowest tag among intersecting rectangles, so diagnostics do not depend on hash order.
-    func firstIntersection(_ rect: SceneRect) -> Int? {
+    /// Lowest intersecting tag, so the result does not depend on hash order.
+    func firstIntersection(_ rect: SceneRect, excluding excluded: Int? = nil) -> Int? {
         var best: Int?
-        for cell in range(rect) {
-            for (other, tag) in cells[cell] ?? [] where other.intersects(rect) { best = min(best ?? tag, tag) }
+        func consider(_ entries: [(SceneRect, Int)]) {
+            for (other, tag) in entries where tag != excluded && other.intersects(rect) { best = min(best ?? tag, tag) }
         }
+        if Self.isLarge(rect) {
+            // Callers query with bin-sized rectangles; a large query falls back to scanning every fine entry.
+            for entries in cells.values { consider(entries) }
+        } else {
+            for cell in Self.range(rect, Self.cellSize) { consider(cells[cell] ?? []) }
+        }
+        if hasCoarse { for cell in Self.range(rect, Self.coarseCellSize) { consider(coarse[cell] ?? []) } }
         return best
     }
 }

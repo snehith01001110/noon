@@ -217,7 +217,8 @@ public struct NativeSceneLayout: SceneLayoutEngine {
             place(items, adjacency: adjacency, gap: gap)
 
             var obstacles = SceneGrid(), placed = SceneGrid(), lanes: [Int: Int] = [:]
-            for item in items { obstacles.insert(frame(item, in: owner), item) }
+            // Inflated by half a port, so labels also clear ports protruding from item outlines.
+            for item in items { obstacles.insert(frame(item, in: owner).insetBy(-SceneBinTable.portSize.width / 2), item) }
             for edge in edges {
                 let liftedSource: Int, liftedTarget: Int
                 switch plans[edge] {
@@ -273,7 +274,11 @@ public struct NativeSceneLayout: SceneLayoutEngine {
 
             let groupFrame = SceneRect(x: 0, y: 0, width: size[owner].width, height: size[owner].height)
             obstacles = SceneGrid(); placed = SceneGrid()
-            for item in items { obstacles.insert(frame(item, in: owner), item) }
+            for item in items { obstacles.insert(frame(item, in: owner).insetBy(-SceneBinTable.portSize.width / 2), item) }
+            let half = SceneBinTable.portSize.width / 2
+            for center in portCenters[owner] {
+                obstacles.insert(SceneRect(x: center.x - half, y: center.y - half, width: 2 * half, height: 2 * half), owner)
+            }
             for edge in edges { if let label = labels[edge] { placed.insert(label, edge) } }
             for edge in edges {
                 guard case .ancestor = plans[edge] else { continue }

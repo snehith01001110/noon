@@ -15,7 +15,8 @@ public enum SceneLayoutLimits {
     public static let maxDepth = 2
     public static let maxInputBytes = 4 * 1024 * 1024
     public static let maxOutputBytes = 4 * 1024 * 1024
-    public static let maxSectionsPerEdge = 8
+    /// v1 routes are one polyline; both engines emit exactly one section per edge.
+    public static let maxSectionsPerEdge = 1
     public static let maxPointsPerSection = 256
     public static let boundaryMargin = 16.0
     public static let maxExtent = 1_000_000.0
@@ -47,6 +48,9 @@ public enum SceneBinTable {
     public static let portSize = GraphSize(width: 8, height: 8)
     public static let groupHeader = 32.0
     public static let groupPadding = 24.0
+    /// Children sit at least `groupHeader + groupPadding` below a group's top edge and
+    /// `groupPadding` inside its other edges, so an empty group is this size at minimum.
+    public static let minimumGroupSize = GraphSize(width: 2 * groupPadding, height: groupHeader + 2 * groupPadding)
 
     public static func size(_ bin: SceneSizeBin) -> GraphSize {
         switch bin {
@@ -68,14 +72,16 @@ public enum SceneBinTable {
         }
     }
 
-    /// Preview rows 0–4 choose the card bin; more than four children add the "+N more" footer.
+    /// Preview rows 0–4 choose the card bin. Any hidden child needs the "+N more"
+    /// footer, which only exists below four rows, so hidden children select `M4+`.
     public static func cardBin(previewRows: Int, hiddenChildren: Int) -> SceneSizeBin {
-        switch min(max(previewRows, 0), 4) {
+        guard hiddenChildren <= 0 else { return .m4More }
+        return switch min(max(previewRows, 0), 4) {
         case 0: .s
         case 1: .m1
         case 2: .m2
         case 3: .m3
-        default: hiddenChildren > 0 ? .m4More : .m4
+        default: .m4
         }
     }
 }
@@ -378,9 +384,12 @@ public struct SceneGeometry: Equatable, Sendable {
     }
 
     /// Canonical bytes; throws for non-finite numbers, which JSON cannot carry.
-    public func canonicalJSON() throws -> Data {
+    public func canonicalJSON() throws -> Data { try canonicalJSON(limit: .max) }
+
+    /// Stops with `outputTooLarge` as soon as the bytes written exceed `limit`.
+    func canonicalJSON(limit: Int) throws -> Data {
         let geometry = canonicalized()
-        var w = CanonicalJSONWriter()
+        var w = CanonicalJSONWriter(limit: limit)
         func frame(_ rect: SceneRect, _ path: String) throws {
             w.raw("\"height\":"); try w.number(rect.height, path)
             w.raw(",\"width\":"); try w.number(rect.width, path)
@@ -403,6 +412,7 @@ public struct SceneGeometry: Equatable, Sendable {
                 w.raw("]}")
             }
             w.raw("]}")
+            try w.checkLimit()
         }
         w.raw("],\"height\":"); try w.number(geometry.height, "height")
         w.raw(",\"nodes\":[")
@@ -416,6 +426,7 @@ public struct SceneGeometry: Equatable, Sendable {
                 w.raw("{"); try frame(port.frame, "nodes.ports"); w.raw(",\"id\":"); w.string(port.id); w.raw("}")
             }
             w.raw("]}")
+            try w.checkLimit()
         }
         let key = geometry.viewKey
         w.raw("],\"schema\":"); w.string(Self.schema)
@@ -429,6 +440,7 @@ public struct SceneGeometry: Equatable, Sendable {
         w.raw(",\"profile\":"); w.string(key.profile.rawValue)
         w.raw("},\"width\":"); try w.number(geometry.width, "width")
         w.raw("}")
+        try w.checkLimit()
         return Data(w.bytes)
     }
 
@@ -480,6 +492,13 @@ public enum SceneOrder {
 
 struct CanonicalJSONWriter {
     private(set) var bytes: [UInt8] = []
+    var limit = Int.max
+
+    init(limit: Int = .max) { self.limit = limit }
+
+    func checkLimit() throws {
+        guard bytes.count <= limit else { throw SceneLayoutError.outputTooLarge(bytes: bytes.count, limit: limit) }
+    }
 
     mutating func raw(_ text: StaticString) {
         text.withUTF8Buffer { bytes.append(contentsOf: $0) }
@@ -535,6 +554,11 @@ struct SceneCodingKey: CodingKey {
 
 enum SceneJSON {
     static func decode<T: Decodable>(_ type: T.Type, from data: Data) throws -> T {
+        // Foundation also accepts UTF-16/32, which the byte-level duplicate-key scan cannot read.
+        // UTF-8 JSON never contains a raw NUL byte (it must be escaped), while UTF-16/32 text always does.
+        guard !data.contains(0), String(data: data, encoding: .utf8) != nil else {
+            throw SceneLayoutError.malformedJSON("scene JSON must be UTF-8")
+        }
         do {
             let value = try JSONDecoder().decode(type, from: data)
             try rejectDuplicateKeys(data)
@@ -601,7 +625,9 @@ enum SceneJSON {
     /// Reads an object, rejecting any key outside `allowed`.
     static func object(_ decoder: any Decoder, allowed: Set<String>) throws -> KeyedDecodingContainer<SceneCodingKey> {
         let container = try decoder.container(keyedBy: SceneCodingKey.self)
-        for key in container.allKeys where !allowed.contains(key.stringValue) {
+        // allKeys comes from hashed storage; report the byte-order first unknown key so diagnostics are stable.
+        if let key = container.allKeys.filter({ !allowed.contains($0.stringValue) })
+            .min(by: { SceneOrder.precedes($0.stringValue, $1.stringValue) }) {
             throw SceneLayoutError.unknownField(path: path(decoder.codingPath + [key]))
         }
         return container
