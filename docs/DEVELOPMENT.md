@@ -27,15 +27,24 @@ Debug builds use the active architecture. Public Release builds target Apple Sil
 
 ## Automated checks
 
-```sh
-./scripts/verify.sh
-```
+The current release policy assigns UI testing to the user. The legacy
+`scripts/verify.sh` includes AppKit windows and presentation tests, so agents
+should not run it wholesale under that policy. The completed backend-only
+release gate, exact commands/evidence, archive coverage and exclusions are
+recorded in [the R5 handoff](R5_CANDIDATE_HANDOFF.md). Do not repeat that gate
+when shipping source is unchanged; after a repair, run checks relevant to the
+changed behavior and follow its review requirements.
 
-This runs formatting, strict Clippy, Rust lifecycle/graph/parser checks, ISO's retained suite, 34 end-to-end runtime tests, ten inventory graph tests, and fourteen JavaScript graph tests in temporary Git repositories, Swift framing/workspace/graph/model/layout/real-bridge tests, six application workspace layout fixtures, and terminal presentation tests. `bash scripts/test_layout_workspace.sh` compiles the production workspace model into a disposable executable and checks presentation persistence without launching the app or a runtime. Terminal tests create disposable AppKit windows and include real PTY checks when `ATLAS_RUNTIME` points at the built helper. No paid agent or user repository is used. The same checks are configured in `.github/workflows/foundation.yml` for pushes and pull requests; that hosted workflow has not been run from this local checkout. Four inherited ISO stress tests remain opt-in. `swift test --package-path Core` alone skips both real bridge tests unless `ATLAS_RUNTIME` points at a built helper.
+`bash scripts/test_layout_workspace.sh` compiles the production workspace model
+into a disposable executable without launching the app.
+`swift test --package-path Core` alone skips real bridge/archive coverage unless
+the runtime and required historical archive variables are supplied. Four
+inherited ISO stress tests remain opt-in. The hosted foundation workflow has
+not been run from this local checkout.
 
 Coverage includes actual TTY input/output and resize, explicit exit status, argument literalness, idempotent launch, canonical repository identities, parallel workspace isolation, process-tree stop with TERM ignored, runtime SIGKILL, parent EOF, noisy output/retention, corrupt ISO/SQLite state, state-write failure, schema upgrade/rejection, migration rollback, and exclusive runtime ownership.
 
-Tests include occupied workspace preservation and cancellation during a deliberately stalled Git checkout. They also verify that terminal session records cannot transition back to running and that Swift framing preserves split multibyte UTF-8. App compilation is separate from the headless tests. Debug and universal Release builds were checked locally, including signatures and the bundled Release runtime suite. A native shell smoke test verified keyboard input, rendered output, workspace isolation, quit choices, and retained state after relaunch. Intel binaries cross-compile; this Mac has no Rosetta, so the Intel slice was not executed.
+Tests include occupied workspace preservation and cancellation during a deliberately stalled Git checkout. They also verify that terminal session records cannot transition back to running and that Swift framing preserves split multibyte UTF-8. App compilation is separate from the headless tests. Debug and universal Release builds were checked locally, including signatures and the bundled Release runtime suite. Historical native shell acceptance verified keyboard input, rendered output, workspace isolation, quit choices, and retained state after relaunch; it does not establish acceptance of the current release candidate. Intel binaries cross-compile; this Mac has no Rosetta, so the Intel slice was not executed.
 
 ## Repository coverage corpus
 
@@ -49,7 +58,10 @@ python3 scripts/test_repository_coverage.py --report-dir build/RepositoryCoverag
 
 Set `ATLAS_RUNTIME` to a separately built runtime when needed. The JSON report records the runtime/source hashes, exact expectations and observations, known gaps, failures and sampled measurements; the Markdown report gives a feature support matrix. Unsupported profiles can pass inventory assertions without claiming relationship support. Timing observations and a single RSS sample do not establish release performance budgets. See [Repository indexing coverage](REPOSITORY_INDEXING_COVERAGE.md) for scope and future acceptance.
 
-## Native smoke workflow
+## Native smoke workflow (user-owned)
+
+Agents must not execute this UI workflow under the current release policy.
+Use [morning release checks](MORNING_RELEASE_CHECKLIST.md) for current acceptance.
 
 1. Add a disposable Git repository with an initial commit.
 2. Create a Shell draft and select Run. Use `/bin/zsh` with `[]` arguments.

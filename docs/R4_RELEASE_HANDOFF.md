@@ -1,25 +1,28 @@
 # R4 — Developer ID Release preparation
 
-Public release is still blocked by notarization, the final backend/
-migration gate and user-owned acceptance. This checkpoint prepares a package;
-it does not complete R4/R5 or authorize publication.
+Public release is still blocked by notarization and user-owned acceptance.
+The final backend/migration gate and independent candidate review passed.
+This checkpoint prepares a package; it does not complete R4/R5 or authorize publication.
 
 ## Source and artifact
 
-Current post-R1 candidate: reviewed shipping source `907484b`, Developer ID
-Release app `build/R4Release/Build/Products/Release/Atlas.app`, ZIP
-`build/R4FinalPackage/Atlas-0.1.0-arm64-unnotarized.zip`, SHA256
-`f8cb02c7367f86b0cb5f6f7e22a9c7577fbc85b11f6cb26db0a1a85cf908c740`.
-Evidence is `build/R4FinalEvidence`: Release build exit 0, strict app/extracted
-signature verification, original/extracted 84-entry bytes/modes/links equality,
-Developer ID team/hardened runtime/timestamps, arm64/min27.0 and no enabled
-debugging entitlement passed. Independent final candidate reviewer verified the
-artifact and all 20 migration archive hashes under `build/R5Review`.
-Final source-bound backend checks and bounded candidate review passed; [R5 handoff](R5_CANDIDATE_HANDOFF.md) records exact launch paths and exclusions. No notarization upload/receipt/staple
-exists; saved profile name is pending. This package precedes the documentation
-checkpoint, so its bundled internal status docs are stale; refresh those resources
-and signatures before eventual notarization/public packaging. Documentation-only
-resource changes do not invalidate unchanged backend source checks.
+Current reviewed candidate: shipping source `907484b`, frozen documentation
+checkpoint `8944784`, Developer ID Release app
+`build/R4Release/Build/Products/Release/Atlas.app`, ZIP
+`build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`, SHA256
+`4500fcabdecd093caf129ff90e88e58708f55594562ed65fb886fa41f430787d`.
+Evidence is `build/R4FinalEvidence/package-docs.json`: strict app/extracted
+signature verification, all 86 entries' bytes/modes/links equality, frozen bundled
+docs, Developer ID team/hardened runtime/timestamps, arm64/min27.0 and no enabled
+debugging entitlement passed. Independent candidate review and artifact addendum
+passed under `build/R5Review`. The runtime CDHash is unchanged by the resource
+refresh. [R5 handoff](R5_CANDIDATE_HANDOFF.md) records source-bound backend checks,
+exact launch paths and exclusions. No notarization upload/receipt/staple exists;
+saved profile name is pending. Exact-artifact Gatekeeper exits 3 (Unnotarized
+Developer ID), stapler exits 65 (no ticket). Later backlog/checklist ledger edits
+do not require another build or gate for this frozen candidate.
+
+The earlier `f8cb02…908c740` 84-entry ZIP remains historical evidence.
 
 The older `16dc6fb` ZIP/evidence below are preserved historical preparation.
 
@@ -79,17 +82,14 @@ metadata/signature/entitlement and extracted-runtime checks directly exercise it
 Obtain the existing notarization Keychain
 profile name when needed, then notarize/staple/repackage the final candidate.
 Preserve current private artifacts and historical evidence. R1 boundary A and
-cleanup are reviewed/integrated; R3 authenticated provider checks and R5 UI/install/
-migration/final regression remain pending. No production launch/session
-interruption, push or publication occurred.
+cleanup are reviewed/integrated; matching R5 backend/migration regression passed.
+R3 authenticated provider checks and R5 UI/install acceptance remain pending.
+No production launch/session interruption, push or publication occurred.
 
 ## Documentation resource checkpoint
 
-A resource-only refresh after this documentation commit uses
-`build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`. Its exact source,
-checksum, manifest and verification outcome are recorded externally in
-`build/R4FinalEvidence/package-docs.json` and the independent artifact addendum
-in `build/R5Review/review.md`; check that evidence before using it. The original
-`f8cb02…908c740` ZIP remains preserved. Shipping code is unchanged from reviewed
-`907484b`, so source-bound backend results remain reusable. Never infer
-notarization or manual acceptance from a resource/signature refresh.
+The resource-only refresh is complete and independently reviewed; use the
+canonical 86-entry artifact above for notarization. Preserve prior artifacts and
+source-bound evidence. Never infer notarization or manual acceptance from a
+resource/signature refresh. [Morning release checks](MORNING_RELEASE_CHECKLIST.md)
+list the prepared disposable fixtures and remaining user actions.

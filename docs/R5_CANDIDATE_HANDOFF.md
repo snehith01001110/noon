@@ -2,15 +2,16 @@
 
 Shipping source is reviewed/integrated `907484b`. This checkpoint does not claim
 public readiness: notarization and user UI/provider/install acceptance remain.
-Documentation updates after this source do not change runtime/app code. Refresh
-bundled status docs before the eventual notarized distribution package.
+The documentation resource refresh and its independent artifact review also
+passed at frozen checkpoint `8944784`. Later backlog/checklist edits do not
+change this candidate or require another backend gate or resource refresh.
 
 ## Candidate and actual checks
 
 Developer ID Release app: `build/R4Release/Build/Products/Release/Atlas.app`.
-Preliminary ZIP: `build/R4FinalPackage/Atlas-0.1.0-arm64-unnotarized.zip`.
-SHA256: `f8cb02c7367f86b0cb5f6f7e22a9c7577fbc85b11f6cb26db0a1a85cf908c740`.
-Build/signatures/84-entry extraction/arm64/min27.0/no-debugging-entitlement
+Reviewed ZIP: `build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`.
+SHA256: `4500fcabdecd093caf129ff90e88e58708f55594562ed65fb886fa41f430787d`.
+Build/signatures/86-entry extraction/arm64/min27.0/no-debugging-entitlement
 checks passed; [R4 handoff](R4_RELEASE_HANDOFF.md) records limits.
 
 Evidence is under `build/R5Evidence`, except reused runtime/static/build logs
@@ -53,23 +54,25 @@ Do not invoke the unmodified blanket `scripts/verify.sh` to resume this checkpoi
 
 ## Review and human dependencies
 
-Fresh no-history Sol / High candidate reviewer independently verifies source,
-artifact and evidence in `build/R5Review`; bounded backend/source/preliminary
-artifact verdict is PASS. The exact 29 scripts/results and absence of skips were
-independently reconciled, with parent-reported launch associations recorded. Prior source reviews R1–R4 are reused within their scopes. Parent
+Fresh no-history Sol / High candidate reviewer independently verified source,
+artifact and evidence in `build/R5Review`; bounded backend/source/artifact
+verdict is PASS, including the resource-refreshed candidate addendum. The exact
+29 scripts/results and absence of skips were independently reconciled, with
+parent-reported launch associations recorded. Prior source reviews R1–R4 are
+reused within their scopes. Parent
 selection remains unverified under the standing user-declared override.
 
 Independent exact-artifact Gatekeeper assessment exits 3: Unnotarized Developer
 ID; stapler validation exits 65: no stapled ticket. These are known release
 blockers, not failures to hide or bypass. Obtain the saved notarytool Keychain
-profile name (no password), refresh bundled docs, notarize/staple/repackage and
-verify the final download. Never promote or publish the preliminary ZIP.
+profile name (no password), notarize/staple/repackage the reviewed candidate and
+verify the final download. Never promote or publish an unnotarized ZIP.
 
 The user owns manual UI, authenticated Claude/Codex and downloaded install/upgrade
 acceptance. Use [the worktable checklist](WORKTABLE.md#user-manual-acceptance-checklist)
-and the disposable source repo `build/R1ManualFixtures/atlas-cleanup-demo` for
-read-only task/cleanup acceptance. Source README, original branches and history
-must remain after cleanup. [User guide](RELEASE_USER_GUIDE.md) records retention,
+and [morning release checks](MORNING_RELEASE_CHECKLIST.md), with prepared
+disposable cleanup and separate Claude/Codex source repositories. Source README,
+original branches and history must remain after cleanup. [User guide](RELEASE_USER_GUIDE.md) records retention,
 privacy, installation and support expectations.
 
 No app launch/UI automation/screenshots, paid provider invocation, real user data
@@ -79,11 +82,11 @@ with the missing human/notarization gate, not another duplicate full test run.
 
 ## Documentation resource checkpoint
 
-A resource-only refresh after this documentation commit uses
-`build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`. Its exact source,
-checksum, manifest and verification outcome are recorded externally in
-`build/R4FinalEvidence/package-docs.json` and the independent artifact addendum
-in `build/R5Review/review.md`; check that evidence before using it. The original
-`f8cb02…908c740` ZIP remains preserved. Shipping code is unchanged from reviewed
-`907484b`, so source-bound backend results remain reusable. Never infer
-notarization or manual acceptance from a resource/signature refresh.
+The resource-only refresh is complete at frozen checkpoint `8944784`. The
+canonical ZIP and SHA256 above match `build/R4FinalEvidence/package-docs.json`
+and the independent artifact addendum in `build/R5Review/review.md`: all 86
+entries match bytes/modes/links, bundled docs match the frozen checkpoint and
+the embedded runtime CDHash is unchanged. Exact-artifact Gatekeeper exits 3 and
+stapler exits 65; notarization remains pending. The earlier `f8cb02…908c740` ZIP
+is preserved as historical evidence. Shipping code remains reviewed `907484b`.
+Later status/checklist changes are ledger updates, not a new shipping candidate.
