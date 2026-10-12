@@ -29,7 +29,7 @@ The fixture deliberately schedules that save and demonstrates the loss of its
 directory entry. This is a counterexample to a proposed primitive, not a
 reproduction of an exposed Atlas cleanup operation.
 
-## Product decision needed before destructive implementation
+## Accepted product boundary — answer A
 
 The smallest practical contract requires the user to close editors, terminals
 and other processes using the workspace before confirming cleanup, and not
@@ -43,8 +43,9 @@ new/unexpected entries cause refusal rather than recursive sweeping. It preserve
 source repositories, branches, session history and creation baselines. Partial
 failure remains discoverable and never triggers automatic retry.
 
-This is a proposed scope clarification, **not accepted authorization** for that
-mechanism or a claim that its implementation has passed safety review. If the
+The user accepted boundary **A** on 2026-10-11: external writers must stay closed
+through deletion. This authorizes implementation under that boundary, not real
+user-data deletion now or a claim that the mechanism passed safety review. If the
 user requires preservation against arbitrary external writers until deletion
 finishes, the current no-copy design is blocked; consider deferring cleanup or
 revising the preservation policy rather than spending another session on helper
@@ -65,5 +66,5 @@ deletion is part of this slice.
 Fresh no-history Sol / High review passed for `3579d6c`, limited to these
 counterexamples and the proposed product question. Reviewer independently ran
 4/4 fixtures with exit 0; report: `build/R11CleanupReview/review.md`. Integrated
-locally into main. The user answer remains pending; no destructive mechanism or
-cleanup API is accepted by this checkpoint.
+locally into main. The user subsequently answered A; no destructive mechanism or cleanup API is
+accepted by the earlier investigation review.

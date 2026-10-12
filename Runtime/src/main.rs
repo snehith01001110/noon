@@ -29,6 +29,8 @@ mod web_resolve;
 mod web_syntax;
 mod workspace;
 mod workspace_adoption;
+#[allow(dead_code)] // Internal primitive; wire admission follows its safety review.
+mod workspace_cleanup_files;
 pub mod workspace_cleanup_journal;
 mod workspace_cleanup_preview;
 mod workspace_incomplete;
