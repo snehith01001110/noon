@@ -412,12 +412,12 @@ final class AtlasStore: ObservableObject {
     func removeDraft(_ id: UUID) {
         perform { client in _ = try await client.request("draft.remove", params: .object(["id": .string(id.uuidString.lowercased())])) }
     }
-    func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false) {
+    func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false, submitCodexPrompt: Bool = false) {
         perform { client in
             let result = try await client.request("session.start", params: .object([
                 "id": .string(launchID.uuidString.lowercased()), "project_id": .string(draft.projectID.uuidString.lowercased()),
                 "draft_id": .string(draft.id.uuidString.lowercased()),
-                "integration": observeClaude ? .string("claude_hooks") : observeCodex ? .string("codex_hooks") : .null,
+                "integration": observeClaude ? .string("claude_hooks") : observeCodex ? .string("codex_hooks") : submitCodexPrompt ? .string("codex_terminal") : .null,
                 "title": .string(draft.title), "provider": .string(provider), "program": .string(program), "args": .array(args.map(JSONValue.string)),
                 "requested_scope": try draft.requestedScope.map(JSONValue.encode) ?? .null
             ]))

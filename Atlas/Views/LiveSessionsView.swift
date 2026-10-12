@@ -46,6 +46,14 @@ struct LaunchSessionView: View {
         provider == "Codex" && codexSupported && observeCodex && !advanced && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
             && program == store.providers.first(where: { $0.name == "Codex" })?.program
     }
+    private var codexTerminalSupported: Bool {
+        store.providers.first(where: { $0.name == "Codex" })?.capabilities.contains("codex_terminal_v1") == true
+    }
+    private var usesCodexTerminal: Bool {
+        provider == "Codex" && codexTerminalSupported && observeCodex && !usesCodexObservation && !advanced
+            && arguments.trimmingCharacters(in: .whitespacesAndNewlines) == "[]"
+            && program == store.providers.first(where: { $0.name == "Codex" })?.program
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Run task").font(.title2)
@@ -65,15 +73,18 @@ struct LaunchSessionView: View {
             if provider == "Claude Code" && !advanced {
                 Toggle("Send task instructions and observe Claude status", isOn: $observeClaude)
             }
-            if provider == "Codex" && !advanced && codexSupported {
-                Toggle("Send task instructions and observe Codex status", isOn: $observeCodex)
+            if provider == "Codex" && !advanced && (codexSupported || codexTerminalSupported) {
+                Toggle(codexSupported ? "Send task instructions and observe Codex status" : "Send task instructions to Codex", isOn: $observeCodex)
             }
             DisclosureGroup("Advanced launch options", isExpanded: $advanced) {
                 TextField("Absolute executable path", text: $program)
                 TextField("Arguments as a JSON array", text: $arguments)
                     .font(.system(.body, design: .monospaced))
             }
-            if !usesCodexObservation {
+            if usesCodexTerminal {
+                Text("Atlas sends this task to Codex in a new isolated workspace. Reply to questions and approvals in the terminal. Structured activity is unavailable for this version; Atlas reports process status. Your existing login and permission settings are used.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else if !usesCodexObservation {
                 Text(usesClaudeObservation ? "Atlas sends this task to Claude in a new isolated workspace and observes questions, approvals, and finished responses. Your existing login and permission settings are used." : "Atlas opens this command in a new isolated workspace. Enter your instructions in its terminal. Advanced launches report process status only.")
                     .font(.caption).foregroundStyle(.secondary)
             }
@@ -81,7 +92,7 @@ struct LaunchSessionView: View {
                 Text("Atlas sends this task to Codex. Review and trust the Atlas hooks in /hooks, then send a message to begin observation. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if (usesClaudeObservation || usesCodexObservation), let scope = draft.requestedScope,
+            if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal), let scope = draft.requestedScope,
                let prompt = try? scope.effectivePrompt(instructions: draft.title) {
                 DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
             }
@@ -95,7 +106,7 @@ struct LaunchSessionView: View {
                     do {
                         let args = try JSONDecoder().decode([String].self, from: Data(arguments.utf8))
                         guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
-                        store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation)
+                        store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal)
                         dismiss()
                     } catch { self.error = error.localizedDescription }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!store.runtimeReady || store.busy || program.isEmpty)

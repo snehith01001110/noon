@@ -1,4 +1,5 @@
-//! Codex 0.160.0 structured metadata. No transcript, shell or patch inference.
+//! Codex 0.160.0 structured metadata and tested terminal launch contracts.
+//! No transcript, shell or patch inference.
 use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -32,6 +33,30 @@ pub fn supported(program: &Path) -> bool {
 pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_millis(450);
     supported_with_probes(program, validate, deadline, probe)
+}
+/// Prompt submission and foreground ownership do not require hook observation.
+/// Unknown versions remain manual terminal launches, never assumed compatible.
+pub fn terminal_supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
+    terminal_with_probes(
+        program,
+        validate,
+        Instant::now() + Duration::from_millis(450),
+        probe,
+    )
+}
+fn terminal_with_probes(
+    program: &Path,
+    validate: impl Fn() -> bool,
+    deadline: Instant,
+    mut run_probe: impl FnMut(&Path, &[&str], Instant) -> Option<String>,
+) -> bool {
+    validate()
+        && run_probe(program, &["--version"], deadline)
+            .is_some_and(|s| matches!(s.trim(), "codex-cli 0.160.0" | "codex-cli 0.162.0"))
+        && validate()
+        && run_probe(program, &["--help"], deadline)
+            .is_some_and(|s| s.contains("--no-daemon") && s.contains("[PROMPT]"))
+        && validate()
 }
 // Keep coordination separate from process observation so the shared budget can
 // be verified without assuming that the test thread is scheduled within it.
@@ -890,6 +915,39 @@ mod tests {
             );
             assert_eq!(supported, expected, "stage durations {durations:?}");
             assert_eq!(calls, expected_calls, "probing must stop at the deadline");
+        }
+    }
+
+    #[test]
+    fn terminal_contract_revalidates_identity_between_probes_and_before_admission() {
+        use std::cell::Cell;
+        for valid_checks in 0..=3 {
+            let validations = Cell::new(0);
+            let mut probes = 0;
+            let deadline = Instant::now() + Duration::from_millis(450);
+            let supported = terminal_with_probes(
+                Path::new("/private/terminal-contract-fixture"),
+                || {
+                    let count = validations.get();
+                    validations.set(count + 1);
+                    count < valid_checks
+                },
+                deadline,
+                |_, args, received_deadline| {
+                    assert_eq!(received_deadline, deadline);
+                    probes += 1;
+                    Some(
+                        match args {
+                            ["--version"] => "codex-cli 0.162.0",
+                            ["--help"] => "--no-daemon [PROMPT]",
+                            _ => panic!("terminal support must not probe hooks"),
+                        }
+                        .into(),
+                    )
+                },
+            );
+            assert_eq!(supported, valid_checks == 3);
+            assert_eq!(probes, valid_checks.min(2));
         }
     }
 

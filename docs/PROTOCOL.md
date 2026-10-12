@@ -20,7 +20,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `project.remove` | `id` | Refuses preparing/running/stopping tasks. Unregisters unreferenced projects; otherwise hides the project/drafts and archives inactive sessions. Preserves source files, workspaces and referenced history |
 | `draft.save` | UUID `id`, `project_id`, `title`, `provider`, optional `requested_scope` | Atomic draft/context insert; repeated ID must match project, literal instructions, provider and scope |
 | `draft.remove` | `id` | Remove draft metadata only |
-| `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks"`, optional `requested_scope` | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
+| `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks" \| "codex_terminal"`, optional `requested_scope` | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
 | `session.workspace.inspect` | `id` | Explicit read-only recovery inspection on the two-slot worker pool; never creates, adopts, reconciles, unlocks, removes or restarts a workspace |
 | `session.workspace.reconcile` | `id` | Explicit non-destructive recovery of an already-owned stopped workspace; durable original proof/base/intent, exact Locked Git validation, no legacy adoption or cleanup |
 | `session.workspace.adopt` | `id` | Explicit stopped Locked ownerless legacy adoption; separate durable intent, preserved original baseline/history, no launch or cleanup |
@@ -171,6 +171,14 @@ repository instead of automatic classification. The recovery description below a
 valid historical identity for every `merging` row.
 
 ## Shell semantics
+
+`integration: "codex_terminal"` is prompt submission without observation. It
+requires Codex/default arguments and the pinned 0.160.0/0.162.0 version/help
+contract. The supervisor passes `--no-daemon -- <literal title/effective prompt>`
+without hook or permission options; `agent_state` remains null and attention
+follows ordinary terminal/process behavior. Discovery advertises
+`codex_terminal_v1` and `initial_prompt` separately from structured observation.
+Unknown versions cannot request this mode. Generic/custom launches stay manual.
 
 `program` and `args` are passed directly to the executable. Shell metacharacters in an argument stay literal. To intentionally execute a shell expression, explicitly choose `/bin/sh` and `args: ["-c", "..."]`. For generic launches, a task title remains metadata. With `integration: "claude_hooks"`, the provider must be Claude Code and `args` must be empty; Atlas passes the title as one literal initial prompt argument and adds its session-only observer plugin. It never changes permission mode or supplies automatic approvals. With `integration: "codex_hooks"`, the provider must be Codex, default arguments are required, and the pinned CLI capability probe must pass. Atlas passes the literal title after `--`, adds invocation-only hook definitions and `--no-daemon` to retain direct PTY ownership. Unsupported versions keep generic terminal launches; they cannot request this integration.
 

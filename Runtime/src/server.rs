@@ -473,8 +473,15 @@ impl Server {
                         && crate::codex::supported_checked(Path::new(&p.program), || {
                             identity.validate_directories().is_ok()
                         }) => {}
+                "codex_terminal"
+                    if p.provider == "Codex"
+                        && p.args.is_empty()
+                        && crate::codex::terminal_supported_checked(
+                            Path::new(&p.program),
+                            || identity.validate_directories().is_ok(),
+                        ) => {}
                 _ => bail!(
-                    "Observation requires a supported matching provider with default arguments"
+                    "Prompt submission/observation requires a supported matching provider with default arguments"
                 ),
             }
         }
@@ -497,7 +504,11 @@ impl Server {
             archived: false,
             base_commit: None,
             draft_id: p.draft_id,
-            agent_state: p.integration.as_ref().map(|_| "connecting".into()),
+            agent_state: p
+                .integration
+                .as_deref()
+                .filter(|mode| *mode != "codex_terminal")
+                .map(|_| "connecting".into()),
             integration: p.integration,
             requested_scope: p.requested_scope,
             effective_prompt,
@@ -913,14 +924,22 @@ impl Server {
             Event::Started => {
                 if session.state == "preparing" {
                     session.state = "running".into();
-                    session.attention = session.integration.is_some();
+                    session.attention = matches!(
+                        session.integration.as_deref(),
+                        Some("claude_hooks" | "codex_hooks")
+                    );
                 }
             }
             Event::Exited { code } => {
                 let stopped = session.state == "stopping";
                 session.state = if stopped { "stopped" } else { "exited" }.into();
                 session.exit_code = Some(code);
-                session.attention = !stopped && (code != 0 || session.integration.is_some());
+                session.attention = !stopped
+                    && (code != 0
+                        || matches!(
+                            session.integration.as_deref(),
+                            Some("claude_hooks" | "codex_hooks")
+                        ));
                 self.runners.remove(id);
             }
             Event::Error { message } => {
@@ -1180,9 +1199,11 @@ fn providers() -> Vec<Value> {
     [("Claude Code","claude"),("Codex","codex"),("Gemini CLI","gemini"),("OpenCode","opencode"),("Shell","zsh")].iter().map(|(name,bin)|{
         let path=paths.iter().map(|p|p.join(bin)).find(|p|executable(p));
         let codex = *name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::supported(p));
+        let codex_terminal = codex || (*name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::terminal_supported_checked(p, || true)));
         let observed = (*name == "Claude Code" && path.is_some()) || codex;
         let mut capabilities = vec!["terminal","input","resize","interrupt"];
         if observed { capabilities.extend(["initial_prompt","observed_attention"]); }
+        if codex_terminal { capabilities.push("codex_terminal_v1"); if !observed { capabilities.push("initial_prompt"); } }
         if codex { capabilities.extend(["codex_hooks_v1","observed_tools","hook_trust_required"]); }
         json!({"name":name,"program":path,"capabilities":capabilities,"structured_attention":observed,"resume":false})
     }).collect()

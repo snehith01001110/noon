@@ -238,6 +238,71 @@ exec python3 BODY \"$0\" \"$@\"
             args.update(overrides)
             self.assertIn('supported matching provider', self.client.call('session.start', args, error=True))
 
+    def test_current_terminal_contract_submits_literal_prompt_without_hooks_or_daemon(self):
+        fake = self.fake_provider('0.162.0', False)
+        title = '-literal $(touch injected)\nsecond line'
+        scope = dict(project_id=self.project, areas=[dict(id=f'logical:{self.project}:target', name='Target')])
+        args = dict(id=str(uuid.uuid4()), project_id=self.project, title=title,
+                    provider='Codex', program=str(fake), args=[], integration='codex_terminal',
+                    requested_scope=scope)
+        session = self.client.call('session.start', args)
+        running = self.wait_state(session['id'], {'running'})
+        deadline = time.monotonic()+5
+        while not fake.with_suffix('.argv').exists() and time.monotonic()<deadline: time.sleep(.02)
+        argv = json.loads(fake.with_suffix('.argv').read_text())
+        self.assertEqual(argv, ['--no-daemon', '--', running['effective_prompt']])
+        self.assertTrue(argv[-1].startswith(title+'\n\nAtlas requested areas'))
+        self.assertFalse((Path(running['workspace'])/'injected').exists())
+        self.assertEqual(running['integration'], 'codex_terminal')
+        self.assertIsNone(running.get('agent_state'))
+        self.assertFalse(running['attention'])
+        self.assertEqual(self.client.call('session.start', args)['id'], session['id'])
+        self.client.call('session.input', {'id':session['id'], 'data':base64.b64encode(b'continuity\n').decode()})
+        deadline = time.monotonic()+5
+        while b'ECHO:continuity' not in self.output(session['id']) and time.monotonic()<deadline: time.sleep(.02)
+        self.assertIn(b'ECHO:continuity', self.output(session['id']))
+        self.assertFalse(any(e['source']=='codex_hooks' for e in self.events()))
+        self.client.call('session.stop', {'id':session['id']})
+        stopped = self.wait_state(session['id'], {'stopped','exited'})
+        self.assertFalse(stopped['attention'])
+        self.assertTrue(Path(stopped['workspace']).is_dir())
+        self.assertEqual(stopped['base_commit'], running['base_commit'])
+        self.client.close(); self.client=Client(self.directory)
+        self.assertEqual(self.state(session['id'])['integration'], 'codex_terminal')
+        self.assertEqual(self.state(session['id'])['effective_prompt'], argv[-1])
+
+    def test_terminal_contract_refuses_unknown_versions_and_custom_arguments(self):
+        fake = self.fake_provider('0.162.0')
+        original = dict(id=str(uuid.uuid4()), project_id=self.project, title='fixture',
+                        provider='Codex', program=str(fake), args=[], integration='codex_terminal')
+        for overrides in [dict(provider='Shell'), dict(args=['--model','fixture'])]:
+            args = dict(original, **overrides)
+            self.assertIn('supported matching provider', self.client.call('session.start', args, error=True))
+        fake.write_text(fake.read_text().replace('--no-daemon --config [PROMPT]', '--config [PROMPT]'))
+        self.assertIn('supported matching provider', self.client.call('session.start', original, error=True))
+        self.fake_provider('0.163.0')
+        self.assertIn('supported matching provider', self.client.call('session.start', original, error=True))
+        self.assertEqual(self.client.call('snapshot')['sessions'], [])
+        self.assertFalse(fake.with_suffix('.argv').exists())
+
+    def test_current_discovery_advertises_prompt_but_not_structured_observation(self):
+        import os
+        fake = self.fake_provider('0.162.0', False)
+        (self.root/'codex').symlink_to(fake)
+        self.client.close()
+        previous_path = os.environ['PATH']
+        try:
+            os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
+            self.client = Client(self.directory)
+        finally:
+            os.environ['PATH'] = previous_path
+        provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
+        self.assertEqual(provider['program'], str(self.root/'codex'))
+        self.assertTrue({'initial_prompt','codex_terminal_v1','terminal'}.issubset(provider['capabilities']))
+        self.assertFalse(provider['structured_attention'])
+        self.assertNotIn('codex_hooks_v1', provider['capabilities'])
+        self.assertNotIn('observed_attention', provider['capabilities'])
+
     def test_discovery_advertises_only_the_verified_metadata_and_trust_capabilities(self):
         import os
         fake = self.fake_provider()

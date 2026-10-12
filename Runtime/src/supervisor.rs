@@ -311,7 +311,10 @@ fn run_owned() -> Result<()> {
             }
             Err(e) => return Err(e),
         }
-    } else if session.integration.as_deref() == Some("codex_hooks") {
+    } else if matches!(
+        session.integration.as_deref(),
+        Some("codex_hooks" | "codex_terminal")
+    ) {
         command.args(["--no-daemon", "--", prompt]);
     }
     command.cwd(&session.workspace);

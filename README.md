@@ -29,7 +29,7 @@ Claude observation applies to newly launched observed sessions. Existing termina
 
 Static connections describe the supported observed source inputs, not runtime calls or verified deployment architecture. JS/TS/web, Python, Swift, Go and Rust each have bounded static subsets; other languages remain inspectable through inventory and grouping. See [language coverage](docs/REPOSITORY_INDEXING_COVERAGE.md).
 
-Provider conversation attachment/resumption, verified test-result ingestion, further language/provider adapters and execution after full app exit remain outside the current release scope. Installed Codex 0.162.0 currently uses terminal-only fallback; structured activity remains pinned to its tested contract. Sample projects and provider activity stay labeled as demos.
+Provider conversation attachment/resumption, verified test-result ingestion, further language/provider adapters and execution after full app exit remain outside the current release scope. Installed Codex 0.162.0 supports automatic task submission in an Atlas-owned terminal; structured activity remains unavailable for this version. See the [provider contract](docs/PROVIDER_RELEASE_CONTRACT.md) for tested versions and pending authenticated acceptance. Sample projects and provider activity stay labeled as demos.
 
 ## Build and verify
 
