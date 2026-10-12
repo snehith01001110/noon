@@ -17,7 +17,8 @@ output="${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/atlas-layout"
 mkdir -p "$(dirname "$output")"
 cp "$binary" "$output"
 # SwiftPM records build-machine toolchain rpaths; the helper links only system libraries.
-/usr/bin/otool -l "$output" | /usr/bin/awk '/cmd LC_RPATH/ {getline; getline; print $2}' | while read -r rpath; do
+# Full path text (it may contain spaces, e.g. "/Applications/Xcode 27.app/..."), without the "(offset N)" suffix.
+/usr/bin/otool -l "$output" | /usr/bin/awk '/cmd LC_RPATH/ {getline; getline; sub(/^ *path /, ""); sub(/ \(offset [0-9]+\)$/, ""); print}' | while IFS= read -r rpath; do
   case "$rpath" in
     /usr/lib/*|@*) ;;
     *) /usr/bin/install_name_tool -delete_rpath "$rpath" "$output" ;;

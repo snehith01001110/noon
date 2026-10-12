@@ -4,6 +4,66 @@ import Foundation
 // atlas-layout-bench <helper> <elk.bundled.js> <fixture dir> <warm runs> <output.json>
 // Measures the helper (cold start, per-scene latency, peak RSS), ELK's sensitivity to
 // input order, and compares ELK with the native reference engine on the SM01 fixtures.
+//
+// atlas-layout-bench curve <helper> <elk.bundled.js> <output.json>
+// Latency and helper peak RSS by scene size: random labelled overviews (3 seeds per size,
+// both directions), each in a fresh helper so RSS belongs to that scene alone.
+
+if CommandLine.arguments.count == 5 && CommandLine.arguments[1] == "curve" {
+    await runCurve(helper: CommandLine.arguments[2], elk: CommandLine.arguments[3], output: CommandLine.arguments[4])
+    exit(0)
+}
+
+func runCurve(helper: String, elk: String, output: String) async {
+    struct Mix {
+        var state: UInt64
+        mutating func below(_ limit: Int) -> Int {
+            state &+= 0x9E3779B97F4A7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+            z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+            return Int((z ^ (z >> 31)) % UInt64(limit))
+        }
+    }
+    func scene(_ nodes: Int, _ edges: Int, _ direction: SceneDirection, _ seed: UInt64) -> SceneLayoutInput {
+        var random = Mix(state: seed &* 7_919 &+ UInt64(nodes * 10_000 + edges))
+        let bins = SceneSizeBin.allCases.filter { $0 != .port }
+        return SceneLayoutInput(options: SceneLayoutOptions(profile: .overview, direction: direction),
+                                nodes: (0 ..< nodes).map { SceneNode(id: "n\($0)", kind: .card, sizeBin: bins[random.below(bins.count)]) },
+                                edges: (0 ..< edges).map { SceneEdge(id: "e\($0)", source: "n\(random.below(nodes))", target: "n\(random.below(nodes))",
+                                                                     labelBin: [nil, .l80, .l120, .l160][random.below(4)]) })
+    }
+    var configuration = LayoutHelperClient.Configuration(executable: URL(fileURLWithPath: helper), bundle: URL(fileURLWithPath: elk))
+    configuration.deadlineMilliseconds = 60_000
+    configuration.largeSceneDeadlineMilliseconds = 60_000
+    configuration.recycleResidentBytes = .max
+    var rows: [[String: Any]] = []
+    let clock = ContinuousClock()
+    for (nodes, edges) in [(30, 45), (30, 60), (50, 75), (50, 150), (100, 150), (100, 300), (200, 300), (200, 600)] {
+        for direction in [SceneDirection.down, .right] {
+            var runs: [[String: Any]] = []
+            for seed in UInt64(0) ..< 3 {
+                let client = LayoutHelperClient(configuration: configuration)
+                let start = clock.now
+                do {
+                    _ = try await client.layout(scene(nodes, edges, direction, seed))
+                    let elapsed = clock.now - start
+                    runs.append(["ms": Double(elapsed.components.seconds) * 1_000 + Double(elapsed.components.attoseconds) / 1e15,
+                                 "max_rss_mib": Double(client.lastReply?.maxResidentBytes ?? 0) / 1_048_576])
+                } catch {
+                    runs.append(["error": String(describing: error)])
+                }
+                client.shutdown()
+            }
+            rows.append(["nodes": nodes, "edges": edges, "direction": direction.rawValue, "runs": runs])
+            print(nodes, edges, direction.rawValue, runs.map { ($0["ms"] as? Double).map { String(Int($0)) } ?? "error" },
+                  runs.map { ($0["max_rss_mib"] as? Double).map { String(Int($0)) } ?? "-" })
+        }
+    }
+    do {
+        try JSONSerialization.data(withJSONObject: rows, options: [.prettyPrinted, .sortedKeys]).write(to: URL(fileURLWithPath: output))
+    } catch { print("could not write \(output): \(error)") }
+}
 
 let arguments = CommandLine.arguments
 guard arguments.count == 6, let runs = Int(arguments[4]), runs > 0 else {

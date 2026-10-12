@@ -140,7 +140,7 @@ private func corpusLayout(_ host: ELKHost, _ input: SceneLayoutInput) throws -> 
         let geometry = try corpusLayout(makeCorpusHost(), scene)
         try SceneValidator.validate(geometry, for: scene)
         let g1 = geometry.nodes.first { $0.id == "g1" }!
-        #expect(g1.ports.allSatisfy { $0.frame.x + 4 == g1.frame.minX })
+        #expect(g1.ports.allSatisfy { $0.frame.x + SceneBinTable.portSize.width == g1.frame.minX })
         #expect(abs(g1.ports[0].frame.y - g1.ports[1].frame.y) >= SceneBinTable.portPitch)
     }
 }
@@ -164,4 +164,130 @@ private func corpusLayout(_ host: ELKHost, _ input: SceneLayoutInput) throws -> 
     let route = geometry.edges.first { $0.id == "e09-x-top" }!.sections[0]
     #expect(zip(route, route.dropFirst()).allSatisfy { $0.x == $1.x || $0.y == $1.y })
     #expect(routeDefects(geometry, input) == (0, 0))
+}
+
+// MARK: - Second, independent generator (mixed port connectivity, nesting, self-loops)
+
+private struct SplitMix {
+    var state: UInt64
+    mutating func next() -> UInt64 {
+        state &+= 0x9E3779B97F4A7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58476D1CE4E5B9
+        z = (z ^ (z >> 27)) &* 0x94D049BB133111EB
+        return z ^ (z >> 31)
+    }
+    mutating func below(_ limit: Int) -> Int { Int(next() % UInt64(max(limit, 1))) }
+}
+
+func mixedScene(_ seed: UInt64) -> SceneLayoutInput {
+    var random = SplitMix(state: seed)
+    let focus = random.below(5) > 0
+    let cards = 3 + random.below(34)
+    let bins = SceneSizeBin.allCases.filter { $0 != .port }
+    var nodes = (0 ..< cards).map { SceneNode(id: "c\($0)", kind: .card, sizeBin: bins[random.below(bins.count)]) }
+    var groupIDs: [String] = []
+    if focus {
+        let groups = 1 + random.below(6)
+        for g in 0 ..< groups {
+            let ports = (0 ..< random.below(20)).map { ScenePort(id: "g\(g)#\($0)", side: random.below(3) == 0 ? nil : ScenePortSide.allCases[random.below(4)]) }
+            nodes.append(SceneNode(id: "g\(g)", kind: .group, ports: ports))
+            groupIDs.append("g\(g)")
+        }
+        // Nest some groups (depth ≤ 2), then distribute cards.
+        var depth = Dictionary(uniqueKeysWithValues: groupIDs.map { ($0, 0) })
+        var hasParent = Set<String>()
+        for g in groupIDs.indices.dropFirst() where random.below(2) == 0 {
+            let parent = groupIDs[random.below(g)]
+            guard depth[parent]! < 1, !hasParent.contains(groupIDs[g]) else { continue }
+            nodes[nodes.firstIndex { $0.id == parent }!].children.append(groupIDs[g])
+            hasParent.insert(groupIDs[g]); depth[groupIDs[g]] = depth[parent]! + 1
+        }
+        for c in 0 ..< cards where random.below(3) > 0 {
+            let group = groupIDs[random.below(groupIDs.count)]
+            nodes[nodes.firstIndex { $0.id == group }!].children.append("c\(c)")
+        }
+    }
+    var edges: [SceneEdge] = []
+    let groupPorts = nodes.filter { $0.kind == .group }.flatMap { group in group.ports.map { (group.id, $0.id) } }
+    for e in 0 ..< random.below(cards * 2 + 1) {
+        let label: SceneLabelBin? = [nil, .l80, .l120, .l160][random.below(4)]
+        let kind = random.below(10)
+        if kind == 0 {
+            let card = "c\(random.below(cards))"
+            edges.append(SceneEdge(id: "e\(e)", source: card, target: card, labelBin: label))
+        } else if kind <= 2, !groupPorts.isEmpty {
+            let (group, port) = groupPorts[random.below(groupPorts.count)]
+            let card = "c\(random.below(cards))"
+            edges.append(random.below(2) == 0 ? SceneEdge(id: "e\(e)", source: group, target: card, sourcePort: port, labelBin: label)
+                                              : SceneEdge(id: "e\(e)", source: card, target: group, targetPort: port, labelBin: label))
+        } else {
+            edges.append(SceneEdge(id: "e\(e)", source: "c\(random.below(cards))", target: "c\(random.below(cards))", labelBin: label))
+        }
+    }
+    return SceneLayoutInput(options: SceneLayoutOptions(profile: focus ? .focus : .overview, direction: random.below(2) == 0 ? .down : .right),
+                            nodes: nodes, edges: edges)
+}
+
+@Test func elkHandlesAnIndependentMixedCorpusOrFailsCleanly() throws {
+    let host = try makeCorpusHost()
+    var counts: [String: Int] = [:], focusOK = 0, focusTotal = 0, overviewOK = 0, overviewTotal = 0
+    for seed in UInt64(1) ... 400 {
+        let input = mixedScene(seed)
+        guard (try? SceneValidator.validate(input)) != nil else { counts["invalid-input", default: 0] += 1; continue }
+        let focus = input.options.profile == .focus
+        if focus { focusTotal += 1 } else { overviewTotal += 1 }
+        do {
+            let geometry = try corpusLayout(host, input)
+            #expect(routeDefects(geometry, input) == (0, 0), "seed \(seed)")
+            if focus { focusOK += 1 } else { overviewOK += 1 }
+        } catch let error as ELKHost.HostError {
+            #expect(error.code == "layout-error", "seed \(seed): \(error)")
+            counts[error.description.contains("hierarchical ports") ? "elk-hierarchical-ports" : "elk-other", default: 0] += 1
+        } catch let error as ELKGraph.ConversionError {
+            counts["conversion: " + String(error.description.prefix(36)), default: 0] += 1
+        }
+    }
+    print("ELK mixed corpus: focus \(focusOK)/\(focusTotal), overview \(overviewOK)/\(overviewTotal); failures \(counts)")
+    #expect(overviewOK == overviewTotal)
+}
+
+@Test func deferredPortsFitBesideConnectedPortsOnTheSameSide() throws {
+    let host = try makeCorpusHost()
+    for direction in [SceneDirection.right, .down] {
+        for side in ScenePortSide.allCases {
+            for (count, connected, child) in [(2, 1, false), (4, 2, false), (6, 3, false), (24, 12, true)] {
+                var nodes = [SceneNode(id: "g", kind: .group, children: child ? ["in"] : [],
+                                       ports: (0 ..< count).map { ScenePort(id: "g#\($0)", side: side) }),
+                             SceneNode(id: "h", kind: .group, children: ["t"]), SceneNode(id: "t", kind: .card, sizeBin: .s)]
+                if child { nodes.append(SceneNode(id: "in", kind: .card, sizeBin: .s)) }
+                let edges = (0 ..< connected).map { SceneEdge(id: "e\($0)", source: "g", target: "t", sourcePort: "g#\($0)") }
+                let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: direction), nodes: nodes, edges: edges)
+                let geometry = try corpusLayout(host, input)
+                let group = geometry.nodes.first { $0.id == "g" }!
+                // Deferred and ELK ports share one offset: flush outside the outline.
+                let offsets = Set(group.ports.map { port -> Double in
+                    switch side {
+                    case .north: group.frame.minY - port.frame.y
+                    case .south: port.frame.y - group.frame.maxY
+                    case .west: group.frame.minX - port.frame.x
+                    case .east: port.frame.x - group.frame.maxX
+                    }
+                })
+                #expect(offsets.count == 1, "\(direction) \(side) \(count)/\(connected): \(offsets)")
+            }
+        }
+    }
+}
+
+@Test func labelledSelfLoopsInOverviewsStayBesideTheirLoop() throws {
+    let host = try makeCorpusHost()
+    for direction in [SceneDirection.right, .down] {
+        let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview, direction: direction), nodes: [
+            SceneNode(id: "a", kind: .card, sizeBin: .m2), SceneNode(id: "b", kind: .card, sizeBin: .s), SceneNode(id: "c", kind: .card, sizeBin: .m4),
+        ], edges: [SceneEdge(id: "loop", source: "a", target: "a", labelBin: .l160), SceneEdge(id: "ab", source: "a", target: "b", labelBin: .l80),
+                   SceneEdge(id: "bc", source: "b", target: "c"), SceneEdge(id: "cc", source: "c", target: "c", labelBin: .l120)])
+        let geometry = try corpusLayout(host, input)
+        try SceneValidator.validate(geometry, for: input)
+    }
 }

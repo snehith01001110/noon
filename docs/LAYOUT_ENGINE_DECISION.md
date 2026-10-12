@@ -6,20 +6,31 @@ fallback.**
   `atlas-layout` helper, profile `elkjs-0.12.0+atlas-profile-1`.
 - **Fallback:** `FallbackSceneLayout` lays out any scene ELK cannot handle validly
   with `NativeSceneLayout`, and the geometry's view key names the engine used.
-- **Track record:**
-  - ELK lays out every overview scene tested.
-  - It lays out 58 of 68 adversarial random focus scenes.
-  - The other 10 hit an ELK 0.12 bug ("Expected N hierarchical ports"). The helper
-    reports those as structured errors, and they fall back to native.
-- **JIT:** the helper carries the `allow-jit` entitlement, and only the helper. A
-  first measurement suggested it was unnecessary; the review's density sweep
-  overturned that.
+- **Track record**, on two independent random generators plus the fixtures:
+  - ELK lays out **every overview scene**: 60 of 60 SM01-generator scenes and 92 of
+    92 mixed-generator scenes, labelled self-loops included.
+  - It lays out about **81–85% of adversarial random focus scenes**: 58 of 68
+    SM01-style and 249 of 308 mixed. Those scenes have dense group ports, nesting
+    and cross-hierarchy edges.
+  - The rest fail cleanly and fall back to native:
+    - ELK 0.12 internal bugs: "Expected N hierarchical ports", and a null
+      dereference tied to edges through group ports. Bounded option and edge-class
+      sweeps found no fix.
+    - A few refusals by the readability gates.
+  - The hand-made FastAPI and synthetic focus fixtures all lay out.
+- **JIT:** the helper carries the `allow-jit` entitlement, and only the helper.
+  - A first measurement on a sparse fixture suggested it was unnecessary. The
+    review's density sweep overturned that.
+  - Its memory cost is real (below). It is bounded by recycling the helper above
+    768 MiB and by an idle shutdown after 60 s.
 
 Evidence: the [SM02 handoff](SM02_LAYOUT_HELPER_HANDOFF.md). Raw numbers are in
 `build/SM02/`:
-- `bench-embedded.json`: the embedded production helper.
+- `bench-embedded.json`: the embedded production helper, fixtures.
 - `bench-nojit.json`: an otherwise identical helper without JIT.
-- `curve-embedded.json`, `curve-nojit.json`, `curve-jit.json`: latency by size.
+- `curve-jit.json` and `curve-nojit.json`: latency and peak RSS by size, from the
+  committed `atlas-layout-bench curve` mode, with copies signed exactly like
+  production, with and without the entitlement.
 
 ## Profile `atlas-profile-1`
 
@@ -42,9 +53,13 @@ Evidence: the [SM02 handoff](SM02_LAYOUT_HELPER_HANDOFF.md). Raw numbers are in
   - `FIXED_SIDE`, with sides from `ValidatedScene.resolvedPortSides()`, shared
     with the native engine.
   - Group ports that no edge uses are **left out of the ELK graph and placed
-    afterwards**, on their side's outline at the pitch. With them, ELK 0.12
-    crashed on 37 of 68 random focus scenes ("Expected N hierarchical ports" or a
-    null dereference); without them, on 10.
+    afterwards**, flush outside their side's outline as ELK places its own ports.
+    - Placement uses the first gap at the 16 pt pitch, or else any non-overlapping
+      gap (9 pt between centres).
+    - The group's minimum reserves two pitches per deferred port, so a gap exists
+      beside ELK's own evenly spread ports.
+    - With these ports in the graph, ELK 0.12 crashed on 37 of 68 random focus
+      scenes; without them, on 10.
 - **What ELK sees:** only generated IDs, bin sizes and canonical order. Labels carry
   a fixed `"L"` text, because ELK's JSON importer drops labels without text. Label
   sizes come from bins only.
@@ -54,8 +69,9 @@ Evidence: the [SM02 handoff](SM02_LAYOUT_HELPER_HANDOFF.md). Raw numbers are in
     straight diagonal. Each diagonal becomes an orthogonal elbow that crosses no
     unrelated card. If no such elbow exists, the layout is refused.
   - Any segment through an unrelated card is refused.
-  - Any label more than 48 pt from its own route is refused. ELK can strand
-    self-loop labels hundreds of points away.
+  - ELK can strand a self-loop's label hundreds of points away. Such a label first
+    moves beside its loop, to a spot clear of cards, ports and labels.
+  - Any label still more than 48 pt from its own route is refused.
 - **Output:** whitelisted fields only, exactly one section per edge, quantized to
   0.5 pt, translated to the 16 pt margin. The helper validates the output with
   SM01's validator, and the client validates it again.
@@ -67,44 +83,55 @@ Embedded production helper (hardened runtime, `allow-jit`), Apple Silicon, macOS
 
 | Scene | Direction | Nodes/edges | p50 ms | p95 ms | p50 ms without JIT | p95 ms without JIT |
 | --- | --- | --- | --- | --- | --- | --- |
-| fastapi-overview | down | 6/5 | 3.2 | 8.4 | 17.2 | 19.7 |
-| fastapi-backend-focus | right | 8/9 | 3.2 | 6.5 | 21.9 | 25.1 |
-| synthetic-30-overview | right | 30/45 | 18.2 | 23.3 | 210.2 | 215.6 |
-| synthetic-30-overview | down | 30/45 | 15.9 | 21.3 | — | — |
-| synthetic-12-focus | right | 12/16 | 7.4 | 11.2 | 67.0 | 69.8 |
+| fastapi-overview | down | 6/5 | 3.1 | 8.3 | 17.2 | 19.7 |
+| fastapi-backend-focus | right | 8/9 | 3.3 | 6.6 | 21.9 | 25.1 |
+| synthetic-30-overview | right | 30/45 | 18.0 | 27.7 | 210.2 | 215.6 |
+| synthetic-30-overview | down | 30/45 | 15.8 | 20.8 | — | — |
+| synthetic-12-focus | right | 12/16 | 7.5 | 12.3 | 67.0 | 69.8 |
 
 - **Cold start:** spawn, bundle hash check, ELK load and first layout: p50 81 ms,
-  max 107 ms.
-- **Peak helper RSS:** 502 MiB with JIT (after permutation runs), 65 MiB without.
-- **Latency by size**, random labelled overview scenes, median of 3:
+  max 81 ms (5 runs).
+- **Peak helper RSS:** 505 MiB with JIT for the fixtures (after the permutation
+  runs), 65 MiB without.
+- **Latency and peak RSS by size.** Random labelled overview scenes from the
+  committed `curve` mode. Each run uses a fresh helper, so cold start (about
+  80–120 ms) is included. Medians are of 6 runs (3 seeds × 2 directions).
 
-| Nodes/edges | With JIT | Without JIT |
-| --- | --- | --- |
-| 30/60 | 0.04 s | 0.5 s |
-| 50/150 | 0.15 s | 2.4 s |
-| 100/150 | 0.08 s | 1.1 s |
-| 100/300 | 0.76 s | 13.6 s |
-| 200/300 | 0.24 s | 4.1 s |
-| 200/600 | 4.4 s | over 60 s |
+| Nodes/edges | Time with JIT | Peak RSS with JIT | Time without JIT | Peak RSS without JIT |
+| --- | --- | --- | --- | --- |
+| 30/45 | 0.13 s | 129–160 MiB | 0.39 s | 60–61 MiB |
+| 30/60 | 0.14 s | 161–184 MiB | 0.48 s | 61–62 MiB |
+| 50/150 | 0.30 s | 286–314 MiB | 2.6 s | 70–76 MiB |
+| 100/150 | 0.21 s | 214–221 MiB | 1.2 s | 65–67 MiB |
+| 100/300 | 1.1 s | 350–417 MiB | 15.4 s | 85–100 MiB |
+| 200/300 | 0.42 s | 306–308 MiB | 4.3 s | 78–86 MiB |
+| 200/600 | 5.3 s | 728–887 MiB | over 60 s (deadline) | — |
+
+Repeated dense layouts in one helper grow its heap further: the review measured
+1.1–1.4 GiB after repeated 100/300 and 200/600 scenes.
 
 **JIT: adopted.**
 - The plan's rule was to adopt `com.apple.security.cs.allow-jit` if the 30-system
   scene's p95 without it exceeds 250 ms. The sparse fixture measured 215.6 ms.
-  Realistic density, however, takes 0.4–0.6 s at 30 systems and 13.6 s at 100/300.
-  The latter exceeds the 5 s deadline, so map refreshes would mostly have fallen
-  back to native.
-- With JIT, the fixture's p95 is 23 ms, and everything up to 100/300 lays out in
-  under 1 s.
-- **Cost:** a helper heap of several hundred MiB. It is bounded:
-  - The client shuts an idle helper down after 60 s.
-  - The helper restarts in about 80 ms.
-  - The entitlement is on the helper only, which runs nothing but the hash-pinned
-    bundle on generated IDs and bins.
-- This is the project's first `.entitlements` file:
-  `Helpers/AtlasLayout/atlas-layout.entitlements`.
-- **Expected fallback range:** dense scenes beyond about 200 nodes/600 edges
-  approach the 5 s deadline, and ≥ 500 nodes get 15 s. Past that, the native
-  engine lays the scene out.
+- Realistic density, however, is 0.4–0.5 s at 30 systems without JIT, 2.6 s at
+  50/150 and 15 s at 100/300. That is past the 5 s deadline, so map refreshes
+  would mostly have fallen back to native. With JIT the fixture's p95 is about
+  21–28 ms, and scenes up to 100/300 lay out in about 1 s.
+- **Cost: helper memory.** Peak RSS is about 0.35–0.42 GiB at 100/300 and
+  0.73–0.89 GiB at 200/600 per layout, up to 1.4 GiB if the heap is reused. It is
+  bounded three ways:
+  1. The client **recycles** the helper after any reply whose peak RSS exceeds
+     768 MiB.
+  2. An idle helper exits after 60 s.
+  3. The helper restarts in about 80 ms.
+- The entitlement is on the helper only, which runs nothing but the hash-pinned
+  bundle on generated IDs and bins. This is the project's first `.entitlements`
+  file: `Helpers/AtlasLayout/atlas-layout.entitlements`.
+- **Expected fallback range:** dense scenes from about 200 nodes/600 edges exceed
+  the 5 s deadline even with JIT. Scenes with ≥ 500 nodes get 15 s. Past that, the
+  native engine lays the scene out.
+- **The tradeoff is the user's to override:** a transient helper heap of up to
+  about 0.9 GiB per dense layout, in exchange for 10–15× faster maps.
 
 ## Determinism
 
@@ -137,8 +164,13 @@ Both engines pass the validator, and neither has label collisions.
   routes only, crosses no card and keeps every label within 48 pt of its route.
   Earlier ELK output that violated this (diagonals through cards, far-off self-loop
   labels) is now refused and laid out natively.
-- **Overview corpus:** 60 random and dense overview scenes, in both directions,
-  were all accepted.
+- **Overview corpora:** 60 SM01-style and 92 mixed overview scenes, in both
+  directions, were all accepted.
+- **Known `down` quirk:** a compound group with many connected ports also grows on
+  its non-port axis. For example, 24 north ports with one S child gives 400×168 in
+  `right` but 400×392 in `down`. ELK applies the PORTS constraint and the minimum in
+  different frames; the transposed minimum is still required for validity. The
+  layout is valid and only roomier. It is recorded for SM08.
 
 ## Deviations from the SM02 text, with reasons
 

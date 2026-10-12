@@ -316,7 +316,96 @@ ELK messages):
   - App executable SHA-256 `ac56e912…f33b`; helper `01566e79…c9e1`.
   - The app was not launched.
 - **Benchmarks:**
-  - `bench-embedded.json` (embedded JIT helper, 30 runs) and `curve-embedded.json`,
-    with the no-JIT counterparts kept.
+  - `bench-embedded.json` (embedded JIT helper, 30 runs). The curve files were
+    regenerated in the second repair round; see below.
   - FastAPI overview: 595.5 × 628, p95 8.4 ms.
   - 30-system overview p95: 23.3 ms (`right`), 21.3 ms (`down`).
+
+## Second repair round
+
+A fresh focused review of `dbc859c..45b4143` ran with 3 reviewers. The robustness
+reviewer used its own 3,000-seed generator; the evidence reviewer re-ran the
+curves. Each finding had 2 verifiers; 23 agents in total, with no refuted findings.
+
+Confirmed findings:
+- **Major:**
+  - Deferred group ports failed with "no room" whenever ELK had already spread
+    connected ports along the same side: 5.3% of the reviewer's focus scenes.
+  - JIT memory was understated: 1.1–1.4 GiB when one helper reruns dense scenes.
+- **Minor:**
+  - Close-on-exec on the child pipe ends broke the helper when the host's fd 0 was
+    closed (a regression from round one).
+  - The memo overstated the track record. Overviews with labelled self-loops were
+    refused, and ELK's null dereference still occurred.
+  - `curve-nojit.json` was missing and its generator was not committed.
+  - The rpath `awk` truncated paths containing spaces.
+  - Compound groups in `down` inflate on their non-port axis.
+- **Nits:**
+  - An idle helper dying just before a request still failed that request.
+  - The post-repair helper log was missing.
+  - Deferred ports were offset differently from ELK's.
+
+Repairs:
+- **Deferred ports:**
+  - The group minimum reserves two pitches per deferred port.
+  - Placement falls back to any non-overlapping gap (9 pt between centres).
+  - Ports sit flush outside the outline, as ELK places its own.
+  - `deferredPortsFitBesideConnectedPortsOnTheSameSide` covers 2/1, 4/2 and 6/3
+    childless, and 24/12 compound, on every side in both directions, and checks
+    one offset per side.
+- **Self-loop labels:** an outlying label moves beside its loop before the
+  48 pt gate.
+  `labelledSelfLoopsInOverviewsStayBesideTheirLoop` covers this, and both
+  overview corpora now lay out fully.
+- **Bounded third attempt on ELK's null dereference:**
+  - An edge-class bisection showed removing edges through group ports fixes all
+    34 cases.
+  - Removing only their labels fixes none, and no option or edge-class change
+    avoids it.
+  - Recorded as an ELK 0.12 bug that falls back to native. The rule allows two
+    attempts without progress, so the investigation stopped there.
+- **Second independent corpus:** `elkHandlesAnIndependentMixedCorpusOrFailsCleanly`
+  (SplitMix generator, 400 seeds, 1–6 nested groups, mixed port connectivity,
+  self-loops):
+  - Overviews 92/92; focus 249/308.
+  - Focus failures: 34 null dereference, 18 hierarchical ports, 7 readability
+    refusals.
+  - Every accepted layout is orthogonal and card-free.
+- **Client:**
+  - Pipe ends move to fd ≥ 3 with `F_DUPFD_CLOEXEC`, so every dup2 onto 0–2 is
+    real. Regression: `scripts/test_layout_helper_fd.sh` runs the client with
+    fd 0 closed; added to `verify.sh`.
+  - A reused helper that closes before any output is retried once on a fresh
+    helper; layout has no side effects.
+  - A helper is recycled after any reply whose peak RSS exceeds 768 MiB
+    (`recycleResidentBytes`).
+- **Build:** rpaths are parsed whole, so spaced paths work. Verified by deleting a
+  real rpath, adding `/Applications/Xcode 27.app/...`, and running the script's
+  loop.
+- **Evidence:**
+  - The `atlas-layout-bench curve` mode is committed and records latency and peak
+    RSS per scene in a fresh helper.
+  - `curve-jit.json` and `curve-nojit.json` were regenerated with copies signed
+    like production.
+  - The memo's memory and latency tables, track record, `down` quirk and the
+    user-overridable JIT tradeoff were rewritten from them.
+
+### Final checks (evidence under `build/SM02/`)
+
+- **Helper suite:** **16 passed**, exit 0 (`helper-repair-test.log`; SM01-style
+  focus 58/68 and mixed corpus as above).
+- **Full Core suite:** with the helper signed like production, **161 passed** three
+  times in a row (`core-repair2-{1,2,3}.log`). This includes the recycle check.
+- **Other scripts:** `scripts/test_layout_helper_fd.sh` exit 0 (`closed-stdin.log`);
+  `scripts/test_scene_canonical.sh` exit 0.
+- **Private Debug app rebuilt:**
+  - `native-build.log` exit 0; strict deep codesign exit 0.
+  - `atlas-layout` has the hardened runtime, exactly `allow-jit`, and only the
+    `/usr/lib/swift` and `@loader_path` rpaths.
+  - The 10 embedded `LayoutHelperClientTests` passed (`embedded-helper-tests.log`).
+  - App SHA-256 `021de397…ab08`; helper `798c9db7…da4f`.
+  - The app was not launched.
+- **Embedded bench** (`bench-embedded.json`):
+  - FastAPI overview 595.5 × 628, p95 8.3 ms.
+  - 30-system overview p95 27.7 ms (`right`), 20.8 ms (`down`).
+  - Cold start p50 81 ms; peak RSS 505 MiB.

@@ -336,6 +336,16 @@ func idleDeathRestartsAndIdleHelpersExit() async throws {
     #expect(quick.helperProcessID == nil && !processExists(idlePID))
     _ = try await quick.layout(input)
     #expect(quick.helperProcessID != nil)
+
+    // A helper whose peak resident size passes the threshold is replaced after its reply.
+    var lean = configuration()
+    lean.recycleResidentBytes = 1
+    let recycled = LayoutHelperClient(configuration: lean)
+    defer { recycled.shutdown() }
+    let geometry = try await recycled.layout(input)
+    #expect(geometry.viewKey.engineID == LayoutHelperProtocol.engineID && recycled.helperProcessID == nil)
+    #expect((recycled.lastReply?.maxResidentBytes ?? 0) > 1)
+    _ = try await recycled.layout(input)
 }
 
 @Test(.enabled(if: helperAvailable, "Set ATLAS_LAYOUT_HELPER and ATLAS_LAYOUT_ELK"))

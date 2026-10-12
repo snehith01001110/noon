@@ -37,8 +37,11 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
         public var largeSceneNodes = 500
         public var killGraceSeconds = 1.0
         /// An idle helper exits after this long and restarts on the next request, so its
-        /// JIT heap (hundreds of MiB at peak) is not held while the map is not changing.
+        /// JIT heap (up to about 1.4 GiB at peak on dense scenes) is not held while the map is not changing.
         public var idleShutdownSeconds = 60.0
+        /// A helper whose peak resident size passes this is replaced after its reply: JIT
+        /// heaps reach 0.6–0.7 GiB at 100 nodes/300 edges and 1.1–1.4 GiB at 200/600.
+        public var recycleResidentBytes = 768 * 1024 * 1024
         public init(executable: URL, bundle: URL, environment: [String: String]? = nil) {
             self.executable = executable; self.bundle = bundle; self.environment = environment
         }
@@ -118,6 +121,7 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
         defer { scheduleIdleShutdown() }
         // A helper that died while idle (killed, crashed or idle-exited) is replaced, not reported.
         if let current = helper, current.hasExited() { helper = nil }
+        let reused = helper != nil
         if helper == nil { helper = try HelperProcess(configuration: configuration) }
         guard var process = helper else { throw LayoutHelperError.unavailable("not started") }
         // The helper's watchdog answers at `deadline` after it starts serving; the client
@@ -134,12 +138,25 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
                 process = helper!
                 try process.write(frame, until: limit)
             }
-            let status = try process.readLine(limit: LayoutHelperProtocol.maxHeaderBytes, until: limit)
+            var status: Data
+            do {
+                status = try process.readLine(limit: LayoutHelperProtocol.maxHeaderBytes, until: limit)
+            } catch HelperProcess.Failure.exited where reused && !process.receivedOutput {
+                // A reused helper that died just before this request accepted the bytes and closed
+                // without answering. Layout has no side effects, so one fresh helper retries it.
+                discardHelper()
+                helper = try HelperProcess(configuration: configuration)
+                process = helper!
+                try process.write(frame, until: limit)
+                status = try process.readLine(limit: LayoutHelperProtocol.maxHeaderBytes, until: limit)
+            }
             let reply: LayoutHelperProtocol.Reply
             do { reply = try LayoutHelperProtocol.Reply.decode(status) }
             catch { throw LayoutHelperError.protocolViolation("unreadable status line") }
             guard reply.id == request.id else { throw LayoutHelperError.protocolViolation("reply for request \(reply.id), expected \(request.id)") }
             observed.withLock { observedReply = reply }
+            // Recycle a helper whose JIT heap has grown large; the next request starts a fresh one.
+            defer { if (reply.maxResidentBytes ?? 0) > configuration.recycleResidentBytes { discardHelper(closeInputFirst: true) } }
             guard reply.status == .ok else {
                 let code = reply.code ?? "error"
                 // A deadline reply means the helper is exiting; anything else leaves it usable.
@@ -171,8 +188,8 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
         }
     }
 
-    private func discardHelper() {
-        helper?.terminate(grace: configuration.killGraceSeconds)
+    private func discardHelper(closeInputFirst: Bool = false) {
+        helper?.terminate(grace: configuration.killGraceSeconds, closeInputFirst: closeInputFirst)
         helper = nil
     }
 
@@ -251,8 +268,19 @@ final class HelperProcess: @unchecked Sendable {
                 closeAll()
                 throw LayoutHelperError.unavailable("pipe: \(reason)")
             }
-            // Close-on-exec at once, so no concurrent spawn elsewhere in the app inherits them.
-            for fd in fds { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+            // Move each end above the standard descriptors, close-on-exec at once, so no concurrent
+            // spawn inherits them and every dup2 onto 0–2 really happens (a host with fd 0 closed
+            // would otherwise get its own pipe end back as fd 0, and the dup2 would be a no-op).
+            for slot in 0 ..< 2 {
+                let moved = fcntl(fds[slot], F_DUPFD_CLOEXEC, 3)
+                guard moved >= 0 else {
+                    let reason = String(cString: strerror(errno))
+                    close(fds[0]); close(fds[1]); closeAll()
+                    throw LayoutHelperError.unavailable("fcntl: \(reason)")
+                }
+                close(fds[slot])
+                fds[slot] = moved
+            }
             switch index {
             case 0: stdinPipe = fds
             case 1: stdoutPipe = fds
@@ -319,6 +347,9 @@ final class HelperProcess: @unchecked Sendable {
     }
 
     /// One newline-terminated line of at most `limit` bytes.
+    /// Whether any byte has ever arrived from the helper.
+    private(set) var receivedOutput = false
+
     func readLine(limit: Int, until deadline: DispatchTime) throws -> Data {
         var buffer = [UInt8](repeating: 0, count: 65_536)
         while true {
@@ -330,7 +361,7 @@ final class HelperProcess: @unchecked Sendable {
             }
             guard pending.count <= limit else { throw Failure.oversized(limit) }
             let count = Darwin.read(output, &buffer, buffer.count)
-            if count > 0 { pending.append(contentsOf: buffer[0 ..< count]); continue }
+            if count > 0 { pending.append(contentsOf: buffer[0 ..< count]); receivedOutput = true; continue }
             if count == 0 { throw Failure.exited(exitDetail("closed its output")) }
             if errno == EINTR { continue }
             guard errno == EAGAIN else { throw Failure.io(String(cString: strerror(errno))) }

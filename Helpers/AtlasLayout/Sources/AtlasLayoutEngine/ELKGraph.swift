@@ -116,8 +116,11 @@ public enum ELKGraph {
                 object["width"] = size.width; object["height"] = size.height
             } else {
                 let pad = SceneBinTable.groupPadding, top = SceneBinTable.groupHeader + pad
-                // Room for every port (including those placed after layout) at the pitch, in both directions.
-                let count = { (side: ScenePortSide) in Double(sides[index].filter { $0 == side }.count) }
+                // Room for every port at the pitch. Ports placed after layout count twice: ELK
+                // spreads its own ports over the side, so the gaps they need must be reserved.
+                let count = { (side: ScenePortSide) in
+                    Double(node.ports.indices.filter { sides[index][$0] == side }.map { deferred.contains(node.ports[$0].id) ? 2 : 1 }.reduce(0, +))
+                }
                 let pitch = SceneBinTable.portPitch, minimum = SceneBinTable.minimumGroupSize
                 let width = max(minimum.width, pitch * (max(count(.north), count(.south)) + 1))
                 let height = max(minimum.height, pitch * (max(count(.east), count(.west)) + 1))
@@ -230,8 +233,10 @@ public enum ELKGraph {
                 return SceneRect(x: q(frame.x), y: q(frame.y), width: portSize.width, height: portSize.height)
             })
         }
-        // Deferred group ports go on their side's outline, centred in the first gap that keeps
-        // the 16 pt pitch from every port already on that side.
+        // Deferred group ports go on their side, flush outside the outline like ELK's own
+        // ports, in the first gap that keeps the 16 pt pitch from every port already there.
+        // When ELK's spacing leaves no such gap, any non-overlapping gap (9 pt between
+        // centres) is used; only a side with no room at all is refused.
         for (index, node) in input.nodes.enumerated() where node.kind == .group {
             let frame = frames[index]
             for side in ScenePortSide.allCases {
@@ -240,17 +245,25 @@ public enum ELKGraph {
                 let low = horizontal ? frame.minX : frame.minY, high = horizontal ? frame.maxX : frame.maxY
                 var taken = members.compactMap { ports[index][$0] }.map { horizontal ? $0.x + portSize.width / 2 : $0.y + portSize.height / 2 }
                 for port in members where ports[index][port] == nil {
-                    let pitch = SceneBinTable.portPitch
-                    var centre = low + pitch
-                    while centre <= high - pitch, taken.contains(where: { abs($0 - centre) < pitch }) { centre += SceneLayoutLimits.quantum }
-                    guard centre <= high - pitch else { throw ConversionError("no room on a group side for an unconnected port") }
+                    func firstGap(spacing: Double, inset: Double) -> Double? {
+                        var centre = low + inset
+                        while centre <= high - inset {
+                            if !taken.contains(where: { abs($0 - centre) < spacing }) { return centre }
+                            centre += SceneLayoutLimits.quantum
+                        }
+                        return nil
+                    }
+                    let pitch = SceneBinTable.portPitch, half = portSize.width / 2
+                    guard let centre = firstGap(spacing: pitch, inset: pitch) ?? firstGap(spacing: portSize.width + 1, inset: half + 1) else {
+                        throw ConversionError("no room on a group side for an unconnected port")
+                    }
                     taken.append(centre)
-                    let half = portSize.width / 2
+                    let along = q(centre - half)
                     ports[index][port] = switch side {
-                    case .north: SceneRect(x: q(centre - half), y: frame.minY - half, width: portSize.width, height: portSize.height)
-                    case .south: SceneRect(x: q(centre - half), y: frame.maxY - half, width: portSize.width, height: portSize.height)
-                    case .west: SceneRect(x: frame.minX - half, y: q(centre - half), width: portSize.width, height: portSize.height)
-                    case .east: SceneRect(x: frame.maxX - half, y: q(centre - half), width: portSize.width, height: portSize.height)
+                    case .north: SceneRect(x: along, y: frame.minY - portSize.height, width: portSize.width, height: portSize.height)
+                    case .south: SceneRect(x: along, y: frame.maxY, width: portSize.width, height: portSize.height)
+                    case .west: SceneRect(x: frame.minX - portSize.width, y: along, width: portSize.width, height: portSize.height)
+                    case .east: SceneRect(x: frame.maxX, y: along, width: portSize.width, height: portSize.height)
                     }
                 }
             }
@@ -271,6 +284,7 @@ public enum ELKGraph {
             }
         }
 
+        placeStrandedSelfLoopLabels(&labels, routes: routes, ports: ports.flatMap { $0.compactMap { $0 } }, scene: scene, grid: grid)
         try checkReadability(routes: routes, labels: labels, scene: scene, grid: grid)
 
         // Quantized content is translated so its bounds start at the 16 pt margin.
@@ -322,6 +336,10 @@ public enum ELKGraph {
             return (x0 ... x1).flatMap { x in (y0 ... y1).map { x &* 1_000_003 &+ $0 } }
         }
 
+        func overlapsLeaf(_ rect: SceneRect) -> Bool {
+            Self.keys(rect).contains { key in (cells[key] ?? []).contains { frames[$0].intersects(rect) } }
+        }
+
         /// Leaves whose interior (inset 1 pt) an axis-aligned segment enters, excluding `allowed`.
         func crossed(_ a: GraphPoint, _ b: GraphPoint, allowed: Set<Int>) -> Int? {
             let span = SceneRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
@@ -356,6 +374,38 @@ public enum ELKGraph {
         return result
     }
 
+    /// ELK can leave a self-loop's label hundreds of points from its loop. Such a label moves
+    /// beside the loop (above, below, right or left of its route) to the first spot clear of
+    /// cards, ports and other labels; if none is clear it stays put and the gate below refuses.
+    private static func placeStrandedSelfLoopLabels(_ labels: inout [SceneRect?], routes: [[GraphPoint]], ports: [SceneRect],
+                                                    scene: ValidatedScene, grid: LeafGrid) {
+        for (index, edge) in scene.input.edges.enumerated() where edge.source == edge.target {
+            guard let label = labels[index], distance(label, routes[index]) > 48 else { continue }
+            let xs = routes[index].map(\.x), ys = routes[index].map(\.y), gap = 4.0
+            let box = SceneRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
+            let centreX = SceneOrder.quantize(box.minX + box.width / 2 - label.width / 2)
+            let centreY = SceneOrder.quantize(box.minY + box.height / 2 - label.height / 2)
+            let candidates = [
+                SceneRect(x: centreX, y: box.minY - gap - label.height, width: label.width, height: label.height),
+                SceneRect(x: centreX, y: box.maxY + gap, width: label.width, height: label.height),
+                SceneRect(x: box.maxX + gap, y: centreY, width: label.width, height: label.height),
+                SceneRect(x: box.minX - gap - label.width, y: centreY, width: label.width, height: label.height),
+            ]
+            let others = labels.enumerated().compactMap { $0.offset == index ? nil : $0.element }
+            if let free = candidates.first(where: { candidate in
+                grid.overlapsLeaf(candidate) == false && !ports.contains { $0.intersects(candidate) } && !others.contains { $0.intersects(candidate) }
+            }) { labels[index] = free }
+        }
+    }
+
+    private static func distance(_ label: SceneRect, _ route: [GraphPoint]) -> Double {
+        zip(route, route.dropFirst()).map { a, b -> Double in
+            let dx = max(0, label.minX - max(a.x, b.x), min(a.x, b.x) - label.maxX)
+            let dy = max(0, label.minY - max(a.y, b.y), min(a.y, b.y) - label.maxY)
+            return (dx * dx + dy * dy).squareRoot()
+        }.min() ?? 0
+    }
+
     /// Refuses layouts a reader would misread: a segment through an unrelated card, or a label
     /// more than 48 pt from its own route (ELK can strand self-loop labels far away).
     private static func checkReadability(routes: [[GraphPoint]], labels: [SceneRect?], scene: ValidatedScene, grid: LeafGrid) throws {
@@ -366,11 +416,7 @@ public enum ELKGraph {
                 throw ConversionError("a route passes through an unrelated card")
             }
             guard let label = labels[index] else { continue }
-            let nearest = zip(route, route.dropFirst()).map { a, b -> Double in
-                let dx = max(0, label.minX - max(a.x, b.x), min(a.x, b.x) - label.maxX)
-                let dy = max(0, label.minY - max(a.y, b.y), min(a.y, b.y) - label.maxY)
-                return (dx * dx + dy * dy).squareRoot()
-            }.min() ?? 0
+            let nearest = distance(label, route)
             guard nearest <= 48 else { throw ConversionError("a label sits \(Int(nearest)) pt from its route") }
         }
     }
