@@ -3,15 +3,38 @@ import Testing
 @testable import AtlasCore
 
 private func session(_ id: String, project: String, state: SessionState = .running, attention: Bool = false,
-                     created: Int64 = 1, draft: String? = nil, agentState: String? = nil) throws -> SessionRecord {
+                     created: Int64 = 1, draft: String? = nil, agentState: String? = nil, archived: Bool = false) throws -> SessionRecord {
     let json: JSONValue = .object([
         "id": .string(id), "project_id": .string(project), "title": .string("Same task"), "provider": .string("Shell"),
         "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/" + id),
         "branch": .string("atlas/" + id), "state": .string(state.rawValue), "created_at": .number(Double(created)),
         "attention": .bool(attention), "draft_id": draft.map(JSONValue.string) ?? .null,
-        "agent_state": agentState.map(JSONValue.string) ?? .null
+        "agent_state": agentState.map(JSONValue.string) ?? .null, "archived": .bool(archived)
     ])
     return try json.decode(SessionRecord.self)
+}
+
+@Test func projectTaskFilterUsesIdentityAndRetainsRemovedHistory() throws {
+    let records = try [session("other-live", project: "b"), session("owned-live", project: "a"),
+                       session("owned-removed", project: "a", state: .stopped, archived: true)]
+    #expect(WorkspaceQueries.projectSessions("A", in: records).map(\.id) == ["owned-live", "owned-removed"])
+    #expect(WorkspaceQueries.projectSessions(nil, in: records).map(\.id) == records.map(\.id))
+    #expect(WorkspaceQueries.projectSessions("missing", in: records).isEmpty)
+    #expect(records.first?.state == .running)
+    #expect(records.last?.isArchived == true)
+}
+
+@Test func projectRemovalExplainsDraftsAndAllRetainedSessions() throws {
+    let other = try session("other", project: "b")
+    #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["b"], sessions: [other]) == nil)
+    #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["A"], sessions: [other])?.contains("saved drafts") == true)
+    for state in [SessionState.running, .stopped, .failed, .interrupted] {
+        for archived in [false, true] {
+            let owned = try session("owned", project: "a", state: state, archived: archived)
+            #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: [], sessions: [owned, other])?.contains("session history") == true)
+            #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["a"], sessions: [owned])?.contains("saved drafts and session history") == true)
+        }
+    }
 }
 
 @Test func projectFocusDoesNotChangeGlobalSessionSelectionOrDock() throws {

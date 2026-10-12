@@ -6,6 +6,8 @@ struct ContentView: View {
     @EnvironmentObject private var store: AtlasStore
     @State private var showSearch = false
     @State private var agentQuery = ""
+    @State private var agentProjectID: String?
+    @State private var projectRemoval: AtlasProject?
     @State private var showRemoved = false
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
@@ -17,6 +19,8 @@ struct ContentView: View {
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     private var hasDetail: Bool { store.workspace.hasDetailSelection }
     private var paneState: WorkspacePaneState { store.workspace.panes }
+    private var taskSessions: [SessionRecord] { WorkspaceQueries.projectSessions(agentProjectID, in: store.liveSessions) }
+    private var taskProject: AtlasProject? { realProjects.first { $0.id.uuidString.lowercased() == agentProjectID } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -60,7 +64,7 @@ struct ContentView: View {
         .focusedSceneValue(\.atlasWorkspaceActions, AtlasWorkspaceActions(
             navigatorVisible: paneState.navigatorVisible, hasInspector: hasDetail,
             detailsVisible: store.workspace.detailsVisible, focusMode: paneState.focusMode,
-            toggleNavigator: store.workspace.toggleNavigator, find: { showSearch = true }, showTasks: store.workspace.showTasks,
+            toggleNavigator: store.workspace.toggleNavigator, find: { showSearch = true }, showTasks: { agentProjectID = nil; store.workspace.showTasks() },
             hasSession: store.selectedLiveSessionID != nil,
             showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
             showChanges: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.changes, sessionID: id) } },
@@ -69,12 +73,27 @@ struct ContentView: View {
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
             resetLayout: store.workspace.resetLayout))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
+        .onChange(of: Set(realProjects.map { $0.id.uuidString.lowercased() })) { _, projects in
+            if let id = agentProjectID, !projects.contains(id) { agentProjectID = nil }
+        }
         .onAppear {
             if case .project(let id) = store.workspace.state.canvasScope { expandedNavigator.insert(id) }
         }
         .alert("Atlas", isPresented: Binding(get: { store.runtimeError != nil }, set: { if !$0 { store.runtimeError = nil } })) {
             Button("OK") { store.runtimeError = nil }
         } message: { Text(store.runtimeError ?? "") }
+        .alert("Remove from Atlas", isPresented: Binding(get: { projectRemoval != nil }, set: { if !$0 { projectRemoval = nil } }), presenting: projectRemoval) { project in
+            if removalBlockReason(project) != nil {
+                Button("Show tasks") { showProjectTasks(project) }
+                Button("OK", role: .cancel) { }
+            } else {
+                Button("Remove", role: .destructive) { store.removeProject(project) }
+                    .disabled(!store.runtimeReady)
+                Button("Cancel", role: .cancel) { }
+            }
+        } message: { project in
+            Text(removalBlockReason(project) ?? "Remove \(project.name) from Atlas? Its source folder and files will stay on disk.")
+        }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store) }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store) }
@@ -166,18 +185,28 @@ struct ContentView: View {
             HStack {
                 Text("All agents").font(.headline)
                 Spacer()
-                Button { store.beginTask() } label: { Image(systemName: "plus") }
+                Button { store.beginTask(projectID: agentProjectID) } label: { Image(systemName: "plus") }
                     .buttonStyle(.plain).help("New task").accessibilityLabel("New task in Agents")
                     .disabled(!store.runtimeReady || realProjects.isEmpty)
             }.padding(.horizontal, 14)
             TextField("Search tasks or projects", text: $agentQuery)
                 .textFieldStyle(.roundedBorder).padding(.horizontal, 12)
+            if let project = taskProject {
+                HStack {
+                    Label(project.name, systemImage: "folder").lineLimit(1)
+                    Spacer()
+                    Button { agentProjectID = nil } label: { Image(systemName: "xmark.circle.fill") }
+                        .buttonStyle(.plain).help("Show tasks from all projects")
+                        .accessibilityLabel("Show tasks from all projects")
+                }.font(.caption).padding(.horizontal, 14)
+            }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
-                    agentSection("Live sessions", sessions: store.liveSessions.filter { !$0.isArchived && $0.state.isActive })
-                    agentSection("History", sessions: store.liveSessions.filter { !$0.isArchived && !$0.state.isActive })
+                    agentSection("Live sessions", sessions: taskSessions.filter { !$0.isArchived && $0.state.isActive })
+                    agentSection("History", sessions: taskSessions.filter { !$0.isArchived && !$0.state.isActive })
                     let availableDrafts = store.drafts.filter { draft in
-                        WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: store.liveSessions)
+                        (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)
+                            && WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: store.liveSessions)
                     }
                     let drafts = availableDrafts.filter { draft in
                         agentQuery.isEmpty || draft.title.localizedCaseInsensitiveContains(agentQuery)
@@ -190,27 +219,28 @@ struct ContentView: View {
                                 Label(draft.title, systemImage: "square.and.pencil").font(.system(size: 12))
                                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(9)
                             }.buttonStyle(.plain)
+                                .contextMenu { Button("Remove draft", role: .destructive) { store.removeDraft(draft.id) } }
                         }
                     }
-                    if agentQuery.isEmpty && store.liveSessions.allSatisfy(\.isArchived) && availableDrafts.isEmpty {
+                    if agentQuery.isEmpty && taskSessions.allSatisfy(\.isArchived) && availableDrafts.isEmpty {
                         VStack(alignment: .leading, spacing: 10) {
-                            Text(store.liveSessions.isEmpty ? "No tasks yet" : "No visible tasks").font(.callout.weight(.medium))
+                            Text(taskSessions.isEmpty ? "No tasks yet" : "No visible tasks").font(.callout.weight(.medium))
                             if realProjects.isEmpty {
                                 Text("Add a project to start a task.").font(.caption).foregroundStyle(AtlasTheme.muted)
                                 Button("Add project…") { store.addProject() }.buttonStyle(.borderedProminent)
                             } else {
-                                Button("New task…") { store.beginTask() }.buttonStyle(.borderedProminent)
+                                Button("New task…") { store.beginTask(projectID: agentProjectID) }.buttonStyle(.borderedProminent)
                                     .disabled(!store.runtimeReady)
                             }
                         }.padding(.vertical, 12)
                     }
-                    if !agentQuery.isEmpty && drafts.isEmpty && !store.liveSessions.contains(where: {
-                        !$0.isArchived && ($0.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: $0).localizedCaseInsensitiveContains(agentQuery))
+                    if !agentQuery.isEmpty && drafts.isEmpty && !taskSessions.contains(where: {
+                        $0.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: $0).localizedCaseInsensitiveContains(agentQuery)
                     }) {
                         Text("No matching tasks.")
                             .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
                     }
-                    let removed = store.liveSessions.filter(\.isArchived)
+                    let removed = taskSessions.filter(\.isArchived)
                     if !removed.isEmpty {
                         DisclosureGroup("Removed (\(removed.count))", isExpanded: $showRemoved) {
                             Text("Workspaces and history are kept. Restore a session to return it to History.")
@@ -220,7 +250,7 @@ struct ContentView: View {
                     }
                 }.padding(.horizontal, 10).padding(.bottom, 12)
             }
-            Text("Across all projects")
+            Text(taskProject == nil ? "Across all projects" : "Tasks in this project")
                 .font(.caption).foregroundStyle(AtlasTheme.muted).padding(12)
         }
     }
@@ -303,15 +333,7 @@ struct ContentView: View {
                             }.padding(.horizontal, 7).padding(.vertical, 4)
                                 .background(store.workspace.state.canvasScope == .project(id) ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
                                 .contextMenu {
-                                    Button("Edit Areas…") { editingProjectID = id }
-                                        .disabled(!store.runtimeReady || graph?.snapshot == nil)
-                                    Button(collapsed.contains(id) ? "Expand on map" : "Collapse on map") {
-                                        if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
-                                    }
-                                    Button("Refresh map") { store.inspections.refreshGraph(projectID: id) }
-                                    Button("Open source project") { NSWorkspace.shared.open(URL(fileURLWithPath: project.path)) }
-                                    Button("Remove from Atlas", role: .destructive) { store.removeProject(project) }
-                                        .disabled(store.drafts.contains { $0.projectID == project.id } || store.liveSessions.contains { $0.projectID == id })
+                                    projectContextMenu(project)
                                 }
                             if let error = graph?.error { Text(error).font(.caption).foregroundStyle(AtlasTheme.amber).lineLimit(3).padding(.leading, 24) }
                             else if graph?.snapshot == nil { Text("Loading map…").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.leading, 24) }
@@ -345,6 +367,42 @@ struct ContentView: View {
             Label(store.runtimeReady ? "Connected" : "Unavailable", systemImage: "circle.fill")
                 .font(.system(size: 11)).foregroundStyle(store.runtimeReady ? AtlasTheme.muted : AtlasTheme.amber).padding(14)
         }.background(AtlasTheme.sidebar)
+    }
+    @ViewBuilder private func projectContextMenu(_ project: AtlasProject) -> some View {
+        let id = project.id.uuidString.lowercased()
+        Button("New task…", systemImage: "plus") { store.beginTask(projectID: id) }
+            .disabled(!store.runtimeReady)
+        Button("Show tasks", systemImage: "terminal") { showProjectTasks(project) }
+        Button("Show on map", systemImage: "map") {
+            collapsed.remove(id); store.workspace.focus(.project(id)); store.workspace.focusMap()
+        }
+        Divider()
+        Button("Reveal in Finder", systemImage: "folder") {
+            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
+        }
+        Button("Copy path", systemImage: "doc.on.doc") {
+            NSPasteboard.general.clearContents(); NSPasteboard.general.setString(project.path, forType: .string)
+        }
+        Divider()
+        Menu("Map", systemImage: "square.grid.2x2") {
+            Button("Edit areas…") { editingProjectID = id }
+                .disabled(!store.runtimeReady || store.inspections.graphs[id]?.snapshot == nil)
+            Button(collapsed.contains(id) ? "Expand on map" : "Collapse on map") {
+                if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
+            }
+            Button("Refresh map") { store.inspections.refreshGraph(projectID: id) }
+                .disabled(!store.runtimeReady)
+        }
+        Divider()
+        Button("Remove from Atlas…", systemImage: "minus.circle", role: .destructive) { projectRemoval = project }
+    }
+    private func showProjectTasks(_ project: AtlasProject) {
+        agentProjectID = project.id.uuidString.lowercased(); agentQuery = ""; showRemoved = true
+        store.workspace.showTasks()
+    }
+    private func removalBlockReason(_ project: AtlasProject) -> String? {
+        WorkspaceQueries.projectRemovalBlockReason(project.id.uuidString.lowercased(),
+            draftProjectIDs: store.drafts.map { $0.projectID.uuidString.lowercased() }, sessions: store.liveSessions)
     }
     @ViewBuilder private var inspector: some View {
         switch store.workspace.state.selection {

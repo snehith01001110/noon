@@ -67,6 +67,23 @@ public struct WorkspaceState: Equatable, Sendable {
 }
 
 public enum WorkspaceQueries {
+    /// A task-list filter is presentation only. Never discard the global session set.
+    public static func projectSessions(_ projectID: String?, in sessions: [SessionRecord]) -> [SessionRecord] {
+        guard let projectID else { return sessions }
+        return sessions.filter { $0.projectID.lowercased() == projectID.lowercased() }
+    }
+
+    public static func projectRemovalBlockReason(_ projectID: String, draftProjectIDs: [String], sessions: [SessionRecord]) -> String? {
+        let hasDrafts = draftProjectIDs.contains { $0.lowercased() == projectID.lowercased() }
+        let hasSessions = !projectSessions(projectID, in: sessions).isEmpty
+        if hasSessions {
+            return hasDrafts
+                ? "This project has saved drafts and session history. Atlas keeps it registered to protect its workspaces and history. Stopped and removed sessions still count."
+                : "This project has session history. Atlas keeps it registered to protect its workspaces and history. Stopped and removed sessions still count."
+        }
+        return hasDrafts ? "Remove this project's saved drafts before removing it from Atlas." : nil
+    }
+
     public static func selectedSession(_ selection: WorkspaceSelection, in sessions: [SessionRecord]) -> SessionRecord? {
         guard let id = selection.sessionID else { return nil }
         return sessions.first { $0.id == id }
