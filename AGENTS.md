@@ -10,9 +10,10 @@ The October 12 Claude plan review is delivered. The authoritative plan is
 [the revised execution plan](docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md); findings are
 in [the review](docs/REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md). Do not repeat the review.
 [The handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md) is historical context only.
-When the user resumes implementation, follow the worktable's next action: start
-with SM00, which is also release blocker 1, under the plan's Sol / High tags and
-the release-first rules below. Ask the plan's two open user decisions when their
+When the user resumes implementation, follow the worktable's next action. SM00
+landed at `2d6b37a` as the release session's inspection-timeout repair; confirm its
+review, then continue with SM01 under the plan's Sol / High tags and the
+release-first rules below. Ask the plan's two open user decisions when their
 tickets arrive.
 
 ## Release-first execution — current user direction

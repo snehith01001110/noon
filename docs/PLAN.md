@@ -1,6 +1,6 @@
 # Atlas implementation plan
 
-> Systems-map plan review complete: [revised execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) and [Claude review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md). Next implementation result is SM00 when the user resumes; see [the worktable](WORKTABLE.md).
+> Systems-map plan review complete: [revised execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) and [Claude review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md). SM00 landed at `2d6b37a` via the release session; the next map result is SM01. See [the worktable](WORKTABLE.md).
 > before implementation. The new session should complete that review and report
 > the revised plan rather than begin an implementation ticket.
 

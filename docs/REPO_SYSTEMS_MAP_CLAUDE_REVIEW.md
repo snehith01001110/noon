@@ -8,9 +8,15 @@ ones, but the pre-review proposal had wrong expectations for its own lead
 example, an unspecified lane conflict with existing inspections, host-dependent
 inventory, and a ticket order that delayed any visible result until nine tickets
 in. [The execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) is revised in place
-and remains the single authoritative plan. **Recommended first implementation
-result: SM00, contain inspection timeouts.** It is unchanged in intent and is
-also release blocker 1.
+and remains the single authoritative plan.
+
+**Recommended first implementation result.** SM00, contain inspection timeouts,
+remains the prerequisite. While this review ran, the release-readiness session
+implemented it as [R2 inspection timeout containment](R2_INSPECTION_TIMEOUT_HANDOFF.md)
+and fast-forwarded `main` to `2d6b37a`. Its scope matches the revised SM00
+contract. Its handoff records the fresh independent review as pending at freeze;
+this review did not verify that status. The first *new* systems-map result is
+therefore **SM01, qualify the layout helper**, once SM00's review has passed.
 
 **Reviewer and method.** Session metadata reported Claude Opus 5.5
 (`claude-opus-5-5`); effort was not reported. The review read the handoff, both
