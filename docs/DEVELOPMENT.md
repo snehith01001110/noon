@@ -2,7 +2,7 @@
 
 ## Toolchains and build
 
-Open `atlas.xcodeproj`, select `atlas → My Mac`, and Run. Xcode invokes `scripts/build-runtime.sh`, builds a locked Rust dependency graph for the selected architectures, embeds the helper, and signs the app locally. SwiftTerm is pinned to 1.18.0; this release supplies the renderer without a package build plugin. The Foundation-only `Core` package has no third-party dependencies.
+Open `atlas.xcodeproj`, select `atlas → My Mac`, and Run. Play builds and runs the source on the currently checked-out Git branch with the shared scheme’s Debug configuration; it does not select the separately reviewed `build/Current` bundle. Check [the worktable](WORKTABLE.md) for the accepted branch and any paused task branch before switching. On this checkout, ignored per-user workspace settings keep Xcode’s derived data under `build/XcodePlay/`; no global Xcode setting is changed. Xcode invokes `scripts/build-runtime.sh`, builds a locked Rust dependency graph for the selected architectures, embeds the helper, and signs the app locally. SwiftTerm is pinned to 1.18.0; this release supplies the renderer without a package build plugin. The Foundation-only `Core` package has no third-party dependencies.
 
 Install Rust with Cargo, rustfmt, and Clippy (Rust 1.88+). For universal builds install both targets:
 
