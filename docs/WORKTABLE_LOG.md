@@ -474,3 +474,5 @@ R5 verification update: independent original full81813 reports test_blocked_git_
 - 2026-10-11 — Release interview Q2 answered B: safe manual cleanup of finished agent workspaces to reclaim disk space is required for v1. This does not yet settle permanent deletion versus recoverable removal or discard policy. Next single question: officially supported launch providers. No implementation or testing started.
 
 - 2026-10-11 — Release interview Q3 answered B: officially support Claude Code and Codex for v1; Gemini CLI/OpenCode remain experimental terminal options. Next single question: Apple Silicon only versus Apple Silicon and Intel support. No implementation or testing started.
+
+- 2026-10-11 — Release interview Q4 answered A: Apple Silicon Macs only for v1; Intel support deferred. Next single question addresses recoverable versus permanent cleanup, the unresolved L07 product boundary. No implementation or testing started.
