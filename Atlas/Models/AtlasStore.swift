@@ -349,7 +349,7 @@ final class AtlasStore: ObservableObject {
     }
     private func perform(_ operation: @escaping @MainActor (RuntimeClient) async throws -> Void) {
         guard runtimeReady, let client, !busy else { return }
-        busy = true
+        busy = true; runtimeError = nil
         Task {
             defer { busy = false }
             do { try await operation(client); try await refresh() }
@@ -406,7 +406,7 @@ final class AtlasStore: ObservableObject {
         let projectID = destination.uuidString.lowercased()
         perform { client in
             _ = try await client.request("draft.save", params: .object(["id": .string(UUID().uuidString.lowercased()), "project_id": .string(projectID), "title": .string(title), "provider": .string(provider), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null]))
-            self.showNewTask = false; self.section = .agents
+            self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
         }
     }
     func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil, onStarted: (() -> Void)? = nil) {
@@ -428,7 +428,7 @@ final class AtlasStore: ObservableObject {
                 "title": .string(title), "provider": .string("Claude Code"), "program": .string(program),
                 "args": .array([]), "integration": .string("claude_hooks"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
             ]))
-            self.showNewTask = false; self.section = .agents
+            self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
         }
@@ -454,7 +454,7 @@ final class AtlasStore: ObservableObject {
                 "requested_scope": try draft.requestedScope.map(JSONValue.encode) ?? .null
             ]))
             self.selectedLiveSessionID = result["id"].string
-            self.section = .agents
+            self.section = .agents; self.workspace.showTasks()
             onStarted?()
         }
     }

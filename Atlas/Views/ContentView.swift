@@ -359,7 +359,7 @@ struct ContentView: View {
                     Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 22, height: 24)
                 }.buttonStyle(.borderedProminent).controlSize(.large)
                     .accessibilityLabel("Start agent").help("Send task (Return). Shift-Return for a new line.")
-                    .keyboardShortcut(.return, modifiers: .command).disabled(!canSendQuickTask)
+                    .disabled(!canSendQuickTask)
             }
             Text(store.providers.first(where: { $0.name == "Claude Code" })?.program == nil
                  ? "Choose an installed agent from the menu above." : "↵ Send · ⇧↵ New line")
@@ -691,7 +691,7 @@ struct NewTaskView: View {
             Picker("Agent", selection: $provider) {
                 ForEach(["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Shell", "Other terminal agent"], id: \.self) { Text($0) }
             }
-            Text(provider == "Claude Code" ? "Run sends your instructions to installed Claude in an isolated workspace. Questions and approvals stay in its terminal." : "Save a draft, then open it from All tasks to launch an installed provider in an isolated workspace.")
+            Text(provider == "Claude Code" ? "Run sends your instructions to installed Claude in an isolated workspace. Questions and approvals stay in its terminal." : "Save a draft, then open it from the Agents sidebar to launch an installed provider in an isolated workspace.")
                 .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
             if provider == "Claude Code", store.providers.first(where: { $0.name == "Claude Code" })?.program == nil {
                 Label("Claude Code wasn’t found. Save a draft or choose another agent.", systemImage: "info.circle")
@@ -699,18 +699,16 @@ struct NewTaskView: View {
             }
             HStack {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Save draft") { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope) }
-                    .keyboardShortcut(provider == "Claude Code" ? nil : KeyboardShortcut.defaultAction)
                     .disabled(projectID == nil || !scopeValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady)
                 if provider == "Claude Code" {
                     Button("Run with Claude") { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope) }
                         .buttonStyle(.borderedProminent).controlSize(.large)
                         .disabled(projectID == nil || !scopeValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady || store.providers.first(where: { $0.name == "Claude Code" })?.program == nil)
-                        .keyboardShortcut(.defaultAction)
                 }
             }
-        }.padding(28).frame(width: 520).background(AtlasTheme.background).preferredColorScheme(.dark)
+        }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.accent).preferredColorScheme(.dark)
             .onAppear {
                 store.runtimeError = nil
                 title = store.newTaskPrompt

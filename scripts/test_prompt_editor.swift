@@ -1,4 +1,18 @@
 import AppKit
+import SwiftUI
+
+@MainActor private final class SendCounter { var count = 0 }
+private struct ComposerProbe: View {
+    let counter: SendCounter
+    @State private var text = "Keep this task"
+    var body: some View {
+        VStack {
+            PromptEditor(text: $text, canSubmit: true, onSubmit: { counter.count += 1 }).frame(width: 300, height: 100)
+            // Like the actual composer: no competing shortcut on the button.
+            Button("Send") { counter.count += 1 }
+        }
+    }
+}
 
 @main struct PromptEditorFixture {
     @MainActor static func main() {
@@ -24,6 +38,27 @@ import AppKit
         precondition(editor.hasMarkedText())
         editor.keyDown(with: key())
         precondition(sends == 3, "IME confirmation must not send the task")
+        let counter = SendCounter()
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 400, height: 200), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = NSHostingView(rootView: ComposerProbe(counter: counter))
+        window.contentView!.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        func findEditor(_ view: NSView) -> PromptTextView? {
+            if let editor = view as? PromptTextView { return editor }
+            return view.subviews.lazy.compactMap(findEditor).first
+        }
+        let hosted = findEditor(window.contentView!)!
+        window.makeFirstResponder(hosted)
+        hosted.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        for flags: NSEvent.ModifierFlags in [[], .command] {
+            let event = key(flags)
+            if !window.performKeyEquivalent(with: event) { hosted.keyDown(with: event) }
+            precondition(counter.count == 0, "A button shortcut bypassed IME composition")
+            hosted.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
+        }
+        window.close()
+        print("PASS hosted button/key-equivalent dispatch cannot bypass IME composition")
         print("PASS Return, Command-Return, keypad Enter, Shift-Return, retained text and IME composition")
     }
 }

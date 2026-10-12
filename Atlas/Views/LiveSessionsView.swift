@@ -102,8 +102,9 @@ struct LaunchSessionView: View {
                 Button("Remove draft", role: .destructive) { store.removeDraft(draft.id); dismiss() }
                     .disabled(!store.runtimeReady || store.busy)
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Create workspace & launch") {
+                    error = nil; store.runtimeError = nil
                     do {
                         let args = try JSONDecoder().decode([String].self, from: Data(arguments.utf8))
                         guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
@@ -111,7 +112,7 @@ struct LaunchSessionView: View {
                     } catch { self.error = error.localizedDescription }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!store.runtimeReady || store.busy || program.isEmpty)
             }
-        }.padding(28).frame(width: 540)
+        }.padding(28).frame(width: 540).tint(AtlasTheme.accent)
             .onAppear {
                 store.runtimeError = nil
                 if let selected = store.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }
