@@ -6,15 +6,17 @@
 
 ## Systems-map plan — reviewed
 
-The October 12 Claude plan review is delivered. The authoritative plan is
-[the revised execution plan](docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md); findings are
-in [the review](docs/REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md). Do not repeat the review.
-[The handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md) is historical context only.
-When the user resumes implementation, follow the worktable's next action. SM00
-is complete: the release session's reviewed inspection-timeout repair at `2d6b37a`.
-Continue with SM01 under the plan's Sol / High tags and the
-release-first rules below. Ask the plan's two open user decisions when their
-tickets arrive.
+Two October 12 plan reviews are delivered. The authoritative plan is
+[the execution plan](docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), rewritten by the
+[second review](docs/REPO_SYSTEMS_MAP_REVIEW_2.md) as Opus-sized tickets SM00–SM18
+with verified ground truth; the [first review](docs/REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md)
+and [handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md) are historical context. Do not
+repeat either review. SM00 is complete at `2d6b37a`. When the user resumes
+implementation, start SM01 under the plan's **Claude Opus 5.5 / high** tags
+(implementation and fresh independent review; this supersedes the Sol tags for
+map work only) and the release-first rules below. The user has answered the
+plan's product questions; the map is redesigned in place, the legacy editor is
+removed at SM13 after confirmation, and the v1 release waits for Checkpoint C.
 
 ## Release-first execution — current user direction
 

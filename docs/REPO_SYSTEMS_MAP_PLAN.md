@@ -1,12 +1,14 @@
 # Deterministic repository systems maps
 
-> The October 12 [Claude review](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md) is complete.
-> Use [the revised execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) for the
-> authoritative SM00–SM13 sequence, contracts, checks and Sol prompt. Where this
-> research document differs (for example the M0–M7 phases, the "base declarations"
-> default context, `.env` handling or the incremental-invalidation design), the
-> execution plan wins. This document retains the original research, corpus and
-> technology rationale. Nothing is implemented yet.
+> Two October 12 reviews are complete ([first](REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md),
+> [second](REPO_SYSTEMS_MAP_REVIEW_2.md)). Use
+> [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) for the authoritative
+> SM00–SM18 tickets, contracts, checks and Opus prompt. Where this research
+> document differs (for example the M0–M7 phases, the "base declarations" default
+> context, `.env` handling, the compound-overview assumption, the Sol model tags or
+> the incremental-invalidation design), the execution plan wins. This document
+> retains the original research, corpus and technology rationale. Nothing is
+> implemented yet.
 
 Research and implementation plan · October 12, 2026 · **Planning complete; application implementation has not started.**
 

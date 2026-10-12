@@ -1,5 +1,13 @@
 # Systems diagram contract — L02
 
+> **Superseded in part (October 12, 2026).** The sentence below stating that the
+> first implementation introduces no automatic endpoint/service/database/deployment
+> discovery, and the manual declared-role/area-editor design, are superseded by
+> [the systems-map execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), which
+> redesigns the map in place with evidence-based automatic analysis and removes the
+> editor at SM13. The evidence rules, node vocabulary for source groups, agent-card
+> separation and interaction constraints here remain valid until that plan replaces them.
+
 October 9, 2026. Status: independently reviewed and passed at `67e18c4` by fresh `/root/s1_design_review` (GPT-6.1 Sol / High); evidence `build/L02ReviewEvidence/review.md`. Uses the standing GPT-6.1 Sol / High campaign override. The [launch audit](LAUNCH_AUDIT.md) establishes the problem and release limits. This is an inspectable native design using the current SwiftUI/AppKit canvas, not a replacement renderer or an AI architecture scan.
 
 ## Current pipeline and the specific problem
