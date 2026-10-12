@@ -23,7 +23,7 @@ whether they work comfortably in actual use. Every row is awaiting your check.
 | UI1 | Remove a finished chat, then a project with only stopped/exited tasks. | Chat disappears with no Removed collection; inactive history does not block project removal. A real running task must still block removal. Fix incorrect blockers first. |
 | UI2 | Start from the bottom composer; check project selection and Cmd-Return. | Clear destination, successful launch and preserved draft if launch fails. Try Options for provider selection. Fix lost text, wrong destination or failed submission first. |
 | UI3 | Click padded/blank parts of project, area and chat rows; right-click a different project from the selected one. | Full rows respond; the menu acts on the right-clicked project. Open/remove actions are understandable; disabled actions explain the blocker. Record any confusing action for a small wording/menu fix. |
-| UI4 | Pan across map cards, pinch, and drag an area at 50% and 100% zoom. | Continuous pan over cards, drag follows the pointer, clicks still select. Remove one fixture project and inspect remaining spacing; use Arrange → Tidy projects for old gaps. |
+| UI4 | Use mouse wheel to zoom; use trackpad scroll to pan across cards, pinch, and drag an area at 50% and 100% zoom. | Wheel zooms at the pointer without Command. Trackpad pans continuously over cards; drag follows the pointer; clicks still select. Remove one fixture project and inspect remaining spacing; use Arrange → Tidy projects for old gaps. |
 | UI5 | Narrow the window, navigate controls by keyboard, and switch projects/panes during a real task. | Composer and essential controls remain reachable; focus and terminal input survive. Fix clipped controls or lost input before cosmetic spacing. |
 | UI6 | Open File → Workspace Cleanup for the disposable stopped task. | Eligible/refused state is clear; permanent deletion names the intended workspace; completion or failure is visible. Use the detailed safe cleanup steps below. |
 
@@ -47,6 +47,10 @@ SHA256 `4500fcabdecd093caf129ff90e88e58708f55594562ed65fb886fa41f430787d`.
 It contains shipping code `907484b` plus the documentation checkpoint `8944784`;
 independent artifact review passed. Later backlog/checklist edits do not require
 another build or repeat of this unchanged backend gate.
+
+This frozen ZIP predates the subsequent [mouse-wheel UI fix](MOUSE_WHEEL_ZOOM_HANDOFF.md).
+Use Xcode current main for that fix; rebuild the signed Release package after the
+UI feedback batch before notarization. The earlier ZIP remains historical evidence.
 
 ## 2. Test the app controls
 

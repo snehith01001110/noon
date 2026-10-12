@@ -1,5 +1,9 @@
 # R4 — Developer ID Release preparation
 
+Post-checkpoint UI change: reviewed mouse-wheel zoom `e0ff5c9` is on local main.
+The frozen Release artifact below predates that fix. Rebuild the signed candidate
+after the UI feedback batch before notarization; [handoff](MOUSE_WHEEL_ZOOM_HANDOFF.md).
+
 Public release is still blocked by notarization and user-owned acceptance.
 The final backend/migration gate and independent candidate review passed.
 This checkpoint prepares a package; it does not complete R4/R5 or authorize publication.

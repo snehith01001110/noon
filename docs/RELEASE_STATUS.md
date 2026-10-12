@@ -15,6 +15,11 @@
 
 ## Release gates
 
+Reviewed mouse-wheel zoom `e0ff5c9` has a passing private Debug build/signature
+and source review. Trackpad scroll still pans; physical wheel acceptance remains
+pending. The signed Release ZIP below predates this UI fix and must be rebuilt
+after the feedback batch before notarization. [Details](MOUSE_WHEEL_ZOOM_HANDOFF.md).
+
 October 12 authorized agent UI pass: [results and handoff](R5_UI_ACCEPTANCE_HANDOFF.md).
 Removal, full-row project clicks, map scroll/drag/zoom and incomplete-workspace
 cleanup refusal were exercised in the private Debug app. A real Claude GUI launch
