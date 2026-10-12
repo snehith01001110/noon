@@ -1,0 +1,104 @@
+# R1 — confirmed permanent workspace file cleanup
+
+Boundary A is accepted: external editors, terminals and other workspace users
+remain closed until cleanup finishes. Implementation is on a task branch pending
+fresh combined review. User UI acceptance and final R5 migration/regression are
+not claimed. No real user workspace was deleted.
+
+## Result and preservation
+
+File → Workspace Cleanup opens separate storage management for original stored
+sessions, including workspaces retained after chat/project removal. It does not
+restore chats or reintroduce a Removed agents list. Select a workspace, name the
+local merged-into branch, check eligibility, acknowledge closed external users,
+then explicitly confirm permanent deletion of that original path. Active agents
+cannot be cleaned. UI controls use full row/button hit areas; user tests usability.
+
+Runtime `session.workspace.cleanup.commit` requires the complete original request
+and `external_writers_closed:true`; it never borrows authority from a preview.
+Fresh preview/manifest proof checks stopped state, owner/history/baseline,
+repository/worktree identity, direct local HEAD/target ancestry, raw tracked/index
+content/modes, ignored/untracked/empty/nested/special/linked entries, operations,
+attributes/configuration and administration. The manifest is captured before raw
+Git content checks and verified after diagnostics. One shared 30-second deadline
+bounds preview, recording, effect and outcome work; budget exhaustion retains the
+remaining files and conservative journal, never forces removal.
+
+The existing no-effect recorder is preserved. Requested intent commits before a
+Deleting phase with original manifest digest; that phase commits before unlink.
+Common-before-ISO locks, a dedicated exact Locked file-effect callback, pinned
+SQL files, raw history, administrative/ref/state fingerprints and manifest checks
+remain required at effects. File removal uses validated descriptor-relative exact
+entries; no recursive sweep, Git worktree remove, unlock, filter/hook execution,
+branch deletion, generic ISO deletion/GC, state migration or ownership adoption.
+
+Only workspace files/root are removed. Original locked Git registration and ISO
+entry deliberately remain as small historical bookkeeping; branches, baseline,
+raw session/history/output and source files remain intact. This is file storage
+cleanup, not Git/ISO metadata or port GC. Status records the successful outcome
+rather than deriving success from path absence.
+
+A completed identical request returns its historical result without another
+removal. Requested intent can be explicitly retried only with its original
+confirmation and fresh proof. Deleting/Uncertain never retry automatically or
+through another commit. Interrupted/partial work stays discoverable with an
+honest needs-attention status; unexpected entries remain. Failed SQL completion
+leaves conservative unresolved intent even if files are absent. No recovery copy
+or restore capability is promised.
+
+The worker uses the existing retained-operation permit; shutdown cancels/checks
+and drains it before releasing runtime ownership. Same-session visibility/ack
+changes and affected project removal wait for workspace operations; unrelated
+terminal input/Stop remains available. Core negotiates the separate capability,
+validates confirmation fields, retains the same-session wire reservation across
+soft timeout, and keeps the connection alive. Navigation never starts deletion.
+
+## Actual automated evidence
+
+`build/R1CommitEvidence/` records these checks:
+
+- Runtime locked build: exit 0 (`runtime-build.log`); final private build embeds
+  the source after the dedicated ISO callback was added.
+- Cleanup Rust unit/recorder tests: 30 passed, exit 0 (`cleanup-units.log`). The
+  focused primitive repair has 8 passing fixtures and fresh limited PASS at
+  `0c58e28`; original review finding/failure is retained in `build/R1FilesReview`.
+- ISO restricted checks after wrapper factoring: 19 passed, exit 0
+  (`iso-restricted.log`); other tests were filtered, not claimed executed.
+- Core cleanup-related transport/DTO/actual-runtime controls: 8 passed, exit 0
+  (`core-cleanup-runtime.log`). Soft timeout/capability revocation and same-session
+  reservation were exercised without UI.
+- Four affected advisory preview regressions: passed, exit 0
+  (`preview-regressions.log`): positive/archive, missing/replaced/symlink/lock,
+  filter/index refusal without execution, changed files during final diagnostic.
+- Corrected runtime commit fixtures: 6 passed, exit 0 (`commit-tests-fixed.log`).
+- Final private embedded-runtime fixtures: 7 passed, exit 0 (`embedded-commit.log`):
+  positive/raw history/source/branches/ISO/registration retention and restart;
+  active refusal plus removed-chat cleanup; confirmation/head-change refusal;
+  dirty/ignored/staged/unmerged refusal; denied durable update preserves files
+  and Requested restart/explicit retry; SIGKILL during Deleting retains remaining
+  files and never retries after restart; blocked cleanup permits live input/Stop
+  and graceful shutdown without effects.
+- Strict Clippy all targets: exit 0 (`clippy-final.log`); format/diff checks pass.
+- Private arm64 Debug app `build/R1Private/Build/Products/Debug/Atlas.app`, identifier
+  `dev.thenoonlight.atlas.release-r1`: BUILD SUCCEEDED exit 0
+  (`private-build-fixed.log`); strict/deep/all-architecture codesign verification
+  exit 0. No app launch or UI testing. Existing unrelated SwiftTerm/retroactive
+  conformance/tool metadata warnings are retained.
+
+Original failures are retained: initial primitive fixture expected 31 bytes
+instead of 32; independent intermediate-parent replacement finding fixed and
+reproduced passing; initial wrong-HEAD refusal had misleading ready copy, now
+explicit refresh; initial SIGKILL fixture inspected the nested phase as a string,
+missed it and left a reply for teardown, corrected to the actual nested shape;
+first app build used String containment for typed SessionState, corrected.
+These are not erased or represented as original passing runs.
+
+## Review and remaining gates
+
+Standing user-declared GPT-6.1 Sol / High override applies; parent selection remains
+unverified. Combined fresh no-history source review is required before integrating
+R1.2/R1.3 locally. The primitive's earlier limited PASS does not accept this caller,
+journal, wire or UI binding. User UI acceptance, full final matching backend and
+hash-verified migrations remain R5. The final Release package must be rebuilt
+from this source and notarized; saved Keychain profile name is pending. No Current
+promotion, user-session interruption, production launch, push or publication.

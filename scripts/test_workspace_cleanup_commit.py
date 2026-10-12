@@ -1,0 +1,118 @@
+#!/usr/bin/env python3
+"""Confirmed deletion only in disposable original owned Git workspaces."""
+from contextlib import closing
+import base64, json, os, sqlite3, time, unittest, uuid
+from pathlib import Path
+import test_runtime as runtime
+import test_workspace_cleanup_preview as preview
+
+class CleanupCommitTests(unittest.TestCase):
+    setUp=preview.CleanupPreviewTests.setUp
+    tearDown=preview.CleanupPreviewTests.tearDown
+    ended=preview.CleanupPreviewTests.ended
+    launch=preview.CleanupPreviewTests.launch
+    state=preview.CleanupPreviewTests.state
+    wait_state=preview.CleanupPreviewTests.wait_state
+    git=preview.CleanupPreviewTests.git
+    wgit=preview.CleanupPreviewTests.wgit
+    iso=preview.CleanupPreviewTests.iso
+    protected=preview.CleanupPreviewTests.protected
+    output=preview.CleanupPreviewTests.output
+    def request_for(self,s):
+        a=self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'})
+        self.assertTrue(a['eligible'],a)
+        return dict(version=1,request_id=str(uuid.uuid4()),confirmed=True,session_id=s['id'],workspace=s['workspace'],branch=s['branch'],base_commit=s['base_commit'],expected_head=a['workspace_head'],target_ref=a['target_ref'],expected_target=a['target_commit'])
+    def call_commit(self,r,closed=True,error=False):
+        self.client.counter+=1
+        self.client.process.stdin.write(json.dumps(dict(version=1,id=str(self.client.counter),method='session.workspace.cleanup.commit',params={'request':r,'external_writers_closed':closed})).encode()+b'\n');self.client.process.stdin.flush()
+        answer=self.client.messages.get(timeout=35)
+        self.assertIsNotNone(answer);self.assertEqual(answer['id'],str(self.client.counter))
+        if error:self.assertIn('error',answer);return answer['error']['message']
+        self.assertNotIn('error',answer,answer);return answer['result']
+    def records(self):
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            return {t:db.execute('SELECT * FROM '+t+' ORDER BY 1').fetchall() for t in ['sessions','projects','events','drafts','output','integrations']}
+    def test_confirmed_files_removed_but_raw_history_source_branches_iso_and_registration_retained(self):
+        s=self.ended('printf CLEANUP_PRESERVED_HISTORY');r=self.request_for(s)
+        before=self.records();source=Path(self.repo/'README.md').read_bytes();refs=self.git('show-ref');iso=(self.iso/'state.json').read_bytes()
+        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertGreater(answer['removed_file_bytes'],0);self.assertFalse(Path(s['workspace']).exists())
+        self.assertEqual(self.records(),before);self.assertEqual(Path(self.repo/'README.md').read_bytes(),source);self.assertEqual(self.git('show-ref'),refs);self.assertEqual((self.iso/'state.json').read_bytes(),iso)
+        self.assertIn(s['workspace'],self.git('worktree','list','--porcelain'))
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed')
+        again=self.call_commit(r);self.assertFalse(again['mutation_performed']);self.assertEqual(again['outcome']['kind'],'Removed')
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed');self.assertEqual(self.records(),before)
+    def test_missing_confirmation_external_writer_ack_or_changed_request_never_removes_files(self):
+        s=self.ended();r=self.request_for(s);before=self.protected()
+        self.assertIn('Close external',self.call_commit(r,closed=False,error=True));self.assertEqual(self.protected(),before)
+        bad=dict(r,confirmed=False);self.assertIn('invalid',self.call_commit(bad,error=True));self.assertEqual(self.protected(),before)
+        bad=dict(r,expected_head='a'*40);self.assertIn('refresh',self.call_commit(bad,error=True).lower());self.assertEqual(self.protected(),before)
+    def test_dirty_ignored_unmerged_and_replaced_paths_are_retained(self):
+        s=self.ended();r=self.request_for(s);p=Path(s['workspace']);(p/'.DS_Store').write_bytes(b'unsaved');before=self.protected()
+        self.assertIn('retained',self.call_commit(r,error=True));self.assertEqual(self.protected(),before);(p/'.DS_Store').unlink()
+        (p/'README.md').write_bytes(b'unsaved');before=self.protected();self.assertIn('retained',self.call_commit(r,error=True));self.assertEqual(self.protected(),before)
+        self.wgit(s,'add','README.md');self.wgit(s,'commit','-qm','unmerged');before=self.protected();self.assertIn('retained',self.call_commit(r,error=True));self.assertEqual(self.protected(),before)
+    def test_active_task_refused_and_removed_chat_workspace_still_cleanup_eligible(self):
+        live,_=self.launch('sleep 60');self.wait_state(live['id'],{'running'})
+        ended=self.ended();r=self.request_for(ended);bad=dict(r,session_id=live['id'],workspace=live['workspace'],branch=live['branch']);before=self.protected()
+        self.assertIn('Stop',self.call_commit(bad,error=True));self.assertEqual(self.protected(),before)
+        self.client.call('session.archive',{'id':ended['id'],'archived':True});self.assertTrue(self.state(ended['id'])['archived'])
+        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertTrue(self.state(ended['id'])['archived']);self.assertEqual(self.state(live['id'])['state'],'running')
+        self.client.call('session.stop',{'id':live['id']});self.wait_state(live['id'],{'stopped'})
+
+    def test_denied_durable_effect_transition_keeps_files_and_explicit_requested_retry_works(self):
+        s=self.ended();r=self.request_for(s);before=self.records()
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:
+            db.execute("CREATE TRIGGER deny_cleanup_update BEFORE UPDATE ON metadata BEGIN SELECT RAISE(ABORT, 'fixture denied'); END")
+        self.assertTrue(self.call_commit(r,error=True));self.assertTrue(Path(s['workspace'],'README.md').exists());self.assertEqual(self.records(),before)
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'requested')
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello');self.assertTrue(Path(s['workspace'],'README.md').exists())
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db,db:db.execute('DROP TRIGGER deny_cleanup_update')
+        self.assertEqual(self.call_commit(r)['kind'],'removed');self.assertEqual(self.records(),before)
+    def test_sigkill_during_deletion_keeps_original_journal_and_never_retries_after_restart(self):
+        for i in range(1000):(self.repo/('file-%04d'%i)).write_bytes(b'saved')
+        self.git('add','.');self.git('commit','-qm','large cleanup fixture')
+        s=self.ended();r=self.request_for(s);before=self.records();refs=self.git('show-ref');iso=(self.iso/'state.json').read_bytes()
+        self.client.counter+=1
+        self.client.process.stdin.write(json.dumps(dict(version=1,id=str(self.client.counter),method='session.workspace.cleanup.commit',params={'request':r,'external_writers_closed':True})).encode()+b'\n');self.client.process.stdin.flush()
+        deadline=time.monotonic()+25;seen=False
+        while time.monotonic()<deadline:
+            with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+                row=db.execute('SELECT value FROM metadata WHERE key=?',('workspace_cleanup:'+s['id'],)).fetchone()
+            if row and json.loads(row[0])['phase']['phase']=='Deleting':seen=True;break
+            time.sleep(.002)
+        if not seen:
+            self.client.process.kill();self.client.process.wait(timeout=5)
+            self.fail('Did not observe durable Deleting boundary')
+        self.client.process.kill();self.client.process.wait(timeout=5);self.client.close()
+        p=Path(s['workspace']);remaining={str(f.relative_to(p)):f.read_bytes() for f in p.rglob('*') if f.is_file()};self.assertTrue(remaining)
+        self.client=runtime.Client(self.directory);self.client.call('hello')
+        status=self.client.call('session.workspace.cleanup.status',{'id':s['id']});self.assertEqual(status['kind'],'needs_attention');self.assertEqual(status['request'],r)
+        self.assertIn('Unresolved',self.call_commit(r,error=True))
+        self.assertEqual({str(f.relative_to(p)):f.read_bytes() for f in p.rglob('*') if f.is_file()},remaining)
+        self.assertEqual(self.records(),before);self.assertEqual(self.git('show-ref'),refs);self.assertEqual((self.iso/'state.json').read_bytes(),iso)
+
+    def test_blocked_cleanup_keeps_input_stop_and_shutdown_responsive_without_effects(self):
+        s=self.ended();r=self.request_for(s)
+        live,_=self.launch('stty -echo; read value; printf "reply:%s\\n" "$value"; sleep 60');self.wait_state(live['id'],{'running'})
+        config=self.repo/'.git/config';saved=config.read_bytes();config.unlink();os.mkfifo(config)
+        process=self.client.process
+        try:
+            process.stdin.write(json.dumps(dict(version=1,id='blocked-cleanup',method='session.workspace.cleanup.commit',params={'request':r,'external_writers_closed':True})).encode()+b'\n');process.stdin.flush()
+            time.sleep(.2)
+            began=time.monotonic();self.client.call('session.input',{'id':live['id'],'data':base64.b64encode(b'answer\n').decode()})
+            deadline=time.monotonic()+4
+            while b'reply:answer' not in self.output(live['id']) and time.monotonic()<deadline:time.sleep(.02)
+            self.assertIn(b'reply:answer',self.output(live['id']));self.client.call('session.stop',{'id':live['id']});self.wait_state(live['id'],{'stopped'})
+            self.assertLess(time.monotonic()-began,5)
+            self.client.call('shutdown');process.wait(timeout=5)
+            self.assertEqual(process.returncode,0);self.assertTrue(Path(s['workspace'],'README.md').exists())
+            with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+                self.assertIsNone(db.execute('SELECT value FROM metadata WHERE key=?',('workspace_cleanup:'+s['id'],)).fetchone())
+        finally:
+            fd=os.open(config,os.O_RDWR|os.O_NONBLOCK);config.unlink();config.write_bytes(saved);os.close(fd)
+
+if __name__=='__main__':
+    suite=unittest.defaultTestLoader.loadTestsFromTestCase(CleanupCommitTests)
+    result=unittest.TextTestRunner(verbosity=2).run(suite)
+    raise SystemExit(not result.wasSuccessful())

@@ -58,3 +58,12 @@ L06.B4.B2 adds restricted::adopt_legacy_owner: only the absent owner of an exact
 L06.B4.B3 adds `with_owned_creating_checked`: exact already-owned Creating entry inspection under the existing state lock, with checked caller callbacks and no ISO write/init/sweep. Atlas uses it only for an explicit durable incomplete-creation diagnostic; it confers no ownership, unlock or deletion authority.
 
 L06.B2 removes the process-global setup apply/restore guard reproduced racing in A04. Manager create/attach supply owned `SetupEnvironment` in `SetupContext`; in-process adapters inspect the context and shell commands explicitly inherit its eleven canonical/compatibility pairs. Shell teardown retains the same call values. Direct contexts default to no environment; SetupContext is Clone rather than Copy. Atlas still disables general setup/attach, and this change does not expose hooks or resolve their separate descendant-timeout concerns.
+
+R1 adds `with_owned_locked_files_checked`, a separate exact already-owned Locked
+file-effect scope sharing the same private validation/lock implementation as the
+unchanged no-effect recorder callback. Caller must hold common-before-ISO locks,
+original confirmation/journal/content proof and stopped-session admission. The
+callback may remove only verified original workspace file entries; ISO entry,
+owner, state bytes, Git lock/registration and branches remain unchanged. No
+unlock, prune, generic deletion, sweep or restart retry is exposed. See
+`docs/R1_CLEANUP_HANDOFF.md` from the repository root.

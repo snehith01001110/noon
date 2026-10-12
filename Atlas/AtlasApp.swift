@@ -31,6 +31,10 @@ struct AtlasApp: App {
                     .keyboardShortcut("n", modifiers: .command)
                     .disabled(!store.runtimeReady || store.projects.allSatisfy(\.isDemo))
             }
+            CommandGroup(after: .newItem) {
+                Button("Workspace Cleanup…") { store.showWorkspaceCleanup = true }
+                    .disabled(!store.runtimeReady)
+            }
             AtlasWorkspaceCommands()
         }
 
@@ -127,6 +131,7 @@ private struct AtlasMenu: View {
             NSApp.activate(ignoringOtherApps: true)
         }
         Button("Add Project…") { store.addProject() }
+        Button("Workspace Cleanup…") { openWindow(id: "atlas"); store.showWorkspaceCleanup = true }
         Divider()
         Text("\(store.activeSessionCount) active sessions")
         Button("Quit Atlas") { NSApp.terminate(nil) }

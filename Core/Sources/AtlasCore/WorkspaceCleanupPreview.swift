@@ -64,3 +64,33 @@ func validCleanupTarget(_ ref: String) -> Bool {
     let parts = ref.split(separator: "/")
     return parts.count >= 3 && !parts.contains(where: { $0.hasPrefix(".") || $0.hasSuffix(".") || $0.hasSuffix(".lock") })
 }
+
+/// Explicit confirmation bound to the observed original session/path/commits.
+/// Runtime revalidates all evidence; a preview is never deletion authority.
+public func workspaceCleanupRequest(_ preview: WorkspaceCleanupPreview, requestID: UUID = UUID()) throws -> JSONValue {
+    guard preview.eligible, let base = preview.baseCommit, let head = preview.workspaceHead,
+          let target = preview.targetCommit else { throw RuntimeFailure("Refresh cleanup eligibility before confirming.") }
+    return .object(["version": .number(1), "request_id": .string(requestID.uuidString.lowercased()),
+                    "confirmed": .bool(true), "session_id": .string(preview.sessionID),
+                    "workspace": .string(preview.workspace), "branch": .string(preview.branch),
+                    "base_commit": .string(base), "expected_head": .string(head),
+                    "target_ref": .string(preview.targetRef), "expected_target": .string(target)])
+}
+
+func cleanupCommitSession(_ params: JSONValue) -> String? {
+    guard case .object(let fields) = params, Set(fields.keys) == ["request", "external_writers_closed"],
+          fields["external_writers_closed"] == .bool(true), case .object(let request) = fields["request"],
+          Set(request.keys) == ["version", "request_id", "confirmed", "session_id", "workspace", "branch", "base_commit", "expected_head", "target_ref", "expected_target"],
+          request["version"] == .number(1), request["confirmed"] == .bool(true),
+          let id = request["session_id"]?.string, UUID(uuidString: id) != nil,
+          let requestID = request["request_id"]?.string, UUID(uuidString: requestID) != nil,
+          let path = request["workspace"]?.string, path.hasPrefix("/"), path.utf8.count <= 4096,
+          path.hasSuffix("/workspaces/" + id), !path.split(separator: "/").contains(where: { $0 == "." || $0 == ".." }),
+          request["branch"] == .string("atlas/" + id),
+          let target = request["target_ref"]?.string, validCleanupTarget(target) else { return nil }
+    for key in ["base_commit", "expected_head", "expected_target"] {
+        guard let oid = request[key]?.string, [40,64].contains(oid.utf8.count),
+              oid.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return nil }
+    }
+    return id
+}

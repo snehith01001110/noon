@@ -101,7 +101,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1"],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1"],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -130,6 +130,13 @@ impl Server {
             }
             "project.remove" => {
                 let id = field(&request.params, "id")?;
+                for pending in self.reconciling.values() {
+                    if self.db.session(pending)?.project_id == id {
+                        bail!(
+                            "Workspace operation in progress; remove the project after it finishes"
+                        );
+                    }
+                }
                 self.db.remove_project(id)?;
                 self.graph_index.remove(id);
                 Ok(json!({}))
@@ -293,6 +300,11 @@ impl Server {
                     archived: bool,
                 }
                 let params: Archive = serde_json::from_value(request.params.clone())?;
+                if self.reconciling.values().any(|id| *id == params.id) {
+                    bail!(
+                        "Workspace operation in progress; change chat visibility after it finishes"
+                    );
+                }
                 let mut session = self.db.session(&params.id)?;
                 if params.archived
                     && (matches!(session.state.as_str(), "preparing" | "running" | "stopping")
@@ -308,10 +320,20 @@ impl Server {
                 Ok(json!({}))
             }
             "session.acknowledge" => {
+                if self
+                    .reconciling
+                    .values()
+                    .any(|id| id == field(&request.params, "id").unwrap_or(""))
+                {
+                    bail!("Workspace operation in progress; acknowledge after it finishes");
+                }
                 let mut session = self.db.session(field(&request.params, "id")?)?;
                 session.attention = false;
                 self.db.save_session(&session)?;
                 Ok(json!({}))
+            }
+            "session.workspace.cleanup.status" => {
+                crate::workspace_cleanup_journal::status(&self.db.0, field(&request.params, "id")?)
             }
             "session.integration.merge" => self.merge(request.params.clone()),
             "session.integration.status" => {
@@ -670,6 +692,55 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         if self.inspections.len() >= 2 {
             bail!("Two repository inspections are already in progress; refresh shortly");
+        }
+        if request.method == "session.workspace.cleanup.commit" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct CleanupCommit {
+                request: crate::workspace_cleanup_journal::Request,
+                external_writers_closed: bool,
+            }
+            let params: CleanupCommit = serde_json::from_value(request.params.clone())?;
+            let id = params.request.session_id.clone();
+            let files = self
+                .reconciliation_database
+                .as_ref()
+                .map_err(|error| anyhow::anyhow!("{error}"))?
+                .clone();
+            files.validate_connection(&self.db.0)?;
+            let session = self.db.session(&id)?;
+            if self.runners.contains_key(&id)
+                || !matches!(
+                    session.state.as_str(),
+                    "stopped" | "exited" | "failed" | "interrupted"
+                )
+            {
+                bail!("Stop the session before cleanup; no files removed");
+            }
+            if self.merging || self.reconciling.values().any(|pending| pending == &id) {
+                bail!("Merge or workspace operation in progress; refresh after it finishes");
+            }
+            if !params.external_writers_closed {
+                bail!("Close external editors and terminals through deletion, then confirm");
+            }
+            let repository =
+                crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
+            let data = self.dir.clone();
+            let key = self.next_inspection;
+            self.queue_inspection(request.id.clone(), move || {
+                crate::inspection::retained_operation(|| {
+                    crate::workspace_cleanup_journal::commit(
+                        session,
+                        repository,
+                        &data,
+                        files,
+                        params.request,
+                        params.external_writers_closed,
+                    )
+                })
+            })?;
+            self.reconciling.insert(key, id);
+            return Ok(());
         }
         if request.method == "session.workspace.cleanup.preview" {
             #[derive(Deserialize)]
@@ -1313,6 +1384,7 @@ pub fn run() -> Result<()> {
                     "session.changes"
                         | "session.workspace.inspect"
                         | "session.workspace.cleanup.preview"
+                        | "session.workspace.cleanup.commit"
                         | "session.workspace.reconcile"
                         | "session.workspace.adopt"
                         | "session.workspace.record_incomplete"

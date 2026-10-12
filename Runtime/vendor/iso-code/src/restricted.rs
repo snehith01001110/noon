@@ -1210,6 +1210,31 @@ pub fn with_owned_locked_checked<T>(
     validate: impl Fn() -> Result<(), WorktreeError>,
     record: impl FnOnce(&dyn Fn() -> Result<(), WorktreeError>) -> Result<T, WorktreeError>,
 ) -> Result<T, WorktreeError> {
+    with_exact_locked_checked(owner, expected, validate, record)
+}
+
+/// Dedicated file-cleanup scope. Caller holds the common operation lock and
+/// owns explicit confirmation, original stopped-session/journal/content proof.
+/// Only validated original workspace file entries may be removed; this scope
+/// preserves ISO state, owner, Git registration/lock and branch metadata exactly.
+/// It does not unlock, prune, sweep, initialize state or authorize restart retry.
+/// The original workspace may become absent; scoped validation still requires
+/// unchanged source/data/home/state/lock/entry evidence throughout the callback.
+pub fn with_owned_locked_files_checked<T>(
+    owner: &OwnerRecord,
+    expected: &crate::state::ActiveWorktreeEntry,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+    remove_files: impl FnOnce(&dyn Fn() -> Result<(), WorktreeError>) -> Result<T, WorktreeError>,
+) -> Result<T, WorktreeError> {
+    with_exact_locked_checked(owner, expected, validate, remove_files)
+}
+
+fn with_exact_locked_checked<T>(
+    owner: &OwnerRecord,
+    expected: &crate::state::ActiveWorktreeEntry,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+    record: impl FnOnce(&dyn Fn() -> Result<(), WorktreeError>) -> Result<T, WorktreeError>,
+) -> Result<T, WorktreeError> {
     owner.validate_metadata()?;
     owner.intent.validate()?;
     if expected.state != crate::types::WorktreeState::Locked

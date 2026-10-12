@@ -370,7 +370,45 @@ pub fn preview(
     files: DatabaseFiles,
     target: String,
 ) -> Result<Value> {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    Ok(preview_inner(
+        expected,
+        repository,
+        data,
+        files,
+        target,
+        None,
+        false,
+        Instant::now() + Duration::from_secs(30),
+    )?
+    .0)
+}
+
+pub(crate) fn for_cleanup(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+    target: String,
+    journal: Option<String>,
+    deadline: Instant,
+) -> Result<(Value, Option<crate::workspace_cleanup_files::Tree>)> {
+    preview_inner(
+        expected, repository, data, files, target, journal, true, deadline,
+    )
+}
+
+#[allow(clippy::too_many_arguments)] // Original inputs plus internal manifest/journal proof.
+fn preview_inner(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+    target: String,
+    allowed_journal: Option<String>,
+    capture_manifest: bool,
+    deadline: Instant,
+) -> Result<(Value, Option<crate::workspace_cleanup_files::Tree>)> {
+    let mut manifest = None;
     let mut report = json!({"version":1,"session_id":expected.id,"workspace":expected.workspace,
         "branch":expected.branch,"base_commit":expected.base_commit,"target_ref":target,
         "workspace_head":null,"target_commit":null,"kind":"unavailable","eligible":false,
@@ -411,7 +449,7 @@ pub fn preview(
                 "An integration operation is unfinished; retained",
             ));
         }
-        if text(&conn, &format!("workspace_cleanup:{}", current.id))?.is_some() {
+        if text(&conn, &format!("workspace_cleanup:{}", current.id))? != allowed_journal {
             return Err(refuse(
                 "cleanup_intent_present",
                 "An earlier cleanup intent needs its separate recovery flow; retained",
@@ -510,6 +548,12 @@ pub fn preview(
         report["target_commit"] = json!(target_commit);
         if workspace.has_filter_attributes()? {
             return Err(refuse("content_filter", "Tracked content has a filter attribute; cleanup requires manual inspection without executing it"));
+        }
+        if capture_manifest {
+            manifest = Some(crate::workspace_cleanup_files::Tree::capture(
+                Path::new(&current.workspace),
+                deadline,
+            )?);
         }
         let before = inventory(Path::new(&current.workspace), deadline)?;
         // Do not run status/diff on workspace contents: a new filter can be
@@ -704,7 +748,7 @@ pub fn preview(
             "SELECT EXISTS(SELECT 1 FROM integrations WHERE state IN ('requested','merging'))",
             [],
             |r| r.get::<_, bool>(0),
-        )? || text(&conn, &format!("workspace_cleanup:{}", current.id))?.is_some()
+        )? || text(&conn, &format!("workspace_cleanup:{}", current.id))? != allowed_journal
         {
             bail!("An integration or cleanup operation began during preview; retained");
         }
@@ -742,6 +786,9 @@ pub fn preview(
         if Instant::now() >= deadline {
             bail!("Cleanup preview exceeded its inspection deadline; retained");
         }
+        if let Some(tree) = &manifest {
+            tree.verify()?;
+        }
         report["kind"] = json!("ready");
         report["eligible"] = json!(true);
         report["reason"] = json!("clean_integrated_owned");
@@ -749,13 +796,14 @@ pub fn preview(
         Ok(())
     })();
     if let Err(error) = checked {
+        manifest = None;
         if let Some(Refusal(reason, _)) = error.downcast_ref::<Refusal>() {
             report["kind"] = json!("refused");
             report["reason"] = json!(reason);
         }
         report["message"] = json!(format!("{error:#}").chars().take(2048).collect::<String>());
     }
-    crate::graph::bounded(report, 32 * 1024)
+    Ok((crate::graph::bounded(report, 32 * 1024)?, manifest))
 }
 
 #[cfg(test)]

@@ -1,6 +1,7 @@
-//! Internal intent recording only. No wire method, deletion token, unlock,
-//! removal, startup retry or history update. A2.2 must obtain fresh admission
-//! and content/helper evidence independently before any filesystem effect.
+//! Original cleanup intent and explicit fixed-manifest file removal.
+//! record_requested remains a no-effect recorder. commit requires fresh admission,
+//! closed external writers and a durable Deleting phase; no unlock/prune,
+//! automatic restart retry or raw session/history update occurs.
 use crate::{
     database::Session,
     inspection::check_cancelled,
@@ -14,7 +15,8 @@ use anyhow::{bail, Context, Result};
 use iso_code::{
     lock::StateLock,
     restricted::{
-        with_owned_locked_checked, DirectoryIdentity, OwnerIntent, OwnerRecord, OWNER_KEY,
+        with_owned_locked_checked, with_owned_locked_files_checked, DirectoryIdentity, OwnerIntent,
+        OwnerRecord, OWNER_KEY,
     },
     state::ActiveWorktreeEntry,
     types::WorktreeState,
@@ -92,6 +94,7 @@ pub enum CompletedOutcome {
 #[serde(tag = "phase", deny_unknown_fields)]
 enum Phase {
     Requested,
+    Deleting { manifest_digest: String },
     Completed { outcome: CompletedOutcome },
     Uncertain { reason: String },
 }
@@ -481,6 +484,15 @@ fn open(
     deadline: Instant,
     writable: bool,
 ) -> Result<Connection> {
+    open_mode(data, files, deadline, writable, false)
+}
+fn open_mode(
+    data: &Path,
+    files: &DatabaseFiles,
+    deadline: Instant,
+    writable: bool,
+    updating: bool,
+) -> Result<Connection> {
     live(deadline)?;
     files.validate_cleanup_files(data)?;
     let conn = Connection::open_with_flags(
@@ -506,7 +518,23 @@ fn open(
     if writable {
         conn.pragma_update(None, "synchronous", "FULL")?;
     }
-    conn.authorizer(Some(move |c: AuthContext<'_>| authorize(c, writable)))?;
+    conn.authorizer(Some(move |c: AuthContext<'_>| {
+        if updating
+            && c.accessor.is_none()
+            && c.database_name == Some("main")
+            && matches!(
+                c.action,
+                AuthAction::Update {
+                    table_name: "metadata",
+                    column_name: "value"
+                }
+            )
+        {
+            Authorization::Allow
+        } else {
+            authorize(c, writable)
+        }
+    }))?;
     live(deadline)?;
     Ok(conn)
 }
@@ -658,6 +686,7 @@ fn completed(
     repository: &Repository,
     request: &Request,
     raw: &str,
+    permit_requested: bool,
 ) -> Result<Recorded> {
     let original: Journal = serde_json::from_str(raw)
         .context("Corrupt or unsupported cleanup journal; existing bytes retained")?;
@@ -713,6 +742,7 @@ fn completed(
     }
     bindings(conn, expected, repository, &original.worktree)?;
     match original.phase {
+        Phase::Requested if permit_requested => Ok(Recorded::Requested),
         Phase::Completed { outcome } => Ok(Recorded::AlreadyCompleted(outcome)),
         _ => bail!("Unresolved cleanup intent requires separate recovery; no retry performed"),
     }
@@ -759,7 +789,15 @@ fn record_until(
     let key = format!("workspace_cleanup:{}", expected.id);
     let read = open(data, &files, deadline, false)?;
     if let Some(previous) = text(&read, &key)? {
-        let result = completed(&read, &files, &expected, &repository, &request, &previous)?;
+        let result = completed(
+            &read,
+            &files,
+            &expected,
+            &repository,
+            &request,
+            &previous,
+            false,
+        )?;
         live(deadline)?;
         files.validate_cleanup_files(data)?;
         files.validate_connection(&read)?;
@@ -928,6 +966,290 @@ fn record_until(
     Ok(result)
 }
 
+/// User-confirmed file cleanup. Git/ISO registration, branches and raw history
+/// remain as original tombstones; no worktree unlock/prune or global sweep.
+/// A Deleting/Uncertain record is never automatically resumed after restart.
+pub fn commit(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+    request: Request,
+    external_writers_closed: bool,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    if !external_writers_closed {
+        bail!("Close external editors and terminals until cleanup finishes, then confirm");
+    }
+    request.validate(&expected)?;
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let read = open(data, &files, deadline, false)?;
+    let key = format!("workspace_cleanup:{}", expected.id);
+    let previous = text(&read, &key)?;
+    if let Some(raw) = &previous {
+        if let Recorded::AlreadyCompleted(outcome) =
+            completed(&read, &files, &expected, &repository, &request, raw, true)?
+        {
+            return Ok(
+                json!({"version":1,"session_id":expected.id,"kind":"completed","outcome":outcome,"mutation_performed":false}),
+            );
+        }
+    }
+    drop(read);
+    // Build the manifest before Git raw-byte validation, then recheck it after
+    // all diagnostics. An old advisory preview is never authority.
+    let (preview, manifest) = crate::workspace_cleanup_preview::for_cleanup(
+        expected.clone(),
+        repository.clone(),
+        data,
+        files.clone(),
+        request.target_ref.clone(),
+        previous.clone(),
+        deadline,
+    )?;
+    if preview["eligible"] != true {
+        bail!(
+            "{}",
+            preview["message"]
+                .as_str()
+                .unwrap_or("Cleanup evidence unavailable; retained")
+        );
+    }
+    if preview["workspace_head"] != request.expected_head
+        || preview["target_commit"] != request.expected_target
+    {
+        bail!("Workspace HEAD or target changed since confirmation; refresh before cleanup");
+    }
+    let tree = manifest.context("Fresh cleanup file manifest unavailable")?;
+    if previous.is_none() {
+        record_until(
+            expected.clone(),
+            repository.clone(),
+            data,
+            files.clone(),
+            request.clone(),
+            deadline,
+            |_| Ok(()),
+        )?;
+    }
+    let conn = open_mode(data, &files, deadline, true, true)?;
+    let raw = text(&conn, &key)?.context("Original cleanup intent missing")?;
+    let mut journal: Journal = serde_json::from_str(&raw)?;
+    if !matches!(
+        completed(&conn, &files, &expected, &repository, &request, &raw, true)?,
+        Recorded::Requested
+    ) {
+        bail!("Cleanup intent changed; no retry");
+    }
+    journal.validate_shape()?;
+    filesystem(&journal)?;
+    let common = StateLock::acquire_present_checked(
+        &repository.common().join("atlas-operation.lock"),
+        2000,
+        || {
+            live(deadline).map_err(lock_error)?;
+            journal.owner.intent.validate()?;
+            repository.validate_lock()
+        },
+    )?;
+    let owner = journal.owner.clone();
+    let entry = journal.entry.clone();
+    let result = with_owned_locked_files_checked(
+        &owner,
+        &entry,
+        || {
+            live(deadline).map_err(lock_error)?;
+            files.validate_connection(&conn).map_err(lock_error)?;
+            common.validate_held()?;
+            repository.validate_lock()
+        },
+        |pinned| {
+            let operation = || -> Result<serde_json::Value> {
+                filesystem(&journal)?;
+                git_proof(&journal, deadline)?;
+                tree.verify()?;
+                database_proof(&conn, &expected, &journal, &files, false)?;
+                if text(&conn, &key)?.as_deref() != Some(&raw) {
+                    bail!("Cleanup intent changed; retained");
+                }
+                let deleting = Phase::Deleting {
+                    manifest_digest: tree.digest()?,
+                };
+                journal = transition(
+                    &conn,
+                    &files,
+                    &expected,
+                    &journal,
+                    &key,
+                    &raw,
+                    deleting,
+                    deadline,
+                    || {
+                        filesystem(&journal)?;
+                        common.validate_held()?;
+                        pinned()?;
+                        Ok(())
+                    },
+                )?;
+                let deleting_raw = serde_json::to_string(&journal)?;
+                let removed = tree.remove(|pointer_present| {
+                    live(deadline)?;
+                    common.validate_held()?;
+                    pinned()?;
+                    effect_filesystem(&journal, pointer_present, false)?;
+                    database_proof(&conn, &expected, &journal, &files, false)?;
+                    if text(&conn, &key)?.as_deref() != Some(&deleting_raw) {
+                        bail!("Cleanup intent changed; remaining files retained");
+                    }
+                    files.validate_cleanup_files(data)?;
+                    pinned()?;
+                    effect_filesystem(&journal, pointer_present, false)
+                });
+                let (phase, result) = match removed {
+                    Ok(bytes) => (
+                        Phase::Completed {
+                            outcome: CompletedOutcome::Removed,
+                        },
+                        json!({"version":1,"session_id":expected.id,"kind":"removed","removed_file_bytes":bytes,"mutation_performed":true,"message":"Workspace files removed. Branches and history are retained."}),
+                    ),
+                    Err(error) => {
+                        let reason = format!("{error:#}").chars().take(2048).collect::<String>();
+                        (
+                            Phase::Uncertain {
+                                reason: reason.clone(),
+                            },
+                            json!({"version":1,"session_id":expected.id,"kind":"needs_attention","mutation_performed":true,"message":reason,"workspace":expected.workspace}),
+                        )
+                    }
+                };
+                let fully_removed = matches!(
+                    phase,
+                    Phase::Completed {
+                        outcome: CompletedOutcome::Removed
+                    }
+                );
+                transition(
+                    &conn,
+                    &files,
+                    &expected,
+                    &journal,
+                    &key,
+                    &deleting_raw,
+                    phase,
+                    deadline,
+                    || {
+                        common.validate_held()?;
+                        pinned()?;
+                        if fully_removed {
+                            effect_filesystem(&journal, false, true)?;
+                        }
+                        // On partial failure, never adopt/relock today's occupant. Only
+                        // original source/data/ISO bindings authorize recording uncertainty.
+                        owner.intent.validate()?;
+                        files.validate_cleanup_files(data)?;
+                        Ok(())
+                    },
+                )?;
+                Ok(result)
+            };
+            operation().map_err(lock_error)
+        },
+    )?;
+    Ok(result)
+}
+
+// Skip only the exact self-removed .git pointer and workspace root. Every
+// remaining original source/ref/admin/ISO fingerprint is still required.
+fn effect_filesystem(journal: &Journal, pointer_present: bool, root_removed: bool) -> Result<()> {
+    journal.owner.intent.validate()?;
+    journal.repository.validate_directories()?;
+    for directory in &journal.directories {
+        if root_removed && directory.path == journal.owner.intent.path {
+            match fs::symlink_metadata(&directory.path) {
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+                _ => bail!("Workspace absence unproven; outcome uncertain"),
+            }
+        } else {
+            directory.validate()?;
+        }
+    }
+    for proof in &journal.administrative {
+        if let NamedProof::File { file, .. } = proof {
+            if !pointer_present && file.path == journal.owner.intent.path.join(".git") {
+                match fs::symlink_metadata(&file.path) {
+                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+                    _ => bail!("Workspace pointer unexpectedly reappeared; retained"),
+                }
+            }
+        }
+        proof.validate()?;
+    }
+    journal.iso_home.validate()?;
+    journal.iso_state.validate()?;
+    Ok(())
+}
+#[allow(clippy::too_many_arguments)] // Fixed original record and its narrow CAS transition.
+fn transition(
+    conn: &Connection,
+    files: &DatabaseFiles,
+    expected: &Session,
+    journal: &Journal,
+    key: &str,
+    previous: &str,
+    phase: Phase,
+    deadline: Instant,
+    validate: impl Fn() -> Result<()>,
+) -> Result<Journal> {
+    let mut next = journal.clone();
+    next.phase = phase;
+    let encoded = serde_json::to_string(&next)?;
+    if encoded.len() > RECORD_LIMIT {
+        bail!("Cleanup outcome exceeds metadata limit; original retained");
+    }
+    live(deadline)?;
+    files.validate_connection(conn)?;
+    let tx = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    database_proof(&tx, expected, journal, files, false)?;
+    if tx.execute(
+        "UPDATE metadata SET value=?1 WHERE key=?2 AND value=?3",
+        params![encoded, key, previous],
+    )? != 1
+    {
+        bail!("Cleanup journal changed; no effect retry");
+    }
+    validate()?;
+    live(deadline)?;
+    files.validate_cleanup_data_identity(&journal.owner.intent.data)?;
+    files.validate_connection(&tx)?;
+    tx.commit()?;
+    Ok(next)
+}
+
+/// Historical status only; neither missing paths nor a stored phase authorize
+/// deletion or automatic recovery. Corrupt/new records are never overwritten.
+pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> {
+    use serde_json::json;
+    uuid::Uuid::parse_str(session_id)?;
+    let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
+        return Ok(json!({"kind":"not_requested"}));
+    };
+    let journal: Journal = serde_json::from_str(&raw)
+        .context("Cleanup record unreadable; preserve workspace and record")?;
+    journal.validate_shape()?;
+    if journal.request.session_id != session_id {
+        bail!("Cleanup history identity contradicts session");
+    }
+    let (kind,message)=match journal.phase {
+        Phase::Requested=>("requested","No deletion has started. Explicitly retry the original confirmation after refreshing.".to_owned()),
+        Phase::Deleting{..}=>("needs_attention","Cleanup was interrupted or is in progress. Remaining files are retained; no automatic retry.".to_owned()),
+        Phase::Uncertain{reason}=>("needs_attention",reason),
+        Phase::Completed{outcome:CompletedOutcome::Removed}=>("removed","Workspace files removed; branches and session history retained.".to_owned()),
+        Phase::Completed{outcome:CompletedOutcome::Retained{reason}}=>("retained",reason),
+    };
+    Ok(
+        json!({"version":1,"session_id":session_id,"kind":kind,"message":message,"workspace":journal.request.workspace,"request":journal.request,"cleanup_authorized":false}),
+    )
+}
 #[cfg(test)]
 mod tests {
     use super::*;

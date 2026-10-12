@@ -118,3 +118,140 @@ struct LaunchSessionView: View {
             .onChange(of: provider) { _, value in if let selected = store.providers.first(where: { $0.name == value }) { program = selected.program ?? "" } }
     }
 }
+
+/// Storage management stays separate from the chat list. Archived chats and
+/// removed projects retain workspaces without becoming visible agents again.
+struct WorkspaceCleanupView: View {
+    @EnvironmentObject private var store: AtlasStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var selectedID: String?
+    @State private var branch = "main"
+    @State private var preview: WorkspaceCleanupPreview?
+    @State private var status: JSONValue = .null
+    @State private var message: String?
+    @State private var busy = false
+    @State private var externalEditorsClosed = false
+    @State private var confirmation: JSONValue?
+    private var selected: SessionRecord? { store.liveSessions.first { $0.id == selectedID } }
+    private var target: String { branch.hasPrefix("refs/") ? branch : "refs/heads/" + branch }
+    private var active: Bool { selected.map { [SessionState.preparing, .running, .stopping].contains($0.state) } ?? false }
+    private var request: JSONValue? {
+        if status["kind"] == .string("requested") { return status["request"] }
+        guard let preview, preview.sessionID == selectedID, preview.targetRef == target else { return nil }
+        return try? workspaceCleanupRequest(preview)
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text("Workspace Cleanup").font(.title2.bold())
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+            }
+            Text("Remove stored workspace files after their changes are merged. This includes workspaces kept after removing chats or projects. Source repositories, branches and history stay intact.")
+                .font(.callout).foregroundStyle(.secondary)
+            HStack(alignment: .top, spacing: 18) {
+                ScrollView {
+                    LazyVStack(spacing: 4) {
+                        ForEach(store.liveSessions) { session in
+                            Button {
+                                selectedID = session.id; preview = nil; status = .null; message = nil; externalEditorsClosed = false
+                                refresh()
+                            } label: {
+                                VStack(alignment: .leading, spacing: 5) {
+                                    Text(session.title).lineLimit(2)
+                                    Text("\(session.provider) · \(session.state.rawValue.capitalized)").font(.caption).foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
+                                .background(selectedID == session.id ? Color.accentColor.opacity(0.18) : Color.clear)
+                                .contentShape(Rectangle())
+                            }.buttonStyle(.plain).disabled(busy)
+                        }
+                    }
+                }.frame(width: 240)
+                Divider()
+                VStack(alignment: .leading, spacing: 12) {
+                    if let session = selected {
+                        Text(session.title).font(.headline)
+                        Text(session.workspace).font(.caption.monospaced()).textSelection(.enabled)
+                        if active { Text("This agent is still active. Stop it before cleanup.").foregroundStyle(.secondary) }
+                        if status["kind"] == .string("removed") {
+                            Text("Workspace files removed. Branches and history are retained.")
+                        } else if status["kind"] == .string("needs_attention") {
+                            Text(status["message"].string ?? "Cleanup needs attention; remaining files are retained.")
+                            Text("Automatic retry is disabled. Inspect the remaining workspace before taking further action.").font(.callout).foregroundStyle(.secondary)
+                        } else {
+                            HStack {
+                                Text("Merged into branch")
+                                TextField("main", text: $branch).textFieldStyle(.roundedBorder)
+                                    .disabled(busy || status["kind"] == .string("requested"))
+                            }
+                            if let preview { Text(preview.message).font(.callout) }
+                            if status["kind"] == .string("requested") {
+                                Text("Deletion has not started. Retrying rechecks the original confirmation and files.").font(.callout)
+                            }
+                            Button("Check eligibility") { refresh() }.disabled(busy || active)
+                            Toggle("External editors and terminals are closed until cleanup finishes", isOn: $externalEditorsClosed)
+                                .disabled(busy || active)
+                            Text("Deletion is permanent. There is no recovery copy. Dirty, ignored or unmerged work will be refused.")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Delete workspace files…", role: .destructive) { confirmation = request }
+                                .disabled(busy || active || !externalEditorsClosed || request == nil)
+                        }
+                        if let message { Text(message).font(.callout).textSelection(.enabled) }
+                        if busy { ProgressView("Checking workspace…") }
+                    } else {
+                        Text(store.liveSessions.isEmpty ? "No stored workspaces." : "Select a stored workspace.").foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }.padding(20).frame(width: 820, height: 470)
+        .interactiveDismissDisabled(busy)
+        .onChange(of: branch) { _, _ in preview = nil; externalEditorsClosed = false }
+        .alert("Permanently delete workspace files?", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), presenting: confirmation) { request in
+            Button("Delete files", role: .destructive) { remove(request) }
+            Button("Cancel", role: .cancel) { }
+        } message: { request in
+            Text("\(request["workspace"].string ?? "")\n\nMerged into \(request["target_ref"].string ?? ""). Keep external editors and terminals closed until deletion finishes. Branches and session history will remain; no recovery copy is created.")
+        }
+    }
+    private func refresh() {
+        guard !busy, let session = selected, let client = store.client else { return }
+        busy = true; message = nil; preview = nil
+        let id = session.id, ref = target
+        Task { @MainActor in
+            defer { busy = false }
+            do {
+                guard await client.supportsWorkspaceCleanup() else { throw RuntimeFailure("This runtime does not support workspace cleanup.") }
+                let result = try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)]))
+                guard selectedID == id else { return }
+                status = result
+                if result["kind"] == .string("requested"), let originalTarget = result["request"]["target_ref"].string {
+                    branch = originalTarget.hasPrefix("refs/heads/") ? String(originalTarget.dropFirst(11)) : originalTarget
+                }
+                if result["kind"] == .string("not_requested"), !active {
+                    let observed = try await client.previewWorkspaceCleanup(sessionID: id, targetRef: ref)
+                    guard selectedID == id, target == ref else { return }
+                    preview = observed
+                }
+            } catch { if selectedID == id { message = error.localizedDescription } }
+        }
+    }
+    private func remove(_ request: JSONValue) {
+        guard !busy, externalEditorsClosed, request["session_id"].string == selectedID, let client = store.client else { return }
+        busy = true; preview = nil; message = nil
+        let id = selectedID
+        Task { @MainActor in
+            defer { busy = false; externalEditorsClosed = false }
+            do {
+                let result = try await client.commitWorkspaceCleanup(request: request, externalWritersClosed: true)
+                guard selectedID == id else { return }
+                status = result
+                if result["kind"] == .string("completed"), result["outcome"]["kind"] == .string("Removed") {
+                    status = .object(["kind": .string("removed")])
+                }
+                message = result["message"].string
+            } catch { if selectedID == id { message = error.localizedDescription } }
+        }
+    }
+}

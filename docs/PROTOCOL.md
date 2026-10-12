@@ -603,3 +603,29 @@ refused, with original history/output/baseline and all files retained. This is
 bounded current evidence, not an atomic guarantee against arbitrary later
 external changes; destructive confirmation/removal is a separate capability and
 reviewed operation, unavailable in this slice.
+
+## Explicit workspace file cleanup
+
+Negotiate `workspace_cleanup_v1`. The separate
+`session.workspace.cleanup.commit` parameters are
+`{request:{version:1,request_id,confirmed:true,session_id,workspace,branch,base_commit,expected_head,target_ref,expected_target},external_writers_closed:true}`.
+Only exact original stopped sessions and local direct integrated branch refs are
+eligible. The user must keep external editors/terminals/processes closed until
+deleting finishes. Runtime repeats current no-filter content/ownership proof;
+preview JSON or a UUID alone grants no removal authority. Unknown fields refuse.
+
+Results bind version/session ID and report `removed`, `completed` (historical
+identical result, mutation false), or `needs_attention`. Errors never authorize
+retry. `session.workspace.cleanup.status {id}` returns historical
+`not_requested|requested|removed|retained|needs_attention`, request and diagnostic
+where recorded; it performs no deletion. Requested can be explicitly retried
+with the original confirmation and current proof. Deleting/uncertain records
+refuse retry; startup never resumes them. Partial files remain discoverable.
+
+Only original manifest file entries/root are unlinked, with pinned descriptor
+identity and per-entry validation. Git/ISO locked bookkeeping, branch, raw
+history/output and baseline remain; no prune/unlock/GC or configured programs.
+The immutable request precedes a durable Deleting marker; successful completion
+is recorded separately. A missing path alone is not success. Core holds the
+session/wire reservation on a soft timeout and leaves terminal controls alive.
+See [R1 handoff](R1_CLEANUP_HANDOFF.md) for tests and review/acceptance limits.

@@ -57,7 +57,7 @@ class CleanupPreviewTests(unittest.TestCase):
         self.assertEqual(a['workspace_head'],s['base_commit']);self.assertEqual(a['target_commit'],s['base_commit'])
         self.assertEqual(Path(s['workspace'],'README.md').read_text(),'fixture\n')
         self.assertIn('workspace_cleanup_preview_v1',self.client.call('hello')['capabilities'])
-        self.assertNotIn('workspace_cleanup_v1',self.client.call('hello')['capabilities'])
+        self.assertIn('workspace_cleanup_v1',self.client.call('hello')['capabilities'])
         self.assertIn('unknown',self.client.call('session.workspace.cleanup',{'id':s['id']},error=True).lower())
         self.client.call('session.archive',{'id':s['id'],'archived':True});self.assertEqual(self.preview(self.state(s['id']))['kind'],'ready')
 

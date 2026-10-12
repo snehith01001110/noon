@@ -61,6 +61,8 @@ private func withCleanupTransport(_ body: @Sendable (CleanupTransportFixture) as
     root=Path(__file__).parent;held=[];count=0
     def reply(r,value):print(json.dumps({'version':1,'id':r['id'],'result':value}),flush=True)
     def preview(r):
+        if r['method']=='session.workspace.cleanup.commit':
+            return {'version':1,'session_id':r['params']['request']['session_id'],'kind':'removed','mutation_performed':True}
         sid=r['params']['id']
         return {'version':1,'session_id':sid,'workspace':'/private/fixture/state/workspaces/'+sid,'branch':'atlas/'+sid,
                 'base_commit':'a'*40,'workspace_head':'b'*40,'target_commit':'c'*40,'target_ref':r['params']['target_ref'],
@@ -191,4 +193,32 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
         #expect(try git(["worktree", "list", "--porcelain"]) == registrationBefore)
         try await client.shutdown()
     } catch { try? await client.shutdown(); throw error }
+}
+
+@Test func cleanupCommitTimeoutKeepsConnectionAndSameSessionWireReservation() async throws {
+    try await withCleanupTransport { f in
+        try f.configure(.object(["capabilities": .array([.string("workspace_cleanup_v1"), .string("workspace_cleanup_preview_v1")]), "hold": .bool(true)]))
+        try await f.client.handshake()
+        #expect(await f.client.supportsWorkspaceCleanup())
+        let preview = try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)
+        let request = try workspaceCleanupRequest(preview)
+        do { _ = try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true, timeout: 0.05); Issue.record("Held cleanup did not time out") }
+        catch { #expect(error.localizedDescription.contains("outcome is uncertain")) }
+        let first = try await f.client.request("probe")
+        #expect(first["count"] == .number(1))
+        do { _ = try await f.client.previewWorkspaceCleanup(sessionID: cleanupA, targetRef: cleanupTarget, timeout: 0.05); Issue.record("Same-session cleanup reservation was released by timeout") }
+        catch { #expect(error.localizedDescription.contains("still pending")) }
+        #expect(try await f.client.request("probe")["pid"] == first["pid"])
+        _ = try await f.client.request("release")
+        try f.configure(.object(["capabilities": .array([.string("workspace_cleanup_v1")]), "hold": .bool(false)]))
+        #expect(try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true)["kind"] == .string("removed"))
+        for acknowledgement in [false] {
+            do { _ = try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: acknowledgement); Issue.record("Cleanup without closed-writer confirmation was sent") } catch { }
+        }
+        #expect(try await f.client.request("probe")["count"] == .number(2))
+        try f.configure(.object(["capabilities": .array([])])); try await f.client.handshake()
+        #expect(await !f.client.supportsWorkspaceCleanup())
+        do { _ = try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true); Issue.record("Revoked cleanup capability was sent") } catch { }
+        #expect(try await f.client.request("probe")["count"] == .number(2))
+    }
 }

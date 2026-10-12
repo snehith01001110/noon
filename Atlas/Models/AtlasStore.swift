@@ -90,6 +90,7 @@ final class AtlasStore: ObservableObject {
     }
     @Published var selectedAgentID = "claude-demo"
     @Published var showNewTask = false
+    @Published var showWorkspaceCleanup = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
     var newTaskPrompt = ""
     func beginTask(projectID: String? = nil, areaID: String? = nil, title: String = "") {

@@ -95,6 +95,7 @@ struct ContentView: View {
         } message: { project in
             Text(removalBlockReason(project) ?? "Remove \(project.name) and its chats from Atlas? Source files and agent workspaces will stay on disk.")
         }
+        .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store) }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store) }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store) }
