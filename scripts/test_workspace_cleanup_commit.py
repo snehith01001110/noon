@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Confirmed deletion only in disposable original owned Git workspaces."""
 from contextlib import closing
-import base64, json, os, sqlite3, time, unittest, uuid
+import base64, fcntl, json, os, sqlite3, time, unittest, uuid
 from pathlib import Path
 import test_runtime as runtime
 import test_workspace_cleanup_preview as preview
@@ -32,6 +32,26 @@ class CleanupCommitTests(unittest.TestCase):
     def records(self):
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
             return {t:db.execute('SELECT * FROM '+t+' ORDER BY 1').fetchall() for t in ['sessions','projects','events','drafts','output','integrations']}
+    def test_late_git_index_or_operation_change_before_effects_retains_workspace(self):
+        for changed_name in ['index.lock', 'MERGE_HEAD', 'index']:
+            with self.subTest(changed_name=changed_name):
+                s=self.ended();r=self.request_for(s);before=self.records()
+                refs=self.git('show-ref');iso=(self.iso/'state.json').read_bytes()
+                gitdir=Path(self.wgit(s,'rev-parse','--absolute-git-dir'))
+                workspace=Path(s['workspace']);original=(workspace/'README.md').read_bytes()
+                with (self.repo/'.git/atlas-operation.lock').open('rb') as lock:
+                    fcntl.flock(lock,fcntl.LOCK_EX)
+                    self.client.counter+=1;request_id=str(self.client.counter)
+                    self.client.process.stdin.write(json.dumps(dict(version=1,id=request_id,method='session.workspace.cleanup.commit',params={'request':r,'external_writers_closed':True})).encode()+b'\n');self.client.process.stdin.flush()
+                    time.sleep(.8)
+                    (gitdir/changed_name).write_bytes(b'changed after fresh eligibility')
+                    fcntl.flock(lock,fcntl.LOCK_UN)
+                answer=self.client.messages.get(timeout=35)
+                self.assertEqual(answer['id'],request_id);self.assertIn('error',answer,answer)
+                self.assertEqual((workspace/'README.md').read_bytes(),original)
+                self.assertTrue((workspace/'.git').exists())
+                self.assertEqual(self.records(),before);self.assertEqual(self.git('show-ref'),refs)
+                self.assertEqual((self.iso/'state.json').read_bytes(),iso)
     def test_confirmed_files_removed_but_raw_history_source_branches_iso_and_registration_retained(self):
         s=self.ended('printf CLEANUP_PRESERVED_HISTORY');r=self.request_for(s)
         before=self.records();source=Path(self.repo/'README.md').read_bytes();refs=self.git('show-ref');iso=(self.iso/'state.json').read_bytes()

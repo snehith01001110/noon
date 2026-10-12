@@ -1020,7 +1020,10 @@ pub fn commit(
     {
         bail!("Workspace HEAD or target changed since confirmation; refresh before cleanup");
     }
-    let tree = manifest.context("Fresh cleanup file manifest unavailable")?;
+    let crate::workspace_cleanup_preview::CleanupAdmission {
+        tree,
+        administration,
+    } = manifest.context("Fresh cleanup admission proof unavailable")?;
     if previous.is_none() {
         record_until(
             expected.clone(),
@@ -1069,6 +1072,7 @@ pub fn commit(
                 git_proof(&journal, deadline)?;
                 tree.verify()?;
                 database_proof(&conn, &expected, &journal, &files, false)?;
+                administration.validate()?;
                 if text(&conn, &key)?.as_deref() != Some(&raw) {
                     bail!("Cleanup intent changed; retained");
                 }
@@ -1088,6 +1092,7 @@ pub fn commit(
                         filesystem(&journal)?;
                         common.validate_held()?;
                         pinned()?;
+                        administration.validate()?;
                         Ok(())
                     },
                 )?;
@@ -1103,7 +1108,8 @@ pub fn commit(
                     }
                     files.validate_cleanup_files(data)?;
                     pinned()?;
-                    effect_filesystem(&journal, pointer_present, false)
+                    effect_filesystem(&journal, pointer_present, false)?;
+                    administration.validate()
                 });
                 let (phase, result) = match removed {
                     Ok(bytes) => (

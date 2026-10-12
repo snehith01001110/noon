@@ -95,6 +95,26 @@ These are not erased or represented as original passing runs.
 
 ## Review and remaining gates
 
+The first combined review at `85d3a3f` found a required administration handoff
+repair: raw workspace bytes were carried into removal, but preview's original
+index/configuration/ref evidence and operation checks were discarded. Two
+independent lock-contention probes created `index.lock` after fresh admission;
+the original implementation incorrectly removed the workspace. The original
+finding/probes remain in `build/R1CommitReview/original-review.md` and its logs.
+
+The repair carries that exact present/absent administrative snapshot, plus the
+three original Git operation directories, from fresh admission to the durable
+Deleting transition and every file effect. No effect-time Git subprocess or
+recaptured index/configuration evidence is used. Missing/changed index/config/
+refs, new locks or merge/rebase markers refuse and retain files. Two new focused
+unit fixtures passed (four preview units total, `admin-repair-units.log`), strict
+Clippy passed (`clippy-admin-repair.log`), and the repaired private app build and
+strict signature check passed (`private-build-admin-repair.log`). Eight actual
+embedded-runtime fixtures passed (`embedded-admin-repair.log`, exit 0), including
+late index/index.lock/MERGE_HEAD changes with raw history/source/refs/ISO retained.
+Other unchanged Core/ISO/preview results above are reused within their scope.
+The repaired frozen source still requires the independent repair review.
+
 Standing user-declared GPT-6.1 Sol / High override applies; parent selection remains
 unverified. Combined fresh no-history source review is required before integrating
 R1.2/R1.3 locally. The primitive's earlier limited PASS does not accept this caller,

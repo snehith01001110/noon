@@ -40,6 +40,42 @@ fn refuse(reason: &'static str, message: &'static str) -> anyhow::Error {
 // Raw no-filter blob hashes below independently check index-cached contents.
 type Stat = (u64, u64, u64, u32, i64, i64, i64, i64);
 type Inventory = BTreeMap<PathBuf, Stat>;
+pub(crate) struct CleanupAdmission {
+    pub(crate) tree: crate::workspace_cleanup_files::Tree,
+    pub(crate) administration: AdministrativeProof,
+}
+
+// Carry the evidence that admitted raw files/index/HEAD through every effect.
+// The workspace manifest alone cannot detect a new Git operation or index edit.
+pub(crate) struct AdministrativeProof {
+    evidence: BTreeMap<PathBuf, Option<Stat>>,
+    operation_directories: Vec<PathBuf>,
+    deadline: Instant,
+}
+impl AdministrativeProof {
+    pub(crate) fn validate(&self) -> Result<()> {
+        for (path, expected) in &self.evidence {
+            check_cancelled()?;
+            if Instant::now() >= self.deadline {
+                bail!("Cleanup administration check exceeded its deadline; retained");
+            }
+            let current = match fs::symlink_metadata(path) {
+                Ok(m) if m.is_dir() || m.is_file() && m.nlink() == 1 => Some(stat(&m)),
+                Ok(_) => bail!("Original Git administrative evidence changed; retained"),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => return Err(e.into()),
+            };
+            if &current != expected {
+                bail!("Original Git reference/index/configuration evidence changed; retained");
+            }
+        }
+        for directory in &self.operation_directories {
+            check_cancelled()?;
+            operations(directory)?;
+        }
+        Ok(())
+    }
+}
 fn stat(m: &fs::Metadata) -> Stat {
     (
         m.dev(),
@@ -391,7 +427,7 @@ pub(crate) fn for_cleanup(
     target: String,
     journal: Option<String>,
     deadline: Instant,
-) -> Result<(Value, Option<crate::workspace_cleanup_files::Tree>)> {
+) -> Result<(Value, Option<CleanupAdmission>)> {
     preview_inner(
         expected, repository, data, files, target, journal, true, deadline,
     )
@@ -407,8 +443,9 @@ fn preview_inner(
     allowed_journal: Option<String>,
     capture_manifest: bool,
     deadline: Instant,
-) -> Result<(Value, Option<crate::workspace_cleanup_files::Tree>)> {
+) -> Result<(Value, Option<CleanupAdmission>)> {
     let mut manifest = None;
+    let mut admission = None;
     let mut report = json!({"version":1,"session_id":expected.id,"workspace":expected.workspace,
         "branch":expected.branch,"base_commit":expected.base_commit,"target_ref":target,
         "workspace_head":null,"target_commit":null,"kind":"unavailable","eligible":false,
@@ -789,6 +826,22 @@ fn preview_inner(
         if let Some(tree) = &manifest {
             tree.verify()?;
         }
+        if let Some(tree) = manifest.take() {
+            let administration = AdministrativeProof {
+                evidence: administrative_before,
+                operation_directories: vec![
+                    binding.git_dir().to_owned(),
+                    root_git_dir,
+                    repository.common().to_owned(),
+                ],
+                deadline,
+            };
+            administration.validate()?;
+            admission = Some(CleanupAdmission {
+                tree,
+                administration,
+            });
+        }
         report["kind"] = json!("ready");
         report["eligible"] = json!(true);
         report["reason"] = json!("clean_integrated_owned");
@@ -796,19 +849,55 @@ fn preview_inner(
         Ok(())
     })();
     if let Err(error) = checked {
-        manifest = None;
+        admission = None;
         if let Some(Refusal(reason, _)) = error.downcast_ref::<Refusal>() {
             report["kind"] = json!("refused");
             report["reason"] = json!(reason);
         }
         report["message"] = json!(format!("{error:#}").chars().take(2048).collect::<String>());
     }
-    Ok((crate::graph::bounded(report, 32 * 1024)?, manifest))
+    Ok((crate::graph::bounded(report, 32 * 1024)?, admission))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn carried_administration_refuses_index_edits_and_new_operation_markers() {
+        let directory = tempfile::tempdir().unwrap();
+        let index = directory.path().join("index");
+        fs::write(&index, b"original index").unwrap();
+        let proof = AdministrativeProof {
+            evidence: BTreeMap::from([(
+                index.clone(),
+                Some(stat(&fs::symlink_metadata(&index).unwrap())),
+            )]),
+            operation_directories: vec![directory.path().to_owned()],
+            deadline: Instant::now() + Duration::from_secs(30),
+        };
+        proof.validate().unwrap();
+        fs::write(directory.path().join("MERGE_HEAD"), b"new operation").unwrap();
+        assert!(proof.validate().is_err());
+        fs::remove_file(directory.path().join("MERGE_HEAD")).unwrap();
+        proof.validate().unwrap();
+        fs::write(&index, b"different index").unwrap();
+        assert!(proof.validate().is_err());
+    }
+
+    #[test]
+    fn carried_administration_refuses_new_configuration_sources() {
+        let directory = tempfile::tempdir().unwrap();
+        let config = directory.path().join("config.worktree");
+        let proof = AdministrativeProof {
+            evidence: BTreeMap::from([(config.clone(), None)]),
+            operation_directories: vec![directory.path().to_owned()],
+            deadline: Instant::now() + Duration::from_secs(30),
+        };
+        proof.validate().unwrap();
+        fs::write(config, b"[filter]\n").unwrap();
+        assert!(proof.validate().is_err());
+    }
 
     const LONG_QUERY: &str = "WITH RECURSIVE many(x) AS (VALUES(0) UNION ALL \
         SELECT x+1 FROM many WHERE x<1000000000) SELECT sum(x) FROM many";
