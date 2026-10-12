@@ -547,7 +547,7 @@ private final class CanvasGestureView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Graph canvas")
-        setAccessibilityHelp("Drag background or scroll to pan. Pinch or Command-scroll to zoom. Arrow keys pan; plus and minus zoom; F fits. Search areas and relationships from the toolbar.")
+        setAccessibilityHelp("Drag background or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Search areas and relationships from the toolbar.")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func viewDidMoveToWindow() {
@@ -577,8 +577,9 @@ private final class CanvasGestureView: NSView {
     }
     override func mouseUp(with event: NSEvent) { if !dragged { let p = convert(event.locationInWindow, from: nil); onClick?(GraphPoint(x: p.x, y: p.y)) }; last = nil }
     override func scrollWheel(with event: NSEvent) {
-        if event.modifierFlags.contains(.command) {
-            let p = convert(event.locationInWindow, from: nil); onZoom?(exp(Double(event.scrollingDeltaY) * 0.015), GraphPoint(x: p.x, y: p.y))
+        if !event.hasPreciseScrollingDeltas || event.modifierFlags.contains(.command) {
+            let sensitivity = event.hasPreciseScrollingDeltas ? 0.015 : 0.04
+            let p = convert(event.locationInWindow, from: nil); onZoom?(exp(Double(event.scrollingDeltaY) * sensitivity), GraphPoint(x: p.x, y: p.y))
         } else { onPan?(GraphPoint(x: event.scrollingDeltaX, y: event.scrollingDeltaY)) }
     }
     override func magnify(with event: NSEvent) { let p = convert(event.locationInWindow, from: nil); onZoom?(max(0.1, 1 + event.magnification), GraphPoint(x: p.x, y: p.y)) }
