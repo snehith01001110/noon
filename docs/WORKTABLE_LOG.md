@@ -478,3 +478,5 @@ R5 verification update: independent original full81813 reports test_blocked_git_
 - 2026-10-11 — Release interview Q4 answered A: Apple Silicon Macs only for v1; Intel support deferred. Next single question addresses recoverable versus permanent cleanup, the unresolved L07 product boundary. No implementation or testing started.
 
 - 2026-10-11 — Release interview Q5 answered B: permanently delete eligible finished workspaces after explicit confirmation, without a recovery copy; refuse running agents, unmerged changes and unsaved files. Resolves L07 product choice, not its unaccepted mechanism/safety findings. Next single question: direct public download versus Mac App Store distribution. No implementation, real-data deletion or testing started.
+
+- 2026-10-11 — Release interview Q6 answered A: signed, notarized direct download for v1; Mac App Store distribution deferred. Next single question: Apple Developer membership/signing readiness. No credential access, build, implementation or publication performed.
