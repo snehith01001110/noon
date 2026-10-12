@@ -1,0 +1,59 @@
+{
+ "schema": "atlas.scene-layout-input",
+ "schema_version": 1,
+ "bin_table_version": 1,
+ "options": {
+  "profile": "focus",
+  "direction": "right"
+ },
+ "nodes": [
+  {
+   "id": "g0",
+   "kind": "group",
+   "children": [
+    "g1"
+   ]
+  },
+  {
+   "id": "g1",
+   "kind": "group",
+   "children": [
+    "g2"
+   ]
+  },
+  {
+   "id": "g2",
+   "kind": "group",
+   "children": [
+    "g3"
+   ]
+  },
+  {
+   "id": "g3",
+   "kind": "group",
+   "children": [
+    "g4"
+   ]
+  },
+  {
+   "id": "g4",
+   "kind": "group",
+   "children": [
+    "g5"
+   ]
+  },
+  {
+   "id": "g5",
+   "kind": "group",
+   "children": [
+    "leaf"
+   ]
+  },
+  {
+   "id": "leaf",
+   "kind": "card",
+   "size_bin": "S"
+  }
+ ],
+ "edges": []
+}

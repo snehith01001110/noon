@@ -1,0 +1,425 @@
+{
+ "schema": "atlas.scene-layout-input",
+ "schema_version": 1,
+ "bin_table_version": 1,
+ "options": {
+  "profile": "overview",
+  "direction": "right"
+ },
+ "nodes": [
+  {
+   "id": "sys-29",
+   "kind": "card",
+   "size_bin": "M4+"
+  },
+  {
+   "id": "sys-28",
+   "kind": "card",
+   "size_bin": "M4"
+  },
+  {
+   "id": "sys-27",
+   "kind": "card",
+   "size_bin": "M3"
+  },
+  {
+   "id": "sys-26",
+   "kind": "card",
+   "size_bin": "M2"
+  },
+  {
+   "id": "sys-25",
+   "kind": "card",
+   "size_bin": "M1"
+  },
+  {
+   "id": "sys-24",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "sys-23",
+   "kind": "card",
+   "size_bin": "S-external"
+  },
+  {
+   "id": "sys-22",
+   "kind": "card",
+   "size_bin": "S-datastore"
+  },
+  {
+   "id": "sys-21",
+   "kind": "card",
+   "size_bin": "M4+"
+  },
+  {
+   "id": "sys-20",
+   "kind": "card",
+   "size_bin": "M4"
+  },
+  {
+   "id": "sys-19",
+   "kind": "card",
+   "size_bin": "M3"
+  },
+  {
+   "id": "sys-18",
+   "kind": "card",
+   "size_bin": "M2"
+  },
+  {
+   "id": "sys-17",
+   "kind": "card",
+   "size_bin": "M1"
+  },
+  {
+   "id": "sys-16",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "sys-15",
+   "kind": "card",
+   "size_bin": "S-external"
+  },
+  {
+   "id": "sys-14",
+   "kind": "card",
+   "size_bin": "S-datastore"
+  },
+  {
+   "id": "sys-13",
+   "kind": "card",
+   "size_bin": "M4+"
+  },
+  {
+   "id": "sys-12",
+   "kind": "card",
+   "size_bin": "M4"
+  },
+  {
+   "id": "sys-11",
+   "kind": "card",
+   "size_bin": "M3"
+  },
+  {
+   "id": "sys-10",
+   "kind": "card",
+   "size_bin": "M2"
+  },
+  {
+   "id": "sys-09",
+   "kind": "card",
+   "size_bin": "M1"
+  },
+  {
+   "id": "sys-08",
+   "kind": "card",
+   "size_bin": "S"
+  },
+  {
+   "id": "sys-07",
+   "kind": "card",
+   "size_bin": "S-external"
+  },
+  {
+   "id": "sys-06",
+   "kind": "card",
+   "size_bin": "S-datastore"
+  },
+  {
+   "id": "sys-05",
+   "kind": "card",
+   "size_bin": "M4+"
+  },
+  {
+   "id": "sys-04",
+   "kind": "card",
+   "size_bin": "M4"
+  },
+  {
+   "id": "sys-03",
+   "kind": "card",
+   "size_bin": "M3"
+  },
+  {
+   "id": "sys-02",
+   "kind": "card",
+   "size_bin": "M2"
+  },
+  {
+   "id": "sys-01",
+   "kind": "card",
+   "size_bin": "M1"
+  },
+  {
+   "id": "sys-00",
+   "kind": "card",
+   "size_bin": "S"
+  }
+ ],
+ "edges": [
+  {
+   "id": "e-pair",
+   "source": "sys-28",
+   "target": "sys-29",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-shared-b",
+   "source": "sys-01",
+   "target": "sys-02",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-shared-a",
+   "source": "sys-01",
+   "target": "sys-02",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-self",
+   "source": "sys-05",
+   "target": "sys-05",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-cycle-b",
+   "source": "sys-04",
+   "target": "sys-03",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-cycle-a",
+   "source": "sys-03",
+   "target": "sys-04",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-random-13",
+   "source": "sys-12",
+   "target": "sys-00"
+  },
+  {
+   "id": "e-random-12",
+   "source": "sys-07",
+   "target": "sys-09",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-random-11",
+   "source": "sys-08",
+   "target": "sys-23",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-random-10",
+   "source": "sys-04",
+   "target": "sys-10",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-random-09",
+   "source": "sys-16",
+   "target": "sys-13",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-random-08",
+   "source": "sys-07",
+   "target": "sys-01",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-random-07",
+   "source": "sys-20",
+   "target": "sys-21",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-random-06",
+   "source": "sys-20",
+   "target": "sys-06"
+  },
+  {
+   "id": "e-random-05",
+   "source": "sys-11",
+   "target": "sys-17",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-random-04",
+   "source": "sys-20",
+   "target": "sys-08",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-random-03",
+   "source": "sys-00",
+   "target": "sys-21",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-random-02",
+   "source": "sys-09",
+   "target": "sys-14",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-random-01",
+   "source": "sys-18",
+   "target": "sys-15",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-random-00",
+   "source": "sys-17",
+   "target": "sys-03",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-chain-25",
+   "source": "sys-23",
+   "target": "sys-25",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-chain-24",
+   "source": "sys-06",
+   "target": "sys-24"
+  },
+  {
+   "id": "e-chain-23",
+   "source": "sys-14",
+   "target": "sys-23",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-chain-22",
+   "source": "sys-07",
+   "target": "sys-22",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-chain-21",
+   "source": "sys-11",
+   "target": "sys-21",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-chain-20",
+   "source": "sys-18",
+   "target": "sys-20"
+  },
+  {
+   "id": "e-chain-19",
+   "source": "sys-04",
+   "target": "sys-19",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-chain-18",
+   "source": "sys-07",
+   "target": "sys-18",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-chain-17",
+   "source": "sys-02",
+   "target": "sys-17",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-chain-16",
+   "source": "sys-10",
+   "target": "sys-16"
+  },
+  {
+   "id": "e-chain-15",
+   "source": "sys-12",
+   "target": "sys-15",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-chain-14",
+   "source": "sys-12",
+   "target": "sys-14",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-chain-13",
+   "source": "sys-07",
+   "target": "sys-13",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-chain-12",
+   "source": "sys-09",
+   "target": "sys-12"
+  },
+  {
+   "id": "e-chain-11",
+   "source": "sys-10",
+   "target": "sys-11",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-chain-10",
+   "source": "sys-08",
+   "target": "sys-10",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-chain-09",
+   "source": "sys-03",
+   "target": "sys-09",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-chain-08",
+   "source": "sys-07",
+   "target": "sys-08"
+  },
+  {
+   "id": "e-chain-07",
+   "source": "sys-05",
+   "target": "sys-07",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-chain-06",
+   "source": "sys-05",
+   "target": "sys-06",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-chain-05",
+   "source": "sys-01",
+   "target": "sys-05",
+   "label_bin": "L80"
+  },
+  {
+   "id": "e-chain-04",
+   "source": "sys-03",
+   "target": "sys-04"
+  },
+  {
+   "id": "e-chain-03",
+   "source": "sys-01",
+   "target": "sys-03",
+   "label_bin": "L160"
+  },
+  {
+   "id": "e-chain-02",
+   "source": "sys-00",
+   "target": "sys-02",
+   "label_bin": "L120"
+  },
+  {
+   "id": "e-chain-01",
+   "source": "sys-00",
+   "target": "sys-01",
+   "label_bin": "L80"
+  }
+ ]
+}

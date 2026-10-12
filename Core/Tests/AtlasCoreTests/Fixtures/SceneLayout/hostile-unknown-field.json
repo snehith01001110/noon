@@ -1,0 +1,18 @@
+{
+ "schema": "atlas.scene-layout-input",
+ "schema_version": 1,
+ "bin_table_version": 1,
+ "options": {
+  "profile": "overview",
+  "direction": "right"
+ },
+ "nodes": [
+  {
+   "id": "a",
+   "kind": "card",
+   "size_bin": "S",
+   "label": "Backend API"
+  }
+ ],
+ "edges": []
+}
