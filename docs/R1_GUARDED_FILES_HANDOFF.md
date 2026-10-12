@@ -51,3 +51,19 @@ Standing user-declared GPT-6.1 Sol / High campaign override applies; parent
 selection remains unverified. Fresh no-history source review is required before
 local integration. Continue R1.2 journal/wire admission and interruption handling,
 then R1.3 minimal discoverable control; do not expose the primitive alone.
+
+## Independent finding and repair
+
+The fresh reviewer reproduced an intermediate-parent identity defect in frozen
+`8db413a`: a caller callback could rename/replace a nested directory after hashing;
+the old descriptor could then unlink an original file through the detached parent
+before a later refusal. Original finding/probe remain in `build/R1FilesReview`.
+This is not waived by boundary A. The repair reopens and checks the saved complete
+relative parent chain after the callback, then uses that fresh descriptor for the
+exact unlink. Added a failing-before regression retaining both moved original and
+replacement data. Repaired focused tests: 8/8, exit 0;
+`build/R1FilesEvidence/repaired-tests.log`. Final repair review remains required.
+
+The per-entry validator now receives whether the manifest still includes the
+original `.git` pointer, so the future journal caller can require that pointer
+until its removal and absence afterwards. This does not confer new authority.

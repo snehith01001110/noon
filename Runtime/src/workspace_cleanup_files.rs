@@ -374,7 +374,7 @@ impl Tree {
         }
         Ok(())
     }
-    fn verify(&self) -> Result<()> {
+    pub(crate) fn verify(&self) -> Result<()> {
         self.root_valid()?;
         let mut observed = BTreeMap::new();
         walk(
@@ -417,16 +417,16 @@ impl Tree {
     /// `validate` rechecks the original owner/locks/journal/administration. It
     /// runs after hashing and immediately before each exact unlink. A failure
     /// never falls back to recursive removal and may leave a partial workspace.
-    pub(crate) fn remove(self, validate: impl Fn() -> Result<()>) -> Result<u64> {
+    pub(crate) fn remove(self, validate: impl Fn(bool) -> Result<()>) -> Result<u64> {
         self.remove_with(validate, |_| Ok(()))
     }
     fn remove_with(
         mut self,
-        validate: impl Fn() -> Result<()>,
+        validate: impl Fn(bool) -> Result<()>,
         boundary: impl Fn(&Path) -> Result<()>,
     ) -> Result<u64> {
         self.verify()?;
-        validate()?;
+        validate(self.nodes.contains_key(Path::new(".git")))?;
         self.root_valid()?;
         let mut paths: Vec<_> = self.nodes.keys().cloned().collect();
         paths.sort_by(|a, b| {
@@ -457,9 +457,15 @@ impl Tree {
                     bail!("Cleanup file changed; retained");
                 }
             }
-            validate()?;
+            validate(self.nodes.contains_key(Path::new(".git")))?;
             self.root_valid()?;
-            if named_stamp(&parent, leaf, node.is_directory())? != node.stamp {
+            let current_parent = self.parent_for(&path)?;
+            if Stamp::directory(&current_parent.metadata()?)
+                != Stamp::directory(&parent.metadata()?)
+            {
+                bail!("Cleanup parent changed after validation; retained");
+            }
+            if named_stamp(&current_parent, leaf, node.is_directory())? != node.stamp {
                 bail!("Cleanup original entry changed; retained");
             }
             let flags = if node.is_directory() {
@@ -467,10 +473,12 @@ impl Tree {
             } else {
                 0
             };
-            if unsafe { libc::unlinkat(parent.as_raw_fd(), name(leaf)?.as_ptr(), flags) } != 0 {
+            if unsafe { libc::unlinkat(current_parent.as_raw_fd(), name(leaf)?.as_ptr(), flags) }
+                != 0
+            {
                 return Err(std::io::Error::last_os_error().into());
             }
-            parent.sync_all()?;
+            current_parent.sync_all()?;
             if !node.is_directory() {
                 removed += node.stamp.size;
             }
@@ -480,7 +488,7 @@ impl Tree {
         if !children(&self.root, self.deadline)?.is_empty() {
             bail!("Unexpected cleanup entries remain; retained");
         }
-        validate()?;
+        validate(self.nodes.contains_key(Path::new(".git")))?;
         self.root_valid()?;
         if unsafe {
             libc::unlinkat(
@@ -526,7 +534,7 @@ mod tests {
         fs::write(parent.join("source-sentinel"), b"source").unwrap();
         let a = tree(&p);
         assert_eq!(a.digest().unwrap().len(), 64);
-        assert_eq!(a.remove(|| Ok(())).unwrap(), 32);
+        assert_eq!(a.remove(|_| Ok(())).unwrap(), 32);
         assert!(!p.exists());
         assert_eq!(fs::read(parent.join("source-sentinel")).unwrap(), b"source");
     }
@@ -535,7 +543,7 @@ mod tests {
         let (_t, p) = fixture();
         let a = tree(&p);
         fs::write(p.join(".DS_Store"), b"unsaved").unwrap();
-        assert!(a.remove(|| Ok(())).is_err());
+        assert!(a.remove(|_| Ok(())).is_err());
         assert_eq!(fs::read(p.join("src/code")).unwrap(), b"saved code");
         assert_eq!(fs::read(p.join(".DS_Store")).unwrap(), b"unsaved");
     }
@@ -544,7 +552,7 @@ mod tests {
         let (_t, p) = fixture();
         let a = tree(&p);
         fs::write(p.join("src/code"), b"newer code").unwrap();
-        assert!(a.remove(|| Ok(())).is_err());
+        assert!(a.remove(|_| Ok(())).is_err());
         assert_eq!(fs::read(p.join("src/code")).unwrap(), b"newer code");
         assert!(p.join(".git").exists());
     }
@@ -568,7 +576,7 @@ mod tests {
                     fs::hard_link(external.join("sentinel"), p.join("src/code")).unwrap();
                 }
             }
-            assert!(a.remove(|| Ok(())).is_err());
+            assert!(a.remove(|_| Ok(())).is_err());
             assert_eq!(fs::read(external.join("sentinel")).unwrap(), b"keep");
             assert!(p.exists());
         }
@@ -591,7 +599,7 @@ mod tests {
         fs::rename(p.join("src"), &old).unwrap();
         fs::create_dir(p.join("src")).unwrap();
         fs::write(p.join("src/code"), b"replacement").unwrap();
-        assert!(a.remove(|| Ok(())).is_err());
+        assert!(a.remove(|_| Ok(())).is_err());
         assert_eq!(fs::read(old.join("code")).unwrap(), b"saved code");
         assert_eq!(fs::read(p.join("src/code")).unwrap(), b"replacement");
     }
@@ -601,7 +609,7 @@ mod tests {
         let a = tree(&p);
         assert!(a
             .remove_with(
-                || Ok(()),
+                |_| Ok(()),
                 |path| {
                     if path == Path::new("src") {
                         fs::write(p.join("src/late"), b"keep")?;
@@ -614,7 +622,31 @@ mod tests {
         assert!(p.join(".git").exists());
         let (_t, p) = fixture();
         let a = tree(&p);
-        assert!(a.remove_with(|| Ok(()), |_| bail!("cancelled")).is_err());
+        assert!(a.remove_with(|_| Ok(()), |_| bail!("cancelled")).is_err());
         assert!(p.join("src/code").exists());
+    }
+    #[test]
+    fn intermediate_parent_replacement_during_validator_refuses_before_unlink() {
+        let (_t, p) = fixture();
+        let a = tree(&p);
+        let calls = std::cell::Cell::new(0);
+        assert!(a
+            .remove(|_| {
+                let n = calls.get();
+                calls.set(n + 1);
+                if n == 1 {
+                    fs::rename(p.join("src"), p.with_file_name("moved-src"))?;
+                    fs::create_dir(p.join("src"))?;
+                    fs::write(p.join("src/code"), b"replacement")?;
+                }
+                Ok(())
+            })
+            .is_err());
+        assert_eq!(
+            fs::read(p.with_file_name("moved-src").join("code")).unwrap(),
+            b"saved code"
+        );
+        assert_eq!(fs::read(p.join("src/code")).unwrap(), b"replacement");
+        assert!(p.join(".git").exists());
     }
 }
