@@ -362,13 +362,14 @@ substeps may share their ticket's review.
 unrelated sessions. **Depends on:** nothing. Also release blocker 1 in
 [the release review](PUBLIC_RELEASE_REVIEW_OCT12.md).
 
-**Status: implemented concurrently by the release-readiness session** as
-[R2 inspection timeout containment](R2_INSPECTION_TIMEOUT_HANDOFF.md), fast-forwarded
-into `main` at `2d6b37a` during this review. Its scope matches this contract: the
-same seven methods, reservations held until the wire reply, duplicate and
-third-request refusal, fatal behavior kept for real runtime exit. Its handoff
-recorded the fresh independent review as pending at freeze; this plan review did
-not verify that review. Once it passes, SM00 is complete. Do not reimplement it.
+**Status: complete.** The release-readiness session implemented it as
+[R2 inspection timeout containment](R2_INSPECTION_TIMEOUT_HANDOFF.md) and
+fast-forwarded `main` to `2d6b37a` while this plan review ran. Its scope matches
+this contract: the same seven methods, reservations held until the wire reply,
+duplicate and third-request refusal, fatal behavior kept for real runtime exit.
+Its fresh independent review passed with no blocking findings
+(`build/ReleaseReadinessReview/review.md`), as recorded in `8331c4e`. Do not
+reimplement it.
 
 Start in `RuntimeClient.swift`, `InspectionQueue.swift`, `server.rs` and existing
 timeout/inspection tests. Extend the existing activity/workspace non-fatal
@@ -740,7 +741,7 @@ Required across an accepted checkpoint:
   a starting 256 MiB worker memory target. Larger repositories need an explicit
   profile; do not silently remove existing limits.
 
-**Storage:** about 432 MiB was free during this review. Recheck before builds,
+**Storage:** about 286 MiB was free at the end of this review. Recheck before builds,
 helper integration or corpus work. If space is insufficient, record the blocked
 check. Never delete unrelated projects, user files or retained release evidence.
 
@@ -750,9 +751,8 @@ Use this prompt when the user resumes implementation:
 
 > Execute `docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md` (revised by the Claude review).
 > I select GPT-6.1 Sol / High for all SM tasks and their reviews, extending my
-> existing override to this plan. Read AGENTS.md and WORKTABLE.md. Confirm that
-> SM00's fresh review (R2 inspection timeout containment, `2d6b37a`) has passed,
-> then start SM01: qualify the layout helper. Work one
+> existing override to this plan. Read AGENTS.md and WORKTABLE.md. SM00 is
+> complete at `2d6b37a`; start SM01: qualify the layout helper. Work one
 > observable result at a time, run the affected checks, obtain the required fresh
 > independent review and integrate locally before advancing. Keep application
 > changes in Documents/atlas and test repos/helpers in Documents/helpatlas.
@@ -768,7 +768,7 @@ baselines above.
 
 | Pre-review | Revised | Change |
 | --- | --- | --- |
-| SM00 | SM00 | Scope made exact; `session.start` excluded. Implemented at `2d6b37a` by the release-readiness session; review status per its handoff. |
+| SM00 | SM00 | Scope made exact; `session.start` excluded. Completed at `2d6b37a` by the release-readiness session; fresh review passed. |
 | SM08 | SM01 | Moved first after SM00; scene schema decoupled; JIT entitlement, JavaScriptCore version and EPL notice added. |
 | SM01 | SM02 | Oracle narrowed to the slice; FastAPI expectations corrected for the default Compose context. |
 | SM02 + SM03 | SM03 | Merged; one-shot worker; separate lane; repository-local ignores; pure per-file cache. |

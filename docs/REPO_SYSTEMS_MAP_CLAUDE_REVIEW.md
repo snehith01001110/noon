@@ -14,16 +14,16 @@ and remains the single authoritative plan.
 remains the prerequisite. While this review ran, the release-readiness session
 implemented it as [R2 inspection timeout containment](R2_INSPECTION_TIMEOUT_HANDOFF.md)
 and fast-forwarded `main` to `2d6b37a`. Its scope matches the revised SM00
-contract. Its handoff records the fresh independent review as pending at freeze;
-this review did not verify that status. The first *new* systems-map result is
-therefore **SM01, qualify the layout helper**, once SM00's review has passed.
+contract, and its fresh independent review then passed with no blocking findings
+(recorded in `8331c4e`). SM00 is complete. The first *new* systems-map result is
+therefore **SM01, qualify the layout helper**.
 
 **Reviewer and method.** Session metadata reported Claude Opus 5.5
 (`claude-opus-5-5`); effort was not reported. The review read the handoff, both
 plans, the release review, the UI revision, the cited Atlas source and the pinned
 research corpus and artifacts. All probing was read-only file inspection. No
 build, test run, app launch, provider launch, network fetch or repository
-mutation occurred. Free disk space was about 432 MiB.
+mutation occurred. Free disk space fell from about 432 MiB to about 286 MiB during the review because of other sessions’ builds.
 
 "Verified" below means checked against the named source in this review.
 "Proposal" means a design judgment that implementation must still validate.
@@ -216,6 +216,6 @@ is labeled, not interpreted.
 - **UI:** all preview and default-map acceptance is user-owned and not performed.
 - **User decisions:** whether v1 waits for a map checkpoint, and whether the legacy
   area editor remains reachable after SM09 (§1 of the plan).
-- **Environment:** about 432 MiB free disk; recheck before builds.
+- **Environment:** about 286 MiB free disk at the end of the review; recheck before builds.
 - **Release:** the release review's blockers remain open and are not resolved by
   this plan.
