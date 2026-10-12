@@ -15,9 +15,18 @@
 
 ## Release gates
 
+October 12 release-focus continuation repaired the inspection timeout blocker at
+`2d6b37a`, independently reviewed and integrated on local main. Full affected
+Core build/tests passed **129 with no skips**; two real disposable Shell sessions
+remain interactive through delayed inspection replies and retain identities/output
+on restart. A matching private Debug app build and strict signature passed.
+[Evidence and limits](R2_INSPECTION_TIMEOUT_HANDOFF.md). The original provider-launch
+and slow Git/map causes still need diagnosis and acceptance; this is not a new
+notarized Release artifact. The separate indexing agent owns systems-map work.
+
 October 12 [public-release review](PUBLIC_RELEASE_REVIEW_OCT12.md) found a
-confirmed source blocker: ordinary inspection timeouts close the shared runtime
-and stop its owned sessions. The original real-provider/map failure causes remain
+historical source blocker: ordinary inspection timeouts closed the shared runtime
+and stopped its owned sessions. That consequence is repaired as recorded above. The original real-provider/map failure causes remain
 unresolved. Missing packaged dependency notices, clean-machine prerequisites,
 current-provider acceptance and a newly frozen candidate also need completion.
 Earlier source/artifact passes do not dispose of these new findings.
