@@ -195,9 +195,11 @@ total. No blockers and no refuted findings. All findings were addressed in
 the next commit:
 
 - **Input serialization cap (minor):** `validate(input)` serializes through a capped
-  writer that stops just past 4 MiB. A 2,000-node input whose IDs are made of
-  escaped quotes is now rejected in under 2 s. Before the fix it built a ~300 MB
-  buffer.
+  writer that stops just past 4 MiB. Before the fix, a validated in-process
+  scene at the count and ID limits could build about 300 MB before being rejected.
+  The regression test uses a smaller input (2,000 nodes with escaped-quote IDs,
+  about 16 MB canonical). Its exact `4 MiB + 1` size assertion is what separates
+  the fixed code from the old.
 - **Many ports on one small side (minor, unhandled ELK case):**
   - Ports now have a 16 pt pitch and a per-side capacity for each bin
     (`SceneBinTable.portCapacity`; S carries 5 per short side and 13 per long side).
@@ -233,3 +235,24 @@ Final checks on the integrated source:
   codesign verify exit 0; app executable SHA256
   `5c653790e58541667ef24a8f5d263fb626268f20dd79090ebc0ac4cc41790315`.
 - The app was not launched.
+
+### Final delta review
+
+A fresh no-context Opus 5.5 reviewer checked `1b79e68..3dbe1f9`. Verdict: **PASS**,
+with no blocker or major defect. It checked the following with probes:
+- 22/22 tests on an exported tree.
+- A 400-seed capacity fuzz in both directions and both profiles.
+- elkjs 0.12 with padding 56/24, `FIXED_SIDE` and the 16 pt capacity (no
+  port overlap; every port within the band).
+- Mutations disabling group growth and label inflation; both are caught.
+
+Its one minor and two nit findings were addressed in the next commit:
+- Added a same-node port-overlap case. A mutation restoring the old exemption now
+  fails the test.
+- Reworded `portPitch` and the SM02 line: capacity is computed at a 16 pt pitch,
+  and ports must not overlap.
+- Corrected the serialization-cap sentence above.
+
+After these changes `SceneLayoutTests` passes 22/22 and
+`scripts/test_scene_canonical.sh` exits 0. The only source change since the
+151-test run and native build is a doc comment, so those results still stand.

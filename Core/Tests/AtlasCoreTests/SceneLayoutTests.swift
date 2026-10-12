@@ -565,6 +565,15 @@ private func randomScene(_ seed: UInt64, focus: Bool) -> SceneLayoutInput {
     near.width = near.nodes[b].frame.maxX + 200
     expectError(.overlap("b#p", "a port of a")) { try SceneValidator.validate(near, for: overviewInput) }
 
+    // Ports of the same node may not overlap either.
+    let pairInput = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview), nodes: [
+        SceneNode(id: "a", kind: .card, sizeBin: .s, ports: [ScenePort(id: "a#p", side: .east), ScenePort(id: "a#q", side: .east)]),
+    ], edges: [])
+    var stacked = try NativeSceneLayout.layout(pairInput)
+    stacked.nodes[0].ports[1].frame = stacked.nodes[0].ports[0].frame.insetBy(0)
+    stacked.nodes[0].ports[1].frame.y += 2
+    expectError(.overlap("a#q", "a port of a")) { try SceneValidator.validate(stacked, for: pairInput) }
+
     #expect(SceneBinTable.cardBin(previewRows: 2, hiddenChildren: 5) == .m4More)
     #expect(SceneBinTable.cardBin(previewRows: 4, hiddenChildren: 0) == .m4)
 }

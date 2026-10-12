@@ -46,7 +46,8 @@ public enum SceneBinTable {
     public static let previewRowHeight = 28.0
     public static let moreFooterHeight = 24.0
     public static let portSize = GraphSize(width: 8, height: 8)
-    /// Ports on one side are at least this far apart (port plus an equal gap), so they never overlap.
+    /// Side capacity is computed at this pitch (a port plus an equal gap); engines may spread
+    /// ports more finely, and the validator only requires that no two ports overlap.
     public static let portPitch = 16.0
     public static let groupHeader = 32.0
     public static let groupPadding = 24.0

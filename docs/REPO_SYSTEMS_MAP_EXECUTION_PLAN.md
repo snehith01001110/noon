@@ -399,9 +399,10 @@ unproven order sensitivity, no measurements), G4 (kill pattern).
   ([handoff](SM01_SCENE_LAYOUT_HANDOFF.md)):
   - Groups use `elk.padding=[top=56,left=24,bottom=24,right=24]`: a 32 pt header
     plus 24 pt padding, with the header on top in both directions. Empty groups get
-    at least 48×80 (`SceneBinTable.minimumGroupSize`), and a group grows so its
-    ports keep the 16 pt pitch.
-  - Ports use `FIXED_SIDE`, never overlap and sit within 9 pt of the owner's outline.
+    at least 48×80 (`SceneBinTable.minimumGroupSize`), and a group grows to its
+    ports' capacity at the 16 pt pitch.
+  - Ports use `FIXED_SIDE`. No two ports may overlap, and each sits within 9 pt of
+    its owner's outline.
     Per-side capacity is `SceneBinTable.portCapacity`, which input validation
     already enforces.
   - Each edge yields exactly one section; reject any other ELK output.
