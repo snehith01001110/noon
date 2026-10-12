@@ -78,6 +78,15 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         super.init()
         terminalView.nativeBackgroundColor = NSColor(calibratedRed: 0.075, green: 0.082, blue: 0.098, alpha: 1)
         terminalView.nativeForegroundColor = NSColor(calibratedWhite: 0.94, alpha: 1)
+        // Keep ANSI color meanings while making blue/purple and dim output legible
+        // on Atlas's graphite background. True-color provider output stays provider-owned.
+        let palette: [(UInt8, UInt8, UInt8)] = [
+            (30, 34, 42), (244, 119, 129), (126, 207, 158), (232, 193, 120),
+            (123, 169, 255), (191, 157, 242), (119, 205, 219), (213, 220, 232),
+            (135, 146, 165), (255, 153, 161), (159, 228, 183), (250, 217, 152),
+            (162, 194, 255), (216, 186, 255), (158, 229, 238), (244, 247, 252)
+        ]
+        terminalView.installColors(palette.map { SwiftTerm.Color(red8: $0.0, green8: $0.1, blue8: $0.2) })
         terminalView.changeScrollback(10_000)
         terminalView.terminalDelegate = self
         startOutputIfNeeded()
