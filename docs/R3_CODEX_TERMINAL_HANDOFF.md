@@ -48,6 +48,10 @@ control acceptance belong to the user; no such acceptance is claimed here.
 
 Standing user-declared GPT-6.1 Sol / High campaign override applies; parent model/
 effort selection remains unverified. Fresh no-history Sol / High source review
-of the frozen diff and these focused results is required before local integration.
+passed for frozen `41809ce`, with no findings; report: `build/R3Review/review.md`.
+The reviewer inspected the source/evidence and independently passed three focused
+admission, repository-replacement and process-exit/identity probes. Integrated
+locally into main. This is bounded implementation acceptance, not authenticated
+provider acceptance or final R5 release approval.
 No production session was stopped, artifact promoted, credentials changed or
 release published. R2 is independently reviewed and integrated into the base.

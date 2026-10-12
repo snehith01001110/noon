@@ -51,10 +51,10 @@ Current, launched, published or pushed.
 
 Standing user-declared GPT-6.1 Sol / High campaign override applies; parent's
 current model/effort selection is unverified. Fresh no-history Sol / High source
-review of this combined diff and relevant evidence is required before local
-integration. The reviewer should check C2 preservation and independent recovery
-correctness, without automatically repeating all builds/suites.
+review passed for frozen `820d4d4`, with no required findings; report:
+`build/R2Review/review.md`. The reviewer independently inspected recovery and
+C2 preservation and reused the relevant passing suites without duplicating builds.
+Integrated locally into main by `53e1b3a`.
 
-After passing review, integrate locally into main and continue R3 unless the
-pending R1 external-writer product answer permits cleanup work to resume.
-R5 still needs user-owned UI acceptance and the final frozen-candidate checks.
+R3 has since been reviewed and integrated. The R1 external-writer answer remains
+pending. R5 still needs user-owned UI acceptance and final frozen-candidate checks.

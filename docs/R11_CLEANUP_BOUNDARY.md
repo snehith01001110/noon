@@ -59,3 +59,11 @@ model/effort are not verified from current selection metadata. Fresh source
 review uses explicitly selected GPT-6.1 Sol / High with no inherited conversation.
 No UI testing, production launch, user-session interruption or real-repository
 deletion is part of this slice.
+
+## Review checkpoint
+
+Fresh no-history Sol / High review passed for `3579d6c`, limited to these
+counterexamples and the proposed product question. Reviewer independently ran
+4/4 fixtures with exit 0; report: `build/R11CleanupReview/review.md`. Integrated
+locally into main. The user answer remains pending; no destructive mechanism or
+cleanup API is accepted by this checkpoint.

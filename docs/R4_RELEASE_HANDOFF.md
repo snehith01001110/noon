@@ -6,7 +6,8 @@ it does not complete R4/R5 or authorize publication.
 
 ## Source and artifact
 
-Shipping implementation is reviewed main `41809ce`. This R4 change sets Release
+Shipping source/settings are reviewed and integrated main `16dc6fb`, based on
+R3 `41809ce`. This R4 change sets Release
 to arm64/macOS 27.0 and disables injected base debugging entitlements; Debug is
 unchanged. The supported/tested host is 27.0.1. Signing identity/team stay local
 command-line settings. [The packaging procedure](RELEASE_PACKAGING.md) records
@@ -50,12 +51,15 @@ Evidence: `build/R4Evidence/`.
 ## Review and remaining work
 
 Standing user-declared GPT-6.1 Sol / High campaign override applies; parent model/
-effort selection is unverified. Fresh independent source/artifact review of this
-bounded configuration repair is required before local integration. No full suite
+effort selection is unverified. Fresh no-history Sol / High source/artifact review
+passed for frozen `16dc6fb`, with no findings; report: `build/R4Review/review.md`.
+The reviewer independently checked a new extraction, all 80 entries, signatures,
+architecture/minimum OS and absent debugging entitlements. Integrated locally into
+main. This does not complete R4/R5. No full suite
 or UI test was added for a two-setting release configuration change; the build,
 metadata/signature/entitlement and extracted-runtime checks directly exercise it.
 
-After passing review, merge locally. Obtain the existing notarization Keychain
+Obtain the existing notarization Keychain
 profile name when needed, then notarize/staple/repackage the final candidate.
 Preserve current private artifacts and historical evidence. R1's external-writer
 answer is still pending; R3 authenticated provider checks and R5 UI/install/
