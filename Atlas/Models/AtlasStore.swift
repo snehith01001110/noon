@@ -128,6 +128,7 @@ final class AtlasStore: ObservableObject {
         set { workspace.select(newValue.map(WorkspaceSelection.session) ?? .none) }
     }
     @Published var runtimeError: String?
+    @Published private(set) var projectsNeedingConfirmation: Set<UUID> = []
     /// G13-B: latest merge attempt per session, completed targets per session, and
     /// request errors that never reached the journal.
     @Published private(set) var mergeAvailable = false
@@ -238,6 +239,7 @@ final class AtlasStore: ObservableObject {
             guard let id = UUID(uuidString: record.id), let projectID = UUID(uuidString: record.projectID) else { throw RuntimeFailure("Invalid draft identity in storage") }
             return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope)
         }
+        projectsNeedingConfirmation = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
         projects = [.demo] + records
         drafts = savedDrafts
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
@@ -368,6 +370,33 @@ final class AtlasStore: ObservableObject {
             self.section = .agents
         }
     }
+    func confirmProjectFolder(_ projectID: UUID) {
+        perform { client in _ = try await self.confirmProjectIfNeeded(projectID, client: client) }
+    }
+    private func confirmProjectIfNeeded(_ projectID: UUID, client: RuntimeClient) async throws -> Bool {
+        // Refresh the requirement so an older snapshot cannot silently bypass recovery.
+        let snapshot = try await client.snapshot()
+        guard let project = snapshot.projects.first(where: { $0.id == projectID.uuidString.lowercased() }) else {
+            throw RuntimeFailure("This project is no longer in Atlas. Add its folder again to start a task.")
+        }
+        guard project.requiresFolderConfirmation == true else { return true }
+        let panel = NSOpenPanel()
+        panel.title = "Confirm project folder"
+        panel.message = "Choose the original folder for “\(project.name)”. Atlas will verify it and keep your existing tasks and files."
+        panel.prompt = "Confirm Folder"
+        panel.directoryURL = URL(fileURLWithPath: project.path)
+        panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url else { return false }
+        guard url.resolvingSymlinksInPath().standardizedFileURL == URL(fileURLWithPath: project.path).resolvingSymlinksInPath().standardizedFileURL else {
+            throw RuntimeFailure("Choose the original folder for “\(project.name)”: \(project.path). To use a different repository, add it as a new project.")
+        }
+        let result = try await client.request("project.add", params: .object(["path": .string(url.path)]), timeout: 60)
+        guard result["id"].string == project.id else {
+            throw RuntimeFailure("That folder could not be matched to this project. Your task is still saved; choose the original repository folder.")
+        }
+        projectsNeedingConfirmation.remove(projectID)
+        return true
+    }
     func saveDraft(title: String, provider: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo else { runtimeError = "Choose a registered Git project."; return }
@@ -390,15 +419,16 @@ final class AtlasStore: ObservableObject {
         let draftID = UUID().uuidString.lowercased()
         let sessionID = UUID().uuidString.lowercased()
         perform { client in
+            guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
             _ = try await client.request("draft.save", params: .object([
                 "id": .string(draftID), "project_id": .string(projectID), "title": .string(title), "provider": .string("Claude Code"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
             ]))
-            self.showNewTask = false; self.section = .agents
             let result = try await client.request("session.start", params: .object([
                 "id": .string(sessionID), "project_id": .string(projectID), "draft_id": .string(draftID),
                 "title": .string(title), "provider": .string("Claude Code"), "program": .string(program),
                 "args": .array([]), "integration": .string("claude_hooks"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
             ]))
+            self.showNewTask = false; self.section = .agents
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
         }
@@ -413,8 +443,9 @@ final class AtlasStore: ObservableObject {
     func removeDraft(_ id: UUID) {
         perform { client in _ = try await client.request("draft.remove", params: .object(["id": .string(id.uuidString.lowercased())])) }
     }
-    func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false, submitCodexPrompt: Bool = false) {
+    func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false, submitCodexPrompt: Bool = false, onStarted: (() -> Void)? = nil) {
         perform { client in
+            guard try await self.confirmProjectIfNeeded(draft.projectID, client: client) else { return }
             let result = try await client.request("session.start", params: .object([
                 "id": .string(launchID.uuidString.lowercased()), "project_id": .string(draft.projectID.uuidString.lowercased()),
                 "draft_id": .string(draft.id.uuidString.lowercased()),
@@ -424,6 +455,7 @@ final class AtlasStore: ObservableObject {
             ]))
             self.selectedLiveSessionID = result["id"].string
             self.section = .agents
+            onStarted?()
         }
     }
     func control(_ method: String, id: String) {

@@ -136,7 +136,7 @@ pub fn load_record(conn: &Connection, project: &str) -> Result<Repository> {
         )
         .optional()?;
     match length {
-        None => bail!("Project has no historical repository identity. Select its original folder with Add Project before launching or merging"),
+        None => bail!("Confirm this project’s folder before starting a task or merging. This project was added with an older version of Atlas. Choose Confirm project folder, then select its original Git folder. Your tasks and files are kept."),
         Some(n) if n < 0 || n > LIMIT as i64 => bail!("Repository identity exceeds its size limit; binding retained"),
         _ => {}
     }

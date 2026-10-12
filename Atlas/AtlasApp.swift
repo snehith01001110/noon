@@ -22,7 +22,7 @@ struct AtlasApp: App {
         .defaultSize(width: 1360, height: 850)
         #endif
         .windowStyle(.titleBar)
-        .windowToolbarStyle(.unifiedCompact)
+        .windowToolbarStyle(.unified)
         .commands {
             CommandGroup(replacing: .newItem) {
                 Button("Add Project…") { store.addProject() }

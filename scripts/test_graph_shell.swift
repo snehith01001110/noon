@@ -181,7 +181,7 @@ private actor EvidenceLoader: InspectionLoading {
         workspace.update(projectIDs:["p","q"], sessions:[])
         for graph in graphs { workspace.updateGraph(graph) }
         let saved = workspace.graphLayout
-        workspace.select(.dependency(projectID:"p",edgeID:"edge0")); workspace.focus(.project("q"))
+        workspace.focus(.project("q")); workspace.select(.dependency(projectID:"p",edgeID:"edge0"))
         workspace.setInspectorExpanded(true)
         workspace.update(projectIDs:["p","q"],sessions:[])
         try check(workspace.inspectorExpanded, "Authoritative snapshots reset graph inspector expansion")

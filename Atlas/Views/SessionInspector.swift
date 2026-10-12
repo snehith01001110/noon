@@ -15,23 +15,23 @@ struct SessionInspector: View {
             if let session {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(session.title).font(.system(size: 14, weight: .semibold)).lineLimit(2)
+                        Text(session.title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
                         Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                             .font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(2)
                     }
                     Spacer(minLength: 0)
                     Button { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) } label: { Image(systemName: "folder") }
-                        .buttonStyle(.plain).accessibilityLabel("Open session workspace").help("Open this session’s workspace in Finder")
+                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open session workspace").help("Open this session’s workspace in Finder")
                     controls(session)
                     Button {
                         store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded)
                     } label: {
                         Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                    }.buttonStyle(.plain)
+                    }.buttonStyle(AtlasIconButtonStyle())
                         .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
                         .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus session details (⌘⇧Return)")
                     Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(.plain).accessibilityLabel("Hide session details").help("Hide details (⌘⇧W)")
+                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide session details").help("Hide details (⌘⇧W)")
                 }.padding(16)
                 HStack {
                     SessionActivityButton(session: session).id(session.id)
@@ -50,7 +50,7 @@ struct SessionInspector: View {
                 }.pickerStyle(.segmented).labelsHidden().padding(.horizontal, 16).padding(.bottom, 12)
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 if let error = session.error {
-                    Text(error).font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled).padding(12)
+                    AtlasIssueView(detail: error).padding(12)
                 }
                 if session.state == .running && session.agentState == "error" {
                     Label("\(session.provider) couldn't complete the request. Follow the error in the terminal to continue.", systemImage: "exclamationmark.triangle")
@@ -61,7 +61,7 @@ struct SessionInspector: View {
                         ManagedTerminal(registry: store.terminalRegistry, client: client, sessionID: sessionID, state: session.state,
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil)
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
-                            .padding(8).background(AtlasTheme.background)
+                            .padding(12).background(AtlasTheme.background)
                     } else { ProgressView("Connecting to the runtime…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                     HStack {
                         Label(session.branch, systemImage: "arrow.triangle.branch").lineLimit(1).truncationMode(.middle)

@@ -64,6 +64,7 @@ struct LaunchSessionView: View {
                 Text(scope.summary).font(.caption).foregroundStyle(AtlasTheme.muted)
                 Text("Target areas are context; file access is unrestricted.").font(.caption).foregroundStyle(.secondary)
             }
+            if store.projectsNeedingConfirmation.contains(draft.projectID) { ProjectFolderConfirmation(projectID: draft.projectID) }
             Picker("Installed agent", selection: $provider) {
                 ForEach(store.providers) { descriptor in
                     Text(descriptor.name + (descriptor.program == nil ? " (not found)" : "")).tag(descriptor.name)
@@ -96,7 +97,7 @@ struct LaunchSessionView: View {
                let prompt = try? scope.effectivePrompt(instructions: draft.title) {
                 DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
             }
-            if let error { Text(error).font(.caption).foregroundStyle(.red) }
+            if let error = error ?? store.runtimeError { AtlasIssueView(detail: error) }
             HStack {
                 Button("Remove draft", role: .destructive) { store.removeDraft(draft.id); dismiss() }
                     .disabled(!store.runtimeReady || store.busy)
@@ -106,13 +107,13 @@ struct LaunchSessionView: View {
                     do {
                         let args = try JSONDecoder().decode([String].self, from: Data(arguments.utf8))
                         guard program.hasPrefix("/") else { throw RuntimeFailure("Choose an absolute executable path.") }
-                        store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal)
-                        dismiss()
+                        store.launch(draft: draft, provider: provider, program: program, args: args, launchID: launchID, observeClaude: usesClaudeObservation, observeCodex: usesCodexObservation, submitCodexPrompt: usesCodexTerminal, onStarted: { dismiss() })
                     } catch { self.error = error.localizedDescription }
                 }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction).disabled(!store.runtimeReady || store.busy || program.isEmpty)
             }
         }.padding(28).frame(width: 540)
             .onAppear {
+                store.runtimeError = nil
                 if let selected = store.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }
             }
             .onChange(of: provider) { _, value in if let selected = store.providers.first(where: { $0.name == value }) { program = selected.program ?? "" } }

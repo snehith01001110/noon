@@ -74,7 +74,14 @@ public enum SessionState: String, Codable, Sendable {
         }
     }
 }
-public struct ProjectRecord: Codable, Identifiable, Sendable { public let id: String; public let name: String; public let path: String }
+public struct ProjectRecord: Codable, Identifiable, Sendable {
+    public let id: String; public let name: String; public let path: String
+    public let requiresFolderConfirmation: Bool?
+    enum CodingKeys: String, CodingKey {
+        case id, name, path
+        case requiresFolderConfirmation = "requires_folder_confirmation"
+    }
+}
 public struct DraftRecord: Codable, Identifiable, Sendable {
     public let id: String; public let projectID: String; public let title: String; public let provider: String; public let createdAt: Int64
     public let requestedScope: TaskScope?

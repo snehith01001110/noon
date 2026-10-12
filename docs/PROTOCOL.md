@@ -129,6 +129,12 @@ workspace/history/baseline metadata.
 
 At most eight sessions prepare/run at once. Workspace creation has a 45-second deadline. Request handling rejects a full control queue rather than allocating indefinitely. Runtime mutation methods are not a public plugin API and should remain reachable only over the app-owned pipes.
 
+Project records in `snapshot` include the additive `requires_folder_confirmation` boolean.
+It is true only when no `repository_identity:<id>` metadata record exists; false does not
+claim that an existing binding has passed validation. Older runtimes may omit the field.
+The UI exposes explicit original-folder confirmation before launch, using `project.add`;
+there is no automatic binding or change to identity validation, journals or schema.
+
 ## Historical repository identity (L06.B1)
 
 Explicit `project.add` persists a bounded version-1 private `metadata` record containing
@@ -136,7 +142,7 @@ canonical registered root/common paths and both directory device/inode identitie
 Subfolder, symlink and linked-worktree aliases retain the existing registered tuple.
 A bound same-path replacement is refused; it cannot rebind retained project/session IDs.
 Missing, malformed, oversized or future bindings remain intact. A legacy project has
-no historical filesystem proof: select its original folder with Add Project to bind it
+no historical filesystem proof: explicitly select its original folder with Confirm project folder (or Add Project) to bind it
 explicitly after available retained workspace/branch/baseline evidence agrees.
 `legacy.import` does not manufacture a binding. History/output and existing session
 input/stop/archive remain available; new launch and merge/preflight refuse an unbound

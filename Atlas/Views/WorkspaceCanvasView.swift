@@ -62,7 +62,8 @@ struct WorkspaceCanvasView: View {
                         let hits = WorkspaceCanvasModel.hitEdges(at: point, routes: routes, viewport: viewport)
                         if hits.count == 1, let edge = hits.first { store.workspace.select(.dependency(projectID: edge.projectID, edgeID: edge.edgeID)) }
                         else if !hits.isEmpty { connectionChoices = hits; showConnectionChoices = true }
-                    }
+                        else { store.workspace.clearMapSelection() }
+                    } else { store.workspace.clearMapSelection() }
                 }, onFit: { fit() })
                 if viewport.scale >= 0.4 {
                     ForEach(visible, id: \.self) { id in
@@ -128,11 +129,20 @@ struct WorkspaceCanvasView: View {
                     EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its areas and start a task.", actionTitle: "Add project…", action: store.addProject)
                 } else if projection.projectIDs.isEmpty {
                     VStack(spacing: 12) {
-                        if store.runtimeReady { ProgressView("Loading project maps…") }
+                        if store.runtimeReady {
+                            if store.projects.filter({ !$0.isDemo && (scope == .allProjects || scope == .project($0.id.uuidString.lowercased())) }).contains(where: { store.inspections.graphs[$0.id.uuidString.lowercased()]?.error != nil }) {
+                                Label("Couldn’t load the map", systemImage: "map").font(.headline)
+                                Button("Refresh Map") {
+                                    for project in store.projects where !project.isDemo && (scope == .allProjects || scope == .project(project.id.uuidString.lowercased())) {
+                                        store.inspections.refreshGraph(projectID: project.id.uuidString.lowercased())
+                                    }
+                                }.buttonStyle(.borderedProminent)
+                            } else { ProgressView("Loading project maps…") }
+                        }
                         else { Text("Runtime unavailable").foregroundStyle(AtlasTheme.amber) }
                         ForEach(store.projects.filter { !$0.isDemo && (scope == .allProjects || scope == .project($0.id.uuidString.lowercased())) }) { project in
                             if let error = store.inspections.graphs[project.id.uuidString.lowercased()]?.error {
-                                Text("\(project.name): \(error)").font(.caption).foregroundStyle(AtlasTheme.amber)
+                                Text("\(project.name): \(AtlasIssue(error).message)").font(.caption).foregroundStyle(AtlasTheme.amber)
                             }
                         }
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -162,7 +172,9 @@ struct WorkspaceCanvasView: View {
                 }
                 fitInitially(); revealSelection()
             }
-            .onChange(of: scope) { _, _ in fitInitially(); revealSelection() }
+            .onChange(of: store.workspace.focusRevision) { _, _ in
+                pendingFit?.cancel(); autoFitScopes.insert(scope); applyFit(); fitInitially(); revealSelection()
+            }
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
@@ -216,14 +228,14 @@ struct WorkspaceCanvasView: View {
         return Button { store.workspace.select(.area(projectID: id.projectID, areaID: id.areaID)) } label: {
             VStack(alignment: .leading, spacing: viewport.scale >= 0.75 ? 3 : 5) {
                 Label(area.name, systemImage: area.mapSymbol)
-                    .font(.system(size: max(13, 9 / viewport.scale), weight: .semibold)).lineLimit(1).truncationMode(.tail)
+                    .font(.system(size: max(14, 9 / viewport.scale), weight: .semibold)).lineLimit(1).truncationMode(.tail)
                 if viewport.scale >= 0.75 {
-                    Text(meaning).font(.system(size: 9.5)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                    Text(meaning).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
                 Text(contents).font(.system(size: max(11, 8 / viewport.scale))).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 if viewport.scale >= 0.75, let compactActivity = activity ?? scopeSummary {
                     Label(compactActivity, systemImage: touched ? (observed.editedFiles.isEmpty ? "eye" : "pencil") : activity != nil ? "terminal" : "scope")
-                        .font(.system(size: 9.5)).foregroundStyle(attention ? AtlasTheme.amber : touched ? AtlasTheme.accent : AtlasTheme.muted).lineLimit(1)
+                        .font(.system(size: 11)).foregroundStyle(attention ? AtlasTheme.amber : touched ? AtlasTheme.accent : AtlasTheme.muted).lineLimit(1)
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
                 .frame(width: 200, height: 76)
@@ -392,12 +404,12 @@ struct WorkspaceCanvasView: View {
     private var canvasControls: some View {
         VStack(alignment: .trailing, spacing: 10) {
             RelationshipFilterMenu()
-            HStack(spacing: size.width <= 340 ? 8 : 14) {
-                Button { zoom(1 / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }.help("Zoom out").accessibilityLabel("Zoom out")
+            HStack(spacing: 6) {
+                Button { zoom(1 / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom out").accessibilityLabel("Zoom out")
                 Text("\(Int(viewport.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 43)
-                Button { zoom(1.25) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in").accessibilityLabel("Zoom in")
+                Button { zoom(1.25) } label: { Image(systemName: "plus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom in").accessibilityLabel("Zoom in")
                 Divider().frame(height: 16)
-                Button("Fit") { fit() }.help("Fit project scope (F with canvas focus)")
+                Button("Fit") { fit() }.frame(minWidth: 32, minHeight: 30).help("Fit project scope (F with canvas focus)")
                 Menu("Arrange") {
                     if scope == .allProjects {
                         Button("Tidy projects") { store.workspace.compactProjects(); fit() }
@@ -405,7 +417,7 @@ struct WorkspaceCanvasView: View {
                     Button("Arrange file areas") { store.workspace.arrange(scope: scope); fit() }
                 }.menuStyle(.borderlessButton).fixedSize().help("Close project gaps or rearrange file areas")
             }
-        }.fixedSize().buttonStyle(.plain).padding(size.width <= 340 ? 10 : 12)
+        }.fixedSize().font(.system(size: 12, weight: .medium)).buttonStyle(.plain).padding(10)
             .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(size.width <= 340 ? 10 : 16)
     }
     private var connectionChooser: some View {

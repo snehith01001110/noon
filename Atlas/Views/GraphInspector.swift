@@ -33,10 +33,11 @@ struct GraphInspector: View {
                 Spacer()
                 Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
                     Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
-                }.buttonStyle(.plain).accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
+                }.buttonStyle(AtlasIconButtonStyle()).accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
                     .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus graph details (⌘⇧Return)")
                 Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                    .buttonStyle(.plain).accessibilityLabel("Hide graph details")
+                    .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide graph details")
+                    .keyboardShortcut(.cancelAction).help("Close details (Escape)")
             }.padding(16)
             if let area {
                 Button("New task in this area…") { store.beginTask(projectID: projectID, areaID: area.id) }

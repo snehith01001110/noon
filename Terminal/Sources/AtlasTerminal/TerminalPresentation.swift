@@ -74,10 +74,10 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
          onError: @escaping @MainActor (String) -> Void, onIdle: @escaping @MainActor () -> Void) {
         self.sessionID = sessionID; self.state = state; self.transport = transport
         self.onError = onError; self.onIdle = onIdle
-        terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 12, weight: .regular))
+        terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
         super.init()
-        terminalView.nativeBackgroundColor = NSColor(calibratedWhite: 0.055, alpha: 1)
-        terminalView.nativeForegroundColor = .textColor
+        terminalView.nativeBackgroundColor = NSColor(calibratedRed: 0.075, green: 0.082, blue: 0.098, alpha: 1)
+        terminalView.nativeForegroundColor = NSColor(calibratedWhite: 0.94, alpha: 1)
         terminalView.changeScrollback(10_000)
         terminalView.terminalDelegate = self
         startOutputIfNeeded()

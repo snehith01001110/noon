@@ -44,6 +44,20 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         model.updateGraph(try graph("q", areas: ["a"]))
         try check(model.graphLayout == saved, "independent graph arrival moved nodes")
         print("PASS independent project loading and focus restoration")
+        let oldRevision = model.focusRevision
+        model.select(.area(projectID: "p", areaID: "a"))
+        model.focus(.allProjects)
+        try check(model.state.selection == .none && model.focusRevision == oldRevision + 1, "overview retained graph selection or missed framing")
+        model.focus(.allProjects)
+        try check(model.focusRevision == oldRevision + 2, "same-scope navigation did not request framing")
+        model.select(.dependency(projectID: "p", edgeID: "edge"))
+        model.clearMapSelection()
+        try check(model.state.selection == .none && !model.detailsVisible && model.relationshipFocus == nil, "blank canvas did not clear graph details")
+        model.select(.session("fixture-running"))
+        model.clearMapSelection(); model.focus(.project("q"))
+        try check(model.state.selection == .session("fixture-running"), "map navigation detached the session")
+        try check(model.graphLayout == saved, "map navigation moved saved nodes")
+        print("PASS scope framing requests, graph deselection and session preservation")
 
         // A saved project can arrive after a new project's first graph. Its
         // coordinates still occupy space even while its snapshot is unloaded.

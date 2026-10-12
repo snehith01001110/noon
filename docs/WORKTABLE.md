@@ -18,9 +18,11 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 | macOS | Q8 A + future versions: current Mac baseline, observed `27.0.1` via `sw_vers`; maintain compatibility with future versions as they become available. Older releases are deferred. Future versions are not pre-verified. |
 | Responsibilities | Agent owns backend development/builds. October 12 user authorized a bounded agent release/UI test pass, handing blocked checks to them; no GUI test-framework work or production interruption. |
 
-Keep the existing project/task/terminal/diff/merge/map features. Add no further diagram analysis, provider features or broad visual redesign for v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
+Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. Add no further diagram analysis or provider features for v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+
+- **Active October 12 UI revision:** user requests proper button margins/hit targets, automatic All Projects framing, intuitive legacy project recovery, blank-map deselection, Escape dismissal, Return submission, and a cohesive native IDE presentation. Observable result: these flows work in a reviewed private build with retained task text and unchanged repository/session ownership. Checks: affected Core/model/identity tests, native composer keyboard probe, app build, bounded private UI pass and fresh independent Sol / High review. Standing campaign override applies; parent model/effort unverified. Publication/notarization stays deferred until this source is accepted.
 
 - **Phase:** R1 cleanup implementation/review is integrated; final source-bound backend checks passed; notarization and manual acceptance remain. The user resumed after pausing; the goal tool still reports `paused` with no agent resume action, so do not claim its status changed or duplicate it.
 - **Checkout:** local `main`, reviewed backend source `907484b` includes R1/C2/R2/R3; reviewed mouse-wheel UI fix `e0ff5c9` is integrated. Xcode `atlas → My Mac` / Cmd-R builds this checkout into `build/XcodePlay`. Completed R1 task branch removed; no push, app launch or production interruption.

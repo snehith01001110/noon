@@ -192,3 +192,10 @@ private func attemptJSON(state: String, skipHooks: Bool = false, extra: String =
     #expect(!dirty.canMerge && dirty.notes == ["/repo has uncommitted changes to tracked files. Commit or stash them, then check again to merge."])
     #expect(try withDirty("false").canMerge && withDirty("null").canMerge)
 }
+
+@Test func projectFolderConfirmationIsBackwardCompatible() throws {
+    let old = try JSONValue.object(["id": .string("p"), "name": .string("Project"), "path": .string("/fixture")]).decode(ProjectRecord.self)
+    #expect(old.requiresFolderConfirmation == nil)
+    let legacy = try JSONValue.object(["id": .string("p"), "name": .string("Project"), "path": .string("/fixture"), "requires_folder_confirmation": .bool(true)]).decode(ProjectRecord.self)
+    #expect(legacy.requiresFolderConfirmation == true)
+}

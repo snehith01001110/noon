@@ -521,8 +521,8 @@ impl Database {
     pub fn snapshot(&self) -> Result<Value> {
         let mut stmt = self
             .0
-            .prepare("SELECT id,name,path FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id) ORDER BY rowid")?;
-        let projects: Vec<Value> = stmt.query_map([], |r| Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"path":r.get::<_,String>(2)?})))?.collect::<Result<_,_>>()?;
+            .prepare("SELECT id,name,path,NOT EXISTS(SELECT 1 FROM metadata WHERE key='repository_identity:' || projects.id) FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id) ORDER BY rowid")?;
+        let projects: Vec<Value> = stmt.query_map([], |r| Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"path":r.get::<_,String>(2)?,"requires_folder_confirmation":r.get::<_,bool>(3)?})))?.collect::<Result<_,_>>()?;
         let mut stmt = self.0.prepare(
             "SELECT id,project_id,title,provider,created_at FROM drafts WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || drafts.project_id) ORDER BY created_at DESC",
         )?;

@@ -81,7 +81,24 @@ final class WorkspaceModel: ObservableObject {
     var dockSessions: [SessionRecord] { WorkspaceQueries.dockSessions(in: sessions) }
     var historySessions: [SessionRecord] { WorkspaceQueries.historySessions(in: sessions) }
 
-    func focus(_ scope: CanvasScope) { state.canvasScope = scope; persistLayout(); onPresentationChange?() }
+    @Published private(set) var focusRevision = 0
+    func focus(_ scope: CanvasScope) {
+        // Scope navigation is an explicit request to frame that project/overview.
+        // A graph selection from the previous scope must not steal the camera.
+        switch state.selection {
+        case .area, .dependency, .declaredRelationship: select(.none)
+        case .session, .none: break
+        }
+        state.canvasScope = scope
+        focusRevision &+= 1
+        persistLayout(); onPresentationChange?()
+    }
+    func clearMapSelection() {
+        switch state.selection {
+        case .area, .dependency, .declaredRelationship: select(.none)
+        case .session, .none: break
+        }
+    }
     func select(_ selection: WorkspaceSelection) {
         state.selection = selection
         switch selection {
