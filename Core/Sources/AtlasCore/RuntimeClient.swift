@@ -31,6 +31,17 @@ public final class RuntimeClient: @unchecked Sendable {
     // ID -> normalized session UUID. Keep the reservation after local timeout
     // until the real response arrives; neither navigation nor retries can replay.
     private var workspaceRequestSessions: [String: String] = [:]
+    private struct InspectionRequest: Hashable {
+        let method: String
+        let params: Data
+    }
+    // These read-only methods use the runtime's bounded inspection workers.
+    // Keep reservations until the wire response, including after a local timeout.
+    private static let inspectionMethods: Set<String> = [
+        "project.map", "project.graph", "project.graph.files", "project.graph.evidence",
+        "session.changes", "session.diff", "session.integration.preflight",
+    ]
+    private var inspectionRequests: [String: InspectionRequest] = [:]
 
     public init(executable: URL, dataDirectory: URL) throws {
         process.executableURL = executable
@@ -82,6 +93,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 guard response.version == 1 else { throw RuntimeFailure("Incompatible runtime protocol \(response.version)") }
                 if response.id == activityRequestID { activityRequestID = nil }
                 workspaceRequestSessions.removeValue(forKey: response.id)
+                inspectionRequests.removeValue(forKey: response.id)
                 guard let continuation = pending.removeValue(forKey: response.id) else { continue }
                 if let error = response.error { continuation.resume(throwing: RuntimeFailure(error.message, code: error.code)) }
                 else if let result = response.result { continuation.resume(returning: result) }
@@ -96,6 +108,7 @@ public final class RuntimeClient: @unchecked Sendable {
         pending.removeAll()
         activityRequestID = nil
         workspaceRequestSessions.removeAll()
+        inspectionRequests.removeAll()
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
         cleanupPreviewAvailable = false
         cleanupAvailable = false
@@ -108,19 +121,34 @@ public final class RuntimeClient: @unchecked Sendable {
         let cleanupPreview = method == "session.workspace.cleanup.preview"
         let cleanupCommit = method == "session.workspace.cleanup.commit"
         let admittedWorkspace = workspaceOperation != nil || cleanupPreview || cleanupCommit
-        if admittedWorkspace, (!timeout.isFinite || timeout <= 0) {
-            throw RuntimeFailure("Workspace request timeout must be finite and positive.")
+        let admittedInspection = Self.inspectionMethods.contains(method)
+        if admittedWorkspace || admittedInspection, (!timeout.isFinite || timeout <= 0) {
+            throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
         var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
         bytes.append(10)
         guard bytes.count <= 65536 else { throw RuntimeFailure("Request exceeds 64 KiB") }
         let frame = bytes
+        let inspection: InspectionRequest?
+        if admittedInspection {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            inspection = InspectionRequest(method: method, params: try encoder.encode(params))
+        } else { inspection = nil }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Restart Atlas to reconnect.")); return }
                 if method == "activity.read", activityRequestID != nil {
                     continuation.resume(throwing: RuntimeFailure("Previous activity read is still pending.")); return
+                }
+                if let inspection {
+                    guard !inspectionRequests.values.contains(inspection) else {
+                        continuation.resume(throwing: RuntimeFailure("Previous repository inspection is still pending. Wait for its response before refreshing.")); return
+                    }
+                    guard inspectionRequests.count < 2 else {
+                        continuation.resume(throwing: RuntimeFailure("Two repository inspections are still pending. Terminal controls remain available.")); return
+                    }
                 }
                 var workspaceSession: String?
                 if admittedWorkspace {
@@ -149,10 +177,12 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 let expiredActivity = activityRequestID.map { pending[$0] == nil ? 1 : 0 } ?? 0
                 let expiredWorkspace = workspaceRequestSessions.keys.filter { pending[$0] == nil }.count
-                guard pending.count + expiredActivity + expiredWorkspace < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                let expiredInspection = inspectionRequests.keys.filter { pending[$0] == nil }.count
+                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
                 pending[id] = continuation
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
+                if let inspection { inspectionRequests[id] = inspection }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
                     catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
@@ -161,6 +191,8 @@ public final class RuntimeClient: @unchecked Sendable {
                     guard pending[id] != nil else { return }
                     if method == "activity.read" {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Activity read timed out; waiting for its response. Terminal controls remain available."))
+                    } else if admittedInspection {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedWorkspace {
                         let message = workspaceOperation == .inspect || cleanupPreview
                             ? "Workspace inspection timed out; waiting for its response. Terminal controls remain available."

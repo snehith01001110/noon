@@ -123,9 +123,20 @@ filesystem/Git validation runs inside its owned inspection job before the check.
 Graceful shutdown, parent EOF, SIGINT/SIGTERM and control/response errors cancel
 all admitted diagnostic scopes and prevent later child admission before serve
 exits. Cancellation targets only those unreaped diagnostic groups; session and
-merge ownership stay under their existing contracts. The two-slot limit and
-ordinary timeout behavior remain; shutdown cancellation does not adopt or alter
-workspace/history/baseline metadata.
+merge ownership stay under their existing contracts. Shutdown cancellation does
+not adopt or alter workspace/history/baseline metadata.
+
+The Swift bridge treats deadlines for `project.map`, `project.graph`,
+`project.graph.files`, `project.graph.evidence`, `session.changes`, `session.diff`
+and `session.integration.preflight` as local inspection failures. They do not
+close the runtime or stop sessions. At most two of these requests are outstanding
+on the wire, with duplicate method/parameter requests refused. A local deadline
+retains both reservations and global admission accounting until the response
+arrives; a late reply is discarded and releases its slot. Parameters are encoded
+with sorted object keys for duplicate detection. Deadlines must be finite and
+positive. Activity/workspace reservations retain their existing separate limits.
+EOF, protocol/write failure and ordinary control/handshake timeouts still close
+the bridge. No operation is cancelled, retried or repeated by this policy.
 
 At most eight sessions prepare/run at once. Workspace creation has a 45-second deadline. Request handling rejects a full control queue rather than allocating indefinitely. Runtime mutation methods are not a public plugin API and should remain reachable only over the app-owned pipes.
 
