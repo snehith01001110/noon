@@ -4,7 +4,7 @@
  "bin_table_version": 1,
  "options": {
   "profile": "overview",
-  "direction": "right"
+  "direction": "down"
  },
  "nodes": [
   {
@@ -49,13 +49,13 @@
    "id": "route:proxy->backend",
    "source": "service:proxy",
    "target": "service:backend",
-   "label_bin": "L120"
+   "label_bin": "L80"
   },
   {
    "id": "route:proxy->adminer",
    "source": "service:proxy",
    "target": "service:adminer",
-   "label_bin": "L120"
+   "label_bin": "L80"
   },
   {
    "id": "config:backend->db",

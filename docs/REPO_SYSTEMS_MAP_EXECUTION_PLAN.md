@@ -722,6 +722,10 @@ disambiguation with parent context, label text per relation family. Separate
 per-project canonical coordinates from all-projects packing (keep the existing
 packing for project placement). `OutlineModel`: the same hierarchy and
 relations as a tree for keyboard/VoiceOver. `OwnershipIndex`: path → entity.
+From SM02 ([decision](LAYOUT_ENGINE_DECISION.md)):
+- Overview scenes use direction `down`. In `right`, every label layer adds the
+  label's width, and the labelled FastAPI overview cannot fit 1100 pt wide.
+- Choose each label bin from the measured 12 pt text width plus a 4 pt inset.
 
 **Pass.** Every drawn item traces to canonical facts; aggregation loses nothing;
 hidden content is enumerable; source order, project UUIDs, sessions and

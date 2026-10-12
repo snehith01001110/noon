@@ -31,13 +31,6 @@ public struct NativeSceneLayout: SceneLayoutEngine {
         static let labelSearchSteps = 48
     }
 
-    private enum EdgePlan {
-        case sibling(source: Int, target: Int)
-        case selfLoop(Int)
-        /// One endpoint is a group containing the other; routed inside that group's frame.
-        case ancestor(group: Int)
-    }
-
     private struct Slot {
         var rank = 0
         var component = 0
@@ -56,14 +49,14 @@ public struct NativeSceneLayout: SceneLayoutEngine {
         var position: [GraphPoint]
         /// Port centers relative to their owner's frame, canonical port order.
         var portCenters: [[GraphPoint]]
-        var plans: [EdgePlan] = []
+        var plans: [SceneEdgePlacement.Kind] = []
         var container: [Int] = []
         var routes: [[GraphPoint]]
         var labels: [SceneRect?]
         var unplaced: [Int] = []
         var slots: [Slot]
-        /// Incoming minus outgoing edge ends per port; lookup only.
-        let portBalance: [String: Int]
+        /// Actual-space port sides from the shared assignment, per node.
+        let resolvedSides: [[ScenePortSide]]
 
         init(scene: ValidatedScene) {
             self.scene = scene
@@ -76,12 +69,7 @@ public struct NativeSceneLayout: SceneLayoutEngine {
             routes = Array(repeating: [], count: input.edges.count)
             labels = Array(repeating: nil, count: input.edges.count)
             slots = Array(repeating: Slot(), count: count)
-            var balance: [String: Int] = [:]
-            for edge in input.edges {
-                if let port = edge.sourcePort { balance[port, default: 0] -= 1 }
-                if let port = edge.targetPort { balance[port, default: 0] += 1 }
-            }
-            portBalance = balance
+            resolvedSides = scene.resolvedPortSides()
         }
 
         func flip(_ size: GraphSize) -> GraphSize { transposed ? GraphSize(width: size.height, height: size.width) : size }
@@ -112,51 +100,14 @@ public struct NativeSceneLayout: SceneLayoutEngine {
 
         // MARK: Edge planning
 
-        func chain(_ node: Int) -> [Int] {
-            var result = [node], current = node
-            while scene.parent[current] != -1 { current = scene.parent[current]; result.append(current) }
-            return result
-        }
-
         mutating func planEdges() {
-            for edge in input.edges {
-                let source = scene.nodeIndex[edge.source]!, target = scene.nodeIndex[edge.target]!
-                let sourceChain = chain(source), targetChain = chain(target)
-                if source == target {
-                    plans.append(.selfLoop(source)); container.append(scene.parent[source])
-                } else if targetChain.contains(source) {
-                    plans.append(.ancestor(group: source)); container.append(source)
-                } else if sourceChain.contains(target) {
-                    plans.append(.ancestor(group: target)); container.append(target)
-                } else {
-                    let targetContainers = targetChain.map { scene.parent[$0] }
-                    let common = sourceChain.map { scene.parent[$0] }.first { targetContainers.contains($0) } ?? -1
-                    let liftedSource = sourceChain.first { scene.parent[$0] == common }!
-                    let liftedTarget = targetChain.first { scene.parent[$0] == common }!
-                    plans.append(.sibling(source: liftedSource, target: liftedTarget)); container.append(common)
-                }
-            }
+            for placement in scene.edgePlacements() { plans.append(placement.kind); container.append(placement.container) }
         }
 
         // MARK: Ports and attachment
 
-        /// Layout-space side for each port. Declared sides are kept; unsided ports prefer the
-        /// side their edges flow through and spill to other sides when a bin's side is full.
-        func portSides(_ node: Int) -> [ScenePortSide] {
-            let ports = input.nodes[node].ports, bin = input.nodes[node].sizeBin
-            var sides = ports.map { $0.side.map(layoutSide) ?? .east }
-            var used = Array(repeating: 0, count: ScenePortSide.allCases.count)
-            func slot(_ side: ScenePortSide) -> Int { ScenePortSide.allCases.firstIndex(of: side)! }
-            for (index, port) in ports.enumerated() where port.side != nil { used[slot(sides[index])] += 1 }
-            for (index, port) in ports.enumerated() where port.side == nil {
-                let preferred: ScenePortSide = portBalance[port.id, default: 0] > 0 ? .west : .east
-                let order: [ScenePortSide] = [preferred, preferred == .east ? .west : .east, .south, .north]
-                // Validation guarantees the unsided ports fit somewhere on a bin.
-                let side = bin.flatMap { bin in order.first { used[slot($0)] < SceneBinTable.portCapacity(bin, layoutSide($0)) } } ?? preferred
-                sides[index] = side; used[slot(side)] += 1
-            }
-            return sides
-        }
+        /// Layout-space side for each port.
+        func portSides(_ node: Int) -> [ScenePortSide] { resolvedSides[node].map(layoutSide) }
 
         mutating func placePorts(_ node: Int) {
             let ports = input.nodes[node].ports

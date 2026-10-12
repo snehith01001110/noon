@@ -38,7 +38,10 @@ python3 scripts/test_graph_index.py
 python3 scripts/test_graph_groups.py
 python3 scripts/test_repository_coverage.py
 python3 scripts/test_scope_coverage.py
-ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" swift test --package-path Core
+swift build -c release --package-path Helpers/AtlasLayout
+swift test --package-path Helpers/AtlasLayout
+ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" ATLAS_LAYOUT_HELPER="${PWD}/Helpers/AtlasLayout/.build/release/atlas-layout" \
+  ATLAS_LAYOUT_ELK="${PWD}/Atlas/Resources/elk/elk.bundled.js" swift test --package-path Core
 bash scripts/test_layout_workspace.sh
 bash scripts/test_scene_canonical.sh
 bash scripts/test_graph_shell.sh

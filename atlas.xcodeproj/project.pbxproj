@@ -33,6 +33,7 @@
 		B00000000000000000000026 = {isa = PBXBuildFile; fileRef = F00000000000000000000026; };
 		B00000000000000000000027 = {isa = PBXBuildFile; fileRef = F00000000000000000000027; };
 		B00000000000000000000028 = {isa = PBXBuildFile; fileRef = F00000000000000000000028; };
+		B00000000000000000000029 = {isa = PBXBuildFile; fileRef = F00000000000000000000029; };
 /* End PBXBuildFile section */
 
 /* Begin PBXFileReference section */
@@ -62,6 +63,7 @@
 		F00000000000000000000026 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphAreaEditor.swift; sourceTree = "<group>"; };
 		F00000000000000000000027 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WorkspaceRecoveryModel.swift; sourceTree = "<group>"; };
 		F00000000000000000000028 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptEditor.swift; sourceTree = "<group>"; };
+		F00000000000000000000029 = {isa = PBXFileReference; lastKnownFileType = folder; name = elk; path = Resources/elk; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -70,7 +72,7 @@
 
 /* Begin PBXGroup section */
 		A00000000000000000000010 = {isa = PBXGroup; children = (A00000000000000000000011, F00000000000000000000008, F00000000000000000000009, A00000000000000000000014); sourceTree = "<group>"; };
-		A00000000000000000000011 = {isa = PBXGroup; children = (F00000000000000000000001, A00000000000000000000012, A00000000000000000000013, F00000000000000000000007); path = Atlas; sourceTree = "<group>"; };
+		A00000000000000000000011 = {isa = PBXGroup; children = (F00000000000000000000001, A00000000000000000000012, A00000000000000000000013, F00000000000000000000007, F00000000000000000000029); path = Atlas; sourceTree = "<group>"; };
 		A00000000000000000000012 = {isa = PBXGroup; children = (F00000000000000000000002, F00000000000000000000016, F00000000000000000000019, F00000000000000000000021, F00000000000000000000022, F00000000000000000000023, F00000000000000000000027); path = Models; sourceTree = "<group>"; };
 		A00000000000000000000013 = {isa = PBXGroup; children = (F00000000000000000000003, F00000000000000000000028, F00000000000000000000004, F00000000000000000000005, F00000000000000000000006, F00000000000000000000013, F00000000000000000000014, F00000000000000000000015, F00000000000000000000017, F00000000000000000000018, F00000000000000000000020, F00000000000000000000024, F00000000000000000000025, F00000000000000000000026); path = Views; sourceTree = "<group>"; };
 		A00000000000000000000014 = {isa = PBXGroup; children = (F00000000000000000000010); name = Products; sourceTree = "<group>"; };
@@ -81,7 +83,7 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = A00000000000000000000021;
 			packageProductDependencies = (E00000000000000000000001, E00000000000000000000002);
-            buildPhases = (A00000000000000000000006, A00000000000000000000003, A00000000000000000000004, A00000000000000000000005);
+            buildPhases = (A00000000000000000000006, A00000000000000000000007, A00000000000000000000003, A00000000000000000000004, A00000000000000000000005);
 			buildRules = ();
 			dependencies = ();
 			name = atlas;
@@ -110,7 +112,7 @@
 /* End PBXProject section */
 
 /* Begin PBXResourcesBuildPhase section */
-		A00000000000000000000005 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000007, B00000000000000000000008, B00000000000000000000009); runOnlyForDeploymentPostprocessing = 0; };
+		A00000000000000000000005 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000007, B00000000000000000000008, B00000000000000000000009, B00000000000000000000029); runOnlyForDeploymentPostprocessing = 0; };
 /* End PBXResourcesBuildPhase section */
 
 /* Begin PBXSourcesBuildPhase section */
@@ -119,6 +121,7 @@
 
 /* Begin PBXShellScriptBuildPhase section */
         A00000000000000000000006 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime"); name = "Build and embed Atlas runtime"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "\"${SRCROOT}/scripts/build-runtime.sh\""; };
+        A00000000000000000000007 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-layout"); name = "Build and embed layout helper"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = "\"${SRCROOT}/scripts/build-layout-helper.sh\""; };
 /* End PBXShellScriptBuildPhase section */
 /* Begin XCLocalSwiftPackageReference section */
         D00000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = Core; };

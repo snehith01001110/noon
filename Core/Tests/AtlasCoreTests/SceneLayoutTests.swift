@@ -91,7 +91,7 @@ private func expectError(_ matches: (SceneLayoutError) -> Bool, _ body: () throw
         #expect(geometry.edges.filter { $0.label != nil }.count == input.edges.filter { $0.labelBin != nil }.count)
 
         var down = input
-        down.options.direction = .down
+        down.options.direction = input.options.direction == .right ? .down : .right
         let transposed = try NativeSceneLayout.layout(down)
         try SceneValidator.validate(transposed, for: down)
         #expect(transposed.viewKey.inputDigest != geometry.viewKey.inputDigest)
@@ -322,14 +322,14 @@ private func expectError(_ matches: (SceneLayoutError) -> Bool, _ body: () throw
         (mutate { let last = $0.edges[proxyRoute].sections[0].count - 1; $0.edges[proxyRoute].sections[0][last] = GraphPoint(x: 20, y: 20) },
          { $0 == .detachedEndpoint(edge: "route:proxy->backend", end: "target") }),
         (mutate { $0.edges[proxyRoute].label = nil }, { if case .geometryMismatch = $0 { true } else { false } }),
-        (mutate { $0.edges[proxyRoute].label!.width = 80 }, { if case .geometryMismatch = $0 { true } else { false } }),
+        (mutate { $0.edges[proxyRoute].label!.width = 100 }, { if case .geometryMismatch = $0 { true } else { false } }),
         (mutate { $0.edges[proxyRoute].sections = [] }, { if case .geometryMismatch = $0 { true } else { false } }),
         (mutate { $0.edges[proxyRoute].sections[0] = [$0.edges[proxyRoute].sections[0][0]] }, { if case .geometryMismatch = $0 { true } else { false } }),
         (mutate { let first = $0.edges[proxyRoute].sections[0][0]; $0.edges[proxyRoute].sections[0] = Array(repeating: first, count: 257) },
          { if case .geometryMismatch = $0 { true } else { false } }),
         (mutate { $0.edges[1].id = $0.edges[0].id }, { if case .geometryMismatch = $0 { true } else { false } }),
         (mutate { $0.viewKey.inputDigest = "sha256:00" }, { $0 == .geometryMismatch(path: "view_key.input_digest", reason: "different input") }),
-        (mutate { $0.viewKey.direction = .down }, { if case .geometryMismatch(path: "view_key", _) = $0 { true } else { false } }),
+        (mutate { $0.viewKey.direction = $0.viewKey.direction == .right ? .down : .right }, { if case .geometryMismatch(path: "view_key", _) = $0 { true } else { false } }),
     ]
     for (geometry, matches) in cases { expectError(matches) { try SceneValidator.validate(geometry, for: input) } }
 
