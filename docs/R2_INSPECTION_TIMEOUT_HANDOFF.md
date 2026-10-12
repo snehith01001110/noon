@@ -59,13 +59,32 @@ Commands below run from `build/ReleaseReadinessWorktree`.
 
 ## Remaining gates
 
-Fresh source review and local integration are pending at this freeze. Native app
-build/signature, full final-candidate backend/migration gate, authenticated
-Claude/Codex/UI acceptance, notarization and install/upgrade remain pending.
-Core compilation/tests verify the affected library; no new app artifact is claimed.
-Only about 282 MiB of disk space remained after the Core build; a new native/Release
-build needs disk headroom. No unrelated build caches or other-agent artifacts were
-deleted. The cause of original slow real-provider launches and Git/map commands
+Frozen source `2d6b37a` passed fresh independent source review with no blocking
+findings (`build/ReleaseReadinessReview/review.md`) and was fast-forwarded onto
+local main. The reviewer inspected the diff and source-bound logs; no repeated
+suite or build was needed. The configured reviewer setup was Sol / High; the
+reviewer did not claim independently observed model/effort metadata.
+
+After review/integration, the incremental private native build passed:
+`xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug
+-derivedDataPath build/UIRevision/DerivedData
+PRODUCT_BUNDLE_IDENTIFIER=dev.thenoonlight.atlas.ui-revision build` (exit 0,
+`build/ReleaseReadiness-native-build.log`).
+`codesign --verify --deep --strict --all-architectures` passed (exit 0).
+App executable SHA256: `9d17b8c15eb12bc750536b9169645710a1c00066a4b708171a8308c6c5fbfa8b`;
+embedded runtime SHA256: `ffdee1ae4c36ecc95de7f72cb59ede1d7f311e1dbe50ef0b1e3513ebd1e1f9eb`.
+The app is `build/UIRevision/DerivedData/Build/Products/Debug/Atlas.app`.
+The prior private app was preserved by APFS clone as
+`build/ReleaseReadinessPreviousUI.app`. No app launch occurred. Concurrent
+systems-map documentation edits remained untouched and were not accepted as
+shipping implementation. The private build contains current working-tree docs;
+it is not a frozen distribution candidate.
+
+The session-owned isolated Core compiler cache was reclaimed after review
+(about 106 MiB). Disk headroom after the private build was about 327 MiB.
+No unrelated build caches or other-agent artifacts were deleted.
+Full final-candidate backend/migration gate, authenticated Claude/Codex/UI
+acceptance, notarization and install/upgrade remain pending. The cause of original slow real-provider launches and Git/map commands
 remains unresolved; containing their bridge timeout consequence does not diagnose
 those causes. No app/provider was launched, no user session stopped, and no push
 or publication occurred. All shell processes/data here are disposable test fixtures.
