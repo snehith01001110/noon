@@ -166,7 +166,7 @@ critic added two minor findings. Every confirmed finding was repaired; none was 
   string was built before being rejected.
 - **Engine grid scaling:** `SceneGrid` stores large rectangles in 8,192 pt coarse
   cells. Before the fix, a 2,000-card nested group cost about 0.5 GB RSS; the same
-  shape now runs in 0.48 s in the debug suite.
+  shape now runs in 0.37 s in the debug suite.
 - **Ports (critic):** a port may not cover another card or another node's port,
   and may not leave its owner's group. Labels may not cover ports. The native
   engine inflates its obstacles by half a port. Ports of the same node may still
