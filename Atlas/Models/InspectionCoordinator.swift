@@ -32,6 +32,7 @@ struct SelectedGraphEvidence {
     var loaded = false
     var error: String?
     var cost = 0
+    var requiresOverviewRefresh = false
 }
 
 /// All repository inspection work enters one queue. Snapshot, terminal I/O and
@@ -53,6 +54,13 @@ final class InspectionCoordinator: ObservableObject {
     private var activityRecoveryGeneration: UInt64 = 0
     private var recoveredActivityGeneration: UInt64 = 0
     private var activityRecoveryJobs: [InspectionKey: String] = [:]
+    private struct EvidenceRecovery {
+        let projectID: String
+        let edgeID: String
+        var overviewAdmitted = false
+    }
+    private var evidenceRecovery: EvidenceRecovery?
+    private static let expiredEvidenceMessage = "Graph generation expired or unavailable; refresh the overview before paging"
     var activityRecoveryToken: UInt64? {
         activityRecoveryGeneration > recoveredActivityGeneration ? activityRecoveryGeneration : nil
     }
@@ -109,6 +117,7 @@ final class InspectionCoordinator: ObservableObject {
     func shutdown() {
         activityStopped = true; activityLoader = nil
         activityRecoveryJobs.removeAll()
+        evidenceRecovery = nil
         ticker?.cancel(); ticker = nil; queue.shutdown()
     }
 
@@ -253,6 +262,10 @@ final class InspectionCoordinator: ObservableObject {
 
     func refreshGraph(projectID: String) {
         guard projectIDs.contains(projectID) else { return }
+        if let evidence, evidence.projectID == projectID, evidence.requiresOverviewRefresh {
+            beginEvidenceRecovery()
+            return
+        }
         queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected, force: true)
     }
     func regroupGraph(projectID: String) {
@@ -295,6 +308,10 @@ final class InspectionCoordinator: ObservableObject {
     /// One timer calls this; redraws do not create tasks or queues.
     func tick(now: Date = Date()) {
         pumpActivityRecovery()
+        pumpEvidenceRecovery()
+        // A selected page rejected while its obsolete same-key RPC still held
+        // a slot must be admitted after that RPC closes, even without a result.
+        syncEvidence()
         if let id = selectedSessionID, eligibleSessionIDs.contains(id), let session = sessions.first(where: { $0.id == id }) {
             schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
@@ -385,6 +402,20 @@ final class InspectionCoordinator: ObservableObject {
                     queue.invalidate { if case .files(let page) = $0 { return page.projectID == id && page.revision != graph.revision }; return false }
                     workspace.updateGraph(graph)
                 }
+                if let recovery = evidenceRecovery, recovery.projectID == id, recovery.overviewAdmitted,
+                   recoveryMatchesSelection(recovery) {
+                    evidenceRecovery = nil
+                    if let staleError {
+                        var value = SelectedGraphEvidence(projectID: id, revision: graph.revision, edgeID: recovery.edgeID)
+                        value.error = staleError; value.requiresOverviewRefresh = true
+                        evidence = value
+                    } else {
+                        // A recreated immutable generation can have the same content
+                        // revision. Restart its pages and cursors in either case.
+                        evidence = SelectedGraphEvidence(projectID: id, revision: graph.revision, edgeID: recovery.edgeID)
+                        queue.invalidate { if case .evidence = $0 { return true }; return false }
+                    }
+                }
             case .changes(let id):
                 finalRefreshIDs.remove(id)
                 let value = try json.decode(WorkspaceChanges.self)
@@ -414,6 +445,7 @@ final class InspectionCoordinator: ObservableObject {
         syncEvidence()
         trimCaches()
         rebuildAttributions()
+        pumpEvidenceRecovery()
     }
 
     private func evidenceMatches(_ key: GraphEvidenceKey) -> Bool {
@@ -423,8 +455,24 @@ final class InspectionCoordinator: ObservableObject {
         return false
     }
     private func syncEvidence() {
+        if let recovery = evidenceRecovery, !recoveryMatchesSelection(recovery) { evidenceRecovery = nil }
         guard case .dependency(let project, let edge) = workspace.state.selection,
-              let graph = graphs[project]?.snapshot, graph.edges.contains(where: { $0.id == edge }) else {
+              projectIDs.contains(project),
+              graphs[project]?.snapshot.map({ $0.edges.contains(where: { $0.id == edge }) }) ?? true else {
+            evidenceRecovery = nil
+            if evidence != nil { evidence = nil }
+            queue.invalidate { if case .evidence = $0 { return true }; return false }
+            return
+        }
+        // No page may race the explicitly requested restoring overview.
+        guard evidenceRecovery == nil else { return }
+        // A background overview does not fulfill the user's failed recovery
+        // request. Retain its visible error until Retry/Refresh explicitly
+        // restores this relationship, including across a revision change or
+        // eviction of its cached overview. Missing cache data is not removal.
+        if let value = evidence, value.projectID == project, value.edgeID == edge,
+           value.requiresOverviewRefresh { return }
+        guard let graph = graphs[project]?.snapshot else {
             if evidence != nil { evidence = nil }
             queue.invalidate { if case .evidence = $0 { return true }; return false }
             return
@@ -436,11 +484,39 @@ final class InspectionCoordinator: ObservableObject {
         if evidence?.loaded == false && evidence?.error == nil { loadMoreEvidence() }
     }
     func loadMoreEvidence() {
-        guard let value = evidence, !value.loaded || value.nextCursor != nil, value.error == nil else { return }
+        guard evidenceRecovery == nil, let value = evidence, !value.loaded || value.nextCursor != nil, value.error == nil else { return }
         let key = GraphEvidenceKey(projectID: value.projectID, revision: value.revision, edgeID: value.edgeID, cursor: value.nextCursor)
         queue.enqueue(.evidence(key), projectID: value.projectID, priority: .selected)
     }
-    func retryEvidence() { evidence?.error = nil; loadMoreEvidence() }
+    func retryEvidence() {
+        if evidence?.requiresOverviewRefresh == true { beginEvidenceRecovery() }
+        else { evidence?.error = nil; loadMoreEvidence() }
+    }
+    private func recoveryMatchesSelection(_ recovery: EvidenceRecovery) -> Bool {
+        projectIDs.contains(recovery.projectID) &&
+            workspace.state.selection == .dependency(projectID: recovery.projectID, edgeID: recovery.edgeID)
+    }
+    private func beginEvidenceRecovery() {
+        guard evidenceRecovery == nil, let evidence else { return }
+        let recovery = EvidenceRecovery(projectID: evidence.projectID, edgeID: evidence.edgeID)
+        guard recoveryMatchesSelection(recovery) else { return }
+        evidenceRecovery = recovery
+        queue.invalidate { if case .evidence = $0 { return true }; return false }
+        pumpEvidenceRecovery()
+    }
+    private func pumpEvidenceRecovery() {
+        guard var recovery = evidenceRecovery else { return }
+        guard recoveryMatchesSelection(recovery) else { evidenceRecovery = nil; return }
+        guard !recovery.overviewAdmitted else { return }
+        let key = InspectionKey.graph(recovery.projectID)
+        // Forced admission supersedes an older running generation; coalescing
+        // upgrades a pending overview to a real refresh. Rejected admissions
+        // remain here until existing result/timer progress frees queue capacity.
+        if queue.enqueue(key, projectID: recovery.projectID, priority: .selected, force: true) || queue.isPending(key) {
+            recovery.overviewAdmitted = true
+            evidenceRecovery = recovery
+        }
+    }
     private func publishEvidence(_ page: GraphEvidencePage, key: GraphEvidenceKey, cost: Int) throws {
         guard evidenceMatches(key), var value = evidence, page.projectID == key.projectID,
               page.revision == key.revision, page.edgeID == key.edgeID, key.cursor == value.nextCursor else {
@@ -512,11 +588,19 @@ final class InspectionCoordinator: ObservableObject {
             record.cost -= record.errorCost
             record.error = message; record.errorCost = message.utf8.count * 3
             record.cost += record.errorCost; graphs[id] = record
+            if let recovery = evidenceRecovery, recovery.projectID == id, recovery.overviewAdmitted,
+               recoveryMatchesSelection(recovery) {
+                evidenceRecovery = nil
+                evidence?.error = message
+            }
         case .changes(let id): reviews.failChanges(sessionID: id, error: RuntimeFailure(message))
         case .diff(let id, let fileID): reviews.failDiff(sessionID: id, fileID: fileID, error: RuntimeFailure(message))
         case .integration(let id): reviews.failIntegration(sessionID: id, error: RuntimeFailure(message))
         case .evidence(let page):
-            if evidenceMatches(page) { evidence?.error = message }
+            if evidenceMatches(page) {
+                evidence?.error = message
+                evidence?.requiresOverviewRefresh = (error as? RuntimeFailure)?.message == Self.expiredEvidenceMessage
+            }
         case .files(let page):
             var membership = memberships[page.projectID] ?? ProjectMembership(revision: page.revision)
             let previousErrorCost = (membership.errors[page.areaID]?.utf8.count ?? 0) * 3

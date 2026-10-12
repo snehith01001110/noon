@@ -179,13 +179,23 @@ private actor FixtureActivityLoader: ActivityLoading {
 
 @main struct InspectionCoordinatorFixture {
     @MainActor static func main() async throws {
+        do { try await evidenceRecoveryFixtures() }
+        catch {
+            if ProcessInfo.processInfo.environment["ATLAS_A22_EXPECT_FAILURE"] == "1" {
+                FileHandle.standardError.write(Data("EXPECTED_A22_CONTROL: \(error)\n".utf8)); exit(73)
+            }
+            throw error
+        }
         try await editorDismissalMembership()
         try await queueFixtures()
         try await cacheFixtures()
         try await activityFixtures()
         try await activityRecoveryAdmissionFixture()
         try await integrationFixtures()
-        if let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] { try await realRuntimeFixture(binary) }
+        if let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] {
+            try await realEvidenceRecoveryFixture(binary)
+            try await realRuntimeFixture(binary)
+        }
         else { print("SKIP real runtime responsiveness: set ATLAS_RUNTIME") }
     }
 
@@ -673,4 +683,427 @@ private actor FixtureActivityLoader: ActivityLoading {
             throw error
         }
     }
+}
+
+
+private let expiryMessage = "Graph generation expired or unavailable; refresh the overview before paging"
+private func recoveryGraph(_ id: String, revision: String, edges: [String]) -> JSONValue {
+    guard case .object(var fields) = graph(id, revision: revision, logical: true) else { fatalError() }
+    fields["edges"] = .array(edges.map { .object(["id": .string($0), "source_area_id": .string("old"),
+        "target_area_id": .string("new"), "kind": .string("dependency"), "evidence_count": .number(2), "evidence_sample": .array([])]) })
+    return .object(fields)
+}
+private func recoveryPage(_ key: GraphEvidenceKey, partial: Bool) -> JSONValue {
+    let ids = partial ? (key.cursor == nil ? ["one"] : ["two"]) : ["one", "two"]
+    return .object(["schema_version": .number(1), "project_id": .string(key.projectID), "revision": .string(key.revision),
+        "edge_id": .string(key.edgeID), "total_count": .number(2), "next_cursor": partial && key.cursor == nil ? .string("more") : .null,
+        "evidence": .array(ids.map { .object(["id": .string($0), "source_file_id": .string("file:\(key.projectID):YQ"),
+            "target_file_id": .string("file:\(key.projectID):Yg"), "import_specifier": .string("./b"), "resolver_kind": .string("fixture")]) })])
+}
+private actor RecoveryLoader: InspectionLoading {
+    var revision = "r1", edges = ["link", "other"]
+    var resident = true, partial = false
+    var graphError: String?, pageError: String?, staleError: String?
+    var holdNext: Set<InspectionKey> = []
+    var waiting: [InspectionKey: [CheckedContinuation<Void, Never>]] = [:]
+    var history: [(InspectionKey, Bool)] = []
+    func expire() { resident = false }
+    func configure(revision: String? = nil, partial: Bool? = nil, graphError: String? = nil, pageError: String? = nil) {
+        if let revision { self.revision = revision }; if let partial { self.partial = partial }
+        self.graphError = graphError; self.pageError = pageError
+    }
+    func stale(_ message: String?) { staleError = message }
+    func removeEdge() { edges = [];revision = "r2" }
+    func hold(_ key: InspectionKey) { holdNext.insert(key) }
+    func release(_ key: InspectionKey) {
+        if var values = waiting[key], !values.isEmpty {
+            let first = values.removeFirst();waiting[key] = values;first.resume()
+        }
+    }
+    func calls() -> [(InspectionKey, Bool)] { history }
+    func inspect(_ key: InspectionKey) async throws -> JSONValue { try await inspect(key, refresh: false) }
+    func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue {
+        history.append((key, refresh))
+        let value: JSONValue, error: String?
+        switch key {
+        case .graph(let id):
+            var result = recoveryGraph(id, revision: revision, edges: edges)
+            if let staleError, case .object(var fields) = result {
+                fields["index_state"] = .object(["state": .string("stale"), "error": .string(staleError),
+                    "watching": .bool(false), "recovered_from_disk": .bool(false)])
+                result = .object(fields)
+            }
+            value = result; error = graphError
+        case .evidence(let page): value = recoveryPage(page, partial: partial); error = pageError ?? (resident ? nil : expiryMessage)
+        case .changes(let id): value = changes(id); error = nil
+        default: value = .null; error = "Unexpected recovery fixture request"
+        }
+        if holdNext.remove(key) != nil { await withCheckedContinuation { waiting[key, default: []].append($0) } }
+        if let error { throw RuntimeFailure(error) }
+        if case .graph = key { resident = true }
+        return value
+    }
+}
+@MainActor private func recoveryStarted(_ loader: RecoveryLoader, _ key: InspectionKey, count: Int = 1) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while await loader.calls().filter({ $0.0 == key }).count < count {
+        try check(ContinuousClock.now < deadline, "recovery request did not start")
+        try await Task.sleep(for: .milliseconds(2))
+    }
+}
+@MainActor private func recoverySetup(_ loader: RecoveryLoader, projects: Set<String> = ["p"]) async throws -> (WorkspaceModel, InspectionCoordinator) {
+    let workspace = WorkspaceModel(), coordinator = InspectionCoordinator(workspace: workspace, reviews: SessionReviewModel(), loader: loader)
+    workspace.onPresentationChange = { coordinator.syncSelection() }
+    workspace.update(projectIDs: projects, sessions: []); coordinator.update(projectIDs: projects, sessions: [])
+    try await idle(coordinator.queue)
+    return (workspace, coordinator)
+}
+@MainActor private func expiredSelection(_ loader: RecoveryLoader, _ workspace: WorkspaceModel, _ coordinator: InspectionCoordinator) async throws {
+    await loader.expire(); workspace.select(.dependency(projectID: "p", edgeID: "link"))
+    try await idle(coordinator.queue); try check(coordinator.evidence?.error == expiryMessage, "expiry control did not fail")
+}
+@MainActor private func recovered(_ coordinator: InspectionCoordinator, revision: String = "r1") throws {
+    try check(coordinator.evidence?.error == nil && coordinator.evidence?.loaded == true &&
+              coordinator.evidence?.revision == revision && coordinator.evidence?.records.map(\.id) == ["one", "two"],
+              "explicit expiry recovery did not restart exact evidence")
+}
+@MainActor private func evidenceRecoveryFixtures() async throws {
+    for revision in ["r1", "r2"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader)
+        defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        await loader.configure(revision: revision)
+        let before = await loader.calls().count
+        coordinator.retryEvidence(); try await idle(coordinator.queue)
+        try recovered(coordinator, revision: revision)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(added.count == 2 && added[0].0 == .graph("p") && added[0].1 &&
+                  added[1].0 == .evidence(GraphEvidenceKey(projectID: "p", revision: revision, edgeID: "link", cursor: nil)),
+                  "Retry did not restore overview before accepted-revision first page")
+        try check(workspace.state.selection == .dependency(projectID: "p", edgeID: "link") && workspace.sessions.isEmpty,
+                  "recovery changed selection or sessions")
+        print("PASS expired evidence recovery: \(revision)")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader)
+        defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        coordinator.refreshGraph(projectID: "p"); try await idle(coordinator.queue); try recovered(coordinator)
+        print("PASS expired evidence recovery: explicit map refresh")
+    }
+    do {
+        let loader = RecoveryLoader(); await loader.configure(partial: true)
+        let (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        workspace.select(.dependency(projectID: "p", edgeID: "link")); try await idle(coordinator.queue)
+        try check(coordinator.evidence?.records.map(\.id) == ["one"] && coordinator.evidence?.nextCursor == "more", "partial control absent")
+        await loader.expire(); coordinator.loadMoreEvidence(); try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == expiryMessage, "partial expiry absent")
+        await loader.configure(partial: false)
+        coordinator.retryEvidence(); try await idle(coordinator.queue); try recovered(coordinator)
+        print("PASS expired evidence recovery: partial records and cursor reset")
+    }
+    do {
+        let loader = RecoveryLoader(); await loader.configure(pageError: "Ordinary page unavailable")
+        let (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        workspace.select(.dependency(projectID: "p", edgeID: "link")); try await idle(coordinator.queue)
+        await loader.configure();let before = await loader.calls().count
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(added.count == 1 && !added[0].1, "ordinary page error caused overview scan")
+        print("PASS evidence recovery: ordinary error stays page-only")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        await loader.configure(graphError: "Overview unavailable")
+        coordinator.retryEvidence();try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == "Overview unavailable", "overview failure not visible")
+        let before = await loader.calls().count
+        coordinator.tick();try await idle(coordinator.queue)
+        let afterTick = await loader.calls().count
+        try check(afterTick == before, "overview failure caused endless retry")
+        await loader.configure();coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        print("PASS expired evidence recovery: visible overview failure and explicit retry")
+    }
+    for revision in ["r1", "r2"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        await loader.configure(revision: revision);await loader.stale("Index refresh failed")
+        let before = await loader.calls().count
+        coordinator.retryEvidence();try await idle(coordinator.queue)
+        let after = await loader.calls().count
+        try check(coordinator.evidence?.error == "Index refresh failed" && after == before + 1 &&
+                  coordinator.evidence?.revision == revision, "stale overview incorrectly restarted evidence")
+        await loader.stale(nil);coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator, revision: revision)
+        print("PASS expired evidence recovery: stale overview \(revision) remains visible until explicit retry")
+    }
+    for failure in ["failed", "stale"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        if failure == "failed" { await loader.configure(graphError: "Overview retry failed") }
+        else { await loader.stale("Overview retry stale") }
+        coordinator.retryEvidence();try await idle(coordinator.queue)
+        let expectedError = coordinator.evidence?.error
+        try check(expectedError != nil, "background recovery failure control absent")
+        await loader.configure(revision: "r2");await loader.stale(nil)
+        let before = await loader.calls().count
+        coordinator.tick(now: Date().addingTimeInterval(6));try await idle(coordinator.queue)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(coordinator.graphs["p"]?.snapshot?.revision == "r2" && coordinator.evidence?.error == expectedError &&
+                  !added.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                  "background revision silently cleared explicit recovery failure")
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator, revision: "r2")
+        print("PASS expired evidence recovery: background revision retains \(failure) error until Retry")
+    }
+    for failure in ["failed", "stale"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        if failure == "failed" { await loader.configure(graphError: "Overview retry failed") }
+        else { await loader.stale("Overview retry stale") }
+        coordinator.retryEvidence();try await idle(coordinator.queue)
+        let expectedError = coordinator.evidence?.error
+        try check(expectedError != nil && coordinator.evidence?.requiresOverviewRefresh == true,
+                  "cache recovery failure control absent")
+        await loader.configure();await loader.stale(nil)
+        let projects = Set(["p"] + (0..<32).map { String(format: "z%02d", $0) })
+        workspace.update(projectIDs: projects, sessions: []);coordinator.update(projectIDs: projects, sessions: [])
+        try await idle(coordinator.queue)
+        try check(coordinator.graphs.count == 32 && coordinator.graphs["p"] == nil &&
+                  workspace.state.selection == .dependency(projectID: "p", edgeID: "link"),
+                  "selected overview cache eviction control absent")
+        let before = await loader.calls().count
+        coordinator.tick();try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == expectedError && coordinator.evidence?.requiresOverviewRefresh == true,
+                  "cache eviction silently cleared explicit recovery failure")
+        coordinator.tick(now: Date().addingTimeInterval(6));try await idle(coordinator.queue)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(coordinator.evidence?.error == expectedError &&
+                  !added.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                  "cache reload silently resumed paging without explicit Retry")
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        try check(coordinator.graphs.count <= 32 && coordinator.queue.maximumObservedInFlight <= 2 && workspace.sessions.isEmpty,
+                  "cache recovery exceeded existing bounds or created sessions")
+        print("PASS expired evidence recovery: cache eviction retains \(failure) error until Retry")
+    }
+    for outcome in ["success", "failed", "stale", "edge removed"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        if outcome == "failed" { await loader.configure(graphError: "Held overview failed") }
+        else if outcome == "stale" { await loader.stale("Held overview stale") }
+        else if outcome == "edge removed" { await loader.removeEdge() }
+        await loader.hold(.graph("p"));coordinator.retryEvidence();try await recoveryStarted(loader, .graph("p"), count: 2)
+        let before = await loader.calls().count
+        let projects = Set(["p"] + (0..<32).map { String(format: "z%02d", $0) })
+        workspace.update(projectIDs: projects, sessions: []);coordinator.update(projectIDs: projects, sessions: [])
+        let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+        while coordinator.queue.pendingCount > 0 || coordinator.queue.inFlightCount > 1 {
+            try check(ContinuousClock.now < deadline, "held recovery cache eviction did not drain unrelated work")
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        try check(coordinator.graphs.count == 32 && coordinator.graphs["p"] == nil,
+                  "in-flight recovery cache eviction control absent")
+        coordinator.tick()
+        try await Task.sleep(for: .milliseconds(10))
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(coordinator.evidence?.error == expiryMessage && coordinator.evidence?.requiresOverviewRefresh == true &&
+                  !added.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                  "cache eviction revoked in-flight recovery or raced its page")
+        await loader.release(.graph("p"));try await idle(coordinator.queue)
+        if outcome == "success" { try recovered(coordinator) }
+        else {
+            let completed = Array(await loader.calls().dropFirst(before))
+            try check(!completed.contains(where: { if case .evidence = $0.0 { true } else { false } }),
+                      "held unsuccessful overview resumed paging")
+            if outcome == "edge removed" { try check(coordinator.evidence == nil, "known edge removal retained recovery") }
+            else {
+                let expectedError = outcome == "failed" ? "Held overview failed" : "Held overview stale"
+                try check(coordinator.evidence?.error == expectedError && coordinator.evidence?.requiresOverviewRefresh == true,
+                          "held unsuccessful overview lost its completed error")
+                await loader.configure();await loader.stale(nil)
+                coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+            }
+        }
+        try check(coordinator.queue.maximumObservedInFlight <= 2 && coordinator.graphs.count <= 32,
+                  "held recovery exceeded existing bounds")
+        print("PASS expired evidence recovery: in-flight overview cache eviction \(outcome)")
+    }
+    for message in ["Unrelated diagnostic quoting: " + expiryMessage, expiryMessage + "; another problem", "Generation expired", "Ordinary unavailable page"] {
+        let loader = RecoveryLoader();await loader.configure(pageError: message)
+        let (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        workspace.select(.dependency(projectID: "p", edgeID: "link"));try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == message, "quoted error control absent")
+        await loader.configure();let before = await loader.calls().count
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        let added = Array(await loader.calls().dropFirst(before))
+        try check(added.count == 1 && !added.contains(where: { if case .graph = $0.0 { true } else { false } }),
+                  "unrelated diagnostic triggered overview recovery")
+        print("PASS evidence recovery: nonexact diagnostic stays page-only")
+    }
+    for change in ["other", "none", "remove", "edge removed"] {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        if change == "edge removed" { await loader.removeEdge() }
+        await loader.hold(.graph("p"));let before = await loader.calls().count
+        coordinator.retryEvidence();try await recoveryStarted(loader, .graph("p"), count: 2)
+        for _ in 0..<12 { coordinator.retryEvidence() }
+        let afterRepeated = await loader.calls().count
+        try check(afterRepeated == before + 1, "repeated Retry did not coalesce")
+        if change == "other" { workspace.select(.dependency(projectID: "p", edgeID: "other"));try await Task.sleep(for: .milliseconds(10)) }
+        if change == "none" { workspace.select(.none) }
+        if change == "remove" { workspace.update(projectIDs: [], sessions: []);coordinator.update(projectIDs: [], sessions: []) }
+        await loader.release(.graph("p"));try await idle(coordinator.queue)
+        try check(coordinator.evidence?.edgeID != "link", "revoked relationship recovered obsolete evidence")
+        if change == "other" { try check(coordinator.evidence?.edgeID == "other", "recovery lost new relationship") }
+        print("PASS expired evidence recovery: revoke on \(change)")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        await loader.hold(.graph("p"));coordinator.queue.enqueue(.graph("p"), projectID: "p", priority: .background)
+        try await recoveryStarted(loader, .graph("p"), count: 2)
+        coordinator.retryEvidence(); await loader.configure(revision: "r2")
+        await loader.release(.graph("p"));try await idle(coordinator.queue);try recovered(coordinator, revision: "r2")
+        print("PASS expired evidence recovery: coalesced in-flight overview")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        for id in ["block-a", "block-b"] {
+            await loader.hold(.changes(id));coordinator.queue.enqueue(.changes(id), projectID: "p", priority: .selected)
+            try await recoveryStarted(loader, .changes(id))
+        }
+        for index in 0..<coordinator.queue.maximumPending {
+            try check(coordinator.queue.enqueue(.changes("fill-\(index)"), projectID: "p", priority: .background), "queue saturation control failed")
+        }
+        coordinator.retryEvidence();for _ in 0..<12 { coordinator.retryEvidence() }
+        try check(coordinator.queue.pendingCount == 64 && coordinator.queue.inFlightCount == 2, "recovery exceeded queue bounds")
+        await loader.release(.changes("block-a"));await loader.release(.changes("block-b"))
+        try await idle(coordinator.queue);coordinator.tick();try await idle(coordinator.queue);try recovered(coordinator)
+        try check(coordinator.queue.maximumObservedInFlight == 2, "recovery exceeded inspection concurrency")
+        let forced = await loader.calls().filter { $0.0 == .graph("p") && $0.1 }
+        try check(forced.count == 1, "rejected recovery was lost or duplicated")
+        print("PASS expired evidence recovery: saturated queue retains admission")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        for id in ["block-a", "block-b"] {
+            await loader.hold(.changes(id));coordinator.queue.enqueue(.changes(id), projectID: "p", priority: .selected)
+            try await recoveryStarted(loader, .changes(id))
+        }
+        coordinator.queue.enqueue(.graph("p"), projectID: "p", priority: .background)
+        coordinator.retryEvidence()
+        await loader.release(.changes("block-a"));await loader.release(.changes("block-b"))
+        try await idle(coordinator.queue);try recovered(coordinator)
+        let graphs = await loader.calls().filter { $0.0 == .graph("p") }
+        try check(graphs.count == 2 && graphs.last?.1 == true, "coalesced pending overview was not forced")
+        print("PASS expired evidence recovery: pending overview upgraded to refresh")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader); defer { coordinator.shutdown() }
+        try await expiredSelection(loader, workspace, coordinator)
+        await loader.configure(pageError: expiryMessage)
+        coordinator.retryEvidence();try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == expiryMessage, "second expiry control absent")
+        let before = await loader.calls().count
+        coordinator.tick();try await idle(coordinator.queue);let after = await loader.calls().count
+        try check(after == before, "second expiry caused automatic overview loop")
+        await loader.configure();coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        print("PASS expired evidence recovery: another expiry requires explicit retry")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader)
+        try await expiredSelection(loader, workspace, coordinator)
+        await loader.hold(.graph("p"));coordinator.retryEvidence();try await recoveryStarted(loader, .graph("p"), count: 2)
+        let oldError = coordinator.evidence?.error, oldRevision = coordinator.graphs["p"]?.snapshot?.revision
+        coordinator.shutdown();await loader.release(.graph("p"));try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == oldError && coordinator.graphs["p"]?.snapshot?.revision == oldRevision,
+                  "shutdown accepted late recovery")
+        print("PASS expired evidence recovery: shutdown discards late overview")
+    }
+    do {
+        let loader = RecoveryLoader(), (workspace, coordinator) = try await recoverySetup(loader);defer { coordinator.shutdown() }
+        workspace.select(.dependency(projectID: "p", edgeID: "link"));try await idle(coordinator.queue)
+        let key = InspectionKey.evidence(GraphEvidenceKey(projectID: "p", revision: "r1", edgeID: "link", cursor: nil))
+        await loader.hold(key);coordinator.queue.enqueue(key, projectID: "p", priority: .selected, force: true)
+        try await recoveryStarted(loader, key, count: 2)
+        workspace.select(.none);await loader.expire();workspace.select(.dependency(projectID: "p", edgeID: "link"))
+        await loader.release(key);try await idle(coordinator.queue);coordinator.tick();try await idle(coordinator.queue)
+        try check(coordinator.evidence?.error == expiryMessage && coordinator.evidence?.records.isEmpty == true,
+                  "delayed same-key reply contaminated replacement selection")
+        coordinator.retryEvidence();try await idle(coordinator.queue);try recovered(coordinator)
+        print("PASS expired evidence recovery: delayed same-key evidence discarded")
+    }
+}
+
+
+@MainActor private func realEvidenceRecoveryFixture(_ binary: String) async throws {
+    let fixtureRoot = ProcessInfo.processInfo.environment["ATLAS_TEST_TMPDIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("build/test-fixtures")
+    let root = fixtureRoot.appendingPathComponent("atlas-a22-nine-\(UUID())")
+    try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: root) }
+    func git(_ repo: URL, _ args: [String]) throws -> String {
+        let process = Process(), pipe = Pipe();process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", repo.path] + args;process.standardOutput = pipe;process.standardError = pipe
+        try process.run();let data = pipe.fileHandleForReading.readDataToEndOfFile();process.waitUntilExit()
+        guard process.terminationStatus == 0 else { throw RuntimeFailure(String(decoding: data, as: UTF8.self)) }
+        return String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    let client = try RuntimeClient(executable: URL(fileURLWithPath: binary), dataDirectory: root.appendingPathComponent("state"))
+    do {
+        try await client.handshake()
+        var repos: [(id: String, repo: URL, head: String)] = []
+        for index in 0..<9 {
+            let repo = root.appendingPathComponent("repo-\(index)")
+            for folder in ["src/source", "src/target"] {
+                try FileManager.default.createDirectory(at: repo.appendingPathComponent(folder), withIntermediateDirectories: true)
+            }
+            try Data("import '../target/index.js';\n".utf8).write(to: repo.appendingPathComponent("src/source/index.js"))
+            try Data("export const value=1;\n".utf8).write(to: repo.appendingPathComponent("src/target/index.js"))
+            _ = try git(repo, ["init", "-q", "-b", "main"])
+            _ = try git(repo, ["config", "user.email", "atlas-tests@example.invalid"])
+            _ = try git(repo, ["config", "user.name", "Atlas Tests"])
+            _ = try git(repo, ["add", "."]);_ = try git(repo, ["commit", "-qm", "A22 recovery fixture"])
+            let id = try await client.request("project.add", params: .object(["path": .string(repo.path)]))["id"].string!
+            repos.append((id, repo, try git(repo, ["rev-parse", "HEAD"])))
+        }
+        let selected = repos[0].id
+        let workspace = WorkspaceModel(), coordinator = InspectionCoordinator(workspace: workspace, reviews: SessionReviewModel(), loader: RuntimeInspectionLoader(client: client))
+        defer { coordinator.shutdown() }
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        workspace.update(projectIDs: [selected], sessions: []);coordinator.update(projectIDs: [selected], sessions: [])
+        try await idle(coordinator.queue, seconds: 12)
+        guard let graph = coordinator.graphs[selected]?.snapshot, let edge = graph.edges.first else { throw FixtureFailure(message: "real recovery graph absent") }
+        let expected = try await client.request("project.graph.evidence", params: .object(["id": .string(selected), "schema_version": .number(2),
+            "revision": .string(graph.revision), "edge_id": .string(edge.id), "limit": .number(200)])).decode(GraphEvidencePage.self)
+        try check(!expected.evidence.isEmpty, "real evidence control empty")
+        let layout = workspace.graphLayout
+        for action in ["Retry", "map refresh"] {
+            workspace.select(.none)
+            // Actual retained-cache eviction: the other eight registered projects
+            // displace selected's memory and persisted immutable generation.
+            for repo in repos.dropFirst() {
+                _ = try await client.request("project.graph", params: .object(["id": .string(repo.id), "schema_version": .number(2), "refresh": .bool(true)]))
+            }
+            workspace.select(.dependency(projectID: selected, edgeID: edge.id));try await idle(coordinator.queue, seconds: 12)
+            try check(coordinator.evidence?.error?.contains(expiryMessage) == true, "real nine-project expiry absent")
+            if action == "Retry" { coordinator.retryEvidence() } else { coordinator.refreshGraph(projectID: selected) }
+            try await idle(coordinator.queue, seconds: 12)
+            try check(coordinator.evidence?.error == nil && coordinator.evidence?.loaded == true &&
+                      coordinator.evidence?.records == expected.evidence && coordinator.evidence?.revision == graph.revision,
+                      "real same-revision recovery did not restore exact evidence")
+            try check(workspace.graphLayout == layout && workspace.state.selection == .dependency(projectID: selected, edgeID: edge.id),
+                      "real recovery changed layout or selected relationship")
+            print("PASS real nine-project eviction: \(action) restores same-revision exact evidence")
+        }
+        for repo in repos {
+            try check(try git(repo.repo, ["rev-parse", "HEAD"]) == repo.head && git(repo.repo, ["status", "--porcelain"]).isEmpty,
+                      "evidence recovery changed owned source repository")
+        }
+        let final = try await client.snapshot()
+        try check(final.sessions.isEmpty, "graph recovery created sessions")
+        try check(coordinator.queue.maximumObservedInFlight <= 2, "real recovery exceeded inspection bound")
+        coordinator.shutdown();try await client.shutdown()
+    } catch { try? await client.shutdown();throw error }
 }

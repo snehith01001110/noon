@@ -11,12 +11,21 @@ struct GraphInspector: View {
     private var area: GraphArea? { graph?.areas.first { $0.id == areaID } }
     private var edge: GraphEdge? { graph?.edges.first { $0.id == edgeID } }
     private var workspaceOnly: Bool { areaID == "workspace-only" }
+    private var recoveryError: String? {
+        guard let edgeID,
+              store.workspace.state.selection == .dependency(projectID: projectID, edgeID: edgeID),
+              store.projects.contains(where: { $0.id.uuidString.lowercased() == projectID }),
+              graph?.edges.contains(where: { $0.id == edgeID }) != false,
+              let value = store.inspections.evidence,
+              value.projectID == projectID, value.edgeID == edgeID, value.requiresOverviewRefresh else { return nil }
+        return value.error
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil ? "Relationship evidence" : "Selection unavailable"))
+                    Text(area?.name ?? (workspaceOnly ? "Workspace-only changes" : edge != nil || recoveryError != nil ? "Relationship evidence" : "Selection unavailable"))
                         .font(.system(size: 15, weight: .semibold)).textSelection(.enabled)
                     Text(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -42,6 +51,10 @@ struct GraphInspector: View {
                     }
                     if let error = store.inspections.graphs[projectID]?.error { Text("Map stale: \(error)").foregroundStyle(AtlasTheme.amber) }
                     if let edge { evidenceContent(edge) }
+                    else if let error = recoveryError {
+                        Text(error).foregroundStyle(AtlasTheme.amber)
+                        Button("Retry evidence") { store.inspections.retryEvidence() }
+                    }
                     else if area != nil || workspaceOnly { areaContent }
                     else { Text("This area or relationship is no longer in the current map. Choose another from Search.").foregroundStyle(AtlasTheme.muted) }
                     if let graph {
@@ -224,7 +237,7 @@ struct GraphInspector: View {
                 }
             }.padding(12).frame(maxWidth: .infinity, alignment: .leading).atlasPanel()
         }
-        if matches, let error = value?.error { Text(error).foregroundStyle(AtlasTheme.amber); Button("Retry evidence") { store.inspections.retryEvidence() } }
+        if let error = recoveryError ?? (matches ? value?.error : nil) { Text(error).foregroundStyle(AtlasTheme.amber); Button("Retry evidence") { store.inspections.retryEvidence() } }
         else if matches, value?.nextCursor != nil { Button("Load more references") { store.inspections.loadMoreEvidence() } }
         else if matches, value?.loaded == false { ProgressView("Loading evidence…") }
     }
