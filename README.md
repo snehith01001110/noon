@@ -19,7 +19,7 @@ Open **atlas.xcodeproj**, choose **atlas → My Mac**, and Run. Xcode builds and
 - Claude task submission and conservative observed working/input/approval/response-finished states through a session-only local plugin; a version-scoped Codex activity adapter.
 - Global attention for observed provider events, errors, unsuccessful exits, and interruptions. Closing the window leaves sessions running; Quit offers keeping Atlas running or stopping sessions.
 
-Add a Git repository with an initial commit. For Claude Code, use **New task → Run with Claude** to send the instructions directly into an isolated session. Existing installations, authentication, and permission settings are reused. Respond to questions and approvals in the embedded terminal. Optional target areas are saved context; they do not restrict file access or establish observed edits. Other providers and custom commands use **Save draft → Run…**; activity detail depends on the supported provider and version, with process status retained when observation is unavailable.
+Add a Git repository with an initial commit. For Claude Code, use **New task → Run with Claude** to send the instructions directly into an isolated session. Supported Codex installations can also receive the initial instructions automatically through the managed terminal launch; current Codex 0.162.0 displays process status rather than structured activity. Existing installations, authentication, and permission settings are reused. Respond to questions and approvals in the embedded terminal. Optional target areas are saved context; they do not restrict file access or establish observed edits. Experimental providers and custom commands use **Save draft → Run…**; activity detail depends on the supported provider and version, with process status retained when observation is unavailable.
 
 Use the map to browse source groups and logical areas, select a connection to inspect its evidence, and open associated sessions. Use a session’s changes view to review its entire delta from creation, including committed changes. Explicit merge controls recheck the selected commits before writing. Renames currently appear as deletion/addition pairs, ignored new files are excluded, and previews are limited to 256 KiB with an explicit notice. Binary changes are listed without a text preview.
 
@@ -33,15 +33,14 @@ Provider conversation attachment/resumption, verified test-result ingestion, fur
 
 ## Build and verify
 
-Requires macOS 14+, Xcode with Swift 6 and its Metal toolchain, and Rust 1.88+ with Cargo, Clippy, and rustfmt. This checkout was verified using Xcode 27.0 and Rust 1.94.1. Universal Release builds also require the `x86_64-apple-darwin` and `aarch64-apple-darwin` Rust targets.
+The public Release build targets Apple Silicon and macOS 27.0 or later; the tested host is 27.0.1. Development requires Xcode with Swift 6 and its Metal toolchain, and Rust 1.88+ with Cargo, Clippy, and rustfmt. This checkout was built using Xcode 27.0 and Rust 1.94.1. Intel and older macOS release support are deferred. See the [Release packaging procedure](docs/RELEASE_PACKAGING.md) for Developer ID signing and notarization.
 
 ```sh
-./scripts/verify.sh
 xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Debug \
   -destination 'platform=macOS,arch=arm64' -derivedDataPath build build
 ```
 
-The app is `build/Build/Products/Debug/Atlas.app`. Its runtime is self-contained; users of the built app do not need Rust or a sibling ISO checkout. Development builds use ad-hoc signing. Public distribution is a campaign goal with separate Release, supported-platform, install/upgrade, signing and notarization gates. Ad-hoc signing does not establish distribution readiness. See [release status](docs/RELEASE_STATUS.md) for actual evidence and remaining checks.
+The app is `build/Build/Products/Debug/Atlas.app`. Xcode Play uses the same checked-out source with personal derived data under `build/XcodePlay`; `build/Current` is a separate older reviewed bundle. Run affected backend/model checks during development and the matching final backend/migration gate before release. The legacy `scripts/verify.sh` also runs Terminal tests that create AppKit windows; it is not a backend-only command. UI acceptance belongs to the user under the current [worktable](docs/WORKTABLE.md). Its runtime is self-contained; users of the built app do not need Rust or a sibling ISO checkout. Development builds use ad-hoc signing. Public distribution requires the final Release, supported-platform, install/upgrade, signing and notarization gates. Ad-hoc signing does not establish distribution readiness. See [release status](docs/RELEASE_STATUS.md) for actual evidence and remaining checks.
 
 ## Documentation
 
