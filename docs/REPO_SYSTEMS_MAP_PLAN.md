@@ -1,5 +1,9 @@
 # Deterministic repository systems maps
 
+> Latest next action: [Claude's independent plan review and revision](CLAUDE_REPO_MAP_REVIEW_HANDOFF.md)
+> before implementation. The research and proposed execution sequence below are
+> inputs to that review, not instructions to begin coding now.
+
 > Follow-up analysis is complete. Use [the Sol execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)
 > for the concrete SM00–SM15 task sequence, clarified contracts, readiness checks
 > and bootstrap prompt. This document retains the original research, corpus and

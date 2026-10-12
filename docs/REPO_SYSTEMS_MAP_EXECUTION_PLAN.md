@@ -1,5 +1,10 @@
 # Repository systems maps — Sol execution plan
 
+> **Current next action: Claude review and revision.** The user's latest request
+> is for a fresh Claude session to thoroughly review and improve this proposal
+> before implementation. Read [the review handoff](CLAUDE_REPO_MAP_REVIEW_HANDOFF.md).
+> All SM tickets remain pending; the later Sol bootstrap is not the current task.
+
 **Status: analysis complete; implementation pending.** Prepared October 12, 2026
 after the user's request for further analysis and a plan to execute with Sol.
 Application source baseline: `b4e3b0e`; research documentation baseline: `56880b8`.
@@ -41,6 +46,10 @@ tags for the SM implementation/design/review tickets below, not an observation
 of this planning session's model/effort. Honor the standing override where it
 applies; the bootstrap prompt explicitly selects this setup for the new map
 tickets as well. Do not switch global settings.
+
+The current independent **plan review** is explicitly assigned to Claude by the
+user. The Sol tags above concern later implementation and its source reviews;
+they do not override that newer review request.
 
 ## 2. Findings that change implementation
 
@@ -683,9 +692,11 @@ If there is insufficient capacity, record the exact blocked check; do not delete
 unrelated projects, user files or retained release evidence. No large dependency
 installation/build was performed during this follow-up analysis.
 
-## 7. Start the Sol implementation session
+## 7. Start a later Sol implementation session after plan review
 
-Use this prompt in the Atlas workspace:
+Use this prompt only after Claude has delivered the plan review and the user
+resumes implementation. Read the revised plan/worktable rather than treating
+the pre-review ticket sequence as frozen:
 
 > Execute `docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md`. I select GPT-6.1 Sol / High
 > for all SM tasks and their reviews, extending my existing override to this plan.
@@ -699,4 +710,6 @@ Use this prompt in the Atlas workspace:
 > launch production or expand the release scope implicitly.
 
 This planning turn starts none of those implementation tickets. The next session
-should inspect current source/status before applying the baseline assumptions.
+reviews and revises the plan with Claude, then reports back without implementing.
+A later implementation session must inspect current source/status before applying
+the baseline assumptions.

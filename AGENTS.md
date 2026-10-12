@@ -4,6 +4,28 @@
 
 [docs/WORKTABLE.md](docs/WORKTABLE.md) tracks the current task, phase, next action and what is waiting on the user. When the user says "keep working", "continue" or similar without further instructions, follow its **How to resume** steps. Update it before ending each chat.
 
+## Current priority — Claude plan review before implementation
+
+The user's latest October 12 instruction is to open a fresh **Claude** session
+to thoroughly review the systems-map plan and make necessary modifications before
+continuing. Read [the review handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md), then
+review/revise [the execution plan](docs/REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) against
+the source, pinned research and settled user decisions. The next action is this
+review, **not SM00 implementation or the release campaign**. This instruction
+supersedes conflicting continuation/bootstrap steps below while review is pending.
+
+Claude is explicitly selected for this documentation/planning review; its exact
+version/effort was not specified. The older Sol / High implementation/review tags
+do not apply to this review or require a model-confirmation question. Do not
+delegate the requested review back to Sol. Record actual model metadata only
+when known. This does not waive future independent implementation reviews.
+
+Modify the plan as necessary, record findings and update the worktable. Finish
+with the revised plan; leave application implementation unstarted in the review
+session. Do not start a persistent goal, launch apps/providers or resume the old
+campaign for this task. After delivering the review, retire this pending-review
+section and update the next action so later sessions do not repeat it.
+
 ## Release-first execution — current user direction
 
 The user selected a **public release with a limited feature set**, initially likely used by friends, and asked to reduce long sessions spent on workflow overhead. The release scope is now settled by eight user answers and recorded in the worktable: Apple Silicon/current macOS plus future compatibility maintenance, Claude Code/Codex, confirmed permanent cleanup of stopped/merged/clean workspaces, and signed/notarized direct download. This section supersedes conflicting older campaign procedures; the older campaign remains historical scope, not a requirement to finish every feature before shipping.

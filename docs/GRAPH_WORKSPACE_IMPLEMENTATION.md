@@ -1,5 +1,9 @@
 # Atlas graph workspace implementation
 
+> Latest user direction: [Claude reviews and revises the systems-map plan](CLAUDE_REPO_MAP_REVIEW_HANDOFF.md)
+> before implementation. This documentation/planning review takes precedence over
+> older continuation/model directions below; all SM implementation remains pending.
+
 > Current release scope and execution order are in [WORKTABLE.md](WORKTABLE.md), revised from the completed user interview. Older implementation/status/next-action entries below remain historical evidence, not the active queue. User-owned UI testing and the release-first rules in [AGENTS.md](../AGENTS.md) supersede old automatic GUI and blanket repeated-gate procedures.
 
 > October 12 systems-map redesign: use [the Sol execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)
