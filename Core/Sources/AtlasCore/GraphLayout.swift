@@ -71,6 +71,26 @@ public struct GraphLayout: Equatable, Sendable {
 }
 
 public enum GraphLayoutEngine {
+    /// Pack project groups while preserving each area's position relative to its siblings.
+    public static func compactProjects(_ layout: GraphLayout) -> GraphLayout {
+        let groups = Set(layout.positions.keys.map(\.projectID)).compactMap { id in
+            layout.projectBounds(id).map { (id, $0) }
+        }.sorted { a, b in
+            if a.1.minY != b.1.minY { return a.1.minY < b.1.minY }
+            if a.1.minX != b.1.minX { return a.1.minX < b.1.minX }
+            return a.0 < b.0
+        }
+        var result = layout
+        var y = 0.0
+        for (project, bounds) in groups {
+            for (id, point) in layout.positions where id.projectID == project {
+                result.positions[id] = GraphPoint(x: point.x - bounds.minX, y: point.y - bounds.minY + y)
+            }
+            y += bounds.size.height + GraphMetrics.projectGap
+        }
+        return result
+    }
+
     /// Scoped Arrange retains other projects and places the newly ranked group near its previous origin.
     public static func arrangeProject(_ projectID: String, in input: GraphLayoutInput, preserving saved: GraphLayout,
                                       reserving reserved: GraphLayout = GraphLayout()) -> GraphLayout {

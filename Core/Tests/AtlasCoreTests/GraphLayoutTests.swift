@@ -295,3 +295,15 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
     }
     #expect(GraphLayoutEngine.layout(input, preserving: result) == result)
 }
+
+@Test func compactProjectsClosesGapsWithoutChangingInternalArrangement() {
+    let a = node("a", "first"), b = node("b", "first"), c = node("c", "second")
+    let saved = GraphLayout(positions: [a: GraphPoint(x: -400, y: 800), b: GraphPoint(x: -80, y: 920), c: GraphPoint(x: 900, y: 5000)])
+    let packed = GraphLayoutEngine.compactProjects(saved)
+    #expect(packed.positions[a] == GraphPoint(x: 0, y: 0))
+    #expect(packed.positions[b] == GraphPoint(x: 320, y: 120))
+    #expect(packed.projectBounds("second")!.minY == packed.projectBounds("first")!.maxY + GraphMetrics.projectGap)
+    #expect(GraphLayoutEngine.compactProjects(packed) == packed)
+    #expect(Set(packed.positions.keys) == Set(saved.positions.keys))
+    #expect(GraphLayoutEngine.compactProjects(GraphLayout()).positions.isEmpty)
+}

@@ -91,7 +91,9 @@ final class AtlasStore: ObservableObject {
     @Published var selectedAgentID = "claude-demo"
     @Published var showNewTask = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
-    func beginTask(projectID: String? = nil, areaID: String? = nil) {
+    var newTaskPrompt = ""
+    func beginTask(projectID: String? = nil, areaID: String? = nil, title: String = "") {
+        newTaskPrompt = title
         newTaskContext = projectID.map { TaskCreationContext(projectID: $0, areaID: areaID) }
             ?? TaskCreationContext.resolve(selection: workspace.state.selection, canvasScope: workspace.state.canvasScope)
         showNewTask = true
@@ -377,7 +379,7 @@ final class AtlasStore: ObservableObject {
             self.showNewTask = false; self.section = .agents
         }
     }
-    func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil) {
+    func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil, onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, let program = providers.first(where: { $0.name == "Claude Code" })?.program else { return }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
@@ -397,6 +399,7 @@ final class AtlasStore: ObservableObject {
                 "args": .array([]), "integration": .string("claude_hooks"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
             ]))
             self.selectedLiveSessionID = result["id"].string
+            onStarted?()
         }
     }
     func removeProject(_ project: AtlasProject) {
@@ -425,17 +428,12 @@ final class AtlasStore: ObservableObject {
     func control(_ method: String, id: String) {
         perform { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
     }
-    func restoreSession(_ session: SessionRecord) {
-        perform { client in
-            _ = try await client.request("session.archive", params: .object(["id": .string(session.id), "archived": .bool(false)]))
-        }
-    }
     func removeSession(_ session: SessionRecord) {
         guard runtimeReady, !busy else { return }
         if session.state.isActive {
             let alert = NSAlert()
             alert.messageText = "Stop and remove this session?"
-            alert.informativeText = "“\(session.title)” still has a live process. Only this session will stop. Its workspace, changes and history will be kept; restore it from Removed in the Agents sidebar."
+            alert.informativeText = "“\(session.title)” still has a live process. Only this session will stop. It will disappear from your chats. Its workspace files and changes will stay on disk."
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning

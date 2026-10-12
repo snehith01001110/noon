@@ -463,13 +463,68 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
+    /// Remove a project from the workspace without deleting retained ISO files or history.
+    pub fn remove_project(&self, id: &str) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        let sessions = self.sessions()?;
+        let owned: Vec<_> = sessions
+            .into_iter()
+            .filter(|s| s.project_id == id)
+            .collect();
+        if owned
+            .iter()
+            .any(|s| matches!(s.state.as_str(), "preparing" | "running" | "stopping"))
+        {
+            anyhow::bail!(
+                "This project has running tasks. Stop or remove them before removing the project."
+            );
+        }
+        let has_drafts: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM drafts WHERE project_id=?1)",
+            [id],
+            |r| r.get(0),
+        )?;
+        if owned.is_empty() && !has_drafts {
+            tx.execute("DELETE FROM projects WHERE id=?1", [id])?;
+            tx.execute(
+                "DELETE FROM metadata WHERE key IN (?1,?2)",
+                [
+                    format!("repository_identity:{id}"),
+                    format!("removed_project:{id}"),
+                ],
+            )?;
+            tx.commit()?;
+            return Ok(());
+        }
+        for mut session in owned {
+            session.archived = true;
+            session.attention = false;
+            tx.execute(
+                "UPDATE sessions SET data=?2 WHERE id=?1",
+                rusqlite::params![session.id, serde_json::to_string(&session)?],
+            )?;
+        }
+        tx.execute(
+            "INSERT OR REPLACE INTO metadata(key,value) VALUES(?1,'removed')",
+            [format!("removed_project:{id}")],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn require_visible_project(&self, id: &str) -> Result<()> {
+        let visible: bool = self.0.query_row("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id))", [id], |r| r.get(0))?;
+        anyhow::ensure!(visible, "Add this project to Atlas before starting a task.");
+        Ok(())
+    }
+
     pub fn snapshot(&self) -> Result<Value> {
         let mut stmt = self
             .0
-            .prepare("SELECT id,name,path FROM projects ORDER BY rowid")?;
+            .prepare("SELECT id,name,path FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id) ORDER BY rowid")?;
         let projects: Vec<Value> = stmt.query_map([], |r| Ok(json!({"id":r.get::<_,String>(0)?,"name":r.get::<_,String>(1)?,"path":r.get::<_,String>(2)?})))?.collect::<Result<_,_>>()?;
         let mut stmt = self.0.prepare(
-            "SELECT id,project_id,title,provider,created_at FROM drafts ORDER BY created_at DESC",
+            "SELECT id,project_id,title,provider,created_at FROM drafts WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || drafts.project_id) ORDER BY created_at DESC",
         )?;
         let rows = stmt.query_map([], |r| {
             Ok((

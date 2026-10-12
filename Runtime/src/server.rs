@@ -122,24 +122,16 @@ impl Server {
                     &common,
                     &self.db.sessions()?,
                 )?;
+                self.db.0.execute(
+                    "DELETE FROM metadata WHERE key=?1",
+                    [format!("removed_project:{id}")],
+                )?;
                 Ok(json!({"id":id}))
             }
             "project.remove" => {
                 let id = field(&request.params, "id")?;
-                let removed = self
-                    .db
-                    .0
-                    .execute("DELETE FROM projects WHERE id=?1", [id])
-                    .context(
-                        "project has drafts or session history; retained to protect workspaces",
-                    )?;
-                if removed > 0 {
-                    self.db.0.execute(
-                        "DELETE FROM metadata WHERE key=?1",
-                        [format!("repository_identity:{id}")],
-                    )?;
-                    self.graph_index.remove(id);
-                }
+                self.db.remove_project(id)?;
+                self.graph_index.remove(id);
                 Ok(json!({}))
             }
             "project.graph.configuration" => {
@@ -178,6 +170,7 @@ impl Server {
                     requested_scope: Option<crate::task_scope::Scope>,
                 }
                 let p: Draft = serde_json::from_value(request.params.clone())?;
+                self.db.require_visible_project(&p.project_id)?;
                 uuid::Uuid::parse_str(&p.id)?;
                 protocol::nonempty(&p.title, "task title", 4096)?;
                 protocol::nonempty(&p.provider, "provider", 128)?;
@@ -399,6 +392,7 @@ impl Server {
             requested_scope: Option<crate::task_scope::Scope>,
         }
         let p: Start = serde_json::from_value(value)?;
+        self.db.require_visible_project(&p.project_id)?;
         let id = uuid::Uuid::parse_str(&p.id)?.to_string();
         if let Some(scope) = &p.requested_scope {
             scope.validate(&p.project_id)?;

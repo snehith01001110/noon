@@ -138,7 +138,9 @@ struct WorkspaceCanvasView: View {
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            .coordinateSpace(name: "atlasGraphCanvas")
             .clipped()
+            .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
                 size = value
@@ -225,6 +227,7 @@ struct WorkspaceCanvasView: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12)
                 .frame(width: 200, height: 76)
+                .contentShape(Rectangle())
                 .background(selected ? AtlasTheme.blue.opacity(0.18) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 10))
                 .overlay(RoundedRectangle(cornerRadius: 10).stroke(selected || neighbors.contains(id) ? AtlasTheme.blue.opacity(0.9) : touched ? AtlasTheme.accent.opacity(0.7) : AtlasTheme.line, lineWidth: selected ? 2 : 1))
         }.buttonStyle(.plain)
@@ -232,7 +235,7 @@ struct WorkspaceCanvasView: View {
             .accessibilityLabel(accessible)
             .accessibilityAddTraits(selected ? .isSelected : [])
             .help("\(area.parentPath.map { area.name.hasPrefix($0 + "/") ? "" : $0 + "/" } ?? "")\(area.name) · \(meaning) · \(contents)\(activity.map { " · " + $0 } ?? "")\(scopeSummary.map { " · " + $0 } ?? ""). Select for files, relationships and sessions. Drag to move.")
-            .simultaneousGesture(DragGesture(minimumDistance: 6).onChanged { value in
+            .highPriorityGesture(DragGesture(minimumDistance: 6, coordinateSpace: .named("atlasGraphCanvas")).onChanged { value in
                 autoFitScopes.remove(scope); pendingFit?.cancel()
                 if moving?.id != id, let origin = store.workspace.graphLayout.positions[id] { moving = (id, origin, .zero) }
                 moving?.translation = value.translation
@@ -343,9 +346,11 @@ struct WorkspaceCanvasView: View {
         HStack(spacing: 8) {
             Button { if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) } } label: {
                 Image(systemName: collapsed.contains(id) ? "chevron.right" : "chevron.down")
+                    .frame(width: 24, height: 26).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel("\(collapsed.contains(id) ? "Expand" : "Collapse") \(projectName(id))")
             Button { store.workspace.focus(.project(id)) } label: {
                 Text(projectName(id)).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    .frame(minHeight: 26).contentShape(Rectangle())
             }.buttonStyle(.plain).help("Focus \(projectName(id))")
             if store.inspections.graphs[id]?.error != nil || store.inspections.staleAttributionProjects.contains(id) {
                 Image(systemName: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).help("Map or changes attribution is stale. Open the project rail for details.")
@@ -353,6 +358,7 @@ struct WorkspaceCanvasView: View {
             if let graph {
                 Button { coverageProjectID = id } label: {
                     Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted)
+                        .frame(width: 26, height: 26).contentShape(Rectangle())
                 }.buttonStyle(.plain)
                     .help(graph.scopeCoverage?.summaryLabel ?? "Analysis coverage")
                     .accessibilityLabel("Analysis coverage for \(projectName(id)): \(graph.scopeCoverage?.summaryLabel ?? "details")")
@@ -392,7 +398,12 @@ struct WorkspaceCanvasView: View {
                 Button { zoom(1.25) } label: { Image(systemName: "plus.magnifyingglass") }.help("Zoom in").accessibilityLabel("Zoom in")
                 Divider().frame(height: 16)
                 Button("Fit") { fit() }.help("Fit project scope (F with canvas focus)")
-                Button("Arrange") { store.workspace.arrange(scope: scope); fit() }.help("Arrange this scope; other projects keep their placement")
+                Menu("Arrange") {
+                    if scope == .allProjects {
+                        Button("Tidy projects") { store.workspace.compactProjects(); fit() }
+                    }
+                    Button("Arrange file areas") { store.workspace.arrange(scope: scope); fit() }
+                }.menuStyle(.borderlessButton).fixedSize().help("Close project gaps or rearrange file areas")
             }
         }.fixedSize().buttonStyle(.plain).padding(size.width <= 340 ? 10 : 12)
             .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9)).padding(size.width <= 340 ? 10 : 16)
@@ -520,6 +531,7 @@ private struct CanvasInputSurface: NSViewRepresentable {
     func updateNSView(_ view: CanvasGestureView, context: Context) {
         view.onPan = onPan; view.onZoom = onZoom; view.onClick = onClick; view.onFit = onFit
     }
+    static func dismantleNSView(_ view: CanvasGestureView, coordinator: ()) { view.removeEventMonitor() }
 }
 
 private final class CanvasGestureView: NSView {
@@ -529,6 +541,7 @@ private final class CanvasGestureView: NSView {
     var onFit: (() -> Void)?
     private var last: NSPoint?
     private var dragged = false
+    private var gestureMonitor: Any?
     override var isFlipped: Bool { true }
     override var acceptsFirstResponder: Bool { true }
     override init(frame: NSRect) {
@@ -537,6 +550,25 @@ private final class CanvasGestureView: NSView {
         setAccessibilityHelp("Drag background or scroll to pan. Pinch or Command-scroll to zoom. Arrow keys pan; plus and minus zoom; F fits. Search areas and relationships from the toolbar.")
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        removeEventMonitor()
+        guard window != nil else { return }
+        // SwiftUI cards sit above this surface. Route trackpad gestures for the
+        // canvas rectangle before those cards can swallow the scroll event.
+        gestureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
+            guard let self, let window = self.window, event.window === window,
+                  window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor,
+                  self.visibleRect.contains(self.convert(event.locationInWindow, from: nil)) else { return event }
+            if event.type == .magnify { self.magnify(with: event) }
+            else { self.scrollWheel(with: event) }
+            return nil
+        }
+    }
+    func removeEventMonitor() {
+        if let gestureMonitor { NSEvent.removeMonitor(gestureMonitor) }
+        gestureMonitor = nil
+    }
     override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self); last = convert(event.locationInWindow, from: nil); dragged = false }
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)

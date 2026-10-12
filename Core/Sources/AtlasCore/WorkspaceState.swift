@@ -74,14 +74,8 @@ public enum WorkspaceQueries {
     }
 
     public static func projectRemovalBlockReason(_ projectID: String, draftProjectIDs: [String], sessions: [SessionRecord]) -> String? {
-        let hasDrafts = draftProjectIDs.contains { $0.lowercased() == projectID.lowercased() }
-        let hasSessions = !projectSessions(projectID, in: sessions).isEmpty
-        if hasSessions {
-            return hasDrafts
-                ? "This project has saved drafts and session history. Atlas keeps it registered to protect its workspaces and history. Stopped and removed sessions still count."
-                : "This project has session history. Atlas keeps it registered to protect its workspaces and history. Stopped and removed sessions still count."
-        }
-        return hasDrafts ? "Remove this project's saved drafts before removing it from Atlas." : nil
+        projectSessions(projectID, in: sessions).contains { $0.state.isActive }
+            ? "This project has running tasks. Stop or remove them before removing the project." : nil
     }
 
     public static func selectedSession(_ selection: WorkspaceSelection, in sessions: [SessionRecord]) -> SessionRecord? {

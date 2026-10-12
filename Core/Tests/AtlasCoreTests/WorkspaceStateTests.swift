@@ -24,15 +24,14 @@ private func session(_ id: String, project: String, state: SessionState = .runni
     #expect(records.last?.isArchived == true)
 }
 
-@Test func projectRemovalExplainsDraftsAndAllRetainedSessions() throws {
+@Test func onlyRunningTasksBlockProjectRemoval() throws {
     let other = try session("other", project: "b")
-    #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["b"], sessions: [other]) == nil)
-    #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["A"], sessions: [other])?.contains("saved drafts") == true)
-    for state in [SessionState.running, .stopped, .failed, .interrupted] {
+    #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["A"], sessions: [other]) == nil)
+    for state in [SessionState.preparing, .running, .stopping, .exited, .stopped, .failed, .interrupted] {
         for archived in [false, true] {
-            let owned = try session("owned", project: "a", state: state, archived: archived)
-            #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: [], sessions: [owned, other])?.contains("session history") == true)
-            #expect(WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["a"], sessions: [owned])?.contains("saved drafts and session history") == true)
+            let owned = try session("owned", project: "A", state: state, archived: archived)
+            let reason = WorkspaceQueries.projectRemovalBlockReason("a", draftProjectIDs: ["a"], sessions: [owned, other])
+            #expect((reason != nil) == state.isActive)
         }
     }
 }

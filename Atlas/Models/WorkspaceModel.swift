@@ -10,6 +10,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var panes = WorkspacePaneState()
     @Published private(set) var presentationError: String?
     @Published private(set) var layoutResetRevision = 0
+    @Published private(set) var projectRemovalRevision = 0
     var hasDetailSelection: Bool {
         switch state.selection {
         case .session, .area, .dependency: true
@@ -180,6 +181,12 @@ final class WorkspaceModel: ObservableObject {
         rebuildLayout()
     }
 
+    func compactProjects() {
+        savedLayout = GraphLayoutEngine.compactProjects(savedLayout)
+        rebuildLayout()
+        persistLayout()
+    }
+
     func moveNode(_ id: GraphNodeID, to point: GraphPoint) {
         guard graphLayout.positions[id] != nil, point.isFinite,
               abs(point.x) <= 1_000_000_000, abs(point.y) <= 1_000_000_000 else { return }
@@ -226,7 +233,7 @@ final class WorkspaceModel: ObservableObject {
         if let focus = lastSelectedArea, !projectIDs.contains(focus.projectID) { lastSelectedArea = nil }
         let previous = state
         var nextState = state
-        nextState.reconcile(projectIDs: projectIDs, sessionIDs: Set(sessions.map(\.id)))
+        nextState.reconcile(projectIDs: projectIDs, sessionIDs: Set(sessions.filter { !$0.isArchived }.map(\.id)))
         if nextState != state { state = nextState }
         var nextPanes = panes
         nextPanes.reconcile(hasSelection: hasDetailSelection)
@@ -235,7 +242,11 @@ final class WorkspaceModel: ObservableObject {
         graphs = graphs.filter { projectIDs.contains($0.key) }
         let oldLayout = savedLayout
         savedLayout.positions = savedLayout.positions.filter { projectIDs.contains($0.key.projectID) }
-        if !removed.isEmpty { routingDirty = true; rebuildLayout() }
+        if !removed.isEmpty || oldLayout != savedLayout {
+            savedLayout = GraphLayoutEngine.compactProjects(savedLayout)
+            routingDirty = true; rebuildLayout()
+            projectRemovalRevision += 1
+        }
         if previous.canvasScope != state.canvasScope || previous.viewportByScope != state.viewportByScope || oldLayout != savedLayout {
             persistLayout()
         }

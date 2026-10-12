@@ -90,8 +90,7 @@ struct SessionInspector: View {
                 Button("Stop session", role: .destructive) { store.control("session.stop", id: sessionID) }
             }
             Divider()
-            if session.isArchived { Button("Restore session") { store.restoreSession(session) } }
-            else { Button(session.state.isActive ? "Stop and remove…" : "Remove session", role: .destructive) { store.removeSession(session) } }
+            Button(session.state.isActive ? "Stop and remove chat…" : "Remove chat", role: .destructive) { store.removeSession(session) }
         } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Session actions")
     }
