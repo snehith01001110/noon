@@ -4,8 +4,9 @@ Atlas includes `elk.bundled.js` from **elkjs 0.12.0**, the JavaScript build of t
 Eclipse Layout Kernel (ELK), unmodified. Atlas's `atlas-layout` helper uses it to
 lay out the systems map.
 
-- Copyright: the Eclipse Layout Kernel contributors and the elkjs contributors
-  (package author Ulf Rüegg). See the project repositories below for the authors.
+- Copyright (c) 2017 Kiel University and others; Copyright (c) 2021 Kiel University
+  and others (as stated in the bundle's headers, which carry
+  `SPDX-License-Identifier: EPL-2.0 OR GPL-3.0-or-later`).
 - License: Eclipse Public License 2.0, with GNU General Public License version 3
   or later as a Secondary License (SPDX `EPL-2.0 OR GPL-3.0-or-later`). The full
   EPL-2.0 text, as shipped in the npm package, is in `LICENSE.md` next to this file.

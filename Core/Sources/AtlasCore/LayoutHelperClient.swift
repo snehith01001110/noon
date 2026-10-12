@@ -36,6 +36,9 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
         public var largeSceneDeadlineMilliseconds = 15_000
         public var largeSceneNodes = 500
         public var killGraceSeconds = 1.0
+        /// An idle helper exits after this long and restarts on the next request, so its
+        /// JIT heap (hundreds of MiB at peak) is not held while the map is not changing.
+        public var idleShutdownSeconds = 60.0
         public init(executable: URL, bundle: URL, environment: [String: String]? = nil) {
             self.executable = executable; self.bundle = bundle; self.environment = environment
         }
@@ -59,9 +62,15 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
     private let configuration: Configuration
     /// Confines all helper state; requests run one at a time in submission order.
     private let queue = DispatchQueue(label: "dev.atlas.layout-helper")
-    private var helper: HelperProcess?
+    private var helper: HelperProcess? {
+        didSet { observed.withLock { observedPID = helper?.pid } }
+    }
     private var nextRequestID = 1
-    private var lastReplyValue: LayoutHelperProtocol.Reply?
+    private var generation = 0
+    /// Observable state is mirrored under its own lock so reading it never waits for a layout.
+    private let observed = NSLock()
+    private var observedPID: pid_t?
+    private var observedReply: LayoutHelperProtocol.Reply?
 
     public init(configuration: Configuration) { self.configuration = configuration }
 
@@ -85,12 +94,13 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
     }
 
     /// The most recent status line, for measurements (layout time and helper peak RSS).
-    public var lastReply: LayoutHelperProtocol.Reply? { queue.sync { lastReplyValue } }
+    public var lastReply: LayoutHelperProtocol.Reply? { observed.withLock { observedReply } }
 
     /// PID of the running helper, if any (tests use it to kill the helper mid-layout).
-    public var helperProcessID: pid_t? { queue.sync { helper?.pid } }
+    public var helperProcessID: pid_t? { observed.withLock { observedPID } }
 
     /// Closes the helper's input so it exits, killing it if it does not within the grace period.
+    /// Waits for an in-flight layout, which is bounded by its deadline.
     public func shutdown() {
         queue.sync {
             helper?.terminate(grace: configuration.killGraceSeconds, closeInputFirst: true)
@@ -104,18 +114,32 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
             ? configuration.largeSceneDeadlineMilliseconds : configuration.deadlineMilliseconds
         let request = LayoutHelperProtocol.Request(id: nextRequestID, deadlineMilliseconds: deadline, order: order, hook: hook)
         nextRequestID += 1
+        generation += 1
+        defer { scheduleIdleShutdown() }
+        // A helper that died while idle (killed, crashed or idle-exited) is replaced, not reported.
+        if let current = helper, current.hasExited() { helper = nil }
         if helper == nil { helper = try HelperProcess(configuration: configuration) }
-        guard let process = helper else { throw LayoutHelperError.unavailable("not started") }
-        // The helper's own watchdog answers at `deadline`; the client allows a short margin for that reply.
-        let limit = Date().addingTimeInterval(Double(deadline) / 1_000 + 0.5)
+        guard var process = helper else { throw LayoutHelperError.unavailable("not started") }
+        // The helper's watchdog answers at `deadline` after it starts serving; the client
+        // allows a margin for startup and the reply. Deadlines use the monotonic clock.
+        let limit = DispatchTime.now() + .milliseconds(deadline + 1_000)
+        let frame = request.headerLine() + Data([10]) + payload + Data([10])
         do {
-            try process.write(request.headerLine() + Data([10]) + payload + Data([10]), until: limit)
+            do {
+                try process.write(frame, until: limit)
+            } catch HelperProcess.Failure.exited {
+                // Died between the liveness check and the write: one fresh helper, once.
+                discardHelper()
+                helper = try HelperProcess(configuration: configuration)
+                process = helper!
+                try process.write(frame, until: limit)
+            }
             let status = try process.readLine(limit: LayoutHelperProtocol.maxHeaderBytes, until: limit)
             let reply: LayoutHelperProtocol.Reply
             do { reply = try LayoutHelperProtocol.Reply.decode(status) }
             catch { throw LayoutHelperError.protocolViolation("unreadable status line") }
             guard reply.id == request.id else { throw LayoutHelperError.protocolViolation("reply for request \(reply.id), expected \(request.id)") }
-            lastReplyValue = reply
+            observed.withLock { observedReply = reply }
             guard reply.status == .ok else {
                 let code = reply.code ?? "error"
                 // A deadline reply means the helper is exiting; anything else leaves it usable.
@@ -150,6 +174,15 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
     private func discardHelper() {
         helper?.terminate(grace: configuration.killGraceSeconds)
         helper = nil
+    }
+
+    private func scheduleIdleShutdown() {
+        let current = generation
+        queue.asyncAfter(deadline: .now() + configuration.idleShutdownSeconds) { [weak self] in
+            guard let self, self.generation == current, let helper = self.helper else { return }
+            helper.terminate(grace: self.configuration.killGraceSeconds, closeInputFirst: true)
+            self.helper = nil
+        }
     }
 
     /// Serializes `input` in its given order (measurement only; still strictly decodable).
@@ -209,9 +242,22 @@ final class HelperProcess: @unchecked Sendable {
     init(configuration: LayoutHelperClient.Configuration) throws {
         let path = configuration.executable.path
         guard FileManager.default.isExecutableFile(atPath: path) else { throw LayoutHelperError.unavailable("no executable at \(path)") }
-        var stdinPipe: [Int32] = [0, 0], stdoutPipe: [Int32] = [0, 0], stderrPipe: [Int32] = [0, 0]
-        guard pipe(&stdinPipe) == 0, pipe(&stdoutPipe) == 0, pipe(&stderrPipe) == 0 else {
-            throw LayoutHelperError.unavailable("pipe: \(String(cString: strerror(errno)))")
+        var stdinPipe: [Int32] = [-1, -1], stdoutPipe: [Int32] = [-1, -1], stderrPipe: [Int32] = [-1, -1]
+        func closeAll() { for fd in stdinPipe + stdoutPipe + stderrPipe where fd >= 0 { close(fd) } }
+        for index in 0 ..< 3 {
+            var fds: [Int32] = [-1, -1]
+            guard pipe(&fds) == 0 else {
+                let reason = String(cString: strerror(errno))
+                closeAll()
+                throw LayoutHelperError.unavailable("pipe: \(reason)")
+            }
+            // Close-on-exec at once, so no concurrent spawn elsewhere in the app inherits them.
+            for fd in fds { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+            switch index {
+            case 0: stdinPipe = fds
+            case 1: stdoutPipe = fds
+            default: stderrPipe = fds
+            }
         }
         var actions: posix_spawn_file_actions_t?
         posix_spawn_file_actions_init(&actions)
@@ -245,7 +291,6 @@ final class HelperProcess: @unchecked Sendable {
         pid = child
         input = stdinPipe[1]
         output = stdoutPipe[0]
-        for fd in [input, output, stderrPipe[0]] { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
         for fd in [input, output] { _ = fcntl(fd, F_SETFL, fcntl(fd, F_GETFL) | O_NONBLOCK) }
         // A dead helper must surface as EPIPE, never as SIGPIPE in the app.
         _ = fcntl(input, F_SETNOSIGPIPE, 1)
@@ -257,7 +302,10 @@ final class HelperProcess: @unchecked Sendable {
         close(output)
     }
 
-    func write(_ data: Data, until deadline: Date) throws {
+    /// True once the helper has exited (reaping it); a live helper is left untouched.
+    func hasExited() -> Bool { reap() }
+
+    func write(_ data: Data, until deadline: DispatchTime) throws {
         var offset = 0
         try data.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
             while offset < buffer.count {
@@ -271,7 +319,7 @@ final class HelperProcess: @unchecked Sendable {
     }
 
     /// One newline-terminated line of at most `limit` bytes.
-    func readLine(limit: Int, until deadline: Date) throws -> Data {
+    func readLine(limit: Int, until deadline: DispatchTime) throws -> Data {
         var buffer = [UInt8](repeating: 0, count: 65_536)
         while true {
             if let newline = pending.firstIndex(of: 10) {
@@ -290,19 +338,20 @@ final class HelperProcess: @unchecked Sendable {
         }
     }
 
-    private func wait(for fd: Int32, events: Int16, until deadline: Date) throws {
-        let remaining = deadline.timeIntervalSinceNow
-        guard remaining > 0 else { throw Failure.timedOut }
+    private func wait(for fd: Int32, events: Int16, until deadline: DispatchTime) throws {
+        let now = DispatchTime.now().uptimeNanoseconds
+        guard deadline.uptimeNanoseconds > now else { throw Failure.timedOut }
+        let remaining = Double(deadline.uptimeNanoseconds - now) / 1e6
         var descriptor = pollfd(fd: fd, events: events, revents: 0)
-        let result = poll(&descriptor, 1, Int32(min(remaining * 1_000, 60_000).rounded(.up)))
+        let result = poll(&descriptor, 1, Int32(min(remaining, 60_000).rounded(.up)))
         if result < 0 && errno != EINTR { throw Failure.io(String(cString: strerror(errno))) }
     }
 
     private func exitDetail(_ what: String) -> String {
         // Give an exiting helper a moment to be reaped and its stderr to drain, so the
         // status and its last diagnostic are reported.
-        let end = Date().addingTimeInterval(0.5)
-        while !reaped && Date() < end { if reap() { break }; usleep(5_000) }
+        let end = DispatchTime.now() + .milliseconds(500)
+        while !reaped && DispatchTime.now() < end { if reap() { break }; usleep(5_000) }
         tail.waitForEnd(until: end)
         let diagnostics = tail.text
         return [what, status.map { "(\($0))" }, diagnostics.isEmpty ? nil : diagnostics].compactMap { $0 }.joined(separator: " ")
@@ -332,12 +381,12 @@ final class HelperProcess: @unchecked Sendable {
     func terminate(grace: Double, closeInputFirst: Bool = false) {
         guard !reaped else { closeInput(); return }
         if closeInputFirst { closeInput() } else { kill(pid, SIGTERM) }
-        let end = Date().addingTimeInterval(grace)
-        while !reap() && Date() < end { usleep(5_000) }
+        let end = DispatchTime.now() + grace
+        while !reap() && DispatchTime.now() < end { usleep(5_000) }
         if !reaped && closeInputFirst {
             kill(pid, SIGTERM)
-            let termEnd = Date().addingTimeInterval(grace)
-            while !reap() && Date() < termEnd { usleep(5_000) }
+            let termEnd = DispatchTime.now() + grace
+            while !reap() && DispatchTime.now() < termEnd { usleep(5_000) }
         }
         if !reaped {
             kill(pid, SIGKILL)
@@ -358,9 +407,8 @@ final class StderrTail: @unchecked Sendable {
     private let ended = DispatchSemaphore(value: 0)
 
     /// Waits (bounded) until the helper's stderr reaches end of file.
-    func waitForEnd(until deadline: Date) {
-        let remaining = max(0, deadline.timeIntervalSinceNow)
-        if ended.wait(timeout: .now() + remaining) == .success { ended.signal() }
+    func waitForEnd(until deadline: DispatchTime) {
+        if ended.wait(timeout: deadline) == .success { ended.signal() }
     }
 
     var text: String { lock.withLock { String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines) } }

@@ -75,9 +75,16 @@ public final class HelperServer: @unchecked Sendable {
         armWatchdog(request.id, deadline: deadline)
         if hook == .crash { exit(70) }
         if hook == .javaScriptHang { host.hang() }
+        let original: SceneLayoutInput, scene: ValidatedScene
         do {
-            let original = try SceneLayoutInput.decode(payload)
-            let scene = try SceneValidator.validate(original)
+            original = try SceneLayoutInput.decode(payload)
+            scene = try SceneValidator.validate(original)
+        } catch {
+            // Only input problems use `invalid-scene`; the client does not fall back for them.
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-scene", message: String(describing: error)))
+            return
+        }
+        do {
             let ordering = request.order == .asGiven ? ELKGraph.Ordering.asGiven(scene, original: original) : .canonical(scene)
             let graph = try ELKGraph.json(for: scene, ordering: ordering)
             let result = try host.layout(graph, deadline: deadline)
@@ -86,7 +93,10 @@ public final class HelperServer: @unchecked Sendable {
             finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .ok, layoutMilliseconds: Date().timeIntervalSince(started) * 1_000,
                                                           maxResidentBytes: Self.peakResidentBytes()), geometry: bytes)
         } catch let error as SceneLayoutError {
-            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-scene", message: error.description))
+            // ELK's output failed SM01 validation: an engine problem, not an input problem.
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-geometry", message: error.description))
+        } catch let error as ELKGraph.ConversionError {
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-geometry", message: error.description))
         } catch let error as ELKHost.HostError {
             finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: error.code, message: error.description))
         } catch {
@@ -94,10 +104,16 @@ public final class HelperServer: @unchecked Sendable {
         }
     }
 
-    /// Fires on a separate thread; JavaScript cannot block it.
+    /// Strict, zero-leeway timer on its own queue; JavaScript cannot block it. (A default
+    /// `asyncAfter` fired up to ~7% late, past the client's reply margin at long deadlines.)
+    private var watchdog: DispatchSourceTimer?
+
     private func armWatchdog(_ id: Int, deadline: Date) {
         let delay = max(0, deadline.timeIntervalSinceNow)
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + delay) { [self] in
+        let timer = DispatchSource.makeTimerSource(flags: .strict, queue: DispatchQueue(label: "dev.atlas.layout.watchdog", qos: .userInteractive))
+        timer.schedule(deadline: .now() + delay, leeway: .nanoseconds(0))
+        lock.withLock { watchdog?.cancel(); watchdog = timer }
+        timer.setEventHandler { [self] in
             // Check and answer under one lock hold, so a finishing layout cannot also reply.
             lock.lock()
             guard active == id else { lock.unlock(); return }
@@ -108,6 +124,7 @@ public final class HelperServer: @unchecked Sendable {
             Self.write(bytes)
             _exit(75)
         }
+        timer.resume()
     }
 
     private func finish(_ id: Int, _ status: LayoutHelperProtocol.Reply, geometry: Data? = nil) {
@@ -115,6 +132,8 @@ public final class HelperServer: @unchecked Sendable {
             // The watchdog may already have answered this request.
             guard active == id else { return }
             active = nil
+            watchdog?.cancel()
+            watchdog = nil
             var bytes = status.statusLine()
             bytes.append(10)
             if let geometry { bytes.append(geometry); bytes.append(10) }

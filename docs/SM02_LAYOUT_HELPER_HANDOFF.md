@@ -6,7 +6,8 @@ the app build. [The engine decision](LAYOUT_ENGINE_DECISION.md) keeps ELK, with 
 native reference engine as the named fallback. Ticket:
 [execution plan §SM02](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md).
 
-Model: session metadata reports Claude Opus 5.5, and `/effort` reported high. This
+Model: session metadata reports Claude Opus 5.5, and `/effort` reported high. The user
+reselected Opus 5.5 mid-ticket. This
 matches the plan's Opus 5.5 / high tag. A fresh independent review follows before
 integration.
 
@@ -64,7 +65,9 @@ SwiftPM, macOS 14, depends on `../../Core`.
     up to 0.5 s for stderr to reach EOF.
 - `ScenePlanning.swift`: `edgePlacements()` and `resolvedPortSides()` are now shared
   by both engines. The native engine was refactored onto them, and its output is
-  byte-identical on every fixture, checked with the canonical script.
+  byte-identical on every fixture. This was checked by comparing the canonical
+  script's per-fixture outputs, written to separate directories before and after
+  the refactor, with `diff -r`.
 
 ### Embedding and resources
 
@@ -72,9 +75,10 @@ SwiftPM, macOS 14, depends on `../../Core`.
   ("Build and embed layout helper", output
   `$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-layout`). The script runs
   `swift build -c release --arch arm64` with Xcode's environment cleared, copies
-  the binary next to the app executable, and runs
-  `codesign --force --options runtime` with the selected identity and no
-  entitlements.
+  the binary next to the app executable, strips its build-machine rpaths, and runs
+  `codesign --force --options runtime --entitlements
+  Helpers/AtlasLayout/atlas-layout.entitlements` with the selected identity. The
+  entitlement is `allow-jit` only; it was adopted after review (see below).
 - `Atlas/Resources/elk/` holds `elk.bundled.js` (elkjs 0.12.0, unmodified,
   SHA-256 `1222e44f…07b3`) and `LICENSE.md` (EPL-2.0, from the npm package).
   `NOTICE.md` records the EPL-2.0 OR GPL-3.0-or-later license, the tarball URL and
@@ -99,6 +103,10 @@ SM01 tests were made direction-agnostic: one mutation case had used a width equa
 the new honest bin.
 
 ## Verification
+
+These are the pre-review results for `dbc859c`. The "Review and repairs" section
+below supersedes them where they differ: JIT was adopted after review, and the
+current counts are 13 helper tests and 161 Core tests.
 
 Evidence is under `build/SM02/`.
 
@@ -170,15 +178,16 @@ The full Core suite was run 15 times in total:
 - **Measurements, JIT and comparison** (`atlas-layout-bench`, 30 warm runs):
   - Cold start p50 83 ms; peak RSS 64.6 MiB.
   - The 30-system scene's p95 is 215.6 ms without JIT, under the 250 ms rule, so
-    no `allow-jit` entitlement is adopted. With JIT the p95 was 24.7 ms at
-    471.8 MiB RSS.
+    no `allow-jit` entitlement was adopted at first. With JIT the p95 was 24.7 ms
+    at 471.8 MiB RSS. This was **reversed after review**; see below.
   - Uncanonicalized permutations produce up to 21 distinct geometries; canonical
     permutations produce one.
   - Full tables are in the memo.
 - **Packaged private Debug build:** `xcodebuild … -derivedDataPath build/SM02/DerivedData
   PRODUCT_BUNDLE_IDENTIFIER=dev.thenoonlight.atlas.sm02 build` exit 0 (`native-build.log`).
-  - `Contents/MacOS/atlas-layout` is arm64, signed with the hardened runtime (ad hoc
-    in Debug) and has no entitlements.
+  - `Contents/MacOS/atlas-layout` is arm64 and signed with the hardened runtime (ad
+    hoc in Debug). Before review it had no entitlements; it now carries `allow-jit`
+    only.
   - `Contents/Resources/elk/` contains `elk.bundled.js` (SHA-256 matches), `LICENSE.md`
     and `NOTICE.md`.
   - `codesign --verify --deep --strict --all-architectures`: exit 0.
@@ -192,3 +201,122 @@ Not performed / not in scope:
   candidate's job; the packaging doc covers it.
 - Projection and UI (SM07/SM08).
 - Using the fallback engine (SM08).
+
+## Review and repairs
+
+A fresh no-context Opus 5.5 / high review workflow ran over frozen `dbc859c`:
+- 5 reviewers (contract, lifecycle, security/packaging, ELK conversion, build).
+- 2 adversarial verifiers per finding and a completeness critic.
+- 52 agents in total. Each probed its own `git archive` export.
+
+Confirmed findings:
+- **Major:** ELK throws on valid focus scenes, 37 of 68 random/dense SM01 focus
+  scenes, with readable messages "Expected N hierarchical ports" and a null
+  dereference.
+- **Major (critic):** ELK emits diagonal cross-hierarchy route segments, some
+  through unrelated cards. The validator accepted them, and the memo claimed ELK
+  never routes through a card.
+- **Minor:**
+  - groups squeezed their ports in `down`;
+  - the JIT gate was measured only on a sparse `right` scene;
+  - a helper dying while idle failed the next layout;
+  - observers blocked during a layout;
+  - the watchdog fired up to ~7% late;
+  - ELK messages were lost;
+  - self-loop labels could be stranded far from their loop;
+  - latency rises steeply with density (100/300 took 13.6 s without JIT);
+  - the packaging checklist omitted the helper's Developer ID, team and timestamp
+    checks.
+- **Nits:**
+  - fds stayed inheritable before spawn, and a partial `pipe()` failure leaked;
+  - deadlines used the wall clock;
+  - the console bound counted characters, not bytes;
+  - the NOTICE copyright line;
+  - absolute toolchain rpaths in the helper;
+  - wording in the memo and handoff.
+
+Four candidate findings were refuted (process group, env overrides, two build-env
+items).
+
+Repairs (bounded investigation, two option sweeps, and new diagnoses from the readable
+ELK messages):
+- **Focus robustness:**
+  - The ELK error text is now surfaced: `ELK internal error: <class>: <message>`.
+  - Edge-class bisection showed the trigger is *unconnected* group ports beside
+    cross-hierarchy edges. Option changes (model order off, FIXED_ORDER, edges at
+    the root, `mergeHierarchyEdges` off) did not help. FREE ports avoided the crash
+    but violated declared sides.
+  - Unconnected group ports are now placed after layout. Failures went from 37/68
+    to 10/68; the remaining 10 are ELK's hierarchical-port bug and go to the
+    fallback.
+- **Route repair and gates:**
+  - Diagonals become elbows that cross no card, or the layout is refused.
+  - Any segment through an unrelated card is refused.
+  - Any label more than 48 pt from its route is refused.
+  - Refusals use the `invalid-geometry` code; `invalid-scene` now means input only.
+- **Group ports:**
+  - `spacing.portPort=8`.
+  - The group minimum is derived from its port counts.
+  - ELK 0.12 applies a compound group's minimum in its rotated frame for `down`,
+    so it is passed transposed there; childless groups are not rotated.
+  - 36 ports now lay out in both directions.
+- **`FallbackSceneLayout`** (AtlasCore) uses ELK and falls back to native per
+  scene. It never retries invalid input. It reports reasons through `onFallback`,
+  and `viewKey.engineID` names the engine used.
+- **JIT adopted:**
+  - The fixture's p95 was 215.6 ms, but realistic densities exceed the rule badly:
+    0.5 s at 30/60, 13.6 s at 100/300.
+  - The latency curve and reasons are in the memo.
+  - `allow-jit` is on the helper only.
+  - An idle helper exits after 60 s, which bounds its several-hundred-MiB heap.
+- **Client:**
+  - An exited idle helper is replaced before use, and the write is retried once
+    on a fresh helper.
+  - `helperProcessID` and `lastReply` read a lock-guarded mirror and never wait.
+  - Pipes get close-on-exec immediately, and are all closed on a partial failure.
+  - Deadlines use the monotonic `DispatchTime`.
+  - The reply margin is 1 s.
+- **Helper:**
+  - The watchdog is a strict, zero-leeway timer, cancelled on finish.
+  - Console output is bounded in bytes per argument.
+- **Build:** the phase strips non-system rpaths and signs with the entitlement.
+- **Docs:**
+  - The packaging checklist requires the helper's Developer ID authority, team,
+    hardened runtime, secure timestamp, exact entitlement and rpaths.
+  - NOTICE quotes the bundle's own copyright lines ("Kiel University and others",
+    2017 and 2021).
+  - The memo was rewritten (corpus results, curve, corrected readability claims,
+    deviation wording, per-scene fallback trigger), and the SM07 note was added.
+
+### Post-repair checks (evidence under `build/SM02/`)
+
+- **Helper suite** (`swift test --package-path Helpers/AtlasLayout`): **13 passed**
+  (about 2 min, mostly the corpus test). New tests:
+  - the SM01 random/dense corpora: overviews 60/60; focus 58/68, with every
+    failure a structured ELK error;
+  - deferred group ports beside cross-hierarchy edges, in both directions;
+  - 36-port groups in both directions;
+  - `synthetic-12-focus` in `down` has only orthogonal segments, none through cards.
+- **Full Core suite**, with the helper signed exactly like production (hardened
+  runtime plus `allow-jit`): **161 passed**, exit 0, three consecutive runs
+  (`core-repair-{1,2,3}.log`). New tests:
+  - idle-death restart and idle shutdown;
+  - the watchdog answers `deadline` within 3.4 s of a 3 s deadline;
+  - observers never wait;
+  - the fallback for engine failures, never for invalid input, and with no helper;
+  - the fallback prefers the helper when it succeeds.
+- **Private Debug app rebuilt** (`native-build.log`, exit 0):
+  - `codesign --verify --deep --strict --all-architectures`: exit 0.
+  - `atlas-layout` has the hardened runtime, exactly `allow-jit` as its
+    entitlement, and only the `/usr/lib/swift` and `@loader_path` rpaths.
+  - `atlas-runtime` has no entitlements.
+  - The ELK bundle hash matches.
+  - The 10 `LayoutHelperClientTests` passed against the **embedded** helper and
+    runtime (`embedded-helper-tests.log`).
+  - App executable SHA-256 `ac56e912…f33b`; helper `01566e79…c9e1`.
+  - The app was not launched.
+- **Benchmarks:**
+  - `bench-embedded.json` (embedded JIT helper, 30 runs) and `curve-embedded.json`,
+    with the no-JIT counterparts kept.
+  - FastAPI overview: 595.5 × 628, p95 8.4 ms.
+  - 30-system overview p95: 23.3 ms (`right`), 21.3 ms (`down`).

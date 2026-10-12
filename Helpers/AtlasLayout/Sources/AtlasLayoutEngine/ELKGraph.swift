@@ -53,6 +53,8 @@ public enum ELKGraph {
             "elk.layered.considerModelOrder.strategy": "NODES_AND_EDGES",
             "elk.edgeLabels.placement": "CENTER",
             "elk.spacing.edgeLabel": "4",
+            // An 8 pt port plus an 8 pt gap keeps ELK at SM01's 16 pt port pitch.
+            "elk.spacing.portPort": "8",
             // Every shape, section and label in the result is relative to the root.
             "elk.json.shapeCoords": "ROOT",
             "elk.json.edgeCoords": "ROOT",
@@ -68,10 +70,20 @@ public enum ELKGraph {
         }
     }
 
+    /// Group ports no edge uses. ELK 0.12 throws ("Expected N hierarchical ports") or
+    /// dereferences null when such ports sit on compound nodes beside cross-hierarchy
+    /// edges, so they are left out of the ELK graph and placed after layout.
+    static func unconnectedGroupPorts(_ scene: ValidatedScene) -> Set<String> {
+        var used = Set<String>()
+        for edge in scene.input.edges { edge.sourcePort.map { used.insert($0) }; edge.targetPort.map { used.insert($0) } }
+        return Set(scene.input.nodes.filter { $0.kind == .group }.flatMap { $0.ports.map(\.id) }.filter { !used.contains($0) })
+    }
+
     public static func json(for scene: ValidatedScene, ordering: Ordering) throws -> Data {
         let input = scene.input
         let placements = scene.edgePlacements()
         let sides = scene.resolvedPortSides()
+        let deferred = unconnectedGroupPorts(scene)
         var portRef: [String: String] = [:]
         for (index, node) in input.nodes.enumerated() {
             for (port, spec) in node.ports.enumerated() { portRef[spec.id] = "p\(index).\(port)" }
@@ -104,14 +116,23 @@ public enum ELKGraph {
                 object["width"] = size.width; object["height"] = size.height
             } else {
                 let pad = SceneBinTable.groupPadding, top = SceneBinTable.groupHeader + pad
-                let minimum = SceneBinTable.minimumGroupSize
+                // Room for every port (including those placed after layout) at the pitch, in both directions.
+                let count = { (side: ScenePortSide) in Double(sides[index].filter { $0 == side }.count) }
+                let pitch = SceneBinTable.portPitch, minimum = SceneBinTable.minimumGroupSize
+                let width = max(minimum.width, pitch * (max(count(.north), count(.south)) + 1))
+                let height = max(minimum.height, pitch * (max(count(.east), count(.west)) + 1))
                 options["elk.padding"] = "[top=\(top),left=\(pad),bottom=\(pad),right=\(pad)]"
                 options["elk.nodeSize.constraints"] = "[MINIMUM_SIZE, PORTS]"
-                options["elk.nodeSize.minimum"] = "(\(minimum.width), \(minimum.height))"
+                // ELK 0.12 applies `nodeSize.minimum` of a group *with children* in its rotated
+                // frame for DOWN layouts (a 592×80 minimum came back 268×592); a childless group
+                // is laid out as a simple node and is not rotated.
+                let rotated = input.options.direction == .down && !node.children.isEmpty
+                options["elk.nodeSize.minimum"] = rotated ? "(\(height), \(width))" : "(\(width), \(height))"
             }
-            if !node.ports.isEmpty {
+            let listed = ordering.ports[index].filter { !deferred.contains(node.ports[$0].id) }
+            if !listed.isEmpty {
                 options["elk.portConstraints"] = "FIXED_SIDE"
-                object["ports"] = ordering.ports[index].map { port in
+                object["ports"] = listed.map { port in
                     ["id": "p\(index).\(port)", "width": SceneBinTable.portSize.width, "height": SceneBinTable.portSize.height,
                      "layoutOptions": ["elk.port.side": elkSide(sides[index][port])]] as [String: Any]
                 }
@@ -194,23 +215,53 @@ public enum ELKGraph {
 
         let input = scene.input
         func q(_ value: Double) -> Double { SceneOrder.quantize(value) }
+        let deferred = unconnectedGroupPorts(scene)
+        let sides = scene.resolvedPortSides()
+        let portSize = SceneBinTable.portSize
         var frames: [SceneRect] = []
-        var ports: [[SceneRect]] = []
+        var ports: [[SceneRect?]] = []
         for (index, node) in input.nodes.enumerated() {
             guard let raw = collected.nodes["n\(index)"] else { throw ConversionError("ELK result is missing a node") }
             let size = node.sizeBin.map(SceneBinTable.size) ?? GraphSize(width: q(raw.width), height: q(raw.height))
             frames.append(SceneRect(x: q(raw.x), y: q(raw.y), width: size.width, height: size.height))
             ports.append(try node.ports.indices.map { port in
+                if deferred.contains(node.ports[port].id) { return nil }
                 guard let frame = collected.ports["p\(index).\(port)"] else { throw ConversionError("ELK result is missing a port") }
-                return SceneRect(x: q(frame.x), y: q(frame.y), width: SceneBinTable.portSize.width, height: SceneBinTable.portSize.height)
+                return SceneRect(x: q(frame.x), y: q(frame.y), width: portSize.width, height: portSize.height)
             })
         }
+        // Deferred group ports go on their side's outline, centred in the first gap that keeps
+        // the 16 pt pitch from every port already on that side.
+        for (index, node) in input.nodes.enumerated() where node.kind == .group {
+            let frame = frames[index]
+            for side in ScenePortSide.allCases {
+                let members = node.ports.indices.filter { sides[index][$0] == side }
+                let horizontal = side == .north || side == .south
+                let low = horizontal ? frame.minX : frame.minY, high = horizontal ? frame.maxX : frame.maxY
+                var taken = members.compactMap { ports[index][$0] }.map { horizontal ? $0.x + portSize.width / 2 : $0.y + portSize.height / 2 }
+                for port in members where ports[index][port] == nil {
+                    let pitch = SceneBinTable.portPitch
+                    var centre = low + pitch
+                    while centre <= high - pitch, taken.contains(where: { abs($0 - centre) < pitch }) { centre += SceneLayoutLimits.quantum }
+                    guard centre <= high - pitch else { throw ConversionError("no room on a group side for an unconnected port") }
+                    taken.append(centre)
+                    let half = portSize.width / 2
+                    ports[index][port] = switch side {
+                    case .north: SceneRect(x: q(centre - half), y: frame.minY - half, width: portSize.width, height: portSize.height)
+                    case .south: SceneRect(x: q(centre - half), y: frame.maxY - half, width: portSize.width, height: portSize.height)
+                    case .west: SceneRect(x: frame.minX - half, y: q(centre - half), width: portSize.width, height: portSize.height)
+                    case .east: SceneRect(x: frame.maxX - half, y: q(centre - half), width: portSize.width, height: portSize.height)
+                    }
+                }
+            }
+        }
+        let grid = LeafGrid(scene: scene, frames: frames)
         var routes: [[GraphPoint]] = []
         var labels: [SceneRect?] = []
         for (index, edge) in input.edges.enumerated() {
             guard let route = collected.edges["e\(index)"] else { throw ConversionError("ELK result is missing an edge") }
             guard route.sections == 1 else { throw ConversionError("ELK routed an edge in \(route.sections) sections") }
-            routes.append(route.points.map { GraphPoint(x: q($0.x), y: q($0.y)) })
+            routes.append(try orthogonal(route.points.map { GraphPoint(x: q($0.x), y: q($0.y)) }, edge: index, scene: scene, grid: grid))
             if let bin = edge.labelBin {
                 guard let raw = collected.labels["l\(index)"] else { throw ConversionError("ELK result is missing a label") }
                 let size = SceneBinTable.size(bin)
@@ -220,12 +271,14 @@ public enum ELKGraph {
             }
         }
 
+        try checkReadability(routes: routes, labels: labels, scene: scene, grid: grid)
+
         // Quantized content is translated so its bounds start at the 16 pt margin.
         var minX = Double.infinity, minY = Double.infinity, maxX = -Double.infinity, maxY = -Double.infinity
         func include(_ rect: SceneRect) {
             minX = min(minX, rect.minX); minY = min(minY, rect.minY); maxX = max(maxX, rect.maxX); maxY = max(maxY, rect.maxY)
         }
-        frames.forEach(include); ports.forEach { $0.forEach(include) }; labels.forEach { $0.map(include) }
+        frames.forEach(include); ports.forEach { $0.forEach { $0.map(include) } }; labels.forEach { $0.map(include) }
         routes.forEach { $0.forEach { include(SceneRect(x: $0.x, y: $0.y, width: 0, height: 0)) } }
         if !minX.isFinite { minX = 0; minY = 0; maxX = 0; maxY = 0 }
         let margin = SceneLayoutLimits.boundaryMargin
@@ -238,7 +291,7 @@ public enum ELKGraph {
             viewKey: key, width: maxX - minX + 2 * margin, height: maxY - minY + 2 * margin,
             nodes: input.nodes.indices.map { index in
                 SceneNodeFrame(id: input.nodes[index].id, frame: move(frames[index]),
-                               ports: zip(input.nodes[index].ports, ports[index]).map { ScenePortFrame(id: $0.id, frame: move($1)) })
+                               ports: zip(input.nodes[index].ports, ports[index]).map { ScenePortFrame(id: $0.id, frame: move($1!)) })
             },
             edges: input.edges.indices.map { index in
                 SceneEdgeRoute(id: input.edges[index].id, sections: [routes[index].map { GraphPoint(x: $0.x + dx, y: $0.y + dy) }],
@@ -246,5 +299,79 @@ public enum ELKGraph {
             })
         try SceneValidator.validate(geometry, for: scene)
         return geometry
+    }
+
+    // MARK: Route quality
+
+    /// Leaves (cards and port nodes) in a coarse grid, for segment queries.
+    private struct LeafGrid {
+        static let cell = 256.0
+        var cells: [Int64: [Int]] = [:]
+        let frames: [SceneRect]
+
+        init(scene: ValidatedScene, frames: [SceneRect]) {
+            self.frames = frames
+            for (index, node) in scene.input.nodes.enumerated() where node.kind != .group {
+                for key in Self.keys(frames[index]) { cells[key, default: []].append(index) }
+            }
+        }
+
+        static func keys(_ rect: SceneRect) -> [Int64] {
+            let x0 = Int64((rect.minX / cell).rounded(.down)), x1 = Int64((rect.maxX / cell).rounded(.down))
+            let y0 = Int64((rect.minY / cell).rounded(.down)), y1 = Int64((rect.maxY / cell).rounded(.down))
+            return (x0 ... x1).flatMap { x in (y0 ... y1).map { x &* 1_000_003 &+ $0 } }
+        }
+
+        /// Leaves whose interior (inset 1 pt) an axis-aligned segment enters, excluding `allowed`.
+        func crossed(_ a: GraphPoint, _ b: GraphPoint, allowed: Set<Int>) -> Int? {
+            let span = SceneRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+            for key in Self.keys(span) {
+                for index in cells[key] ?? [] where !allowed.contains(index) {
+                    let inner = frames[index].insetBy(1)
+                    if a.y == b.y {
+                        if a.y > inner.minY && a.y < inner.maxY && span.maxX > inner.minX && span.minX < inner.maxX { return index }
+                    } else if a.x > inner.minX && a.x < inner.maxX && span.maxY > inner.minY && span.minY < inner.maxY { return index }
+                }
+            }
+            return nil
+        }
+    }
+
+    /// ELK joins the per-level pieces of a cross-hierarchy edge with a straight diagonal.
+    /// Each diagonal becomes an elbow (horizontal-first or vertical-first, whichever crosses
+    /// no unrelated card); if neither is clear the layout is refused and the caller falls back.
+    private static func orthogonal(_ points: [GraphPoint], edge: Int, scene: ValidatedScene, grid: LeafGrid) throws -> [GraphPoint] {
+        let spec = scene.input.edges[edge]
+        let allowed: Set<Int> = [scene.nodeIndex[spec.source]!, scene.nodeIndex[spec.target]!]
+        var result = [points[0]]
+        for b in points.dropFirst() {
+            let a = result.last!
+            if a.x == b.x || a.y == b.y { result.append(b); continue }
+            let elbows = [GraphPoint(x: b.x, y: a.y), GraphPoint(x: a.x, y: b.y)]
+            guard let corner = elbows.first(where: { grid.crossed(a, $0, allowed: allowed) == nil && grid.crossed($0, b, allowed: allowed) == nil }) else {
+                throw ConversionError("a cross-hierarchy route cannot be made orthogonal without crossing a card")
+            }
+            result.append(corner); result.append(b)
+        }
+        return result
+    }
+
+    /// Refuses layouts a reader would misread: a segment through an unrelated card, or a label
+    /// more than 48 pt from its own route (ELK can strand self-loop labels far away).
+    private static func checkReadability(routes: [[GraphPoint]], labels: [SceneRect?], scene: ValidatedScene, grid: LeafGrid) throws {
+        for (index, route) in routes.enumerated() {
+            let spec = scene.input.edges[index]
+            let allowed: Set<Int> = [scene.nodeIndex[spec.source]!, scene.nodeIndex[spec.target]!]
+            for (a, b) in zip(route, route.dropFirst()) where grid.crossed(a, b, allowed: allowed) != nil {
+                throw ConversionError("a route passes through an unrelated card")
+            }
+            guard let label = labels[index] else { continue }
+            let nearest = zip(route, route.dropFirst()).map { a, b -> Double in
+                let dx = max(0, label.minX - max(a.x, b.x), min(a.x, b.x) - label.maxX)
+                let dy = max(0, label.minY - max(a.y, b.y), min(a.y, b.y) - label.maxY)
+                return (dx * dx + dy * dy).squareRoot()
+            }.min() ?? 0
+            guard nearest <= 48 else { throw ConversionError("a label sits \(Int(nearest)) pt from its route") }
+        }
     }
 }

@@ -179,7 +179,7 @@ func requestsAreSerializedAndTheHelperRefusesASecondInFlight() async throws {
     let payload = try SceneValidator.validate(inputs[0]).input.canonicalJSON()
     let hang = LayoutHelperProtocol.Request(id: 1, deadlineMilliseconds: 1_000, hook: .javaScriptHang)
     let second = LayoutHelperProtocol.Request(id: 2, deadlineMilliseconds: 1_000)
-    let limit = Date().addingTimeInterval(5)
+    let limit = DispatchTime.now() + .seconds(5)
     try helper.write(hang.headerLine() + Data([10]) + payload + Data([10]), until: limit)
     try await Task.sleep(for: .milliseconds(200))
     try helper.write(second.headerLine() + Data([10]) + payload + Data([10]), until: limit)
@@ -207,7 +207,7 @@ func requestsAreSerializedAndTheHelperRefusesASecondInFlight() async throws {
     #expect(overridden?.executable.path == "/h" && overridden?.bundle.path == "/e.js")
 }
 
-private final class BundleMarker {}
+final class BundleMarker {}
 
 // MARK: - Live sessions
 
@@ -309,4 +309,91 @@ func layoutHelperFailuresLeaveTwoLiveSessionsWorking() async throws {
         try runGit(repository, ["diff", "--exit-code", "HEAD"])
         try await runtime.shutdown()
     } catch { try? await runtime.shutdown(); throw error }
+}
+
+// MARK: - Review repairs
+
+@Test(.enabled(if: helperAvailable, "Set ATLAS_LAYOUT_HELPER and ATLAS_LAYOUT_ELK"))
+func idleDeathRestartsAndIdleHelpersExit() async throws {
+    let input = try sceneFixture("fastapi-overview")
+    let client = LayoutHelperClient(configuration: configuration())
+    defer { client.shutdown() }
+    _ = try await client.layout(input)
+    // A helper killed while idle is replaced on the next request instead of failing it.
+    let pid = try #require(client.helperProcessID)
+    killHelper(pid)
+    try await Task.sleep(for: .milliseconds(200))
+    _ = try await client.layout(input)
+    #expect(client.helperProcessID != pid)
+
+    var idle = configuration()
+    idle.idleShutdownSeconds = 0.3
+    let quick = LayoutHelperClient(configuration: idle)
+    defer { quick.shutdown() }
+    _ = try await quick.layout(input)
+    let idlePID = try #require(quick.helperProcessID)
+    try await Task.sleep(for: .milliseconds(1_500))
+    #expect(quick.helperProcessID == nil && !processExists(idlePID))
+    _ = try await quick.layout(input)
+    #expect(quick.helperProcessID != nil)
+}
+
+@Test(.enabled(if: helperAvailable, "Set ATLAS_LAYOUT_HELPER and ATLAS_LAYOUT_ELK"))
+func watchdogAnswersOnTimeAndObserversNeverWait() async throws {
+    let input = try sceneFixture("fastapi-overview")
+    let client = LayoutHelperClient(configuration: configuration(hooks: true, deadline: 3_000))
+    defer { client.shutdown() }
+    _ = try await client.layout(input)
+    let clock = ContinuousClock(), start = clock.now
+    let pending = Task { try await client.layout(input, order: .canonical, hook: .javaScriptHang) }
+    try await Task.sleep(for: .milliseconds(200))
+    // Reading observable state does not wait for the in-flight layout.
+    let observedAt = clock.now
+    _ = client.helperProcessID; _ = client.lastReply
+    #expect(clock.now - observedAt < .milliseconds(100))
+    do { _ = try await pending.value; Issue.record("hang must fail") }
+    catch let LayoutHelperError.helperFailed(code, _) { #expect(code == "deadline") }
+    // The strict watchdog answers within a few tens of milliseconds of the deadline.
+    #expect(clock.now - start < .milliseconds(3_400))
+}
+
+private struct FailingEngine: SceneLayoutEngine {
+    var identity: SceneEngineIdentity { SceneEngineIdentity(id: "failing", version: "1") }
+    func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry {
+        throw LayoutHelperError.helperFailed(code: "layout-error", message: "ELK internal error: java.lang.IllegalStateException")
+    }
+}
+
+private final class Reasons: @unchecked Sendable {
+    private let lock = NSLock()
+    private var values: [String] = []
+    func append(_ error: any Error) { lock.withLock { values.append(String(describing: error)) } }
+    var all: [String] { lock.withLock { values } }
+}
+
+@Test func fallbackUsesNativeForEngineFailuresButNeverForInvalidInput() async throws {
+    let input = try sceneFixture("fastapi-backend-focus")
+    let reasons = Reasons()
+    let fallback = FallbackSceneLayout(primary: FailingEngine(), onFallback: { reasons.append($0) })
+    let geometry = try await fallback.layout(input)
+    #expect(geometry.viewKey.engineID == NativeSceneLayout.engineIdentity.id)
+    try SceneValidator.validate(geometry, for: input)
+    #expect(reasons.all.count == 1 && reasons.all[0].contains("IllegalStateException"))
+
+    var invalid = input
+    invalid.edges[0].target = "missing"
+    await #expect(throws: SceneLayoutError.self) { _ = try await fallback.layout(invalid) }
+    #expect(reasons.all.count == 1)
+
+    let none = FallbackSceneLayout(primary: nil, onFallback: { reasons.append($0) })
+    #expect(try await none.layout(input).viewKey.engineID == NativeSceneLayout.engineIdentity.id)
+    #expect(none.identity == NativeSceneLayout.engineIdentity)
+    #expect(FallbackSceneLayout.embedded(bundle: Bundle(for: BundleMarker.self), environment: [:]).primary == nil)
+}
+
+@Test(.enabled(if: helperAvailable, "Set ATLAS_LAYOUT_HELPER and ATLAS_LAYOUT_ELK"))
+func fallbackPrefersTheHelperWhenItSucceeds() async throws {
+    let fallback = FallbackSceneLayout(primary: LayoutHelperClient(configuration: configuration()))
+    let geometry = try await fallback.layout(sceneFixture("fastapi-overview"))
+    #expect(geometry.viewKey.engineID == LayoutHelperProtocol.engineID)
 }

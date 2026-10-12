@@ -57,8 +57,12 @@ public final class ELKHost {
         }
         let log: @convention(block) () -> Void = { [weak self] in
             guard let self, self.consoleBytes < Self.consoleLimit else { return }
-            let text = (JSContext.currentArguments() as? [JSValue] ?? []).map { $0.toString() ?? "" }.joined(separator: " ")
-            let line = Data((String(text.prefix(Self.consoleLimit - self.consoleBytes)) + "\n").utf8)
+            // Bounded in bytes, and each argument is clipped before joining.
+            let remaining = Self.consoleLimit - self.consoleBytes
+            let text = (JSContext.currentArguments() as? [JSValue] ?? []).map { ($0.toString() ?? "").utf8.prefix(remaining) }
+                .map { String(decoding: $0, as: UTF8.self) }.joined(separator: " ")
+            var line = Data(text.utf8.prefix(remaining - 1))
+            line.append(10)
             self.consoleBytes += line.count
             FileHandle.standardError.write(line)
         }
@@ -76,7 +80,15 @@ public final class ELKHost {
               __atlasState = { done: false };
               new ELK().layout(JSON.parse(text)).then(
                 function (result) { __atlasState = { done: true, result: JSON.stringify(result) }; },
-                function (error) { __atlasState = { done: true, error: String((error && error.stack) || error) }; });
+                function (error) { __atlasState = { done: true, error: __atlasDescribe(error) }; });
+            }
+            // GWT exceptions carry their Java class and message; minified stacks alone are unreadable.
+            function __atlasDescribe(error) {
+              if (!error) { return "ELK failed without an error"; }
+              var name = (error.constructor && error.constructor.name) || error.name || "Error";
+              var message = error.message || (error.toString && error.toString()) || String(error);
+              if (error.__java$exception && error.__java$exception.toString) { message = String(error.__java$exception.toString()); }
+              return ("ELK internal error: " + name + ": " + message).slice(0, 500);
             }
             function __atlasHang() { for (;;) {} }
             """)

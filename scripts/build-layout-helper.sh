@@ -1,7 +1,8 @@
 #!/bin/bash
 # Xcode Run Script phase: builds the atlas-layout helper with SwiftPM and embeds it next to
-# the app executable, signed with the hardened runtime and no entitlements. The ELK
-# bundle and its notices are copied separately as the Resources/elk folder reference.
+# the app executable, signed with the hardened runtime and only the JIT entitlement in
+# Helpers/AtlasLayout/atlas-layout.entitlements. The ELK bundle and its notices are copied
+# separately as the Resources/elk folder reference.
 set -euo pipefail
 cd "${SRCROOT}"
 for arch in ${ARCHS}; do
@@ -15,4 +16,12 @@ binary="$("${build[@]}" --show-bin-path)/atlas-layout"
 output="${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/atlas-layout"
 mkdir -p "$(dirname "$output")"
 cp "$binary" "$output"
-/usr/bin/codesign --force --options runtime --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$output"
+# SwiftPM records build-machine toolchain rpaths; the helper links only system libraries.
+/usr/bin/otool -l "$output" | /usr/bin/awk '/cmd LC_RPATH/ {getline; getline; print $2}' | while read -r rpath; do
+  case "$rpath" in
+    /usr/lib/*|@*) ;;
+    *) /usr/bin/install_name_tool -delete_rpath "$rpath" "$output" ;;
+  esac
+done
+/usr/bin/codesign --force --options runtime --entitlements "${SRCROOT}/Helpers/AtlasLayout/atlas-layout.entitlements" \
+  --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$output"

@@ -126,7 +126,12 @@ func shuffled(_ input: SceneLayoutInput, seed: UInt64) -> SceneLayoutInput {
 let clock = ContinuousClock()
 var report: [String: Any] = ["runs": runs, "helper": arguments[1]]
 do {
-    let inputs = try names.map { try SceneLayoutInput.decode(Data(contentsOf: fixtureDirectory.appendingPathComponent("\($0).json"))) }
+    var inputs = try names.map { try SceneLayoutInput.decode(Data(contentsOf: fixtureDirectory.appendingPathComponent("\($0).json"))) }
+    // Overviews lay out `down` (decision memo); also measure the 30-system overview that way.
+    var down = inputs[2]
+    down.options.direction = .down
+    inputs.append(down)
+    let names = names + ["synthetic-30-overview"]
 
     // Cold start: spawn, verify and load the bundle, first layout.
     var cold: [Double] = []
