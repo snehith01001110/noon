@@ -88,7 +88,7 @@ struct ContentView: View {
                 Button("OK", role: .cancel) { }
             } else {
                 Button("Remove", role: .destructive) { store.removeProject(project) }
-                    .disabled(!store.runtimeReady)
+                    .disabled(!store.runtimeReady || store.busy)
                 Button("Cancel", role: .cancel) { }
             }
         } message: { project in
@@ -219,7 +219,10 @@ struct ContentView: View {
                                 Label(draft.title, systemImage: "square.and.pencil").font(.system(size: 12))
                                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(9)
                             }.buttonStyle(.plain)
-                                .contextMenu { Button("Remove draft", role: .destructive) { store.removeDraft(draft.id) } }
+                                .contextMenu {
+                                    Button("Remove draft", role: .destructive) { store.removeDraft(draft.id) }
+                                        .disabled(!store.runtimeReady || store.busy)
+                                }
                         }
                     }
                     if agentQuery.isEmpty && taskSessions.allSatisfy(\.isArchived) && availableDrafts.isEmpty {
