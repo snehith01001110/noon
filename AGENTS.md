@@ -19,6 +19,14 @@ The user selected a **public release with a limited feature set**, initially lik
 
 The standing campaign model override and independent-review delegation apply to the narrowed R1–R5 slices of the existing L01–L11 campaign. The scope interview is complete. Follow the current release queue on continuation; do not restore the old all-features goal. Ask any further genuinely necessary scope questions one at a time.
 
+**October 12 testing override:** the user explicitly requested agents run the
+current release checks, including the UI checklist, and move on when a particular
+check gets blocked so they can finish it. This authorizes a bounded pass in an
+isolated test app with disposable sources; it does not authorize a GUI testing
+framework, production interruption or repeated stalled attempts. Record partial
+results and specific handoffs in the worktable. This overrides the earlier
+user-owned-only UI restriction for the requested checks.
+
 ## Original launch campaign — retained authority and historical scope
 
 The user previously authorized autonomous continuation with **"continue"**. That execution authority remains, narrowed to the current R1–R5 release queue in the worktable. The old S0–S4/L01–L11 campaign contract and detailed history are archived in docs/WORKTABLE_CAMPAIGN_ARCHIVE.md. They do not require finishing deferred features or replaying GUI acceptance. Continue eligible approved release tasks without stopping after one ticket or repeatedly asking permission.

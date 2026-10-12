@@ -4,6 +4,14 @@ Backend development, source review and the final automated release gate passed.
 The remaining gates need your notarization profile name and manual acceptance.
 No additional feature work is required before these checks.
 
+Agent follow-up: [bounded UI results](R5_UI_ACCEPTANCE_HANDOFF.md) record passing
+removal, row click, map drag/scroll/zoom and cleanup-refusal checks. A real Claude
+task attempt timed out during session.start; restart restored the test app.
+Your first check is a short read-only task from Xcode current main. Successful
+provider launch, input/approval/merge, eligible deletion, physical pinch and
+minimum-window/install acceptance remain pending. The agent moved on from the
+blocked launch as you requested.
+
 ## First UI pass when you return
 
 Start with current main in Xcode (atlas → My Mac → Cmd-R) and the disposable

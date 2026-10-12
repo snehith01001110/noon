@@ -15,6 +15,13 @@
 
 ## Release gates
 
+October 12 authorized agent UI pass: [results and handoff](R5_UI_ACCEPTANCE_HANDOFF.md).
+Removal, full-row project clicks, map scroll/drag/zoom and incomplete-workspace
+cleanup refusal were exercised in the private Debug app. A real Claude GUI launch
+timed out and disconnected its runtime; restart recovered it. This needs user
+reproduction/disposition before release. Synthetic backend checks do not accept
+that provider flow. No full UI or authenticated-provider acceptance is claimed.
+
 1. R1 permanent cleanup passes destructive-safety/restart tests and independent review. It refuses running, unmerged, unsaved or identity-changed workspaces, preserving sources and historical records.
 2. R2/R3 backend repairs and supported-provider contracts are complete; no known release-blocking data-loss, wrong-repository, process-ownership or essential-workflow defect remains.
 3. R4 produces the exact signed/notarized installable artifact with support/retention/privacy/install documentation. Supported OS metadata and architecture match the release scope; older compilation targets are not tested support claims.
