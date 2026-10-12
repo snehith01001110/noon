@@ -87,6 +87,16 @@ public enum SceneValidator {
                 guard let bin = node.sizeBin else { throw SceneLayoutError.missingField(path: "nodes[\(index)].size_bin") }
                 guard bin.kind == node.kind else { throw SceneLayoutError.invalidValue(path: "nodes[\(index)].size_bin", value: bin.rawValue) }
                 guard node.children.isEmpty else { throw SceneLayoutError.invalidHierarchy(id: id, reason: "only groups have children") }
+                // Declared sides must fit the bin at the port pitch, and unsided ports must fit what remains.
+                var used = 0
+                for side in ScenePortSide.allCases {
+                    let count = node.ports.filter { $0.side == side }.count, capacity = SceneBinTable.portCapacity(bin, side)
+                    guard count <= capacity else {
+                        throw SceneLayoutError.tooMany(path: "nodes[\(index)].ports.\(side.rawValue)", count: count, limit: capacity)
+                    }
+                    used += capacity
+                }
+                guard node.ports.count <= used else { throw SceneLayoutError.tooMany(path: "nodes[\(index)].ports", count: node.ports.count, limit: used) }
             }
             for child in node.children {
                 guard let childIndex = lookup(child) else {
@@ -131,8 +141,10 @@ public enum SceneValidator {
             }
         }
         // The helper decodes these exact bytes under the input cap, so a valid scene must fit it.
-        let canonical = scene.canonicalJSON()
-        guard canonical.count <= L.maxInputBytes else { throw SceneLayoutError.inputTooLarge(bytes: canonical.count, limit: L.maxInputBytes) }
+        // Serialization stops just past the cap, so the size reported is a lower bound.
+        guard let canonical = scene.canonicalJSON(limit: L.maxInputBytes) else {
+            throw SceneLayoutError.inputTooLarge(bytes: L.maxInputBytes + 1, limit: L.maxInputBytes)
+        }
         return ValidatedScene(input: scene, digest: SceneOrder.sha256(canonical), nodeIndex: nodeIndex, parent: parent, depth: depth,
                               children: children, portOwner: portOwner)
     }
@@ -282,20 +294,16 @@ public enum SceneValidator {
             }
             grid.insert(resolved[index], index)
         }
-        // Ports may share their owner's edge, but never cover another card, another node's
-        // port, or poke out of the group that contains their owner. Ports of one node may
-        // touch when more are declared than fit a small bin's side.
+        // A port may cover its owner's outline but never another card or any other port.
+        // (It cannot leave its owner's group: the 9 pt band is inside the 23.5 pt padding.)
         var portGrid = SceneGrid()
         for port in ports {
             let id = SceneLayoutError.clip(port.id)
             if let other = grid.firstIntersection(port.frame, excluding: port.owner) {
                 throw SceneLayoutError.overlap(id, SceneLayoutError.clip(input.nodes[other].id))
             }
-            if let other = portGrid.firstIntersection(port.frame, excluding: port.owner) {
-                throw SceneLayoutError.overlap(id, SceneLayoutError.clip(input.nodes[other].id))
-            }
-            if scene.parent[port.owner] != -1, !resolved[scene.parent[port.owner]].contains(port.frame) {
-                throw SceneLayoutError.notContained(child: id, parent: SceneLayoutError.clip(input.nodes[scene.parent[port.owner]].id))
+            if let other = portGrid.firstIntersection(port.frame) {
+                throw SceneLayoutError.overlap(id, "a port of " + SceneLayoutError.clip(input.nodes[other].id))
             }
             portGrid.insert(port.frame, port.owner)
         }

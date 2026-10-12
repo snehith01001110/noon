@@ -140,15 +140,36 @@ public struct NativeSceneLayout: SceneLayoutEngine {
 
         // MARK: Ports and attachment
 
+        /// Layout-space side for each port. Declared sides are kept; unsided ports prefer the
+        /// side their edges flow through and spill to other sides when a bin's side is full.
+        func portSides(_ node: Int) -> [ScenePortSide] {
+            let ports = input.nodes[node].ports, bin = input.nodes[node].sizeBin
+            var sides = ports.map { $0.side.map(layoutSide) ?? .east }
+            var used = Array(repeating: 0, count: ScenePortSide.allCases.count)
+            func slot(_ side: ScenePortSide) -> Int { ScenePortSide.allCases.firstIndex(of: side)! }
+            for (index, port) in ports.enumerated() where port.side != nil { used[slot(sides[index])] += 1 }
+            for (index, port) in ports.enumerated() where port.side == nil {
+                let preferred: ScenePortSide = portBalance[port.id, default: 0] > 0 ? .west : .east
+                let order: [ScenePortSide] = [preferred, preferred == .east ? .west : .east, .south, .north]
+                // Validation guarantees the unsided ports fit somewhere on a bin.
+                let side = bin.flatMap { bin in order.first { used[slot($0)] < SceneBinTable.portCapacity(bin, layoutSide($0)) } } ?? preferred
+                sides[index] = side; used[slot(side)] += 1
+            }
+            return sides
+        }
+
         mutating func placePorts(_ node: Int) {
             let ports = input.nodes[node].ports
             guard !ports.isEmpty else { return }
-            let frame = size[node]
-            var sides: [ScenePortSide] = []
-            for port in ports {
-                if let side = port.side { sides.append(layoutSide(side)); continue }
-                sides.append(portBalance[port.id, default: 0] > 0 ? .west : .east)
+            let sides = portSides(node)
+            if input.nodes[node].kind == .group {
+                // Groups grow so their ports keep the pitch.
+                let pitch = SceneBinTable.portPitch
+                let along = { (side: ScenePortSide) in Double(sides.filter { $0 == side }.count) * pitch }
+                size[node] = GraphSize(width: max(size[node].width, along(.north), along(.south)),
+                                       height: max(size[node].height, along(.east), along(.west)))
             }
+            let frame = size[node]
             var centers = Array(repeating: GraphPoint(x: 0, y: 0), count: ports.count)
             for side in ScenePortSide.allCases {
                 let members = ports.indices.filter { sides[$0] == side }

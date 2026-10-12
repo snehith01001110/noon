@@ -46,6 +46,8 @@ public enum SceneBinTable {
     public static let previewRowHeight = 28.0
     public static let moreFooterHeight = 24.0
     public static let portSize = GraphSize(width: 8, height: 8)
+    /// Ports on one side are at least this far apart (port plus an equal gap), so they never overlap.
+    public static let portPitch = 16.0
     public static let groupHeader = 32.0
     public static let groupPadding = 24.0
     /// Children sit at least `groupHeader + groupPadding` below a group's top edge and
@@ -70,6 +72,12 @@ public enum SceneBinTable {
         case .l120: GraphSize(width: 120, height: 18)
         case .l160: GraphSize(width: 160, height: 18)
         }
+    }
+
+    /// Ports a bin can carry on one side at `portPitch`. Groups have no fixed capacity: they grow to fit.
+    public static func portCapacity(_ bin: SceneSizeBin, _ side: ScenePortSide) -> Int {
+        let frame = size(bin)
+        return Int(((side == .east || side == .west) ? frame.height : frame.width) / portPitch)
     }
 
     /// Preview rows 0–4 choose the card bin. Any hidden child needs the "+N more"
@@ -221,9 +229,12 @@ public struct SceneLayoutInput: Equatable, Sendable {
         return result
     }
 
-    public func canonicalJSON() -> Data {
+    public func canonicalJSON() -> Data { canonicalJSON(limit: .max)! }
+
+    /// Nil as soon as the bytes written exceed `limit`; every string is bounded, so the overshoot is small.
+    func canonicalJSON(limit: Int) -> Data? {
         let input = canonicalized()
-        var w = CanonicalJSONWriter()
+        var w = CanonicalJSONWriter(limit: limit)
         w.raw("{\"bin_table_version\":"); w.int(SceneBinTable.version)
         w.raw(",\"edges\":[")
         for (index, edge) in input.edges.enumerated() {
@@ -235,11 +246,17 @@ public struct SceneLayoutInput: Equatable, Sendable {
             w.raw(",\"target\":"); w.string(edge.target)
             if let port = edge.targetPort { w.raw(",\"target_port\":"); w.string(port) }
             w.raw("}")
+            if w.overflowed { return nil }
         }
         w.raw("],\"nodes\":[")
         for (index, node) in input.nodes.enumerated() {
             if index > 0 { w.raw(",") }
-            w.raw("{\"children\":["); w.strings(node.children)
+            w.raw("{\"children\":[")
+            for (childIndex, child) in node.children.enumerated() {
+                if childIndex > 0 { w.raw(",") }
+                w.string(child)
+                if w.overflowed { return nil }
+            }
             w.raw("],\"id\":"); w.string(node.id)
             w.raw(",\"kind\":"); w.string(node.kind.rawValue)
             w.raw(",\"ports\":[")
@@ -248,17 +265,19 @@ public struct SceneLayoutInput: Equatable, Sendable {
                 w.raw("{\"id\":"); w.string(port.id)
                 if let side = port.side { w.raw(",\"side\":"); w.string(side.rawValue) }
                 w.raw("}")
+                if w.overflowed { return nil }
             }
             w.raw("]")
             if let bin = node.sizeBin { w.raw(",\"size_bin\":"); w.string(bin.rawValue) }
             w.raw("}")
+            if w.overflowed { return nil }
         }
         w.raw("],\"options\":{\"direction\":"); w.string(input.options.direction.rawValue)
         w.raw(",\"profile\":"); w.string(input.options.profile.rawValue)
         w.raw("},\"schema\":"); w.string(Self.schema)
         w.raw(",\"schema_version\":"); w.int(Self.schemaVersion)
         w.raw("}")
-        return Data(w.bytes)
+        return w.overflowed ? nil : Data(w.bytes)
     }
 
     /// `sha256:<hex>` of the canonical bytes; echoed in the geometry's view key.
@@ -496,6 +515,8 @@ struct CanonicalJSONWriter {
 
     init(limit: Int = .max) { self.limit = limit }
 
+    var overflowed: Bool { bytes.count > limit }
+
     func checkLimit() throws {
         guard bytes.count <= limit else { throw SceneLayoutError.outputTooLarge(bytes: bytes.count, limit: limit) }
     }
@@ -534,12 +555,6 @@ struct CanonicalJSONWriter {
         bytes.append(0x22)
     }
 
-    mutating func strings(_ values: [String]) {
-        for (index, value) in values.enumerated() {
-            if index > 0 { raw(",") }
-            string(value)
-        }
-    }
 }
 
 // MARK: - Strict decoding

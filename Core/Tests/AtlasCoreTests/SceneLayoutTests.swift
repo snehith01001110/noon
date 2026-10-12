@@ -247,7 +247,19 @@ private func expectError(_ matches: (SceneLayoutError) -> Bool, _ body: () throw
     }, edges: [])
     expectError(.tooMany(path: "children", count: 3_000, limit: 2_000)) { _ = try SceneValidator.validate(repeated) }
     ports.nodes[0].ports.removeLast()
-    _ = try NativeSceneLayout.layout(ports)
+    // An S card carries 5 ports per short side and 13 per long side at the 16 pt pitch.
+    expectError(.tooMany(path: "nodes[0].ports", count: 64, limit: 36)) { _ = try SceneValidator.validate(ports) }
+    var sided = ports
+    sided.nodes[0].ports = (0 ..< 6).map { ScenePort(id: "p\($0)", side: .west) }
+    expectError(.tooMany(path: "nodes[0].ports.west", count: 6, limit: 5)) { _ = try SceneValidator.validate(sided) }
+    sided.nodes[0].ports = (0 ..< 5).map { ScenePort(id: "w\($0)", side: .west) } + (0 ..< 31).map { ScenePort(id: "f\($0)") }
+    _ = try NativeSceneLayout.layout(sided)
+    // Groups grow to carry their ports.
+    let group = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus), nodes: [
+        SceneNode(id: "g", kind: .group, children: ["c"], ports: ports.nodes[0].ports), SceneNode(id: "c", kind: .card, sizeBin: .s),
+    ], edges: [])
+    let grown = try NativeSceneLayout.layout(group)
+    #expect(grown.nodes.first { $0.id == "g" }!.frame.height >= 64 * SceneBinTable.portPitch / 2)
 }
 
 @Test func schemaVersionsAndFieldTypesAreStrict() throws {
@@ -462,7 +474,15 @@ private func randomScene(_ seed: UInt64, focus: Bool) -> SceneLayoutInput {
     let long = String(repeating: "x", count: 4_000)
     let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview),
                                  nodes: (0 ..< 2_000).map { SceneNode(id: "\($0)" + long, kind: .card, sizeBin: .s) }, edges: [])
-    expectError({ if case .inputTooLarge = $0 { true } else { false } }) { _ = try SceneValidator.validate(input) }
+    expectError(.inputTooLarge(bytes: 4 * 1024 * 1024 + 1, limit: 4 * 1024 * 1024)) { _ = try SceneValidator.validate(input) }
+    // Escaped characters double the canonical size; serialization stops at the cap instead of building it all.
+    let quoted = String(repeating: "\"", count: 4_000)
+    let heavy = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview),
+                                 nodes: (0 ..< 2_000).map { SceneNode(id: "\($0)" + quoted, kind: .card, sizeBin: .s) }, edges: [])
+    #expect(heavy.canonicalJSON(limit: 4 * 1024 * 1024) == nil)
+    let clock = ContinuousClock(), start = clock.now
+    expectError(.inputTooLarge(bytes: 4 * 1024 * 1024 + 1, limit: 4 * 1024 * 1024)) { _ = try SceneValidator.validate(heavy) }
+    #expect(clock.now - start < .seconds(2))
     let fitting = try fixture("synthetic-30-overview")
     #expect(try SceneValidator.validate(fitting).digest == fitting.digest)
 }
@@ -534,6 +554,17 @@ private func randomScene(_ seed: UInt64, focus: Bool) -> SceneLayoutInput {
     protruding.nodes[group].ports[groupPort].frame.x = protruding.nodes[group].frame.maxX + 12
     expectError({ if case .geometryMismatch = $0 { true } else { false } }) { try SceneValidator.validate(protruding, for: focusInput) }
 
+    // Band-legal ports of two cards 10 pt apart overlap each other but neither card.
+    var near = overview
+    near.nodes[b].frame.x = near.nodes[a].frame.maxX + 10
+    near.nodes[a].ports[0].frame = SceneRect(x: near.nodes[a].frame.maxX + 1, y: near.nodes[a].frame.y + 34, width: 8, height: 8)
+    near.nodes[b].ports[0].frame = SceneRect(x: near.nodes[b].frame.x - 9, y: near.nodes[a].frame.y + 36, width: 8, height: 8)
+    near.edges[0].sections[0] = [GraphPoint(x: near.nodes[a].ports[0].frame.x + 4, y: near.nodes[a].ports[0].frame.y + 4),
+                                 GraphPoint(x: near.nodes[b].ports[0].frame.x + 4, y: near.nodes[b].ports[0].frame.y + 4)]
+    near.edges[0].label = SceneRect(x: near.nodes[b].frame.maxX + 20, y: 16, width: 80, height: 18)
+    near.width = near.nodes[b].frame.maxX + 200
+    expectError(.overlap("b#p", "a port of a")) { try SceneValidator.validate(near, for: overviewInput) }
+
     #expect(SceneBinTable.cardBin(previewRows: 2, hiddenChildren: 5) == .m4More)
     #expect(SceneBinTable.cardBin(previewRows: 4, hiddenChildren: 0) == .m4)
 }
@@ -563,4 +594,27 @@ private func randomScene(_ seed: UInt64, focus: Bool) -> SceneLayoutInput {
     #expect(geometry.nodes.count == 2_000)
     // Debug builds previously took over 2 s and 500 MB here because group frames filled the fine grid.
     #expect(clock.now - start < .seconds(10))
+}
+
+@Test func referenceEngineKeepsLabelsClearOfDensePorts() throws {
+    // Nodes carry ports up to their bins' side capacity, next to labelled edges and ancestor edges.
+    // The pinned seeds fail when the engine stops inflating obstacles by half a port (found by a 3,000-seed sweep).
+    let pinned: [UInt64] = [186, 208, 224, 304, 478, 572, 682, 698]
+    for seed in Array(UInt64(100) ..< 160) + pinned {
+        var random = Shuffler(seed: seed)
+        var input = randomScene(seed, focus: seed % 2 == 0)
+        for index in input.nodes.indices {
+            let node = input.nodes[index]
+            let side = ScenePortSide.allCases[random.next(4)]
+            let capacity = node.sizeBin.map { SceneBinTable.portCapacity($0, side) } ?? 6
+            let existing = node.ports.filter { $0.side == side }.count
+            input.nodes[index].ports += (0 ..< max(0, capacity - existing)).map { ScenePort(id: "\(node.id)#dense\($0)", side: side) }
+        }
+        input.edges = input.edges.map { edge in
+            var edge = edge
+            if edge.labelBin == nil { edge.labelBin = .l120 }
+            return edge
+        }
+        _ = try NativeSceneLayout.layout(input)
+    }
 }

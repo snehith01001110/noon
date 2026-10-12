@@ -307,7 +307,10 @@ that set yet.
 
 ### Stage 1 — geometry and contract
 
-#### SM01 — Scene-layout contract, fixtures and validator
+#### SM01 — Scene-layout contract, fixtures and validator — **complete**
+
+Delivered October 12 ([handoff](SM01_SCENE_LAYOUT_HANDOFF.md)); the original
+contract follows.
 
 **Result:** AtlasCore defines `SceneLayoutInput v1` / `SceneGeometry v1`, a
 `SceneLayoutEngine` protocol, versioned size/label bins, a validator, and the
@@ -392,6 +395,19 @@ unproven order sensitivity, no measurements), G4 (kill pattern).
   only for focus scenes, `considerModelOrder` set so canonical order is the
   tie-break. Whitelist output fields; drop `$H`; quantize to 0.5 pt; run SM01's
   validator inside the helper and again in the client.
+- **Geometry obligations from the delivered SM01 contract**
+  ([handoff](SM01_SCENE_LAYOUT_HANDOFF.md)):
+  - Groups use `elk.padding=[top=56,left=24,bottom=24,right=24]`: a 32 pt header
+    plus 24 pt padding, with the header on top in both directions. Empty groups get
+    at least 48×80 (`SceneBinTable.minimumGroupSize`), and a group grows so its
+    ports keep the 16 pt pitch.
+  - Ports use `FIXED_SIDE`, never overlap and sit within 9 pt of the owner's outline.
+    Per-side capacity is `SceneBinTable.portCapacity`, which input validation
+    already enforces.
+  - Each edge yields exactly one section; reject any other ELK output.
+  - A port-less end lies on the node outline, within 1 pt.
+  - Labels cover no card or port.
+  - Coordinates are absolute.
 - Client `LayoutHelperClient` in AtlasCore: finds the helper via
   `Bundle.main.url(forAuxiliaryExecutable: "atlas-layout")` or the
   `ATLAS_LAYOUT_HELPER` override; NDJSON one-in-flight; 4 MiB reply cap; PID

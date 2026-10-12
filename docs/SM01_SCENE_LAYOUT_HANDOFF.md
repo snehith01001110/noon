@@ -42,6 +42,8 @@ fresh independent Opus 5.5 / high review follows before integration.
     equality, so byte-distinct but canonically equivalent IDs are also rejected.
   - Kind/bin compatibility. Overview scenes are flat. Only groups have children,
     and a child has one parent.
+  - Cards and port nodes carry at most `portCapacity` ports per side, at a 16 pt
+    pitch (added after the repair review).
   - Cycle detection, and depth ≤ 2.
   - Edge endpoints and port ownership.
 - `Core/Sources/AtlasCore/SceneValidator.swift`, geometry rules:
@@ -184,4 +186,50 @@ Six regression tests cover the repairs; the suite is now 21 tests. Repaired chec
   codesign verify exit 0; app executable SHA256
   `5a88bdac7df94af900723903f91a3c53e65d0e69979df91ef30a3e70ee742a9e`.
 
-A focused fresh review of the repair diff follows before integration.
+### Repair review
+
+A focused fresh review ran over `f8f4a4a..1b79e68`: two reviewers (repair
+correctness; regressions and ELK compatibility, including a 400-scene elkjs 0.12
+fuzz in Node), each finding checked by two adversarial verifiers. 14 agents in
+total. No blockers and no refuted findings. All findings were addressed in
+the next commit:
+
+- **Input serialization cap (minor):** `validate(input)` serializes through a capped
+  writer that stops just past 4 MiB. A 2,000-node input whose IDs are made of
+  escaped quotes is now rejected in under 2 s. Before the fix it built a ~300 MB
+  buffer.
+- **Many ports on one small side (minor, unhandled ELK case):**
+  - Ports now have a 16 pt pitch and a per-side capacity for each bin
+    (`SceneBinTable.portCapacity`; S carries 5 per short side and 13 per long side).
+  - Input validation caps declared ports per side, and caps the total at the
+    sum of capacities.
+  - The native engine spills unsided ports to free sides, and groups grow to fit
+    their ports.
+  - Port overlap is now forbidden, including between ports of the same node; the
+    earlier relaxation is removed.
+- **Port-vs-port rule untested (minor):** added a case with two cards 10 pt apart
+  whose band-legal ports overlap only each other.
+- **Native port inflation untested (minor):** added
+  `referenceEngineKeepsLabelsClearOfDensePorts`.
+  - It runs 60 scenes with ports filled to capacity, plus 8 seeds pinned from a
+    3,000-seed sweep, in which 43 seeds failed with the inflation removed.
+  - Mutation check: with the inflation removed, the test fails (`Label of e13
+    overlaps n5`); with it restored, the test passes.
+- **Unreachable group-port containment check (nit):** removed. The 9 pt port band
+  lies inside the 23.5 pt padding, which the comment records.
+- **SM02 contract (nit):** the SM02 section of the plan now lists the geometry
+  obligations: ELK padding 56/24, minimum group size, port pitch and capacity,
+  one section per edge, outline endpoints and absolute coordinates.
+
+The reviewer's ELK fuzz found that all 17 geometries it rejected came from scenes
+with too many ports on one side. The capacity rule now rejects those scenes at input.
+
+Final checks on the integrated source:
+- `SceneLayoutTests`: 22 passed.
+- Full Core run: **151 passed**, exit 0 (`build/SM01/core-swift-test-repair2.log`).
+  The same unrelated archive-gated skip applies.
+- `scripts/test_scene_canonical.sh`: exit 0.
+- Native Debug build exit 0 (`build/SM01/native-build-repair2.log`); strict
+  codesign verify exit 0; app executable SHA256
+  `5c653790e58541667ef24a8f5d263fb626268f20dd79090ebc0ac4cc41790315`.
+- The app was not launched.
