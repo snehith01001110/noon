@@ -15,6 +15,14 @@
 
 ## Release gates
 
+October 12 UI revision `b4e3b0e` is reviewed/integrated: native controls/typography,
+map framing and deselection, Escape, Return/IME-safe task entry and explicit legacy
+folder confirmation. Matching private build/signature, affected Core/model/identity/
+PTY checks and bounded UI inspection pass; user aesthetic/provider acceptance remains.
+[Evidence and limits](UI_REVISION_OCT12.md). This changes source/protocol relative to
+the historical candidate below; freeze and verify a new matching Release candidate.
+
+
 Reviewed mouse-wheel zoom `e0ff5c9` has a passing private Debug build/signature
 and source review. Trackpad scroll still pans; physical wheel acceptance remains
 pending. The signed Release ZIP below predates this UI fix and must be rebuilt
@@ -35,7 +43,7 @@ that provider flow. No full UI or authenticated-provider acceptance is claimed.
 
 ## Source, artifacts and history
 
-Xcode Play uses current `main` with project-local `build/XcodePlay` derived data. `build/Current` is older accepted A21 and is not the latest candidate. Latest private Debug app is `build/R1Private/Build/Products/Debug/Atlas.app`; matching signed Release app is `build/R4Release/Build/Products/Release/Atlas.app`, packaged as `build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`. Neither was launched or promoted. Shipping code is `907484b`, frozen package/documentation source `8944784`; ZIP SHA256 is `4500fcabdecd093caf129ff90e88e58708f55594562ed65fb886fa41f430787d`. Later backlog/checklist changes do not change this artifact or invalidate its backend evidence. Historical R4 source `16dc6fb` ZIP stays in `build/R4Package`; its earlier Gatekeeper exit 3 did not establish readiness. The matching R5 backend gate and bounded fresh candidate review passed: Rust159, ISO249 with four inherited opt-in stress ignores, Core123 with no skips, Python616 across 29 scripts with no skips, four model scripts and one pure Terminal transport check. Twenty required archives were hash-verified. Earlier full gates and skipped migration tests do not substitute for completion of this candidate's gate.
+Xcode Play uses current `main` with project-local `build/XcodePlay` derived data. `build/Current` is older accepted A21 and is not the latest candidate. Latest private Debug app is `build/UIRevision/DerivedData/Build/Products/Debug/Atlas.app` (separate identity/data, closed after checks); previous private app is `build/R1Private/Build/Products/Debug/Atlas.app`; matching signed Release app is `build/R4Release/Build/Products/Release/Atlas.app`, packaged as `build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`. The new private UI build was launched only against disposable fixtures and closed; the signed Release app and Current were not launched or promoted. Shipping code is `907484b`, frozen package/documentation source `8944784`; ZIP SHA256 is `4500fcabdecd093caf129ff90e88e58708f55594562ed65fb886fa41f430787d`. Later backlog/checklist changes do not change this artifact or invalidate its backend evidence. Historical R4 source `16dc6fb` ZIP stays in `build/R4Package`; its earlier Gatekeeper exit 3 did not establish readiness. The matching R5 backend gate and bounded fresh candidate review passed: Rust159, ISO249 with four inherited opt-in stress ignores, Core123 with no skips, Python616 across 29 scripts with no skips, four model scripts and one pure Terminal transport check. Twenty required archives were hash-verified. Earlier full gates and skipped migration tests do not substitute for completion of this candidate's gate.
 
 R2 Core discovered 122 tests: 121 passed and one legacy-capability archive test was skipped. R3 records two migration archive skips. These do not replace R5's required hash-verified migration/full regression gate. Original failures, including the R4 signing-style failure and first package's debugging entitlement, are preserved in the respective handoffs/evidence.
 
