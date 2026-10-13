@@ -12,7 +12,7 @@ Two October 12 plan reviews are delivered. The authoritative plan is
 with verified ground truth; the [first review](docs/REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md)
 and [handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md) are historical context. Do not
 repeat either review. SM00 is complete at `2d6b37a`. SM01 (`a7d1305`), SM02
-(`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`), SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`), SM06.3 (`b0a8fbe`), SM07 (`86e9341`) and SM08.1 (`MERGE_SM081`) are complete. Continue with SM08.2 under the plan's **Claude Opus 5.5 / high** tags
+(`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`), SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`), SM06.3 (`b0a8fbe`), SM07 (`86e9341`) and SM08.1 (`d9d4d64`) are complete. Continue with SM08.2 under the plan's **Claude Opus 5.5 / high** tags
 (implementation and fresh independent review; this supersedes the Sol tags for
 map work only) and the release-first rules below. The user has answered the
 plan's product questions; the map is redesigned in place, the legacy editor is

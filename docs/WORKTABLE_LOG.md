@@ -607,7 +607,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review, then two confirmation rounds; the final round was
     PASS.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM08.1 implemented and integrated (merge `MERGE_SM081`).
+- 2026-10-13 — SM08.1 implemented and integrated (merge `d9d4d64`).
   - **Built:** the map presentation model.
   - **Review:** a light review and its confirmation; the confirmation was PASS.
   - Opus 5.5 / xhigh.
