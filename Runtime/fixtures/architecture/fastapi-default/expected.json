@@ -1668,6 +1668,337 @@
           "text": "    DATABASE_URL: PostgresDsn"
         }
       ]
+    },
+    {
+      "family": "calls",
+      "source": "pkg_frontend",
+      "target": "router_login",
+      "label": "/api/v1/",
+      "protocol": "http",
+      "conditions": [],
+      "ticket": "SM14.3",
+      "note": "5 generated client operations; same-origin: the build stage's empty VITE_API_URL wins over frontend/.env, so baseURL is \"\" and the app that serves the build answers them.",
+      "cite": [
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            31,
+            31
+          ],
+          "text": "            url: '/api/v1/login/access-token',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            49,
+            49
+          ],
+          "text": "            url: '/api/v1/login/test-token',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            62,
+            62
+          ],
+          "text": "            url: '/api/v1/password-recovery/{email}',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            75,
+            75
+          ],
+          "text": "            url: '/api/v1/reset-password/',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            93,
+            93
+          ],
+          "text": "            url: '/api/v1/password-recovery-html-content/{email}',"
+        },
+        {
+          "path": "frontend/src/main.tsx",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  baseURL: import.meta.env.VITE_API_URL ?? \"\","
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "ARG VITE_API_URL="
+        }
+      ]
+    },
+    {
+      "family": "calls",
+      "source": "pkg_frontend",
+      "target": "router_users",
+      "label": "/api/v1/users/",
+      "protocol": "http",
+      "conditions": [],
+      "ticket": "SM14.3",
+      "note": "10 generated client operations; same-origin: the build stage's empty VITE_API_URL wins over frontend/.env, so baseURL is \"\" and the app that serves the build answers them.",
+      "cite": [
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            109,
+            109
+          ],
+          "text": "            url: '/api/v1/users/',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            123,
+            123
+          ],
+          "text": "            url: '/api/v1/users/',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            141,
+            141
+          ],
+          "text": "            url: '/api/v1/users/me',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            155,
+            155
+          ],
+          "text": "            url: '/api/v1/users/me',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            169,
+            169
+          ],
+          "text": "            url: '/api/v1/users/me',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            187,
+            187
+          ],
+          "text": "            url: '/api/v1/users/me/password',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            204,
+            204
+          ],
+          "text": "            url: '/api/v1/users/signup',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            222,
+            222
+          ],
+          "text": "            url: '/api/v1/users/{user_id}',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            236,
+            236
+          ],
+          "text": "            url: '/api/v1/users/{user_id}',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            250,
+            250
+          ],
+          "text": "            url: '/api/v1/users/{user_id}',"
+        },
+        {
+          "path": "frontend/src/main.tsx",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  baseURL: import.meta.env.VITE_API_URL ?? \"\","
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "ARG VITE_API_URL="
+        }
+      ]
+    },
+    {
+      "family": "calls",
+      "source": "pkg_frontend",
+      "target": "router_utils",
+      "label": "/api/v1/utils/",
+      "protocol": "http",
+      "conditions": [],
+      "ticket": "SM14.3",
+      "note": "2 generated client operations; same-origin: the build stage's empty VITE_API_URL wins over frontend/.env, so baseURL is \"\" and the app that serves the build answers them.",
+      "cite": [
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            270,
+            270
+          ],
+          "text": "            url: '/api/v1/utils/test-email/',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            281,
+            281
+          ],
+          "text": "            url: '/api/v1/utils/health-check/',"
+        },
+        {
+          "path": "frontend/src/main.tsx",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  baseURL: import.meta.env.VITE_API_URL ?? \"\","
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "ARG VITE_API_URL="
+        }
+      ]
+    },
+    {
+      "family": "calls",
+      "source": "pkg_frontend",
+      "target": "router_items",
+      "label": "/api/v1/items/",
+      "protocol": "http",
+      "conditions": [],
+      "ticket": "SM14.3",
+      "note": "5 generated client operations; same-origin: the build stage's empty VITE_API_URL wins over frontend/.env, so baseURL is \"\" and the app that serves the build answers them.",
+      "cite": [
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            297,
+            297
+          ],
+          "text": "            url: '/api/v1/items/',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            311,
+            311
+          ],
+          "text": "            url: '/api/v1/items/',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            329,
+            329
+          ],
+          "text": "            url: '/api/v1/items/{id}',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            343,
+            343
+          ],
+          "text": "            url: '/api/v1/items/{id}',"
+        },
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            357,
+            357
+          ],
+          "text": "            url: '/api/v1/items/{id}',"
+        },
+        {
+          "path": "frontend/src/main.tsx",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  baseURL: import.meta.env.VITE_API_URL ?? \"\","
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "ARG VITE_API_URL="
+        }
+      ]
+    },
+    {
+      "family": "calls",
+      "source": "pkg_frontend",
+      "target": "router_private",
+      "label": "/api/v1/private/users/",
+      "protocol": "http",
+      "conditions": [
+        {
+          "kind": "environment_equals",
+          "subject": "FASTAPI_ENV",
+          "value": "development",
+          "negated": false
+        }
+      ],
+      "ticket": "SM14.3",
+      "note": "1 generated client operations; same-origin: the build stage's empty VITE_API_URL wins over frontend/.env, so baseURL is \"\" and the app that serves the build answers them.",
+      "cite": [
+        {
+          "path": "frontend/src/client/sdk.gen.ts",
+          "lines": [
+            376,
+            376
+          ],
+          "text": "            url: '/api/v1/private/users/',"
+        },
+        {
+          "path": "frontend/src/main.tsx",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  baseURL: import.meta.env.VITE_API_URL ?? \"\","
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "ARG VITE_API_URL="
+        }
+      ]
     }
   ],
   "coverage": [
@@ -1730,7 +2061,8 @@
       "writes",
       "publishes",
       "receives",
-      "launches"
+      "launches",
+      "calls"
     ]
   },
   "forbidden": {
@@ -1793,6 +2125,29 @@
               11
             ],
             "text": "SMTP_HOST=localhost"
+          }
+        ]
+      },
+      {
+        "kind": "external_endpoint",
+        "name": "http://localhost:8000",
+        "reason": "frontend/.env's development URL is overridden by the build stage's empty VITE_API_URL (Vite keeps an existing environment variable), and tracked .env values are never read.",
+        "cite": [
+          {
+            "path": "frontend/.env",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "VITE_API_URL=http://localhost:8000"
+          },
+          {
+            "path": "backend/Dockerfile",
+            "lines": [
+              14,
+              14
+            ],
+            "text": "ARG VITE_API_URL="
           }
         ]
       }
@@ -2061,6 +2416,24 @@
               14
             ],
             "text": "if settings.FASTAPI_ENV == \"development\":"
+          }
+        ]
+      },
+      {
+        "families": [
+          "calls"
+        ],
+        "source": "playwright",
+        "target": "*",
+        "reason": "VITE_API_URL=http://backend:8000 is the playwright service's runtime environment, not a build argument of the served frontend.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              91,
+              91
+            ],
+            "text": "      - VITE_API_URL=http://backend:8000"
           }
         ]
       }

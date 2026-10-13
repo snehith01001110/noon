@@ -230,3 +230,36 @@ synthetic Compose cases, `excalidraw` and the shared fixture conventions.
   stage, not entities.
 - **Unresolved:** `docs/PROTOCOL.md` still gives `entrypoint http :80` as an
   example `ingress` name, which the fixture convention rules out.
+
+## SM14.3 — same-origin client calls
+
+Written from `frontend/src/client/sdk.gen.ts` (23 operations), `main.tsx`,
+`index.html`, `backend/Dockerfile`, `frontend/.env`, `.dockerignore`,
+`compose.override.yml` and the five routers' decorators at the pinned commit.
+
+- **Five `calls`** from the `frontend` package, one per backend router. Each
+  is labelled with its operations' common path:
+  - `/api/v1/` → login (5 operations; the router has no prefix of its own);
+  - `/api/v1/users/` → users (10);
+  - `/api/v1/utils/` → utils (2);
+  - `/api/v1/items/` → items (5);
+  - `/api/v1/private/users/` → private (1). It carries the registration's
+    `environment_equals FASTAPI_ENV development` condition.
+- **Why same-origin:**
+  - `main.tsx:18` sets `baseURL: import.meta.env.VITE_API_URL ?? ""`, in the
+    module the `index.html` entry bundles.
+  - The `frontend-build` stage declares `ARG VITE_API_URL=` (empty) before
+    `RUN bun run build`.
+  - Vite keeps an existing environment variable over `.env` files. The empty
+    value therefore wins over `frontend/.env`'s development URL, which the
+    build context copies (the root `.dockerignore` does not exclude it).
+  - `"" ?? ""` is `""`, so calls are relative to the origin.
+  - `app.main:app` serves that stage at `/` (SM11). Each operation matches
+    exactly one router's decorator path under its mount prefixes.
+- **Not the bundle:** `tests/utils/privateApi.ts` also calls `setConfig`, but
+  it is a Playwright helper outside the bundle.
+- **Forbidden:**
+  - an endpoint from `frontend/.env`'s development URL;
+  - calls from the playwright service, whose `VITE_API_URL` is runtime
+    environment, not a build argument.
+

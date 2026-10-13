@@ -18,7 +18,9 @@ use std::rc::Rc;
 
 pub const FASTAPI: &str = "fastapi";
 pub const BINDING: &str = "binding";
-pub const VERSION: u64 = 1;
+/// 2: router details list their endpoints, and a route table feeds client
+/// adapters (SM14.3).
+pub const VERSION: u64 = 2;
 
 /// Files read for bindings, nodes walked per file, expression depth, and
 /// evaluation hops per value.
@@ -68,6 +70,14 @@ type Conds = Rc<Vec<Cond>>;
 
 /// Conditions per statement; deeper `elif` chains are opaque.
 const MAX_CONDS: usize = 16;
+/// Route decorators read per app or router, routes in an app's table, and the
+/// registration depth walked for it (SM14.3).
+const MAX_ENDPOINTS: usize = 4_096;
+const MAX_ROUTES: usize = 65_536;
+const MAX_MOUNT_DEPTH: usize = 16;
+const HTTP_METHODS: [&str; 8] = [
+    "get", "post", "put", "delete", "patch", "options", "head", "trace",
+];
 
 #[derive(Clone, Debug)]
 struct Field {
@@ -126,6 +136,8 @@ enum Kind {
         config: Config,
     },
     Expr(Expr),
+    /// A decorator of a module-level definition (`@router.get("/items")`).
+    Decorator(Expr),
 }
 
 #[derive(Clone, Debug)]
@@ -631,6 +643,22 @@ impl<'s> Extractor<'s> {
             }
             "class_definition" => self.class(node, conds, out),
             "decorated_definition" => {
+                // Route decorators (SM14.3) come before the definition they register.
+                let mut cursor = node.walk();
+                let decorators: Vec<tree_sitter::Node> = node
+                    .named_children(&mut cursor)
+                    .filter(|c| c.kind() == "decorator")
+                    .collect();
+                for decorator in decorators {
+                    if let Some(expression) = decorator.named_child(0) {
+                        let expr = self.expr(expression, 0);
+                        out.push(Stmt {
+                            at: decorator.start_byte(),
+                            conds: conds.clone(),
+                            kind: Kind::Decorator(expr),
+                        });
+                    }
+                }
                 if let Some(definition) = node.child_by_field_name("definition") {
                     self.statement(definition, conds, out);
                 }
@@ -1781,6 +1809,62 @@ impl Cites<'_> {
     }
 }
 
+/// Registration edges: (registrar, registered, full mount prefix when known,
+/// conditions). Endpoints: per object, (method, path, module, statement).
+type Edges = [(String, String, Option<String>, Vec<Condition>)];
+type Endpoints = BTreeMap<String, Vec<(String, Option<String>, Rc<Module>, usize)>>;
+
+/// The routes each FastAPI application answers (SM14.3): its own endpoints and
+/// those of routers reached through registrations whose prefixes are known, with
+/// the registrations' conditions. A path that is not a literal is left out.
+fn route_table(
+    objects: &BTreeMap<String, Rc<Obj>>,
+    edges: &Edges,
+    endpoints: &Endpoints,
+    cites: &mut Cites,
+) -> Vec<super::packages::HttpRoute> {
+    let mut out = Vec::new();
+    for app in objects.values().filter(|o| o.kind == ObjKind::App) {
+        let mut stack = vec![(
+            app.name.clone(),
+            String::new(),
+            Vec::<Condition>::new(),
+            0usize,
+        )];
+        let mut seen = BTreeSet::new();
+        while let Some((name, prefix, conds, depth)) = stack.pop() {
+            if depth > MAX_MOUNT_DEPTH
+                || out.len() >= MAX_ROUTES
+                || !seen.insert((name.clone(), prefix.clone()))
+            {
+                continue;
+            }
+            let Some(object) = objects.get(&name) else {
+                continue;
+            };
+            for (method, path, module, stmt) in endpoints.get(&name).into_iter().flatten() {
+                let Some(path) = path else { continue };
+                let (file, span) = cites.cite(&module.path, module.stmts[*stmt].at);
+                out.push(super::packages::HttpRoute {
+                    server: object_id(app),
+                    component: object_id(object),
+                    method: method.clone(),
+                    path: format!("{prefix}{path}"),
+                    conditions: conds.clone(),
+                    cite: (file, span),
+                });
+            }
+            for (_, to, label, c) in edges.iter().rev().filter(|(f, ..)| *f == name) {
+                let Some(label) = label else { continue };
+                let mut next = conds.clone();
+                next.extend(c.iter().cloned());
+                stack.push((to.clone(), format!("{prefix}{label}"), next, depth + 1));
+            }
+        }
+    }
+    out
+}
+
 fn object_id(object: &Obj) -> String {
     match object.kind {
         ObjKind::App | ObjKind::Router => record_id(FASTAPI, b64(object.name.as_bytes())),
@@ -1980,6 +2064,8 @@ pub fn declarations(
     let mut classes: Vec<Rc<Settings>> = Vec::new();
     let mut includes: Vec<Include> = Vec::new();
     let mut serves: Vec<Serve> = Vec::new();
+    // Route decorators per app or router object: (method, path, module, statement).
+    let mut endpoints: Endpoints = BTreeMap::new();
     for (name, path) in &seeds {
         let Some(module) = program.load(path, name) else {
             let reason = program
@@ -2007,6 +2093,32 @@ pub fn declarations(
                 Kind::Class { .. } if unconditional => {
                     if let Some(class) = program.settings_class(&module, index, &mut hops) {
                         classes.push(class);
+                    }
+                }
+                Kind::Decorator(Expr::Call(function, args, kwargs)) if unconditional => {
+                    let Expr::Attr(receiver, method) = function.as_ref() else {
+                        continue;
+                    };
+                    if !HTTP_METHODS.contains(&method.as_str()) {
+                        continue;
+                    }
+                    let Val::Object(object) = program.eval(&module, receiver, index, &mut hops)
+                    else {
+                        continue;
+                    };
+                    if !matches!(object.kind, ObjKind::App | ObjKind::Router) {
+                        continue;
+                    }
+                    let path = match args
+                        .first()
+                        .or_else(|| kwargs.iter().find(|(k, _)| k == "path").map(|(_, v)| v))
+                    {
+                        Some(Expr::Str(s)) => Some(s.clone()),
+                        _ => None,
+                    };
+                    let list = endpoints.entry(object.name.clone()).or_default();
+                    if list.len() < MAX_ENDPOINTS {
+                        list.push((method.to_ascii_uppercase(), path, module.clone(), index));
                     }
                 }
                 Kind::Expr(Expr::Call(function, args, kwargs)) => {
@@ -2118,12 +2230,31 @@ pub fn declarations(
             None,
             None,
         ) {
-            let detail = match object.kind {
+            let base = match object.kind {
                 ObjKind::App => "FastAPI application",
                 ObjKind::Router => "FastAPI router",
                 ObjKind::Engine => "Database engine",
             };
-            b.detail(&id, detail);
+            // Endpoints in the detail, as Express routers show theirs (SM14.3).
+            let detail = match endpoints.get(&object.name) {
+                Some(list) if !list.is_empty() => {
+                    let mut methods: Vec<&str> = Vec::new();
+                    for (m, ..) in list {
+                        if !methods.contains(&m.as_str()) {
+                            methods.push(m);
+                        }
+                    }
+                    let n = list.len();
+                    let routes = if n == 1 {
+                        "1 route".to_owned()
+                    } else {
+                        format!("{n} routes")
+                    };
+                    format!("{base} · {routes} ({})", methods.join(", "))
+                }
+                _ => base.to_owned(),
+            };
+            b.detail(&id, &detail);
             if let Some((_, owner)) = owner_of(&object.path) {
                 b.relation(
                     adapter,
@@ -2293,7 +2424,9 @@ pub fn declarations(
             dir = parent(&dir);
         }
     };
-    // registers
+    // registers; each kept edge also feeds the route table (SM14.3):
+    // (registrar, registered, the full mount prefix when known, conditions).
+    let mut edges: Vec<(String, String, Option<String>, Vec<Condition>)> = Vec::new();
     for include in &includes {
         let at = include.module.stmts[include.stmt].at;
         let (path, span) = cites.cite(&include.module.path, at);
@@ -2379,6 +2512,14 @@ pub fn declarations(
             .iter()
             .map(|((p, s), c)| ((p.as_slice(), *s), c.clone()))
             .collect();
+        let unknown_prefix =
+            matches!(included, Prefix::Unknown) || router.prefix == Prefix::Unknown;
+        edges.push((
+            receiver.name.clone(),
+            router.name.clone(),
+            (!unknown_prefix).then(|| label.clone().unwrap_or_default()),
+            conditions.clone(),
+        ));
         b.relation_with(
             FASTAPI,
             Family::Registers,
@@ -2393,6 +2534,9 @@ pub fn declarations(
             conditions,
         );
     }
+    b.out
+        .routes
+        .extend(route_table(&objects, &edges, &endpoints, &mut cites));
     // serves: a served directory filled by a stage of an image that runs the app.
     let mut pairs = 0usize;
     let mut served = BTreeSet::new();

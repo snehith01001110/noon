@@ -1,0 +1,190 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "client-calls",
+  "description": "A Vite frontend with a generated hey-api client, built in a Dockerfile stage with an empty ARG and served by a FastAPI app: same-origin calls matched to the router's decorators, one unmatched operation, a test-only configuration outside the bundle, and an .env value that is never read.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "repo",
+      "ticket": "SM06.0",
+      "note": "The repository entity; its source groups are not enumerated."
+    },
+    {
+      "key": "pkg_web",
+      "kind": "application",
+      "name": "web",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "web/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"web\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_api",
+      "kind": "application",
+      "name": "api",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "api/pyproject.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"api\""
+        }
+      ]
+    },
+    {
+      "key": "items_router",
+      "kind": "component",
+      "name": "app.items:router",
+      "parent": "pkg_api",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "api/app/items.py",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "router = APIRouter(prefix=\"/items\")"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "calls",
+      "source": "pkg_web",
+      "target": "items_router",
+      "label": "/api/items/",
+      "protocol": "http",
+      "conditions": [],
+      "ticket": "SM14.3",
+      "note": "Three generated operations match the router's decorators under /api; the build stage's empty VITE_API wins over web/.env, so baseURL is \"\" and the app that serves the build answers them.",
+      "cite": [
+        {
+          "path": "web/src/client/sdk.gen.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "            url: '/api/items/',"
+        },
+        {
+          "path": "web/src/client/sdk.gen.ts",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "            url: '/api/items/',"
+        },
+        {
+          "path": "web/src/client/sdk.gen.ts",
+          "lines": [
+            20,
+            20
+          ],
+          "text": "            url: '/api/items/{id}',"
+        },
+        {
+          "path": "web/src/main.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "  baseURL: import.meta.env.VITE_API ?? \"\","
+        },
+        {
+          "path": "Dockerfile",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "ARG VITE_API="
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "pkg_web",
+      "code": "call_unmatched",
+      "ticket": "SM14.3",
+      "note": "GET /api/reports/ matches no route of the server.",
+      "cite": [
+        {
+          "path": "web/src/client/sdk.gen.ts",
+          "lines": [
+            26,
+            26
+          ],
+          "text": "            url: '/api/reports/',"
+        }
+      ]
+    }
+  ],
+  "complete": {
+    "kinds": [
+      "interface",
+      "datastore",
+      "channel",
+      "external_endpoint"
+    ],
+    "families": [
+      "calls",
+      "configured_endpoint",
+      "reads",
+      "writes"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "external_endpoint",
+        "name": "http://localhost:5000",
+        "reason": "A tracked .env value is never read, and the build stage's environment wins anyway.",
+        "cite": [
+          {
+            "path": "web/.env",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "VITE_API=http://localhost:5000"
+          }
+        ]
+      }
+    ],
+    "relations": [],
+    "text": [
+      {
+        "value": "localhost:5000",
+        "reason": "Tracked .env values are never published.",
+        "cite": [
+          {
+            "path": "web/.env",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "VITE_API=http://localhost:5000"
+          }
+        ]
+      }
+    ]
+  }
+}

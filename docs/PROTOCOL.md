@@ -1391,6 +1391,44 @@ location; claims live in proof steps.
   Spent bounds add an `analysis_budget` note. The adapters run after `nextjs`,
   on the remaining full-tier budget.
 
+**Same-origin client calls (SM14.3, adapter `openapi_client`, full tier).**
+- **Server routes:** FastAPI route decorators (`@router.get("/x")` and the
+  other HTTP verbs; adapter `fastapi`, now version 2) add each app's and router's
+  endpoints to its detail, for example "FastAPI router · 5 routes (GET, POST)".
+  - A route table joins them with the registration tree: mount prefixes and
+    conditions, depth 16, at most 65,536 routes.
+  - A registration with an unknown prefix leaves its subtree out.
+- **Generated clients:** a package module whose first 512 bytes name
+  `@hey-api/openapi-ts`, `openapi-typescript-codegen` or `orval`.
+  - Each object literal with a literal root-relative `url`, plus a `method`
+    or the HTTP verb of the call taking it, is an operation.
+  - At most 4,096 per package.
+- **Base URL:** the package needs exactly one configuration,
+  `X.setConfig({ baseURL | baseUrl })` or `OpenAPI.BASE = …`. It must be in a
+  module the build bundles: for Vite, reachable by static imports from
+  `index.html`'s module scripts; without that entry, anywhere in the package.
+  It is evaluated over literals, `import.meta.env.NAME`, `??` and `||`.
+  - **`NAME`:** read as Vite does at build time.
+    - A stage `ARG NAME[=default]` before the stage's last `RUN` wins over
+      `.env` files. A default is kept only when it is empty or root-relative.
+    - With no stage value, the `.env` files decide. Their values are never
+      read, so `NAME` is unknown when one exists, else unset.
+    - A `build.args` entry for `NAME`, or unreadable `args`, makes it unknown.
+  - **The stage:** the one stage copying the package directory that a server
+    `serves`.
+- **Calls:** an empty or root-relative result is same-origin.
+  - Each operation is matched against that server's route table by method and
+    path: segments equal, and `{param}` on either side matches one segment.
+  - The `calls` relation runs from the package to each component reached,
+    labelled with the operations' common path, protocol `http`, carrying the
+    route's conditions.
+  - Its proof: up to 12 operations, the route's decorator, the configuration
+    and the `ARG`.
+- **Withheld, with notes on the package:**
+  - **`base_url_unresolved`:** no configuration or several; no serving
+    server or several; another origin; unknown values.
+  - **`call_unmatched`:** operations that match no single component.
+
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
 - `notes` hold at most 64 entries and are unique. Each is

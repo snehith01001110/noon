@@ -604,6 +604,7 @@ Essential controls must remain usable and keyboard-accessible. Record accessibil
 ## Deferred until after release
 
 - Intel, older macOS compatibility, Mac App Store distribution. Future macOS compatibility is ongoing maintenance when versions are available, not an unlimited pre-release test matrix.
+- Python HTTP-client call recognition (`requests`/`httpx` destinations, starting with `synthetic/unrelated-get`'s deferred `unresolved_destination` note); SM14 covers TypeScript/JavaScript clients only.
 - Official Gemini/OpenCode support, more adapters, deeper activity telemetry, automatic provider installation or provider conversation attachment/resumption.
 - Adapter/plugin/AI expansion beyond the selected systems-map checkpoint, general docking and unrequested visual polish beyond the October 12 revision. The requested map research/follow-up plan is complete; implementation is handed to the user's Sol session under the SM plan. Do not make every expansion-wave item a public-release prerequisite.
 - Automatic/background cleanup, bulk cleanup, deleting unmerged/unsaved work, recovery-copy/restore features, branch cleanup, ISO setup/ports or GC.
