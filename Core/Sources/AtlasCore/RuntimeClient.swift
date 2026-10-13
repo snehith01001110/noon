@@ -16,6 +16,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var stderr = Data()
     private var graphVersion = 1
     private var graphCoverageAvailable = false
+    private var compilerEvidenceAvailable = false
     private var activityAvailable = false
     private var integrationPreflightAvailable = false
     private var integrationMergeAvailable = false
@@ -255,6 +256,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 graphVersion = version
                 taskContextAvailable = false
+                compilerEvidenceAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -263,6 +265,9 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
+                    // Compiler evidence is attached through the (otherwise deprecated)
+                    // graph configuration methods.
+                    compilerEvidenceAvailable = capabilities.contains(.string("project_graph_configuration"))
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
@@ -361,6 +366,12 @@ public final class RuntimeClient: @unchecked Sendable {
     public func mergeStatus(requestID: String) async throws -> IntegrationAttempt {
         try await request("session.integration.status", params: .object(["request_id": .string(requestID)]), timeout: 10)
             .decode(IntegrationAttempt.self)
+    }
+    /// Whether a Swift compiler-evidence export can be attached (`swift_semantic`).
+    public func supportsCompilerEvidenceImport() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: compilerEvidenceAvailable) }
+        }
     }
     public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot").decode(RuntimeSnapshot.self) }
     public func supportsActivity() async -> Bool {

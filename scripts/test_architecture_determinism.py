@@ -5,8 +5,8 @@ runtimes and disposable repositories (no app, no provider).
 - Cold, warm, cache-wipe, restart, relocated and different-history runs of the
   same content publish identical publications (`publication_id` per tier).
 - A comment-only edit changes proof, not meaning: the semantic revision and the
-  layout input of every projected scene stay byte-identical, so the diagram
-  does not move.
+  layout input of each overview (per context and lens) and of each overview
+  card's focus stay byte-identical, so the diagram does not move.
 - Data made by an older runtime keeps its projects, scopes, sessions, baselines
   and workspaces through the upgrade and a cache wipe, and the map is
   reproduced exactly."""

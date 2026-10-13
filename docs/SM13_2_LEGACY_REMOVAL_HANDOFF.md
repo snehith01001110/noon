@@ -13,9 +13,11 @@ Opus 5.5 / high+ tag.
 
 ## Removed
 
-- **Views:** `GraphAreaEditor` (area editing, file assignment and the role
-  picker), with its "Edit Areas…" entry in the area inspector and an unused
-  sheet in `ContentView`. Also the dead `CodeMapView` and `LiveCodeMapView`.
+- **Views:** `GraphAreaEditor` (area editing, file assignment, grouping reset
+  and the role picker), with its "Edit Areas…" entry in the area inspector and
+  an unused sheet in `ContentView`. Also the dead `CodeMapView` and
+  `LiveCodeMapView`. The editor's other control, attaching or removing Swift
+  compiler evidence, moved to the area inspector (see Kept).
 - **Declared roles:** the inspector's role display and role-based navigator
   icons. In Core, `GraphDeclaredRole`, `GraphRoleDeclaration`,
   `GraphArea.declaredRole`, `GraphConfiguration`, and the client's
@@ -40,9 +42,14 @@ Opus 5.5 / high+ tag.
 - **The `graph_configuration` rows and declared roles** stay in the database.
 - **The area navigator and inspector** (browsing source groups, files and
   relationships) are unchanged.
+- **Swift compiler evidence (G10-C).** Attaching an export (Attach export…) and
+  removing one (Remove) moved from the area editor to the inspector's "Analysis
+  coverage" section. They use the same bounded regular-file read, gated by the
+  runtime's `project_graph_configuration` capability.
 - **Graph methods.** `project.graph.configuration` and `project.graph.configure`
-  are marked **deprecated** in PROTOCOL. The runtime still serves them, and
-  advertises their capabilities, for one more release.
+  are marked **deprecated for areas and roles** in PROTOCOL. The runtime still
+  serves them, and advertises their capabilities, for one more release. The app
+  uses only their `swift_semantic` edit.
 
 ## Also changed
 
@@ -109,4 +116,36 @@ disposable fixture with Compose, two Dockerfiles, FastAPI and npm.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `dcf0306` found two majors and no data issues.
+
+It confirmed:
+- `graph-layout-v1.json` placements are kept exactly, through saves, resets,
+  failed loads and project removal, and focus and viewports restore;
+- replies from older runtimes still decode;
+- no removed symbol is referenced anywhere, and the Xcode project has no
+  dangling IDs;
+- the determinism test is not vacuous: each run takes a new generation, 24
+  layout inputs are compared, and the upgrade test runs against the preserved
+  runtime.
+
+1. **Compiler evidence.** The removed editor also held the only control for
+   attaching or removing Swift compiler evidence (G10-C), and neither the
+   handoff nor PROTOCOL said so.
+   - Repair: the control moved to the area inspector's coverage section, behind
+     a new `supportsCompilerEvidenceImport()`.
+   - PROTOCOL now deprecates the configuration methods for areas and roles only.
+2. **Docs.** `README.md` and `REPOSITORY_INDEXING_COVERAGE.md` still advertised
+   editable areas. Both are reworded.
+
+Minors:
+- The determinism docstring's scope is corrected.
+- `restoreAreaMembershipAfterEditing` stays: it is harmless, and its harness
+  still exercises it.
+- In the upgrade test, workspaces keep their absolute paths into the old data,
+  as real upgrades do. Only the database copy is new.
+
+After the repairs:
+- Core 206.
+- The Debug build succeeds.
+
+CONFIRMATION_PENDING
