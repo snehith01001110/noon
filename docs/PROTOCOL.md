@@ -696,7 +696,7 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | `project.architecture.refresh` | `id` | `{generation, job}`. Idempotent: while a generation is queued, a refresh returns it. |
 | `project.architecture.read` | `id` | `{structure?, full?, job}`. Each present tier is a Publication header (every field except the record arrays). |
 | `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
-| `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. Returns the `contains` children of the entity, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`). This is for focus scenes. |
+| `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children follow the same ancestry as SM07 (see "Context scope" below): the targets of the entity's `contains` relations, plus the entities whose occurrence in the scene context names it as `parent_entity_id`. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`). This is for focus scenes. |
 | `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–50) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
 
 **Default tier:** the default is `full` if its generation is at or above the
@@ -704,7 +704,7 @@ structure tier's, and `structure` otherwise. `records`, `children` and `evidence
 accept the `publication_id` of either retained tier.
 
 **Method errors:** `no_publication`, `stale_publication`, `invalid_cursor`,
-`unknown_entity`, `unknown_relation`.
+`unknown_entity`, `unknown_relation`, `unknown_context`.
 
 **Job:** `{generation, state, tier_running?, reason?}`.
 - `state` is one of `idle`, `queued`, `running`, `retrying`, `failed`.
@@ -954,11 +954,26 @@ a context, optionally under a parent.
 - An entity with no occurrence is context-independent. SM07 chooses which
   occurrence a scene shows.
 
+**Context scope (SM05 `children`, SM07 scenes).** A scene has at most one
+context:
+- the given `context_id`;
+- otherwise, the entity's home context;
+- otherwise, the default context of the scene's deployment kind.
+
+It contains:
+- unhomed entities that have no occurrence;
+- entities with an occurrence in the scene context.
+
+An entity whose occurrences are all in other contexts is outside the scene.
+Within the scene, an entity's parent is:
+1. its `contains` container;
+2. otherwise, its occurrence parent in the scene context.
+
 **Selection rules for SM07 (frozen here, no role field):**
-- **Systems:** the entities of kinds `application`, `library`, `datastore`,
-  `channel`, `external_endpoint` and `ingress` that have no ancestor of those
-  kinds. Ancestry follows `contains`, then the occurrence parent. If there are
-  none, the system is the repository.
+- **Systems:** the entities in scope of kinds `application`, `library`,
+  `datastore`, `channel`, `external_endpoint` and `ingress` that have no
+  ancestor of those kinds under the scene's parentage. If there are none, the
+  system is the repository.
 - **Previews** rank a system's children as follows:
   1. targets of a `registers`, `serves` or `builds` relation from the system;
   2. children with a relation that crosses the system's boundary;
@@ -1046,10 +1061,13 @@ means space, tab, LF or CR.
   - It is sensitive when it contains, ASCII case-insensitively, `password`,
     `passwd`, `secret`, `token`, `api_key`, `apikey`, `private_key` or
     `credential`.
-  - A sensitive key is followed by optional spaces, `=` or `:`, then optional
-    spaces, then a value that runs to whitespace, `,`, `;` or `&`.
-  - A non-empty value is a credential unless it starts with `${` or
-    `<redacted>`.
+  - A sensitive key is followed by an optional closing `"` or `'`, optional
+    spaces, `=` or `:`, then optional spaces, then a value.
+  - The value runs as follows:
+    - starting with `"` or `'`: to the matching quote, or to the end of the text;
+    - otherwise: to whitespace, `,`, `;` or `&`, stepping over `${…}` spans.
+  - A non-empty value is a credential unless it is exactly one closed `${…}`
+    span, or exactly `<redacted>`.
   - `redact` replaces the value with `<redacted>`.
 
 ### Canonical JSON and hashes

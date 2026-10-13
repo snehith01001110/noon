@@ -237,9 +237,9 @@ fn is_space(b: u8) -> bool {
     matches!(b, b' ' | b'\t' | b'\n' | b'\r')
 }
 
-/// Skips a `${…}` span starting at `at` (which points at `$`), counting nested
-/// braces; returns the index after it, or the end of the text when unclosed.
-fn skip_interpolation(bytes: &[u8], at: usize) -> usize {
+/// End of a `${…}` span starting at `at` (which points at `$`), counting nested
+/// braces: the index after its closing brace, or `None` when it is unclosed.
+fn interpolation_end(bytes: &[u8], at: usize) -> Option<usize> {
     let mut depth = 1usize;
     let mut i = at + 2;
     while i < bytes.len() {
@@ -248,14 +248,19 @@ fn skip_interpolation(bytes: &[u8], at: usize) -> usize {
             b'}' => {
                 depth -= 1;
                 if depth == 0 {
-                    return i + 1;
+                    return Some(i + 1);
                 }
             }
             _ => {}
         }
         i += 1;
     }
-    bytes.len()
+    None
+}
+
+/// Skips a `${…}` span; an unclosed span runs to the end of the text.
+fn skip_interpolation(bytes: &[u8], at: usize) -> usize {
+    interpolation_end(bytes, at).unwrap_or(bytes.len())
 }
 
 /// Byte range of each URL userinfo: from the authority start through its last `@`
@@ -327,8 +332,11 @@ fn is_key_byte(b: u8) -> bool {
     b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
 }
 
-/// Byte ranges of credential-field values: a sensitive key, `=` or `:`, then a value
-/// that is not a `${…}` interpolation.
+/// Byte ranges of credential-field values. A sensitive key, an optional closing
+/// quote, optional spaces, `=` or `:`, optional spaces, then the value: a quoted
+/// value runs to its matching quote, an unquoted one to whitespace, `,`, `;` or `&`
+/// (stepping over `${…}` spans). A value that is exactly one closed `${…}` span or
+/// exactly `<redacted>` is not a credential.
 fn credential_value_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
     let mut spans = Vec::new();
     let mut i = 0;
@@ -346,6 +354,9 @@ fn credential_value_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
             continue;
         }
         let mut j = i;
+        if matches!(bytes.get(j), Some(b'"' | b'\'')) {
+            j += 1;
+        }
         while j < bytes.len() && bytes[j] == b' ' {
             j += 1;
         }
@@ -356,20 +367,36 @@ fn credential_value_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
         while j < bytes.len() && bytes[j] == b' ' {
             j += 1;
         }
-        let value_start = j;
-        if bytes[value_start..].starts_with(b"${")
-            || bytes[value_start..].starts_with(REDACTED.as_bytes())
-        {
-            continue;
+        let (value_start, value_end, resume) = match bytes.get(j) {
+            Some(&quote @ (b'"' | b'\'')) => {
+                let start = j + 1;
+                let end = bytes[start..]
+                    .iter()
+                    .position(|b| *b == quote)
+                    .map_or(bytes.len(), |p| start + p);
+                (start, end, (end + 1).min(bytes.len()))
+            }
+            _ => {
+                let mut k = j;
+                while k < bytes.len() {
+                    if bytes[k] == b'$' && bytes.get(k + 1) == Some(&b'{') {
+                        k = skip_interpolation(bytes, k);
+                    } else if is_space(bytes[k]) || matches!(bytes[k], b',' | b';' | b'&') {
+                        break;
+                    } else {
+                        k += 1;
+                    }
+                }
+                (j, k, k)
+            }
+        };
+        let value = &bytes[value_start..value_end];
+        let exempt = value == REDACTED.as_bytes()
+            || (value.starts_with(b"${") && interpolation_end(value, 0) == Some(value.len()));
+        if !value.is_empty() && !exempt {
+            spans.push((value_start, value_end));
         }
-        let mut k = value_start;
-        while k < bytes.len() && !is_space(bytes[k]) && !matches!(bytes[k], b',' | b';' | b'&') {
-            k += 1;
-        }
-        if k > value_start {
-            spans.push((value_start, k));
-        }
-        i = k.max(i);
+        i = resume.max(i);
     }
     spans
 }
@@ -455,6 +482,8 @@ mod tests {
             "postgresql://db:5432/app",
             "Host(`${DOMAIN:-localhost}`)",
             "token: ${GITHUB_TOKEN}",
+            "password: ${POSTGRES_PASSWORD:-change me}",
+            r#""password": "<redacted>""#,
             "https://example.com/a?page=2&sort=name",
             "SMTP_HOST is symbolic in compose.yml",
             "man\u{200d}woman",
@@ -472,6 +501,11 @@ mod tests {
             "https://x.example/?api%5Fkey=1",
             "POSTGRES_PASSWORD: changethis",
             "SECRET_KEY=changethis",
+            r#"{"password": "hunter2"}"#,
+            r#""client_secret":"abc123""#,
+            "'api_key': 'sk-live-abc123'",
+            "PASSWORD=${X}hunter2",
+            "password: ${UNCLOSED",
         ] {
             assert_eq!(
                 check_redaction(bad, "t").unwrap_err().code,
@@ -490,6 +524,11 @@ mod tests {
             ),
             ("https://ghp_x@github.com/a", "https://github.com/a"),
             ("https://h/?token=abc&page=2", "https://h/?token=&page=2"),
+            (
+                r#"{"password": "hunter2", "x": 1}"#,
+                r#"{"password": "<redacted>", "x": 1}"#,
+            ),
+            ("PASSWORD=${X}hunter2", "PASSWORD=<redacted>"),
             (
                 "POSTGRES_PASSWORD: changethis",
                 "POSTGRES_PASSWORD: <redacted>",

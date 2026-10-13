@@ -215,6 +215,26 @@
    "expect": "unredacted_credential"
   },
   {
+   "file": "credential-json-quoted.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-single-quoted.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-interpolation-suffix.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "valid-redacted-json.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-interpolated-credential.json",
+   "expect": "valid"
+  },
+  {
    "file": "credential-condition.json",
    "expect": "unredacted_credential"
   },

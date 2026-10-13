@@ -801,18 +801,27 @@ fn containment(p: &Publication, index: &Index) -> Result<()> {
             );
         }
     }
+    // Each container's paths are decoded once; coverage is a prefix lookup, so the
+    // check stays linear in the total number of owned paths.
+    let mut decoded: BTreeMap<&str, BTreeSet<Vec<u8>>> = BTreeMap::new();
     for (&member, &owner) in &container {
         let (member, owner) = (index.entities[member], index.entities[owner]);
         let allowed = match (owner.kind, member.kind) {
             (_, EntityKind::Repository) => false,
             (EntityKind::Repository, kind) => kind == EntityKind::SourceGroup,
-            (_, EntityKind::SourceGroup) => member.owned_paths.iter().all(|group| {
-                let group = decode_path(group, false).unwrap_or_default();
-                owner
+            (_, EntityKind::SourceGroup) => {
+                let owned = decoded.entry(owner.id.as_str()).or_insert_with(|| {
+                    owner
+                        .owned_paths
+                        .iter()
+                        .map(|path| decode_path(path, true).unwrap_or_default())
+                        .collect()
+                });
+                member
                     .owned_paths
                     .iter()
-                    .any(|path| owns(&decode_path(path, true).unwrap_or_default(), &group))
-            }),
+                    .all(|group| covered(owned, &decode_path(group, false).unwrap_or_default()))
+            }
             _ => true,
         };
         if !allowed {
@@ -848,6 +857,17 @@ fn containment(p: &Publication, index: &Index) -> Result<()> {
         .filter_map(|c| c.parent_id.as_deref().map(|parent| (c.id.as_str(), parent)))
         .collect();
     acyclic(&context_parents, "context parents")
+}
+
+/// Whether some path in `owned` (raw bytes; empty is the root) owns `file`:
+/// `file` itself, the root, or a prefix of `file` ending before a `/`.
+fn covered(owned: &BTreeSet<Vec<u8>>, file: &[u8]) -> bool {
+    owned.contains(file)
+        || owned.contains(&[][..])
+        || file
+            .iter()
+            .enumerate()
+            .any(|(i, b)| *b == b'/' && owned.contains(&file[..i]))
 }
 
 fn incompatible(conditions: &[Condition], relation: &str) -> Result<()> {
@@ -1056,6 +1076,85 @@ mod tests {
         let records = canonical::publication(&base).bytes();
         let text = String::from_utf8(records).unwrap();
         assert_eq!(text.matches(base.project_id.as_str()).count(), 1);
+    }
+
+    #[test]
+    fn containment_coverage_is_linear_in_owned_paths() {
+        // 390 source groups of 256 paths under a container with 256 paths: the
+        // quadratic version took minutes in debug builds.
+        let entity = |id: String, kind, owned_paths: Vec<String>| Entity {
+            id,
+            kind,
+            name: "x".into(),
+            adapter: "structure".into(),
+            owned_paths,
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+        };
+        let mut owner_paths: Vec<String> = (0..255)
+            .map(|i| encode_path(format!("long/{i:03}/{}", "z".repeat(600)).as_bytes()))
+            .collect();
+        owner_paths.push(encode_path(b"b"));
+        let mut entities = vec![entity(
+            "structure:owner".into(),
+            EntityKind::Component,
+            owner_paths,
+        )];
+        let mut relations = Vec::new();
+        for g in 0..390 {
+            let id = format!("structure:g{g}");
+            let paths = (0..256)
+                .map(|i| encode_path(format!("b/{g}/{i}").as_bytes()))
+                .collect();
+            entities.push(entity(id.clone(), EntityKind::SourceGroup, paths));
+            relations.push(Relation {
+                id: format!("relation:{g}"),
+                family: Family::Contains,
+                source: "structure:owner".into(),
+                target: id,
+                adapter: "structure".into(),
+                proof: Vec::new(),
+                evidence_count: 0,
+                context_id: None,
+                label: None,
+                protocol: None,
+                conditions: Vec::new(),
+            });
+        }
+        let publication = Publication {
+            schema: SCHEMA.into(),
+            schema_version: 1,
+            project_id: String::new(),
+            generation: 0,
+            tier: Tier::Structure,
+            profile: Versioned {
+                id: "default".into(),
+                version: 1,
+            },
+            input_fingerprint: String::new(),
+            semantic_revision: String::new(),
+            publication_id: String::new(),
+            adapters: Vec::new(),
+            entities,
+            relations,
+            evidence: Vec::new(),
+            contexts: Vec::new(),
+            coverage: Vec::new(),
+            occurrences: Vec::new(),
+        };
+        let started = std::time::Instant::now();
+        containment(&publication, &Index::new(&publication)).unwrap();
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[test]

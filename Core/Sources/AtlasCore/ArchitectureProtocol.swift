@@ -669,10 +669,11 @@ enum ArchitectureText {
 
     static func isSpace(_ b: UInt8) -> Bool { b == 0x20 || b == 0x09 || b == 0x0A || b == 0x0D }
 
-    static func skipInterpolation(_ bytes: [UInt8], _ at: Int) -> Int {
+    /// Index after the closing brace of the `${…}` span at `at`, or `nil` when unclosed.
+    static func interpolationEnd(_ bytes: ArraySlice<UInt8>, _ at: Int) -> Int? {
         var depth = 1
         var i = at + 2
-        while i < bytes.count {
+        while i < bytes.endIndex {
             if bytes[i] == UInt8(ascii: "{") {
                 depth += 1
             } else if bytes[i] == UInt8(ascii: "}") {
@@ -681,7 +682,11 @@ enum ArchitectureText {
             }
             i += 1
         }
-        return bytes.count
+        return nil
+    }
+
+    static func skipInterpolation(_ bytes: [UInt8], _ at: Int) -> Int {
+        interpolationEnd(bytes[...], at) ?? bytes.count
     }
 
     static func hasUserinfo(_ bytes: [UInt8]) -> Bool {
@@ -727,6 +732,7 @@ enum ArchitectureText {
     static func isKeyByte(_ b: UInt8) -> Bool { alnum(b) || among(b, "_-.") }
 
     static func hasCredentialField(_ bytes: [UInt8]) -> Bool {
+        let quotes: Set<UInt8> = [UInt8(ascii: "\""), UInt8(ascii: "'")]
         var i = 0
         while i < bytes.count {
             guard isKeyByte(bytes[i]) else {
@@ -737,18 +743,37 @@ enum ArchitectureText {
             while i < bytes.count, isKeyByte(bytes[i]) { i += 1 }
             guard isSensitiveKey(bytes[keyStart..<i]) else { continue }
             var j = i
+            if j < bytes.count, quotes.contains(bytes[j]) { j += 1 }
             while j < bytes.count, bytes[j] == 0x20 { j += 1 }
             guard j < bytes.count, bytes[j] == UInt8(ascii: "=") || bytes[j] == UInt8(ascii: ":") else { continue }
             j += 1
             while j < bytes.count, bytes[j] == 0x20 { j += 1 }
-            let rest = bytes[j...]
-            if rest.starts(with: Array("${".utf8)) || rest.starts(with: redacted) { continue }
-            var k = j
-            while k < bytes.count, !isSpace(bytes[k]), bytes[k] != UInt8(ascii: ","), bytes[k] != UInt8(ascii: ";"), bytes[k] != UInt8(ascii: "&") {
-                k += 1
+            let valueStart: Int, valueEnd: Int, resume: Int
+            if j < bytes.count, quotes.contains(bytes[j]) {
+                let quote = bytes[j]
+                valueStart = j + 1
+                valueEnd = bytes[valueStart...].firstIndex(of: quote) ?? bytes.count
+                resume = min(valueEnd + 1, bytes.count)
+            } else {
+                var k = j
+                while k < bytes.count {
+                    if bytes[k] == UInt8(ascii: "$"), k + 1 < bytes.count, bytes[k + 1] == UInt8(ascii: "{") {
+                        k = skipInterpolation(bytes, k)
+                    } else if isSpace(bytes[k]) || bytes[k] == UInt8(ascii: ",") || bytes[k] == UInt8(ascii: ";") || bytes[k] == UInt8(ascii: "&") {
+                        break
+                    } else {
+                        k += 1
+                    }
+                }
+                valueStart = j
+                valueEnd = k
+                resume = k
             }
-            if k > j { return true }
-            i = max(k, i)
+            let value = bytes[valueStart..<valueEnd]
+            let exempt = Array(value) == redacted
+                || (value.starts(with: Array("${".utf8)) && interpolationEnd(value, valueStart) == valueEnd)
+            if !value.isEmpty && !exempt { return true }
+            i = max(resume, i)
         }
         return false
     }

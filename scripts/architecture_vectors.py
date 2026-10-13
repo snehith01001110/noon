@@ -369,6 +369,11 @@ def vectors():
     out.append(mutate("credential-query", "unredacted_credential", set_field("entities", backend, "detail", "https://api.example/v1?Access_Token=abc")))
     out.append(mutate("credential-fragment", "unredacted_credential", set_field("entities", backend, "detail", "https://x.example/cb#id_token=abc")))
     out.append(mutate("credential-field", "unredacted_credential", set_field("entities", backend, "detail", "POSTGRES_PASSWORD: changethis")))
+    out.append(mutate("credential-json-quoted", "unredacted_credential", set_field("entities", backend, "detail", '{"password": "hunter2"}')))
+    out.append(mutate("credential-single-quoted", "unredacted_credential", set_field("entities", backend, "detail", "'api_key': 'sk-live-abc123'")))
+    out.append(mutate("credential-interpolation-suffix", "unredacted_credential", set_field("relations", {"family": "configured_endpoint"}, "label", "PASSWORD=${X}hunter2")))
+    out.append(mutate("valid-redacted-json", "valid", set_field("entities", backend, "detail", '"password": "<redacted>"')))
+    out.append(mutate("valid-interpolated-credential", "valid", set_field("entities", backend, "detail", "password: ${POSTGRES_PASSWORD:-change me}")))
     out.append(mutate("credential-condition", "unredacted_credential", lambda p: find(p, "relations", family="registers")["conditions"].__setitem__(
         0, {"kind": "environment_equals", "subject": "SECRET_KEY", "value": "changethis", "negated": False})))
     out.append(mutate("legacy-logical", "legacy_area", set_field("entities", {"kind": "source_group"}, "legacy_area_key", "logical:YmFja2VuZA")))

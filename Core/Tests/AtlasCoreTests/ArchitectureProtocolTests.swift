@@ -88,12 +88,14 @@ private func replacing(_ data: Data, _ old: String, _ new: String) throws -> Dat
     }
     for bad in ["QR", "QQ==", "Q", "a+b", "a/b"] { #expect(ArchitectureBytes.decodeBase64URL(bad) == nil) }
     for ok in ["DATABASE_URL", "postgresql://db:5432/app", "Host(`${DOMAIN:-localhost}`)", "token: ${GITHUB_TOKEN}",
-               "POSTGRES_PASSWORD: <redacted>", "https://h/?token=&page=2", "email user@example.com"] {
+               "POSTGRES_PASSWORD: <redacted>", "https://h/?token=&page=2", "email user@example.com",
+               "password: ${POSTGRES_PASSWORD:-change me}", #""password": "<redacted>""#] {
         #expect((try? ArchitectureText.checkRedaction(Array(ok.utf8), "t")) != nil, "\(ok)")
     }
     for bad in ["postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app", "https://ghp_token@github.com/x",
                 "https://api.example/v1?Access_Token=abc", "https://x.example/cb#id_token=abc", "https://x.example/?api%5Fkey=1",
-                "SECRET_KEY=changethis"] {
+                "SECRET_KEY=changethis", #"{"password": "hunter2"}"#, #""client_secret":"abc123""#,
+                "'api_key': 'sk-live-abc123'", "PASSWORD=${X}hunter2", "password: ${UNCLOSED"] {
         #expect((try? ArchitectureText.checkRedaction(Array(bad.utf8), "t")) == nil, "\(bad)")
     }
 }
@@ -107,4 +109,27 @@ private func replacing(_ data: Data, _ old: String, _ new: String) throws -> Dat
     var out = ""
     for file in files { out += "\(file) \(code(try Data(contentsOf: directory.appendingPathComponent(file))))\n" }
     try Data(out.utf8).write(to: directory.appendingPathComponent("swift-codes.txt"))
+}
+
+@Test func architectureContainmentCoverageIsLinear() throws {
+    func entity(_ id: String, _ kind: ArchitectureEntityKind, _ paths: [String]) -> ArchitectureEntity {
+        ArchitectureEntity(id: id, kind: kind, name: "x", adapter: "structure", ownedPaths: paths, proof: [], evidenceCount: 0,
+                           contextID: nil, detail: nil, reference: nil, technology: nil, unresolved: nil, legacyAreaKey: nil)
+    }
+    var ownerPaths = (0..<255).map { ArchitectureBytes.base64URL(Array("long/\($0)/\(String(repeating: "z", count: 600))".utf8)) }
+    ownerPaths.append(ArchitectureBytes.base64URL(Array("b".utf8)))
+    var entities = [entity("structure:owner", .component, ownerPaths)]
+    var relations: [ArchitectureRelation] = []
+    for g in 0..<100 {
+        entities.append(entity("structure:g\(g)", .sourceGroup, (0..<256).map { ArchitectureBytes.base64URL(Array("b/\(g)/\($0)".utf8)) }))
+        relations.append(ArchitectureRelation(id: "relation:\(g)", family: .contains, source: "structure:owner", target: "structure:g\(g)",
+                                              adapter: "structure", proof: [], evidenceCount: 0, contextID: nil, label: nil, protocol: nil, conditions: []))
+    }
+    let publication = ArchitecturePublication(
+        schema: ArchitecturePublication.schema, schemaVersion: 1, projectID: "", generation: 0, tier: .structure,
+        profile: ArchitectureVersioned(id: "default", version: 1), inputFingerprint: "", semanticRevision: "", publicationID: "",
+        adapters: [], entities: entities, relations: relations, evidence: [], contexts: [], coverage: [], occurrences: [])
+    let started = Date()
+    try ArchitectureValidator.containment(publication, ArchitectureValidator.Index(publication))
+    #expect(Date().timeIntervalSince(started) < 10)
 }

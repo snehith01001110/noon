@@ -319,37 +319,47 @@ enum ArchitectureBytes {
 
     static func base64URL(_ raw: [UInt8]) -> String {
         var out: [UInt8] = []
+        out.reserveCapacity((raw.count * 4 + 2) / 3)
         var index = 0
         while index < raw.count {
-            let chunk = Array(raw[index..<min(index + 3, raw.count)])
-            let value = chunk.enumerated().reduce(UInt32(0)) { $0 | UInt32($1.element) << (16 - 8 * UInt32($1.offset)) }
-            for position in 0..<(chunk.count + 1) {
-                out.append(alphabet[Int((value >> (18 - 6 * UInt32(position))) & 63)])
-            }
+            let count = min(3, raw.count - index)
+            var value = UInt32(raw[index]) << 16
+            if count > 1 { value |= UInt32(raw[index + 1]) << 8 }
+            if count > 2 { value |= UInt32(raw[index + 2]) }
+            for position in 0...count { out.append(alphabet[Int((value >> (18 - 6 * UInt32(position))) & 63)]) }
             index += 3
         }
         return String(decoding: out, as: UTF8.self)
     }
 
+    /// Symbol values by byte; 255 marks a byte outside the alphabet.
+    private static let symbolValues: [UInt8] = {
+        var table = [UInt8](repeating: 255, count: 256)
+        for (value, symbol) in alphabet.enumerated() { table[Int(symbol)] = UInt8(value) }
+        return table
+    }()
+
     /// Decodes unpadded base64url; `nil` unless the text is the canonical encoding.
     static func decodeBase64URL(_ text: String) -> [UInt8]? {
         let symbols = Array(text.utf8)
         guard symbols.count % 4 != 1 else { return nil }
-        var values: [UInt32] = []
-        for symbol in symbols {
-            guard let index = alphabet.firstIndex(of: symbol) else { return nil }
-            values.append(UInt32(index))
-        }
         var out: [UInt8] = []
+        out.reserveCapacity(symbols.count * 3 / 4)
         var index = 0
-        while index < values.count {
-            let group = Array(values[index..<min(index + 4, values.count)])
-            let value = group.enumerated().reduce(UInt32(0)) { $0 | $1.element << (18 - 6 * UInt32($1.offset)) }
-            for position in 0..<(group.count - 1) {
-                out.append(UInt8((value >> (16 - 8 * UInt32(position))) & 0xFF))
+        while index < symbols.count {
+            let count = min(4, symbols.count - index)
+            var value: UInt32 = 0
+            for position in 0..<count {
+                let symbol = symbolValues[Int(symbols[index + position])]
+                if symbol == 255 { return nil }
+                value |= UInt32(symbol) << (18 - 6 * UInt32(position))
             }
+            for position in 0..<(count - 1) { out.append(UInt8((value >> (16 - 8 * UInt32(position))) & 0xFF)) }
+            // Canonical encoding: the bits below the last whole byte are zero.
+            if count == 2, value & 0xFFFF != 0 { return nil }
+            if count == 3, value & 0xFF != 0 { return nil }
             index += 4
         }
-        return base64URL(out) == text ? out : nil
+        return out
     }
 }

@@ -563,6 +563,9 @@ enum ArchitectureValidator {
             if container[r.target] != nil { throw ArchitectureError(.multipleContainers, "entity \(T.clip(r.target)) has more than one container") }
             container[r.target] = r.source
         }
+        // Each container's paths are decoded once; coverage is a prefix lookup, so the
+        // check stays linear in the total number of owned paths.
+        var decoded: [String: Set<[UInt8]>] = [:]
         for memberID in container.keys.sorted(by: ArchitectureBytes.less) {
             guard let member = index.entities[memberID], let ownerID = container[memberID], let owner = index.entities[ownerID] else { continue }
             let allowed: Bool
@@ -571,10 +574,9 @@ enum ArchitectureValidator {
             } else if owner.kind == .repository {
                 allowed = member.kind == .sourceGroup
             } else if member.kind == .sourceGroup {
-                allowed = member.ownedPaths.allSatisfy { group in
-                    let group = (try? T.decodePath(group, allowRoot: false)) ?? []
-                    return owner.ownedPaths.contains { T.owns((try? T.decodePath($0, allowRoot: true)) ?? [], group) }
-                }
+                let owned = decoded[owner.id] ?? Set(owner.ownedPaths.map { (try? T.decodePath($0, allowRoot: true)) ?? [] })
+                decoded[owner.id] = owned
+                allowed = member.ownedPaths.allSatisfy { covered(owned, (try? T.decodePath($0, allowRoot: false)) ?? []) }
             } else {
                 allowed = true
             }
@@ -589,6 +591,13 @@ enum ArchitectureValidator {
         var contextParents: [String: String] = [:]
         for c in p.contexts { if let parent = c.parentID { contextParents[c.id] = parent } }
         try acyclic(contextParents, "context parents")
+    }
+
+    /// Whether some path in `owned` (raw bytes; empty is the root) owns `file`.
+    static func covered(_ owned: Set<[UInt8]>, _ file: [UInt8]) -> Bool {
+        if owned.contains(file) || owned.contains([]) { return true }
+        for (i, byte) in file.enumerated() where byte == UInt8(ascii: "/") && owned.contains(Array(file[..<i])) { return true }
+        return false
     }
 
     static func incompatible(_ conditions: [ArchitectureCondition], _ relation: String) throws {
