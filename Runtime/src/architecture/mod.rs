@@ -10,6 +10,7 @@ pub mod cargo;
 pub mod catalog;
 pub mod compose;
 pub mod decode;
+pub mod dockerfile;
 pub mod evidence;
 pub mod files;
 pub mod inventory;

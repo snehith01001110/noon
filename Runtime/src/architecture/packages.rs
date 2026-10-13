@@ -23,6 +23,8 @@ pub struct Declarations {
     pub occurrences: Vec<Occurrence>,
     /// Notes per adapter (`npm`, `python`), for that adapter's coverage record.
     pub notes: BTreeMap<&'static str, Vec<Note>>,
+    /// Notes past the stored bound per adapter, counted as omitted.
+    pub omitted_notes: BTreeMap<&'static str, u64>,
     pub counts: BTreeMap<&'static str, (u64, u64)>,
 }
 
@@ -256,6 +258,8 @@ pub struct Budget {
 }
 
 pub(super) const MAX_DECLARED_CONTEXTS: usize = 500;
+/// Distinct notes kept per adapter; more are counted as omitted.
+const MAX_STORED_NOTES: usize = 256;
 const MAX_WORKSPACE_PATTERNS: usize = 256;
 const MAX_PATTERN_BYTES: usize = 1024;
 const MAX_PATTERN_SEGMENTS: usize = 64;
@@ -653,10 +657,8 @@ impl<'a> Builder<'a> {
         path: Option<&[u8]>,
         subject: &str,
     ) {
-        self.note(adapter, code, message, path);
-        if let Some(note) = self.out.notes.get_mut(adapter).and_then(|n| n.last_mut()) {
-            note.subject_id = Some(subject.to_owned());
-        }
+        let note = Self::make_note(code, message, path, Some(subject));
+        self.push_note(adapter, note);
     }
 
     /// Sets an accepted entity's `detail` (1–256 bytes of display text).
@@ -678,20 +680,45 @@ impl<'a> Builder<'a> {
         message: String,
         path: Option<&[u8]>,
     ) {
-        self.out.notes.entry(adapter).or_default().push(Note {
+        let note = Self::make_note(code, message, path, None);
+        self.push_note(adapter, note);
+    }
+
+    fn make_note(code: &str, message: String, path: Option<&[u8]>, subject: Option<&str>) -> Note {
+        Note {
             code: code.into(),
             message: text(&message, 512, "Declaration not analyzed."),
             path: path
                 .filter(|p| super::text::is_safe_relative(p))
                 .map(encode_path),
-            subject_id: None,
+            subject_id: subject.map(str::to_owned),
             evidence_ids: Vec::new(),
-        });
+        }
+    }
+
+    /// Keeps at most [`MAX_STORED_NOTES`] distinct notes per adapter (more than
+    /// the 64 a coverage record shows) and counts the rest as omitted, so a
+    /// hostile input cannot grow memory through notes.
+    fn push_note(&mut self, adapter: &'static str, note: Note) {
+        let stored = self.out.notes.entry(adapter).or_default();
+        // Budget notes sort first and say what is missing, so they keep room.
+        let full = stored.len() >= MAX_STORED_NOTES
+            && (note.code != "analysis_budget"
+                || stored
+                    .iter()
+                    .filter(|n| n.code == "analysis_budget")
+                    .count()
+                    >= 64);
+        if full {
+            *self.out.omitted_notes.entry(adapter).or_default() += 1;
+        } else if !stored.contains(&note) {
+            stored.push(note);
+        }
     }
 
     /// Charges `units` of matching work; false (with one note) once the
     /// publication's budget is spent.
-    fn charge(&mut self, adapter: &'static str, units: u64) -> bool {
+    pub(super) fn charge(&mut self, adapter: &'static str, units: u64) -> bool {
         self.glob_work = self.glob_work.saturating_add(units);
         if self.glob_work <= GLOB_WORK {
             return true;

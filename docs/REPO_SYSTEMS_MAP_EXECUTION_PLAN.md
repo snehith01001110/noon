@@ -955,7 +955,14 @@ image repository (`postgres`, `traefik`, `adminer`, `mailpit`/`axllent/mailpit`,
 listed separately; malformed/templated inputs withhold only the affected claim;
 redaction holds for inline and `.env`-sourced credentials; alias bomb rejected.
 
-##### SM10.2 — Dockerfile stages and Traefik labels
+##### SM10.2 — Dockerfile stages and Traefik labels — **complete**
+
+Delivered October 13 ([handoff](SM10_2_DOCKER_TRAEFIK_HANDOFF.md)):
+- **Dockerfile:** stage components and `packages` with image-to-source
+  mapping.
+- **Traefik:** routes from Docker labels.
+- **Hostile input:** bounded work and notes.
+
 
 **Result:** "image packages stage output at path P" with image paths mapped to
 source paths, and proxy routes from Traefik Docker labels. **Depends on:**
