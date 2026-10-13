@@ -11,6 +11,19 @@ public enum WorkspaceSelection: Hashable, Sendable {
     case session(String)
     case dependency(projectID: String, edgeID: String)
     case declaredRelationship(String)
+    /// A systems-map entity (SM08).
+    case entity(projectID: String, entityID: String)
+    /// A systems-map edge in the current scene, or one relation (by its ID) found
+    /// outside it (SM08).
+    case mapEdge(projectID: String, edgeID: String)
+
+    /// The project a map selection belongs to.
+    public var mapProjectID: String? {
+        switch self {
+        case .area(let project, _), .dependency(let project, _), .entity(let project, _), .mapEdge(let project, _): project
+        case .none, .session, .declaredRelationship: nil
+        }
+    }
 
     public var sessionID: String? {
         if case .session(let id) = self { return id }
@@ -52,7 +65,7 @@ public struct WorkspaceState: Equatable, Sendable {
         switch selection {
         case .session(let id):
             if !sessionIDs.contains(id) { selection = .none }
-        case .area(let projectID, _), .dependency(let projectID, _):
+        case .area(let projectID, _), .dependency(let projectID, _), .entity(let projectID, _), .mapEdge(let projectID, _):
             if !projectIDs.contains(projectID) { selection = .none }
         case .none, .declaredRelationship:
             break

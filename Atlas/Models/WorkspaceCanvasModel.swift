@@ -160,7 +160,7 @@ struct WorkspaceCanvasModel {
             let scale = min(max(0.65, current.scale), fittingScale)
             return WorkspaceViewport(x: bounds.center.x - size.width / (2 * scale),
                                      y: bounds.center.y - size.height / (2 * scale), scale: scale)
-        case .none, .session, .declaredRelationship: return nil
+        case .none, .session, .declaredRelationship, .entity, .mapEdge: return nil
         }
     }
     func includes(_ edge: GraphEdge, projectID: String) -> Bool {

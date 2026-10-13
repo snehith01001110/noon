@@ -460,12 +460,10 @@ struct ContentView: View {
         }
         Divider()
         Menu("Map", systemImage: "square.grid.2x2") {
-            Button("Edit areas…") { editingProjectID = id }
-                .disabled(!store.runtimeReady || store.inspections.graphs[id]?.snapshot == nil)
             Button(collapsed.contains(id) ? "Expand on map" : "Collapse on map") {
                 if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
             }
-            Button("Refresh map") { store.inspections.refreshGraph(projectID: id) }
+            Button("Refresh map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
                 .disabled(!store.runtimeReady)
         }
         Divider()
@@ -484,6 +482,8 @@ struct ContentView: View {
         case .session(let id): SessionInspector(sessionID: id)
         case .area(let project, let area): GraphInspector(projectID: project, areaID: area, edgeID: nil).id("\(project):\(area)")
         case .dependency(let project, let edge): GraphInspector(projectID: project, areaID: nil, edgeID: edge).id("\(project):\(edge)")
+        case .entity(let project, let entity): ArchitectureInspector(projectID: project, selection: .entity(entity)).id("\(project):e:\(entity)")
+        case .mapEdge(let project, let edge): ArchitectureInspector(projectID: project, selection: .edge(edge)).id("\(project):x:\(edge)")
         case .declaredRelationship, .none: EmptyView()
         }
     }
@@ -564,33 +564,39 @@ struct WorkspaceSearchView: View {
         let subtitle: String
         let selection: WorkspaceSelection
     }
-    private var entries: [Entry] {
-        var result = store.inspections.graphs.keys.sorted().flatMap { project -> [Entry] in
-            guard let graph = store.inspections.graphs[project]?.snapshot else { return [] }
+    /// Map results, computed once per query (not on every redraw).
+    @State private var mapEntries: [Entry] = []
+    private func searchMap() {
+        let order = store.projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() }
+        mapEntries = query.isEmpty ? [] : store.architectureMap.find(query, order: order).map { project, found in
             let name = store.projects.first { $0.id.uuidString.lowercased() == project }?.name ?? "Unavailable project"
-            let areas = Dictionary(uniqueKeysWithValues: graph.areas.map { ($0.id, $0.name) })
-            var result = graph.areas.map { Entry(id: "\(project):area:\($0.id)", title: $0.name, subtitle: "\(name) · \($0.fileCount) \($0.fileCount == 1 ? "file" : "files")", selection: .area(projectID: project, areaID: $0.id)) }
-            result += graph.edges.filter { store.workspace.showsRelationship($0, projectID: project) }.map { Entry(id: "\(project):edge:\($0.id)", title: "\(areas[$0.sourceAreaID] ?? "Area") → \(areas[$0.targetAreaID] ?? "Area")", subtitle: "\(name) · \($0.typeLabel) · \($0.evidenceCount) \($0.evidenceCount == 1 ? "reference" : "references")", selection: .dependency(projectID: project, edgeID: $0.id)) }
-            if store.inspections.attributions[project]?.unmatchedFilesBySession.values.contains(where: { !$0.isEmpty }) == true {
-                result.append(Entry(id: "\(project):workspace-only", title: "Workspace-only changes", subtitle: name, selection: .area(projectID: project, areaID: "workspace-only")))
+            switch found.target {
+            case .entity(let id):
+                return Entry(id: "\(project):entity:\(id)", title: found.title, subtitle: "\(name) · \(found.detail)", selection: .entity(projectID: project, entityID: id))
+            case .relation(let id):
+                return Entry(id: "\(project):relation:\(id)", title: found.title, subtitle: "\(name) · \(found.detail)", selection: .mapEdge(projectID: project, edgeID: id))
             }
-            return result
         }
+    }
+    private var entries: [Entry] {
+        var result = mapEntries
         result += store.liveSessions.filter { !$0.isArchived }.map { session in
             Entry(id: "session:\(session.id)", title: session.title,
                 subtitle: "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)", selection: .session(session.id))
         }
-        return result.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query) || $0.subtitle.localizedCaseInsensitiveContains(query) }
+        return result.filter { entry in
+            if case .session = entry.selection { return query.isEmpty || entry.title.localizedCaseInsensitiveContains(query) || entry.subtitle.localizedCaseInsensitiveContains(query) }
+            return true
+        }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("Find in workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
-            RelationshipFilterMenu()
-            TextField("Search area, relationship, session or project", text: $query).textFieldStyle(.roundedBorder).focused($focused)
+            TextField("Search systems, connections or sessions", text: $query).textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
                 .onKeyPress(.downArrow) { moveSelection(1); return .handled }
                 .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
-            if entries.isEmpty { Text("No matching areas, relationships or sessions.").foregroundStyle(AtlasTheme.muted).padding(.vertical, 12) }
+            if entries.isEmpty { Text("No matching systems, connections or sessions.").foregroundStyle(AtlasTheme.muted).padding(.vertical, 12) }
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
@@ -611,8 +617,8 @@ struct WorkspaceSearchView: View {
             Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine search to find any item." : "\(entries.count) items")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
         }.padding(20).frame(width: 580, height: 520).background(AtlasTheme.background)
-            .onAppear { focused = true; selectedID = entries.first?.id }
-            .onChange(of: query) { _, _ in selectedID = entries.first?.id }
+            .onAppear { focused = true; searchMap(); selectedID = entries.first?.id }
+            .onChange(of: query) { _, _ in searchMap(); selectedID = entries.first?.id }
             .onChange(of: entries.map(\.id)) { _, ids in if !ids.contains(selectedID ?? "") { selectedID = ids.first } }
     }
     private func moveSelection(_ offset: Int) {
@@ -623,7 +629,7 @@ struct WorkspaceSearchView: View {
     }
     private func select(_ entry: Entry) {
         switch entry.selection {
-        case .area(let project, _), .dependency(let project, _): store.workspace.focus(.project(project))
+        case .area(let project, _), .dependency(let project, _), .entity(let project, _), .mapEdge(let project, _): store.workspace.focus(.project(project))
         default: break
         }
         store.workspace.select(entry.selection); dismiss()

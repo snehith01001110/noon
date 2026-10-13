@@ -13,7 +13,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var projectRemovalRevision = 0
     var hasDetailSelection: Bool {
         switch state.selection {
-        case .session, .area, .dependency: true
+        case .session, .area, .dependency, .entity, .mapEdge: true
         case .none, .declaredRelationship: false
         }
     }
@@ -86,7 +86,7 @@ final class WorkspaceModel: ObservableObject {
         // Scope navigation is an explicit request to frame that project/overview.
         // A graph selection from the previous scope must not steal the camera.
         switch state.selection {
-        case .area, .dependency, .declaredRelationship: select(.none)
+        case .area, .dependency, .declaredRelationship, .entity, .mapEdge: select(.none)
         case .session, .none: break
         }
         state.canvasScope = scope
@@ -95,7 +95,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func clearMapSelection() {
         switch state.selection {
-        case .area, .dependency, .declaredRelationship: select(.none)
+        case .area, .dependency, .declaredRelationship, .entity, .mapEdge: select(.none)
         case .session, .none: break
         }
     }
@@ -105,7 +105,7 @@ final class WorkspaceModel: ObservableObject {
         case .area(let project, let area): lastSelectedArea = GraphNodeID(projectID: project, areaID: area)
         case .dependency(let project, _):
             if lastSelectedArea?.projectID != project { lastSelectedArea = nil }
-        case .session, .none, .declaredRelationship: lastSelectedArea = nil
+        case .session, .none, .declaredRelationship, .entity, .mapEdge: lastSelectedArea = nil
         }
         if hasDetailSelection { panes.revealDetails(); persistPresentation() }
         panes.reconcile(hasSelection: hasDetailSelection)

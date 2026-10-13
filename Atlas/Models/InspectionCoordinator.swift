@@ -135,6 +135,15 @@ final class InspectionCoordinator: ObservableObject {
         ticker?.cancel(); ticker = nil; queue.shutdown(); client = nil
     }
 
+    /// Evidence excerpts for one map entity or relation, re-read by the runtime under
+    /// the repository-inspection lane (stale when the file changed).
+    func architectureEvidence(projectID: String, publicationID: String, entityID: String? = nil,
+                              relationID: String? = nil) async throws -> [ArchitectureEvidenceItem] {
+        guard let client else { throw RuntimeFailure("The runtime isn’t connected.") }
+        return try await client.architectureEvidence(projectID: projectID, publicationID: publicationID, relationID: relationID,
+                                                     entityID: entityID, limit: 30).items
+    }
+
     /// Starts an analysis run (or queues one behind the running run) and reads the
     /// result as it arrives. Explicit Refresh, project open and session stop call this.
     func refreshArchitecture(projectID: String) {
@@ -368,6 +377,13 @@ final class InspectionCoordinator: ObservableObject {
             let index = (projectCursor + offset) % projectIDs.count
             let id = projectIDs[index]
             schedule(.graph(id), projectID: id, priority: .background, interval: 5, now: now)
+            if architectureAvailable {
+                // Every project's map is shown on the all-projects canvas; a read only
+                // fetches a publication when it changed.
+                let state = architecture[id]?.read?.job.state
+                let active = state == "queued" || state == "running" || state == "retrying"
+                schedule(.architecture(id), projectID: id, priority: .background, interval: active ? 3 : 60, now: now)
+            }
             for session in sessions.filter({ $0.projectID == id && eligibleSessionIDs.contains($0.id) }).sorted(by: { $0.id < $1.id }) {
                 schedule(.changes(session.id), projectID: id, priority: .background, interval: 3, now: now)
             }

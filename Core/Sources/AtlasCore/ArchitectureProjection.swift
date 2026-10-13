@@ -218,7 +218,7 @@ public enum ArchitectureLabelMetrics {
 
 public struct ArchitectureProjection: Sendable {
     public let publication: ArchitecturePublication
-    let entities: [String: ArchitectureEntity]
+    public let entities: [String: ArchitectureEntity]
     /// `contains` target → source.
     let container: [String: String]
     /// Context → entity → occurrence parent.
@@ -303,6 +303,11 @@ public struct ArchitectureProjection: Sendable {
         }
         for key in Array(children.keys) { children[key]!.sort(by: SceneOrder.precedes) }
         return Scope(context: context, members: members, parent: parent, children: children)
+    }
+
+    /// Scene ancestors of an entity in a request's scope, nearest first.
+    public func ancestors(of entityID: String, request: ArchitectureSceneRequest) -> [String] {
+        scope(sceneContext(request)).ancestors(entityID)
     }
 
     /// The scene context: the given one; for a focus scene, otherwise the focused
@@ -728,10 +733,10 @@ public struct ArchitectureProjection: Sendable {
     /// the focus's) whole in-scope subtree with every relation touching it, then, for
     /// an overview, everything else in scope (`unplaced`), so nothing the scene hides
     /// is unreachable. Relations to entities outside the scope are listed too.
-    public func outline(_ request: ArchitectureSceneRequest) -> ArchitectureOutline {
+    public func outline(_ request: ArchitectureSceneRequest, scene known: ArchitectureScene? = nil) -> ArchitectureOutline {
         let context = sceneContext(request)
         let scope = scope(context)
-        let scene = scene(request)
+        let scene = known ?? scene(request)
         var roots = scene.group.map { [$0.entityID] } ?? scene.cards.map(\.entityID) + scene.omittedCards
         if scene.group == nil { roots.sort(by: SceneOrder.precedes) }
         var byEntity = [String: [ArchitectureOutlineRelation]]()

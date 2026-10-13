@@ -54,6 +54,7 @@ bash scripts/test_layout_workspace.sh
 bash scripts/test_scene_canonical.sh
 python3 scripts/architecture_projection_fixtures.py --check
 bash scripts/test_architecture_projection.sh
+bash scripts/test_architecture_map.sh
 bash scripts/test_graph_shell.sh
 bash scripts/test_session_inspector.sh
 bash scripts/test_workspace_recovery.sh
