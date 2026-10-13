@@ -616,7 +616,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review and its confirmation; the confirmation was PASS.
   - **Debug build:** succeeded, not launched; UI acceptance pending.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM09 implemented and integrated (merge `MERGE_SM09`).
+- 2026-10-13 — SM09 implemented and integrated (merge `07002ad`).
   - **Built:** the agent overlay on the systems map, plus the nested-package
     reparenting fix.
   - **Review:** a light review and its confirmation; the confirmation was PASS.
