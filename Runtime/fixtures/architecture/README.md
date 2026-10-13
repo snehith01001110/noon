@@ -158,7 +158,13 @@ Producers and oracles share these naming rules:
   `project.name`, Cargo `package.name`). A package without a name uses its
   directory path.
 - **Cargo binary:** the `[[bin]]` `name`, or the package name for the implicit
-  binary.
+  binary. It is an `application` under its package, which is then an
+  `application` too. A package with no binary is a `library`.
+- **Cargo workspace context:** `inputs` is the workspace `Cargo.toml`, and it is
+  named by its directory (or by the root package at the repository root).
+  - **Members:** listed members, the root package, and path dependencies inside
+    the workspace directory. A nested `[workspace]` is its own root.
+  - **Virtual manifest:** a manifest with no `[package]` is only a context.
 - **Xcode target:** the target name. SwiftPM targets and products use their
   declared names.
 - **Script (`build_step`):** `script <name>` for a `package.json` script, or the
@@ -190,7 +196,8 @@ Producers and oracles share these naming rules:
 - **Root ownership:** a package at the repository root owns the root `""`
   only when it has runtime facts:
   - npm: runnable, main/module/exports/bin, or runtime `dependencies`;
-  - Python: any `[project]`.
+  - Python: any `[project]`;
+  - Cargo: any `[package]`.
 
   A tooling-only root `package.json` (linters, scripts) owns just itself. Only a
   package owning a directory gathers the source groups under it.

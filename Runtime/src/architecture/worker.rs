@@ -428,7 +428,7 @@ fn assemble(
     let mut relations = groups.relations;
     relations.extend(declarations.relations);
     super::packages::reparent_groups(&entities, &mut relations, REPOSITORY_ID);
-    for adapter in ["npm", "python"] {
+    for adapter in ["npm", "python", "cargo"] {
         let notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
         let counts = declarations.counts.get(adapter).copied();
         if counts.is_none() && notes.is_empty() {
@@ -937,6 +937,289 @@ mod tests {
             br#""name": "@m/ui""#
         );
         assert_eq!(publish(&root).0, bytes, "deterministic");
+    }
+
+    #[test]
+    fn cargo_declarations_follow_the_oracle_conventions() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        let manifest = r#"[package]
+name = "app"
+version = "0.1.0"
+
+[[bin]]
+name = "tool"
+path = "cli/tool.rs"
+
+[workspace]
+members = ["crates/*"]
+exclude = ["crates/skip"]
+
+[workspace.dependencies]
+shared = { path = "crates/shared" }
+
+[dependencies]
+core = { path = "crates/core" }
+extra = { path = "crates/extra", optional = true }
+shared = { workspace = true }
+gated = { path = "crates/gated", optional = true }
+registry = "1.0"
+
+[target.'cfg(unix)'.dependencies]
+unixy = { path = "crates/unixy" }
+
+[dev-dependencies]
+helper = { path = "tools/helper" }
+
+[build-dependencies]
+gen = { path = "crates/gen" }
+
+[features]
+fancy = ["dep:extra"]
+both-a = ["dep:gated"]
+both-b = ["dep:gated"]
+"#;
+        write("Cargo.toml", manifest);
+        write("src/main.rs", "fn main() {}\n");
+        write("src/bin/b1.rs", "fn main() {}\n");
+        write("src/bin/b2/main.rs", "fn main() {}\n");
+        write("cli/tool.rs", "fn main() {}\n");
+        for name in ["extra", "shared", "gated", "unixy", "gen", "skip"] {
+            write(
+                &format!("crates/{name}/Cargo.toml"),
+                &format!("[package]\nname = \"{name}\"\n"),
+            );
+        }
+        write(
+            "crates/core/Cargo.toml",
+            "[package]\nname = \"core\"\n\n[dependencies]\noutside = { path = \"../../../x\" }\n",
+        );
+        write(
+            "crates/nested/Cargo.toml",
+            "[package]\nname = \"nested\"\n\n[workspace]\n",
+        );
+        write("tools/helper/Cargo.toml", "[package]\nname = \"helper\"\n");
+        write("virt/Cargo.toml", "[workspace]\nmembers = [\"a\"]\n");
+        write(
+            "virt/a/Cargo.toml",
+            "[package]\nname = \"va\"\nautobins = false\n",
+        );
+        write("virt/a/src/main.rs", "fn main() {}\n");
+        write("bad/Cargo.toml", "[package\n");
+        let (bytes, _) = publish(&root);
+        let p = validate::decode_publication(&bytes).unwrap();
+        let encode = |path: &str| crate::architecture::text::encode_path(path.as_bytes());
+        let binaries: BTreeSet<&str> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Contains && r.adapter == "cargo")
+            .map(|r| r.target.as_str())
+            .collect();
+        // A package (not a binary) by name.
+        let entity = |name: &str| {
+            let found: Vec<&Entity> = p
+                .entities
+                .iter()
+                .filter(|e| {
+                    e.adapter == "cargo" && e.name == name && !binaries.contains(e.id.as_str())
+                })
+                .collect();
+            assert_eq!(found.len(), 1, "{name}");
+            found[0]
+        };
+        let binary = |name: &str| {
+            p.entities
+                .iter()
+                .find(|e| e.name == name && binaries.contains(e.id.as_str()))
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let context = |name: &str| {
+            p.contexts
+                .iter()
+                .find(|c| c.kind == ContextKind::Cargo && c.name == name)
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let occurs = |entity: &Entity| -> Vec<&str> {
+            p.occurrences
+                .iter()
+                .filter(|o| o.entity_id == entity.id)
+                .map(|o| {
+                    p.contexts
+                        .iter()
+                        .find(|c| c.id == o.context_id)
+                        .unwrap()
+                        .name
+                        .as_str()
+                })
+                .collect()
+        };
+        // Kinds, binaries and containment.
+        let app = entity("app");
+        assert_eq!(
+            app.owned_paths,
+            vec![String::new()],
+            "a root package owns the root"
+        );
+        let names: BTreeSet<&str> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Contains && r.source == app.id && r.adapter == "cargo")
+            .map(|r| {
+                p.entities
+                    .iter()
+                    .find(|e| e.id == r.target)
+                    .unwrap()
+                    .name
+                    .as_str()
+            })
+            .collect();
+        assert_eq!(names, BTreeSet::from(["tool", "app", "b1", "b2"]));
+        assert_eq!(binaries.len(), 4, "only app has binaries");
+        assert_eq!(binary("b2").owned_paths, vec![encode("src/bin/b2/main.rs")]);
+        assert_eq!(entity("core").kind, EntityKind::Library);
+        assert_eq!(entity("va").kind, EntityKind::Library, "autobins = false");
+        // Workspaces: named by directory (root: by its package), nested roots apart.
+        assert_eq!(context("app").inputs, vec![encode("Cargo.toml")]);
+        for name in [
+            "app", "core", "extra", "shared", "gated", "unixy", "gen", "helper",
+        ] {
+            assert_eq!(occurs(entity(name)), vec!["app"], "{name}");
+        }
+        assert!(occurs(entity("skip")).is_empty(), "excluded");
+        assert_eq!(occurs(entity("nested")), vec!["nested"]);
+        assert_eq!(occurs(entity("va")), vec!["virt"]);
+        assert!(
+            p.entities
+                .iter()
+                .all(|e| e.adapter != "cargo" || e.name != "virt"),
+            "a virtual manifest is only a context"
+        );
+        // References and their conditions.
+        let reference = |target: &str| -> Vec<String> {
+            let target = entity(target);
+            let found: Vec<&Relation> = p
+                .relations
+                .iter()
+                .filter(|r| {
+                    r.family == Family::References && r.source == app.id && r.target == target.id
+                })
+                .collect();
+            assert_eq!(found.len(), 1, "{}", target.name);
+            found[0]
+                .conditions
+                .iter()
+                .map(|c| format!("{}:{}", c.kind.as_str(), c.subject))
+                .collect()
+        };
+        assert!(reference("core").is_empty());
+        assert!(reference("shared").is_empty(), "workspace inheritance");
+        assert_eq!(reference("extra"), vec!["feature_enabled:app/fancy"]);
+        assert_eq!(
+            reference("gated"),
+            vec!["expression:any of features app/both-a, app/both-b"]
+        );
+        assert_eq!(reference("unixy"), vec!["target_matches:cfg(unix)"]);
+        assert_eq!(reference("helper"), vec!["build_scope:dev"]);
+        assert_eq!(reference("gen"), vec!["build_scope:build"]);
+        assert_eq!(
+            p.relations
+                .iter()
+                .filter(|r| r.adapter == "cargo" && r.family == Family::References)
+                .count(),
+            7
+        );
+        // Citations are byte-exact.
+        let cited = |proof: &[ProofStep]| {
+            let e = p
+                .evidence
+                .iter()
+                .find(|e| e.id == proof[0].evidence_id)
+                .unwrap();
+            manifest[e.start as usize..e.end as usize].to_owned()
+        };
+        let unixy = p
+            .relations
+            .iter()
+            .find(|r| r.target == entity("unixy").id)
+            .unwrap();
+        assert_eq!(cited(&unixy.proof), r#"unixy = { path = "crates/unixy" }"#);
+        assert_eq!(
+            cited(&binary("tool").proof),
+            "[[bin]]\nname = \"tool\"\npath = \"cli/tool.rs\""
+        );
+        assert_eq!(binary("tool").owned_paths, vec![encode("cli/tool.rs")]);
+        let cargo = p.coverage.iter().find(|c| c.adapter == "cargo").unwrap();
+        assert!(cargo
+            .notes
+            .iter()
+            .any(|n| n.code == "unsupported_construct"));
+        assert!(p.adapters.iter().any(|a| a.id == "cargo"));
+    }
+
+    #[test]
+    fn hostile_cargo_manifests_stay_fast_and_valid() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        // Under the 1 MiB kept-file limit: thousands of binaries, optional path
+        // dependencies and features, a 3,000-byte binary name, an escaping path,
+        // a control character and a `dep:` used by many features.
+        let mut manifest = String::from("[package]\nname = \"big\"\n\n");
+        for i in 0..6_000 {
+            manifest.push_str(&format!(
+                "[[bin]]\nname = \"b{i}\"\npath = \"b/{i}.rs\"\n\n"
+            ));
+        }
+        manifest.push_str(&format!(
+            "[[bin]]\nname = \"{}\"\npath = \"../../escape.rs\"\n\n",
+            "n".repeat(3000)
+        ));
+        manifest.push_str("[dependencies]\n");
+        for i in 0..6_000 {
+            manifest.push_str(&format!("d{i} = {{ path = \"p\", optional = true }}\n"));
+        }
+        manifest.push_str("\"weird\\u0001\" = { path = \"p\", optional = true }\n\n[features]\n");
+        for i in 0..6_000 {
+            manifest.push_str(&format!("f{i} = [\"dep:d{}\", \"dep:d0\"]\n", i));
+        }
+        assert!(manifest.len() < 1024 * 1024, "{}", manifest.len());
+        write("Cargo.toml", &manifest);
+        write("p/Cargo.toml", "[package]\nname = \"p\"\n");
+        let started = Instant::now();
+        let (bytes, _) = publish(&root);
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{:?}",
+            started.elapsed()
+        );
+        let publication = validate::decode_publication(&bytes).unwrap();
+        let cargo: Vec<&Entity> = publication
+            .entities
+            .iter()
+            .filter(|e| e.adapter == "cargo")
+            .collect();
+        assert!(cargo
+            .iter()
+            .any(|e| e.name == "big" && e.kind == EntityKind::Application));
+        assert!(
+            cargo.len() > 6_000,
+            "binaries are declared: {}",
+            cargo.len()
+        );
+        // Every optional dependency points at the same package; one relation per distinct condition.
+        let references = publication
+            .relations
+            .iter()
+            .filter(|r| r.adapter == "cargo" && r.family == Family::References)
+            .count();
+        assert!(references > 1, "{references}");
     }
 
     #[test]

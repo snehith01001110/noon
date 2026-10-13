@@ -3,7 +3,8 @@
 //! own their directory; a workspace root that only aggregates members is a context
 //! (`npm` or `python`) whose members occur in it; scripts are opaque `build_step`
 //! entities; local dependencies are `references`. Every claim cites the bytes that
-//! declare it. Nothing here evaluates code or runs a package manager.
+//! declare it. Nothing here evaluates code or runs a package manager. The Cargo
+//! adapter (`cargo.rs`, SM06.2) shares this builder and its budget.
 
 use super::canonical;
 use super::inventory::{Inventory, Kind};
@@ -292,6 +293,11 @@ impl<'a> Builder<'a> {
         }
     }
 
+    /// Whether `path` is a regular file of the inventory.
+    pub(super) fn has_file(&self, path: &[u8]) -> bool {
+        self.digests.contains_key(path)
+    }
+
     /// 1-based line of byte `at` in `path` (a kept file), via a cached newline index.
     fn line(&mut self, path: &[u8], at: usize) -> u64 {
         let Some(source) = self.inventory.kept.get(path) else {
@@ -526,23 +532,65 @@ impl<'a> Builder<'a> {
         });
     }
 
-    /// `glob`, charged against the publication's matching budget.
-    pub(super) fn glob(&mut self, adapter: &'static str, pattern: &[u8], path: &[u8]) -> bool {
-        let segments = |b: &[u8]| b.split(|c| *c == b'/').count() as u64;
-        self.glob_work += segments(pattern) * segments(path) + 1;
-        if self.glob_work > GLOB_WORK {
-            if self.budget_noted.insert("glob") {
-                self.note(
-                    adapter,
-                    "analysis_budget",
-                    "Workspace patterns are too costly to expand; some members are not grouped."
-                        .into(),
-                    None,
-                );
-            }
+    /// Charges `units` of matching work; false (with one note) once the
+    /// publication's budget is spent.
+    fn charge(&mut self, adapter: &'static str, units: u64) -> bool {
+        self.glob_work = self.glob_work.saturating_add(units);
+        if self.glob_work <= GLOB_WORK {
+            return true;
+        }
+        if self.budget_noted.insert("glob") {
+            self.note(
+                adapter,
+                "analysis_budget",
+                "Workspace patterns are too costly to expand; some members are not grouped.".into(),
+                None,
+            );
+        }
+        false
+    }
+
+    /// Whether the matching budget is spent. Membership loops stop then, so roots ×
+    /// patterns × directories stays bounded however many there are.
+    pub(super) fn matching_spent(&self) -> bool {
+        self.glob_work > GLOB_WORK
+    }
+
+    /// Whether `dir` lies inside `root` and its relative path matches `pattern`.
+    /// Every candidate costs one unit plus the match work.
+    pub(super) fn matches(
+        &mut self,
+        adapter: &'static str,
+        root: &[u8],
+        pattern: &str,
+        dir: &[u8],
+    ) -> bool {
+        if !self.charge(adapter, 1) {
             return false;
         }
-        glob(pattern, path)
+        let Some(relative) = inside(root, dir) else {
+            return false;
+        };
+        let pattern = pattern.trim_end_matches('/').as_bytes();
+        let segments = |b: &[u8]| b.split(|c| *c == b'/').count() as u64;
+        self.charge(adapter, segments(pattern) * segments(relative)) && glob(pattern, relative)
+    }
+
+    /// Whether an exclusion pattern matches `dir`. Once the budget is spent this
+    /// answers true, so an unchecked exclusion never admits a member.
+    pub(super) fn excluded(
+        &mut self,
+        adapter: &'static str,
+        root: &[u8],
+        excludes: &[String],
+        dir: &[u8],
+    ) -> bool {
+        for pattern in excludes {
+            if self.matches(adapter, root, pattern, dir) {
+                return true;
+            }
+        }
+        self.matching_spent()
     }
 }
 
@@ -796,14 +844,19 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     let mut b = Builder::new(inventory, budget);
     let npm = Npm::read(&mut b);
     let python = Python::read(&mut b);
+    let cargo = super::cargo::Cargo::read(&mut b);
     npm.packages(&mut b);
     python.packages(&mut b);
+    cargo.packages(&mut b);
+    cargo.binaries(&mut b);
     npm.references(&mut b);
     python.references(&mut b);
+    cargo.references(&mut b);
     npm.scripts(&mut b);
     for (adapter, present) in [
         ("npm", !npm.packages.is_empty()),
         ("python", !python.projects.is_empty()),
+        ("cargo", cargo.present()),
     ] {
         if present || b.out.notes.contains_key(adapter) {
             let declared = b
@@ -903,13 +956,14 @@ impl Npm {
                 let pattern = pattern.trim_end_matches('/').to_owned();
                 let mut matched = Vec::new();
                 for dir in &dirs {
-                    if let Some(relative) = inside(&package.dir, dir) {
-                        if b.glob("npm", pattern.as_bytes(), relative) {
-                            matched.push(dir.clone());
-                        }
+                    if b.matching_spent() {
+                        break;
+                    }
+                    if b.matches("npm", &package.dir, &pattern, dir) {
+                        matched.push(dir.clone());
                     }
                 }
-                if matched.is_empty() && !negated {
+                if matched.is_empty() && !negated && !b.matching_spent() {
                     b.note(
                         "npm",
                         "workspace_glob_unmatched",
@@ -1237,15 +1291,16 @@ impl Python {
             for pattern in &patterns {
                 let mut matched = Vec::new();
                 for dir in &dirs {
-                    if let Some(relative) = inside(&project.dir, dir) {
-                        if b.glob("python", pattern.as_bytes(), relative)
-                            && !excludes.iter().any(|x| glob(x.as_bytes(), relative))
-                        {
-                            matched.push(dir.clone());
-                        }
+                    if b.matching_spent() {
+                        break;
+                    }
+                    if b.matches("python", &project.dir, pattern, dir)
+                        && !b.excluded("python", &project.dir, &excludes, dir)
+                    {
+                        matched.push(dir.clone());
                     }
                 }
-                if matched.is_empty() {
+                if matched.is_empty() && !b.matching_spent() {
                     b.note(
                         "python",
                         "workspace_glob_unmatched",
@@ -1537,6 +1592,55 @@ mod tests {
             started.elapsed()
         );
         assert!(declarations.entities.iter().any(|e| e.name == "big"));
+    }
+
+    #[test]
+    fn membership_work_is_bounded_across_roots_patterns_and_directories() {
+        // 500 roots of each kind × 256 patterns × 20,000 package directories would be
+        // billions of candidate checks without the shared matching budget.
+        let patterns: Vec<String> = (0..256).map(|i| format!(r#""x{i}/*""#)).collect();
+        let mut files = Vec::new();
+        for i in 0..500 {
+            files.push((
+                format!("r{i:03}/package.json"),
+                format!(
+                    r#"{{"private": true, "workspaces": [{}]}}"#,
+                    patterns.join(",")
+                )
+                .into_bytes(),
+            ));
+            files.push((
+                format!("c{i:03}/Cargo.toml"),
+                format!(
+                    "[workspace]\nmembers = [{}]\nexclude = [{}]\n",
+                    patterns.join(","),
+                    patterns.join(",")
+                )
+                .into_bytes(),
+            ));
+        }
+        for i in 0..20_000 {
+            files.push((
+                format!("p/{i:05}/package.json"),
+                br#"{"name": "p"}"#.to_vec(),
+            ));
+            files.push((
+                format!("p/{i:05}/Cargo.toml"),
+                b"[package]\nname = \"p\"\n".to_vec(),
+            ));
+        }
+        let started = std::time::Instant::now();
+        let declarations = declarations(&inventory(files), ROOMY);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(declarations
+            .notes
+            .values()
+            .flatten()
+            .any(|n| n.code == "analysis_budget"));
     }
 
     #[test]
