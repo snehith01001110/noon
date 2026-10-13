@@ -574,7 +574,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
     graph-shell suites; a private Debug build.
   - Opus 5.5 / xhigh. No app launch, push or publication.
 
-- 2026-10-12 — SM06.0 implemented and integrated (merge `SM060_MERGE`).
+- 2026-10-12 — SM06.0 implemented and integrated (merge `3f6e583`).
   - **Built:** source groups with exact ownership parity, and the new oracle
     runner.
   - **Review:** a light review found two majors and its confirmation found one
