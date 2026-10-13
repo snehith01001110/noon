@@ -23,6 +23,30 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 
 ## Now
 
+- **SM03 — architecture fact model: complete, integrated `a05273e` (October 12):**
+  - **Contract:** `architecture_map_v1` in [PROTOCOL.md](PROTOCOL.md), revised
+    before any code after a design review.
+  - **Decoders:** the Rust and Swift decoders and validators follow the same
+    normative error precedence. They share canonical bytes, derived IDs and hashes.
+  - **Vectors:** an independent Python reference generates 129 shared vectors.
+  - **Oracle fixtures:** 18 hand-reviewed cases (FastAPI default and deploy,
+    ripgrep, Atlas, three TypeScript repos, 11 synthetic). Every citation is
+    checked against its pinned commit.
+  - **Checks:** both languages pass every vector. Rust and Swift agreed on 9,515
+    differential documents. The full Rust (171) and Core (168) suites passed
+    before the repairs, and the architecture suites passed after them.
+  - **Review:** one fresh reviewer, kept light at the user's request. It found
+    three majors (quoted credentials, quadratic containment, `children`
+    ancestry); all were fixed. A confirmation pass found one regression
+    (committed `${VAR:-default}` literals), now fixed.
+  - **Not done:** per-case fresh source reviews for fastapi-default, atlas,
+    excalidraw and synthetic batch A. They timed out; each extractor ticket
+    re-checks its facts.
+  - **Follow-ups:** SM06.1 must extend redaction for command text. SM07 should
+    precompute ownership.
+  - **Model:** Opus 5.5; effort high, then xhigh with Ultracode off.
+  - Details: [handoff](SM03_ARCHITECTURE_MODEL_HANDOFF.md). No app launch, push or
+    publication.
 - **SM02 — layout helper: complete, integrated `4a99614` (October 12):**
   - **Engine:**
     - The signed `atlas-layout` helper hosts the pinned elkjs 0.12.0, which is
@@ -79,7 +103,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 - **Release review:** User requested a thorough pre-publication review after the UI revision. [Findings and recommendations](PUBLIC_RELEASE_REVIEW_OCT12.md) identify a confirmed read-timeout/session-shutdown defect, unresolved real-launch/map failures, prerequisite/provider-flow gaps and missing packaged notices/icon. Review only; proposed implementation is not complete. Fresh independent Sol6.1 / High source review is at `build/PublicReleaseReview/independent-review.md`; one existing timeout test passed.
 - **Phase:** October 12 user-requested thorough UI revision is reviewed and integrated at `b4e3b0e`; matching private Debug build/signature and affected checks passed. [UI revision handoff](UI_REVISION_OCT12.md) records design, tests, original failures, repairs and limits. Standing Sol / High override applies; parent selection is unverified. The persistent goal still reports paused from the prior session; no new goal was created.
 - **Checkout:** local `main`, including prior reviewed R1/R2/R3 and wheel zoom plus the new UI revision. Xcode `atlas → My Mac` / Cmd-R builds this checkout into `build/XcodePlay`. No push or production/Current launch or interruption.
-- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`) and SM02 (`4a99614`) are complete. Begin **SM03 — architecture fact model, codecs, protocol document and slice oracle** from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) under its Claude Opus 5.5 / high tags. Then SM04 (worker), one reviewed ticket at a time. SM07 must project overviews `down` and choose label bins from measured text ([decision](LAYOUT_ENGINE_DECISION.md)). The plan's product questions are answered (scope table above); confirm with the user only before SM13 removes the legacy editor. Release/UI/provider/notarization blockers remain in their linked handoffs. About 411 GiB of disk is free.
+- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`) and SM03 (`a05273e`) are complete. Begin **SM04 — inventory admission and the one-shot analysis worker** from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) under its Claude Opus 5.5 / high tags. It writes `<generation>.<tier>.json` per the SM03 contract. Then SM05, one ticket at a time, with **one light fresh review per ticket** (user request, October 12). SM07 must project overviews `down` and choose label bins from measured text ([decision](LAYOUT_ENGINE_DECISION.md)). The plan's product questions are answered (scope table above); confirm with the user only before SM13 removes the legacy editor. Release/UI/provider/notarization blockers remain in their linked handoffs. About 411 GiB of disk is free.
 - **R1 result:** accepted external-writer boundary A, fixed-manifest permanent file cleanup, durable interruption status and File → Workspace Cleanup control passed fresh combined review at `907484b`. Review found and required an administration/index/operation proof repair; original failure and passing repair probe are preserved. Eight repaired embedded-runtime checks, 159 full Rust runtime tests, private build/signature and earlier scoped Core/ISO controls passed. See [R1 handoff](R1_CLEANUP_HANDOFF.md). User usability acceptance is pending.
 - **Integrated repairs:** R2 `820d4d4` / merge `53e1b3a` restores expired relationship evidence; R3 `41809ce` supports current Codex literal-prompt managed terminal fallback. Fresh source reviews passed; real-provider/UI acceptance stays user-owned. Old A22 evidence/branch retained.
 - **Artifacts:** prior reviewed signed candidate (predates wheel fix; refresh required before notarization) is `build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`, SHA256 `4500fcabdecd093caf129ff90e88e58708f55594562ed65fb886fa41f430787d`, frozen artifact source `8944784` / shipping code `907484b`. `package-docs.json` and the final R5 artifact addendum confirm 86-entry extraction, signatures, current bundled docs and unchanged runtime CDHash. Gatekeeper exit 3 / stapler exit 65 remain exact-artifact notarization blockers. Earlier ZIPs remain preserved. Latest private Debug app is `build/UIRevision/DerivedData/Build/Products/Debug/Atlas.app` (reviewed UI revision, separate data, closed after checks); earlier private app is `build/R1Private/Build/Products/Debug/Atlas.app`; `build/Current` remains older accepted A21. Nothing was launched/promoted.
@@ -164,7 +188,7 @@ Essential controls must remain usable and keyboard-accessible. Record accessibil
 **Latest assignment overrides the map-only startup below for the release agent:** follow the release assignment/result/next action in Now and R1–R5. Another agent owns indexing. The repaired inspection timeout does not need another implementation; map-plan acceptance beyond the recorded R2 checks remains separately tracked. Preserve concurrent source/docs and their ownership.
 
 1. Read this worktable and AGENTS.md; check branch/status and preserve unrelated edits. Start from current main, not the old A22 checkout. The scope interview is complete.
-2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM02 are complete; continue with SM03 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
+2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM03 are complete; continue with SM04 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
 3. For each SM ticket: define the result and checks, implement, run affected checks and an applicable build, obtain the fresh Opus review at the plan's granularity, integrate locally and update this worktable. The plan's product questions are answered; confirm only before SM13's legacy removal.
 4. If a focused probe/tool repeats the same failure twice without a new finding, change approach or record the precise limit and continue independent review work. Do not build a new test framework or repeat unchanged full gates.
 5. Commit finished work locally, update Now/status/next action and append one short log entry. Do not push, publish, launch production or interrupt user sessions.

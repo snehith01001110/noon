@@ -541,3 +541,16 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - Checks: helper 16; Core 161 tests (160 passed, 1 pre-existing skip) against
     the embedded helper and runtime; codesign passed.
   - Merged to local main as `4a99614`. No app launch, push or publication.
+
+- 2026-10-12 — SM03 implemented and integrated as `a05273e`.
+  - **Contract:** revised after a three-lens design review, before any code.
+  - **Decoders:** Rust and Swift share a normative precedence, verified by 129
+    shared vectors. Rust and Swift agreed on 9,515 differential documents.
+  - **Oracles:** 18 oracle cases with mechanically checked citations.
+  - **Review process:** the user asked for lighter reviews. The multi-agent
+    review workflows were stopped; several agents had timed out against the API.
+    One fresh reviewer then found three majors, all fixed, and its confirmation
+    pass found one regression, also fixed.
+  - **Not done:** per-case fresh source reviews for four oracle batches.
+  - **Session:** Opus 5.5, high then xhigh, with Ultracode off. No app launch,
+    push or publication.

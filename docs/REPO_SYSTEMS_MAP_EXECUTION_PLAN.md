@@ -467,7 +467,25 @@ memo select the native engine for Checkpoint A.
 check; deadline enforcement cannot be bypassed by JS; signing of the nested
 executable; notices present.
 
-#### SM03 — Architecture fact model, codecs, protocol document and slice oracle
+#### SM03 — Architecture fact model, codecs, protocol document and slice oracle — **complete**
+
+Delivered October 12 ([handoff](SM03_ARCHITECTURE_MODEL_HANDOFF.md)):
+- **Contract:** `architecture_map_v1`, revised before any code after a design
+  review. It covers proof steps, homed contexts, occurrences, the frozen family
+  directions, a normative error precedence, byte-level redaction and the scene
+  context scope.
+- **Decoders:** Rust and Swift walk a byte-level JSON parse by hand. serde
+  `deny_unknown_fields` was not used: it accepts positional arrays and reports
+  errors in document order.
+- **Tests:** 129 shared vectors, plus a differential run in which Rust and Swift
+  agreed on 9,515 documents.
+- **Oracles:** 18 hand-reviewed oracle cases, checked by
+  `scripts/check_architecture_oracles.py`.
+- **Follow-ups:**
+  - SM04 writes `<generation>.<tier>.json` per the contract.
+  - SM06.1 must extend redaction for command text.
+  - SM07 should precompute ownership.
+
 
 **Result:** Rust and Swift share one versioned fact model with validation and
 canonical encoding; `docs/PROTOCOL.md` gains the `architecture_map_v1` section;
