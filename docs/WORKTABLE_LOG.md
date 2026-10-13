@@ -564,3 +564,12 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Checks:** Rust 180; the new live suite of 7 tests; the runtime,
     inspection-shutdown, workspace-inspection and graph suites.
   - Opus 5.5 / xhigh. No app launch, push or publication.
+
+- 2026-10-12 — SM05 implemented and integrated (merge `SM05_MERGE`).
+  - **Built:** the runtime publication store and methods, the per-project cache,
+    the Swift client and the app coordinator state.
+  - **Review:** one light review found three majors (reply budget, `.env`
+    excerpts, scope). All were repaired, and the confirmation pass was PASS.
+  - **Checks:** Rust 188; Core 173; the protocol, worker, coordinator and
+    graph-shell suites; a private Debug build.
+  - Opus 5.5 / xhigh. No app launch, push or publication.

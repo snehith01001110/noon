@@ -141,6 +141,17 @@ It also noted that `read` rebuilt both headers on every call, about 50 ms per
 tier at the 64 MiB cap, with the app polling every 1.5 s. Headers are now built
 once, when a publication is retained.
 
+**Confirmation** (the same reviewer, short): **PASS.** Its probes were re-run:
+- **The 11.9 MB case:** now pages into 1,254 B and 916,772 B replies, the second
+  with `relations_truncated`.
+- **The `.env` case:** gives `PRIVATE_KEY=<redacted>` only.
+- **The deploy-scene leak:** gone.
+
+It also ran a randomized invariant test of the new `children` loop: 40 rounds of
+up to 3,000 relations with random limits. Every invariant held: every relation
+present unless truncated, exact boundaries, canonical order, and cursors visiting
+each in-scope child exactly once.
+
 **Left for SM08:** `.architecture` loads share the app `InspectionQueue`'s two
 running slots, as the ticket's `InspectionKey` design implies. A large fetch can
 delay a graph or diff refresh.
