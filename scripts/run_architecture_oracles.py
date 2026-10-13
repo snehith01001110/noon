@@ -181,12 +181,25 @@ def check_case(case, oracle, tiers, ticket):
     m = Matcher(oracle, publication)
     limit = ticket_key(ticket)
     due = lambda fact: ticket_key(fact['ticket']) <= limit
+    occurrences = {(o['entity_id'], o['context_id']) for o in publication['occurrences']}
+    expected_entities, expected_relations = set(), set()
     for spec in oracle['entities']:
-        if due(spec) and m.resolve(spec['key']) is None:
-            failures.append(f"missing entity {spec['key']} ({spec['kind']} {spec['name']!r})")
-    for rel in oracle.get('relations', []):
-        if not due(rel):
+        entity = m.resolve(spec['key'])
+        if entity is not None:
+            expected_entities.add(entity)
+        if not due(spec):
             continue
+        if entity is None:
+            failures.append(f"missing entity {spec['key']} ({spec['kind']} {spec['name']!r})")
+            continue
+        record = m.entities[entity]
+        if 'unresolved' in spec and record.get('unresolved') != spec['unresolved']:
+            failures.append(f"entity {spec['key']}: unresolved {record.get('unresolved')!r}, expected {spec['unresolved']!r}")
+        for context in spec.get('occurs_in', []):
+            resolved = m.contexts.get(context)
+            if resolved is None or (entity, resolved) not in occurrences:
+                failures.append(f"entity {spec['key']}: no occurrence in context {context}")
+    for rel in oracle.get('relations', []):
         source, target = m.resolve(rel['source']), m.resolve(rel['target'])
         context = m.contexts.get(rel['context']) if rel.get('context') else None
         conditions = sorted(json.dumps(c, sort_keys=True) for c in rel['conditions'])
@@ -194,14 +207,19 @@ def check_case(case, oracle, tiers, ticket):
                  and r.get('context_id') == context and ('label' not in rel or r.get('label') == rel['label'])
                  and ('protocol' not in rel or r.get('protocol') == rel['protocol'])
                  and sorted(json.dumps(c, sort_keys=True) for c in r['conditions']) == conditions]
-        if source is None or target is None or not found:
+        if source is not None and target is not None and (context is not None or not rel.get('context')):
+            expected_relations.update(r['id'] for r in found)
+        if due(rel) and (source is None or target is None or not found):
             failures.append(f"missing relation {rel['family']} {rel['source']} -> {rel['target']}")
     for note in oracle.get('coverage', []):
         if not due(note):
             continue
         subject = m.resolve(note['subject'])
+        if subject is None:
+            failures.append(f"coverage note {note['code']}: subject {note['subject']} is not in the publication")
+            continue
         hits = [n for c in publication['coverage'] for n in c['notes']
-                if n['code'] == note['code'] and (n.get('subject_id') == subject or c['entity_id'] == subject)]
+                if n['code'] == note['code'] and (n.get('subject_id') == subject or (c['entity_id'] == subject and 'subject_id' not in n))]
         if not hits:
             failures.append(f"missing coverage note {note['code']} on {note['subject']}")
     forbidden = oracle.get('forbidden', {})
@@ -227,17 +245,34 @@ def check_case(case, oracle, tiers, ticket):
             failures.append(f"forbidden text {f['value']!r} appears")
     last = max([ticket_key(x['ticket']) for x in oracle['entities'] + oracle.get('relations', []) + oracle.get('coverage', [])] or [(0, 0)])
     if last <= limit:
-        complete = oracle.get('complete', {})
-        for kind in complete.get('kinds', []):
-            expected = {m.resolve(e['key']) for e in oracle['entities'] if e['kind'] == kind}
-            for e in publication['entities']:
-                if e['kind'] == kind and e['id'] not in expected:
-                    failures.append(f"unexpected {kind} {e['name']!r} (kind is complete)")
-        for family in complete.get('families', []):
-            expected = sum(1 for r in oracle.get('relations', []) if r['family'] == family)
-            actual = sum(1 for r in publication['relations'] if r['family'] == family)
-            if actual > expected:
-                failures.append(f"{actual - expected} unexpected {family} relations (family is complete)")
+        failures += completeness(oracle, publication, m, expected_entities, expected_relations)
+    return failures
+
+
+def completeness(oracle, publication, m, expected_entities, expected_relations):
+    """README "Completeness": exhaustive kinds, families and contexts within reach."""
+    failures = []
+    complete = oracle.get('complete', {})
+    listed = {m.contexts.get(c['key']) for c in oracle.get('contexts', [])} - {None}
+    elsewhere = {m.contexts.get(c['key']) for c in oracle.get('contexts', []) if c.get('elsewhere')} - {None}
+    homes = {e['id']: e.get('context_id') for e in publication['entities']}
+    if complete.get('contexts'):
+        for ctx in publication['contexts']:
+            if ctx['id'] not in listed:
+                failures.append(f"unexpected context {ctx['kind']} {ctx['name']!r} (contexts are complete)")
+        entity_reach = lambda e: e.get('context_id') not in elsewhere
+        relation_reach = lambda r: r.get('context_id') not in elsewhere and homes.get(r['source']) not in elsewhere and homes.get(r['target']) not in elsewhere
+    else:
+        entity_reach = lambda e: e.get('context_id') in listed
+        relation_reach = lambda r: r.get('context_id') in listed
+    for kind in complete.get('kinds', []):
+        for e in publication['entities']:
+            if e['kind'] == kind and entity_reach(e) and e['id'] not in expected_entities:
+                failures.append(f"unexpected {kind} {e['name']!r} (kind is complete)")
+    for family in complete.get('families', []):
+        for r in publication['relations']:
+            if r['family'] == family and relation_reach(r) and r['id'] not in expected_relations:
+                failures.append(f"unexpected {family} relation {r['source']} -> {r['target']} (family is complete)")
     return failures
 
 

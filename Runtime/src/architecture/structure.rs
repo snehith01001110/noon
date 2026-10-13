@@ -132,12 +132,38 @@ pub fn source_groups(
     paths: &[Vec<u8>],
 ) -> Result<SourceGroups> {
     let configuration = crate::graph_config::Configuration::default();
-    let (groups, membership) = crate::graph_config::discover(
+    // Discovery refuses some inputs the inventory admits (path depth, ancestor or
+    // byte limits). The structure tier then publishes without folder groups.
+    let omitted = |reason: String| SourceGroups {
+        entities: Vec::new(),
+        relations: Vec::new(),
+        notes: vec![Note {
+            code: "analysis_budget".into(),
+            message: redact(&sanitize_text(
+                format!("Folder groups are not shown: {reason}").as_bytes(),
+                512,
+            )),
+            path: None,
+            subject_id: None,
+            evidence_ids: Vec::new(),
+        }],
+    };
+    let (groups, membership) = match crate::graph_config::discover(
         project_id,
         paths,
         &configuration,
         std::time::Instant::now() + NO_DEADLINE,
-    )?;
+    ) {
+        Ok(grouping) => grouping,
+        Err(error) => return Ok(omitted(error.to_string())),
+    };
+    // Leave room in the publication's entity limit for the repository and declarations.
+    if groups.len() > MAX_ENTITIES / 2 {
+        return Ok(omitted(format!(
+            "{} folder groups exceed the map's limit",
+            groups.len()
+        )));
+    }
 
     // Group ID → (entity ID, legacy key, raw directory key if a dir group).
     let mut entity_ids: BTreeMap<&str, (String, String, Option<Vec<u8>>)> = BTreeMap::new();
@@ -233,7 +259,7 @@ pub fn source_groups(
             notes.push(Note {
                 code: "owned_paths_truncated".into(),
                 message: format!(
-                    "{} files of this group are owned by the repository instead.",
+                    "{} files of this group are owned by an enclosing group or the repository instead.",
                     paths.len() - MAX_OWNED_PATHS
                 ),
                 path: None,
@@ -431,6 +457,22 @@ mod tests {
         )
         .unwrap();
         assert!(compose.notes.is_empty());
+    }
+
+    #[test]
+    fn grouping_limits_omit_folder_groups_instead_of_failing() {
+        let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
+        let deep = format!("{}x.rs", "a/".repeat(129));
+        let groups = source_groups(
+            project,
+            "structure:cmVwb3NpdG9yeQ",
+            &paths(&["README.md", &deep]),
+        )
+        .unwrap();
+        assert!(groups.entities.is_empty() && groups.relations.is_empty());
+        assert_eq!(groups.notes.len(), 1);
+        assert_eq!(groups.notes[0].code, "analysis_budget");
+        assert!(check_text(&groups.notes[0].message, 1, 512, "message").is_ok());
     }
 
     #[test]

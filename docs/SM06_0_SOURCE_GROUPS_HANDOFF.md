@@ -2,7 +2,8 @@
 
 Result: every repository's structure publication now carries `source_group`
 entities taken from the existing grouping discovery, each with its legacy area key.
-Ownership reproduces that discovery's file membership exactly. A new oracle runner
+Ownership reproduces that discovery's file membership exactly, except for files
+beyond a group's 256 owned paths, which a note reports. A new oracle runner
 checks real publications against the hand-reviewed oracles for each ticket. Ticket:
 [execution plan §SM06.0](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md).
 
@@ -56,7 +57,7 @@ publication, with canonical entity, relation and note order. Notes are capped at
 | `cargo test` | 191 passed |
 | `cargo clippy -D warnings`, `cargo fmt --check` | Clean |
 | New `structure.rs` unit tests | Pass: ownership parity with discovery for every file, nesting, reversed-input identity, project-ID independence, truncation note, unsupported-language note |
-| Oracle runner, `--ticket SM06.0 --corpus …/repos` | 17 passed, 0 failed, 1 skipped (`raw-paths`, which cannot be written to APFS) |
+| Oracle runner, `--ticket SM06.0 --corpus …/repos` | 17 passed, 0 failed, 1 skipped (`raw-paths`: its NFC/NFD twin names collide on APFS) |
 | Oracle runner, synthetic cases only | All pass |
 | `test_architecture_worker.py`, `test_architecture_protocol.py` | OK; shape assertions now expect the fallback source group |
 | Swift architecture suite with the live bridge | 13 passed; the live bridge now also checks that `README.md` is owned by `Project files` |
@@ -68,7 +69,32 @@ source group and nothing more.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `0b24b46`. It confirmed:
+- the ownership loop converges and matches discovery;
+- containment satisfies `ownership_containment`;
+- legacy keys round-trip;
+- determinism;
+- cost: 50,000 files take 102–143 ms in a release build.
+
+It found no blockers and two majors, both repaired:
+1. **Discovery limits failed the whole structure tier.** A path deeper than 128
+   components, more than 16 MiB of path bytes or too many ancestors aborted the
+   publication; so did a group count past the entity limit. Now the tier
+   publishes without folder groups, with an `analysis_budget` note, and keeps
+   the repository entity. A unit test covers the deep-path case.
+2. **The oracle runner skipped rules.** It now checks:
+   - `occurs_in`;
+   - `unresolved`;
+   - `complete.contexts`;
+   - completeness reach: `elsewhere` contexts are excluded, and with
+     `contexts: false` only the listed contexts count.
+
+   A coverage note whose subject is missing now fails instead of matching any
+   note. At SM06.1 the runner correctly fails the not-yet-implemented package
+   case.
+
+Also corrected: the truncation note now says that overflow files go to an
+enclosing group or the repository.
 
 ## Limits
 
