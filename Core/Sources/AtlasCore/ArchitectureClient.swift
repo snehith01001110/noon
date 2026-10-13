@@ -33,7 +33,7 @@ public struct ArchitectureJob: Sendable, Equatable {
     public let tierRunning: String?
     public let reason: String?
 
-    init(_ value: JSONValue) throws {
+    public init(_ value: JSONValue) throws {
         guard case .number(let generation) = value["generation"], let state = value["state"].string else {
             throw ArchitectureError(.invalidValue, "invalid architecture job")
         }
@@ -52,7 +52,7 @@ public struct ArchitectureHeader: Sendable, Equatable {
     public let generation: UInt64
     let raw: JSONValue
 
-    init(_ value: JSONValue) throws {
+    public init(_ value: JSONValue) throws {
         guard let publicationID = value["publication_id"].string, let semanticRevision = value["semantic_revision"].string,
               let tier = value["tier"].string.flatMap(ArchitectureTier.init(rawValue:)), case .number(let generation) = value["generation"]
         else { throw ArchitectureError(.invalidValue, "invalid architecture publication header") }
@@ -77,7 +77,7 @@ public struct ArchitectureRead: Sendable, Equatable {
         return full.generation >= structure.generation ? full : structure
     }
 
-    init(_ value: JSONValue) throws {
+    public init(_ value: JSONValue) throws {
         job = try ArchitectureJob(value["job"])
         structure = value["structure"] == .null ? nil : try ArchitectureHeader(value["structure"])
         full = value["full"] == .null ? nil : try ArchitectureHeader(value["full"])
@@ -192,5 +192,30 @@ extension RuntimeClient {
                                             claim: item["claim"].string, stale: stale, excerpt: item["excerpt"].string, truncated: truncated)
         }
         return ArchitectureEvidencePage(items: decoded, nextCursor: page["next_cursor"].string)
+    }
+}
+
+/// Hands validated publications from the off-main loader to the coordinator without
+/// re-encoding them through `JSONValue`.
+public final class ArchitectureSnapshots: @unchecked Sendable {
+    private let lock = NSLock()
+    private var publications: [String: ArchitecturePublication] = [:]
+
+    public init() {}
+
+    public func store(_ publication: ArchitecturePublication, projectID: String) {
+        lock.lock(); defer { lock.unlock() }
+        publications[projectID] = publication
+    }
+
+    /// The stored publication for the project, if it is `publicationID`.
+    public func publication(projectID: String, publicationID: String) -> ArchitecturePublication? {
+        lock.lock(); defer { lock.unlock() }
+        return publications[projectID].flatMap { $0.publicationID == publicationID ? $0 : nil }
+    }
+
+    public func retain(projectIDs: Set<String>) {
+        lock.lock(); defer { lock.unlock() }
+        publications = publications.filter { projectIDs.contains($0.key) }
     }
 }

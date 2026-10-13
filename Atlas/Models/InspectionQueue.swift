@@ -23,6 +23,9 @@ enum InspectionKey: Hashable, Sendable {
     case integration(String)
     case files(GraphPageKey)
     case evidence(GraphEvidenceKey)
+    /// The project's architecture headers and job; the loader also fetches and
+    /// validates a changed publication into `ArchitectureSnapshots`.
+    case architecture(String)
 }
 
 protocol InspectionLoading: Sendable {
@@ -35,8 +38,10 @@ extension InspectionLoading {
 
 struct RuntimeInspectionLoader: InspectionLoading {
     let client: RuntimeClient
+    var snapshots = ArchitectureSnapshots()
     func inspect(_ key: InspectionKey) async throws -> JSONValue { try await inspect(key, refresh: false) }
     func inspect(_ key: InspectionKey, refresh: Bool) async throws -> JSONValue {
+        if case .architecture(let projectID) = key { return try await architecture(projectID) }
         let version = await client.graphSchemaVersion()
         let method: String
         let params: JSONValue
@@ -55,6 +60,8 @@ struct RuntimeInspectionLoader: InspectionLoading {
                 "edge_id": .string(page.edgeID), "limit": .number(200)]
             if let cursor = page.cursor { fields["cursor"] = .string(cursor) }
             params = .object(fields)
+        case .architecture:
+            throw RuntimeFailure("Architecture reads are handled separately.")
         case .files(let page):
             method = "project.graph.files"
             var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
@@ -72,6 +79,19 @@ struct RuntimeInspectionLoader: InspectionLoading {
             effective = .object(fields)
         }
         return try await client.request(method, params: effective, timeout: 25)
+    }
+
+    /// Reads the headers and, when the preferred publication changed, fetches and
+    /// validates it off the main actor before the coordinator sees the reply.
+    private func architecture(_ projectID: String) async throws -> JSONValue {
+        guard await client.supportsArchitectureMap() else { throw RuntimeFailure("This runtime does not provide the architecture map.") }
+        let reply = try await client.request("project.architecture.read", params: .object(["id": .string(projectID)]), timeout: 15)
+        let read = try ArchitectureRead(reply)
+        if let header = read.preferred, snapshots.publication(projectID: projectID, publicationID: header.publicationID) == nil {
+            let publication = try await client.architecturePublication(projectID: projectID, header: header)
+            snapshots.store(publication, projectID: projectID)
+        }
+        return reply
     }
 }
 

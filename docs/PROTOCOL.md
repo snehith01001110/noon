@@ -665,8 +665,9 @@ This section fixes:
 Shared vectors in `Runtime/fixtures/architecture/vectors/` prove that both accept
 and reject the same documents with the same code.
 
-**Status:** the runtime does **not** yet advertise or serve `architecture_map_v1`.
-SM04 writes publications, and SM05 adds the methods and the capability.
+**Status:** since SM05 the runtime advertises `architecture_map_v1` and serves
+every method below. Until SM06, a structure publication holds only the
+repository entity and inventory coverage.
 
 **Versioning:**
 - Adding any enum value, field or method bumps `schema_version` or the
@@ -704,7 +705,27 @@ structure tier's, and `structure` otherwise. `records`, `children` and `evidence
 accept the `publication_id` of either retained tier.
 
 **Method errors:** `no_publication`, `stale_publication`, `invalid_cursor`,
-`unknown_entity`, `unknown_relation`, `unknown_context`.
+`unknown_entity`, `unknown_relation`, `unknown_context`. Each is the reply's
+`error.code`; other failures use `operation_failed`. A bad `limit` or
+`collection` is `invalid_value`.
+
+**Store and restart (SM05):**
+- The runtime keeps the last verified publication per tier in memory and on
+  disk. A failed or superseded run never replaces it.
+- At startup it restores each project's newest valid file per tier on a
+  background thread; until that finishes, `read` reports no publication.
+- **One worker at a time across all projects.** A refresh while a run is active,
+  or while another project holds the worker, queues one more run. Repeated
+  refreshes coalesce into it, and waiting projects start in request order.
+- **Extraction cache:** adapters (SM06+) use a per-project cache under
+  `architecture-v1/<project>/cache`, at most 64 MiB. Its keys bind the content
+  digest, path, adapter version and profile. Damaged entries are discarded.
+- **Client (Swift):**
+  - `refresh`, `read`, `records` and `children` get a local, non-fatal timeout,
+    duplicate refusal and their own bound of four in-flight requests.
+  - `evidence` uses the two-slot inspection reservation.
+  - The client reassembles a publication from `records` pages and validates it in
+    full, hashes included.
 
 **Job:** `{generation, state, tier_running?, reason?}`.
 - `state` is one of `idle`, `queued`, `running`, `retrying`, `failed`.

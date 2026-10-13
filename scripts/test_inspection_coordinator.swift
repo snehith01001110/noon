@@ -77,6 +77,7 @@ private actor FixtureLoader: InspectionLoading {
             .object(["session_id": .string(id), "file_id": .string(fileID), "path": .string("a.js"),
                      "patch": .string("+\(id) only\n"), "binary": .bool(false), "truncated": .bool(false), "observed_at": .number(43)])
         case .files(let key): page(key)
+        case .architecture: .null
         case .evidence: .null
         case .integration(let id): preflight(id)
         }
@@ -192,11 +193,45 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await activityFixtures()
         try await activityRecoveryAdmissionFixture()
         try await integrationFixtures()
+        try await architectureFixtures()
         if let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] {
             try await realEvidenceRecoveryFixture(binary)
             try await realRuntimeFixture(binary)
         }
         else { print("SKIP real runtime responsiveness: set ATLAS_RUNTIME") }
+    }
+
+    /// SM05: the focused project's architecture read is scheduled, a validated
+    /// snapshot whose ID matches the header is adopted, and a failed read keeps it.
+    @MainActor static func architectureFixtures() async throws {
+        let vector = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Runtime/fixtures/architecture/vectors/valid-base.json")
+        let publication = try ArchitecturePublication.decode(Data(contentsOf: vector))
+        let read: JSONValue = .object(["job": .object(["generation": .number(7), "state": .string("idle")]),
+                                       "full": .object(["publication_id": .string(publication.publicationID),
+                                                        "semantic_revision": .string(publication.semanticRevision),
+                                                        "tier": .string("full"), "generation": .number(7)])])
+        let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, architectureAvailable: true)
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        await loader.set(.architecture("a"), value: read)
+        coordinator.architectureSnapshots.store(publication, projectID: "a")
+        workspace.update(projectIDs: ["a", "b"], sessions: []); coordinator.update(projectIDs: ["a", "b"], sessions: [])
+        workspace.focus(.project("a"))
+        for _ in 0..<10 { try await settle(coordinator) }
+        try await idle(coordinator.queue)
+        let history = await loader.stats().history
+        try check(history.contains(.architecture("a")) && !history.contains(.architecture("b")), "only the focused project's architecture is read")
+        try check(coordinator.architecture["a"]?.read?.job.state == "idle", "architecture job state published")
+        try check(coordinator.architecture["a"]?.publication?.publicationID == publication.publicationID, "validated snapshot adopted")
+        await loader.fail(.architecture("a"))
+        coordinator.queue.enqueue(.architecture("a"), projectID: "a", priority: .selected, force: true)
+        try await idle(coordinator.queue)
+        try check(coordinator.architecture["a"]?.error != nil && coordinator.architecture["a"]?.publication?.publicationID == publication.publicationID,
+                  "a failed read keeps the last publication")
+        coordinator.update(projectIDs: ["b"], sessions: [])
+        try check(coordinator.architecture["a"] == nil, "a removed project's architecture is dropped")
+        print("PASS architecture reads follow the focused project, adopt validated snapshots and survive failed reads")
     }
 
     @MainActor static func integrationFixtures() async throws {

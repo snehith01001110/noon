@@ -35,6 +35,13 @@ struct SelectedGraphEvidence {
     var requiresOverviewRefresh = false
 }
 
+/// One project's architecture map state. A failed read keeps the last publication.
+struct ArchitectureProjectState: Sendable {
+    var read: ArchitectureRead?
+    var publication: ArchitecturePublication?
+    var error: String?
+}
+
 /// All repository inspection work enters one queue. Snapshot, terminal I/O and
 /// control RPCs continue using the existing client directly.
 @MainActor
@@ -48,6 +55,10 @@ final class InspectionCoordinator: ObservableObject {
     @Published private(set) var activityTargets: [Int64: ActivityTarget] = [:]
     @Published private(set) var activityError: String?
     @Published private(set) var integrationAvailable = false
+    @Published private(set) var architecture: [String: ArchitectureProjectState] = [:]
+    private(set) var architectureAvailable = false
+    let architectureSnapshots = ArchitectureSnapshots()
+    private var client: RuntimeClient?
     private var activityLoader: (any ActivityLoading)?
     private var activityInFlight = false
     private var activityStopped = false
@@ -92,9 +103,10 @@ final class InspectionCoordinator: ObservableObject {
     init(workspace: WorkspaceModel, reviews: SessionReviewModel, loader: (any InspectionLoading)? = nil,
          graphByteLimit: Int = 16 * 1024 * 1024, reviewByteLimit: Int = 16 * 1024 * 1024,
          membershipByteLimit: Int = 24 * 1024 * 1024, projectMembershipByteLimit: Int = 8 * 1024 * 1024,
-         activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false) {
+         activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false) {
         self.workspace = workspace; self.reviews = reviews
         self.integrationAvailable = integrationAvailable
+        self.architectureAvailable = architectureAvailable
         self.graphByteLimit = graphByteLimit; self.reviewByteLimit = reviewByteLimit
         self.membershipByteLimit = membershipByteLimit; self.projectMembershipByteLimit = projectMembershipByteLimit
         self.activityLoader = activityLoader
@@ -103,10 +115,12 @@ final class InspectionCoordinator: ObservableObject {
     }
 
     func start(client: RuntimeClient) {
-        queue.configure(loader: RuntimeInspectionLoader(client: client))
+        self.client = client
+        queue.configure(loader: RuntimeInspectionLoader(client: client, snapshots: architectureSnapshots))
         ticker = Task { [weak self] in
             if await client.supportsActivity() { self?.activityLoader = RuntimeActivityLoader(client: client) }
             if await client.supportsIntegrationPreflight() { self?.integrationAvailable = true }
+            if await client.supportsArchitectureMap() { self?.architectureAvailable = true }
             while !Task.isCancelled {
                 self?.tick()
                 await self?.pollActivity()
@@ -118,7 +132,18 @@ final class InspectionCoordinator: ObservableObject {
         activityStopped = true; activityLoader = nil
         activityRecoveryJobs.removeAll()
         evidenceRecovery = nil
-        ticker?.cancel(); ticker = nil; queue.shutdown()
+        ticker?.cancel(); ticker = nil; queue.shutdown(); client = nil
+    }
+
+    /// Starts an analysis run (or queues one behind the running run) and reads the
+    /// result as it arrives. Explicit Refresh, project open and session stop call this.
+    func refreshArchitecture(projectID: String) {
+        guard architectureAvailable, let client, projectIDs.contains(projectID) else { return }
+        Task { [weak self] in
+            do { _ = try await client.refreshArchitecture(projectID: projectID) }
+            catch { self?.architecture[projectID, default: ArchitectureProjectState()].error = String(error.localizedDescription.prefix(2048)) }
+            self?.queue.enqueue(.architecture(projectID), projectID: projectID, priority: .selected, force: true)
+        }
     }
 
     /// Bounded, one in-flight read; no graph scan or process control enters this path.
@@ -175,7 +200,8 @@ final class InspectionCoordinator: ObservableObject {
 
     func update(projectIDs: Set<String>, sessions: [SessionRecord]) {
         let previouslyActive = Set(self.sessions.filter { $0.state.isActive }.map(\.id))
-        finalRefreshIDs.formUnion(sessions.filter { previouslyActive.contains($0.id) && !$0.state.isActive }.map(\.id))
+        let stopped = sessions.filter { previouslyActive.contains($0.id) && !$0.state.isActive }
+        finalRefreshIDs.formUnion(stopped.map(\.id))
         finalRefreshIDs.formIntersection(Set(sessions.map(\.id)))
         if finalRefreshIDs.count > maximumCachedSessions { finalRefreshIDs = Set(finalRefreshIDs.sorted().prefix(maximumCachedSessions)) }
         self.projectIDs = projectIDs.sorted(); self.sessions = sessions
@@ -194,9 +220,15 @@ final class InspectionCoordinator: ObservableObject {
             staleAttributionProjects.formIntersection(projectIDs)
         }
         expandedAreas = expandedAreas.filter { projectIDs.contains($0.key) }
+        if architecture.keys.contains(where: { !projectIDs.contains($0) }) {
+            architecture = architecture.filter { projectIDs.contains($0.key) }
+        }
+        architectureSnapshots.retain(projectIDs: projectIDs)
         queue.retainProjects(projectIDs)
         syncSelection()
         rebuildAttributions()
+        // A stopped session may have changed the repository: re-analyze its project.
+        for projectID in Set(stopped.map(\.projectID)) { refreshArchitecture(projectID: projectID) }
     }
 
     func syncSelection() {
@@ -236,6 +268,7 @@ final class InspectionCoordinator: ObservableObject {
             case .diff(let id, _), .integration(let id): !knownSessions.contains(id)
             case .evidence(let page): !evidenceMatches(page)
             case .files(let page): !knownProjects.contains(page.projectID) || graphs[page.projectID]?.snapshot?.revision != page.revision
+            case .architecture(let id): !knownProjects.contains(id)
             }
         }
         finishedAt = finishedAt.filter {
@@ -245,6 +278,7 @@ final class InspectionCoordinator: ObservableObject {
             case .diff(let id, let fileID): selectedDiff == ReviewFileKey(sessionID: id, fileID: fileID)
             case .evidence, .integration: false
             case .files(let page): graphs[page.projectID]?.snapshot?.revision == page.revision
+            case .architecture(let id): knownProjects.contains(id)
             }
         }
         recency = recency.filter {
@@ -253,6 +287,7 @@ final class InspectionCoordinator: ObservableObject {
             case .changes(let id): eligibleSessionIDs.contains(id) || reviews.snapshots[id] != nil
             case .diff, .integration: false
             case .files, .evidence: false
+            case .architecture(let id): knownProjects.contains(id)
             }
         }
         syncEvidence()
@@ -321,6 +356,12 @@ final class InspectionCoordinator: ObservableObject {
         }
         if let id = focusedProjectID, projectIDs.contains(id) {
             schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now)
+            if architectureAvailable {
+                // Poll quickly while a run is queued or active, slowly otherwise.
+                let state = architecture[id]?.read?.job.state
+                let active = state == "queued" || state == "running" || state == "retrying"
+                schedule(.architecture(id), projectID: id, priority: .selected, interval: active ? 1.5 : 30, now: now)
+            }
         }
         guard !projectIDs.isEmpty else { return }
         for offset in 0..<projectIDs.count {
@@ -343,6 +384,7 @@ final class InspectionCoordinator: ObservableObject {
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
         case .files, .evidence, .integration: missingSelected = false
+        case .architecture(let id): missingSelected = priority == .selected && architecture[id]?.read == nil && architecture[id]?.error == nil
         }
         guard missingSelected || now.timeIntervalSince(finishedAt[key] ?? .distantPast) >= interval else { return }
         queue.enqueue(key, projectID: projectID, priority: priority)
@@ -437,6 +479,15 @@ final class InspectionCoordinator: ObservableObject {
                 try publishEvidence(json.decode(GraphEvidencePage.self), key: key, cost: cost)
             case .files(let key):
                 try publishPage(json.decode(GraphFilesPage.self), key: key, cost: cost)
+            case .architecture(let id):
+                let read = try ArchitectureRead(json)
+                var state = architecture[id] ?? ArchitectureProjectState()
+                state.read = read; state.error = nil
+                if let header = read.preferred,
+                   let publication = architectureSnapshots.publication(projectID: id, publicationID: header.publicationID) {
+                    state.publication = publication
+                }
+                architecture[id] = state
             }
         } catch {
             if case .changes(let id) = key { finalRefreshIDs.remove(id) }
@@ -611,6 +662,8 @@ final class InspectionCoordinator: ObservableObject {
                 membership.limitError = "Membership error cache limit reached. Unmatched edits remain in the workspace area."
             }
             memberships[page.projectID] = membership
+        case .architecture(let id):
+            architecture[id, default: ArchitectureProjectState()].error = message
         }
     }
 
