@@ -11,7 +11,10 @@ from files.json. A private runtime then publishes it, and the script checks:
 Cases that cannot be materialized are skipped and reported, for example non-UTF-8
 paths on APFS (README "Platform limits") or a missing corpus checkout.
 
-Usage: python3 scripts/run_architecture_oracles.py --ticket SM06.0 [--corpus DIR] [--case NAME]
+Usage: python3 scripts/run_architecture_oracles.py --ticket SM06.0 [--corpus DIR] [--case NAME] [--dump DIR]
+
+--dump writes each case's published document to DIR/<case>.json, for example to
+check it with the Swift validator (ATLAS_ARCH_DIFF_DIR).
 """
 import base64
 import json
@@ -284,6 +287,7 @@ def main():
     ticket = args[args.index('--ticket') + 1] if '--ticket' in args else 'SM06.0'
     corpus = pathlib.Path(args[args.index('--corpus') + 1]) if '--corpus' in args else None
     only = args[args.index('--case') + 1] if '--case' in args else None
+    dump = pathlib.Path(args[args.index('--dump') + 1]) if '--dump' in args else None
     cases = sorted(p.parent for p in FIXTURES.rglob('expected.json'))
     if only:
         cases = [c for c in cases if str(c.relative_to(FIXTURES)) == only]
@@ -302,7 +306,14 @@ def main():
                     skipped += 1
                     continue
                 try:
-                    failures = check_case(case, oracle, publish(client, repo), ticket)
+                    tiers = publish(client, repo)
+                    if dump is not None:
+                        for tier, header in tiers.items():
+                            stored = temp / 'state' / 'architecture-v1' / header['project_id'] / 'publications' / f"{header['generation']}.{tier}.json"
+                            body = stored.read_bytes().split(b'\n', 1)[1]
+                            dump.mkdir(parents=True, exist_ok=True)
+                            (dump / f"{case.replace('/', '-')}.{tier}.json").write_bytes(body)
+                    failures = check_case(case, oracle, tiers, ticket)
                 except Exception as error:  # report and continue with the next case
                     failures = [f'error: {error}']
                 if failures:

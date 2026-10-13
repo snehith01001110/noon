@@ -17,6 +17,7 @@ pub mod model;
 pub mod packages;
 pub mod store;
 pub mod structure;
+pub mod swift;
 pub mod text;
 pub mod validate;
 pub mod worker;

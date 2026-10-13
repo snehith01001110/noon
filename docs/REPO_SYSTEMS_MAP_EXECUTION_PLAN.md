@@ -775,7 +775,20 @@ dependencies, optional/target predicates kept as conditions.
 **Pass.** ripgrep `rg` binary and local crates; Atlas `atlas-runtime` binary and
 `vendor/iso-code` member; predicates preserved; no web tiers.
 
-##### SM06.3 — SwiftPM and Xcode declarations
+##### SM06.3 — SwiftPM and Xcode declarations — **complete**
+
+Delivered October 13 ([handoff](SM06_3_SWIFT_XCODE_HANDOFF.md)):
+- **SwiftPM:** `Package.swift` is read as a literal subset with the Swift grammar:
+  packages, targets as components, and local `.package(path:)` references.
+  Computed parts are withheld with a `manifest_unresolved` note.
+- **Xcode:** `project.pbxproj` gives `xcode` contexts. Targets occur in them,
+  script phases are opaque `build_step` entities with their declared outputs,
+  and local package products and target dependencies become references.
+- **Atlas:** shows the `atlas` app, AtlasCore and AtlasTerminal, and both
+  embedding phases (runtime and layout helper).
+- **Oracles:** all 17 runnable cases pass at SM06.3, and the Swift validator
+  accepts every corpus publication.
+
 
 **Result:** `Package.swift` literal subset (targets, products, dependencies by
 path) via the existing Swift grammar, and `project.pbxproj` targets, products,

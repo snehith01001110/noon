@@ -35,6 +35,11 @@ struct Plist<'a> {
     source: &'a [u8],
     offset: usize,
     nodes: usize,
+    node_limit: usize,
+    token_limit: usize,
+    /// When set, records `(key, start, end)` of each member of a depth-1
+    /// dictionary (the `objects` table), for citations.
+    members: Option<Vec<(String, usize, usize)>>,
 }
 impl Plist<'_> {
     fn trivia(&mut self) -> Result<()> {
@@ -102,7 +107,7 @@ impl Plist<'_> {
                     };
                 }
                 out.push(b);
-                if out.len() > 4096 {
+                if out.len() > self.token_limit {
                     bail!("Xcode token limit");
                 }
             }
@@ -113,7 +118,7 @@ impl Plist<'_> {
                 }
                 out.push(b);
                 self.offset += 1;
-                if out.len() > 4096 {
+                if out.len() > self.token_limit {
                     bail!("Xcode token limit");
                 }
             }
@@ -126,7 +131,7 @@ impl Plist<'_> {
     fn value(&mut self, depth: usize) -> Result<Value> {
         self.trivia()?;
         self.nodes += 1;
-        if depth > 64 || self.nodes > 50_000 {
+        if depth > 64 || self.nodes > self.node_limit {
             bail!("Xcode plist budget");
         }
         match self.source.get(self.offset) {
@@ -139,10 +144,16 @@ impl Plist<'_> {
                         self.offset += 1;
                         break;
                     }
+                    let start = self.offset;
                     let key = self.atom()?;
                     self.punctuation(b'=')?;
                     let value = self.value(depth + 1)?;
                     self.punctuation(b';')?;
+                    if depth == 1 {
+                        if let Some(members) = self.members.as_mut() {
+                            members.push((key.clone(), start, self.offset));
+                        }
+                    }
                     if map.insert(key, value).is_some() {
                         bail!("duplicate Xcode key");
                     }
@@ -309,11 +320,73 @@ fn group_paths(
     }
     active.remove(id);
 }
+/// Byte spans of object definitions, by object ID.
+pub type ObjectSpans = BTreeMap<String, (usize, usize)>;
+
+/// The whole plist of a `project.pbxproj` (at most 1 MiB, so the limits are
+/// sized to the file) and the byte span of each object definition.
+pub fn pbxproj(source: &[u8]) -> Result<(Value, ObjectSpans)> {
+    let mut parser = Plist {
+        source,
+        offset: 0,
+        nodes: 0,
+        node_limit: 400_000,
+        token_limit: 1024 * 1024,
+        members: Some(Vec::new()),
+    };
+    let plist = parser.value(0)?;
+    parser.trivia()?;
+    if parser.offset != source.len() {
+        bail!("trailing Xcode data");
+    }
+    if !plist["objects"].is_object() {
+        bail!("missing Xcode objects");
+    }
+    let spans = parser
+        .members
+        .take()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|(key, start, end)| (key, (start, end)))
+        .collect();
+    Ok((plist, spans))
+}
+
+/// Group and file-reference locations reached from the main group, relative to
+/// `root` (the directory holding the `.xcodeproj`). `None` marks an ambiguous
+/// location. Empty when the project sets its own directory.
+pub fn locations(plist: &Value, root: &[u8]) -> BTreeMap<String, Option<Vec<u8>>> {
+    let mut locations = BTreeMap::new();
+    let project = &plist["objects"][plist["rootObject"].as_str().unwrap_or("")];
+    if project["isa"] != "PBXProject"
+        || !empty_setting(&project["projectDirPath"])
+        || !empty_setting(&project["projectRoot"])
+    {
+        return locations;
+    }
+    if let Some(main) = project["mainGroup"].as_str() {
+        let mut remaining = 50_000;
+        group_paths(
+            &plist["objects"],
+            main,
+            root,
+            root,
+            &mut BTreeSet::new(),
+            &mut locations,
+            &mut remaining,
+        );
+    }
+    locations
+}
+
 pub fn xcode(raw: &[u8], source: &[u8]) -> Result<Parsed> {
     let mut parser = Plist {
         source,
         offset: 0,
         nodes: 0,
+        node_limit: 50_000,
+        token_limit: 4096,
+        members: None,
     };
     let plist = parser.value(0)?;
     parser.trivia()?;

@@ -428,7 +428,7 @@ fn assemble(
     let mut relations = groups.relations;
     relations.extend(declarations.relations);
     super::packages::reparent_groups(&entities, &mut relations, REPOSITORY_ID);
-    for adapter in ["npm", "python", "cargo"] {
+    for adapter in ["npm", "python", "cargo", "swiftpm", "xcode"] {
         let notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
         let counts = declarations.counts.get(adapter).copied();
         if counts.is_none() && notes.is_empty() {
@@ -1431,6 +1431,331 @@ both-b = ["dep:gated"]
             .conditions
             .iter()
             .any(|c| c.subject == "target-specific dependency")));
+    }
+
+    #[test]
+    fn swift_and_xcode_declarations_follow_the_oracle_conventions() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &[u8]| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        // Atlas's own project and packages.
+        write(
+            "atlas.xcodeproj/project.pbxproj",
+            include_bytes!("../../../atlas.xcodeproj/project.pbxproj"),
+        );
+        let core: &[u8] = include_bytes!("../../../Core/Package.swift");
+        write("Core/Package.swift", core);
+        write(
+            "Terminal/Package.swift",
+            include_bytes!("../../../Terminal/Package.swift"),
+        );
+        write(
+            "Terminal/vendor/SwiftTerm/Package.swift",
+            include_bytes!("../../../Terminal/vendor/SwiftTerm/Package.swift"),
+        );
+        // A computed manifest, and an executable-only package.
+        write("Computed/Package.swift", b"import PackageDescription\nlet name = \"X\"\nlet package = Package(name: name, targets: [.target(name: \"A\")])\n");
+        write("Tool/Package.swift", b"import PackageDescription\nlet package = Package(name: \"Tool\", products: [.executable(name: \"tool\", targets: [\"Tool\"])], targets: [.executableTarget(name: \"Tool\")])\n");
+        // A small project: an app, a test target depending on it, an unnamed script
+        // phase, and a local package product named through `package`.
+        write(
+            "Demo/Demo.xcodeproj/project.pbxproj",
+            br#"// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {};
+	objectVersion = 77;
+	objects = {
+		P1 = {isa = PBXProject; mainGroup = G1; projectDirPath = ""; projectRoot = ""; targets = (T1, T2); packageReferences = (R1); };
+		G1 = {isa = PBXGroup; children = (S1); sourceTree = "<group>"; };
+		S1 = {isa = PBXFileSystemSynchronizedRootGroup; path = App; sourceTree = "<group>"; };
+		T1 = {isa = PBXNativeTarget; name = DemoApp; productType = "com.apple.product-type.application"; buildPhases = (H1); fileSystemSynchronizedGroups = (S1); packageProductDependencies = (U1); dependencies = (); };
+		T2 = {isa = PBXNativeTarget; name = DemoTests; productType = "com.apple.product-type.bundle.unit-test"; buildPhases = (); dependencies = (D1); };
+		D1 = {isa = PBXTargetDependency; target = T1; };
+		H1 = {isa = PBXShellScriptBuildPhase; shellScript = "make"; };
+		R1 = {isa = XCLocalSwiftPackageReference; relativePath = ../Tool; };
+		U1 = {isa = XCSwiftPackageProductDependency; package = R1; productName = tool; };
+	};
+	rootObject = P1;
+}
+"#,
+        );
+        let (bytes, _) = publish(&root);
+        let p = validate::decode_publication(&bytes).unwrap();
+        let encode = |path: &str| crate::architecture::text::encode_path(path.as_bytes());
+        let one = |adapter: &str, kind: EntityKind, name: &str| {
+            let found: Vec<&Entity> = p
+                .entities
+                .iter()
+                .filter(|e| e.adapter == adapter && e.kind == kind && e.name == name)
+                .collect();
+            assert_eq!(found.len(), 1, "{adapter} {name}");
+            found[0]
+        };
+        let parent = |e: &Entity| {
+            p.relations
+                .iter()
+                .find(|r| r.family == Family::Contains && r.target == e.id)
+                .map(|r| r.source.clone())
+        };
+        let references = |a: &Entity, b: &Entity| {
+            p.relations
+                .iter()
+                .any(|r| r.family == Family::References && r.source == a.id && r.target == b.id)
+        };
+        // Xcode: the project is a context, the app occurs in it, phases are opaque.
+        let project = p
+            .contexts
+            .iter()
+            .find(|c| c.kind == ContextKind::Xcode && c.name == "atlas")
+            .unwrap();
+        assert_eq!(
+            project.inputs,
+            vec![encode("atlas.xcodeproj/project.pbxproj")]
+        );
+        let app = one("xcode", EntityKind::Application, "atlas");
+        assert!(p
+            .occurrences
+            .iter()
+            .any(|o| o.entity_id == app.id && o.context_id == project.id));
+        for phase in [
+            "Build and embed Atlas runtime",
+            "Build and embed layout helper",
+        ] {
+            let step = one("xcode", EntityKind::BuildStep, phase);
+            assert_eq!(
+                step.unresolved.as_deref(),
+                Some("scripted_build_unresolved")
+            );
+            assert_eq!(parent(step).as_deref(), Some(app.id.as_str()));
+            assert!(
+                step.detail
+                    .as_deref()
+                    .is_some_and(|d| d.starts_with("Declared outputs: ")),
+                "{:?}",
+                step.detail
+            );
+        }
+        // SwiftPM: packages, targets as components, local references.
+        let core_pkg = one("swiftpm", EntityKind::Library, "AtlasCore");
+        let terminal = one("swiftpm", EntityKind::Library, "AtlasTerminal");
+        let swiftterm = one("swiftpm", EntityKind::Library, "SwiftTerm");
+        let core_target = one("swiftpm", EntityKind::Component, "AtlasCore");
+        assert_eq!(parent(core_target).as_deref(), Some(core_pkg.id.as_str()));
+        assert_eq!(
+            core_target.owned_paths,
+            vec![encode("Core/Sources/AtlasCore")]
+        );
+        assert_eq!(
+            parent(one("swiftpm", EntityKind::Component, "AtlasCoreTests")).as_deref(),
+            Some(core_pkg.id.as_str())
+        );
+        assert!(
+            references(app, core_pkg) && references(app, terminal),
+            "local package products"
+        );
+        assert!(references(terminal, core_pkg) && references(terminal, swiftterm));
+        // The target citation is byte-exact.
+        let evidence = p
+            .evidence
+            .iter()
+            .find(|e| e.id == core_target.proof[0].evidence_id)
+            .unwrap();
+        assert_eq!(
+            &core[evidence.start as usize..evidence.end as usize],
+            b".target(name: \"AtlasCore\")"
+        );
+        // A computed manifest is declared by directory, with a note on it.
+        let computed = one("swiftpm", EntityKind::Library, "Computed");
+        let swiftpm = p.coverage.iter().find(|c| c.adapter == "swiftpm").unwrap();
+        assert!(swiftpm.notes.iter().any(|n| n.code == "manifest_unresolved"
+            && n.subject_id.as_deref() == Some(computed.id.as_str())));
+        assert_eq!(
+            parent(one("swiftpm", EntityKind::Component, "A")).as_deref(),
+            Some(computed.id.as_str())
+        );
+        let tool = one("swiftpm", EntityKind::Application, "Tool");
+        // The small project: kinds, ownership, dependencies and the default phase name.
+        let demo = one("xcode", EntityKind::Application, "DemoApp");
+        assert_eq!(demo.owned_paths, vec![encode("Demo/App")]);
+        let tests = one("xcode", EntityKind::Component, "DemoTests");
+        assert!(references(tests, demo), "target dependency");
+        assert!(references(demo, tool), "product through `package`");
+        assert_eq!(
+            parent(one("xcode", EntityKind::BuildStep, "Run Script")).as_deref(),
+            Some(demo.id.as_str())
+        );
+        assert!(
+            p.adapters.iter().any(|a| a.id == "swiftpm")
+                && p.adapters.iter().any(|a| a.id == "xcode")
+        );
+    }
+
+    #[test]
+    fn hostile_swift_and_xcode_inputs_stay_fast_and_valid() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &[u8]| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        write(
+            "Bad/Bad.xcodeproj/project.pbxproj",
+            b"{ objects = { A = {isa = ",
+        );
+        // A cyclic group, a 600 KB script and a target with no name.
+        let script = "x".repeat(600 * 1024);
+        write(
+            "Cycle/Cycle.xcodeproj/project.pbxproj",
+            format!("{{ objects = {{ P = {{isa = PBXProject; mainGroup = G; targets = (T, N); }}; G = {{isa = PBXGroup; children = (G); path = a; sourceTree = \"<group>\"; }}; T = {{isa = PBXNativeTarget; name = T; buildPhases = (H); }}; N = {{isa = PBXNativeTarget; }}; H = {{isa = PBXShellScriptBuildPhase; shellScript = \"{script}\"; }}; }}; rootObject = P; }}").as_bytes(),
+        );
+        // Many targets, a deep expression, and invalid UTF-8.
+        let targets: Vec<String> = (0..5_000)
+            .map(|i| format!(".target(name: \"T{i}\")"))
+            .collect();
+        write(
+            "Many/Package.swift",
+            format!(
+                "import PackageDescription\nlet package = Package(name: \"Many\", targets: [{}])\n",
+                targets.join(", ")
+            )
+            .as_bytes(),
+        );
+        write(
+            "Deep/Package.swift",
+            format!(
+                "let package = Package(name: {}\"D\"{})\n",
+                "(".repeat(5_000),
+                ")".repeat(5_000)
+            )
+            .as_bytes(),
+        );
+        write("Binary/Package.swift", &[0xff, 0xfe, b'l', b'e', b't']);
+        let started = Instant::now();
+        let (bytes, _) = publish(&root);
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{:?}",
+            started.elapsed()
+        );
+        let p = validate::decode_publication(&bytes).unwrap();
+        assert!(
+            p.entities
+                .iter()
+                .filter(|e| e.adapter == "swiftpm" && e.kind == EntityKind::Component)
+                .count()
+                >= 5_000
+        );
+        let xcode = p.coverage.iter().find(|c| c.adapter == "xcode").unwrap();
+        assert!(xcode
+            .notes
+            .iter()
+            .any(|n| n.code == "unsupported_construct"));
+        assert!(p
+            .entities
+            .iter()
+            .any(|e| e.adapter == "xcode" && e.name == "Run Script"));
+        let swiftpm = p.coverage.iter().find(|c| c.adapter == "swiftpm").unwrap();
+        assert!(
+            swiftpm
+                .notes
+                .iter()
+                .filter(|n| n.code == "manifest_unresolved")
+                .count()
+                >= 2
+        );
+    }
+
+    #[test]
+    fn xcode_duplicates_and_product_scans_stay_valid_and_fast() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            assert!(body.len() < 1024 * 1024, "{path}: {}", body.len());
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        write("web/package.json", r#"{"name": "web", "main": "i.js"}"#);
+        let products: Vec<String> = (0..20)
+            .map(|i| format!(".library(name: \"L{i}\", targets: [\"T\"])"))
+            .collect();
+        write("P/Package.swift", &format!("let package = Package(name: \"P\", products: [{}], targets: [.target(name: \"T\")])\n", products.join(", ")));
+        // A target listed twice (as merges leave it) and a product used twice.
+        write(
+            "App/App.xcodeproj/project.pbxproj",
+            "{ objects = { R = {isa = PBXProject; mainGroup = G; targets = (T1, T1); packageReferences = (L1, L2); }; G = {isa = PBXGroup; children = (); sourceTree = \"<group>\"; }; T1 = {isa = PBXNativeTarget; name = App; productType = \"com.apple.product-type.application\"; buildPhases = (H, H); packageProductDependencies = (U, U); }; H = {isa = PBXShellScriptBuildPhase; name = Gen; outputPaths = (a, b); }; L1 = {isa = XCLocalSwiftPackageReference; relativePath = ../P; }; L2 = {isa = XCLocalSwiftPackageReference; relativePath = ../P; }; U = {isa = XCSwiftPackageProductDependency; productName = L3; }; }; rootObject = R; }",
+        );
+        // 9,000 references to one package and a product dependency listed ~200,000 times.
+        let references: Vec<String> = (0..9_000).map(|i| format!("R{i}")).collect();
+        let mut scan = format!(
+            "{{ objects = {{ P = {{isa = PBXProject; mainGroup = G; targets = (T); packageReferences = ({}); }}; G = {{isa = PBXGroup; children = (); sourceTree = \"<group>\"; }}; U = {{isa = XCSwiftPackageProductDependency; productName = zzz; }}; ",
+            references.join(", ")
+        );
+        for r in &references {
+            scan.push_str(&format!(
+                "{r} = {{isa = XCLocalSwiftPackageReference; relativePath = ../P; }}; "
+            ));
+        }
+        let uses = vec!["U"; (1_000_000 - scan.len() - 200) / 3];
+        scan.push_str(&format!("T = {{isa = PBXNativeTarget; name = Scan; packageProductDependencies = ({}); }}; }}; rootObject = P; }}", uses.join(", ")));
+        write("Scan/Scan.xcodeproj/project.pbxproj", &scan);
+        let started = Instant::now();
+        let (bytes, _) = publish(&root);
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
+        let p = validate::decode_publication(&bytes).unwrap();
+        assert!(
+            p.entities
+                .iter()
+                .any(|e| e.adapter == "npm" && e.name == "web"),
+            "other adapters keep their records"
+        );
+        let app = p
+            .entities
+            .iter()
+            .find(|e| e.adapter == "xcode" && e.name == "App")
+            .unwrap();
+        assert_eq!(
+            p.occurrences
+                .iter()
+                .filter(|o| o.entity_id == app.id)
+                .count(),
+            1
+        );
+        assert!(
+            p.entities
+                .iter()
+                .any(|e| e.adapter == "xcode" && e.name == "Scan"),
+            "the scan project was read: {:?}",
+            p.coverage
+                .iter()
+                .find(|c| c.adapter == "xcode")
+                .map(|c| &c.notes)
+        );
+        assert_eq!(
+            p.entities
+                .iter()
+                .filter(|e| e.adapter == "xcode" && e.name == "Gen")
+                .count(),
+            1
+        );
+        let package = p
+            .entities
+            .iter()
+            .find(|e| e.adapter == "swiftpm" && e.name == "P")
+            .unwrap();
+        assert!(
+            p.relations
+                .iter()
+                .any(|r| r.source == app.id && r.target == package.id),
+            "two references to one directory are not ambiguous"
+        );
     }
 
     #[test]
