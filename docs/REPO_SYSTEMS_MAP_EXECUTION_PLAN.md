@@ -851,7 +851,8 @@ exactly six cards and the oracle's edges.
 
 #### SM08 — Native map redesign
 
-SM08.1 is **complete** ([handoff](SM08_1_MAP_MODEL_HANDOFF.md)).
+SM08.1 and SM08.2 are **complete** ([model](SM08_1_MAP_MODEL_HANDOFF.md),
+[views](SM08_2_MAP_VIEWS_HANDOFF.md)); user acceptance is pending.
 
 Split at implementation (October 13) into **SM08.1 — presentation model**
 (AtlasCore: states, navigation, geometry pipeline and cache, packing, hit

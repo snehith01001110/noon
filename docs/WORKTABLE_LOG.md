@@ -611,3 +611,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Built:** the map presentation model.
   - **Review:** a light review and its confirmation; the confirmation was PASS.
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM08.2 implemented and integrated (merge `a33615d`).
+  - **Built:** the native map views.
+  - **Review:** a light review and its confirmation; the confirmation was PASS.
+  - **Debug build:** succeeded, not launched; UI acceptance pending.
+  - Opus 5.5 / xhigh.
