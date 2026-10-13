@@ -851,6 +851,12 @@ exactly six cards and the oracle's edges.
 
 #### SM08 — Native map redesign
 
+Split at implementation (October 13) into **SM08.1 — presentation model**
+(AtlasCore: states, navigation, geometry pipeline and cache, packing, hit
+testing, Find, inspector details; unit tests) and **SM08.2 — native views**
+(canvas, cards, edges, focus, inspector, outline, Find UI, selection; drag
+removed; Debug build). Each has its own light review.
+
 **Result:** the map shows the systems overview for every project, focus
 navigation, labeled dashed/solid edges, inspector evidence, honest states, a
 complete accessible outline and Find over entities/relations. Node dragging

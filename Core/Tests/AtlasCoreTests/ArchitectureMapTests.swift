@@ -1,0 +1,149 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+private func fixture(_ name: String) throws -> ArchitecturePublication {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures/Architecture"))
+    return try ArchitecturePublication.decode(Data(contentsOf: url))
+}
+
+private func read(_ state: String, tierRunning: String? = nil, reason: String? = nil) throws -> ArchitectureRead {
+    var job: [String: JSONValue] = ["generation": .number(3), "state": .string(state)]
+    if let tierRunning { job["tier_running"] = .string(tierRunning) }
+    if let reason { job["reason"] = .string(reason) }
+    return try ArchitectureRead(.object(["job": .object(job), "structure": .null, "full": .null]))
+}
+
+@Test func mapStatusFollowsTheStatesTable() throws {
+    let structure = try fixture("atlas.structure"), full = try fixture("fastapi-default.full")
+    #expect(ArchitectureMapStatus.from(read: nil, publication: nil, error: nil) == .loading)
+    #expect(ArchitectureMapStatus.from(read: try read("running", tierRunning: "structure"), publication: nil, error: nil) == .loading)
+    #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "timeout"), publication: nil, error: nil) == .unavailable("Analysis took too long."))
+    #expect(ArchitectureMapStatus.from(read: nil, publication: nil, error: "runtime gone") == .unavailable("runtime gone"))
+    #expect(ArchitectureMapStatus.from(read: try read("running", tierRunning: "full"), publication: structure, error: nil) == .mappingConnections)
+    #expect(ArchitectureMapStatus.from(read: try read("queued"), publication: full, error: nil) == .updating)
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: structure, error: nil) == .structureOnly)
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: full, error: nil) == .complete)
+    #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: full, error: nil) == .interrupted)
+    #expect(ArchitectureMapStatus.from(read: try read("retrying", reason: "repository_changing"), publication: full, error: nil) == .repositoryChanging)
+    #expect(ArchitectureMapStatus.mappingConnections.message == "Structure ready. Mapping supported connections…")
+    #expect(ArchitectureMapStatus.structureOnly.message == "Source structure ready. Connections for this stack aren’t mapped yet.")
+    #expect(ArchitectureMapStatus.interrupted.offersRetry && !ArchitectureMapStatus.repositoryChanging.offersRetry)
+}
+
+@Test func navigationEntersGoesBackAndReconciles() throws {
+    let p = try fixture("fastapi-default.full")
+    let backend = try #require(p.entities.first { $0.name == "backend" && $0.kind == .application })
+    var navigation = ArchitectureMapNavigation(overview: .initialOverview(p))
+    navigation.enter(backend.id)
+    navigation.enter(backend.id)
+    #expect(navigation.stack.count == 2 && navigation.current.focus == backend.id && navigation.current.contextID == p.contexts.first { $0.isDefault }?.id)
+    navigation.setLens(.dependency)
+    #expect(navigation.stack.allSatisfy { $0.lens == .dependency } && navigation.canGoBack)
+    #expect(navigation.back() && !navigation.back())
+    navigation.enter("oracle:gone")
+    navigation.reconcile(with: p)
+    #expect(navigation.stack.count == 1, "a vanished entity's scene is dropped")
+    navigation.setContext("oracle:no-such-context")
+    navigation.reconcile(with: p)
+    #expect(navigation.current.contextID == nil)
+}
+
+/// Counts layouts; optionally reports itself as the native engine (a fallback).
+private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
+    let identity = SceneEngineIdentity(id: "test.engine", version: "1")
+    var calls = 0
+    let fallback: Bool
+    init(fallback: Bool = false) { self.fallback = fallback }
+    func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry {
+        calls += 1
+        var geometry = try NativeSceneLayout.layout(input)
+        if !fallback {
+            geometry.viewKey.engineID = identity.id
+            geometry.viewKey.engineVersion = identity.version
+        }
+        return geometry
+    }
+}
+
+@Test func layoutsAreCachedByViewKeyAndPersistedOnlyFromThePrimaryEngine() async throws {
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let project = UUID().uuidString.lowercased()
+    let p = try fixture("fastapi-default.full")
+    let projection = ArchitectureProjection(p)
+    let scene = projection.scene(.initialOverview(p))
+    let store = ArchitectureGeometryStore(dataDirectory: directory)
+    let engine = CountingEngine()
+    let layouts = ArchitectureSceneLayouts(engine: engine, store: store)
+    let first = try await layouts.layout(scene, projectID: project)
+    _ = try await layouts.layout(scene, projectID: project)
+    #expect(engine.calls == 1 && !first.fallback)
+    try SceneValidator.validate(first.geometry, for: scene.input)
+    // A new session reads the presentation document instead of laying out again.
+    let reopened = ArchitectureSceneLayouts(engine: engine, store: store)
+    let again = try await reopened.layout(scene, projectID: project)
+    #expect(engine.calls == 1 && again.geometry == first.geometry)
+    #expect(FileManager.default.fileExists(atPath: directory.appendingPathComponent("architecture-geometry-v1/\(project).json").path))
+    // A damaged document is ignored, never trusted.
+    try Data("{\"schema\": 7".utf8).write(to: directory.appendingPathComponent("architecture-geometry-v1/\(project).json"))
+    _ = try await ArchitectureSceneLayouts(engine: engine, store: store).layout(scene, projectID: project)
+    #expect(engine.calls == 2)
+    // Fallback geometry lasts for the session only.
+    let other = UUID().uuidString.lowercased()
+    let fallbackEngine = CountingEngine(fallback: true)
+    let fallback = ArchitectureSceneLayouts(engine: fallbackEngine, store: store)
+    #expect(try await fallback.layout(scene, projectID: other).fallback)
+    _ = try await fallback.layout(scene, projectID: other)
+    #expect(fallbackEngine.calls == 1)
+    #expect(!FileManager.default.fileExists(atPath: directory.appendingPathComponent("architecture-geometry-v1/\(other).json").path))
+    // Non-UUID project IDs never become file names.
+    #expect(store.url("../escape") == nil)
+}
+
+@Test func packingStacksProjectsAndHitTestingFindsCardsAndEdges() throws {
+    let frames = ArchitectureMapPacking.pack([("a", GraphSize(width: 300, height: 200)), ("b", GraphSize(width: 500, height: 100))])
+    #expect(frames["a"]?.origin == GraphPoint(x: 0, y: 0) && frames["a"]?.size.height == 244)
+    #expect(frames["b"]?.origin.y == 244 + GraphMetrics.projectGap)
+    let p = try fixture("fastapi-default.full")
+    let scene = ArchitectureProjection(p).scene(.initialOverview(p))
+    let laidOut = ArchitectureLaidOutScene(scene: scene, geometry: try NativeSceneLayout.layout(scene.input))
+    let db = try #require(scene.cards.first { $0.title == "db" })
+    let frame = try #require(laidOut.geometry.nodes.first { $0.id == db.nodeID }).frame
+    #expect(ArchitectureSceneHitTesting.hit(laidOut, at: GraphPoint(x: frame.x + frame.width / 2, y: frame.y + frame.height / 2)) == .card(db.nodeID))
+    let route = try #require(laidOut.geometry.edges.first)
+    let section = try #require(route.sections.first)
+    let middle = GraphPoint(x: (section[0].x + section[1].x) / 2, y: (section[0].y + section[1].y) / 2)
+    let hit = ArchitectureSceneHitTesting.hit(laidOut, at: middle)
+    #expect(hit == .edge(route.id) || { if case .card = hit { return true }; return false }())
+    #expect(ArchitectureSceneHitTesting.hit(laidOut, at: GraphPoint(x: -500, y: -500)) == nil)
+}
+
+@Test func findRanksExactPrefixThenSubstring() throws {
+    let projection = ArchitectureProjection(try fixture("fastapi-default.full"))
+    let results = ArchitectureFind.search("back", in: projection)
+    #expect(results.first?.title == "backend", "a prefix outranks a substring")
+    #expect(ArchitectureFind.search("db", in: projection).first?.title == "db", "an exact name comes first")
+    #expect(ArchitectureFind.search("DATABASE_URL", in: projection).contains { if case .relation = $0.target { return true }; return false })
+    #expect(ArchitectureFind.search("   ", in: projection).isEmpty)
+    #expect(ArchitectureFind.search("e", in: projection, limit: 5).count == 5)
+}
+
+@Test func detailsDescribeEntitiesAndAggregatedEdges() throws {
+    let p = try fixture("fastapi-default.full")
+    let projection = ArchitectureProjection(p)
+    let request = ArchitectureSceneRequest.initialOverview(p)
+    let backend = try #require(p.entities.first { $0.name == "backend" && $0.kind == .application })
+    let details = try #require(projection.details(entity: backend.id, request: request))
+    #expect(details.basis.hasPrefix("Application") && details.contextName != nil)
+    #expect(details.children.map(\.name).contains("frontend-build") && details.childCount >= 2)
+    #expect(details.relations.contains { $0.family == .configuredEndpoint && $0.otherName == "db" && $0.text == "DATABASE_URL" && $0.outgoing })
+    #expect(!details.proof.isEmpty && details.proof.allSatisfy { !$0.path.isEmpty })
+    let scene = projection.scene(request)
+    let edge = try #require(scene.edges.first { $0.members.count == 2 })
+    let edgeDetails = projection.details(edge: edge)
+    #expect(edgeDetails.members.count == 2 && edgeDetails.meaning.contains("explicit address"))
+    #expect(Set(edgeDetails.members.map(\.text)) == ["PLAYWRIGHT_BASE_URL", "VITE_API_URL"])
+    let script = try #require(p.entities.first { $0.unresolved == "scripted_build_unresolved" })
+    #expect(projection.details(entity: script.id, request: ArchitectureSceneRequest())?.unresolved?.contains("script") == true)
+}
