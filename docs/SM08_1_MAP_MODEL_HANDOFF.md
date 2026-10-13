@@ -124,6 +124,15 @@ Minor findings also fixed:
   saved.
 - An unknown context reconciles to the initial overview.
 
+**Confirmation** (`a51e19d`): **PASS, no new majors.**
+- Every no-progress state offers an action.
+- A changed environment lays the scene out again; the same environment reuses
+  cached geometry.
+- The built helper's `engine_environment` (`jsc=22625.1.29.11.28;os=Version 27.0.1
+  (Build 26A434)`) exactly equals `SceneLayoutEnvironment.current`, including in a
+  process that hasn't loaded JavaScriptCore (the framework-path fallback).
+- `forget` during an in-flight layout no longer writes the document.
+
 New test: `cachedGeometryIsReusedOnlyOnTheSameEngineEnvironment`. The status
 test covers every action rule.
 
