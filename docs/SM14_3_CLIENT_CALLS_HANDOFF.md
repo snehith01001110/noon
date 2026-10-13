@@ -149,4 +149,20 @@ After the repairs:
 - Core 206, with the refreshed fixture.
 - The projection check, and the worker, protocol and determinism suites.
 
-CONFIRMATION_PENDING
+**Confirmation** (`6e0a171`, fresh release build, every probe rerun): **PASS, no
+majors.**
+- The self-including hub (8 includes) and a 16-layer diamond take under 1 s.
+- 4,096 operations against 65,536 routes take 0.5 s.
+- Variants (a)–(g) claim no calls, and the base case still does.
+- The if/else include gives two conditioned relations.
+- The é/è case publishes.
+
+Two of its minors could still make a false claim on hostile input. Both are
+closed by guards added after the confirmation, and they only withhold claims:
+- if the shared parse budget is spent during a package's configuration scan,
+  the scan stops, so a hidden second configuration can't be missed;
+- a route table cut short by its bounds (`Declarations.routes_partial`)
+  withholds the calls with a note.
+
+After the guards: Rust 268, clippy clean, oracles 20 pass and 1 skipped, and
+the worker suite.

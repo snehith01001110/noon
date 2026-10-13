@@ -665,3 +665,9 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review and its confirmation; the confirmation was
     PASS.
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM14.3 implemented and integrated (merge `MERGE_SM14_3`).
+  - **Built:** same-origin client calls.
+  - **Review:** a light review and its confirmation; the confirmation was
+    PASS.
+  - **After the confirmation:** two conservative guards were added.
+  - Opus 5.5 / xhigh.

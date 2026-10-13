@@ -2552,6 +2552,7 @@ pub fn declarations(
         );
     }
     let (routes, spent) = route_table(&objects, &edges, &endpoints, &mut cites);
+    b.out.routes_partial |= spent;
     if spent {
         b.note(
             FASTAPI,

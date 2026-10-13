@@ -702,6 +702,10 @@ pub fn declarations(
                 configurations(path, source, &mut configs, &mut work);
             }
         }
+        // A budget spent during the scan may have hidden a second configuration.
+        if work.spent {
+            break;
+        }
         let [(config, config_file, config_span)] = configs.as_slice() else {
             b.note_about(
                 ADAPTER,
@@ -780,6 +784,18 @@ pub fn declarations(
                 continue;
             }
         };
+        // A table cut short by its bounds could make a call look like it reaches
+        // a single component.
+        if server.routes_partial {
+            b.note_about(
+                ADAPTER,
+                "call_unmatched",
+                "The server's route table is incomplete (its bounds were reached); calls are not claimed.".into(),
+                None,
+                package,
+            );
+            continue;
+        }
         // The server's routes by (method, segment count).
         let mut index: RouteIndex = BTreeMap::new();
         for route in server.routes.iter().filter(|r| r.server == *server_id) {

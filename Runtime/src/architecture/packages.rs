@@ -29,6 +29,8 @@ pub struct Declarations {
     pub images: Vec<super::compose::ServiceImage>,
     /// Routes servers answer (SM14.3, from the FastAPI adapter), for client adapters.
     pub routes: Vec<HttpRoute>,
+    /// The route table was cut short by its bounds, so a match may be partial.
+    pub routes_partial: bool,
     pub counts: BTreeMap<&'static str, (u64, u64)>,
 }
 
