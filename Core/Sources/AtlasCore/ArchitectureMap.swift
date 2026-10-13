@@ -1,0 +1,540 @@
+import Foundation
+
+// Systems-map presentation model (SM08.1): honest states, scene navigation, laid-out
+// geometry cached by view key, project packing, hit testing, Find and inspector
+// details. Pure AtlasCore; the app views (SM08.2) render what this produces.
+
+// MARK: - States
+
+/// What the map tells the user about its data (plan §3.4 states table). Every state
+/// without progress offers an action.
+public enum ArchitectureMapStatus: Equatable, Sendable {
+    /// No publication yet; analysis is queued, running or retrying.
+    case loading
+    /// No publication and no analysis yet (for example, a refresh that never started).
+    case notMapped
+    /// No publication, and the map could not be read or built.
+    case unavailable(String)
+    /// The structure tier is shown while the full tier is analyzed.
+    case mappingConnections
+    /// A newer generation is being analyzed; the current map is shown meanwhile.
+    case updating
+    /// Only the structure tier exists, and analysis is idle.
+    case structureOnly
+    /// The full tier is shown and analysis is idle.
+    case complete
+    /// The last update failed; the previous map is shown.
+    case interrupted
+    /// Files changed during analysis; the previous map is shown. While the runtime
+    /// retries there is nothing to do; once it gives up, Retry is offered.
+    case repositoryChanging(retrying: Bool)
+    /// The map could not be read; the last one is shown.
+    case readFailed(String)
+
+    public var message: String? {
+        switch self {
+        case .loading: "Mapping this project…"
+        case .notMapped: "This project hasn’t been mapped yet."
+        case .unavailable(let reason): "Couldn’t build the map. \(reason)"
+        case .mappingConnections: "Structure ready. Mapping supported connections…"
+        case .updating: "Updating the map…"
+        case .structureOnly: "Source structure ready. Connections for this stack aren’t mapped yet."
+        case .complete: nil
+        case .interrupted: "Map update didn’t finish. Showing the previous map."
+        case .repositoryChanging: "Files changed while mapping. Showing the previous map."
+        case .readFailed(let reason): "Couldn’t refresh the map. \(reason) Showing the last map."
+        }
+    }
+
+    public var offersRetry: Bool {
+        switch self {
+        case .notMapped, .unavailable, .interrupted, .readFailed: true
+        case .repositoryChanging(let retrying): !retrying
+        default: false
+        }
+    }
+
+    /// The action's title when `offersRetry`.
+    public var actionTitle: String { self == .notMapped ? "Map Project" : "Retry" }
+
+    public static func from(read: ArchitectureRead?, publication: ArchitecturePublication?, error: String?) -> ArchitectureMapStatus {
+        let job = read?.job
+        let busy = ["queued", "running", "retrying"].contains(job?.state ?? "")
+        guard let publication else {
+            if job?.state == "failed" { return .unavailable(Self.reasonText(job?.reason)) }
+            if let error { return .unavailable(error) }
+            return busy || read == nil ? .loading : .notMapped
+        }
+        if let error { return .readFailed(error) }
+        if job?.reason == "repository_changing", job?.state == "retrying" { return .repositoryChanging(retrying: true) }
+        if job?.reason == "repository_changing", job?.state == "failed" { return .repositoryChanging(retrying: false) }
+        if job?.state == "failed" { return .interrupted }
+        if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
+        return publication.tier == .full ? .complete : .structureOnly
+    }
+
+    static func reasonText(_ reason: String?) -> String {
+        switch reason {
+        case "timeout": "Analysis took too long."
+        case "repository_changing": "Files kept changing while mapping."
+        case "worker_failed": "The analysis stopped unexpectedly."
+        default: "Analysis failed."
+        }
+    }
+}
+
+// MARK: - Navigation
+
+/// A project's path through scenes: the overview, then focus scenes entered from it.
+/// Presentation state only; scenes are a pure function of the current request.
+public struct ArchitectureMapNavigation: Equatable, Sendable {
+    public private(set) var stack: [ArchitectureSceneRequest]
+
+    public init(overview: ArchitectureSceneRequest = ArchitectureSceneRequest()) {
+        stack = [ArchitectureSceneRequest(contextID: overview.contextID, lens: overview.lens)]
+    }
+
+    public var current: ArchitectureSceneRequest { stack[stack.count - 1] }
+    public var canGoBack: Bool { stack.count > 1 }
+
+    /// Enters an entity's focus scene with the current context and lens.
+    public mutating func enter(_ entityID: String) {
+        guard current.focus != entityID else { return }
+        stack.append(ArchitectureSceneRequest(focus: entityID, contextID: current.contextID, lens: current.lens))
+    }
+
+    @discardableResult public mutating func back() -> Bool {
+        guard canGoBack else { return false }
+        stack.removeLast()
+        return true
+    }
+
+    /// Returns to the overview.
+    public mutating func home() { stack = [stack[0]] }
+
+    /// A new lens keeps the path; every scene on it switches.
+    public mutating func setLens(_ lens: ArchitectureLens) {
+        stack = stack.map { ArchitectureSceneRequest(focus: $0.focus, contextID: $0.contextID, lens: lens) }
+    }
+
+    /// A new context starts again from its overview.
+    public mutating func setContext(_ contextID: String?) {
+        stack = [ArchitectureSceneRequest(contextID: contextID, lens: current.lens)]
+    }
+
+    /// Drops focus scenes whose entity is gone, and an unknown context, after a new
+    /// publication arrives.
+    public mutating func reconcile(with publication: ArchitecturePublication) {
+        let entities = Set(publication.entities.map(\.id))
+        if let context = stack[0].contextID, !publication.contexts.contains(where: { $0.id == context }) {
+            let initial = ArchitectureSceneRequest.initialOverview(publication)
+            stack = [ArchitectureSceneRequest(contextID: initial.contextID, lens: current.lens)]
+            return
+        }
+        if let gone = stack.firstIndex(where: { $0.focus.map { !entities.contains($0) } ?? false }) {
+            stack.removeSubrange(gone...)
+        }
+    }
+}
+
+// MARK: - Layout
+
+/// A laid-out scene: content plus validated geometry. `fallback` is true when the
+/// native engine stood in for ELK (the map labels it).
+public struct ArchitectureLaidOutScene: Equatable, Sendable {
+    public let scene: ArchitectureScene
+    public let geometry: SceneGeometry
+    public var fallback: Bool { geometry.viewKey.engineID == NativeSceneLayout.engineIdentity.id }
+}
+
+/// Geometry by view key in a versioned presentation document per project,
+/// `architecture-geometry-v1/<project>.json` under the app's data directory (never
+/// `graph-layout-v1.json`). Entries are revalidated against their input before use;
+/// an unreadable document is ignored.
+public struct ArchitectureGeometryStore: Sendable {
+    public static let schema = "atlas.architecture-geometry-cache"
+    public static let schemaVersion = 1
+    public static let maxEntries = 64
+
+    public let directory: URL
+
+    public init(dataDirectory: URL) {
+        directory = dataDirectory.appendingPathComponent("architecture-geometry-v1", isDirectory: true)
+    }
+
+    struct Document: Codable {
+        var schema: String
+        var schema_version: Int
+        var entries: [Entry]
+    }
+
+    struct Entry: Codable {
+        var key: String
+        var geometry: String
+    }
+
+    func url(_ projectID: String) -> URL? {
+        // Project IDs are UUIDs; anything else is never used as a file name.
+        guard UUID(uuidString: projectID) != nil else { return nil }
+        return directory.appendingPathComponent(projectID.lowercased() + ".json")
+    }
+
+    /// Entries in recency order (oldest first).
+    public func load(projectID: String) -> [(key: String, geometry: SceneGeometry)] {
+        guard let url = url(projectID), let data = try? Data(contentsOf: url), data.count <= 32 * 1024 * 1024,
+              let document = try? JSONDecoder().decode(Document.self, from: data),
+              document.schema == Self.schema, document.schema_version == Self.schemaVersion else { return [] }
+        return document.entries.suffix(Self.maxEntries).compactMap { entry in
+            guard let geometry = try? SceneGeometry.decode(Data(entry.geometry.utf8)) else { return nil }
+            return (entry.key, geometry)
+        }
+    }
+
+    public func save(projectID: String, entries: [(key: String, geometry: SceneGeometry)]) {
+        guard let url = url(projectID) else { return }
+        let kept = entries.suffix(Self.maxEntries).compactMap { entry -> Entry? in
+            guard let data = try? entry.geometry.canonicalJSON() else { return nil }
+            return Entry(key: entry.key, geometry: String(decoding: data, as: UTF8.self))
+        }
+        guard let data = try? JSONEncoder().encode(Document(schema: Self.schema, schema_version: Self.schemaVersion, entries: kept)) else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try? data.write(to: url, options: .atomic)
+    }
+
+    public func remove(projectID: String) {
+        if let url = url(projectID) { try? FileManager.default.removeItem(at: url) }
+    }
+}
+
+/// The layout helper's environment string (`jsc=<build>;os=<version>`), computed as
+/// the helper computes it, so cached ELK geometry is reused only on the same
+/// JavaScriptCore and macOS build (LAYOUT_ENGINE_DECISION).
+public enum SceneLayoutEnvironment {
+    public static let current: String = {
+        let info = Bundle(identifier: "com.apple.JavaScriptCore")?.infoDictionary
+            ?? Bundle(path: "/System/Library/Frameworks/JavaScriptCore.framework")?.infoDictionary
+        let jsc = info?["CFBundleVersion"] as? String ?? "unknown"
+        return "jsc=\(jsc);os=\(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }()
+}
+
+/// Lays scenes out off the main actor and caches geometry by view key: the input
+/// digest and the engine's ID, version and environment. A cached entry is reused only
+/// when its own view key names the current engine and environment. Only geometry
+/// from the primary engine is persisted: a fallback layout lasts for the session, so
+/// a helper that recovers is used again.
+public actor ArchitectureSceneLayouts {
+    public let engine: any SceneLayoutEngine
+    let store: ArchitectureGeometryStore?
+    private var cache: [String: [(key: String, geometry: SceneGeometry)]] = [:]
+    private var session: [String: SceneGeometry] = [:]
+    private var loaded: Set<String> = []
+    /// Bumped by `forget`, so a layout finishing afterwards is not saved.
+    private var epochs: [String: Int] = [:]
+    /// Environments the primary engine produced geometry for this session.
+    private var observed: Set<String> = []
+    private let expected: Set<String>
+    public private(set) var layouts = 0
+
+    public init(engine: any SceneLayoutEngine, store: ArchitectureGeometryStore?, environment: String = SceneLayoutEnvironment.current) {
+        self.engine = engine
+        self.store = store
+        expected = [engine.identity.environment, environment]
+    }
+
+    static func key(_ input: SceneLayoutInput, _ engine: SceneEngineIdentity) -> String {
+        [input.digest, engine.id, engine.version].joined(separator: "|")
+    }
+
+    /// Whether cached geometry came from the current engine on this environment.
+    func current(_ geometry: SceneGeometry, _ identity: SceneEngineIdentity) -> Bool {
+        geometry.viewKey.engineID == identity.id && geometry.viewKey.engineVersion == identity.version
+            && (expected.contains(geometry.viewKey.engineEnvironment) || observed.contains(geometry.viewKey.engineEnvironment))
+    }
+
+    public func layout(_ scene: ArchitectureScene, projectID: String) async throws -> ArchitectureLaidOutScene {
+        let input = scene.input
+        let identity = engine.identity
+        let key = Self.key(input, identity)
+        if !loaded.contains(projectID) {
+            loaded.insert(projectID)
+            cache[projectID] = store?.load(projectID: projectID) ?? []
+        }
+        if let index = cache[projectID]?.lastIndex(where: { $0.key == key }) {
+            let entry = cache[projectID]!.remove(at: index)
+            if current(entry.geometry, identity), (try? SceneValidator.validate(entry.geometry, for: input)) != nil {
+                cache[projectID]!.append(entry)
+                return ArchitectureLaidOutScene(scene: scene, geometry: entry.geometry)
+            }
+        }
+        if let geometry = session[projectID + "|" + key] {
+            return ArchitectureLaidOutScene(scene: scene, geometry: geometry)
+        }
+        layouts += 1
+        let epoch = epochs[projectID, default: 0]
+        let geometry = try await engine.layout(input)
+        guard epochs[projectID, default: 0] == epoch else { return ArchitectureLaidOutScene(scene: scene, geometry: geometry) }
+        if geometry.viewKey.engineID == identity.id {
+            observed.insert(geometry.viewKey.engineEnvironment)
+            var entries = cache[projectID] ?? []
+            entries.append((key, geometry))
+            if entries.count > ArchitectureGeometryStore.maxEntries { entries.removeFirst(entries.count - ArchitectureGeometryStore.maxEntries) }
+            cache[projectID] = entries
+            store?.save(projectID: projectID, entries: entries)
+        } else {
+            session[projectID + "|" + key] = geometry
+        }
+        return ArchitectureLaidOutScene(scene: scene, geometry: geometry)
+    }
+
+    /// Forgets a removed project's geometry, in memory and on disk.
+    public func forget(projectID: String) {
+        epochs[projectID, default: 0] += 1
+        cache[projectID] = nil
+        loaded.remove(projectID)
+        session = session.filter { !$0.key.hasPrefix(projectID + "|") }
+        store?.remove(projectID: projectID)
+    }
+}
+
+// MARK: - Packing
+
+/// Project blocks on the all-projects canvas: each project's scene keeps its own
+/// canonical coordinates, and blocks stack vertically in the given order with the
+/// existing project gap (as `GraphLayoutEngine.compactProjects` stacks groups).
+public enum ArchitectureMapPacking {
+    /// Space above a project's scene for its header.
+    public static let header = 44.0
+
+    public static func pack(_ blocks: [(projectID: String, size: GraphSize)]) -> [String: GraphRect] {
+        var y = 0.0
+        var frames: [String: GraphRect] = [:]
+        for block in blocks {
+            let height = header + block.size.height
+            frames[block.projectID] = GraphRect(origin: GraphPoint(x: 0, y: y), size: GraphSize(width: block.size.width, height: height))
+            y += height + GraphMetrics.projectGap
+        }
+        return frames
+    }
+}
+
+// MARK: - Hit testing
+
+public enum ArchitectureSceneHit: Equatable, Sendable {
+    case card(String)
+    case port(String)
+    case edge(String)
+    case group(String)
+}
+
+public enum ArchitectureSceneHitTesting {
+    /// What a scene point (scene coordinates) falls on: a card or port first, then an
+    /// edge label or route within `tolerance`, then a focus group.
+    public static func hit(_ laidOut: ArchitectureLaidOutScene, at point: GraphPoint, tolerance: Double = 6) -> ArchitectureSceneHit? {
+        let kinds = Dictionary(laidOut.scene.input.nodes.map { ($0.id, $0.kind) }, uniquingKeysWith: { a, _ in a })
+        for node in laidOut.geometry.nodes where kinds[node.id] != .group && node.frame.contains(point) {
+            return kinds[node.id] == .port ? .port(node.id) : .card(node.id)
+        }
+        var best: (distance: Double, id: String)?
+        for edge in laidOut.geometry.edges {
+            if let label = edge.label, label.contains(point) { return .edge(edge.id) }
+            for section in edge.sections {
+                for (a, b) in zip(section, section.dropFirst()) {
+                    let d = distance(point, a, b)
+                    if d <= tolerance, d < best?.distance ?? .infinity { best = (d, edge.id) }
+                }
+            }
+        }
+        if let best { return .edge(best.id) }
+        for node in laidOut.geometry.nodes where kinds[node.id] == .group && node.frame.contains(point) { return .group(node.id) }
+        return nil
+    }
+
+    static func distance(_ p: GraphPoint, _ a: GraphPoint, _ b: GraphPoint) -> Double {
+        let (dx, dy) = (b.x - a.x, b.y - a.y)
+        let length = dx * dx + dy * dy
+        let t = length == 0 ? 0 : max(0, min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / length))
+        let (x, y) = (a.x + t * dx - p.x, a.y + t * dy - p.y)
+        return (x * x + y * y).squareRoot()
+    }
+}
+
+// MARK: - Find
+
+public struct ArchitectureFindResult: Equatable, Sendable {
+    public enum Target: Equatable, Sendable {
+        case entity(String)
+        case relation(String)
+    }
+
+    public let target: Target
+    public let title: String
+    public let detail: String
+}
+
+public enum ArchitectureFind {
+    /// Entities by name and relations by label or endpoint names, case-insensitive:
+    /// exact matches, then prefixes, then substrings; ties by title and ID.
+    public static func search(_ query: String, in projection: ArchitectureProjection, limit: Int = 50) -> [ArchitectureFindResult] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return [] }
+        func rank(_ text: String) -> Int? {
+            let lower = text.lowercased()
+            if lower == needle { return 0 }
+            if lower.hasPrefix(needle) { return 1 }
+            return lower.contains(needle) ? 2 : nil
+        }
+        var hits: [(rank: Int, result: ArchitectureFindResult, id: String)] = []
+        for e in projection.publication.entities {
+            guard let r = rank(e.name) else { continue }
+            hits.append((r, ArchitectureFindResult(target: .entity(e.id), title: e.name, detail: projection.basis(e)), e.id))
+        }
+        for r in projection.publication.relations where r.family != .contains {
+            let source = projection.entities[r.source]?.name ?? r.source, target = projection.entities[r.target]?.name ?? r.target
+            let text = ArchitectureLabelMetrics.text(r.family, labels: r.label.map { [$0] } ?? [])
+            guard let best = [rank(text), r.label.flatMap(rank), rank(source + " " + target)].compactMap({ $0 }).min() else { continue }
+            hits.append((best, ArchitectureFindResult(target: .relation(r.id), title: "\(source) → \(target)", detail: text), r.id))
+        }
+        hits.sort { a, b in
+            if a.rank != b.rank { return a.rank < b.rank }
+            if !ArchitectureBytes.equal(a.result.title, b.result.title) { return SceneOrder.precedes(a.result.title, b.result.title) }
+            return SceneOrder.precedes(a.id, b.id)
+        }
+        return hits.prefix(limit).map(\.result)
+    }
+}
+
+// MARK: - Inspector details
+
+public struct ArchitectureProofItem: Equatable, Sendable {
+    public let evidenceID: String
+    public let path: String
+    public let lines: ClosedRange<UInt64>
+    public let claim: String?
+}
+
+public struct ArchitectureRelationSummary: Equatable, Sendable {
+    public let relationID: String
+    public let family: ArchitectureFamily
+    public let outgoing: Bool
+    public let otherID: String
+    public let otherName: String
+    public let text: String
+    public let conditions: [String]
+}
+
+public struct ArchitectureEntityDetails: Equatable, Sendable {
+    public let entity: ArchitectureEntity
+    /// "What it is": kind and basis.
+    public let basis: String
+    public let contextName: String?
+    public let ownedPaths: [String]
+    public let unresolved: String?
+    /// "Contains", in canonical order (bounded; `childCount` is the total).
+    public let children: [ArchitecturePreviewRow]
+    public let childCount: Int
+    /// "Connects".
+    public let relations: [ArchitectureRelationSummary]
+    public let proof: [ArchitectureProofItem]
+}
+
+public struct ArchitectureEdgeDetails: Equatable, Sendable {
+    public let edge: ArchitectureSceneEdge
+    public let meaning: String
+    public let members: [ArchitectureRelationSummary]
+    public let proof: [ArchitectureProofItem]
+}
+
+extension ArchitectureProjection {
+    /// What a family's arrow claims (plan §3.1).
+    public static func meaning(_ family: ArchitectureFamily) -> String {
+        switch family {
+        case .contains: "Declared containment."
+        case .builds: "Declared artifact construction, not a successful build."
+        case .packages: "The image packages this output."
+        case .imports: "A source dependency."
+        case .references: "A declared source or build dependency."
+        case .registers: "A resolved framework registration."
+        case .serves: "A resolved framework route serving this."
+        case .routes: "A proxy or ingress rule binding an entrypoint to this service."
+        case .configuredEndpoint: "An explicit address in this context that resolves to the destination."
+        case .calls: "A resolved call site on a resolved client; existence, not reachability."
+        case .reads: "A recognized read with a proven binding to the store."
+        case .writes: "A recognized write with a proven binding to the store."
+        case .publishes: "An explicit producer operation on the channel."
+        case .receives: "An explicit consumer operation on the channel."
+        case .launches: "A literal process launch."
+        case .binds: "A configuration value bound to this."
+        case .startsAfter: "Deployment ordering only."
+        }
+    }
+
+    /// Plain words for an `unresolved` code.
+    public static func unresolvedText(_ code: String) -> String {
+        switch code {
+        case "unresolved_destination": "This connection’s destination couldn’t be resolved from source."
+        case "scripted_build_unresolved": "This step runs a script that isn’t analyzed; what it produces stays unresolved."
+        case "ambiguous_host": "More than one destination matches this address."
+        default: code.replacingOccurrences(of: "_", with: " ").capitalized(with: nil) + "."
+        }
+    }
+
+    static func conditionText(_ c: ArchitectureCondition) -> String {
+        let not = c.negated ? "not " : ""
+        switch c.kind {
+        case .featureEnabled: return "\(not)with feature \(c.subject)"
+        case .targetMatches: return "\(not)on target \(c.subject)"
+        case .buildScope: return "\(not)in \(c.subject) builds"
+        case .profileActive: return "\(not)with profile \(c.subject)"
+        case .environmentEquals: return "\(not)when \(c.subject) = \(c.value ?? "")"
+        case .expression: return c.negated ? "not (\(c.subject))" : c.subject
+        }
+    }
+
+    func summary(_ r: ArchitectureRelation, from id: String) -> ArchitectureRelationSummary {
+        let outgoing = r.source == id
+        let other = outgoing ? r.target : r.source
+        return ArchitectureRelationSummary(relationID: r.id, family: r.family, outgoing: outgoing, otherID: other,
+                                           otherName: entities[other]?.name ?? other,
+                                           text: ArchitectureLabelMetrics.text(r.family, labels: r.label.map { [$0] } ?? []),
+                                           conditions: r.conditions.map(Self.conditionText))
+    }
+
+    func proofItems(_ steps: [ArchitectureProofStep]) -> [ArchitectureProofItem] {
+        let evidence = Dictionary(publication.evidence.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return steps.compactMap { step in
+            guard let e = evidence[step.evidenceID] else { return nil }
+            let path = (try? ArchitectureText.decodePath(e.path, allowRoot: false)).map { String(decoding: $0, as: UTF8.self) } ?? e.path
+            return ArchitectureProofItem(evidenceID: e.id, path: path, lines: e.lineStart...max(e.lineStart, e.lineEnd), claim: step.claim)
+        }
+    }
+
+    /// Inspector content for an entity in a scene's context.
+    public func details(entity id: String, request: ArchitectureSceneRequest, childLimit: Int = 200) -> ArchitectureEntityDetails? {
+        guard let entity = entities[id] else { return nil }
+        let context = sceneContext(request)
+        let scope = scope(context)
+        let children = (scope.children[id] ?? []).compactMap { entities[$0] }
+        let relations = publication.relations
+            .filter { $0.family != .contains && ($0.source == id || $0.target == id) && relationInContext($0, context) }
+            .map { summary($0, from: id) }
+            .sorted { SceneOrder.precedes($0.relationID, $1.relationID) }
+        let paths = entity.ownedPaths.map { path in
+            path.isEmpty ? "(repository root)" : (try? ArchitectureText.decodePath(path, allowRoot: true)).map { String(decoding: $0, as: UTF8.self) } ?? path
+        }
+        return ArchitectureEntityDetails(
+            entity: entity, basis: basis(entity), contextName: entity.contextID.flatMap { contexts[$0]?.name }, ownedPaths: paths,
+            unresolved: entity.unresolved.map(Self.unresolvedText),
+            children: children.prefix(childLimit).map { ArchitecturePreviewRow(entityID: $0.id, name: $0.name, kind: $0.kind) },
+            childCount: children.count, relations: relations, proof: proofItems(entity.proof))
+    }
+
+    /// Inspector content for a scene edge: every member relation and its proof.
+    public func details(edge: ArchitectureSceneEdge) -> ArchitectureEdgeDetails {
+        let byID = Dictionary(publication.relations.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let members = edge.members.compactMap { byID[$0] }
+        return ArchitectureEdgeDetails(edge: edge, meaning: Self.meaning(edge.family),
+                                       members: members.map { summary($0, from: $0.source) },
+                                       proof: proofItems(members.flatMap(\.proof)))
+    }
+}
