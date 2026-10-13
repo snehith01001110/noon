@@ -77,7 +77,7 @@ This is a scope decision for the user.
 
 ## Checks
 
-- Rust 281 (after the repairs), with tests for the chain, rebinding, interpolation, unrun
+- Rust 282 (after the repairs), with tests for the chain, rebinding, interpolation, unrun
   processes, direct launches, syntax errors elsewhere and textual counts.
   clippy and fmt are clean.
 - Oracles at SM15.1: 21 pass, 1 skipped. Citations: 22 cases OK.
@@ -140,5 +140,21 @@ SwiftPM `exclude`/`sources`; the text index.
 - The Swift validator accepts 42/42 dumps.
 - The Atlas full tier is unchanged apart from envelope fields.
 - The worker suite.
+
+**Confirmation round 1** (`4eeeb3f`, fresh release build): all eleven
+earlier reproductions pass, and the timings are fast (the 11,000-assignment
+file takes 0.4 s, down from a 120 s timeout).
+
+**One major remained, now repaired:** later clauses of `if let`, `guard let`
+and `while let` did not count as rebindings, because only the first
+`bound_identifier` field was checked.
+- **Fix:** an identifier right after a `let`/`var` pattern is a binding.
+- **Test:** a new test covers the `if`, `while` and closure-`guard` forms and
+  the initializer form. It fails without the fix and passes with it.
+
+**Minor fixed:** each SwiftPM manifest is checked once, cached by path,
+instead of once per target.
+
+After the repair: Rust 282, and oracles at SM15.1: 21 pass, 1 skipped.
 
 CONFIRMATION_PENDING

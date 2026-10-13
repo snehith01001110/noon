@@ -149,16 +149,20 @@ fn walk<'t>(node: Node<'t>, budget: &mut usize, mut each: impl FnMut(Node<'t>)) 
     true
 }
 
-/// Whether an identifier is a binding: a bound identifier (`let`, `guard let`,
-/// `if let`), any name in a pattern (tuples, `case let`, `for`), a closure or
-/// function parameter, or a capture-list name.
+/// Whether an identifier is a binding: a bound identifier (`let`, and every
+/// clause of `guard let`, `if let` and `while let`, which follows its
+/// `let`/`var`), any name in a pattern (tuples, `case let`, `for`), a closure
+/// or function parameter, or a capture-list name.
 fn binding(n: Node) -> bool {
     n.kind() == "simple_identifier"
-        && n.parent().is_some_and(|p| {
-            p.child_by_field_name("bound_identifier") == Some(n)
-                || matches!(p.kind(), "pattern" | "lambda_parameter" | "parameter")
-                || (p.kind() == "capture_list_item" && children(p).first() == Some(&n))
-        })
+        && (n
+            .prev_sibling()
+            .is_some_and(|p| p.kind() == "value_binding_pattern")
+            || n.parent().is_some_and(|p| {
+                p.child_by_field_name("bound_identifier") == Some(n)
+                    || matches!(p.kind(), "pattern" | "lambda_parameter" | "parameter")
+                    || (p.kind() == "capture_list_item" && children(p).first() == Some(&n))
+            }))
 }
 
 /// How many times `name` is bound under `node`, or `None` when the budget ran
@@ -854,6 +858,8 @@ fn compilers(
             }
         }
     }
+    // Each manifest is scanned once, however many targets it declares.
+    let mut manifests: BTreeMap<Vec<u8>, bool> = BTreeMap::new();
     for e in known
         .iter()
         .filter(|e| e.adapter == "swiftpm" && e.kind == EntityKind::Component)
@@ -876,7 +882,7 @@ fn compilers(
             let Ok(dir) = super::text::decode_path(owned, false) else {
                 continue;
             };
-            let uncertain = manifest_filters(inventory, &dir);
+            let uncertain = manifest_filters(inventory, &dir, &mut manifests);
             for file in under(inventory, &dir) {
                 if !charge() {
                     return None;
@@ -894,10 +900,17 @@ fn compilers(
 /// Whether the SwiftPM manifest nearest above `dir` may narrow a target's
 /// files: it names `exclude` or `sources`, or versioned manifests exist beside
 /// it. Without a readable manifest, the folder is uncertain too.
-fn manifest_filters(inventory: &Inventory, dir: &[u8]) -> bool {
+fn manifest_filters(
+    inventory: &Inventory,
+    dir: &[u8],
+    cache: &mut BTreeMap<Vec<u8>, bool>,
+) -> bool {
     let mut current = dir.to_vec();
     loop {
         let manifest = super::packages::join(&current, b"Package.swift");
+        if let Some(known) = cache.get(&manifest) {
+            return *known;
+        }
         if let Some(text) = inventory.kept.get(&manifest) {
             let words = |w: &[u8]| {
                 text.windows(w.len()).enumerate().any(|(i, x)| {
@@ -914,7 +927,9 @@ fn manifest_filters(inventory: &Inventory, dir: &[u8]) -> bool {
                 .range(prefix.clone()..)
                 .next()
                 .is_some_and(|(k, _)| k.starts_with(&prefix));
-            return words(b"exclude") || words(b"sources") || versioned;
+            let filters = words(b"exclude") || words(b"sources") || versioned;
+            cache.insert(manifest, filters);
+            return filters;
         }
         if current.is_empty() {
             return true;
@@ -1278,6 +1293,33 @@ func start() throws {
     }
 
     #[test]
+    fn later_clauses_of_if_guard_and_while_rebind() {
+        let lookup = r#"guard let runtime = Bundle.main.url(forAuxiliaryExecutable: "runtime") else { return }"#;
+        let forms = [
+            "if let a = Optional(1), let runtime = Optional(other) { _ = try Client(executable: runtime, dataDirectory: d) }",
+            "while let a = Optional(1), let runtime = it.next() { _ = try Client(executable: runtime, dataDirectory: d) }",
+            "let go = { guard let a = Optional(1), let runtime = Optional(other) else { return }; _ = try? Client(executable: runtime, dataDirectory: d) }",
+        ];
+        for form in forms {
+            let app = format!("func s() throws {{\n{lookup}\n{form}\n}}");
+            assert!(
+                chains(&[("a.swift", &app), ("c.swift", CLIENT)]).is_empty(),
+                "{form}"
+            );
+        }
+        let client = r#"
+public final class Client {
+    private let process = Process()
+    public init(executable: URL, dataDirectory: URL) throws {
+        if let a = Optional(1), let executable = Optional(dataDirectory) { process.executableURL = executable }
+        try process.run()
+    }
+}
+"#;
+        assert!(facts(&[("c.swift", client)]).launchers.is_empty());
+    }
+
+    #[test]
     fn initializers_with_a_replaced_or_ambiguous_process_do_not_launch() {
         let twice = r#"
 public final class Client {
@@ -1329,6 +1371,8 @@ public final class Client {
             index_sha256: String::new(),
             stats: Stats::default(),
         };
+        let manifest_filters =
+            |i: &Inventory, dir: &[u8]| manifest_filters(i, dir, &mut BTreeMap::new());
         assert!(manifest_filters(
             &inventory(r#".executableTarget(name: "App", exclude: ["x.swift"])"#),
             b"Pkg/Sources/App"
