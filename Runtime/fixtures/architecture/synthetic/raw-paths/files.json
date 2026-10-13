@@ -1,0 +1,21 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "Y2FmZcyBL21haW4ucHk",
+      "type": "file",
+      "content": "print(\"nfd\")\n"
+    },
+    {
+      "path": "Y2Fmw6kvbWFpbi5weQ",
+      "type": "file",
+      "content": "print(\"nfc\")\n"
+    },
+    {
+      "path": "ZGly_y9hLnB5",
+      "type": "file",
+      "content": "VALUE = 1\n"
+    }
+  ]
+}

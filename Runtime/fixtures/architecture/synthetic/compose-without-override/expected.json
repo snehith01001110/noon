@@ -1,0 +1,448 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "compose-without-override",
+  "description": "compose.yml with no override is the whole default context; docker-compose.prod.yml is a separate standalone context.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "default",
+      "kind": "compose",
+      "name": "default",
+      "inputs": [
+        "compose.yml"
+      ],
+      "profiles": [],
+      "is_default": true,
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "services:"
+        }
+      ]
+    },
+    {
+      "key": "prod",
+      "kind": "compose",
+      "name": "docker-compose.prod.yml",
+      "inputs": [
+        "docker-compose.prod.yml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "docker-compose.prod.yml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "services:"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "compose-without-override",
+      "ticket": "SM06.0",
+      "note": "Synthetic repositories are named after their case; tests materialize the case in a directory of that name."
+    },
+    {
+      "key": "proxy",
+      "kind": "application",
+      "name": "proxy",
+      "context": "default",
+      "technology": null,
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            2,
+            3
+          ],
+          "text": "  proxy:"
+        }
+      ],
+      "note": "nginx is not in the SM10.1 catalog: application, no technology (reference may carry nginx:1.27)."
+    },
+    {
+      "key": "proxy_port",
+      "kind": "ingress",
+      "name": "8080:80",
+      "context": "default",
+      "parent": "proxy",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "      - \"8080:80\""
+        }
+      ]
+    },
+    {
+      "key": "api",
+      "kind": "application",
+      "name": "api",
+      "context": "default",
+      "technology": null,
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            8,
+            9
+          ],
+          "text": "  api:"
+        }
+      ]
+    },
+    {
+      "key": "db",
+      "kind": "datastore",
+      "name": "db",
+      "context": "default",
+      "technology": "postgresql",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            15,
+            16
+          ],
+          "text": "  db:"
+        }
+      ]
+    },
+    {
+      "key": "api_prod",
+      "kind": "application",
+      "name": "api",
+      "context": "prod",
+      "technology": null,
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "docker-compose.prod.yml",
+          "lines": [
+            2,
+            3
+          ],
+          "text": "  api:"
+        }
+      ],
+      "note": "Same service key as the default api, but a separate entity homed in the standalone prod context."
+    },
+    {
+      "key": "api_prod_port",
+      "kind": "ingress",
+      "name": "${API_PORT:-8000}:8000",
+      "context": "prod",
+      "parent": "api_prod",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "docker-compose.prod.yml",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      - \"${API_PORT:-8000}:8000\""
+        }
+      ],
+      "note": "Named symbolically, never substituted."
+    }
+  ],
+  "relations": [
+    {
+      "family": "starts_after",
+      "source": "proxy",
+      "target": "api",
+      "context": "default",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            6,
+            7
+          ],
+          "text": "    depends_on:"
+        }
+      ],
+      "note": "Short-form depends_on; label not pinned (absent or service_started)."
+    },
+    {
+      "family": "starts_after",
+      "source": "api",
+      "target": "db",
+      "context": "default",
+      "label": "service_healthy",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            12,
+            14
+          ],
+          "text": "    depends_on:"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "api",
+      "target": "db",
+      "context": "default",
+      "label": "DATABASE_URL",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "      DATABASE_URL: postgresql://db:5432/app"
+        }
+      ],
+      "note": "Host part db names a same-context service on the default network."
+    }
+  ],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "component",
+      "setting",
+      "datastore",
+      "channel",
+      "ingress",
+      "build_step",
+      "external_endpoint"
+    ],
+    "families": [
+      "builds",
+      "packages",
+      "imports",
+      "references",
+      "registers",
+      "serves",
+      "routes",
+      "calls",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "starts_after",
+      "launches",
+      "binds",
+      "configured_endpoint"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "application",
+        "name": "db",
+        "context": "prod",
+        "reason": "The prod file is not merged with compose.yml; it declares no db service. (An unresolved destination for DB_HOST is allowed and not matched here.)",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              5,
+              5
+            ],
+            "text": "      DB_HOST: db"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "db",
+        "context": "prod",
+        "reason": "The prod file is not merged with compose.yml; it declares no db service. (An unresolved destination for DB_HOST is allowed and not matched here.)",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              5,
+              5
+            ],
+            "text": "      DB_HOST: db"
+          }
+        ]
+      },
+      {
+        "name": "proxy",
+        "context": "prod",
+        "reason": "The prod file is not merged with compose.yml; it declares no proxy service.",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "services:"
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "8000:8000",
+        "reason": "The port entry is named as written; ${API_PORT:-8000} is never substituted.",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "      - \"${API_PORT:-8000}:8000\""
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "*"
+        ],
+        "source": "api_prod",
+        "target": "db",
+        "reason": "DB_HOST: db cannot resolve across contexts; the prod context has no db service.",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              5,
+              5
+            ],
+            "text": "      DB_HOST: db"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes",
+          "configured_endpoint",
+          "calls"
+        ],
+        "source": "proxy",
+        "target": "api",
+        "reason": "depends_on is ordering only; with no proxy configuration in the repository nginx routes nothing.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              6,
+              7
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes",
+          "calls",
+          "reads",
+          "writes"
+        ],
+        "source": "api",
+        "target": "db",
+        "context": "default",
+        "reason": "service_healthy ordering is not traffic; the only api -> db facts are the starts_after ordering and the DATABASE_URL configured_endpoint.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              12,
+              14
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "api",
+        "target": "api_prod",
+        "reason": "Equal service keys in different contexts never match or merge.",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  api:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "api_prod",
+        "target": "api",
+        "reason": "Equal service keys in different contexts never match or merge, in either direction.",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  api:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "api_prod",
+        "target": "*",
+        "context": "prod",
+        "reason": "DB_HOST: db names no service in the prod context. An address that resolves to no same-context service yields no configured_endpoint (as in exclusive-profiles and fastapi-deploy); at most an unresolved interface entity or a coverage note records it.",
+        "cite": [
+          {
+            "path": "docker-compose.prod.yml",
+            "lines": [
+              5,
+              5
+            ],
+            "text": "      DB_HOST: db"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

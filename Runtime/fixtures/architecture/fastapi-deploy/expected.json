@@ -1,0 +1,723 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "fastapi-deploy",
+  "description": "The standalone compose.deploy.yml context of full-stack-fastapi-template: four image-less services, two published ports, and no routes, endpoints or ordering from this file alone.",
+  "corpus": {
+    "name": "full-stack-fastapi-template",
+    "commit": "7257e606cb94eada1dca40173e2b7f99dd549bc6",
+    "license": "MIT"
+  },
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "deploy",
+      "kind": "compose",
+      "name": "compose.deploy.yml",
+      "inputs": [
+        "compose.deploy.yml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            1,
+            61
+          ],
+          "text": "services:"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "proxy",
+      "kind": "application",
+      "name": "proxy",
+      "context": "deploy",
+      "technology": null,
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            3,
+            32
+          ],
+          "text": "  proxy:"
+        }
+      ],
+      "note": "No image in this file, so no technology (technology null): the Traefik command flags are not a catalog basis (basis is image_repository or package), and traefik:v3.7 is only in compose.yml."
+    },
+    {
+      "key": "db",
+      "kind": "application",
+      "name": "db",
+      "context": "deploy",
+      "technology": null,
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            34,
+            35
+          ],
+          "text": "  db:"
+        }
+      ],
+      "note": "Only restart: always. No image in this file, so no technology (null; postgres:18 is only in compose.yml) and not a datastore: a name is never a role."
+    },
+    {
+      "key": "adminer",
+      "kind": "application",
+      "name": "adminer",
+      "context": "deploy",
+      "technology": null,
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            37,
+            45
+          ],
+          "text": "  adminer:"
+        }
+      ],
+      "note": "No image in this file, so no technology (null; the adminer image is only in compose.yml)."
+    },
+    {
+      "key": "backend",
+      "kind": "application",
+      "name": "backend",
+      "context": "deploy",
+      "technology": null,
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            47,
+            57
+          ],
+          "text": "  backend:"
+        }
+      ],
+      "note": "No image or build in this file, so no technology (null) and nothing packaged or bound."
+    },
+    {
+      "key": "proxy-80",
+      "kind": "ingress",
+      "name": "80:80",
+      "context": "deploy",
+      "parent": "proxy",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      - \"80:80\""
+        }
+      ]
+    },
+    {
+      "key": "proxy-443",
+      "kind": "ingress",
+      "name": "443:443",
+      "context": "deploy",
+      "parent": "proxy",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "      - \"443:443\""
+        }
+      ]
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": false,
+    "kinds": [
+      "application",
+      "build_step",
+      "component",
+      "datastore",
+      "ingress",
+      "setting"
+    ],
+    "families": [
+      "binds",
+      "builds",
+      "calls",
+      "configured_endpoint",
+      "launches",
+      "packages",
+      "publishes",
+      "reads",
+      "receives",
+      "registers",
+      "routes",
+      "serves",
+      "starts_after",
+      "writes"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "datastore",
+        "name": "db",
+        "context": "deploy",
+        "reason": "A name is never a role. db has no image in this file; postgres:18 comes from compose.yml, which is never merged into this context.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              34,
+              35
+            ],
+            "text": "  db:"
+          },
+          {
+            "path": "compose.yml",
+            "lines": [
+              21,
+              21
+            ],
+            "text": "    image: postgres:18"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "traefik-certificates",
+        "context": "deploy",
+        "reason": "A named volume is not an entity; datastore requires a catalog database image.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              61,
+              61
+            ],
+            "text": "  traefik-certificates:"
+          },
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "      - traefik-certificates:/certificates"
+          }
+        ]
+      },
+      {
+        "name": "mailpit",
+        "context": "deploy",
+        "reason": "Declared only in compose.override.yml, which merges with compose.yml alone; this file declares no mailpit.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              71,
+              72
+            ],
+            "text": "  mailpit:"
+          }
+        ]
+      },
+      {
+        "name": "playwright",
+        "context": "deploy",
+        "reason": "Declared only in compose.override.yml, which merges with compose.yml alone; this file declares no playwright.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              77,
+              80
+            ],
+            "text": "  playwright:"
+          }
+        ]
+      },
+      {
+        "name": "frontend",
+        "context": "deploy",
+        "reason": "FRONTEND_HOST is a variable name, not a service; no frontend service exists in this context. A name is never a role.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              50,
+              50
+            ],
+            "text": "      FRONTEND_HOST: https://${DOMAIN:?Variable not set}"
+          }
+        ]
+      },
+      {
+        "name": "User",
+        "context": "deploy",
+        "reason": "Published ports are ingress entities named by their binding; there is no invented User or Internet actor.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              6,
+              9
+            ],
+            "text": "      # Listen on port 80, default for HTTP, necessary to redirect to HTTPS"
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "8090:8080",
+        "context": "deploy",
+        "reason": "Published only by compose.override.yml for the default context's proxy; ports never leak across contexts.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "      - \"8090:8080\""
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "5432:5432",
+        "context": "deploy",
+        "reason": "Published only by compose.override.yml for the default context's db.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              28,
+              28
+            ],
+            "text": "      - \"5432:5432\""
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "8080:8080",
+        "context": "deploy",
+        "reason": "Published only by compose.override.yml for the default context's adminer.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              32,
+              32
+            ],
+            "text": "      - \"8080:8080\""
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "8000:8000",
+        "context": "deploy",
+        "reason": "Published only by compose.override.yml for the default context's backend.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              36,
+              36
+            ],
+            "text": "      - \"8000:8000\""
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "entrypoint http :80",
+        "context": "deploy",
+        "reason": "Traefik entrypoints are proxy configuration, not entities; the published port 80:80 is the ingress.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              19,
+              19
+            ],
+            "text": "      - --entrypoints.http.address=:80"
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "entrypoint https :443",
+        "context": "deploy",
+        "reason": "Traefik entrypoints are proxy configuration, not entities; the published port 443:443 is the ingress.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              24,
+              24
+            ],
+            "text": "      - --entrypoints.https.address=:443"
+          }
+        ]
+      },
+      {
+        "kind": "setting",
+        "name": "FRONTEND_HOST",
+        "context": "deploy",
+        "reason": "Compose environment entries are not entities; settings come only from code (the FRONTEND_HOST BaseSettings field is unhomed, never homed in this context).",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              50,
+              50
+            ],
+            "text": "      FRONTEND_HOST: https://${DOMAIN:?Variable not set}"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "frontend-build",
+        "context": "deploy",
+        "reason": "A Dockerfile stage is homed in the Compose context whose build: reaches it. The deploy backend declares no build; backend/Dockerfile is reached only through compose.yml and compose.override.yml.",
+        "cite": [
+          {
+            "path": "backend/Dockerfile",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "FROM oven/bun:1 AS frontend-build"
+          },
+          {
+            "path": "compose.yml",
+            "lines": [
+              73,
+              75
+            ],
+            "text": "    build:"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "routes"
+        ],
+        "source": "proxy",
+        "target": "backend",
+        "context": "deploy",
+        "reason": "The router rule is declared here, but traefik.enable=true is only in compose.yml and the proxy sets exposedbydefault=false; the Docker socket mount is also only in compose.yml. This file alone enables no route.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              53,
+              55
+            ],
+            "text": "      - traefik.http.routers.backend-https.rule=Host(`${DOMAIN:?Variable not set}`)"
+          },
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "      - --providers.docker.exposedbydefault=false"
+          },
+          {
+            "path": "compose.yml",
+            "lines": [
+              78,
+              78
+            ],
+            "text": "      - traefik.enable=true"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes"
+        ],
+        "source": "proxy",
+        "target": "adminer",
+        "context": "deploy",
+        "reason": "The router rule is declared here, but traefik.enable=true is only in compose.yml and the proxy sets exposedbydefault=false. This file alone enables no route.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              41,
+              45
+            ],
+            "text": "      - traefik.http.routers.adminer-https.rule=Host(`adminer.${DOMAIN:?Variable not set}`)"
+          },
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "      - --providers.docker.exposedbydefault=false"
+          },
+          {
+            "path": "compose.yml",
+            "lines": [
+              42,
+              42
+            ],
+            "text": "      - traefik.enable=true"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes"
+        ],
+        "source": "proxy-443",
+        "target": "backend",
+        "context": "deploy",
+        "reason": "Traefik routes start at the proxy service, never at a published port; and the router is not enabled from this file alone.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              54,
+              54
+            ],
+            "text": "      - traefik.http.routers.backend-https.entrypoints=https"
+          },
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              24,
+              24
+            ],
+            "text": "      - --entrypoints.https.address=:443"
+          }
+        ]
+      },
+      {
+        "families": [
+          "starts_after"
+        ],
+        "source": "backend",
+        "target": "db",
+        "context": "deploy",
+        "reason": "depends_on is declared only in compose.yml, which is never merged into this context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              51,
+              53
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "starts_after"
+        ],
+        "source": "adminer",
+        "target": "db",
+        "context": "deploy",
+        "reason": "depends_on is declared only in compose.yml, which is never merged into this context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              36,
+              37
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "backend",
+        "target": "*",
+        "context": "deploy",
+        "reason": "FRONTEND_HOST's host is the unset symbolic ${DOMAIN}; it names no same-context service. Matching it to a router Host rule or substituting the compose.yml default localhost is inference.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              50,
+              50
+            ],
+            "text": "      FRONTEND_HOST: https://${DOMAIN:?Variable not set}"
+          },
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              53,
+              53
+            ],
+            "text": "      - traefik.http.routers.backend-https.rule=Host(`${DOMAIN:?Variable not set}`)"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint",
+          "calls",
+          "reads",
+          "writes"
+        ],
+        "source": "backend",
+        "target": "db",
+        "context": "deploy",
+        "reason": "DATABASE_URL naming db is declared only in compose.yml; this file gives backend no address for db.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              64,
+              64
+            ],
+            "text": "      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app"
+          }
+        ]
+      },
+      {
+        "families": [
+          "builds",
+          "packages",
+          "serves"
+        ],
+        "source": "backend",
+        "target": "*",
+        "reason": "This file declares no image or build for backend; the build and its Dockerfile come from compose.yml.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              47,
+              50
+            ],
+            "text": "  backend:"
+          },
+          {
+            "path": "compose.yml",
+            "lines": [
+              73,
+              75
+            ],
+            "text": "    build:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "binds"
+        ],
+        "source": "*",
+        "target": "backend",
+        "reason": "Settings.FRONTEND_HOST matches this environment entry by name only. The deploy backend has no image or build, so nothing ties it to the backend package that declares the field; borrowing compose.yml's build would match contexts by service name.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              50,
+              50
+            ],
+            "text": "      FRONTEND_HOST: https://${DOMAIN:?Variable not set}"
+          },
+          {
+            "path": "backend/app/core/config.py",
+            "lines": [
+              26,
+              26
+            ],
+            "text": "    FRONTEND_HOST: str = \"http://localhost:5173\""
+          }
+        ]
+      },
+      {
+        "families": [
+          "binds"
+        ],
+        "source": "backend",
+        "target": "*",
+        "reason": "The reversed direction is equally unproven: binds runs from the consuming code identity to the provider, and the deploy backend is tied to no code.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              50,
+              50
+            ],
+            "text": "      FRONTEND_HOST: https://${DOMAIN:?Variable not set}"
+          },
+          {
+            "path": "backend/app/core/config.py",
+            "lines": [
+              26,
+              26
+            ],
+            "text": "    FRONTEND_HOST: str = \"http://localhost:5173\""
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "changethis",
+        "reason": "Tracked .env values are never facts or labels.",
+        "cite": [
+          {
+            "path": ".env",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "SECRET_KEY=changethis"
+          },
+          {
+            "path": ".env",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "FIRST_SUPERUSER_PASSWORD=changethis"
+          },
+          {
+            "path": ".env",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "POSTGRES_PASSWORD=changethis"
+          }
+        ]
+      }
+    ]
+  }
+}

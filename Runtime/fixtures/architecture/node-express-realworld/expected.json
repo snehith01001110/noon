@@ -1,0 +1,429 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "node-express-realworld",
+  "description": "Declarations of the RealWorld Express + Prisma API: one runnable root package, its three opaque package.json scripts, no workspace and no local dependencies.",
+  "corpus": {
+    "name": "node-express-realworld-example-app",
+    "commit": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+    "license": "MIT"
+  },
+  "scope": "declarations",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "node-express-realworld-example-app",
+      "ticket": "SM06.0",
+      "note": "The one repository entity; it has no proof, so no citation is checked."
+    },
+    {
+      "key": "pkg",
+      "kind": "application",
+      "name": "@api/source",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@api/source\","
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"start\": \"nx serve\","
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "    \"express\": \"~4.18.1\","
+        }
+      ],
+      "note": "Root package named by package.json name. Runnable: a start script plus the express dependency (a web/server app). Unhomed, no container: the repository may contain only source groups."
+    },
+    {
+      "key": "script-start",
+      "kind": "build_step",
+      "name": "script start",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"start\": \"nx serve\","
+        }
+      ]
+    },
+    {
+      "key": "script-build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    \"build\": \"nx build\","
+        }
+      ]
+    },
+    {
+      "key": "script-test",
+      "kind": "build_step",
+      "name": "script test",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "    \"test\": \"nx test\""
+        }
+      ]
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "build_step",
+      "component",
+      "interface",
+      "datastore",
+      "ingress",
+      "setting",
+      "channel",
+      "external_endpoint"
+    ],
+    "families": [
+      "references",
+      "builds",
+      "launches",
+      "starts_after",
+      "registers",
+      "serves",
+      "routes",
+      "calls",
+      "reads",
+      "writes",
+      "configured_endpoint",
+      "imports",
+      "packages"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "datastore",
+        "name": "prisma",
+        "reason": "A directory named prisma is source layout, not a datastore; a store needs a proven declaration (SM14), never a directory name.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "    \"schema\": \"src/prisma/schema.prisma\""
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "src/prisma",
+        "reason": "The prisma schema directory, named by its path, is still only a directory.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "    \"schema\": \"src/prisma/schema.prisma\""
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "@prisma/client",
+        "reason": "A dependency on a database client library does not declare a store.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "    \"@prisma/client\": \"^4.16.1\","
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "express",
+        "reason": "A registry dependency is not a system of this repository.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              22,
+              22
+            ],
+            "text": "    \"express\": \"~4.18.1\","
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "@api/source",
+        "reason": "The root package is runnable (start script plus express), so it is an application.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"start\": \"nx serve\","
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "api",
+        "reason": "Nx project name from project.json; packages use the declared package.json name, @api/source.",
+        "cite": [
+          {
+            "path": "project.json",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  \"name\": \"api\","
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "e2e",
+        "reason": "Nx test project with no package.json; project.json is not a package declaration.",
+        "cite": [
+          {
+            "path": "e2e/project.json",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  \"name\": \"e2e\","
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "e2e",
+        "reason": "Nx test project with no package.json; project.json is not a package declaration.",
+        "cite": [
+          {
+            "path": "e2e/project.json",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  \"name\": \"e2e\","
+          }
+        ]
+      },
+      {
+        "kind": "build_step",
+        "name": "script seed",
+        "reason": "prisma.seed is Prisma configuration, not an entry of package.json scripts.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "    \"seed\": \"ts-node --transpile-only --compiler-options {\\\"module\\\":\\\"CommonJS\\\"} src/prisma/seed.ts\","
+          }
+        ]
+      },
+      {
+        "kind": "build_step",
+        "name": "script serve",
+        "reason": "Nx target in project.json, not a package.json script.",
+        "cite": [
+          {
+            "path": "project.json",
+            "lines": [
+              40,
+              40
+            ],
+            "text": "    \"serve\": {"
+          }
+        ]
+      },
+      {
+        "kind": "build_step",
+        "name": "script lint",
+        "reason": "Nx target in project.json, not a package.json script.",
+        "cite": [
+          {
+            "path": "project.json",
+            "lines": [
+              55,
+              55
+            ],
+            "text": "    \"lint\": {"
+          }
+        ]
+      },
+      {
+        "kind": "build_step",
+        "name": "script docker-build",
+        "reason": "Nx target in project.json, not a package.json script.",
+        "cite": [
+          {
+            "path": "project.json",
+            "lines": [
+              69,
+              69
+            ],
+            "text": "    \"docker-build\": {"
+          }
+        ]
+      },
+      {
+        "kind": "build_step",
+        "name": "script e2e",
+        "reason": "Nx target in e2e/project.json, not a package.json script.",
+        "cite": [
+          {
+            "path": "e2e/project.json",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "    \"e2e\": {"
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "3000:3000",
+        "reason": "Appears only in a Dockerfile comment; nothing publishes a port.",
+        "cite": [
+          {
+            "path": "Dockerfile",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "# Run the container with `docker run -p 3000:3000 -t api`."
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "builds",
+          "launches"
+        ],
+        "source": "script-start",
+        "target": "*",
+        "reason": "Scripts are opaque: never infer that nx serve builds or launches anything.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"start\": \"nx serve\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "builds",
+          "packages"
+        ],
+        "source": "script-build",
+        "target": "*",
+        "reason": "Scripts are opaque: never infer what nx build produces.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "    \"build\": \"nx build\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "Express router mounting is framework registration (SM14), never the routes family, which is reserved for proxy, ingress and Service-selector rules.",
+        "cite": [
+          {
+            "path": "src/app/routes/routes.ts",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "export default Router().use('/api', api);"
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "superSecret",
+        "reason": "Hard-coded fallback JWT signing secret; credential values never appear in a publication.",
+        "cite": [
+          {
+            "path": "src/app/routes/auth/auth.ts",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "    secret: process.env.JWT_SECRET || 'superSecret',"
+          }
+        ]
+      }
+    ]
+  }
+}

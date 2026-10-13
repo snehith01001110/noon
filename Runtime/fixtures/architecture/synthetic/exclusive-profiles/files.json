@@ -1,0 +1,11 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "Y29tcG9zZS55bWw",
+      "type": "file",
+      "content": "services:\n  api:\n    image: example/api:3\n    ports:\n      - \"8000:8000\"\n    environment:\n      MAIL_HOST: mailer-dev\n      RELAY_URL: smtp://mailer-prod:25\n  mailer-dev:\n    image: axllent/mailpit:v1.20\n    profiles: [\"dev\"]\n    ports:\n      - \"8025:8025\"\n  debug-shell:\n    image: example/toolbox:1\n    profiles: [\"dev\"]\n    environment:\n      RELAY_HOST: mailer-prod\n  mailer-prod:\n    image: example/smtp-relay:1\n    profiles: [\"prod\"]\n  worker:\n    image: example/worker:2\n    profiles: [\"prod\"]\n    environment:\n      MAIL_HOST: mailer-dev\n    depends_on:\n      mailer-prod:\n        condition: service_started\n"
+    }
+  ]
+}

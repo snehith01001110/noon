@@ -1,0 +1,21 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "aGVsbG8vYXBwL01haW4uaHM",
+      "type": "file",
+      "content": "module Main where\n\nimport Parser (parse)\n\nmain :: IO ()\nmain = print (parse \"1\")\n"
+    },
+    {
+      "path": "aGVsbG8vaGVsbG8uY2FiYWw",
+      "type": "file",
+      "content": "cabal-version: 2.4\nname:          hello\nversion:       0.1.0\n\nlibrary\n  exposed-modules: Parser\n  hs-source-dirs:  src\n  build-depends:   base\n\nexecutable hello\n  main-is:         Main.hs\n  hs-source-dirs:  app\n  build-depends:   base, hello\n"
+    },
+    {
+      "path": "aGVsbG8vc3JjL1BhcnNlci5ocw",
+      "type": "file",
+      "content": "module Parser (parse) where\n\nparse :: String -> Int\nparse = read\n"
+    }
+  ]
+}

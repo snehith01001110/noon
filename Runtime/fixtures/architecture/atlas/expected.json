@@ -1,0 +1,1050 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "atlas",
+  "description": "Atlas snapshot: Xcode app target, SwiftPM and Cargo declarations, the opaque runtime script phase and the app's launch of atlas-runtime.",
+  "corpus": {
+    "name": "atlas-snapshot",
+    "commit": "ca220b95247971541fcb0daff75e16a067fae5b5",
+    "license": "proprietary-test-corpus"
+  },
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "cargo-runtime",
+      "kind": "cargo",
+      "name": "Runtime",
+      "inputs": [
+        "Runtime/Cargo.toml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            32,
+            34
+          ],
+          "text": "[workspace]"
+        }
+      ]
+    },
+    {
+      "key": "xcode-atlas",
+      "kind": "xcode",
+      "name": "atlas",
+      "inputs": [
+        "atlas.xcodeproj/project.pbxproj"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            95,
+            108
+          ],
+          "text": "\t\tA00000000000000000000001 = {"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "atlas-snapshot",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "README.md",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "# Atlas"
+        }
+      ],
+      "note": "Named by the corpus name. Source groups are not enumerated."
+    },
+    {
+      "key": "app",
+      "kind": "application",
+      "name": "atlas",
+      "occurs_in": [
+        "xcode-atlas"
+      ],
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            87,
+            90
+          ],
+          "text": "\t\t\tname = atlas;"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            108,
+            108
+          ],
+          "text": "\t\t\ttargets = (A00000000000000000000002);"
+        }
+      ],
+      "note": "The only PBXNativeTarget, productType com.apple.product-type.application. Named by the target name, not productName/PRODUCT_NAME Atlas."
+    },
+    {
+      "key": "runtime-phase",
+      "kind": "build_step",
+      "name": "Build and embed Atlas runtime",
+      "parent": "app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            121,
+            121
+          ],
+          "text": "        A00000000000000000000006 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (\"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime\"); name = \"Build and embed Atlas runtime\"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = \"\\\"${SRCROOT}/scripts/build-runtime.sh\\\"\"; };"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "            buildPhases = (A00000000000000000000006, A00000000000000000000003, A00000000000000000000004, A00000000000000000000005);"
+        }
+      ],
+      "note": "The only PBXShellScriptBuildPhase, first in the atlas target's buildPhases. Opaque: the script is never analyzed."
+    },
+    {
+      "key": "core-pkg",
+      "kind": "library",
+      "name": "AtlasCore",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Core/Package.swift",
+          "lines": [
+            4,
+            5
+          ],
+          "text": "    name: \"AtlasCore\", platforms: [.macOS(.v14)],"
+        }
+      ],
+      "note": "Declares only a .library product."
+    },
+    {
+      "key": "core-target",
+      "kind": "component",
+      "name": "AtlasCore",
+      "parent": "core-pkg",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Core/Package.swift",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    targets: [.target(name: \"AtlasCore\"), .testTarget(name: \"AtlasCoreTests\", dependencies: [\"AtlasCore\"])]"
+        }
+      ]
+    },
+    {
+      "key": "core-tests",
+      "kind": "component",
+      "name": "AtlasCoreTests",
+      "parent": "core-pkg",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Core/Package.swift",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    targets: [.target(name: \"AtlasCore\"), .testTarget(name: \"AtlasCoreTests\", dependencies: [\"AtlasCore\"])]"
+        }
+      ]
+    },
+    {
+      "key": "terminal-pkg",
+      "kind": "library",
+      "name": "AtlasTerminal",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Terminal/Package.swift",
+          "lines": [
+            4,
+            5
+          ],
+          "text": "    name: \"AtlasTerminal\", platforms: [.macOS(.v14)],"
+        }
+      ],
+      "note": "Declares only a .library product."
+    },
+    {
+      "key": "terminal-target",
+      "kind": "component",
+      "name": "AtlasTerminal",
+      "parent": "terminal-pkg",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Terminal/Package.swift",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    targets: [.target(name: \"AtlasTerminal\", dependencies: [.product(name: \"AtlasCore\", package: \"Core\"), .product(name: \"SwiftTerm\", package: \"SwiftTerm\")]),"
+        }
+      ]
+    },
+    {
+      "key": "terminal-tests",
+      "kind": "component",
+      "name": "AtlasTerminalTests",
+      "parent": "terminal-pkg",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Terminal/Package.swift",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "              .testTarget(name: \"AtlasTerminalTests\", dependencies: [\"AtlasTerminal\", .product(name: \"AtlasCore\", package: \"Core\"), .product(name: \"SwiftTerm\", package: \"SwiftTerm\")])]"
+        }
+      ]
+    },
+    {
+      "key": "swiftterm-pkg",
+      "kind": "library",
+      "name": "SwiftTerm",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Terminal/vendor/SwiftTerm/Package.swift",
+          "lines": [
+            7,
+            9
+          ],
+          "text": "    name: \"SwiftTerm\","
+        }
+      ],
+      "note": "Vendored package reached through Terminal's .package(path: \"vendor/SwiftTerm\")."
+    },
+    {
+      "key": "swiftterm-target",
+      "kind": "component",
+      "name": "SwiftTerm",
+      "parent": "swiftterm-pkg",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Terminal/vendor/SwiftTerm/Package.swift",
+          "lines": [
+            10,
+            11
+          ],
+          "text": "    targets: [.target(name: \"SwiftTerm\", path: \"Sources/SwiftTerm\","
+        }
+      ]
+    },
+    {
+      "key": "evidence-pkg",
+      "kind": "application",
+      "name": "SwiftCompilerEvidence",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Tools/SwiftCompilerEvidence/Package.swift",
+          "lines": [
+            5,
+            6
+          ],
+          "text": "  name: \"SwiftCompilerEvidence\", platforms: [.macOS(.v14)],"
+        }
+      ],
+      "note": "Runnable: declares an .executable product. Not referenced by the Xcode project."
+    },
+    {
+      "key": "evidence-target",
+      "kind": "component",
+      "name": "SwiftCompilerEvidence",
+      "parent": "evidence-pkg",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Tools/SwiftCompilerEvidence/Package.swift",
+          "lines": [
+            13,
+            15
+          ],
+          "text": "    .executableTarget("
+        }
+      ]
+    },
+    {
+      "key": "runtime-pkg",
+      "kind": "application",
+      "name": "atlas-runtime",
+      "occurs_in": [
+        "cargo-runtime"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            1,
+            2
+          ],
+          "text": "[package]"
+        },
+        {
+          "path": "Runtime/src/main.rs",
+          "lines": [
+            39,
+            39
+          ],
+          "text": "fn main() {"
+        }
+      ],
+      "note": "A real package and the workspace root (member \".\"). Runnable: Runtime/src/main.rs gives the implicit binary; there is no [[bin]]."
+    },
+    {
+      "key": "runtime-bin",
+      "kind": "application",
+      "name": "atlas-runtime",
+      "parent": "runtime-pkg",
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Runtime/src/main.rs",
+          "lines": [
+            39,
+            39
+          ],
+          "text": "fn main() {"
+        },
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"atlas-runtime\""
+        }
+      ],
+      "note": "The implicit binary, named by the package name."
+    },
+    {
+      "key": "iso-pkg",
+      "kind": "library",
+      "name": "iso-code",
+      "occurs_in": [
+        "cargo-runtime"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Runtime/vendor/iso-code/Cargo.toml",
+          "lines": [
+            1,
+            2
+          ],
+          "text": "[package]"
+        },
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            33,
+            33
+          ],
+          "text": "members = [\".\", \"vendor/iso-code\"]"
+        },
+        {
+          "path": "Runtime/vendor/iso-code/src/lib.rs",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "#![doc = include_str!(\"../README.md\")]"
+        }
+      ],
+      "note": "Workspace member vendor/iso-code. Library only: no [[bin]], no src/main.rs, no src/bin."
+    }
+  ],
+  "relations": [
+    {
+      "family": "references",
+      "source": "runtime-pkg",
+      "target": "iso-pkg",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "iso-code = { path = \"vendor/iso-code\" }"
+        },
+        {
+          "path": "Runtime/vendor/iso-code/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"iso-code\""
+        }
+      ],
+      "note": "Unconditional path dependency."
+    },
+    {
+      "family": "references",
+      "source": "app",
+      "target": "core-pkg",
+      "conditions": [],
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            105,
+            105
+          ],
+          "text": "\t\t\tpackageReferences = (D00000000000000000000001, D00000000000000000000002);"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            124,
+            124
+          ],
+          "text": "        D00000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = Core; };"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "\t\t\tpackageProductDependencies = (E00000000000000000000001, E00000000000000000000002);"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            128,
+            128
+          ],
+          "text": "        E00000000000000000000001 = {isa = XCSwiftPackageProductDependency; productName = AtlasCore; };"
+        },
+        {
+          "path": "Core/Package.swift",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "    name: \"AtlasCore\", platforms: [.macOS(.v14)],"
+        }
+      ],
+      "note": "XCLocalSwiftPackageReference relativePath = Core; the target links its product AtlasCore."
+    },
+    {
+      "family": "references",
+      "source": "app",
+      "target": "terminal-pkg",
+      "conditions": [],
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            105,
+            105
+          ],
+          "text": "\t\t\tpackageReferences = (D00000000000000000000001, D00000000000000000000002);"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            125,
+            125
+          ],
+          "text": "        D00000000000000000000002 = {isa = XCLocalSwiftPackageReference; relativePath = Terminal; };"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "\t\t\tpackageProductDependencies = (E00000000000000000000001, E00000000000000000000002);"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            129,
+            129
+          ],
+          "text": "        E00000000000000000000002 = {isa = XCSwiftPackageProductDependency; productName = AtlasTerminal; };"
+        },
+        {
+          "path": "Terminal/Package.swift",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "    name: \"AtlasTerminal\", platforms: [.macOS(.v14)],"
+        }
+      ],
+      "note": "XCLocalSwiftPackageReference relativePath = Terminal; the target links its product AtlasTerminal."
+    },
+    {
+      "family": "references",
+      "source": "terminal-pkg",
+      "target": "core-pkg",
+      "conditions": [],
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Terminal/Package.swift",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    dependencies: [.package(path: \"../Core\"), .package(path: \"vendor/SwiftTerm\")],"
+        },
+        {
+          "path": "Core/Package.swift",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "    name: \"AtlasCore\", platforms: [.macOS(.v14)],"
+        }
+      ],
+      "note": ".package(path: \"../Core\")."
+    },
+    {
+      "family": "references",
+      "source": "terminal-pkg",
+      "target": "swiftterm-pkg",
+      "conditions": [],
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Terminal/Package.swift",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    dependencies: [.package(path: \"../Core\"), .package(path: \"vendor/SwiftTerm\")],"
+        },
+        {
+          "path": "Terminal/vendor/SwiftTerm/Package.swift",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    name: \"SwiftTerm\","
+        }
+      ],
+      "note": ".package(path: \"vendor/SwiftTerm\")."
+    },
+    {
+      "family": "launches",
+      "source": "app",
+      "target": "runtime-bin",
+      "conditions": [],
+      "ticket": "SM15",
+      "cite": [
+        {
+          "path": "Atlas/Models/AtlasStore.swift",
+          "lines": [
+            160,
+            161
+          ],
+          "text": "                guard let executable = Bundle.main.url(forAuxiliaryExecutable: \"atlas-runtime\") else {"
+        },
+        {
+          "path": "Atlas/Models/AtlasStore.swift",
+          "lines": [
+            180,
+            180
+          ],
+          "text": "                let client = try RuntimeClient(executable: executable, dataDirectory: directory)"
+        },
+        {
+          "path": "Core/Sources/AtlasCore/RuntimeClient.swift",
+          "lines": [
+            35,
+            37
+          ],
+          "text": "    public init(executable: URL, dataDirectory: URL) throws {"
+        },
+        {
+          "path": "Core/Sources/AtlasCore/RuntimeClient.swift",
+          "lines": [
+            47,
+            47
+          ],
+          "text": "        try process.run()"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            40,
+            40
+          ],
+          "text": "\t\tF00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtlasStore.swift; sourceTree = \"<group>\"; };"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "\t\tB00000000000000000000002 = {isa = PBXBuildFile; fileRef = F00000000000000000000002; };"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            117,
+            117
+          ],
+          "text": "\t\tA00000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000028, B00000000000000000000004, B00000000000000000000005, B00000000000000000000006, B00000000000000000000013, B00000000000000000000014, B00000000000000000000015, B00000000000000000000016, B00000000000000000000017, B00000000000000000000018, B00000000000000000000019, B00000000000000000000020, B00000000000000000000021, B00000000000000000000022, B00000000000000000000023, B00000000000000000000024, B00000000000000000000025, B00000000000000000000026, B00000000000000000000027); runOnlyForDeploymentPostprocessing = 0; };"
+        },
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"atlas-runtime\""
+        },
+        {
+          "path": "Runtime/src/main.rs",
+          "lines": [
+            39,
+            39
+          ],
+          "text": "fn main() {"
+        }
+      ],
+      "note": "Literal Bundle.main.url(forAuxiliaryExecutable: \"atlas-runtime\") in the app target's AtlasStore.swift, passed to RuntimeClient, whose init sets process.executableURL and calls process.run(). The name equals the only declared executable named atlas-runtime."
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "runtime-phase",
+      "code": "scripted_build_unresolved",
+      "ticket": "SM15",
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            121,
+            121
+          ],
+          "text": "        A00000000000000000000006 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (\"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime\"); name = \"Build and embed Atlas runtime\"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = \"\\\"${SRCROOT}/scripts/build-runtime.sh\\\"\"; };"
+        },
+        {
+          "path": "scripts/build-runtime.sh",
+          "lines": [
+            19,
+            20
+          ],
+          "text": "  cargo build --locked --target \"$target\" \"${flags[@]}\""
+        }
+      ],
+      "note": "Which built item ends up at the declared output $(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime stays unresolved: the phase runs an unanalyzed script."
+    }
+  ],
+  "complete": {
+    "kinds": [
+      "build_step",
+      "ingress"
+    ],
+    "families": [
+      "routes",
+      "serves",
+      "configured_endpoint",
+      "registers",
+      "starts_after"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "datastore",
+        "name": "database",
+        "reason": "A Rust module/file named database is source code, not a store; a name is never a role.",
+        "cite": [
+          {
+            "path": "Runtime/src/main.rs",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "mod database;"
+          },
+          {
+            "path": "Runtime/src/database.rs",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "use rusqlite::{params, Connection, OptionalExtension};"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "AtlasStore",
+        "reason": "A Swift class named *Store is an observable model object, not a datastore.",
+        "cite": [
+          {
+            "path": "Atlas/Models/AtlasStore.swift",
+            "lines": [
+              86,
+              86
+            ],
+            "text": "final class AtlasStore: ObservableObject {"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "rusqlite",
+        "reason": "A crate dependency declaration is a library dependency, not a store; any store must be proven by construction code.",
+        "cite": [
+          {
+            "path": "Runtime/Cargo.toml",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "rusqlite = { version = \"0.40\", features = [\"bundled\", \"hooks\"] }"
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "Core",
+        "reason": "Packages use the declared name (AtlasCore), never the directory name from relativePath or a directory rule.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              124,
+              124
+            ],
+            "text": "        D00000000000000000000001 = {isa = XCLocalSwiftPackageReference; relativePath = Core; };"
+          },
+          {
+            "path": "Core/Package.swift",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "    name: \"AtlasCore\", platforms: [.macOS(.v14)],"
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "Terminal",
+        "reason": "Packages use the declared name (AtlasTerminal), never the directory name.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              125,
+              125
+            ],
+            "text": "        D00000000000000000000002 = {isa = XCLocalSwiftPackageReference; relativePath = Terminal; };"
+          },
+          {
+            "path": "Terminal/Package.swift",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "    name: \"AtlasTerminal\", platforms: [.macOS(.v14)],"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "Runtime",
+        "reason": "The Cargo package is named atlas-runtime; no Atlas-specific directory-name rule turns Runtime/ into an application.",
+        "cite": [
+          {
+            "path": "scripts/build-runtime.sh",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "cd \"${SRCROOT}/Runtime\""
+          },
+          {
+            "path": "Runtime/Cargo.toml",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "name = \"atlas-runtime\""
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "Atlas",
+        "reason": "The Xcode target is named atlas; productName, PRODUCT_NAME and the Atlas/ directory do not create a second application.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              88,
+              88
+            ],
+            "text": "\t\t\tproductName = Atlas;"
+          },
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              87,
+              87
+            ],
+            "text": "\t\t\tname = atlas;"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "Build and embed Atlas runtime",
+        "reason": "A run-script phase is an opaque build_step, never a runnable unit.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              121,
+              121
+            ],
+            "text": "        A00000000000000000000006 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (\"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime\"); name = \"Build and embed Atlas runtime\"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = \"\\\"${SRCROOT}/scripts/build-runtime.sh\\\"\"; };"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "atlas-swift-evidence",
+        "reason": "A SwiftPM product is not a separate entity (fixture naming conventions); the package SwiftCompilerEvidence is the application.",
+        "cite": [
+          {
+            "path": "Tools/SwiftCompilerEvidence/Package.swift",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "  products: [.executable(name: \"atlas-swift-evidence\", targets: [\"SwiftCompilerEvidence\"])],"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "builds",
+          "packages"
+        ],
+        "source": "runtime-phase",
+        "target": "runtime-bin",
+        "reason": "Inferring from the phase name, the script file name, its output path or the cargo build text that the run script builds or embeds atlas-runtime; scripts are never analyzed.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              121,
+              121
+            ],
+            "text": "        A00000000000000000000006 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (\"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime\"); name = \"Build and embed Atlas runtime\"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = \"\\\"${SRCROOT}/scripts/build-runtime.sh\\\"\"; };"
+          },
+          {
+            "path": "scripts/build-runtime.sh",
+            "lines": [
+              19,
+              20
+            ],
+            "text": "  cargo build --locked --target \"$target\" \"${flags[@]}\""
+          }
+        ]
+      },
+      {
+        "families": [
+          "builds",
+          "packages"
+        ],
+        "source": "runtime-phase",
+        "target": "runtime-pkg",
+        "reason": "Same inference against the package; the script is opaque.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              121,
+              121
+            ],
+            "text": "        A00000000000000000000006 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputPaths = (); outputPaths = (\"$(TARGET_BUILD_DIR)/$(EXECUTABLE_FOLDER_PATH)/atlas-runtime\"); name = \"Build and embed Atlas runtime\"; runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/bash; shellScript = \"\\\"${SRCROOT}/scripts/build-runtime.sh\\\"\"; };"
+          },
+          {
+            "path": "scripts/build-runtime.sh",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "cd \"${SRCROOT}/Runtime\""
+          }
+        ]
+      },
+      {
+        "families": [
+          "builds",
+          "packages"
+        ],
+        "source": "app",
+        "target": "runtime-bin",
+        "reason": "The atlas target has no target dependency on the runtime; the only link is the opaque script phase in its buildPhases.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              84,
+              84
+            ],
+            "text": "            buildPhases = (A00000000000000000000006, A00000000000000000000003, A00000000000000000000004, A00000000000000000000005);"
+          },
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              86,
+              86
+            ],
+            "text": "\t\t\tdependencies = ();"
+          }
+        ]
+      },
+      {
+        "families": [
+          "launches"
+        ],
+        "source": "core-target",
+        "target": "runtime-bin",
+        "reason": "RuntimeClient runs whatever executable URL it is given; the literal auxiliary-executable name is in the app target, not in AtlasCore.",
+        "cite": [
+          {
+            "path": "Core/Sources/AtlasCore/RuntimeClient.swift",
+            "lines": [
+              35,
+              36
+            ],
+            "text": "    public init(executable: URL, dataDirectory: URL) throws {"
+          }
+        ]
+      },
+      {
+        "families": [
+          "launches"
+        ],
+        "source": "core-pkg",
+        "target": "runtime-bin",
+        "reason": "As above: AtlasCore declares no executable name.",
+        "cite": [
+          {
+            "path": "Core/Sources/AtlasCore/RuntimeClient.swift",
+            "lines": [
+              35,
+              36
+            ],
+            "text": "    public init(executable: URL, dataDirectory: URL) throws {"
+          }
+        ]
+      },
+      {
+        "families": [
+          "launches"
+        ],
+        "source": "*",
+        "target": "runtime-pkg",
+        "reason": "A process launch targets the launched executable (the binary), not the Cargo package.",
+        "cite": [
+          {
+            "path": "Atlas/Models/AtlasStore.swift",
+            "lines": [
+              160,
+              160
+            ],
+            "text": "                guard let executable = Bundle.main.url(forAuxiliaryExecutable: \"atlas-runtime\") else {"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "app",
+        "target": "swiftterm-pkg",
+        "reason": "Transitive flattening: only Terminal/Package.swift declares SwiftTerm; the Xcode project references Core and Terminal only.",
+        "cite": [
+          {
+            "path": "Terminal/Package.swift",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    dependencies: [.package(path: \"../Core\"), .package(path: \"vendor/SwiftTerm\")],"
+          },
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              105,
+              105
+            ],
+            "text": "\t\t\tpackageReferences = (D00000000000000000000001, D00000000000000000000002);"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "app",
+        "target": "evidence-pkg",
+        "reason": "The Xcode project's packageReferences list only Core and Terminal; Tools/SwiftCompilerEvidence is not referenced.",
+        "cite": [
+          {
+            "path": "atlas.xcodeproj/project.pbxproj",
+            "lines": [
+              105,
+              105
+            ],
+            "text": "\t\t\tpackageReferences = (D00000000000000000000001, D00000000000000000000002);"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

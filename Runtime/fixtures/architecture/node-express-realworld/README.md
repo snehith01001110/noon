@@ -1,0 +1,125 @@
+# node-express-realworld (declarations)
+
+**Corpus:** `node-express-realworld-example-app`, from
+gothinkster/node-express-realworld-example-app, pinned at
+`30b68e1e881462b2f4164ea09ab4c4f5699c7b0b` (2024-01-04).
+
+**License:** MIT, as `package.json:4` declares (`"license": "MIT"`). The
+repository has no license file at this commit.
+
+**Scope:** `declarations`, written for SM06.0 and SM06.1. It covers the package,
+its scripts and workspaces. Routes, Prisma, datastores and clients wait for
+SM14, which needs its own full-scope oracle written from source review.
+
+## Expected facts
+
+| Ticket | Fact | Proof |
+| --- | --- | --- |
+| SM06.0 | `repository` `node-express-realworld-example-app` | None: the repository entity has no proof. |
+| SM06.1 | `application` `@api/source`, unhomed, with no container | `package.json:2` (name), `:6` (start script), `:22` (express) |
+| SM06.1 | `build_step` `script start`, `script build` and `script test`, each `scripted_build_unresolved` and parented under `@api/source` | `package.json:6`, `:7`, `:8` |
+
+There are no contexts and no relations. `package.json` has no `workspaces`
+field, and `package-lock.json` holds only the root package and `node_modules/`
+entries, none of them `"link": true`. Every dependency is a registry semver
+range: there is no `workspace:`, `file:` or path dependency.
+
+## Completeness
+
+- **`complete.contexts: true`**, with no contexts.
+- **`complete.kinds`:** `application`, `library`, `build_step`, `component`,
+  `interface`, `datastore`, `ingress`, `setting`, `channel` and
+  `external_endpoint`. Only the one application and three
+  build steps exist; there are no libraries.
+- **`complete.families`:** `references`, `imports`, `packages`, `builds`,
+  `launches`, `starts_after`,
+  `registers`, `serves`, `routes`, `calls`, `reads`, `writes` and
+  `configured_endpoint`, all empty.
+
+All of these are exhaustive **for the declarations scope** only (see judgment
+call 6).
+
+## Forbidden facts
+
+- **Name-based datastores:** `prisma` and `src/prisma` (the directory) and
+  `@prisma/client` (a client-library dependency).
+- **A dependency as a system:** `express` as an application.
+- **Wrong kind:** `@api/source` as a library.
+- **Nx projects as packages:** `api` (the project.json name), and `e2e` as an
+  application or a library.
+- **Non-script build steps:**
+  - `script seed`, from `prisma.seed`;
+  - `script serve`, `script lint`, `script docker-build` and `script e2e`, which
+    are Nx targets.
+- **An ingress from a comment:** `3000:3000` appears only in a Dockerfile
+  comment.
+- **Inferred script effects:** `builds`/`launches` out of `script start`, and
+  `builds`/`packages` out of `script build`.
+- **Express mounting as routes:** the `routes` family from Express router
+  mounting (`routes.ts:13`).
+- **Secret text:** the hard-coded fallback JWT secret `superSecret`
+  (`auth.ts:16`).
+
+## Judgment calls
+
+1. **Application, not library.** The root package has a `start` script
+   (`nx serve`) and the express dependency, which meets the README's runnable
+   rule for a web/server app. `project.json:5` `"projectType": "application"`
+   agrees, but it is not the deciding evidence.
+2. **Name.** The entity is named by the `package.json` name `@api/source`, not
+   the Nx project name `api` (`project.json:2`) or the Docker tag `api`.
+3. **No container for the package.** The protocol lets the repository contain
+   only `source_group` entities, so the root package has no `parent`. SM06.0
+   source groups are not enumerated; no oracle entity depends on them.
+4. **Nx is not a workspace context.**
+   - `nx.json` and the two `project.json` files are Nx configuration. The
+     protocol has no Nx context kind, and an Nx project is not a package.
+   - `e2e/` has no `package.json`, so it is no package. Its
+     `implicitDependencies: ["api"]` is no `references` edge.
+   - Nx targets (`serve`, `lint`, `docker-build`, `e2e`) are not package.json
+     scripts and are never named `script <name>`.
+5. **`prisma.seed` is not a script.** It is a Prisma configuration value under
+   the `prisma` key, not under `scripts`.
+6. **Completeness is scope-bound.**
+   - The Dockerfile (a single `FROM` stage with three `RUN` lines at 14, 18
+     and 22) is deployment (SM10.2) and is not enumerated. Those `RUN` build
+     steps, any `dockerfile` context and any `packages` relation are outside
+     this oracle's `build_step`, context and family completeness.
+   - Likewise, SM14's routes, interfaces, components and Prisma datastore are
+     outside its completeness. SM14 needs its own full-scope oracle, not these
+     completeness lists.
+   - Forbidden facts, by contrast, hold at every ticket. That is why route
+     interfaces and a Prisma-declared datastore are not forbidden by name; only
+     name- and directory-based inferences are.
+7. **The `routes` family is forbidden permanently.** Express `Router().use`
+   mounting is framework registration (SM14's `registers`), not a proxy,
+   ingress or Service-selector rule.
+8. **`superSecret` is treated as a credential.** It is the literal fallback
+   for `JWT_SECRET` in `auth.ts:16`, `:21` and `token.utils.ts:4`. No `.env`
+   is tracked; `.gitignore:36` ignores it.
+9. **No technology, no coverage notes.** No `technology` is expected on the
+   package, because no package catalog entry is defined yet. No coverage notes
+   are expected for the scripts: the entity's `unresolved` code carries the
+   fact.
+
+## Not enumerated
+
+- SM06.0 source groups.
+- Dockerfile facts.
+- Express registration and route interfaces.
+- The Prisma datasource (`schema.prisma:1-4`, `env("DATABASE_URL")`).
+- The Dockerfile `ENV` and `process.env` settings.
+- The e2e axios base URL (`e2e/src/support/test-setup.ts:9`).
+- Imports.
+- Registry dependencies.
+
+## Review (consistency)
+
+- **Confirmed (minor):** completeness was narrower than in the other
+  declarations-scope cases (`taxonomy`, `ripgrep`, the synthetic ones) for the
+  same reasons. Settings come only from code (fixture conventions), no SM06.1
+  rule yields a `channel` or `external_endpoint`, and the structure tier has no
+  `imports` (plan SM06.0) or `packages`. Those are now complete with none.
+- **Checked and kept:** `@api/source` is an `application` under the shared npm
+  rule (a `start` script plus `express` in `dependencies`, no main/exports);
+  a lone package with no `workspaces` has no context, as in `taxonomy`.

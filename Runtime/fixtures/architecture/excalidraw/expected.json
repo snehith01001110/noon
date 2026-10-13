@@ -1,0 +1,2603 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "excalidraw",
+  "description": "Yarn 1 workspace declarations of excalidraw: one npm context, ten member packages plus a standalone docs package, local member references and opaque scripts.",
+  "corpus": {
+    "name": "excalidraw",
+    "commit": "541653c7c9d587d463a47daacff9fb30e45a52e7",
+    "license": "MIT"
+  },
+  "scope": "declarations",
+  "contexts": [
+    {
+      "key": "npm-workspace",
+      "kind": "npm",
+      "name": "excalidraw-monorepo",
+      "inputs": [
+        "package.json"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            5,
+            9
+          ],
+          "text": "  \"workspaces\": ["
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "  \"packageManager\": \"yarn@1.22.22\","
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "excalidraw",
+      "ticket": "SM06.0",
+      "note": "Exactly one repository entity. Source groups are not enumerated."
+    },
+    {
+      "key": "excalidraw-app",
+      "kind": "application",
+      "name": "excalidraw-app",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"excalidraw-app\","
+        },
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            49,
+            49
+          ],
+          "text": "    \"start\": \"yarn && vite\","
+        },
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            36,
+            36
+          ],
+          "text": "    \"react\": \"19.0.0\","
+        }
+      ],
+      "note": "Runnable: private, no main/module/exports, a start script and react/react-dom in dependencies (an app framework dependency)."
+    },
+    {
+      "key": "common",
+      "kind": "library",
+      "name": "@excalidraw/common",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/common\","
+        },
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "  \"main\": \"./dist/prod/index.js\","
+        }
+      ]
+    },
+    {
+      "key": "element",
+      "kind": "library",
+      "name": "@excalidraw/element",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/element\","
+        },
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "  \"main\": \"./dist/prod/index.js\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw",
+      "kind": "library",
+      "name": "@excalidraw/excalidraw",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/excalidraw\","
+        },
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "  \"main\": \"./dist/prod/index.js\","
+        },
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            76,
+            76
+          ],
+          "text": "  \"peerDependencies\": {"
+        }
+      ],
+      "note": "Library: main/module/exports, no bin, no start/dev script, react only as a peer dependency."
+    },
+    {
+      "key": "fractional-indexing",
+      "kind": "library",
+      "name": "@excalidraw/fractional-indexing",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/fractional-indexing/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/fractional-indexing\","
+        },
+        {
+          "path": "packages/fractional-indexing/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "  \"main\": \"./dist/prod/index.js\","
+        }
+      ]
+    },
+    {
+      "key": "laser-pointer",
+      "kind": "library",
+      "name": "@excalidraw/laser-pointer",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/laser-pointer/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/laser-pointer\","
+        },
+        {
+          "path": "packages/laser-pointer/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "  \"main\": \"./dist/prod/index.js\","
+        }
+      ]
+    },
+    {
+      "key": "math",
+      "kind": "library",
+      "name": "@excalidraw/math",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/math\","
+        },
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "  \"main\": \"./dist/prod/index.js\","
+        }
+      ]
+    },
+    {
+      "key": "utils",
+      "kind": "library",
+      "name": "@excalidraw/utils",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/utils/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/utils\","
+        },
+        {
+          "path": "packages/utils/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "  \"main\": \"./dist/prod/index.js\","
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs",
+      "kind": "application",
+      "name": "with-nextjs",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"with-nextjs\","
+        },
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"dev\": \"yarn build:workspace && next dev -p 3005\","
+        },
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "    \"start\": \"next start -p 3006\","
+        },
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "    \"next\": \"14.1\","
+        }
+      ],
+      "note": "Runnable: dev/start scripts and next in dependencies."
+    },
+    {
+      "key": "with-script-in-browser",
+      "kind": "application",
+      "name": "with-script-in-browser",
+      "occurs_in": [
+        "npm-workspace"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"with-script-in-browser\","
+        },
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "    \"start\": \"vite\","
+        },
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "    \"react\": \"19.0.0\","
+        }
+      ],
+      "note": "Runnable: private, no main/exports, a start script and react/react-dom in dependencies."
+    },
+    {
+      "key": "docs",
+      "kind": "application",
+      "name": "docs",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"docs\","
+        },
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    \"start\": \"docusaurus start --port 3003\","
+        },
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "    \"@docusaurus/core\": \"2.2.0\","
+        }
+      ],
+      "note": "Standalone package outside the workspace globs (own dev-docs/yarn.lock); runnable through a start script and @docusaurus/core. No occurrence in the workspace context."
+    },
+    {
+      "key": "root/script:build-node",
+      "kind": "build_step",
+      "name": "script build-node",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            52,
+            52
+          ],
+          "text": "    \"build-node\": \"node ./scripts/build-node.js\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:app:docker",
+      "kind": "build_step",
+      "name": "script build:app:docker",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            53,
+            53
+          ],
+          "text": "    \"build:app:docker\": \"yarn --cwd ./excalidraw-app build:app:docker\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:app",
+      "kind": "build_step",
+      "name": "script build:app",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            54,
+            54
+          ],
+          "text": "    \"build:app\": \"yarn --cwd ./excalidraw-app build:app\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:common",
+      "kind": "build_step",
+      "name": "script build:common",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            55,
+            55
+          ],
+          "text": "    \"build:common\": \"yarn --cwd ./packages/common build:esm\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:element",
+      "kind": "build_step",
+      "name": "script build:element",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            56,
+            56
+          ],
+          "text": "    \"build:element\": \"yarn --cwd ./packages/element build:esm\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:excalidraw",
+      "kind": "build_step",
+      "name": "script build:excalidraw",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            57,
+            57
+          ],
+          "text": "    \"build:excalidraw\": \"yarn --cwd ./packages/excalidraw build:esm\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:math",
+      "kind": "build_step",
+      "name": "script build:math",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            58,
+            58
+          ],
+          "text": "    \"build:math\": \"yarn --cwd ./packages/math build:esm\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:fractional-indexing",
+      "kind": "build_step",
+      "name": "script build:fractional-indexing",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            59,
+            59
+          ],
+          "text": "    \"build:fractional-indexing\": \"yarn --cwd ./packages/fractional-indexing build:esm\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:laser-pointer",
+      "kind": "build_step",
+      "name": "script build:laser-pointer",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "    \"build:laser-pointer\": \"yarn --cwd ./packages/laser-pointer build:esm\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:packages",
+      "kind": "build_step",
+      "name": "script build:packages",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            61,
+            61
+          ],
+          "text": "    \"build:packages\": \"yarn build:common && yarn build:fractional-indexing && yarn build:laser-pointer && yarn build:math && yarn build:element && yarn build:excalidraw\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:version",
+      "kind": "build_step",
+      "name": "script build:version",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            62,
+            62
+          ],
+          "text": "    \"build:version\": \"yarn --cwd ./excalidraw-app build:version\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build",
+      "kind": "build_step",
+      "name": "script build",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            63,
+            63
+          ],
+          "text": "    \"build\": \"yarn --cwd ./excalidraw-app build\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:build:preview",
+      "kind": "build_step",
+      "name": "script build:preview",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            64,
+            64
+          ],
+          "text": "    \"build:preview\": \"yarn --cwd ./excalidraw-app build:preview\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:start",
+      "kind": "build_step",
+      "name": "script start",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            65,
+            65
+          ],
+          "text": "    \"start\": \"yarn --cwd ./excalidraw-app start\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:start:production",
+      "kind": "build_step",
+      "name": "script start:production",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            66,
+            66
+          ],
+          "text": "    \"start:production\": \"yarn --cwd ./excalidraw-app start:production\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:start:example",
+      "kind": "build_step",
+      "name": "script start:example",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            67,
+            67
+          ],
+          "text": "    \"start:example\": \"yarn build:packages && yarn --cwd ./examples/with-script-in-browser start\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:all",
+      "kind": "build_step",
+      "name": "script test:all",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            68,
+            68
+          ],
+          "text": "    \"test:all\": \"yarn test:typecheck && yarn test:code && yarn test:other && yarn test:app --watch=false\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:app",
+      "kind": "build_step",
+      "name": "script test:app",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            69,
+            69
+          ],
+          "text": "    \"test:app\": \"vitest\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:code",
+      "kind": "build_step",
+      "name": "script test:code",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            70,
+            70
+          ],
+          "text": "    \"test:code\": \"eslint --max-warnings=0 --ext .js,.ts,.tsx .\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:other",
+      "kind": "build_step",
+      "name": "script test:other",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "    \"test:other\": \"yarn prettier --list-different\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:typecheck",
+      "kind": "build_step",
+      "name": "script test:typecheck",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "    \"test:typecheck\": \"tsc\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:update",
+      "kind": "build_step",
+      "name": "script test:update",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "    \"test:update\": \"yarn test:app --update --watch=false\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test",
+      "kind": "build_step",
+      "name": "script test",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            74,
+            74
+          ],
+          "text": "    \"test\": \"yarn test:app\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:coverage",
+      "kind": "build_step",
+      "name": "script test:coverage",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            75,
+            75
+          ],
+          "text": "    \"test:coverage\": \"vitest --coverage\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:coverage:watch",
+      "kind": "build_step",
+      "name": "script test:coverage:watch",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            76,
+            76
+          ],
+          "text": "    \"test:coverage:watch\": \"vitest --coverage --watch\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:test:ui",
+      "kind": "build_step",
+      "name": "script test:ui",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    \"test:ui\": \"yarn test --ui --coverage.enabled=true\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:fix:code",
+      "kind": "build_step",
+      "name": "script fix:code",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    \"fix:code\": \"yarn test:code --fix\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:fix:other",
+      "kind": "build_step",
+      "name": "script fix:other",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            79,
+            79
+          ],
+          "text": "    \"fix:other\": \"yarn prettier --write\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:fix",
+      "kind": "build_step",
+      "name": "script fix",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    \"fix\": \"yarn fix:other && yarn fix:code\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:locales-coverage",
+      "kind": "build_step",
+      "name": "script locales-coverage",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    \"locales-coverage\": \"node scripts/build-locales-coverage.js\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:locales-coverage:description",
+      "kind": "build_step",
+      "name": "script locales-coverage:description",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "    \"locales-coverage:description\": \"node scripts/locales-coverage-description.js\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:prepare",
+      "kind": "build_step",
+      "name": "script prepare",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "    \"prepare\": \"husky install\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:prettier",
+      "kind": "build_step",
+      "name": "script prettier",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "    \"prettier\": \"prettier \\\"**/*.{css,scss,json,md,html,yml}\\\" --ignore-path=.eslintignore\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:release",
+      "kind": "build_step",
+      "name": "script release",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            85,
+            85
+          ],
+          "text": "    \"release\": \"node scripts/release.js\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:release:test",
+      "kind": "build_step",
+      "name": "script release:test",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            86,
+            86
+          ],
+          "text": "    \"release:test\": \"node scripts/release.js --tag=test\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:release:next",
+      "kind": "build_step",
+      "name": "script release:next",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            87,
+            87
+          ],
+          "text": "    \"release:next\": \"node scripts/release.js --tag=next\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:release:latest",
+      "kind": "build_step",
+      "name": "script release:latest",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            88,
+            88
+          ],
+          "text": "    \"release:latest\": \"node scripts/release.js --tag=latest\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:rm:build",
+      "kind": "build_step",
+      "name": "script rm:build",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            89,
+            89
+          ],
+          "text": "    \"rm:build\": \"rimraf --glob excalidraw-app/build excalidraw-app/dist excalidraw-app/dev-dist packages/*/dist packages/*/build examples/*/build examples/*/dist\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:rm:node_modules",
+      "kind": "build_step",
+      "name": "script rm:node_modules",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            90,
+            90
+          ],
+          "text": "    \"rm:node_modules\": \"rimraf --glob node_modules excalidraw-app/node_modules packages/*/node_modules\","
+        }
+      ]
+    },
+    {
+      "key": "root/script:clean-install",
+      "kind": "build_step",
+      "name": "script clean-install",
+      "context": "npm-workspace",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            91,
+            91
+          ],
+          "text": "    \"clean-install\": \"yarn rm:node_modules && yarn install\""
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:build-node",
+      "kind": "build_step",
+      "name": "script build-node",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            44,
+            44
+          ],
+          "text": "    \"build-node\": \"node ./scripts/build-node.js\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:build:app:docker",
+      "kind": "build_step",
+      "name": "script build:app:docker",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            45,
+            45
+          ],
+          "text": "    \"build:app:docker\": \"cross-env VITE_APP_DISABLE_SENTRY=true vite build\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:build:app",
+      "kind": "build_step",
+      "name": "script build:app",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            46,
+            46
+          ],
+          "text": "    \"build:app\": \"cross-env VITE_APP_GIT_SHA=$VERCEL_GIT_COMMIT_SHA cross-env VITE_APP_ENABLE_TRACKING=true vite build\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:build:version",
+      "kind": "build_step",
+      "name": "script build:version",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            47,
+            47
+          ],
+          "text": "    \"build:version\": \"node ../scripts/build-version.js\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            48,
+            48
+          ],
+          "text": "    \"build\": \"yarn build:app && yarn build:version\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:start",
+      "kind": "build_step",
+      "name": "script start",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            49,
+            49
+          ],
+          "text": "    \"start\": \"yarn && vite\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:start:production",
+      "kind": "build_step",
+      "name": "script start:production",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            50,
+            50
+          ],
+          "text": "    \"start:production\": \"yarn build && yarn serve\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:serve",
+      "kind": "build_step",
+      "name": "script serve",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            51,
+            51
+          ],
+          "text": "    \"serve\": \"npx http-server build -a localhost -p 5001 -o\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw-app/script:build:preview",
+      "kind": "build_step",
+      "name": "script build:preview",
+      "parent": "excalidraw-app",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            52,
+            52
+          ],
+          "text": "    \"build:preview\": \"yarn build && vite preview --port 5000\""
+        }
+      ]
+    },
+    {
+      "key": "common/script:gen:types",
+      "kind": "build_step",
+      "name": "script gen:types",
+      "parent": "common",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            56,
+            56
+          ],
+          "text": "    \"gen:types\": \"rimraf types && tsc\","
+        }
+      ]
+    },
+    {
+      "key": "common/script:build:esm",
+      "kind": "build_step",
+      "name": "script build:esm",
+      "parent": "common",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            57,
+            57
+          ],
+          "text": "    \"build:esm\": \"rimraf dist && node ../../scripts/buildBase.js && yarn gen:types\""
+        }
+      ]
+    },
+    {
+      "key": "element/script:gen:types",
+      "kind": "build_step",
+      "name": "script gen:types",
+      "parent": "element",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            62,
+            62
+          ],
+          "text": "    \"gen:types\": \"rimraf types && tsc\","
+        }
+      ]
+    },
+    {
+      "key": "element/script:build:esm",
+      "kind": "build_step",
+      "name": "script build:esm",
+      "parent": "element",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            63,
+            63
+          ],
+          "text": "    \"build:esm\": \"rimraf dist && node ../../scripts/buildBase.js && yarn gen:types\""
+        }
+      ]
+    },
+    {
+      "key": "excalidraw/script:gen:types",
+      "kind": "build_step",
+      "name": "script gen:types",
+      "parent": "excalidraw",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "    \"gen:types\": \"rimraf types && tsc\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw/script:build:esm",
+      "kind": "build_step",
+      "name": "script build:esm",
+      "parent": "excalidraw",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            74,
+            74
+          ],
+          "text": "    \"build:esm\": \"rimraf dist && node ../../scripts/buildPackage.js && yarn gen:types\""
+        }
+      ]
+    },
+    {
+      "key": "fractional-indexing/script:gen:types",
+      "kind": "build_step",
+      "name": "script gen:types",
+      "parent": "fractional-indexing",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/fractional-indexing/package.json",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "    \"gen:types\": \"rimraf types && tsc\","
+        }
+      ]
+    },
+    {
+      "key": "fractional-indexing/script:build:esm",
+      "kind": "build_step",
+      "name": "script build:esm",
+      "parent": "fractional-indexing",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/fractional-indexing/package.json",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "    \"build:esm\": \"rimraf dist && node ../../scripts/buildBase.js && yarn gen:types\""
+        }
+      ]
+    },
+    {
+      "key": "laser-pointer/script:gen:types",
+      "kind": "build_step",
+      "name": "script gen:types",
+      "parent": "laser-pointer",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/laser-pointer/package.json",
+          "lines": [
+            31,
+            31
+          ],
+          "text": "    \"gen:types\": \"rimraf types && tsc\","
+        }
+      ]
+    },
+    {
+      "key": "laser-pointer/script:build:esm",
+      "kind": "build_step",
+      "name": "script build:esm",
+      "parent": "laser-pointer",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/laser-pointer/package.json",
+          "lines": [
+            32,
+            32
+          ],
+          "text": "    \"build:esm\": \"rimraf dist && node ../../scripts/buildBase.js && yarn gen:types\""
+        }
+      ]
+    },
+    {
+      "key": "math/script:gen:types",
+      "kind": "build_step",
+      "name": "script gen:types",
+      "parent": "math",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "    \"gen:types\": \"rimraf types && tsc\","
+        }
+      ]
+    },
+    {
+      "key": "math/script:build:esm",
+      "kind": "build_step",
+      "name": "script build:esm",
+      "parent": "math",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            61,
+            61
+          ],
+          "text": "    \"build:esm\": \"rimraf dist && node ../../scripts/buildBase.js && yarn gen:types\""
+        }
+      ]
+    },
+    {
+      "key": "utils/script:gen:types",
+      "kind": "build_step",
+      "name": "script gen:types",
+      "parent": "utils",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/utils/package.json",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "    \"gen:types\": \"rimraf types && tsc\","
+        }
+      ]
+    },
+    {
+      "key": "utils/script:build:esm",
+      "kind": "build_step",
+      "name": "script build:esm",
+      "parent": "utils",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/utils/package.json",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "    \"build:esm\": \"rimraf dist && node ../../scripts/buildUtils.js && yarn gen:types\""
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs/script:build:packages",
+      "kind": "build_step",
+      "name": "script build:packages",
+      "parent": "with-nextjs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"build:packages\": \"yarn --cwd ../../ build:packages\","
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs/script:build:workspace",
+      "kind": "build_step",
+      "name": "script build:workspace",
+      "parent": "with-nextjs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    \"build:workspace\": \"yarn build:packages && yarn copy:assets\","
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs/script:copy:assets",
+      "kind": "build_step",
+      "name": "script copy:assets",
+      "parent": "with-nextjs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "    \"copy:assets\": \"cp -r ../../packages/excalidraw/dist/prod/fonts ./public\","
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs/script:dev",
+      "kind": "build_step",
+      "name": "script dev",
+      "parent": "with-nextjs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"dev\": \"yarn build:workspace && next dev -p 3005\","
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs/script:build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "with-nextjs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    \"build\": \"yarn build:workspace && next build\","
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs/script:start",
+      "kind": "build_step",
+      "name": "script start",
+      "parent": "with-nextjs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "    \"start\": \"next start -p 3006\","
+        }
+      ]
+    },
+    {
+      "key": "with-nextjs/script:lint",
+      "kind": "build_step",
+      "name": "script lint",
+      "parent": "with-nextjs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "    \"lint\": \"next lint\""
+        }
+      ]
+    },
+    {
+      "key": "with-script-in-browser/script:start",
+      "kind": "build_step",
+      "name": "script start",
+      "parent": "with-script-in-browser",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "    \"start\": \"vite\","
+        }
+      ]
+    },
+    {
+      "key": "with-script-in-browser/script:build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "with-script-in-browser",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "    \"build\": \"vite build\","
+        }
+      ]
+    },
+    {
+      "key": "with-script-in-browser/script:preview",
+      "kind": "build_step",
+      "name": "script preview",
+      "parent": "with-script-in-browser",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "    \"preview\": \"vite preview --port 5002\","
+        }
+      ]
+    },
+    {
+      "key": "with-script-in-browser/script:build:preview",
+      "kind": "build_step",
+      "name": "script build:preview",
+      "parent": "with-script-in-browser",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "    \"build:preview\": \"yarn build && yarn preview\","
+        }
+      ]
+    },
+    {
+      "key": "with-script-in-browser/script:build:packages",
+      "kind": "build_step",
+      "name": "script build:packages",
+      "parent": "with-script-in-browser",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            20,
+            20
+          ],
+          "text": "    \"build:packages\": \"yarn --cwd ../../ build:packages\""
+        }
+      ]
+    },
+    {
+      "key": "docs/script:docusaurus",
+      "kind": "build_step",
+      "name": "script docusaurus",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"docusaurus\": \"docusaurus\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:start",
+      "kind": "build_step",
+      "name": "script start",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    \"start\": \"docusaurus start --port 3003\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "    \"build\": \"docusaurus build\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:swizzle",
+      "kind": "build_step",
+      "name": "script swizzle",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"swizzle\": \"docusaurus swizzle\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:deploy",
+      "kind": "build_step",
+      "name": "script deploy",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    \"deploy\": \"docusaurus deploy\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:clear",
+      "kind": "build_step",
+      "name": "script clear",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "    \"clear\": \"docusaurus clear\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:serve",
+      "kind": "build_step",
+      "name": "script serve",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "    \"serve\": \"docusaurus serve\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:write-translations",
+      "kind": "build_step",
+      "name": "script write-translations",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "    \"write-translations\": \"docusaurus write-translations\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:write-heading-ids",
+      "kind": "build_step",
+      "name": "script write-heading-ids",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "    \"write-heading-ids\": \"docusaurus write-heading-ids\","
+        }
+      ]
+    },
+    {
+      "key": "docs/script:typecheck",
+      "kind": "build_step",
+      "name": "script typecheck",
+      "parent": "docs",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "    \"typecheck\": \"tsc\""
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "references",
+      "source": "element",
+      "target": "common",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            66,
+            66
+          ],
+          "text": "    \"@excalidraw/common\": \"0.18.0\","
+        },
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"0.18.0\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "element",
+      "target": "math",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            67,
+            67
+          ],
+          "text": "    \"@excalidraw/math\": \"0.18.0\","
+        },
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"0.18.0\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "element",
+      "target": "fractional-indexing",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            68,
+            68
+          ],
+          "text": "    \"@excalidraw/fractional-indexing\": \"3.3.0\""
+        },
+        {
+          "path": "packages/fractional-indexing/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"3.3.0\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "excalidraw",
+      "target": "common",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            87,
+            87
+          ],
+          "text": "    \"@excalidraw/common\": \"0.18.0\","
+        },
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"0.18.0\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "excalidraw",
+      "target": "element",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            88,
+            88
+          ],
+          "text": "    \"@excalidraw/element\": \"0.18.0\","
+        },
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"0.18.0\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "excalidraw",
+      "target": "laser-pointer",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            89,
+            89
+          ],
+          "text": "    \"@excalidraw/laser-pointer\": \"1.3.1\","
+        },
+        {
+          "path": "packages/laser-pointer/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"1.3.1\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "excalidraw",
+      "target": "math",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            90,
+            90
+          ],
+          "text": "    \"@excalidraw/math\": \"0.18.0\","
+        },
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"0.18.0\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "math",
+      "target": "common",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            64,
+            64
+          ],
+          "text": "    \"@excalidraw/common\": \"0.18.0\""
+        },
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"0.18.0\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "utils",
+      "target": "laser-pointer",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/utils/package.json",
+          "lines": [
+            52,
+            52
+          ],
+          "text": "    \"@excalidraw/laser-pointer\": \"1.3.1\","
+        },
+        {
+          "path": "packages/laser-pointer/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"1.3.1\","
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "with-script-in-browser",
+      "target": "excalidraw",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"@excalidraw/excalidraw\": \"*\","
+        },
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"version\": \"0.18.0\","
+        }
+      ],
+      "note": "Range \"*\" is satisfied by the member's version 0.18.0, so yarn 1 links the workspace member."
+    }
+  ],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "build_step",
+      "component",
+      "setting",
+      "datastore",
+      "channel",
+      "interface",
+      "external_endpoint",
+      "ingress"
+    ],
+    "families": [
+      "references",
+      "routes",
+      "calls",
+      "configured_endpoint",
+      "imports",
+      "builds",
+      "packages",
+      "starts_after"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "application",
+        "name": "excalidraw-monorepo",
+        "reason": "The workspace root only aggregates members (private, no main/exports/bin, devDependencies and delegating scripts); it is the npm context, not an entity.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "  \"name\": \"excalidraw-monorepo\","
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "excalidraw-monorepo",
+        "reason": "The workspace root is a context, not a package entity.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "  \"name\": \"excalidraw-monorepo\","
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "@excalidraw/excalidraw",
+        "reason": "Its name and description (\"Excalidraw as a React component\") do not make it runnable; it declares main/exports, react only as a peer, and no bin or start/dev script.",
+        "cite": [
+          {
+            "path": "packages/excalidraw/package.json",
+            "lines": [
+              41,
+              41
+            ],
+            "text": "  \"description\": \"Excalidraw as a React component\","
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "excalidraw-app",
+        "reason": "Runnability is proven by its start script and react dependency, not by its name; it is an application, never a library.",
+        "cite": [
+          {
+            "path": "excalidraw-app/package.json",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  \"name\": \"excalidraw-app\","
+          }
+        ]
+      },
+      {
+        "name": "@excalidraw/mermaid-to-excalidraw",
+        "reason": "A registry dependency sharing the @excalidraw scope is not a workspace member and gets no entity.",
+        "cite": [
+          {
+            "path": "packages/excalidraw/package.json",
+            "lines": [
+              91,
+              91
+            ],
+            "text": "    \"@excalidraw/mermaid-to-excalidraw\": \"2.2.2\","
+          }
+        ]
+      },
+      {
+        "name": "@excalidraw/random-username",
+        "reason": "A registry dependency sharing the @excalidraw scope is not a workspace member and gets no entity.",
+        "cite": [
+          {
+            "path": "excalidraw-app/package.json",
+            "lines": [
+              29,
+              29
+            ],
+            "text": "    \"@excalidraw/random-username\": \"1.0.0\","
+          }
+        ]
+      },
+      {
+        "name": "@excalidraw/eslint-config",
+        "reason": "A registry devDependency of the root, not a member.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "    \"@excalidraw/eslint-config\": \"1.0.3\","
+          }
+        ]
+      },
+      {
+        "name": "@excalidraw/prettier-config",
+        "reason": "A registry devDependency of the root, not a member.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "    \"@excalidraw/prettier-config\": \"1.0.2\","
+          }
+        ]
+      },
+      {
+        "name": "firebase",
+        "reason": "A dependency is not an endpoint, client or store; no entity at declaration scope.",
+        "cite": [
+          {
+            "path": "excalidraw-app/package.json",
+            "lines": [
+              32,
+              32
+            ],
+            "text": "    \"firebase\": \"11.3.1\","
+          }
+        ]
+      },
+      {
+        "name": "socket.io-client",
+        "reason": "A dependency is not a collaboration server or client edge; no entity at declaration scope.",
+        "cite": [
+          {
+            "path": "excalidraw-app/package.json",
+            "lines": [
+              38,
+              38
+            ],
+            "text": "    \"socket.io-client\": \"4.7.2\","
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "5001",
+        "reason": "Script text is never analyzed; the -p 5001 in the serve script publishes nothing.",
+        "cite": [
+          {
+            "path": "excalidraw-app/package.json",
+            "lines": [
+              51,
+              51
+            ],
+            "text": "    \"serve\": \"npx http-server build -a localhost -p 5001 -o\","
+          }
+        ]
+      },
+      {
+        "name": "excalidraw-app",
+        "context": "npm-workspace",
+        "reason": "Packages are unhomed; a member is placed in the workspace by an occurrence, not homed in the npm context.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"excalidraw-app\","
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "references"
+        ],
+        "source": "excalidraw-app",
+        "target": "excalidraw",
+        "reason": "excalidraw-app declares no dependency on the member; it reaches it through a Vite alias and source imports, which are not manifest declarations.",
+        "cite": [
+          {
+            "path": "excalidraw-app/vite.config.mts",
+            "lines": [
+              49,
+              49
+            ],
+            "text": "          find: /^@excalidraw\\/excalidraw$/,"
+          },
+          {
+            "path": "excalidraw-app/App.tsx",
+            "lines": [
+              10,
+              10
+            ],
+            "text": "} from \"@excalidraw/excalidraw\";"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "excalidraw-app",
+        "target": "common",
+        "reason": "Alias only, no manifest dependency.",
+        "cite": [
+          {
+            "path": "excalidraw-app/vite.config.mts",
+            "lines": [
+              27,
+              27
+            ],
+            "text": "          find: /^@excalidraw\\/common$/,"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "with-nextjs",
+        "target": "excalidraw",
+        "reason": "with-nextjs imports @excalidraw/excalidraw in source but does not declare it in package.json.",
+        "cite": [
+          {
+            "path": "examples/with-nextjs/src/excalidrawWrapper.tsx",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "import { Excalidraw } from \"@excalidraw/excalidraw\";"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "docs",
+        "target": "excalidraw",
+        "reason": "dev-docs is outside the workspace globs; its exact 0.18.0 dependency resolves from the registry through its own lockfile, not to the member.",
+        "cite": [
+          {
+            "path": "dev-docs/package.json",
+            "lines": [
+              21,
+              21
+            ],
+            "text": "    \"@excalidraw/excalidraw\": \"0.18.0\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "builds",
+          "references",
+          "contains"
+        ],
+        "source": "root/script:build",
+        "target": "excalidraw-app",
+        "reason": "Script text (yarn --cwd ./excalidraw-app build) is never analyzed into a relation.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              63,
+              63
+            ],
+            "text": "    \"build\": \"yarn --cwd ./excalidraw-app build\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "builds",
+          "references"
+        ],
+        "source": "root/script:build:packages",
+        "target": "excalidraw",
+        "reason": "Script text is never analyzed into build order or targets.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              61,
+              61
+            ],
+            "text": "    \"build:packages\": \"yarn build:common && yarn build:fractional-indexing && yarn build:laser-pointer && yarn build:math && yarn build:element && yarn build:excalidraw\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "builds",
+          "references"
+        ],
+        "source": "with-nextjs/script:copy:assets",
+        "target": "excalidraw",
+        "reason": "cp of ../../packages/excalidraw/dist is opaque script text.",
+        "cite": [
+          {
+            "path": "examples/with-nextjs/package.json",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "    \"copy:assets\": \"cp -r ../../packages/excalidraw/dist/prod/fonts ./public\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes",
+          "calls",
+          "configured_endpoint"
+        ],
+        "source": "excalidraw-app",
+        "target": "*",
+        "reason": "No route, client or endpoint at declaration scope; dependencies such as socket.io-client prove none.",
+        "cite": [
+          {
+            "path": "excalidraw-app/package.json",
+            "lines": [
+              38,
+              38
+            ],
+            "text": "    \"socket.io-client\": \"4.7.2\","
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "AIzaSyCMkxA60XIW8KbqMYL7edC4qT5l4qHX2h8",
+        "reason": "Tracked .env value (Firebase apiKey); .env values are never facts.",
+        "cite": [
+          {
+            "path": ".env.development",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "VITE_APP_FIREBASE_CONFIG='{\"apiKey\":\"AIzaSyCMkxA60XIW8KbqMYL7edC4qT5l4qHX2h8\",\"authDomain\":\"excalidraw-oss-dev.firebaseapp.com\",\"projectId\":\"excalidraw-oss-dev\",\"storageBucket\":\"excalidraw-oss-dev.appspot.com\",\"messagingSenderId\":\"664559512677\",\"appId\":\"1:664559512677:web:a385181f2928d328a7aa8c\"}'"
+          }
+        ]
+      },
+      {
+        "value": "AIzaSyAd15pYlMci_xIp9ko6wkEsDzAAA0Dn0RU",
+        "reason": "Tracked .env value (Firebase apiKey); .env values are never facts.",
+        "cite": [
+          {
+            "path": ".env.production",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "VITE_APP_FIREBASE_CONFIG='{\"apiKey\":\"AIzaSyAd15pYlMci_xIp9ko6wkEsDzAAA0Dn0RU\",\"authDomain\":\"excalidraw-room-persistence.firebaseapp.com\",\"databaseURL\":\"https://excalidraw-room-persistence.firebaseio.com\",\"projectId\":\"excalidraw-room-persistence\",\"storageBucket\":\"excalidraw-room-persistence.appspot.com\",\"messagingSenderId\":\"654800341332\",\"appId\":\"1:654800341332:web:4a692de832b55bd57ce0c1\"}'"
+          }
+        ]
+      },
+      {
+        "value": "http://localhost:3002",
+        "reason": "Tracked .env value; never substituted into an endpoint.",
+        "cite": [
+          {
+            "path": ".env.development",
+            "lines": [
+              10,
+              10
+            ],
+            "text": "VITE_APP_WS_SERVER_URL=http://localhost:3002"
+          }
+        ]
+      },
+      {
+        "value": "https://oss-collab.excalidraw.com",
+        "reason": "Tracked .env value; never substituted into an endpoint.",
+        "cite": [
+          {
+            "path": ".env.production",
+            "lines": [
+              15,
+              15
+            ],
+            "text": "VITE_APP_WS_SERVER_URL=https://oss-collab.excalidraw.com"
+          }
+        ]
+      }
+    ]
+  }
+}

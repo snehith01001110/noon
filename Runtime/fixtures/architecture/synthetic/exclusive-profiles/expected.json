@@ -1,0 +1,685 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "exclusive-profiles",
+  "description": "Compose services under mutually exclusive profiles dev and prod: a default context with only unprofiled services, one context per profile, and no edge between a dev-only and a prod-only service.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "default",
+      "kind": "compose",
+      "name": "compose.yml",
+      "inputs": [
+        "compose.yml"
+      ],
+      "profiles": [],
+      "is_default": true,
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            1,
+            29
+          ],
+          "text": "services:"
+        }
+      ]
+    },
+    {
+      "key": "dev",
+      "kind": "compose",
+      "name": "compose.yml profile dev",
+      "inputs": [
+        "compose.yml"
+      ],
+      "profiles": [
+        "dev"
+      ],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "    profiles: [\"dev\"]"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "    profiles: [\"dev\"]"
+        }
+      ]
+    },
+    {
+      "key": "prod",
+      "kind": "compose",
+      "name": "compose.yml profile prod",
+      "inputs": [
+        "compose.yml"
+      ],
+      "profiles": [
+        "prod"
+      ],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            21,
+            21
+          ],
+          "text": "    profiles: [\"prod\"]"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            24,
+            24
+          ],
+          "text": "    profiles: [\"prod\"]"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "exclusive-profiles",
+      "ticket": "SM06.0",
+      "note": "The one repository entity. Synthetic cases name it after the case (the materialized directory name); it has no proof, so no citation is checked."
+    },
+    {
+      "key": "api@default",
+      "kind": "application",
+      "name": "api",
+      "context": "default",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  api:"
+        }
+      ],
+      "note": "Unprofiled, so active in every context; each context homes its own api entity.",
+      "technology": null
+    },
+    {
+      "key": "api-8000@default",
+      "kind": "ingress",
+      "name": "8000:8000",
+      "context": "default",
+      "parent": "api@default",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "      - \"8000:8000\""
+        }
+      ]
+    },
+    {
+      "key": "api@dev",
+      "kind": "application",
+      "name": "api",
+      "context": "dev",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  api:"
+        }
+      ],
+      "note": "Unprofiled, so active in every context; each context homes its own api entity.",
+      "technology": null
+    },
+    {
+      "key": "api-8000@dev",
+      "kind": "ingress",
+      "name": "8000:8000",
+      "context": "dev",
+      "parent": "api@dev",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "      - \"8000:8000\""
+        }
+      ]
+    },
+    {
+      "key": "api@prod",
+      "kind": "application",
+      "name": "api",
+      "context": "prod",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  api:"
+        }
+      ],
+      "note": "Unprofiled, so active in every context; each context homes its own api entity.",
+      "technology": null
+    },
+    {
+      "key": "api-8000@prod",
+      "kind": "ingress",
+      "name": "8000:8000",
+      "context": "prod",
+      "parent": "api@prod",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "      - \"8000:8000\""
+        }
+      ]
+    },
+    {
+      "key": "mailer-dev@dev",
+      "kind": "application",
+      "name": "mailer-dev",
+      "context": "dev",
+      "technology": "mailpit",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "  mailer-dev:"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    image: axllent/mailpit:v1.20"
+        }
+      ],
+      "note": "axllent/mailpit is in the catalog as mailpit, which is not a database or store, so application."
+    },
+    {
+      "key": "mailer-dev-8025@dev",
+      "kind": "ingress",
+      "name": "8025:8025",
+      "context": "dev",
+      "parent": "mailer-dev@dev",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "      - \"8025:8025\""
+        }
+      ]
+    },
+    {
+      "key": "debug-shell@dev",
+      "kind": "application",
+      "name": "debug-shell",
+      "context": "dev",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "  debug-shell:"
+        }
+      ],
+      "technology": null
+    },
+    {
+      "key": "mailer-prod@prod",
+      "kind": "application",
+      "name": "mailer-prod",
+      "context": "prod",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "  mailer-prod:"
+        }
+      ],
+      "note": "example/smtp-relay is not in the catalog: no technology.",
+      "technology": null
+    },
+    {
+      "key": "worker@prod",
+      "kind": "application",
+      "name": "worker",
+      "context": "prod",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "  worker:"
+        }
+      ],
+      "technology": null
+    }
+  ],
+  "relations": [
+    {
+      "family": "configured_endpoint",
+      "source": "api@dev",
+      "target": "mailer-dev@dev",
+      "context": "dev",
+      "label": "MAIL_HOST",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      MAIL_HOST: mailer-dev"
+        }
+      ],
+      "note": "The bare value mailer-dev names a service active in the dev context. The context already carries the profile, so no profile_active condition is added."
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "api@prod",
+      "target": "mailer-prod@prod",
+      "context": "prod",
+      "label": "RELAY_URL",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "      RELAY_URL: smtp://mailer-prod:25"
+        }
+      ]
+    },
+    {
+      "family": "starts_after",
+      "source": "worker@prod",
+      "target": "mailer-prod@prod",
+      "context": "prod",
+      "label": "service_started",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            27,
+            29
+          ],
+          "text": "    depends_on:"
+        }
+      ]
+    }
+  ],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "datastore",
+      "ingress",
+      "channel",
+      "external_endpoint",
+      "build_step",
+      "setting",
+      "component"
+    ],
+    "families": [
+      "configured_endpoint",
+      "starts_after",
+      "routes",
+      "calls",
+      "reads",
+      "writes",
+      "references",
+      "builds",
+      "packages",
+      "registers",
+      "serves",
+      "publishes",
+      "receives",
+      "launches",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "name": "mailer-dev",
+        "context": "default",
+        "reason": "A profiled service is inactive in the default context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "    profiles: [\"dev\"]"
+          }
+        ]
+      },
+      {
+        "name": "debug-shell",
+        "context": "default",
+        "reason": "A profiled service is inactive in the default context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "    profiles: [\"dev\"]"
+          }
+        ]
+      },
+      {
+        "name": "mailer-prod",
+        "context": "default",
+        "reason": "A profiled service is inactive in the default context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              21,
+              21
+            ],
+            "text": "    profiles: [\"prod\"]"
+          }
+        ]
+      },
+      {
+        "name": "worker",
+        "context": "default",
+        "reason": "A profiled service is inactive in the default context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              24,
+              24
+            ],
+            "text": "    profiles: [\"prod\"]"
+          }
+        ]
+      },
+      {
+        "name": "mailer-prod",
+        "context": "dev",
+        "reason": "A prod-only service is not active under profile dev.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              21,
+              21
+            ],
+            "text": "    profiles: [\"prod\"]"
+          }
+        ]
+      },
+      {
+        "name": "worker",
+        "context": "dev",
+        "reason": "A prod-only service is not active under profile dev.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              24,
+              24
+            ],
+            "text": "    profiles: [\"prod\"]"
+          }
+        ]
+      },
+      {
+        "name": "mailer-dev",
+        "context": "prod",
+        "reason": "A dev-only service is not active under profile prod.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "    profiles: [\"dev\"]"
+          }
+        ]
+      },
+      {
+        "name": "debug-shell",
+        "context": "prod",
+        "reason": "A dev-only service is not active under profile prod.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "    profiles: [\"dev\"]"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "debug-shell@dev",
+        "target": "*",
+        "reason": "debug-shell is dev-only and mailer-prod is prod-only: no context activates both, so RELAY_HOST names no service where debug-shell runs and debug-shell has no configured endpoint at all.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              18,
+              18
+            ],
+            "text": "      RELAY_HOST: mailer-prod"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "worker@prod",
+        "target": "*",
+        "reason": "worker is prod-only and mailer-dev is dev-only: no context activates both, so worker has no configured endpoint at all (its depends_on is ordering only).",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              26,
+              26
+            ],
+            "text": "      MAIL_HOST: mailer-dev"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "debug-shell@dev",
+        "target": "mailer-prod@prod",
+        "reason": "A dev-only and a prod-only entity live in different home contexts; no relation of any family may join them (context_mismatch).",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              18,
+              18
+            ],
+            "text": "      RELAY_HOST: mailer-prod"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "worker@prod",
+        "target": "mailer-dev@dev",
+        "reason": "A prod-only and a dev-only entity live in different home contexts; no relation of any family may join them.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              26,
+              26
+            ],
+            "text": "      MAIL_HOST: mailer-dev"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "api@default",
+        "target": "*",
+        "context": "default",
+        "reason": "In the default context neither mailer-dev nor mailer-prod is active, so api's addresses name no service there.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "      MAIL_HOST: mailer-dev"
+          },
+          {
+            "path": "compose.yml",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "      RELAY_URL: smtp://mailer-prod:25"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "api@dev",
+        "target": "mailer-prod@prod",
+        "reason": "mailer-prod is not active under profile dev; RELAY_URL resolves only in the prod context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "      RELAY_URL: smtp://mailer-prod:25"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "api@prod",
+        "target": "mailer-dev@dev",
+        "reason": "mailer-dev is not active under profile prod; MAIL_HOST resolves only in the dev context.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "      MAIL_HOST: mailer-dev"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint",
+          "calls",
+          "routes"
+        ],
+        "source": "worker@prod",
+        "target": "mailer-prod@prod",
+        "reason": "depends_on is deployment ordering (starts_after) only, never traffic or an address.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              27,
+              27
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

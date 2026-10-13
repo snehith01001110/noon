@@ -1,0 +1,11 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "Y29tcG9zZS55bWw",
+      "type": "file",
+      "content": "services:\n  db:\n    image: postgres:16\n    environment:\n      POSTGRES_DB: app\n      POSTGRES_PASSWORD: fixture-inline-secret\n    ports:\n      - \"5432:5432\"\n  cache:\n    image: redis:7-alpine\n"
+    }
+  ]
+}

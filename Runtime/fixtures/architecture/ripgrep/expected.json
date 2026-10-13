@@ -1,0 +1,1253 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "ripgrep",
+  "description": "ripgrep declarations: the root Cargo workspace (whose root is also the ripgrep package with the custom-path rg binary), ten library members, the separate fuzz workspace, and local path dependencies with optional-feature and dev-scope conditions; no web tiers.",
+  "corpus": {
+    "name": "ripgrep",
+    "commit": "3fce3b5bb0236da2df6d99672afb8a719642eca7",
+    "license": "Unlicense OR MIT"
+  },
+  "scope": "declarations",
+  "contexts": [
+    {
+      "key": "ws-root",
+      "kind": "cargo",
+      "name": "ripgrep",
+      "inputs": [
+        "Cargo.toml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            39,
+            51
+          ],
+          "text": "[workspace]"
+        }
+      ]
+    },
+    {
+      "key": "ws-fuzz",
+      "kind": "cargo",
+      "name": "fuzz",
+      "inputs": [
+        "fuzz/Cargo.toml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "fuzz/Cargo.toml",
+          "lines": [
+            15,
+            16
+          ],
+          "text": "[workspace]"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "ripgrep",
+      "ticket": "SM06.0",
+      "note": "The repository entity. Its source_group children come from SM06.0 discovery and are not enumerated here."
+    },
+    {
+      "key": "pkg-ripgrep",
+      "kind": "application",
+      "name": "ripgrep",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"ripgrep\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            30,
+            33
+          ],
+          "text": "[[bin]]"
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            39,
+            40
+          ],
+          "text": "[workspace]"
+        }
+      ],
+      "note": "The workspace root is also a real package, so it is an entity and the ws-root context. Runnable: it declares a [[bin]]. It has no lib target (no src/lib.rs at the pinned commit)."
+    },
+    {
+      "key": "bin-rg",
+      "kind": "application",
+      "name": "rg",
+      "parent": "pkg-ripgrep",
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            30,
+            33
+          ],
+          "text": "[[bin]]"
+        }
+      ],
+      "note": "Custom [[bin]] path crates/core/main.rs (line 32): the binary's sources are crates/core, which is not a package."
+    },
+    {
+      "key": "lib-globset",
+      "kind": "library",
+      "name": "globset",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/globset/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"globset\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            41,
+            41
+          ],
+          "text": "  \"crates/globset\","
+        }
+      ]
+    },
+    {
+      "key": "lib-grep",
+      "kind": "library",
+      "name": "grep",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"grep\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            42,
+            42
+          ],
+          "text": "  \"crates/grep\","
+        }
+      ]
+    },
+    {
+      "key": "lib-grep-cli",
+      "kind": "library",
+      "name": "grep-cli",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"grep-cli\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            43,
+            43
+          ],
+          "text": "  \"crates/cli\","
+        }
+      ],
+      "note": "Declared name grep-cli, directory crates/cli."
+    },
+    {
+      "key": "lib-grep-index",
+      "kind": "library",
+      "name": "grep-index",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/index/Cargo.toml",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "name = \"grep-index\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            44,
+            44
+          ],
+          "text": "  \"crates/index\","
+        }
+      ]
+    },
+    {
+      "key": "lib-grep-matcher",
+      "kind": "library",
+      "name": "grep-matcher",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/matcher/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"grep-matcher\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            45,
+            45
+          ],
+          "text": "  \"crates/matcher\","
+        }
+      ]
+    },
+    {
+      "key": "lib-grep-pcre2",
+      "kind": "library",
+      "name": "grep-pcre2",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/pcre2/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"grep-pcre2\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            46,
+            46
+          ],
+          "text": "  \"crates/pcre2\","
+        }
+      ]
+    },
+    {
+      "key": "lib-grep-printer",
+      "kind": "library",
+      "name": "grep-printer",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/printer/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"grep-printer\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            47,
+            47
+          ],
+          "text": "  \"crates/printer\","
+        }
+      ]
+    },
+    {
+      "key": "lib-grep-regex",
+      "kind": "library",
+      "name": "grep-regex",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/regex/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"grep-regex\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            48,
+            48
+          ],
+          "text": "  \"crates/regex\","
+        }
+      ]
+    },
+    {
+      "key": "lib-grep-searcher",
+      "kind": "library",
+      "name": "grep-searcher",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/searcher/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"grep-searcher\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            49,
+            49
+          ],
+          "text": "  \"crates/searcher\","
+        }
+      ]
+    },
+    {
+      "key": "lib-ignore",
+      "kind": "library",
+      "name": "ignore",
+      "occurs_in": [
+        "ws-root"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/ignore/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"ignore\""
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            50,
+            50
+          ],
+          "text": "  \"crates/ignore\","
+        }
+      ]
+    },
+    {
+      "key": "pkg-fuzz",
+      "kind": "application",
+      "name": "fuzz",
+      "occurs_in": [
+        "ws-fuzz"
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "fuzz/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"fuzz\""
+        },
+        {
+          "path": "fuzz/Cargo.toml",
+          "lines": [
+            21,
+            23
+          ],
+          "text": "[[bin]]"
+        },
+        {
+          "path": "fuzz/Cargo.toml",
+          "lines": [
+            15,
+            16
+          ],
+          "text": "[workspace]"
+        }
+      ],
+      "note": "Not a member of the root workspace: its own [workspace] members = [\".\"] makes it a separate cargo context, and as a real package it is also an entity. Runnable: it declares a [[bin]]."
+    },
+    {
+      "key": "bin-fuzz-glob",
+      "kind": "application",
+      "name": "fuzz_glob",
+      "parent": "pkg-fuzz",
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "fuzz/Cargo.toml",
+          "lines": [
+            21,
+            23
+          ],
+          "text": "[[bin]]"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "references",
+      "source": "pkg-ripgrep",
+      "target": "lib-grep",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "grep = { version = \"0.4.1\", path = \"crates/grep\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "pkg-ripgrep",
+      "target": "lib-grep-index",
+      "conditions": [
+        {
+          "kind": "feature_enabled",
+          "subject": "ripgrep/unstable-index",
+          "negated": false
+        }
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            61,
+            61
+          ],
+          "text": "grep-index = { version = \"0.0.1\", path = \"crates/index\", optional = true }"
+        },
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "unstable-index = [\"dep:grep-index\"]"
+        }
+      ],
+      "note": "optional = true; enabled only by unstable-index = [\"dep:grep-index\"] (line 81). The dep: syntax suppresses the implicit grep-index feature, so this is the only enabling feature."
+    },
+    {
+      "family": "references",
+      "source": "pkg-ripgrep",
+      "target": "lib-ignore",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "Cargo.toml",
+          "lines": [
+            62,
+            62
+          ],
+          "text": "ignore = { version = \"0.4.29\", path = \"crates/ignore\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-cli",
+      "target": "lib-globset",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/cli/Cargo.toml",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "globset = { version = \"0.4.18\", path = \"../globset\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep",
+      "target": "lib-grep-cli",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "grep-cli = { version = \"0.1.12\", path = \"../cli\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep",
+      "target": "lib-grep-matcher",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "grep-matcher = { version = \"0.1.8\", path = \"../matcher\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep",
+      "target": "lib-grep-pcre2",
+      "conditions": [
+        {
+          "kind": "feature_enabled",
+          "subject": "grep/grep-pcre2",
+          "negated": false
+        }
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            20,
+            20
+          ],
+          "text": "grep-pcre2 = { version = \"0.1.9\", path = \"../pcre2\", optional = true }"
+        },
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            30,
+            30
+          ],
+          "text": "pcre2 = [\"grep-pcre2\"]"
+        }
+      ],
+      "note": "optional = true without dep: syntax anywhere, so Cargo creates the implicit feature grep-pcre2; feature pcre2 = [\"grep-pcre2\"] (line 30) enables that implicit feature. grep/grep-pcre2 is the necessary and sufficient condition; grep/pcre2 alone would be sufficient but not necessary."
+    },
+    {
+      "family": "references",
+      "source": "lib-grep",
+      "target": "lib-grep-printer",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            21,
+            21
+          ],
+          "text": "grep-printer = { version = \"0.3.1\", path = \"../printer\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep",
+      "target": "lib-grep-regex",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "grep-regex = { version = \"0.1.14\", path = \"../regex\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep",
+      "target": "lib-grep-searcher",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/grep/Cargo.toml",
+          "lines": [
+            23,
+            23
+          ],
+          "text": "grep-searcher = { version = \"0.1.16\", path = \"../searcher\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-ignore",
+      "target": "lib-globset",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/ignore/Cargo.toml",
+          "lines": [
+            24,
+            24
+          ],
+          "text": "globset = { version = \"0.4.18\", path = \"../globset\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-pcre2",
+      "target": "lib-grep-matcher",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/pcre2/Cargo.toml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "grep-matcher = { version = \"0.1.8\", path = \"../matcher\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-printer",
+      "target": "lib-grep-matcher",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/printer/Cargo.toml",
+          "lines": [
+            24,
+            24
+          ],
+          "text": "grep-matcher = { version = \"0.1.8\", path = \"../matcher\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-printer",
+      "target": "lib-grep-searcher",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/printer/Cargo.toml",
+          "lines": [
+            25,
+            25
+          ],
+          "text": "grep-searcher = { version = \"0.1.16\", path = \"../searcher\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-printer",
+      "target": "lib-grep-regex",
+      "conditions": [
+        {
+          "kind": "build_scope",
+          "subject": "dev",
+          "negated": false
+        }
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/printer/Cargo.toml",
+          "lines": [
+            32,
+            32
+          ],
+          "text": "grep-regex = { version = \"0.1.14\", path = \"../regex\" }"
+        },
+        {
+          "path": "crates/printer/Cargo.toml",
+          "lines": [
+            31,
+            31
+          ],
+          "text": "[dev-dependencies]"
+        }
+      ],
+      "note": "Declared under [dev-dependencies] (line 31)."
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-regex",
+      "target": "lib-grep-matcher",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/regex/Cargo.toml",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "grep-matcher = { version = \"0.1.8\", path = \"../matcher\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-searcher",
+      "target": "lib-grep-matcher",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/searcher/Cargo.toml",
+          "lines": [
+            21,
+            21
+          ],
+          "text": "grep-matcher = { version = \"0.1.8\", path = \"../matcher\" }"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "lib-grep-searcher",
+      "target": "lib-grep-regex",
+      "conditions": [
+        {
+          "kind": "build_scope",
+          "subject": "dev",
+          "negated": false
+        }
+      ],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "crates/searcher/Cargo.toml",
+          "lines": [
+            27,
+            27
+          ],
+          "text": "grep-regex = { version = \"0.1.14\", path = \"../regex\" }"
+        },
+        {
+          "path": "crates/searcher/Cargo.toml",
+          "lines": [
+            26,
+            26
+          ],
+          "text": "[dev-dependencies]"
+        }
+      ],
+      "note": "Declared under [dev-dependencies] (line 26)."
+    },
+    {
+      "family": "references",
+      "source": "pkg-fuzz",
+      "target": "lib-globset",
+      "conditions": [],
+      "ticket": "SM06.2",
+      "cite": [
+        {
+          "path": "fuzz/Cargo.toml",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "globset = { path = \"../crates/globset\", features = [\"arbitrary\"] }"
+        }
+      ],
+      "note": "Crosses from the fuzz workspace into the root workspace; references carry no context. features = [\"arbitrary\"] enables a feature of globset and is not a condition on this dependency."
+    }
+  ],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "datastore",
+      "ingress",
+      "channel",
+      "setting",
+      "interface",
+      "external_endpoint"
+    ],
+    "families": [
+      "references",
+      "imports",
+      "routes",
+      "serves",
+      "configured_endpoint",
+      "calls",
+      "registers",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "starts_after"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "application",
+        "name": "core",
+        "reason": "crates/core is the source directory of the rg binary ([[bin]] path), not a package; the binary is named rg and is parented under ripgrep.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              32,
+              32
+            ],
+            "text": "path = \"crates/core/main.rs\""
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "core",
+        "reason": "crates/core has no Cargo.toml; a directory is never a package.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              32,
+              32
+            ],
+            "text": "path = \"crates/core/main.rs\""
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "flags",
+        "reason": "A Rust module directory of the rg binary is not a separately runnable system.",
+        "cite": [
+          {
+            "path": "crates/core/main.rs",
+            "lines": [
+              14,
+              14
+            ],
+            "text": "mod flags;"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "index",
+        "reason": "crates/core/index is a module of the rg binary, not a service or package.",
+        "cite": [
+          {
+            "path": "crates/core/main.rs",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "mod index;"
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "index",
+        "reason": "The crates/index package is declared as grep-index; packages use the declared name, never the directory name.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              44,
+              44
+            ],
+            "text": "  \"crates/index\","
+          },
+          {
+            "path": "crates/index/Cargo.toml",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "name = \"grep-index\""
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "cli",
+        "reason": "The crates/cli package is declared as grep-cli; packages use the declared name.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              43,
+              43
+            ],
+            "text": "  \"crates/cli\","
+          },
+          {
+            "path": "crates/cli/Cargo.toml",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "name = \"grep-cli\""
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "pcre2",
+        "reason": "The crates/pcre2 package is declared as grep-pcre2; pcre2 is also the name of a registry crate and of a feature, neither an entity.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              46,
+              46
+            ],
+            "text": "  \"crates/pcre2\","
+          },
+          {
+            "path": "crates/pcre2/Cargo.toml",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "name = \"grep-pcre2\""
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "redb",
+        "reason": "redb is an embedded-database crate dependency of grep-index; a crate dependency is not a store, and a structure-tier publication holds no code-proven storage construction.",
+        "cite": [
+          {
+            "path": "crates/index/Cargo.toml",
+            "lines": [
+              22,
+              22
+            ],
+            "text": "redb = \"4.1.0\""
+          }
+        ]
+      },
+      {
+        "kind": "channel",
+        "name": "crossbeam-channel",
+        "reason": "An in-process channel crate dependency (dev-only here) is not a message channel entity.",
+        "cite": [
+          {
+            "path": "crates/ignore/Cargo.toml",
+            "lines": [
+              40,
+              40
+            ],
+            "text": "crossbeam-channel = \"0.5.15\""
+          }
+        ]
+      },
+      {
+        "name": "tikv-jemallocator",
+        "reason": "A registry dependency (target-specific) is not an entity: only local path dependencies become references, and an external package appears at most as an entity's technology/reference (basis kind package), never as a record of its own.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              69,
+              69
+            ],
+            "text": "[target.'cfg(all(target_env = \"musl\", target_pointer_width = \"64\"))'.dependencies.tikv-jemallocator]"
+          }
+        ]
+      },
+      {
+        "name": "winapi-util",
+        "reason": "A registry dependency (target-specific) is not an entity: only local path dependencies become references, and an external package appears at most as an entity's technology/reference (basis kind package), never as a record of its own.",
+        "cite": [
+          {
+            "path": "crates/cli/Cargo.toml",
+            "lines": [
+              23,
+              23
+            ],
+            "text": "[target.'cfg(windows)'.dependencies.winapi-util]"
+          }
+        ]
+      },
+      {
+        "name": "libc",
+        "reason": "A registry dependency (target-specific) is not an entity: only local path dependencies become references, and an external package appears at most as an entity's technology/reference (basis kind package), never as a record of its own.",
+        "cite": [
+          {
+            "path": "crates/cli/Cargo.toml",
+            "lines": [
+              26,
+              26
+            ],
+            "text": "[target.'cfg(unix)'.dependencies.libc]"
+          }
+        ]
+      },
+      {
+        "name": "release-lto",
+        "reason": "A Cargo build profile is a compiler setting, not an entity or a context profile.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              86,
+              86
+            ],
+            "text": "[profile.release-lto]"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "integration",
+        "reason": "A [[test]] target (in the root package and in grep-matcher) is not a runnable system.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              35,
+              37
+            ],
+            "text": "[[test]]"
+          },
+          {
+            "path": "crates/matcher/Cargo.toml",
+            "lines": [
+              24,
+              26
+            ],
+            "text": "[[test]]"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "simplegrep",
+        "reason": "An auto-discovered example target is not a declared [[bin]]; grep stays a library.",
+        "cite": [
+          {
+            "path": "crates/grep/examples/simplegrep.rs",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "use std::{env, error::Error, ffi::OsString, io::IsTerminal, process};"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "walk",
+        "reason": "An auto-discovered example target is not a declared [[bin]]; ignore stays a library.",
+        "cite": [
+          {
+            "path": "crates/ignore/examples/walk.rs",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "use std::{env, io::Write, path::Path};"
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "search-stdin",
+        "reason": "An auto-discovered example target is not a declared [[bin]]; grep-searcher stays a library.",
+        "cite": [
+          {
+            "path": "crates/searcher/examples/search-stdin.rs",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "use std::env;"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "references"
+        ],
+        "source": "pkg-ripgrep",
+        "target": "lib-grep-pcre2",
+        "reason": "Root feature pcre2 = [\"grep/pcre2\"] enables a feature of the grep dependency; ripgrep declares no dependency on grep-pcre2.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              78,
+              78
+            ],
+            "text": "pcre2 = [\"grep/pcre2\"]"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "pkg-ripgrep",
+        "target": "lib-grep-matcher",
+        "reason": "Transitive dependencies are never flattened into direct references; ripgrep reaches grep-matcher only through grep.",
+        "cite": [
+          {
+            "path": "crates/grep/Cargo.toml",
+            "lines": [
+              19,
+              19
+            ],
+            "text": "grep-matcher = { version = \"0.1.8\", path = \"../matcher\" }"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "bin-rg",
+        "target": "*",
+        "reason": "The [dependencies] table belongs to the ripgrep package, the declaring manifest owner, not to its rg binary target; every root path dependency starts at pkg-ripgrep.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              57,
+              62
+            ],
+            "text": "[dependencies]"
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "bin-fuzz-glob",
+        "target": "*",
+        "reason": "The fuzz package, not its fuzz_glob binary target, declares the globset path dependency.",
+        "cite": [
+          {
+            "path": "fuzz/Cargo.toml",
+            "lines": [
+              10,
+              12
+            ],
+            "text": "[dependencies]"
+          }
+        ]
+      },
+      {
+        "families": [
+          "contains"
+        ],
+        "source": "pkg-ripgrep",
+        "target": "lib-grep",
+        "reason": "Workspace membership is an occurrence in the ws-root context, not containment by the root package; the root package is itself a peer member.",
+        "cite": [
+          {
+            "path": "Cargo.toml",
+            "lines": [
+              39,
+              42
+            ],
+            "text": "[workspace]"
+          }
+        ]
+      },
+      {
+        "families": [
+          "contains"
+        ],
+        "source": "pkg-ripgrep",
+        "target": "pkg-fuzz",
+        "reason": "fuzz declares its own [workspace] and is not a member of the root workspace.",
+        "cite": [
+          {
+            "path": "fuzz/Cargo.toml",
+            "lines": [
+              14,
+              16
+            ],
+            "text": "# Prevent this from interfering with workspaces"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

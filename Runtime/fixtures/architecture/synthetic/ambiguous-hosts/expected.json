@@ -1,0 +1,325 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "ambiguous-hosts",
+  "description": "Two Compose services share the network alias cache: CACHE_HOST=cache yields no configured_endpoint and an ambiguous_host note, while SEARCH_URL still yields its edge.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "default",
+      "kind": "compose",
+      "name": "compose.yml",
+      "inputs": [
+        "compose.yml"
+      ],
+      "profiles": [],
+      "is_default": true,
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            1,
+            26
+          ],
+          "text": "services:"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "ambiguous-hosts",
+      "ticket": "SM06.0",
+      "note": "The one repository entity. Synthetic cases name it after the case (the materialized directory name); it has no proof, so no citation is checked."
+    },
+    {
+      "key": "web",
+      "kind": "application",
+      "name": "web",
+      "context": "default",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  web:"
+        }
+      ],
+      "note": "example/web is not in the catalog: no technology.",
+      "technology": null
+    },
+    {
+      "key": "web-8080",
+      "kind": "ingress",
+      "name": "8080:8080",
+      "context": "default",
+      "parent": "web",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "      - \"8080:8080\""
+        }
+      ]
+    },
+    {
+      "key": "cache-a",
+      "kind": "datastore",
+      "name": "cache-a",
+      "context": "default",
+      "technology": "redis",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "  cache-a:"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "    image: redis:7"
+        }
+      ],
+      "note": "Datastore because the image repository is exactly redis (catalog basis image_repository redis)."
+    },
+    {
+      "key": "cache-b",
+      "kind": "datastore",
+      "name": "cache-b",
+      "context": "default",
+      "technology": "redis",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "  cache-b:"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "    image: redis:7"
+        }
+      ]
+    },
+    {
+      "key": "search",
+      "kind": "application",
+      "name": "search",
+      "context": "default",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            23,
+            23
+          ],
+          "text": "  search:"
+        }
+      ],
+      "note": "example/search is not in the catalog: no technology, application.",
+      "technology": null
+    }
+  ],
+  "relations": [
+    {
+      "family": "configured_endpoint",
+      "source": "web",
+      "target": "search",
+      "context": "default",
+      "label": "SEARCH_URL",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "      SEARCH_URL: http://search:9200"
+        }
+      ],
+      "note": "The URL host `search` names exactly one service of the same context, and both are on network backend."
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "web",
+      "code": "ambiguous_host",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      CACHE_HOST: cache"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "          - cache"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "          - cache"
+        }
+      ],
+      "note": "The bare host `cache` is a network alias of both cache-a and cache-b on backend; neither may be chosen."
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "datastore",
+      "ingress",
+      "channel",
+      "external_endpoint",
+      "build_step",
+      "setting",
+      "component"
+    ],
+    "families": [
+      "configured_endpoint",
+      "starts_after",
+      "routes",
+      "calls",
+      "reads",
+      "writes",
+      "references",
+      "builds",
+      "packages",
+      "registers",
+      "serves",
+      "publishes",
+      "receives",
+      "launches",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "name": "cache",
+        "reason": "An alias is a host name, not a service; no entity of any kind is named after it.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "          - cache"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "search",
+        "reason": "Neither the service name nor the port 9200 makes example/search a store; only an exact catalog image repository does.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              24,
+              24
+            ],
+            "text": "    image: example/search:2"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "web",
+        "reason": "web is an application; nothing about its image is a store.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "    image: example/web:1.4"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "web",
+        "target": "cache-a",
+        "context": "default",
+        "reason": "The host `cache` is ambiguous between cache-a and cache-b; picking one (for example the first declared) is a guess.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "      CACHE_HOST: cache"
+          }
+        ]
+      },
+      {
+        "families": [
+          "configured_endpoint"
+        ],
+        "source": "web",
+        "target": "cache-b",
+        "context": "default",
+        "reason": "The host `cache` is ambiguous; picking the last declared alias holder is also a guess.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "      CACHE_HOST: cache"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

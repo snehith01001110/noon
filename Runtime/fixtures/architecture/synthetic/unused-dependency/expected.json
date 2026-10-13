@@ -1,0 +1,224 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "unused-dependency",
+  "description": "A package.json depending on pg and a pyproject.toml depending on psycopg, imported by no source file: two packages, no datastore.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "unused-dependency",
+      "ticket": "SM06.0",
+      "note": "The one repository entity. Synthetic cases name it after the case (the materialized directory name); it has no proof, so no citation is checked."
+    },
+    {
+      "key": "invoice-tool",
+      "kind": "application",
+      "name": "invoice-tool",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"invoice-tool\","
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            5,
+            7
+          ],
+          "text": "  \"bin\": {"
+        }
+      ],
+      "note": "Runnable because it declares a bin. No parent: the repository contains only source groups."
+    },
+    {
+      "key": "script-test",
+      "kind": "build_step",
+      "name": "script test",
+      "parent": "invoice-tool",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"test\": \"node --test\""
+        }
+      ]
+    },
+    {
+      "key": "invoice-report",
+      "kind": "library",
+      "name": "invoice-report",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "report/pyproject.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"invoice-report\""
+        }
+      ],
+      "note": "PEP 621 project with no [project.scripts] or entry point, so a library."
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "build_step",
+      "datastore",
+      "channel",
+      "external_endpoint",
+      "ingress",
+      "setting"
+    ],
+    "families": [
+      "references",
+      "builds",
+      "packages",
+      "routes",
+      "configured_endpoint",
+      "calls",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "starts_after",
+      "launches",
+      "binds",
+      "registers",
+      "serves"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "datastore",
+        "name": "pg",
+        "reason": "A registry dependency on a database driver declares no datastore; nothing imports it and nothing deploys a store.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "    \"pg\": \"^8.11.3\""
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "postgres",
+        "reason": "The driver name must not be mapped to a PostgreSQL store; the catalog is keyed by image repository, not by package name.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "    \"pg\": \"^8.11.3\""
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "psycopg",
+        "reason": "A Python driver dependency declares no datastore.",
+        "cite": [
+          {
+            "path": "report/pyproject.toml",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"psycopg[binary]>=3.1\","
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "postgresql",
+        "reason": "The driver name must not be mapped to a PostgreSQL store.",
+        "cite": [
+          {
+            "path": "report/pyproject.toml",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"psycopg[binary]>=3.1\","
+          }
+        ]
+      },
+      {
+        "name": "pg",
+        "reason": "No entity of any kind (library, external_endpoint, datastore, component) may be made from a registry dependency: external packages are not repository packages, and only local dependencies yield references. This also rules out any relation to such an entity.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "    \"pg\": \"^8.11.3\""
+          }
+        ]
+      },
+      {
+        "name": "psycopg",
+        "reason": "No entity of any kind may be made from a registry dependency, so no relation can point to one.",
+        "cite": [
+          {
+            "path": "report/pyproject.toml",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"psycopg[binary]>=3.1\","
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "references"
+        ],
+        "source": "invoice-tool",
+        "target": "invoice-report",
+        "reason": "The two packages share a repository but neither declares a local dependency on the other.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "  \"dependencies\": {"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

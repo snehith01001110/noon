@@ -1,0 +1,191 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "symlinks-gitlinks",
+  "description": "A gitlink, an in-repo symlink and an escaping symlink contribute no files or entities; each is an excluded input.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "declarations",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "symlinks-gitlinks",
+      "ticket": "SM06.0",
+      "note": "Synthetic repositories are named after their case; tests materialize the case in a directory of that name."
+    },
+    {
+      "key": "lib",
+      "kind": "source_group",
+      "name": "lib",
+      "parent": "repo",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "lib/util.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "def greet(name):"
+        }
+      ],
+      "note": "The only directory group with regular files. Reached directly, never through lib-link."
+    },
+    {
+      "key": "root",
+      "kind": "source_group",
+      "name": "Project files",
+      "parent": "repo",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "README.md",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "# symlinks-gitlinks fixture"
+        }
+      ],
+      "note": "The root-level group (graph_config::discover names key . \"Project files\"). README.md and .gitmodules are regular root files, so it forms whether or not symlink and gitlink entries are passed to discover."
+    }
+  ],
+  "relations": [],
+  "coverage": [
+    {
+      "subject": "repo",
+      "code": "excluded_input",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": ".gitmodules",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "[submodule \"vendor/sub\"]"
+        }
+      ],
+      "note": "One excluded_input note per entry (path vendor/sub, lib-link, external). Notes match by (subject, code), so this one record stands for all three."
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "build_step",
+      "component",
+      "setting",
+      "datastore",
+      "channel",
+      "interface",
+      "external_endpoint",
+      "ingress"
+    ],
+    "families": [
+      "references",
+      "imports",
+      "builds",
+      "packages",
+      "starts_after"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "source_group",
+        "name": "vendor/sub",
+        "reason": "Submodule contents are never scanned.",
+        "cite": [
+          {
+            "path": ".gitmodules",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "[submodule \"vendor/sub\"]"
+          }
+        ]
+      },
+      {
+        "kind": "source_group",
+        "name": "lib-link",
+        "reason": "In-repo symlinks are not followed; lib-link/util.py must not appear as a second copy of lib.",
+        "cite": [
+          {
+            "path": "README.md",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "lib-link is a symlink to lib, inside this repository."
+          }
+        ]
+      },
+      {
+        "kind": "source_group",
+        "name": "external",
+        "reason": "A symlink that escapes the repository is never followed.",
+        "cite": [
+          {
+            "path": "README.md",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "external is a symlink to ../outside, outside this repository."
+          }
+        ]
+      },
+      {
+        "kind": "source_group",
+        "name": "outside",
+        "reason": "The escape target's directory must not surface under any name.",
+        "cite": [
+          {
+            "path": "README.md",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "external is a symlink to ../outside, outside this repository."
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "sub",
+        "reason": ".gitmodules names a submodule; it is a boundary, not a package declaration.",
+        "cite": [
+          {
+            "path": ".gitmodules",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "[submodule \"vendor/sub\"]"
+          }
+        ]
+      },
+      {
+        "name": "https://example.invalid/sub.git",
+        "reason": "A .gitmodules url is a submodule source, not a declared endpoint or package; no entity of any kind comes from it.",
+        "cite": [
+          {
+            "path": ".gitmodules",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "\turl = https://example.invalid/sub.git"
+          }
+        ]
+      }
+    ],
+    "relations": [],
+    "text": []
+  }
+}

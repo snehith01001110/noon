@@ -1,0 +1,216 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "database-folder",
+  "description": "A directory named database/ and files named db.go and models.py, with no datastore declaration anywhere: source groups only.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "database-folder",
+      "ticket": "SM06.0",
+      "note": "The one repository entity. Synthetic cases name it after the case (the materialized directory name); it has no proof, so no citation is checked."
+    },
+    {
+      "key": "group-database",
+      "kind": "source_group",
+      "name": "database",
+      "parent": "repository",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "database/models.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "\"\"\"Plain record types kept in memory.\"\"\""
+        },
+        {
+          "path": "database/schema.sql",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "-- Reference schema for a possible export format. Nothing executes it."
+        }
+      ],
+      "note": "Directory fallback group from graph_config::discover (area key `database`). Its legacy_area_key is `dir:` + the encoded key; the name is the directory."
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "datastore",
+      "channel",
+      "external_endpoint",
+      "ingress",
+      "build_step",
+      "setting"
+    ],
+    "families": [
+      "builds",
+      "packages",
+      "references",
+      "registers",
+      "serves",
+      "routes",
+      "configured_endpoint",
+      "calls",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "starts_after",
+      "launches",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "datastore",
+        "name": "database",
+        "reason": "A directory name is never a role: the folder `database/` declares no store.",
+        "cite": [
+          {
+            "path": "database/models.py",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "\"\"\"Plain record types kept in memory.\"\"\""
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "Database",
+        "reason": "A class named Database holding a Python list is not a store declaration.",
+        "cite": [
+          {
+            "path": "database/models.py",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "class Database:"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "db",
+        "reason": "A Go map variable named db (or the file name db.go) is not a store declaration.",
+        "cite": [
+          {
+            "path": "db.go",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "var db = map[string]string{}"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "notes",
+        "reason": "A CREATE TABLE in an unexecuted .sql file names a table, not a deployed datastore; no engine or deployment is declared.",
+        "cite": [
+          {
+            "path": "database/schema.sql",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "CREATE TABLE notes ("
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "database",
+        "reason": "The source group must not be promoted to a system because of its name; nothing declares a runnable unit.",
+        "cite": [
+          {
+            "path": "database/models.py",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "\"\"\"Plain record types kept in memory.\"\"\""
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "reads",
+          "writes"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "Appending to an in-memory list is not a write to a store; no receiver is bound to a store.",
+        "cite": [
+          {
+            "path": "database/models.py",
+            "lines": [
+              18,
+              18
+            ],
+            "text": "        self.rows.append(note)"
+          }
+        ]
+      },
+      {
+        "families": [
+          "reads",
+          "writes"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "Indexing a Go map named db is not a store operation.",
+        "cite": [
+          {
+            "path": "db.go",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "\tdb[title] = body"
+          }
+        ]
+      },
+      {
+        "families": [
+          "reads",
+          "writes"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "A list comprehension in a method named select is not a query.",
+        "cite": [
+          {
+            "path": "database/models.py",
+            "lines": [
+              21,
+              21
+            ],
+            "text": "        return [row for row in self.rows if row.title == title]"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

@@ -1,0 +1,26 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "aW52ZW50b3J5X3N5bmMvX19pbml0X18ucHk",
+      "type": "file",
+      "content": "\"\"\"Synchronizes a local inventory snapshot.\"\"\"\n"
+    },
+    {
+      "path": "aW52ZW50b3J5X3N5bmMvY2xpLnB5",
+      "type": "file",
+      "content": "import sys\n\nimport requests\n\nfrom inventory_sync import store\n\n\ndef main(argv=None):\n    args = sys.argv[1:] if argv is None else argv\n    snapshot_url = args[0]\n    pending = {\"A-1\": 2, \"B-7\": 0}\n    print(store.get(pending, \"A-1\"), store.lookup(pending, \"B-7\"))\n    print(store.fetch(list(pending), 0), store.request(list(pending)))\n    response = requests.get(snapshot_url, timeout=10)\n    response.raise_for_status()\n    return 0\n"
+    },
+    {
+      "path": "aW52ZW50b3J5X3N5bmMvc3RvcmUucHk",
+      "type": "file",
+      "content": "\"\"\"In-memory lookups.\"\"\"\n\n\ndef get(mapping, key, default=None):\n    return mapping.get(key, default)\n\n\ndef fetch(items, index):\n    return items[index]\n\n\ndef request(queue):\n    return queue.pop(0)\n\n\ndef lookup(requests, sku):\n    # The parameter is a dict of pending orders keyed by SKU.\n    return requests.get(sku)\n"
+    },
+    {
+      "path": "cHlwcm9qZWN0LnRvbWw",
+      "type": "file",
+      "content": "[project]\nname = \"inventory-sync\"\nversion = \"0.2.0\"\nrequires-python = \">=3.11\"\ndependencies = [\n    \"requests>=2.31\",\n]\n\n[project.scripts]\ninventory-sync = \"inventory_sync.cli:main\"\n"
+    }
+  ]
+}

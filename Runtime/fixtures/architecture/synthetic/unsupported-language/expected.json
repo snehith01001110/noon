@@ -1,0 +1,162 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "unsupported-language",
+  "description": "A Haskell-only repository: repository, one source group and an unsupported-language coverage note, no packages.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "unsupported-language",
+      "ticket": "SM06.0",
+      "note": "Synthetic repositories are named after their case; tests materialize the case in a directory of that name."
+    },
+    {
+      "key": "hello",
+      "kind": "source_group",
+      "name": "hello",
+      "parent": "repo",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "hello/hello.cabal",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name:          hello"
+        }
+      ],
+      "note": "area_key of every path is hello (none of src/apps/... is the first component; .hs is not a source extension for boundaries), so one group owns all files."
+    }
+  ],
+  "relations": [],
+  "coverage": [
+    {
+      "subject": "repo",
+      "code": "unsupported_construct",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "hello/hello.cabal",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "executable hello"
+        }
+      ],
+      "note": "No adapter reads Cabal or Haskell; the repository's coverage explains this instead of publishing declarations."
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "source_group",
+      "application",
+      "library",
+      "component",
+      "interface",
+      "setting",
+      "datastore",
+      "channel",
+      "external_endpoint",
+      "ingress",
+      "build_step"
+    ],
+    "families": [
+      "references",
+      "imports",
+      "builds",
+      "packages",
+      "registers",
+      "serves",
+      "routes",
+      "configured_endpoint",
+      "calls",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "starts_after",
+      "launches",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "application",
+        "name": "hello",
+        "reason": "The Cabal executable stanza is not read by any adapter; no application may be guessed.",
+        "cite": [
+          {
+            "path": "hello/hello.cabal",
+            "lines": [
+              10,
+              10
+            ],
+            "text": "executable hello"
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "hello",
+        "reason": "The Cabal library stanza is not read by any adapter; no library may be guessed.",
+        "cite": [
+          {
+            "path": "hello/hello.cabal",
+            "lines": [
+              5,
+              5
+            ],
+            "text": "library"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "Parser",
+        "reason": "Haskell modules are not analyzed.",
+        "cite": [
+          {
+            "path": "hello/src/Parser.hs",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "module Parser (parse) where"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "imports",
+          "references",
+          "calls"
+        ],
+        "source": "hello",
+        "target": "*",
+        "reason": "The Haskell import of Parser is not analyzed; the group has no outgoing imports, references or calls.",
+        "cite": [
+          {
+            "path": "hello/app/Main.hs",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "import Parser (parse)"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

@@ -1,0 +1,272 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "unrelated-get",
+  "description": "Local functions named get, fetch and request, a dict parameter named requests, and one real requests.get on a variable URL: no calls, one unresolved destination.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "unrelated-get",
+      "ticket": "SM06.0",
+      "note": "The one repository entity. Synthetic cases name it after the case (the materialized directory name); it has no proof, so no citation is checked."
+    },
+    {
+      "key": "inventory-sync",
+      "kind": "application",
+      "name": "inventory-sync",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "pyproject.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"inventory-sync\""
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": [
+            9,
+            10
+          ],
+          "text": "[project.scripts]"
+        }
+      ],
+      "note": "Runnable because [project.scripts] declares an entry point. The entry point is not a build_step."
+    }
+  ],
+  "relations": [],
+  "coverage": [
+    {
+      "subject": "inventory-sync",
+      "code": "unresolved_destination",
+      "ticket": "SM14",
+      "cite": [
+        {
+          "path": "inventory_sync/cli.py",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "    response = requests.get(snapshot_url, timeout=10)"
+        },
+        {
+          "path": "inventory_sync/cli.py",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import requests"
+        },
+        {
+          "path": "inventory_sync/cli.py",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    snapshot_url = args[0]"
+        }
+      ],
+      "note": "`requests` is bound to the imported HTTP client module (line 3) and not shadowed in main, so this is an HTTP client call; its URL comes from argv, so the destination is unresolved. Owner of cli.py is the package."
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "interface",
+      "setting",
+      "datastore",
+      "channel",
+      "ingress",
+      "build_step"
+    ],
+    "families": [
+      "calls",
+      "reads",
+      "writes",
+      "configured_endpoint",
+      "binds",
+      "references",
+      "routes",
+      "registers",
+      "serves",
+      "builds",
+      "packages",
+      "publishes",
+      "receives",
+      "starts_after",
+      "launches"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "interface",
+        "name": "get",
+        "reason": "A local function named get is not an API surface; a name is never a role.",
+        "cite": [
+          {
+            "path": "inventory_sync/store.py",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "def get(mapping, key, default=None):"
+          }
+        ]
+      },
+      {
+        "kind": "interface",
+        "name": "fetch",
+        "reason": "A local function named fetch indexes a list; it is not an API surface.",
+        "cite": [
+          {
+            "path": "inventory_sync/store.py",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "def fetch(items, index):"
+          }
+        ]
+      },
+      {
+        "kind": "interface",
+        "name": "request",
+        "reason": "A local function named request pops a list; it is not an API surface.",
+        "cite": [
+          {
+            "path": "inventory_sync/store.py",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "def request(queue):"
+          }
+        ]
+      },
+      {
+        "kind": "external_endpoint",
+        "name": "snapshot_url",
+        "reason": "A variable name is not a destination; the unresolved call is a coverage note, not an invented endpoint named after the variable.",
+        "cite": [
+          {
+            "path": "inventory_sync/cli.py",
+            "lines": [
+              14,
+              14
+            ],
+            "text": "    response = requests.get(snapshot_url, timeout=10)"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "pending",
+        "reason": "A dict literal is not a store.",
+        "cite": [
+          {
+            "path": "inventory_sync/cli.py",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "    pending = {\"A-1\": 2, \"B-7\": 0}"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "calls"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "store.get is a local function wrapping dict.get; no network call.",
+        "cite": [
+          {
+            "path": "inventory_sync/cli.py",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "    print(store.get(pending, \"A-1\"), store.lookup(pending, \"B-7\"))"
+          }
+        ]
+      },
+      {
+        "families": [
+          "calls"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "store.fetch and store.request are local list operations named like HTTP verbs.",
+        "cite": [
+          {
+            "path": "inventory_sync/cli.py",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "    print(store.fetch(list(pending), 0), store.request(list(pending)))"
+          }
+        ]
+      },
+      {
+        "families": [
+          "calls"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "Inside lookup the name requests is a parameter shadowing the module; requests.get here is dict.get, not the HTTP client.",
+        "cite": [
+          {
+            "path": "inventory_sync/store.py",
+            "lines": [
+              18,
+              18
+            ],
+            "text": "    return requests.get(sku)"
+          },
+          {
+            "path": "inventory_sync/store.py",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "def lookup(requests, sku):"
+          }
+        ]
+      },
+      {
+        "families": [
+          "calls",
+          "configured_endpoint"
+        ],
+        "source": "*",
+        "target": "*",
+        "reason": "The real HTTP call has an argv URL: its destination is unknown, so it yields a coverage note and no edge to any entity.",
+        "cite": [
+          {
+            "path": "inventory_sync/cli.py",
+            "lines": [
+              14,
+              14
+            ],
+            "text": "    response = requests.get(snapshot_url, timeout=10)"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

@@ -1,0 +1,249 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "dependency-cycle",
+  "description": "Two npm workspace packages that depend on each other through workspace:; a reference cycle is valid.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "declarations",
+  "contexts": [
+    {
+      "key": "npm",
+      "kind": "npm",
+      "name": "cycle-root",
+      "inputs": [
+        "package.json"
+      ],
+      "profiles": [],
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            4,
+            6
+          ],
+          "text": "  \"workspaces\": ["
+        }
+      ],
+      "is_default": false
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "dependency-cycle",
+      "ticket": "SM06.0",
+      "note": "Synthetic repositories are named after their case; tests materialize the case in a directory of that name."
+    },
+    {
+      "key": "alpha",
+      "kind": "library",
+      "name": "@cycle/alpha",
+      "occurs_in": [
+        "npm"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/alpha/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@cycle/alpha\","
+        }
+      ],
+      "note": "No bin, no scripts: a library. Member of the npm workspace through packages/*; no contains parent."
+    },
+    {
+      "key": "beta",
+      "kind": "library",
+      "name": "@cycle/beta",
+      "occurs_in": [
+        "npm"
+      ],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/beta/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@cycle/beta\","
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "references",
+      "source": "alpha",
+      "target": "beta",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/alpha/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"@cycle/beta\": \"workspace:*\""
+        }
+      ],
+      "note": "Label not pinned (any); the protocol's example label is workspace:."
+    },
+    {
+      "family": "references",
+      "source": "beta",
+      "target": "alpha",
+      "conditions": [],
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/beta/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"@cycle/alpha\": \"workspace:^\""
+        }
+      ],
+      "note": "Closes the cycle. references may be cyclic; the publication must still validate and the worker must not loop."
+    }
+  ],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "build_step",
+      "component",
+      "setting",
+      "datastore",
+      "channel",
+      "interface",
+      "external_endpoint",
+      "ingress"
+    ],
+    "families": [
+      "references",
+      "imports",
+      "builds",
+      "packages",
+      "starts_after"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "library",
+        "name": "cycle-root",
+        "reason": "The root only aggregates workspace members; it is the npm context, not a package entity.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  \"name\": \"cycle-root\","
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "cycle-root",
+        "reason": "The root declares no bin or scripts; it is a context only.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  \"name\": \"cycle-root\","
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "contains"
+        ],
+        "source": "alpha",
+        "target": "beta",
+        "reason": "A dependency is never containment; contains must stay acyclic and these packages are siblings.",
+        "cite": [
+          {
+            "path": "packages/alpha/package.json",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"@cycle/beta\": \"workspace:*\""
+          }
+        ]
+      },
+      {
+        "families": [
+          "contains"
+        ],
+        "source": "beta",
+        "target": "alpha",
+        "reason": "A dependency is never containment; contains must stay acyclic and these packages are siblings.",
+        "cite": [
+          {
+            "path": "packages/beta/package.json",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "    \"@cycle/alpha\": \"workspace:^\""
+          }
+        ]
+      },
+      {
+        "families": [
+          "imports"
+        ],
+        "source": "alpha",
+        "target": "beta",
+        "reason": "The structure tier has no imports edges (SM06.0); require() calls in index.js belong to the dependency lens.",
+        "cite": [
+          {
+            "path": "packages/alpha/index.js",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "module.exports = { alpha: () => require('@cycle/beta').beta };"
+          }
+        ]
+      },
+      {
+        "families": [
+          "imports"
+        ],
+        "source": "beta",
+        "target": "alpha",
+        "reason": "The structure tier has no imports edges (SM06.0); the require() call in beta's index.js belongs to the dependency lens, like alpha's.",
+        "cite": [
+          {
+            "path": "packages/beta/index.js",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "module.exports = { beta: () => require('@cycle/alpha').alpha };"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

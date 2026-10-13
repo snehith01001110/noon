@@ -182,7 +182,27 @@ Producers and oracles share these naming rules:
   pydantic `BaseSettings` fields). Compose `environment` entries are not
   entities; they appear as `binds` labels and `configured_endpoint` labels.
 - **npm workspace context:** `inputs` is the root `package.json` only, never a
-  lockfile.
+  lockfile. A root that only aggregates members (no main/module/exports/bin and
+  no runtime `dependencies`) is the context, not a package entity. Its scripts
+  are `build_step`s homed in that context with no parent.
+- **npm package kind:** `application` when the package declares `bin`, or a
+  `start`/`dev` script together with an app framework in `dependencies` (for
+  example react/react-dom, next, express, @docusaurus/core) and no
+  main/module/exports. Otherwise `library`. Names and descriptions play no
+  part.
+- **Context records:** `name` and `is_default` are informational; contexts
+  match by `(kind, inputs, profiles)`. `is_default` is `true` only for a
+  Compose default context, and `false` for every other kind.
+- **Technology:** SM10.1 has not written the catalog, so the IDs are proposed:
+  `postgresql` for image repository `postgres` (as in the shared vector), and
+  `traefik`, `adminer`, `mailpit` and `redis`. A
+  Compose service whose image is not in the catalog, or that has no image, has
+  `technology: null`.
+- **Unresolvable addresses:** an environment value that names no same-context
+  service yields no `configured_endpoint`. At most an unresolved `interface` or
+  a coverage note records it (plan §3.1). A bare service name, such as one
+  defined only in another Compose file or profile, is not an
+  `external_endpoint`.
 
 ## `files.json` (synthetic repositories)
 

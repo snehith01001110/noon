@@ -1,0 +1,591 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "taxonomy",
+  "description": "shadcn-ui/taxonomy declarations: one Next.js application package with seven opaque package.json scripts, no workspace, no relations beyond containment.",
+  "corpus": {
+    "name": "taxonomy",
+    "commit": "298a8857c7128a0d121e7f699dfd729f23b3966d",
+    "license": "MIT"
+  },
+  "scope": "declarations",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "taxonomy",
+      "ticket": "SM06.0",
+      "note": "The repository entity. Its source_group children come from SM06.0 discovery and are not enumerated here."
+    },
+    {
+      "key": "pkg",
+      "kind": "application",
+      "name": "taxonomy",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"taxonomy\","
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "    \"start\": \"next start\","
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    \"dev\": \"concurrently \\\"contentlayer dev\\\" \\\"next dev\\\"\","
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            70,
+            70
+          ],
+          "text": "    \"next\": \"13.3.2-canary.13\","
+        }
+      ],
+      "note": "Runnable: a web app with start/dev scripts and the next framework dependency. No container: the repository may contain only source_group entities."
+    },
+    {
+      "key": "script-dev",
+      "kind": "build_step",
+      "name": "script dev",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    \"dev\": \"concurrently \\\"contentlayer dev\\\" \\\"next dev\\\"\","
+        }
+      ]
+    },
+    {
+      "key": "script-build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "    \"build\": \"contentlayer build && next build\","
+        }
+      ]
+    },
+    {
+      "key": "script-turbo",
+      "kind": "build_step",
+      "name": "script turbo",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "    \"turbo\": \"next dev --turbo\","
+        }
+      ]
+    },
+    {
+      "key": "script-start",
+      "kind": "build_step",
+      "name": "script start",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "    \"start\": \"next start\","
+        }
+      ]
+    },
+    {
+      "key": "script-lint",
+      "kind": "build_step",
+      "name": "script lint",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "    \"lint\": \"next lint\","
+        }
+      ]
+    },
+    {
+      "key": "script-preview",
+      "kind": "build_step",
+      "name": "script preview",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "    \"preview\": \"next build && next start\","
+        }
+      ]
+    },
+    {
+      "key": "script-postinstall",
+      "kind": "build_step",
+      "name": "script postinstall",
+      "parent": "pkg",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "    \"postinstall\": \"prisma generate\""
+        }
+      ]
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "application",
+      "library",
+      "build_step",
+      "component",
+      "datastore",
+      "interface",
+      "setting",
+      "external_endpoint",
+      "ingress",
+      "channel"
+    ],
+    "families": [
+      "builds",
+      "packages",
+      "imports",
+      "references",
+      "registers",
+      "serves",
+      "routes",
+      "configured_endpoint",
+      "calls",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "starts_after",
+      "launches",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "datastore",
+        "name": "db",
+        "reason": "A Prisma datasource block and a module named db are not a deployed datastore at declarations scope; any Prisma datastore waits for SM14's own oracle.",
+        "cite": [
+          {
+            "path": "prisma/schema.prisma",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "datasource db {"
+          },
+          {
+            "path": "lib/db.ts",
+            "lines": [
+              18,
+              18
+            ],
+            "text": "export const db = prisma"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "mysql",
+        "reason": "The datasource provider names a database technology, not a declared store, at declarations scope.",
+        "cite": [
+          {
+            "path": "prisma/schema.prisma",
+            "lines": [
+              9,
+              9
+            ],
+            "text": "  provider = \"mysql\""
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "DATABASE_URL",
+        "reason": "A setting name is never a datastore.",
+        "cite": [
+          {
+            "path": "prisma/schema.prisma",
+            "lines": [
+              10,
+              10
+            ],
+            "text": "  url      = env(\"DATABASE_URL\")"
+          }
+        ]
+      },
+      {
+        "kind": "datastore",
+        "name": "prisma",
+        "reason": "The prisma/ directory and the Prisma client import are a source group and a dependency, never a datastore by name.",
+        "cite": [
+          {
+            "path": "lib/db.ts",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "import { PrismaClient } from \"@prisma/client\""
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "@prisma/client",
+        "reason": "A registry dependency is not a repository package entity.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              30,
+              30
+            ],
+            "text": "    \"@prisma/client\": \"^4.13.0\","
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "next",
+        "reason": "A registry dependency is not a repository package entity.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              70,
+              70
+            ],
+            "text": "    \"next\": \"13.3.2-canary.13\","
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "contentlayer",
+        "reason": "A command inside an opaque script is never analyzed into a second application.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              10,
+              10
+            ],
+            "text": "    \"dev\": \"concurrently \\\"contentlayer dev\\\" \\\"next dev\\\"\","
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "next",
+        "reason": "The framework a script runs is not an application of its own; the package is the one application.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "    \"start\": \"next start\","
+          }
+        ]
+      },
+      {
+        "kind": "external_endpoint",
+        "name": "stripe",
+        "reason": "A dependency name is never an external endpoint.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              85,
+              85
+            ],
+            "text": "    \"stripe\": \"^11.18.0\","
+          }
+        ]
+      },
+      {
+        "kind": "external_endpoint",
+        "name": "postmark",
+        "reason": "A dependency name is never an external endpoint.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              75,
+              75
+            ],
+            "text": "    \"postmark\": \"^3.0.15\","
+          }
+        ]
+      },
+      {
+        "kind": "interface",
+        "name": "/api/posts",
+        "reason": "Next.js route handlers are SM14 facts, never declarations-scope facts.",
+        "cite": [
+          {
+            "path": "app/api/posts/route.ts",
+            "lines": [
+              14,
+              14
+            ],
+            "text": "export async function GET() {"
+          }
+        ]
+      },
+      {
+        "kind": "interface",
+        "name": "/dashboard",
+        "reason": "App-router pages are SM14 facts, never declarations-scope facts.",
+        "cite": [
+          {
+            "path": "app/(dashboard)/dashboard/page.tsx",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "export default async function DashboardPage() {"
+          }
+        ]
+      },
+      {
+        "kind": "interface",
+        "name": "/api/auth/[...nextauth]",
+        "reason": "Pages-router API routes are SM14 facts, never declarations-scope facts.",
+        "cite": [
+          {
+            "path": "pages/api/auth/[...nextauth].ts",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "export default NextAuth(authOptions)"
+          }
+        ]
+      },
+      {
+        "kind": "build_step",
+        "name": "pre-commit",
+        "reason": "A Husky Git hook is not a build step: build steps come only from package.json scripts and Xcode run-script phases.",
+        "cite": [
+          {
+            "path": ".husky/pre-commit",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "npx pretty-quick --staged"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "references",
+          "imports"
+        ],
+        "source": "pkg",
+        "target": "*",
+        "reason": "Every dependency is a registry version range (for example @prisma/client ^4.13.0, next 13.3.2-canary.13); none is local, so the package references and imports nothing at this scope.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              30,
+              30
+            ],
+            "text": "    \"@prisma/client\": \"^4.13.0\","
+          },
+          {
+            "path": "package.json",
+            "lines": [
+              70,
+              70
+            ],
+            "text": "    \"next\": \"13.3.2-canary.13\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "script-postinstall",
+        "target": "*",
+        "reason": "Never infer what a script does: prisma generate does not build, reference or reach anything at this scope.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "    \"postinstall\": \"prisma generate\""
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "script-dev",
+        "target": "*",
+        "reason": "Never infer what a script does: concurrently/contentlayer/next are not resolved into relations.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              10,
+              10
+            ],
+            "text": "    \"dev\": \"concurrently \\\"contentlayer dev\\\" \\\"next dev\\\"\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "script-build",
+        "target": "*",
+        "reason": "Never infer what a script does: a build script is not a builds relation.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "    \"build\": \"contentlayer build && next build\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "script-turbo",
+        "target": "*",
+        "reason": "The script name turbo is not Turborepo; it runs next dev --turbo and is opaque.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "    \"turbo\": \"next dev --turbo\","
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "mysql://root:root@localhost:3306/taxonomy?schema=public",
+        "reason": "A tracked .env.example value (with credentials) is never a fact.",
+        "cite": [
+          {
+            "path": ".env.example",
+            "lines": [
+              19,
+              19
+            ],
+            "text": "DATABASE_URL=\"mysql://root:root@localhost:3306/taxonomy?schema=public\""
+          }
+        ]
+      },
+      {
+        "value": "localhost:3306",
+        "reason": "Substituted .env.example host; values stay symbolic.",
+        "cite": [
+          {
+            "path": ".env.example",
+            "lines": [
+              19,
+              19
+            ],
+            "text": "DATABASE_URL=\"mysql://root:root@localhost:3306/taxonomy?schema=public\""
+          }
+        ]
+      },
+      {
+        "value": "http://localhost:3000",
+        "reason": "A tracked .env.example value is never a fact.",
+        "cite": [
+          {
+            "path": ".env.example",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "NEXT_PUBLIC_APP_URL=http://localhost:3000"
+          }
+        ]
+      }
+    ]
+  }
+}
