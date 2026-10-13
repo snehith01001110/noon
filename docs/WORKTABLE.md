@@ -23,6 +23,38 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 
 ## Now
 
+- **SM08.2 — native map views: complete, integrated `MERGE_SM082` (October 13):**
+  - **Canvas:** each project's current scene (overview or focus) is laid out by
+    the helper with native fallback, then drawn natively:
+    - cards with previews, markers and "+N more"; ports; focus groups;
+    - labelled dashed and solid edges with arrowheads.
+  - **Header:** breadcrumbs and Back, Interactions/Dependencies, the context
+    menu, honest status with Map/Retry, a "Native layout" label, and coverage.
+  - **Input:** click selects and a blank click deselects. Double-click, the
+    chevron or Return enters a focus scene; ⌘[ goes back. Dragging anywhere
+    pans, and nodes never move.
+  - **Panels:** an inspector (what it is, contains, connects, and evidence with
+    redacted excerpts and stale/refresh), an outline panel beside the canvas,
+    and Find over systems and connections.
+  - **Removed from the map:** node dragging, area editor entry points and area
+    arranging. Every project's architecture is now polled in the background.
+  - **Checks:**
+    - Core 196; the new controller test; the coordinator suite (updated for
+      all-project reads); the graph-shell, layout, session-inspector and
+      recovery suites.
+    - A private Debug build (`build/SM08/DerivedData`) succeeded, and codesign
+      is OK. Not launched.
+  - **Review:** a light review found three majors (outline scrolling, fits after
+    navigation, main-actor work that grows with publication size). All were
+    fixed, and the confirmation was PASS.
+  - **User acceptance (pending):**
+    - text at 1:1, click targets, trackpad and mouse;
+    - framing, deselection, Escape;
+    - outline keyboard and VoiceOver access;
+    - the 1120×720 minimum window;
+    - two live sessions during navigation.
+  - Details: [handoff](SM08_2_MAP_VIEWS_HANDOFF.md). Opus 5.5 / xhigh. No app
+    launch, push or publication.
 - **SM08.1 — map presentation model: complete, integrated `d9d4d64` (October 13):**
   - **Model:** AtlasCore `ArchitectureMap.swift` provides:
     - the honest states table, where every no-progress state offers an action;
