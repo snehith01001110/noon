@@ -23,6 +23,27 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 
 ## Now
 
+- **SM14.2 — Express and Fastify registration: complete, integrated `MERGE_SM14_2` (October 13):**
+  - **Oracle first:** node-express-realworld, now full scope, has the app,
+    six routers and the `registers` chain with its `/api` label, a withheld
+    static root, and forbidden middleware and secret text. The new synthetic
+    `express-fastify` case covers CommonJS Express, Fastify plugins with
+    prefixes, `fp()`, factories, dynamic imports and computed prefixes.
+  - **Adapters `express`/`fastify`:** a bounded tree-sitter reader and
+    evaluator, one program for the repository. Components are named
+    `<file>:<binding>`, registrations are labelled with literal prefixes, and
+    endpoints go in the details.
+  - **Checks:**
+    - Rust 264.
+    - Oracles at SM14.2: 19 pass, 1 skipped.
+    - The Swift validator accepts 38/38 dumps.
+    - The worker, protocol and determinism suites.
+  - **Review:** a light review found one blocker (a stack overflow from nested
+    callbacks) and five majors (two containers, a false plugin registrar,
+    merged inline plugins, exponential chains, settings reads as routes). All
+    were fixed. The confirmation was PASS, with linear timing on release.
+  - User acceptance is pending.
+  - Details: [handoff](SM14_2_EXPRESS_FASTIFY_HANDOFF.md). Opus 5.5 / xhigh.
 - **SM14.1 — Next.js routes: complete, integrated `98c2247` (October 13):**
   - **Oracle first:** taxonomy, now full scope, has 21 routes: 6 handlers with
     their methods, 14 pages and a pages-router API route, plus a middleware
@@ -509,7 +530,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 - **Release review:** User requested a thorough pre-publication review after the UI revision. [Findings and recommendations](PUBLIC_RELEASE_REVIEW_OCT12.md) identify a confirmed read-timeout/session-shutdown defect, unresolved real-launch/map failures, prerequisite/provider-flow gaps and missing packaged notices/icon. Review only; proposed implementation is not complete. Fresh independent Sol6.1 / High source review is at `build/PublicReleaseReview/independent-review.md`; one existing timeout test passed.
 - **Phase:** October 12 user-requested thorough UI revision is reviewed and integrated at `b4e3b0e`; matching private Debug build/signature and affected checks passed. [UI revision handoff](UI_REVISION_OCT12.md) records design, tests, original failures, repairs and limits. Standing Sol / High override applies; parent selection is unverified. The persistent goal still reports paused from the prior session; no new goal was created.
 - **Checkout:** local `main`, including prior reviewed R1/R2/R3 and wheel zoom plus the new UI revision. Xcode `atlas → My Mac` / Cmd-R builds this checkout into `build/XcodePlay`. No push or production/Current launch or interruption.
-- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. Next is **SM14.2 — Express/Fastify route registration**: node-express-realworld oracle facts first, from source review. Fold the SM14.1 nested-package filter speedup into it. Then **SM14.3**: generated clients, same-origin base URLs (FastAPI frontend → backend), excalidraw and the dependency lens.
+- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. **SM14.2** (`MERGE_SM14_2`, Express/Fastify registration) is complete. Next is **SM14.3**: generated clients, same-origin base URLs (FastAPI frontend → backend), excalidraw and the dependency lens.
 
   Then SM15 and SM16 (Checkpoint C), one ticket at a time, with **one light fresh review per ticket** (user request, October 12). The plan's product questions are answered (scope table above). Release/UI/provider/notarization blockers remain in their linked handoffs. About 411 GiB of disk is free.
 - **R1 result:** accepted external-writer boundary A, fixed-manifest permanent file cleanup, durable interruption status and File → Workspace Cleanup control passed fresh combined review at `907484b`. Review found and required an administration/index/operation proof repair; original failure and passing repair probe are preserved. Eight repaired embedded-runtime checks, 159 full Rust runtime tests, private build/signature and earlier scoped Core/ISO controls passed. See [R1 handoff](R1_CLEANUP_HANDOFF.md). User usability acceptance is pending.
@@ -596,7 +617,7 @@ Essential controls must remain usable and keyboard-accessible. Record accessibil
 **Latest assignment overrides the map-only startup below for the release agent:** follow the release assignment/result/next action in Now and R1–R5. Another agent owns indexing. The repaired inspection timeout does not need another implementation; map-plan acceptance beyond the recorded R2 checks remains separately tracked. Preserve concurrent source/docs and their ownership.
 
 1. Read this worktable and AGENTS.md; check branch/status and preserve unrelated edits. Start from current main, not the old A22 checkout. The scope interview is complete.
-2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM13 and SM14.1 are complete (Checkpoints A and B automated work; user acceptance pending); continue with SM14.2 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
+2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM13, SM14.1 and SM14.2 are complete (Checkpoints A and B automated work; user acceptance pending); continue with SM14.3 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
 3. For each SM ticket: define the result and checks, implement, run affected checks and an applicable build, obtain the fresh Opus review at the plan's granularity, integrate locally and update this worktable. The plan's product questions are answered; confirm only before SM13's legacy removal.
 4. If a focused probe/tool repeats the same failure twice without a new finding, change approach or record the precise limit and continue independent review work. Do not build a new test framework or repeat unchanged full gates.
 5. Commit finished work locally, update Now/status/next action and append one short log entry. Do not push, publish, launch production or interrupt user sessions.
