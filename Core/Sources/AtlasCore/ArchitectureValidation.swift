@@ -253,7 +253,8 @@ enum ArchitectureValidator {
         try T.checkRecordID(e.id, adapter: e.adapter, "entity id")
         let at = "entity \(T.clip(e.id))"
         try T.checkText(e.name, min: 1, max: 256, "\(at) name")
-        for path in e.ownedPaths { _ = try T.decodePath(path, allowRoot: e.kind == .repository) }
+        // The root is owned by the repository and by packages declared at the root.
+        for path in e.ownedPaths { _ = try T.decodePath(path, allowRoot: [.repository, .application, .library].contains(e.kind)) }
         try proofGrammar(e.proof, e.evidenceCount, at)
         if let context = e.contextID { try T.checkRecordID(context, adapter: nil, "\(at) context_id") }
         try optionalText(e.detail, max: 256, "\(at) detail")

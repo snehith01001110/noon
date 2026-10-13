@@ -220,7 +220,8 @@ fn entity_grammar(e: &Entity) -> Result<()> {
     let at = format!("entity {}", clip(&e.id));
     check_text(&e.name, 1, 256, &format!("{at} name"))?;
     for path in &e.owned_paths {
-        decode_path(path, e.kind == EntityKind::Repository)?;
+        // The root is owned by the repository and by packages declared at the root.
+        decode_path(path, matches!(e.kind, EntityKind::Repository | EntityKind::Application | EntityKind::Library))?;
     }
     proof_grammar(&e.proof, e.evidence_count, &at)?;
     if let Some(context) = &e.context_id {
