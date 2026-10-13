@@ -644,7 +644,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review and its confirmation; the confirmation was
     PASS.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM13.1 implemented and integrated (merge `MERGE_SM13_1`).
+- 2026-10-13 — SM13.1 implemented and integrated (merge `72d9e2a`).
   - **Built:** refresh on change.
   - **Review:** a light review and two confirmation rounds; round 2 was PASS.
   - The user confirmed the SM13 legacy removal.
