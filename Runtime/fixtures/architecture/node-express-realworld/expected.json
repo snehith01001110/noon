@@ -135,7 +135,10 @@
       "writes",
       "configured_endpoint",
       "imports",
-      "packages"
+      "packages",
+      "publishes",
+      "receives",
+      "binds"
     ]
   },
   "forbidden": {
@@ -189,6 +192,21 @@
         "kind": "application",
         "name": "express",
         "reason": "A registry dependency is not a system of this repository.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              22,
+              22
+            ],
+            "text": "    \"express\": \"~4.18.1\","
+          }
+        ]
+      },
+      {
+        "kind": "library",
+        "name": "express",
+        "reason": "A registry dependency is not a package of this repository.",
         "cite": [
           {
             "path": "package.json",
@@ -354,12 +372,11 @@
     "relations": [
       {
         "families": [
-          "builds",
-          "launches"
+          "*"
         ],
         "source": "script-start",
         "target": "*",
-        "reason": "Scripts are opaque: never infer that nx serve builds or launches anything.",
+        "reason": "Scripts are opaque: never infer that nx serve builds, launches, starts or reaches anything.",
         "cite": [
           {
             "path": "package.json",
@@ -373,12 +390,11 @@
       },
       {
         "families": [
-          "builds",
-          "packages"
+          "*"
         ],
         "source": "script-build",
         "target": "*",
-        "reason": "Scripts are opaque: never infer what nx build produces.",
+        "reason": "Scripts are opaque: never infer what nx build builds, packages or reaches.",
         "cite": [
           {
             "path": "package.json",
@@ -387,6 +403,50 @@
               7
             ],
             "text": "    \"build\": \"nx build\","
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "script-test",
+        "target": "*",
+        "reason": "Scripts are opaque: never infer what nx test runs or reaches.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "    \"test\": \"nx test\""
+          }
+        ]
+      },
+      {
+        "families": [
+          "references"
+        ],
+        "source": "pkg",
+        "target": "*",
+        "reason": "Every dependency is a registry semver range (no workspace:, file: or path specifier) and the lockfile has no link entries, so the package references no local package.",
+        "cite": [
+          {
+            "path": "package.json",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "    \"@prisma/client\": \"^4.16.1\","
+          },
+          {
+            "path": "package.json",
+            "lines": [
+              22,
+              22
+            ],
+            "text": "    \"express\": \"~4.18.1\","
           }
         ]
       },

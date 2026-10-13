@@ -33,8 +33,8 @@ range: there is no `workspace:`, `file:` or path dependency.
   build steps exist; there are no libraries.
 - **`complete.families`:** `references`, `imports`, `packages`, `builds`,
   `launches`, `starts_after`,
-  `registers`, `serves`, `routes`, `calls`, `reads`, `writes` and
-  `configured_endpoint`, all empty.
+  `registers`, `serves`, `routes`, `calls`, `reads`, `writes`,
+  `configured_endpoint`, `publishes`, `receives` and `binds`, all empty.
 
 All of these are exhaustive **for the declarations scope** only (see judgment
 call 6).
@@ -43,7 +43,7 @@ call 6).
 
 - **Name-based datastores:** `prisma` and `src/prisma` (the directory) and
   `@prisma/client` (a client-library dependency).
-- **A dependency as a system:** `express` as an application.
+- **A dependency as a system:** `express` as an application or a library.
 - **Wrong kind:** `@api/source` as a library.
 - **Nx projects as packages:** `api` (the project.json name), and `e2e` as an
   application or a library.
@@ -53,8 +53,10 @@ call 6).
     are Nx targets.
 - **An ingress from a comment:** `3000:3000` appears only in a Dockerfile
   comment.
-- **Inferred script effects:** `builds`/`launches` out of `script start`, and
-  `builds`/`packages` out of `script build`.
+- **Inferred script effects:** any relation out of `script start`,
+  `script build` or `script test`.
+- **Local references:** `references` out of `@api/source`; every dependency is
+  a registry range.
 - **Express mounting as routes:** the `routes` family from Express router
   mounting (`routes.ts:13`).
 - **Secret text:** the hard-coded fallback JWT secret `superSecret`
@@ -81,10 +83,12 @@ call 6).
 5. **`prisma.seed` is not a script.** It is a Prisma configuration value under
    the `prisma` key, not under `scripts`.
 6. **Completeness is scope-bound.**
-   - The Dockerfile (a single `FROM` stage with three `RUN` lines at 14, 18
-     and 22) is deployment (SM10.2) and is not enumerated. Those `RUN` build
-     steps, any `dockerfile` context and any `packages` relation are outside
-     this oracle's `build_step`, context and family completeness.
+   - The Dockerfile (a single unnamed `FROM` stage with three `RUN` lines at
+     14, 18 and 22) is deployment (SM10.2) and is not enumerated. The
+     structure tier this case is checked against holds SM06 facts only, so its
+     `dockerfile` context, stage note and any `packages` relation never appear
+     there; the completeness lists make no claim about the full tier. (`RUN`
+     lines are a coverage note on the stage, never `build_step` entities.)
    - Likewise, SM14's routes, interfaces, components and Prisma datastore are
      outside its completeness. SM14 needs its own full-scope oracle, not these
      completeness lists.
@@ -123,3 +127,35 @@ call 6).
 - **Checked and kept:** `@api/source` is an `application` under the shared npm
   rule (a `start` script plus `express` in `dependencies`, no main/exports);
   a lone package with no `workspaces` has no context, as in `taxonomy`.
+
+## Review (fresh)
+
+Re-derived every fact from `package.json`, `package-lock.json`, `project.json`,
+`e2e/project.json`, `nx.json`, `Dockerfile`, `.gitignore`, `src/main.ts`,
+`src/app/routes/routes.ts`, `auth.ts` and `token.utils.ts` at the pin. All
+expected entities, kinds, parents, `unresolved` codes and citations hold.
+
+- **Fixed (minor):** `complete.families` omitted `publishes`, `receives` and
+  `binds`, which `taxonomy` lists. None can appear in a structure publication
+  (`tier_violation`), so they are now complete with none.
+- **Fixed (minor):** the script forbids named only some families, and
+  `script test` had none. Scripts are permanently opaque, so all three now
+  forbid every family (`["*"]`) as source, as in `taxonomy`.
+- **Fixed (minor):** added `references` out of `pkg` (permanently true: no
+  `workspace:`, `file:` or path specifier, no lockfile `link`) and `express` as
+  a `library`. Both were covered only by declarations-scope completeness, while
+  forbidden facts hold at every ticket.
+- **Fixed (minor):** judgment call 6 said Dockerfile facts lie outside the
+  context and `packages` completeness, contradicting `complete.contexts: true`
+  and `packages` in `complete.families`. Reworded: the structure tier never
+  holds SM10.2 facts, and `RUN` lines are stage notes, not `build_step`s.
+- **Rejected:** an `npm` context for the root (no `workspaces` field); Nx
+  `project.json` as a package or context (no protocol kind); `e2e` forbids
+  catching the legitimate `e2e` source group (they carry `application`/
+  `library` kinds); `superSecret` matching anything legitimate (it occurs only
+  as the fallback literal at `auth.ts:16`, `:21` and `token.utils.ts:4`).
+- **Not forbidden on purpose:** `imports` out of `pkg` (left to SM14/SM15; it
+  is complete-with-none only for this tier).
+- **Open (producer question, not an oracle fact):** a root package cannot own
+  `""` (reserved for the repository), so SM06.1 must choose its `owned_paths`
+  explicitly; the oracle does not compare them.
