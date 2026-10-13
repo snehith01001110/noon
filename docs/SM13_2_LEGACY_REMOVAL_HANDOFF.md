@@ -148,4 +148,7 @@ After the repairs:
 - Core 206.
 - The Debug build succeeds.
 
-CONFIRMATION_PENDING
+**Confirmation** (`9d8da8d`): **PASS, no majors.** One minor remains: the
+compiler-evidence control loads per project, not per runtime connection. After
+a runtime restart, a stale revision produces one error before it reloads.
+Reopening the inspector clears it.

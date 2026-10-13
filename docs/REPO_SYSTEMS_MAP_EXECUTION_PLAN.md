@@ -1048,8 +1048,9 @@ Split in two reviewed slices:
 - **SM13.1 — refresh on change: complete** October 13
   ([handoff](SM13_1_REFRESH_HANDOFF.md)). The reconcile interval is 300 s with
   a working watcher and 60 s once events are lost.
-- **SM13.2 — legacy removal, upgrade safety and determinism:** pending. The
-  user confirmed the removal on October 13.
+- **SM13.2 — legacy removal, upgrade safety and determinism: complete**
+  October 13 ([handoff](SM13_2_LEGACY_REMOVAL_HANDOFF.md)). The user confirmed
+  the removal. The compiler-evidence control moved to the area inspector.
 
 **Result:** the map refreshes after repository changes without user action, a
 preserved-copy upgrade loses nothing, and the legacy area editor, declared

@@ -649,3 +649,9 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review and two confirmation rounds; round 2 was PASS.
   - The user confirmed the SM13 legacy removal.
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM13.2 implemented and integrated (merge `MERGE_SM13_2`).
+  - **Built:** legacy removal, upgrade safety and determinism checks.
+  - **Review:** a light review and its confirmation; the confirmation was
+    PASS.
+  - **Checkpoint B:** automated work complete.
+  - Opus 5.5 / xhigh.
