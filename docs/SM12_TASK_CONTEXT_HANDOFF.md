@@ -120,6 +120,10 @@ It confirmed:
 
 The stale SM12 note in PROTOCOL's "Notes for later tickets" is corrected.
 
+**Confirmation** (`8efc947`): **PASS, no majors.** The reviewer rechecked every
+NewTaskView path: preselected, map loaded before or during the sheet, legacy
+picks, unmatched areas, project change.
+
 After the repairs:
 - Core 207.
 - The Debug build succeeds.

@@ -1014,7 +1014,15 @@ arrive in Stage 6.
 
 ### Stage 5 — complete the redesign
 
-#### SM12 — Architecture task context
+#### SM12 — Architecture task context — **complete**
+
+Delivered October 13 ([handoff](SM12_TASK_CONTEXT_HANDOFF.md)):
+- **Selection:** systems selected on the map are captured with tasks and
+  validated against their publication.
+- **Persistence:** saved once with the draft, and launched exactly as
+  captured.
+- **Compatibility:** capability-gated, with old data untouched.
+
 
 **Result:** a new task captures selected map entities as explicit context; old
 tasks keep theirs; legacy scope remains decodable. **Depends on:** SM08.
