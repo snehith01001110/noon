@@ -20,6 +20,8 @@ pub struct Copy {
     pub destination: Option<String>,
     /// Whether the destination names a directory (trailing `/`, several sources).
     pub into_directory: bool,
+    /// `ADD`, which may fetch URLs or unpack archives: never mapped to sources.
+    pub add: bool,
     pub at: usize,
 }
 
@@ -32,6 +34,9 @@ pub struct Stage {
     pub copies: Vec<Copy>,
     /// Offsets of `RUN` instructions (opaque).
     pub runs: Vec<usize>,
+    /// The working directory at the end of the stage (U+0001 when unknown); a
+    /// stage built on this one starts there.
+    pub workdir: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -95,16 +100,16 @@ fn logical_lines(text: &str) -> Result<Vec<Logical>, Failure> {
     let mut escape = '\\';
     let mut out: Vec<Logical> = Vec::new();
     let mut current: Option<Logical> = None;
-    let mut heredocs: Vec<String> = Vec::new();
+    let mut heredocs: std::collections::VecDeque<String> = std::collections::VecDeque::new();
     let mut directives = true;
     let mut offset = 0;
     for raw in text.split_inclusive('\n') {
         let at = offset;
         offset += raw.len();
         let line = raw.trim_end_matches(['\n', '\r']);
-        if let Some(terminator) = heredocs.first() {
+        if let Some(terminator) = heredocs.front() {
             if line.trim_start_matches('\t') == terminator {
-                heredocs.remove(0);
+                heredocs.pop_front();
             }
             continue;
         }
@@ -168,22 +173,26 @@ fn logical_lines(text: &str) -> Result<Vec<Logical>, Failure> {
     Ok(out)
 }
 
-/// `<<EOF`, `<<-EOF`, `<<"EOF"` and `<<'EOF'` terminators, in order.
+/// `<<EOF`, `<<-EOF`, `<<"EOF"` and `<<'EOF'` terminators, in order. As in
+/// BuildKit, only `RUN`, `COPY` and `ADD` take heredocs, and only a word that
+/// starts with `<<` opens one (so `$((1<<2))` does not).
 fn heredoc_terminators(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut rest = text;
-    while let Some(i) = rest.find("<<") {
-        rest = &rest[i + 2..];
-        let word = rest.strip_prefix('-').unwrap_or(rest);
-        let word = word.trim_start_matches(['"', '\'']);
-        let end = word
-            .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
-            .unwrap_or(word.len());
-        if end > 0 {
-            out.push(word[..end].to_owned());
-        }
+    let mut words = text.split_whitespace();
+    let keyword = words.next().unwrap_or("").to_ascii_uppercase();
+    if !matches!(keyword.as_str(), "RUN" | "COPY" | "ADD") {
+        return Vec::new();
     }
-    out
+    words
+        .filter_map(|word| {
+            let word = word.strip_prefix("<<")?;
+            let word = word.strip_prefix('-').unwrap_or(word);
+            let word = word.trim_matches(['"', '\'']);
+            let end = word
+                .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                .unwrap_or(word.len());
+            (end > 0).then(|| word[..end].to_owned())
+        })
+        .collect()
 }
 
 /// Arguments in JSON (`["a", "b"]`) or shell form (whitespace, simple quotes).
@@ -285,15 +294,25 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     Some(ref k) if k == "AS" => words.get(2).cloned(),
                     _ => None,
                 };
-                // A new stage starts from its base's working directory; only a
-                // stage based on an earlier one inherits it, which is not tracked.
-                workdir = String::from("/");
+                // A stage built on an earlier one starts in that stage's working
+                // directory; an image's own WORKDIR is unknown, so relative
+                // destinations are withheld until an absolute WORKDIR appears.
+                if let Some(previous) = file.stages.last_mut() {
+                    previous.workdir = workdir.clone();
+                }
+                let earlier = file.stages.iter().rev().find(|s| {
+                    s.name
+                        .as_deref()
+                        .is_some_and(|n| n.eq_ignore_ascii_case(&base))
+                });
+                workdir = earlier.map_or_else(|| String::from("\u{1}"), |s| s.workdir.clone());
                 file.stages.push(Stage {
                     name,
                     base,
                     at,
                     copies: Vec::new(),
                     runs: Vec::new(),
+                    workdir: String::new(),
                 });
             }
             "WORKDIR" => {
@@ -337,6 +356,7 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     sources: words,
                     destination,
                     into_directory,
+                    add: keyword == "ADD",
                     at,
                 });
             }
@@ -346,6 +366,9 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
             _ => file.unsupported.push(at),
         }
     }
+    if let Some(last) = file.stages.last_mut() {
+        last.workdir = workdir;
+    }
     Ok(file)
 }
 
@@ -353,18 +376,32 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
 /// spans directories, a leading `/` is dropped. A path is excluded when the
 /// last matching rule excludes it (a rule matching a parent excludes children).
 pub fn ignored(rules: &[String], path: &[u8]) -> bool {
+    ignored_within(rules, path, &mut |_| true).unwrap_or(false)
+}
+
+/// [`ignored`], charging each match its pattern × path segments; None once
+/// `charge` refuses.
+pub fn ignored_within(
+    rules: &[String],
+    path: &[u8],
+    charge: &mut dyn FnMut(u64) -> bool,
+) -> Option<bool> {
+    let depth = path.split(|b| *b == b'/').count() as u64;
     let mut excluded = false;
     for rule in rules {
         let (negated, pattern) = match rule.strip_prefix('!') {
             Some(p) => (true, p),
             None => (false, rule.as_str()),
         };
-        let pattern = pattern.trim().trim_start_matches('/').trim_end_matches('/');
+        let pattern = clean(pattern.trim().trim_start_matches('/').trim_end_matches('/'));
         if pattern.is_empty() {
             continue;
         }
-        let pattern = clean(pattern);
+        let segments = pattern.split('/').count() as u64;
         // A rule matches the path or any of its parents.
+        if !charge((segments + 1) * (depth + 1) * depth) {
+            return None;
+        }
         let mut matched = false;
         let mut end = path.len();
         loop {
@@ -381,7 +418,7 @@ pub fn ignored(rules: &[String], path: &[u8]) -> bool {
             excluded = !negated;
         }
     }
-    excluded
+    Some(excluded)
 }
 
 /// A `.dockerignore` rule without `.` segments.
@@ -461,6 +498,70 @@ mod tests {
         assert!(parse(many.as_bytes()).is_err());
         // An instruction before any FROM (other than ARG) is not understood.
         assert_eq!(parse(b"COPY a b\nFROM x\n").unwrap().unsupported.len(), 1);
+    }
+
+    #[test]
+    fn workdirs_are_inherited_from_stages_and_unknown_after_images() {
+        let file = parse(b"FROM oven/bun:1 AS base\nWORKDIR /usr/src/app\nFROM base AS install\nCOPY x node_modules\nFROM base AS release\nCOPY --from=install /temp/prod/node_modules node_modules\nFROM oven/bun:1 AS other\nCOPY --from=install /wheels wheels\nWORKDIR /srv\nCOPY y z\n").unwrap();
+        let destination =
+            |stage: usize, copy: usize| file.stages[stage].copies[copy].destination.clone();
+        assert_eq!(
+            destination(1, 0).as_deref(),
+            Some("/usr/src/app/node_modules")
+        );
+        assert_eq!(
+            destination(2, 0).as_deref(),
+            Some("/usr/src/app/node_modules")
+        );
+        assert_eq!(destination(3, 0), None, "an image's own WORKDIR is unknown");
+        assert_eq!(destination(3, 1).as_deref(), Some("/srv/z"));
+    }
+
+    #[test]
+    fn heredocs_open_only_in_run_copy_and_add_and_stay_linear() {
+        let file = parse(b"FROM a AS one\nRUN echo $((1<<2))\nFROM b AS two\nRUN cat <<EOF\nFROM never\nEOF\nCOPY x /y\n").unwrap();
+        assert_eq!(file.stages.len(), 2);
+        assert_eq!(file.stages[1].copies.len(), 1);
+        // One RUN opening 40,000 heredocs: the terminator queue stays linear.
+        let mut many = String::from("FROM a\nRUN cat");
+        for i in 0..40_000 {
+            many.push_str(&format!(" <<E{i}"));
+        }
+        many.push('\n');
+        for i in 0..40_000 {
+            many.push_str(&format!("E{i}\n"));
+        }
+        many.push_str("COPY x /y\n");
+        let started = std::time::Instant::now();
+        let file = parse(many.as_bytes()).unwrap();
+        assert_eq!(
+            (file.stages[0].runs.len(), file.stages[0].copies.len()),
+            (1, 1)
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn dockerignore_matching_is_charged() {
+        let rules: Vec<String> = (0..512).map(|i| format!("**/x{i}/**")).collect();
+        let deep = vec!["d"; 60].join("/");
+        let mut units = 0u64;
+        assert_eq!(
+            ignored_within(&rules, deep.as_bytes(), &mut |u| {
+                units += u;
+                true
+            }),
+            Some(false)
+        );
+        assert!(units > 0);
+        assert_eq!(
+            ignored_within(&rules, deep.as_bytes(), &mut |_| false),
+            None
+        );
     }
 
     #[test]

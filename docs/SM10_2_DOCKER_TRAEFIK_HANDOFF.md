@@ -66,7 +66,7 @@ high+ tag.
 | Check | Result |
 | --- | --- |
 | `scripts/run_architecture_oracles.py --ticket SM10.2 --corpus …` | 17 pass, 1 skip. All SM10.2 facts (`frontend_build`, `packages`, both routes, the RUN note) and every forbidden route |
-| Rust `cargo test` | 230 passed; clippy `-D warnings` and fmt clean |
+| Rust `cargo test` | 230 passed at `6ac9504`; 234 after the review repairs. clippy `-D warnings` and fmt clean |
 | New Rust tests | Dockerfile: stages, opaque runs, interpolation, heredocs, escapes, bounds, `.dockerignore`. Worker `dockerfile_stages_packages_and_traefik_routes`: reached stages only, mapping and the ignored path, routes, a container with two services, a named service it lacks, no `traefik.enable`, escape, a missing Dockerfile or target. `hostile_builds_and_labels_stay_fast`: a one-line flow Compose file, a shared Dockerfile with every stage copying every earlier one, and more than 16 proxies |
 | Scaling probe (release) | 100 services 1.9 s, 200 services 3.8 s (linear, about 60k records ×2 runs). At 400 the relation budget drops routes with a note, as designed |
 | `scripts/test_architecture_worker.py` / `test_architecture_protocol.py` | 8 OK / 6 OK |
@@ -76,15 +76,75 @@ high+ tag.
 
 No app source changed, so there was no app build.
 
+## Review
+
+One light fresh review of `6ac9504` found four majors, all repaired. It
+confirmed:
+- no panics;
+- nothing read from outside the repository;
+- no secrets in labels or claims;
+- profile contexts that share a build stay valid.
+
+1. **False image paths.**
+   - Cause: `WORKDIR` reset to `/` at every `FROM`. Bun's official pattern
+     published `/node_modules` for `/usr/src/app/node_modules`.
+   - Repair: a stage based on an earlier stage inherits that stage's final
+     working directory. A stage based on an image starts unknown, so relative
+     destinations are withheld until an absolute `WORKDIR`.
+   - Test: `workdirs_are_inherited_from_stages_and_unknown_after_images`.
+2. **Hostile builds past the 120 s deadline.**
+   - Repairs:
+     - `.dockerignore` matching is charged to a 20M-unit work budget, after
+       which mappings are withheld with a note.
+     - Image paths over 64 segments or 4 KiB are not mapped.
+     - Each image keeps its latest 256 context copies.
+     - At most 64 distinct builds are analyzed per publication.
+     - Heredoc terminators use a queue.
+   - Tests:
+     - `dockerignore_matching_is_charged`;
+     - `heredocs_open_only_in_run_copy_and_add_and_stay_linear` (one `RUN` with
+       40,000 heredocs);
+     - `hostile_builds_and_labels_stay_fast`, which now adds 32 packages at
+       1000-segment paths with 512 ignore rules.
+3. **Note memory.**
+   - Cause: unresolved-router notes multiplied across profile contexts
+     (703 MB).
+   - Repairs:
+     - The Builder keeps at most 256 distinct notes per adapter (budget notes
+       keep room) and counts the rest in `omitted_notes`. This protects every
+       adapter.
+     - Router and opaque-stage notes are given once across contexts.
+   - Test: `notes_are_bounded_and_counted_across_profile_contexts`.
+4. **Traefik constraints.**
+   - Cause: `--providers.docker.constraints` was ignored, so constrained
+     proxies claimed routes Traefik would filter.
+   - Repair: such a proxy claims no routes, with a note. Covered in the main
+     worker test.
+
+Below major, also fixed:
+- `ADD` is never mapped to sources.
+- Heredocs open only in `RUN`/`COPY`/`ADD` words that start with `<<`
+  (`$((1<<2))` no longer swallows later stages).
+- Context sources clamp `..` at the context root.
+
+After the repairs:
+- Rust 234; clippy clean.
+- Oracles: 17 pass.
+- The Swift validator accepts 34/34 dumps.
+- The FastAPI fixture is record-identical.
+
 ## Limits
 
 - **Traefik:** only `traefik.http` routers from Docker labels are read. TCP and
   UDP routers, file or YAML Traefik configuration, middlewares and entrypoint
   rules are not. A provider enabled only in Traefik's own configuration file is
   not recognized.
-- **Stage inheritance:** a stage's `WORKDIR` starts at `/`; working directories
-  inherited from a base stage are not tracked, so relative destinations there
-  may be withheld.
+- **Image working directories:** an image's own `WORKDIR` is unknown, so
+  relative destinations in a stage based on an image are withheld until it sets
+  an absolute `WORKDIR`.
+- **Unreferenced Dockerfiles:** a Dockerfile that no Compose file builds is not
+  yet its own `dockerfile` context (fixture README rule), left to a later
+  ticket.
 - **Source mapping:** single-source, non-glob `COPY` from the context, latest
   copy first. `ADD` URLs and archives are not mapped.
 - **User acceptance (Checkpoint A):** still pending.

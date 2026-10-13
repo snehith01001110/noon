@@ -1098,7 +1098,10 @@ location; claims live in proof steps.
   the project directory, and `target`) names a repository Dockerfile.
   - **Reading:** a bounded reader (`dockerfile.rs`) takes stages, `COPY`/`ADD`
     with `--from`, `WORKDIR`, and `ARG`/`ENV` names. `RUN` is opaque, and
-    heredoc bodies are skipped.
+    heredoc bodies (`RUN`/`COPY`/`ADD` words starting with `<<`) are skipped.
+  - **Working directories:** a stage based on an earlier stage starts in that
+    stage's working directory. A stage based on an image starts in an unknown
+    one, so relative destinations are withheld until an absolute `WORKDIR`.
   - **Stages:** the stages the built stage reaches through `FROM` and
     `COPY --from` are `component`s homed in the context. Each sits under the
     service, by a `contains` relation and an occurrence parent, and is named by
@@ -1106,8 +1109,10 @@ location; claims live in proof steps.
   - **Packaging:** `COPY --from=<stage>` is `packages` from the copying stage, or
     the service, to that stage. Its label is the image destination after
     `WORKDIR`. The claim also gives the source path that destination holds
-    through the built stage's own `COPY`s from the context (path arithmetic,
-    honoring `.dockerignore`).
+    through the built stage's own `COPY`s from the context: path arithmetic,
+    honoring `.dockerignore`. Context sources stay inside the context, `ADD` is
+    never mapped, and mapping is bounded (256 copies, 64-segment paths, a
+    matching budget, 64 distinct builds).
   - **Opaque steps:** a stage with `RUN` gets a `scripted_build_unresolved`
     note.
   - **Not analyzed, with a note:** a build outside the repository, an
@@ -1125,6 +1130,8 @@ location; claims live in proof steps.
     defines (the documented default). A router naming a service the container
     does not define, or a container with several services and a router that
     names none, stays unresolved with a note.
+  - **Constraints:** a proxy with `--providers.docker.constraints` claims no
+    routes, with a note, because constraints are not evaluated.
   - **Scope:** entrypoints are proxy configuration, not entities, and Traefik
     files are not read.
 - **Catalog (`catalog.rs`, version 1):** exact image repositories after Docker

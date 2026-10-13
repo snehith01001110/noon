@@ -304,7 +304,12 @@ fn extend(
     let counts = declarations.counts.get(adapter).copied();
     if counts.is_some() || !notes.is_empty() {
         sort_notes(&mut notes);
-        let omitted_notes = notes.len().saturating_sub(MAX_NOTES) as u64;
+        let omitted_notes = notes.len().saturating_sub(MAX_NOTES) as u64
+            + declarations
+                .omitted_notes
+                .get(adapter)
+                .copied()
+                .unwrap_or(0);
         notes.truncate(MAX_NOTES);
         let (declared, related) = counts.unwrap_or((0, 0));
         let mut record = Coverage {
@@ -593,7 +598,12 @@ fn assemble(
             key(a).cmp(&key(b))
         });
         notes.dedup();
-        let omitted = notes.len().saturating_sub(MAX_NOTES) as u64;
+        let omitted = notes.len().saturating_sub(MAX_NOTES) as u64
+            + declarations
+                .omitted_notes
+                .get(adapter)
+                .copied()
+                .unwrap_or(0);
         notes.truncate(MAX_NOTES);
         let mut record = Coverage {
             id: String::new(),
@@ -2242,6 +2252,10 @@ both-b = ["dep:gated"]
       - traefik.enable=true
       - traefik.http.routers.n.rule=PathPrefix(`/n`)
       - traefik.http.routers.n.service=elsewhere
+  internal:
+    image: traefik:v3
+    command: ["--providers.docker", "--providers.docker.constraints=Label(`tier`,`internal`)"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock"]
   hidden:
     image: example/hidden
     labels:
@@ -2258,7 +2272,7 @@ both-b = ["dep:gated"]
       dockerfile: web/Dockerfile
       target: absent
 "#;
-        let dockerfile = b"FROM node:20 AS deps\nRUN npm ci\nFROM deps AS build\nCOPY web /src\nRUN npm run build\nFROM nginx AS prod\nCOPY web/conf /etc/nginx\nCOPY --from=build /src/dist /usr/share/nginx/html\nCOPY --from=build /src/extra /etc/nginx/extra\nCOPY --from=build /src/secret /etc/nginx/secret\nFROM prod AS test\nCOPY --from=build /src/tests /tests\n";
+        let dockerfile = b"FROM node:20 AS deps\nRUN npm ci\nFROM deps AS build\nCOPY web /src\nRUN npm run build\nFROM nginx AS prod\nCOPY web/conf /etc/nginx\nADD web /opt/web\nCOPY ../../web/conf /etc/up\nCOPY --from=build /src/dist /usr/share/nginx/html\nCOPY --from=build /src/extra /etc/nginx/extra\nCOPY --from=build /src/secret /etc/nginx/secret\nCOPY --from=build /src/added /opt/web/added\nCOPY --from=build /src/up /etc/up/z\nFROM prod AS test\nCOPY --from=build /src/tests /tests\n";
         let p = full_tier(&[
             ("compose.yml", compose),
             ("web/Dockerfile", dockerfile),
@@ -2292,7 +2306,7 @@ both-b = ["dep:gated"]
                 )
             })
             .collect();
-        assert_eq!(packages.len(), 3);
+        assert_eq!(packages.len(), 5);
         let claim = |label: &str| {
             packages
                 .iter()
@@ -2318,6 +2332,15 @@ both-b = ["dep:gated"]
             claim("/etc/nginx/secret"),
             "copies stage build to /etc/nginx/secret"
         );
+        // ADD may unpack archives, so it is never mapped; `..` stays inside the context.
+        assert_eq!(
+            claim("/opt/web/added"),
+            "copies stage build to /opt/web/added"
+        );
+        assert_eq!(
+            claim("/etc/up/z"),
+            "copies stage build to /etc/up/z, which is web/conf/z in the source tree"
+        );
         let routes: Vec<(String, String, Option<String>)> = p
             .relations
             .iter()
@@ -2342,6 +2365,7 @@ both-b = ["dep:gated"]
             "The build of service escape is not a repository path",
             "Service missing builds web/Nope.dockerfile, which is not in the repository",
             "Service untargeted builds a stage that web/Dockerfile does not declare",
+            "internal filters Docker containers with constraints",
         ] {
             assert!(has(expected), "{expected}: {notes:#?}");
         }
@@ -2349,6 +2373,29 @@ both-b = ["dep:gated"]
             !has("Router h"),
             "a service without traefik.enable is not exposed"
         );
+    }
+
+    #[test]
+    fn notes_are_bounded_and_counted_across_profile_contexts() {
+        // Every service has a router that cannot resolve, in 16 profile contexts.
+        let mut compose = String::from("x-labels: &labels\n  traefik.http.services.a.loadbalancer.server.port: \"1\"\n  traefik.http.services.b.loadbalancer.server.port: \"2\"\n");
+        compose.push_str("services:\n  proxy:\n    image: traefik\n    command: [--providers.docker]\n    volumes: [/var/run/docker.sock:/var/run/docker.sock]\n");
+        for p in 0..16 {
+            compose.push_str(&format!("  only{p}:\n    image: x\n    profiles: [p{p}]\n"));
+        }
+        for i in 0..300 {
+            compose.push_str(&format!("  s{i}:\n    image: x\n    labels:\n      <<: *labels\n      traefik.http.routers.r{i}.rule: Path(`/{i}`)\n"));
+        }
+        let p = full_tier(&[("compose.yml", compose.as_bytes())]);
+        let coverage = p.coverage.iter().find(|c| c.adapter == "compose").unwrap();
+        assert_eq!(coverage.notes.len(), 64);
+        // 300 unresolved routers, each noted once across the 17 contexts.
+        assert!(
+            coverage.omitted_notes >= 300 - 64,
+            "{}",
+            coverage.omitted_notes
+        );
+        assert!(coverage.omitted_notes < 600, "{}", coverage.omitted_notes);
     }
 
     #[test]
@@ -2370,11 +2417,18 @@ both-b = ["dep:gated"]
             }
         }
         dockerfile.push_str("COPY . /app\n");
+        // Deep packaged paths against many .dockerignore rules stay bounded.
+        let deep = vec!["d"; 1000].join("/");
+        for stage in 0..32 {
+            dockerfile.push_str(&format!("COPY --from=s{stage} /o /app/{deep}\n"));
+        }
+        let ignore: String = (0..512).map(|i| format!("**/x{i}/**\n")).collect();
         // About 20,000 records, inside the budget; the work is linear in them.
         let started = Instant::now();
         let p = full_tier(&[
             ("compose.yml", compose.as_bytes()),
             ("Dockerfile", dockerfile.as_bytes()),
+            (".dockerignore", ignore.as_bytes()),
         ]);
         let elapsed = started.elapsed();
         assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");

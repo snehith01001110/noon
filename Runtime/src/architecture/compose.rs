@@ -383,6 +383,14 @@ struct Reader<'b, 'a> {
     newlines: std::cell::RefCell<std::collections::HashMap<Vec<u8>, std::rc::Rc<Vec<usize>>>>,
     /// Every directory of the inventory, built on first use.
     directories: std::cell::OnceCell<BTreeSet<Vec<u8>>>,
+    /// `.dockerignore` matching work spent (see [`MAPPING_WORK`]).
+    mapping_work: std::cell::Cell<u64>,
+    /// Unresolved routers already noted, by (service, router), across contexts.
+    noted_routers: BTreeSet<(String, String)>,
+    /// Budget notes already given, by kind.
+    budget_noted: BTreeSet<&'static str>,
+    /// Opaque stages already noted, by (Dockerfile, stage), across services.
+    noted_stages: BTreeSet<(Vec<u8>, usize)>,
 }
 
 impl<'b, 'a> Reader<'b, 'a> {
@@ -803,6 +811,10 @@ pub fn declarations(inventory: &super::inventory::Inventory, budget: Budget) -> 
         images: BTreeMap::new(),
         newlines: Default::default(),
         directories: std::cell::OnceCell::new(),
+        mapping_work: std::cell::Cell::new(0),
+        noted_routers: BTreeSet::new(),
+        budget_noted: BTreeSet::new(),
+        noted_stages: BTreeSet::new(),
     };
     // Compose files by directory, from every regular file of the inventory.
     let mut directories: BTreeMap<Vec<u8>, Vec<Vec<u8>>> = BTreeMap::new();
@@ -1372,58 +1384,122 @@ fn ignore_rules(reader: &Reader, context: &[u8], dockerfile_path: &[u8]) -> Vec<
 
 /// The source path an image path holds through the stage's own `COPY`s from the
 /// build context (the latest copy wins), or None. A path excluded by
-/// `.dockerignore` is not in the image, so it maps to nothing.
+/// A built stage's `COPY` from the build context: its source inside the context
+/// and its image destination. `ADD` (URLs, archives) is never mapped.
+struct ContextCopy {
+    origin: Vec<u8>,
+    destination: String,
+    into_directory: bool,
+    directory: bool,
+}
+
+/// Context copies considered per image (the latest first).
+const MAX_CONTEXT_COPIES: usize = 256;
+/// Image paths longer or deeper than this are not mapped to sources.
+const MAX_IMAGE_PATH: usize = 4096;
+const MAX_IMAGE_DEPTH: usize = 64;
+/// Distinct image analyses per publication.
+const MAX_IMAGES: usize = 64;
+/// `.dockerignore` matching work per publication (pattern × path segments).
+const MAPPING_WORK: u64 = 20_000_000;
+
+/// A source inside the build context. BuildKit keeps sources inside it, so `..`
+/// stops at the context root.
+fn context_path(context: &[u8], source: &str) -> Option<Vec<u8>> {
+    if source.contains('$') || source.contains("://") || source.contains(['*', '?', '[']) {
+        return None;
+    }
+    let mut parts: Vec<&str> = Vec::new();
+    for part in source.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                parts.pop();
+            }
+            p => parts.push(p),
+        }
+    }
+    let relative = parts.join("/");
+    Some(if relative.is_empty() {
+        context.to_vec()
+    } else {
+        super::packages::join(context, relative.as_bytes())
+    })
+}
+
+fn context_copies(reader: &Reader, stage: &Stage, context: &[u8]) -> Vec<ContextCopy> {
+    stage
+        .copies
+        .iter()
+        .rev()
+        .filter(|copy| copy.from.is_none() && !copy.add)
+        .filter_map(|copy| {
+            let [source] = copy.sources.as_slice() else {
+                return None;
+            };
+            let origin = context_path(context, source)?;
+            Some(ContextCopy {
+                directory: reader.is_directory(&origin),
+                destination: copy.destination.clone()?,
+                into_directory: copy.into_directory,
+                origin,
+            })
+        })
+        .take(MAX_CONTEXT_COPIES)
+        .collect()
+}
+
+/// The source path an image path holds through the built stage's context
+/// copies (the latest wins), or None. A path `.dockerignore` excludes is not in
+/// the image, so it maps to nothing; so does one past the matching budget.
 fn source_path(
     reader: &Reader,
-    stage: &Stage,
+    copies: &[ContextCopy],
     context: &[u8],
     rules: &[String],
     image: &str,
 ) -> Option<Vec<u8>> {
-    for copy in stage.copies.iter().rev() {
-        let (None, Some(destination), [source]) =
-            (&copy.from, &copy.destination, copy.sources.as_slice())
-        else {
-            continue;
-        };
-        if source.contains(['*', '?', '[']) {
-            continue;
-        }
-        let Some(origin) = repo_path(context, source) else {
-            continue;
-        };
-        let is_directory = reader.is_directory(&origin);
-        let candidate = if is_directory {
+    if image.len() > MAX_IMAGE_PATH || image.split('/').count() > MAX_IMAGE_DEPTH {
+        return None;
+    }
+    for copy in copies {
+        let destination = copy.destination.as_str();
+        let candidate = if copy.directory {
             let rest = if image == destination {
                 Some("")
             } else {
                 image
-                    .strip_prefix(destination.as_str())
+                    .strip_prefix(destination)
                     .filter(|rest| rest.starts_with('/') || destination == "/")
             };
             rest.map(|rest| {
                 let rest = rest.trim_start_matches('/');
-                match (origin.is_empty(), rest.is_empty()) {
+                match (copy.origin.is_empty(), rest.is_empty()) {
                     (true, _) => rest.as_bytes().to_vec(),
-                    (false, true) => origin.clone(),
-                    (false, false) => [origin.as_slice(), b"/", rest.as_bytes()].concat(),
+                    (false, true) => copy.origin.clone(),
+                    (false, false) => [copy.origin.as_slice(), b"/", rest.as_bytes()].concat(),
                 }
             })
         } else {
-            let base = String::from_utf8_lossy(file_name(&origin)).into_owned();
+            let base = String::from_utf8_lossy(file_name(&copy.origin)).into_owned();
             let target = if copy.into_directory {
                 dockerfile::absolute(destination, &base)
             } else {
-                destination.clone()
+                destination.to_owned()
             };
-            (image == target).then(|| origin.clone())
+            (image == target).then(|| copy.origin.clone())
         };
         if let Some(candidate) = candidate {
             let relative = candidate
                 .strip_prefix(context)
                 .map(|r| r.strip_prefix(b"/").unwrap_or(r))
                 .unwrap_or(&candidate);
-            return (!dockerfile::ignored(rules, relative)).then_some(candidate);
+            let ignored = dockerfile::ignored_within(rules, relative, &mut |units| {
+                let spent = reader.mapping_work.get().saturating_add(units);
+                reader.mapping_work.set(spent);
+                spent <= MAPPING_WORK
+            })?;
+            return (!ignored).then_some(candidate);
         }
     }
     None
@@ -1465,6 +1541,7 @@ fn analyze_image(
         }
     }
     let rules = ignore_rules(reader, context, path);
+    let copies = context_copies(reader, &parsed.stages[built], context);
     let mut packages = Vec::new();
     'stages: for &index in &reachable {
         let stage = &parsed.stages[index];
@@ -1481,7 +1558,7 @@ fn analyze_image(
             }
             let mapped = match (&copy.destination, index == built) {
                 (Some(destination), true) => {
-                    source_path(reader, stage, context, &rules, destination)
+                    source_path(reader, &copies, context, &rules, destination)
                 }
                 _ => None,
             };
@@ -1549,11 +1626,28 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
     let key = (path.clone(), build.target.clone(), context.clone());
     let image = match reader.images.get(&key) {
         Some(known) => known.clone(),
+        None if reader.images.len() >= MAX_IMAGES => {
+            if reader.budget_noted.insert("images") {
+                reader.note(
+                    "analysis_budget",
+                    format!("More than {MAX_IMAGES} distinct builds; the rest are not analyzed."),
+                    file,
+                );
+            }
+            return;
+        }
         None => {
             let image = parsed.built(build.target.as_deref()).map(|built| {
                 std::rc::Rc::new(analyze_image(reader, &parsed, built, &context, &path))
             });
             reader.images.insert(key, image.clone());
+            if reader.mapping_work.get() > MAPPING_WORK && reader.budget_noted.insert("mapping") {
+                reader.note(
+                    "analysis_budget",
+                    "Some image paths are not mapped to sources: the .dockerignore matching budget is spent.".into(),
+                    file,
+                );
+            }
             image
         }
     };
@@ -1642,7 +1736,7 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
         let Some(source) = entity_of.get(&index) else {
             continue;
         };
-        if !stage.runs.is_empty() {
+        if !stage.runs.is_empty() && reader.noted_stages.insert((path.clone(), index)) {
             let which = match &stage.name {
                 Some(name) => format!("stage {name}"),
                 None => format!("unnamed stage {index}"),
@@ -1790,10 +1884,23 @@ fn declare_routes(reader: &mut Reader, scene: &Scene) {
     }
     // Each container's routers, once per context.
     let tables: Vec<Vec<Router>> = scene.services.iter().map(|s| routers(s)).collect();
-    let mut unresolved_noted = BTreeSet::new();
     for (proxy, flag_site) in proxies.into_iter().take(MAX_PROXIES) {
         let proxy_id = service_id(scene, &proxy.name);
         if !reader.b.entity_ids.contains(&proxy_id) {
+            continue;
+        }
+        // Constraints filter which containers this proxy serves; they are not
+        // evaluated, so no route is claimed for it.
+        if proxy.command.iter().any(|(word, _)| {
+            word.to_ascii_lowercase()
+                .starts_with("--providers.docker.constraints")
+        }) {
+            reader.note_about(
+                "unresolved_destination",
+                format!("{} filters Docker containers with constraints, which are not evaluated; no routes are claimed.", proxy.name),
+                flag_site.file,
+                &proxy_id,
+            );
             continue;
         }
         let exposed_by_default = !proxy.command.iter().any(|(word, _)| {
@@ -1829,7 +1936,10 @@ fn declare_routes(reader: &mut Reader, scene: &Scene) {
             }
             for router in table {
                 let Ok(port) = router.resolved else {
-                    if unresolved_noted.insert((target.name.as_str(), router.name)) {
+                    if reader
+                        .noted_routers
+                        .insert((target.name.clone(), router.name.to_owned()))
+                    {
                         reader.note_about(
                             "unresolved_destination",
                             format!("Router {} of {} does not name one Traefik service this container defines; its route is not resolved.", router.name, target.name),
