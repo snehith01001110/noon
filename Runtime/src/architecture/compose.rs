@@ -35,17 +35,29 @@ use std::collections::{BTreeMap, BTreeSet};
 pub const ADAPTER: &str = "compose";
 pub const VERSION: u64 = 1;
 
+/// Compose's own lookup order (compose-go `DefaultFileNames`).
 const DEFAULT_NAMES: [&str; 4] = [
     "compose.yaml",
     "compose.yml",
-    "docker-compose.yaml",
     "docker-compose.yml",
+    "docker-compose.yaml",
+];
+/// The override paired with any default file: the first present
+/// (compose-go `DefaultOverrideFileNames`).
+const OVERRIDE_NAMES: [&str; 4] = [
+    "compose.override.yml",
+    "compose.override.yaml",
+    "docker-compose.override.yml",
+    "docker-compose.override.yaml",
 ];
 /// Profile contexts per Compose context.
 const MAX_PROFILES: usize = 16;
 const MAX_SERVICES: usize = 1000;
 const MAX_PORTS: usize = 64;
 const MAX_ENVIRONMENT: usize = 512;
+const MAX_DEPENDENCIES: usize = 512;
+const MAX_NETWORKS: usize = 64;
+const MAX_ALIASES: usize = 64;
 /// Variable-name segments that make a bare value an address.
 const ADDRESS_SEGMENTS: [&str; 11] = [
     "HOST", "HOSTNAME", "ADDR", "ADDRESS", "SERVER", "URL", "URI", "ENDPOINT", "DSN", "BROKER",
@@ -245,6 +257,10 @@ fn address_key(key: &str) -> bool {
 
 fn address(key: &str, value: &str) -> Address {
     let masked = mask(value);
+    // A list of hosts (`a:1,b:2`, `http://a http://b`) names no single destination.
+    if masked.contains(',') || masked.trim().contains(char::is_whitespace) {
+        return Address::Other;
+    }
     if let Some(i) = masked.find("://") {
         let scheme = &masked[..i];
         let valid_scheme = !scheme.is_empty()
@@ -492,22 +508,24 @@ impl<'b, 'a> Reader<'b, 'a> {
                     if reset || replace {
                         service.depends.clear();
                     }
-                    if let Some(items) = value.seq() {
-                        for item in items {
-                            if let Some(dependency) = scalar(item) {
-                                service
-                                    .depends
-                                    .insert(dependency.to_owned(), (None, Site { file, at: item.at }));
-                            }
+                    let entries: Vec<(&Node, Option<String>)> = match (value.seq(), value.map()) {
+                        (Some(items), _) => items.iter().map(|item| (item, None)).collect(),
+                        (_, Some(map)) => map
+                            .iter()
+                            .map(|(key, options)| {
+                                (key, options.get("condition").and_then(scalar).map(str::to_owned))
+                            })
+                            .collect(),
+                        _ => Vec::new(),
+                    };
+                    for (key, condition) in entries {
+                        let Some(dependency) = scalar(key) else { continue };
+                        if service.depends.len() >= MAX_DEPENDENCIES && !service.depends.contains_key(dependency) {
+                            continue;
                         }
-                    } else if let Some(map) = value.map() {
-                        for (dependency, options) in map {
-                            let Some(dependency) = dependency.str() else { continue };
-                            let condition = options.get("condition").and_then(scalar).map(str::to_owned);
-                            service
-                                .depends
-                                .insert(dependency.to_owned(), (condition, Site { file, at: key_at_of(map, dependency) }));
-                        }
+                        service
+                            .depends
+                            .insert(dependency.to_owned(), (condition, Site { file, at: key.at }));
                     }
                 }
                 "networks" => {
@@ -520,20 +538,24 @@ impl<'b, 'a> Reader<'b, 'a> {
                     } else {
                         service.networks.get_or_insert_with(BTreeMap::new)
                     };
-                    if let Some(items) = value.seq() {
-                        for item in items {
-                            if let Some(network) = scalar(item) {
-                                networks.entry(network.to_owned()).or_default();
-                            }
+                    let entries: Vec<(&Node, Option<&Node>)> = match (value.seq(), value.map()) {
+                        (Some(items), _) => items.iter().map(|item| (item, None)).collect(),
+                        (_, Some(map)) => map.iter().map(|(key, options)| (key, Some(options))).collect(),
+                        _ => Vec::new(),
+                    };
+                    for (key, options) in entries {
+                        let Some(network) = scalar(key) else { continue };
+                        if networks.len() >= MAX_NETWORKS && !networks.contains_key(network) {
+                            continue;
                         }
-                    } else if let Some(map) = value.map() {
-                        for (network, options) in map {
-                            let Some(network) = network.str() else { continue };
-                            let aliases = networks.entry(network.to_owned()).or_default();
-                            for alias in options.get("aliases").and_then(Node::seq).unwrap_or_default() {
-                                if let Some(alias) = scalar(alias) {
-                                    aliases.insert(alias.to_ascii_lowercase());
-                                }
+                        let aliases = networks.entry(network.to_owned()).or_default();
+                        let declared = options.and_then(|o| o.get("aliases")).and_then(Node::seq);
+                        for alias in declared.unwrap_or_default() {
+                            if aliases.len() >= MAX_ALIASES {
+                                break;
+                            }
+                            if let Some(alias) = scalar(alias) {
+                                aliases.insert(alias.to_ascii_lowercase());
                             }
                         }
                     }
@@ -547,13 +569,6 @@ impl<'b, 'a> Reader<'b, 'a> {
             }
         }
     }
-}
-
-/// The key offset of `name` in a mapping.
-fn key_at_of(map: &[(Node, Node)], name: &str) -> usize {
-    map.iter()
-        .find(|(k, _)| k.str() == Some(name))
-        .map_or(0, |(k, _)| k.at)
 }
 
 /// A `ports` entry as written, or the long syntax as `[ip:]published:target[/protocol]`.
@@ -634,15 +649,16 @@ pub fn declarations(inventory: &super::inventory::Inventory, budget: Budget) -> 
             .iter()
             .map(|n| in_dir(n))
             .find(|p| paths.contains(p));
-        let override_file = base.as_ref().and_then(|base| {
-            let base_name = String::from_utf8_lossy(file_name(base)).into_owned();
-            let (stem, extension) = base_name.rsplit_once('.')?;
-            let other = if extension == "yaml" { "yml" } else { "yaml" };
-            [extension, other]
+        let override_file = base.as_ref().and_then(|_| {
+            OVERRIDE_NAMES
                 .iter()
-                .map(|e| in_dir(&format!("{stem}.override.{e}")))
+                .map(|n| in_dir(n))
                 .find(|p| paths.contains(p))
         });
+        // The first directory in path order with a default file holds the default
+        // context, even when that file cannot be read.
+        let claims_default = base.is_some() && !default_taken;
+        default_taken |= claims_default;
         let mut groups: Vec<(Vec<Vec<u8>>, bool)> = Vec::new();
         if let Some(base) = &base {
             groups.push((
@@ -711,8 +727,7 @@ pub fn declarations(inventory: &super::inventory::Inventory, budget: Budget) -> 
             } else {
                 format!("f.{}", b64(&inputs[0]))
             };
-            let is_default = is_base && !default_taken;
-            default_taken |= is_default;
+            let is_default = is_base && claims_default;
             projects.push(Project {
                 local,
                 name: names.join(" + "),
@@ -736,6 +751,8 @@ struct Scene<'p> {
     id: String,
     local: String,
     services: Vec<&'p Service>,
+    /// The services' names, for constant-time lookups.
+    names: BTreeSet<&'p str>,
 }
 
 fn emit(reader: &mut Reader, projects: &[Project]) {
@@ -800,10 +817,12 @@ fn emit(reader: &mut Reader, projects: &[Project]) {
                     s.profiles.is_empty() || profile.is_some_and(|p| s.profiles.contains(p))
                 })
                 .collect();
+            let names = services.iter().map(|s| s.name.as_str()).collect();
             scenes.push(Scene {
                 id,
                 local,
                 services,
+                names,
             });
         }
     }
@@ -927,7 +946,7 @@ fn declare_ports(reader: &mut Reader, scene: &Scene, service: &Service) {
 fn declare_ordering(reader: &mut Reader, scene: &Scene, service: &Service) {
     let source = service_id(scene, &service.name);
     for (dependency, (condition, site)) in &service.depends {
-        if dependency == &service.name || !scene.services.iter().any(|s| &s.name == dependency) {
+        if dependency == &service.name || !scene.names.contains(dependency.as_str()) {
             continue;
         }
         let target = service_id(scene, dependency);
@@ -1138,6 +1157,14 @@ mod tests {
         assert_eq!(address("TZ", "Europe/London"), Address::Other);
         assert_eq!(address("SQLITE_URL", "sqlite:///data.db"), Address::Other);
         assert_eq!(address("PRICE", "$$5"), Address::Other);
+        assert_eq!(
+            address("KAFKA_BROKERS", "kafka1:9092,kafka2:9092"),
+            Address::Other
+        );
+        assert_eq!(
+            address("UPSTREAM_URLS", "http://a:1 http://b:2"),
+            Address::Other
+        );
     }
 
     #[test]

@@ -1038,8 +1038,11 @@ location; claims live in proof steps.
   `swiftpm`, `xcode`, `npm`, `python`, `go`, `dockerfile`, `traefik`.
 - `inputs` are paths in declared merge order: not sorted, unique, at most 64.
   For example, Compose's default context is the first of `compose.yaml`,
-  `compose.yml`, `docker-compose.yaml` and `docker-compose.yml`, then its
-  `*.override.*`. Other Compose files are separate, unpaired contexts.
+  `compose.yml`, `docker-compose.yml` and `docker-compose.yaml` (Compose's own
+  lookup order), then the first of `compose.override.yml`,
+  `compose.override.yaml`, `docker-compose.override.yml` and
+  `docker-compose.override.yaml`. Other Compose files are separate, unpaired
+  contexts.
 - `profiles` are active profile names, matching `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`.
   At most 16, sorted and unique. The default context has none.
 - `parent_id` nests contexts, for example Skaffold → Kustomize. It must be
@@ -1052,9 +1055,10 @@ location; claims live in proof steps.
 
 **Compose adapter (SM10.1).**
 - **Contexts:** per directory, a default context of the first default file
-  plus its `<stem>.override.yaml|yml`; every other `compose.*.y(a)ml` or
-  `docker-compose.*.y(a)ml` file is its own context. Only the first directory in
-  path order has `is_default: true`. Each profile declared there is a further
+  plus the first override file, in the order above; every other
+  `compose.*.y(a)ml` or `docker-compose.*.y(a)ml` file is its own context. Only
+  the first directory in path order with a default file has `is_default: true`,
+  and it keeps that claim even when its file cannot be read. Each profile declared there is a further
   context with `profiles: [p]`: the profile-less services plus that profile's.
 - **Merge subset (override onto base):**
   - `image`, `container_name`, `network_mode` and `profiles` replace;
@@ -1076,14 +1080,16 @@ location; claims live in proof steps.
     or a network alias). More than one gives an `ambiguous_host` note; an
     interpolated host gives an `unresolved_destination` note.
   - A bare value counts only under an address-like variable name (`*_HOST`,
-    `*_URL`, `*_ADDR`, …).
+    `*_URL`, `*_ADDR`, …). A list of hosts (with a comma or whitespace) names no
+    single destination.
   - `network_mode` services are not resolved.
 - **Never read or substituted:** interpolation (`${VAR:-default}` stays
   symbolic), `env_file` and `.env` files. Values never enter the publication.
 - **Bounds:**
   - Files over 1 MiB, nesting deeper than 64, more than 200,000 nodes, or more
-    than 50,000 nodes copied for anchors and aliases withhold that file, and
-    with it its context, with a note.
+    than 50,000 nodes or 4 MiB of text copied for anchors and aliases withhold
+    that file, and with it its context, with a note. Parsing is linear in the
+    input.
   - A malformed service, field or entry withholds only that claim.
 - **Catalog (`catalog.rs`, version 1):** exact image repositories after Docker
   Hub normalization: `postgres`, `mysql`, `mongo` and `redis` give a

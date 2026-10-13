@@ -2152,6 +2152,69 @@ both-b = ["dep:gated"]
     }
 
     #[test]
+    fn compose_lookup_order_default_claim_and_citations() {
+        let source = "x-doc: |\n  éééé déjà vu ünïcödé\nservices:\n  api:\n    image: example/api\n    environment:\n      DB_HOST: db\n  db:\n    image: postgres\n";
+        let p = full_tier(&[
+            // The fixture's root compose.yml is replaced by an unreadable one.
+            ("compose.yml", b"services: [\n"),
+            ("sub/compose.yml", source.as_bytes()),
+            (
+                "sub/docker-compose.override.yml",
+                b"services:\n  db:\n    ports: [\"5432:5432\"]\n",
+            ),
+            (
+                "other/docker-compose.yaml",
+                b"services:\n  a:\n    image: redis\n",
+            ),
+            (
+                "other/docker-compose.yml",
+                b"services:\n  b:\n    image: redis\n",
+            ),
+        ]);
+        // The root claims the default even though its file is not read.
+        assert!(p.contexts.iter().all(|c| !c.is_default));
+        // Any override name pairs with the default file; docker-compose.yml wins.
+        let sub = context_named(&p, "sub/compose.yml + sub/docker-compose.override.yml");
+        assert_eq!(homed(&p, sub, "db").kind, EntityKind::Datastore);
+        assert!(p
+            .entities
+            .iter()
+            .any(|e| e.kind == EntityKind::Ingress
+                && e.context_id.as_deref() == Some(sub.id.as_str())));
+        let other = context_named(&p, "other/docker-compose.yml");
+        homed(&p, other, "b");
+        context_named(&p, "other/docker-compose.yaml");
+        // Citations after a non-ASCII block scalar name the right line.
+        let endpoint = p
+            .relations
+            .iter()
+            .find(|r| {
+                r.family == Family::ConfiguredEndpoint
+                    && r.context_id.as_deref() == Some(sub.id.as_str())
+            })
+            .unwrap();
+        let evidence = p
+            .evidence
+            .iter()
+            .find(|e| e.id == endpoint.proof[0].evidence_id)
+            .unwrap();
+        assert_eq!(
+            &source.as_bytes()[evidence.start as usize..evidence.end as usize],
+            b"      DB_HOST: db"
+        );
+        let db = homed(&p, sub, "db");
+        let first = p
+            .evidence
+            .iter()
+            .find(|e| e.id == db.proof[0].evidence_id)
+            .unwrap();
+        assert_eq!(
+            &source.as_bytes()[first.start as usize..first.end as usize],
+            b"  db:"
+        );
+    }
+
+    #[test]
     fn a_spent_budget_drops_arrows_before_services() {
         let (_temp, root) = fixture();
         fs::write(

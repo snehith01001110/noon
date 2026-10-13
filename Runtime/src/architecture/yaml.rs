@@ -3,10 +3,11 @@
 //! byte offset where it starts, so claims can cite the line that declares them.
 //!
 //! Limits: the caller caps input at [`MAX_INPUT`]; nesting deeper than
-//! [`MAX_DEPTH`] (aliases included), more than [`MAX_NODES`] nodes, or more than
-//! [`MAX_ALIAS_NODES`] nodes copied for anchors and aliases rejects the whole file,
-//! so an alias bomb costs at most those bounds. Tags are kept as text and never resolved; nothing is
-//! evaluated.
+//! [`MAX_DEPTH`] (aliases included), more than [`MAX_NODES`] nodes, or copying more
+//! than [`MAX_ALIAS_NODES`] nodes or [`MAX_ALIAS_BYTES`] bytes of text for anchors
+//! and aliases rejects the whole file, so an alias bomb costs at most those
+//! bounds. Work is linear in the input. Tags are kept as text and never resolved;
+//! nothing is evaluated.
 
 use yaml_rust2::parser::{Event, Parser};
 use yaml_rust2::scanner::TScalarStyle;
@@ -15,6 +16,8 @@ pub const MAX_INPUT: usize = 1024 * 1024;
 pub const MAX_DEPTH: usize = 64;
 pub const MAX_NODES: usize = 200_000;
 pub const MAX_ALIAS_NODES: usize = 50_000;
+/// Scalar text copied for anchors and aliases.
+pub const MAX_ALIAS_BYTES: usize = 4 * MAX_INPUT;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Value {
@@ -35,6 +38,8 @@ pub struct Node {
     size: usize,
     /// Nesting below this node (0 for a scalar).
     depth: usize,
+    /// Scalar text in this subtree, keys included.
+    bytes: usize,
 }
 
 impl Node {
@@ -99,6 +104,8 @@ enum Frame {
     },
     Map {
         entries: Vec<(Node, Node)>,
+        /// Text keys seen so far, so a repeated key is found in constant time.
+        keys: std::collections::HashSet<String>,
         key: Option<Node>,
         at: usize,
         anchor: usize,
@@ -106,32 +113,66 @@ enum Frame {
     },
 }
 
-/// Converts the parser's character index to a byte offset.
-struct Offsets(Option<Vec<usize>>);
+/// Converts the parser's position to a byte offset. `yaml-rust2` counts lines
+/// exactly (`\r\n`, `\r` and `\n` are breaks) and columns in characters, except
+/// on block-scalar content lines, where it counts bytes; no node starts on such a
+/// line. So the offset is the line's start plus the column's characters. The last
+/// non-ASCII line's character table is kept: events arrive in order, so the work
+/// stays linear.
+struct Offsets<'t> {
+    text: &'t str,
+    starts: Vec<usize>,
+    /// Whether each line is ASCII, so a lookup never rescans a long line.
+    ascii: Vec<bool>,
+    cached: Option<(usize, Vec<usize>)>,
+}
 
-impl Offsets {
-    fn new(source: &str) -> Offsets {
-        if source.is_ascii() {
-            Offsets(None)
-        } else {
-            Offsets(Some(
-                source
-                    .char_indices()
-                    .map(|(i, _)| i)
-                    .chain([source.len()])
-                    .collect(),
-            ))
+impl<'t> Offsets<'t> {
+    fn new(text: &'t str) -> Offsets<'t> {
+        let bytes = text.as_bytes();
+        let mut starts = vec![0];
+        let mut ascii = vec![true];
+        let mut i = 0;
+        while i < bytes.len() {
+            match bytes[i] {
+                b'\r' if bytes.get(i + 1) == Some(&b'\n') => {
+                    starts.push(i + 2);
+                    ascii.push(true);
+                    i += 2;
+                    continue;
+                }
+                b'\r' | b'\n' => {
+                    starts.push(i + 1);
+                    ascii.push(true);
+                }
+                b if !b.is_ascii() => *ascii.last_mut().expect("one per line") = false,
+                _ => {}
+            }
+            i += 1;
+        }
+        Offsets {
+            text,
+            starts,
+            ascii,
+            cached: None,
         }
     }
 
-    fn byte(&self, char_index: usize) -> usize {
-        match &self.0 {
-            None => char_index,
-            Some(table) => table
-                .get(char_index)
-                .copied()
-                .unwrap_or_else(|| *table.last().unwrap_or(&0)),
+    /// The byte offset of 1-based `line`, 0-based character `column`.
+    fn byte(&mut self, line: usize, column: usize) -> usize {
+        let Some(&start) = self.starts.get(line.saturating_sub(1)) else {
+            return self.text.len();
+        };
+        let end = self.starts.get(line).copied().unwrap_or(self.text.len());
+        let content = &self.text[start..end];
+        if self.ascii[line - 1] {
+            return start + column.min(content.len());
         }
+        if self.cached.as_ref().is_none_or(|(l, _)| *l != line) {
+            self.cached = Some((line, content.char_indices().map(|(i, _)| i).collect()));
+        }
+        let table = &self.cached.as_ref().expect("set above").1;
+        start + table.get(column).copied().unwrap_or(content.len())
     }
 }
 
@@ -147,12 +188,13 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
     let text = std::str::from_utf8(source).map_err(|_| fail(1, "the file is not UTF-8"))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let shift = source.len() - text.len();
-    let offsets = Offsets::new(text);
+    let mut offsets = Offsets::new(text);
     let mut parser = Parser::new_from_str(text);
     let mut stack: Vec<Frame> = Vec::new();
     let mut anchors: std::collections::HashMap<usize, Node> = std::collections::HashMap::new();
     let mut nodes = 0usize;
     let mut copied = 0usize;
+    let mut copied_bytes = 0usize;
     let mut root: Option<Node> = None;
     let mut duplicate_keys = Vec::new();
     let mut started = false;
@@ -160,7 +202,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
         let (event, mark) = parser
             .next_token()
             .map_err(|e| fail(e.marker().line(), "the file is not valid YAML"))?;
-        let at = shift + offsets.byte(mark.index());
+        let at = shift + offsets.byte(mark.line(), mark.col());
         let line = mark.line();
         let tag_text = |tag: Option<yaml_rust2::parser::Tag>| tag.map(|t| t.suffix);
         let is_seq = matches!(&event, Event::SequenceStart(..));
@@ -199,9 +241,13 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                     return Err(fail(line, "the file is nested too deeply"));
                 }
                 copied += target.size;
+                copied_bytes += target.bytes;
                 nodes += target.size;
                 if copied > MAX_ALIAS_NODES {
                     return Err(fail(line, "aliases expand to too many nodes"));
+                }
+                if copied_bytes > MAX_ALIAS_BYTES {
+                    return Err(fail(line, "aliases expand to too much text"));
                 }
                 if nodes > MAX_NODES {
                     return Err(fail(line, "the file has too many nodes"));
@@ -216,6 +262,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                     return Err(fail(line, "the file has too many nodes"));
                 }
                 let plain = matches!(style, TScalarStyle::Plain);
+                let bytes = value.len();
                 Some((
                     Node {
                         value: Value::Scalar(value, plain),
@@ -223,6 +270,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                         tag: tag_text(tag),
                         size: 1,
                         depth: 0,
+                        bytes,
                     },
                     anchor,
                 ))
@@ -246,6 +294,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                 } else {
                     Frame::Map {
                         entries: Vec::new(),
+                        keys: std::collections::HashSet::new(),
                         key: None,
                         at,
                         anchor,
@@ -263,6 +312,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                 }) => {
                     let size = 1 + items.iter().map(|n| n.size).sum::<usize>();
                     let depth = 1 + items.iter().map(|n| n.depth).max().unwrap_or(0);
+                    let bytes = items.iter().map(|n| n.bytes).sum::<usize>();
                     Some((
                         Node {
                             value: Value::Seq(items),
@@ -270,6 +320,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                             tag,
                             size,
                             depth,
+                            bytes,
                         },
                         anchor,
                     ))
@@ -279,12 +330,17 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
             Event::MappingEnd => match stack.pop() {
                 Some(Frame::Map {
                     entries,
+                    keys: _,
                     key: None,
                     at,
                     anchor,
                     tag,
                 }) => {
                     let size = 1 + entries.iter().map(|(k, v)| k.size + v.size).sum::<usize>();
+                    let bytes = entries
+                        .iter()
+                        .map(|(k, v)| k.bytes + v.bytes)
+                        .sum::<usize>();
                     let depth = 1 + entries
                         .iter()
                         .map(|(k, v)| k.depth.max(v.depth))
@@ -297,6 +353,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                             tag,
                             size,
                             depth,
+                            bytes,
                         },
                         anchor,
                     ))
@@ -310,8 +367,12 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
         if anchor > 0 {
             // Keeping an anchor copies its subtree, so it is charged like an alias.
             copied += node.size;
+            copied_bytes += node.bytes;
             if copied > MAX_ALIAS_NODES {
                 return Err(fail(line, "aliases expand to too many nodes"));
+            }
+            if copied_bytes > MAX_ALIAS_BYTES {
+                return Err(fail(line, "aliases expand to too much text"));
             }
             anchors.insert(anchor, node.clone());
         }
@@ -322,13 +383,12 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
                 }
             }
             Some(Frame::Seq { items, .. }) => items.push(node),
-            Some(Frame::Map { entries, key, .. }) => match key.take() {
+            Some(Frame::Map {
+                entries, keys, key, ..
+            }) => match key.take() {
                 None => *key = Some(node),
                 Some(k) => {
-                    let repeated = k.str().is_some()
-                        && entries
-                            .iter()
-                            .any(|(e, _)| e.str().is_some() && e.str() == k.str());
+                    let repeated = k.str().is_some_and(|text| !keys.insert(text.to_owned()));
                     if repeated {
                         duplicate_keys.push(k.at);
                     } else {
@@ -367,13 +427,14 @@ pub fn merge_keys(node: &mut Node) {
                 Value::Seq(items) => items.into_iter().filter(|n| n.map().is_some()).collect(),
                 Value::Scalar(..) => Vec::new(),
             };
+            let mut present: std::collections::HashSet<String> = entries
+                .iter()
+                .filter_map(|(k, _)| k.str().map(str::to_owned))
+                .collect();
             for source in sources {
                 if let Value::Map(inherited) = source.value {
                     for (k, v) in inherited {
-                        let present = entries
-                            .iter()
-                            .any(|(e, _)| e.str().is_some() && e.str() == k.str());
-                        if !present {
+                        if k.str().is_none_or(|text| present.insert(text.to_owned())) {
                             entries.push((k, v));
                         }
                     }
@@ -420,6 +481,47 @@ mod tests {
         assert!(parse(&vec![b'a'; MAX_INPUT + 1]).is_err());
         assert!(parse(b"a: [1, 2\n").is_err());
         assert!(parse(b"a: *missing\n").is_err());
+    }
+
+    #[test]
+    fn large_aliased_text_and_many_keys_stay_bounded() {
+        // One large scalar aliased many times: the copies are charged by bytes.
+        let mut source = format!("a: &a \"{}\"\nb: [", "x".repeat(600_000));
+        source.push_str(&vec!["*a"; 20].join(", "));
+        source.push_str("]\n");
+        let error = parse(source.as_bytes()).err().unwrap();
+        assert!(error.reason.contains("too much text"), "{error:?}");
+        // Well under the byte cap is fine.
+        assert!(parse(b"a: &a \"small\"\nb: [*a, *a, *a]\n").is_ok());
+        // A mapping with 80,000 keys (half repeated) parses in linear time.
+        let mut many = String::from("{");
+        for i in 0..80_000 {
+            many.push_str(&format!("k{}: 1, ", i % 40_000));
+        }
+        many.push_str("}\n");
+        let started = std::time::Instant::now();
+        let doc = parse(many.as_bytes()).unwrap();
+        assert_eq!(doc.duplicate_keys.len(), 40_000);
+        assert_eq!(doc.root.unwrap().map().unwrap().len(), 40_000);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn offsets_survive_non_ascii_block_scalars_and_line_breaks() {
+        let source = "x-doc: |\n  éééé déjà vu\n  ünïcödé\nservices:\r\n  db:\r    image: é\n";
+        let root = parse(source.as_bytes()).unwrap().root.unwrap();
+        assert!(root.get("services").is_some(), "{root:?}");
+        let (key, services) = root.entry("services").unwrap();
+        assert_eq!(&source[key.at..key.at + 8], "services");
+        let (db, value) = services.map().unwrap()[0].clone();
+        assert_eq!(&source[db.at..db.at + 2], "db");
+        let image = value.entry("image").unwrap();
+        assert_eq!(&source[image.0.at..image.0.at + 5], "image");
+        assert_eq!(&source[image.1.at..image.1.at + 2], "é");
     }
 
     #[test]
