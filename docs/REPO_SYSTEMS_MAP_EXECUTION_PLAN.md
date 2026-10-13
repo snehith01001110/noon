@@ -978,7 +978,16 @@ single-service default; multiple services stay unresolved.
 arithmetic, build step labeled opaque); proxy → backend and proxy → adminer;
 a second service on the same container stays unresolved.
 
-#### SM11 — FastAPI code-level slice
+#### SM11 — FastAPI code-level slice — **complete**
+
+Delivered October 13 ([handoff](SM11_FASTAPI_HANDOFF.md)):
+- **Binding:** a bounded, deterministic Python binding layer.
+- **FastAPI:** registration with literal prefixes and settings conditions.
+- **Serving and settings:** serving through the image mapping, and settings
+  binds.
+
+Checkpoint A's automated work is complete; the user's acceptance is pending.
+
 
 **Result:** focusing the backend shows its registration tree, served frontend
 and settings-bound database engine with source proof. **Depends on:** SM10.

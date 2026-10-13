@@ -190,6 +190,11 @@ It found three new majors in the repair code, all fixed:
    (400 services × 3,000 served directories, 5,000 stacked validators), 0.5 s in
    release.
 
+**Confirmation round 2** (`87738c5`): **PASS, no majors.** In release:
+- The function-local cases register.
+- 1,000 × 5,000 serves take 0.48 s and 44 MB.
+- 15,000 stacked validators take 44 ms.
+
 After the repairs:
 - Rust 245; clippy clean.
 - Oracles: 17 pass.

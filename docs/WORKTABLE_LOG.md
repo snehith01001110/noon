@@ -632,3 +632,10 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review, then two confirmation rounds; the second
     passed.
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM11 implemented and integrated (merge `MERGE_SM11`).
+  - **Built:** the FastAPI code level.
+  - **Review:** a light review, then two confirmation rounds; the second
+    passed.
+  - Checkpoint A's automated work is complete; the user's acceptance is
+    pending.
+  - Opus 5.5 / xhigh.
