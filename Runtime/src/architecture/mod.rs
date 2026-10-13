@@ -24,6 +24,7 @@ pub mod structure;
 pub mod swift;
 pub mod text;
 pub mod validate;
+pub mod watch;
 pub mod worker;
 pub mod yaml;
 

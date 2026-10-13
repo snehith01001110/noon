@@ -109,7 +109,14 @@ impl Server {
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
-                crate::activity::read(&self.db, serde_json::from_value(request.params.clone())?)
+                let mut reply = crate::activity::read(
+                    &self.db,
+                    serde_json::from_value(request.params.clone())?,
+                )?;
+                // Architecture job status rides along so the app reads a map only when
+                // it changed (SM13.1).
+                reply["architecture"] = self.architecture.statuses();
+                Ok(reply)
             }
             "providers" => Ok(json!(providers())),
             "project.architecture.refresh" => {
@@ -224,6 +231,7 @@ impl Server {
                 }
                 self.db.remove_project(id)?;
                 self.graph_index.remove(id);
+                self.architecture.remove(id);
                 Ok(json!({}))
             }
             "project.graph.configuration" => {

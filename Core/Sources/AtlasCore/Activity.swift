@@ -83,6 +83,13 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
     }
 }
 
+/// One project's architecture job, as carried by activity pages (SM13.1).
+public struct ArchitectureJobStatus: Codable, Sendable, Equatable {
+    public let generation: UInt64
+    public let state: String
+    public init(generation: UInt64, state: String) { self.generation = generation; self.state = state }
+}
+
 public struct ActivityPage: Codable, Sendable {
     public let schemaVersion: Int
     public let streamID: String
@@ -96,8 +103,11 @@ public struct ActivityPage: Codable, Sendable {
     public let events: [ActivityObservation]
     public let retentionCount: Int
     public let retentionBytes: Int
+    /// Every mapped project's job status, from runtimes that refresh maps on change
+    /// (SM13.1); the app reads a map only when its status changes. Absent before.
+    public let architecture: [String: ArchitectureJobStatus]?
     enum CodingKeys: String, CodingKey {
-        case gap, reset, events
+        case gap, reset, events, architecture
         case schemaVersion = "schema_version", streamID = "stream_id", requestedCursor = "requested_cursor"
         case nextCursor = "next_cursor", highWatermark = "high_watermark", droppedThrough = "dropped_through"
         case hasMore = "has_more", retentionCount = "retention_count", retentionBytes = "retention_bytes"

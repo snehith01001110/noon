@@ -41,7 +41,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `session.interrupt` | `id` | Send ETX through the terminal |
 | `session.stop` | `id` | Stop owned processes; preserve workspace |
 | `session.output` | `id`, integer `after` (default 0) | Up to 32 chunks with `seq`/base64 `data`, `first_available`, `retention_bytes`, and `truncated` |
-| `activity.read` | optional opaque `cursor`, `limit` (default 128, range 1–128) | Activity v1 page; negotiate `activity_stream_v1` before polling |
+| `activity.read` | optional opaque `cursor`, `limit` (default 128, range 1–128) | Activity v1 page; negotiate `activity_stream_v1` before polling. With `architecture_map_v1`, also `architecture`: `{<project id>: {generation, state}}` for every mapped project (SM13.1) |
 | `session.acknowledge` | `id` | Clear observed attention without changing lifecycle |
 | `session.archive` | `id`, `archived` (Boolean) | Recoverably remove/restore a session. Removing an active process is rejected; explicitly stop it first. Retains identity, ISO workspace, baseline, output and activity history. |
 | `legacy.import` | `projects`, `drafts` arrays | Transactional, one-time preferences migration |
@@ -753,6 +753,23 @@ accept the `publication_id` of either retained tier.
 - **One worker at a time across all projects.** A refresh while a run is active,
   or while another project holds the worker, queues one more run. Repeated
   refreshes coalesce into it, and waiting projects start in request order.
+- **Refresh on change (SM13.1):**
+  - From a project's first refresh, the runtime watches its worktree and Git
+    directory. The watch stops when the project is removed.
+  - Hints come from any worktree path except Git internals and paths under the
+    directories the last run found ignored. Repository-local rules decide
+    that, and the worker reports at most 256 such directories. In the Git
+    directory only HEAD, `index`, `config`, `packed-refs` and refs count.
+  - Timing:
+    - A refresh starts 150 ms after the last hint, or 1 s into a burst.
+    - Hint-driven runs of a project start at most every 5 s.
+    - Reconciliation runs every 300 s, or every 60 s when the watcher could
+      not start or lost events.
+  - Hints decide only when to look. An unchanged repository publishes the same
+    `publication_id`.
+  - `activity.read` replies carry every mapped project's `{generation, state}`.
+    The app reads a map only when that changes. Without that field, from an
+    older runtime or after a failed activity read, it polls as before.
 - **Extraction cache:** adapters (SM06+) use a per-project cache under
   `architecture-v1/<project>/cache`, at most 64 MiB. Its keys bind the content
   digest, path, adapter version and profile. Damaged entries are discarded.

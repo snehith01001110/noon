@@ -34,6 +34,8 @@ pub enum Outcome {
         publication: Arc<Publication>,
         /// The full tier of the same run, when the worker completed it.
         full: Option<(String, Arc<Publication>)>,
+        /// Ignored directories for the watcher (SM13.1).
+        ignored: Vec<Vec<u8>>,
     },
     Changing,
     Failed {
@@ -127,6 +129,10 @@ struct Project {
     /// The last verified publication per tier; failures never replace these.
     structure: Option<Retained>,
     full: Option<Retained>,
+    /// Hints from the repository (SM13.1), once the project has been mapped.
+    watch: Option<super::watch::Watch>,
+    /// When the project's last run started.
+    started: Option<Instant>,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -258,6 +264,12 @@ impl Jobs {
             files::sweep_pending(&dir)?;
             project.next_generation = Some(files::latest_generation(&dir)?.unwrap_or(0) + 1);
         }
+        if project.watch.is_none() {
+            project.watch = Some(super::watch::Watch::start(
+                target.identity.root(),
+                target.identity.common(),
+            ));
+        }
         project.target = Some(target);
         if project.job.is_some() || project.retry_at.is_some() || busy {
             if !project.wanted && project.job.is_none() && project.retry_at.is_none() {
@@ -337,6 +349,11 @@ impl Jobs {
         let generation = project.next_generation.unwrap_or(1);
         project.next_generation = Some(generation + 1);
         project.retry_at = None;
+        project.started = Some(Instant::now());
+        // Hints so far are covered by this run; later ones start another.
+        if let Some(watch) = &project.watch {
+            watch.take();
+        }
         let directory = project_directory(data, &target.project_id);
         let deadline = Self::deadline();
         let input = worker::Input {
@@ -400,6 +417,7 @@ impl Jobs {
                     pending,
                     publication,
                     full,
+                    ignored,
                 },
                 Ok(dir),
             ) => {
@@ -422,6 +440,7 @@ impl Jobs {
                             pending,
                             publication,
                             full,
+                            ignored,
                         }
                     }
                     Err(error) => Outcome::Failed {
@@ -442,8 +461,14 @@ impl Jobs {
         }
         match outcome {
             Outcome::Published {
-                publication, full, ..
+                publication,
+                full,
+                ignored,
+                ..
             } => {
+                if let Some(watch) = &project.watch {
+                    watch.ignore(ignored);
+                }
                 project.state = Some(State::Idle);
                 project.reason = None;
                 project.attempts = 0;
@@ -530,7 +555,59 @@ impl Jobs {
                 }
             }
         }
+        // Refresh on change (SM13.1): settled hints, or reconciliation.
+        let now = Instant::now();
+        let due: Vec<String> = self
+            .projects
+            .iter()
+            .filter(|(_, p)| {
+                p.target.is_some() && p.job.is_none() && !p.wanted && p.retry_at.is_none()
+            })
+            .filter_map(|(id, p)| {
+                let watch = p.watch.as_ref()?;
+                let since = p.started.map(|s| now.duration_since(s));
+                // After a failed run, changes retry at the reconciliation pace.
+                let pace = if p.state == Some(State::Failed) {
+                    super::watch::RECONCILE_LOST
+                } else {
+                    super::watch::min_interval()
+                };
+                let hinted = watch.due() && since.is_none_or(|s| s >= pace);
+                let reconcile = since.is_some_and(|s| s >= watch.reconcile_interval());
+                (hinted || reconcile).then(|| id.clone())
+            })
+            .collect();
+        for id in due {
+            if let Some(target) = self.projects.get(&id).and_then(|p| p.target.clone()) {
+                let _ = self.refresh(target);
+            }
+        }
         self.start_next();
+    }
+
+    /// Forgets a removed project: kills its worker and stops watching it. Its
+    /// publications stay on disk for a re-add.
+    pub fn remove(&mut self, project_id: &str) {
+        self.waiting.retain(|id| id != project_id);
+        if let Some(mut project) = self.projects.remove(project_id) {
+            if let Some(watch) = project.watch.take() {
+                watch.retire();
+            }
+        }
+    }
+
+    /// Every known project's job generation and state, for the app to notice
+    /// changes without polling each project (SM13.1).
+    pub fn statuses(&self) -> Value {
+        let mut out = serde_json::Map::new();
+        for (id, project) in &self.projects {
+            let job = &Self::describe(project)["job"];
+            out.insert(
+                id.clone(),
+                json!({"generation": job["generation"], "state": job["state"]}),
+            );
+        }
+        Value::Object(out)
     }
 
     /// Kills every worker. Called on runtime shutdown.
@@ -766,6 +843,12 @@ fn verify(
                 pending: output,
                 publication: Arc::new(publication),
                 full,
+                ignored: status
+                    .ignored
+                    .iter()
+                    .take(super::inventory::MAX_IGNORED)
+                    .filter_map(|d| super::text::decode_path(d, false).ok())
+                    .collect(),
             }
         }
         Ok(_) => Outcome::Changing,

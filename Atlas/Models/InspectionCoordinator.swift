@@ -57,6 +57,9 @@ final class InspectionCoordinator: ObservableObject {
     @Published private(set) var integrationAvailable = false
     @Published private(set) var architecture: [String: ArchitectureProjectState] = [:]
     private(set) var architectureAvailable = false
+    /// The last architecture statuses from an activity page (SM13.1). While present,
+    /// a read map is read again only when its status changes; nil falls back to polling.
+    private(set) var architectureStatuses: [String: ArchitectureJobStatus]?
     let architectureSnapshots = ArchitectureSnapshots()
     private var client: RuntimeClient?
     private var activityLoader: (any ActivityLoading)?
@@ -166,11 +169,35 @@ final class InspectionCoordinator: ObservableObject {
             guard !activityStopped, !Task.isCancelled else { return }
             if try activity.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
             activityError = nil
+            adoptArchitectureStatuses(page.architecture)
             rebuildActivityTargets()
         } catch {
             guard !activityStopped, !Task.isCancelled else { return }
             activityError = String(error.localizedDescription.prefix(2048))
+            architectureStatuses = nil
         }
+    }
+
+    /// Interval reads remain only without statuses (an older runtime or a failing
+    /// activity read), and for a map not read yet or whose last read failed.
+    private func polledArchitecture(_ id: String) -> Bool {
+        architectureStatuses == nil || architecture[id]?.read == nil || architecture[id]?.error != nil
+    }
+
+    /// Reads each map whose job status changed since the last page: a run started,
+    /// finished or failed. Unchanged maps are not read again.
+    func adoptArchitectureStatuses(_ statuses: [String: ArchitectureJobStatus]?) {
+        guard architectureAvailable, let statuses else { architectureStatuses = nil; return }
+        let previous = architectureStatuses
+        var adopted = statuses
+        for id in projectIDs where statuses[id] != nil && statuses[id] != previous?[id] {
+            let full = queue.pendingCount >= queue.maximumPending
+            // A read the full queue refused is retried on the next page.
+            if !queue.enqueue(.architecture(id), projectID: id, priority: id == focusedProjectID ? .selected : .background, force: true), full {
+                adopted[id] = previous?[id]
+            }
+        }
+        architectureStatuses = adopted
     }
 
     /// The caller captures this token BEFORE requesting a fresh snapshot, then
@@ -365,7 +392,7 @@ final class InspectionCoordinator: ObservableObject {
         }
         if let id = focusedProjectID, projectIDs.contains(id) {
             schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now)
-            if architectureAvailable {
+            if architectureAvailable, polledArchitecture(id) {
                 // Poll quickly while a run is queued or active, slowly otherwise.
                 let state = architecture[id]?.read?.job.state
                 let active = state == "queued" || state == "running" || state == "retrying"
@@ -377,7 +404,7 @@ final class InspectionCoordinator: ObservableObject {
             let index = (projectCursor + offset) % projectIDs.count
             let id = projectIDs[index]
             schedule(.graph(id), projectID: id, priority: .background, interval: 5, now: now)
-            if architectureAvailable {
+            if architectureAvailable, polledArchitecture(id) {
                 // Every project's map is shown on the all-projects canvas; a read only
                 // fetches a publication when it changed.
                 let state = architecture[id]?.read?.job.state

@@ -84,7 +84,14 @@ pub struct Inventory {
     /// SHA-256 (hex) of `git ls-files --stage -z`.
     pub index_sha256: String,
     pub stats: Stats,
+    /// The shallowest directories repository-local rules ignore, shallowest first
+    /// and bounded. Only a refresh hint (SM13.1): never published or fingerprinted.
+    pub ignored: Vec<Vec<u8>>,
 }
+
+/// Bounds for [`Inventory::ignored`] (raw bytes, before encoding).
+pub const MAX_IGNORED: usize = 256;
+pub const MAX_IGNORED_BYTES: usize = 3 * 1024;
 
 /// The repository changed while it was being captured; the caller retries.
 #[derive(Debug)]
@@ -143,6 +150,48 @@ struct Listing {
     paths: BTreeSet<Vec<u8>>,
     /// Index mode and object for each tracked path (first stage wins).
     modes: BTreeMap<Vec<u8>, (Vec<u8>, String)>,
+    ignored: Vec<Vec<u8>>,
+}
+
+/// Ignored directories (`ls-files --others --ignored --directory` does not enter
+/// them). A failure or truncation only shortens the list.
+fn ignored_directories(git: &GitReader) -> Vec<Vec<u8>> {
+    let Ok((_, bytes, truncated)) = git.status_bytes(
+        &[
+            NO_EXCLUDES[0],
+            NO_EXCLUDES[1],
+            "ls-files",
+            "--others",
+            "--ignored",
+            "--exclude-standard",
+            "--directory",
+            "--no-empty-directory",
+            "-z",
+        ],
+        64 * 1024,
+    ) else {
+        return vec![];
+    };
+    let mut records: Vec<&[u8]> = bytes.split(|b| *b == 0).collect();
+    if truncated || !bytes.ends_with(&[0]) {
+        records.pop();
+    }
+    let mut directories: Vec<Vec<u8>> = records
+        .into_iter()
+        .filter_map(|r| r.strip_suffix(b"/"))
+        .filter(|r| !r.is_empty() && super::text::is_safe_relative(r))
+        .map(<[u8]>::to_vec)
+        .collect();
+    directories.sort_by_key(|d| (d.iter().filter(|b| **b == b'/').count(), d.clone()));
+    let mut total = 0;
+    directories
+        .into_iter()
+        .take_while(|d| {
+            total += d.len();
+            total <= MAX_IGNORED_BYTES
+        })
+        .take(MAX_IGNORED)
+        .collect()
 }
 
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
@@ -217,6 +266,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         index_sha256,
         paths,
         modes,
+        ignored: ignored_directories(git),
     })
 }
 
@@ -538,6 +588,7 @@ pub fn capture(
         head: before.head,
         index_sha256: before.index_sha256,
         stats,
+        ignored: before.ignored,
     })
 }
 
