@@ -1065,24 +1065,39 @@ a context, optionally under a parent.
 **Context scope (SM05 `children`, SM07 scenes).** A scene has at most one
 context:
 - the given `context_id`;
-- otherwise, the entity's home context;
-- otherwise, the default context of the scene's deployment kind.
+- otherwise, for `children` and focus scenes, the entity's home context;
+- otherwise, none.
 
-It contains:
+With a context, the scene contains:
 - unhomed entities that have no occurrence;
 - entities homed in the scene context that have no occurrence;
 - entities with an occurrence in the scene context.
 
 An entity whose occurrences are all in other contexts is outside the scene.
+
+With no context, the scene is the whole repository: it contains every entity.
+- This amends the SM03 text, decided at SM07 on October 13.
+- The SM03 text resolved a missing context to "the default context of the
+  scene's deployment kind", which was never defined. Under the rule above, a
+  repository-wide overview would have dropped every workspace member and every
+  Xcode target.
+- The app's first overview uses the publication's single default context when
+  there is exactly one.
+
 Within the scene, an entity's parent is:
 1. its `contains` container;
 2. otherwise, its occurrence parent in the scene context.
+
+A relation with one end outside the scene is not drawn. SM07 lists it in the
+scene's `external_relations` and in the outline.
 
 **Selection rules for SM07 (frozen here, no role field):**
 - **Systems:** the entities in scope of kinds `application`, `library`,
   `datastore`, `channel`, `external_endpoint` and `ingress` that have no
   ancestor of those kinds under the scene's parentage. If there are none, the
   system is the repository.
+  - An `ingress` under a system is not itself a system, so it is shown as a
+    marker on that system's card (§3.1).
 - **Previews** rank a system's children as follows:
   1. targets of a `registers`, `serves` or `builds` relation from the system;
   2. children with a relation that crosses the system's boundary;

@@ -121,8 +121,12 @@ public struct ArchitectureScene: Equatable, Sendable {
     public let omittedCards: [String]
     public let omittedPorts: [String]
     public let omittedEdges: Int
-    /// Lens relations whose ends are both inside one card, or outside the scene.
+    /// Lens relations drawn by no edge because both ends are inside one card (or
+    /// an end has no card, or a port was omitted).
     public let internalRelations: Int
+    /// Lens relations with an end outside the scene's scope: not drawn, listed (and
+    /// shown in the outline).
+    public let externalRelations: [String]
 
     /// Canonical bytes of the whole scene (content and layout input), for caches and
     /// the cross-process determinism check.
@@ -160,6 +164,7 @@ public struct ArchitectureScene: Equatable, Sendable {
             })),
             ("omitted_cards", ids(omittedCards)), ("omitted_ports", ids(omittedPorts)),
             ("omitted_edges", .integer(UInt64(omittedEdges))), ("internal_relations", .integer(UInt64(internalRelations))),
+            ("external_relations", ids(externalRelations)),
         ]
         if let focus = request.focus { fields.append(("focus", .text(focus))) }
         if let context = request.contextID { fields.append(("context", .text(context))) }
@@ -176,16 +181,20 @@ public struct ArchitectureScene: Equatable, Sendable {
 public enum ArchitectureLabelMetrics {
     public static let inset = 4.0
 
-    public static func width(_ text: String) -> Double {
-        let font = CTFontCreateUIFontForLanguage(.system, SceneTypography.edgeLabelPointSize, nil)
+    /// The 12 pt system font labels are measured in.
+    public static func font() -> CTFont {
+        CTFontCreateUIFontForLanguage(.system, SceneTypography.edgeLabelPointSize, nil)
             ?? CTFontCreateWithName("Helvetica" as CFString, SceneTypography.edgeLabelPointSize, nil)
+    }
+
+    public static func width(_ text: String, font: CTFont = font()) -> Double {
         let attributes = [kCTFontAttributeName: font] as CFDictionary
         guard let string = CFAttributedStringCreate(nil, text as CFString, attributes) else { return .infinity }
         return CTLineGetTypographicBounds(CTLineCreateWithAttributedString(string), nil, nil, nil)
     }
 
-    public static func bin(_ text: String) -> SceneLabelBin {
-        let needed = width(text) + 2 * inset
+    public static func bin(_ text: String, font: CTFont = font()) -> SceneLabelBin {
+        let needed = width(text, font: font) + 2 * inset
         if needed <= SceneBinTable.size(.l80).width { return .l80 }
         if needed <= SceneBinTable.size(.l120).width { return .l120 }
         return .l160
@@ -212,50 +221,56 @@ public struct ArchitectureProjection: Sendable {
     let entities: [String: ArchitectureEntity]
     /// `contains` target → source.
     let container: [String: String]
-    let containsChildren: [String: [String]]
     /// Context → entity → occurrence parent.
     let occurrenceParent: [String: [String: String]]
-    let occurring: [String: Set<String>]
+    /// Entity → the contexts it has occurrences in.
+    let occurrenceContexts: [String: Set<String>]
     let contexts: [String: ArchitectureContext]
-    /// Entities that register, serve, or are registered or served (framework registration trees).
-    let registered: Set<String>
+    /// Source → targets of its `registers`, `serves` and `builds` relations, which
+    /// rank first among a system's previews.
+    let declared: [String: Set<String>]
 
-    static let systemKinds: Set<ArchitectureEntityKind> = [.application, .library, .datastore, .channel, .externalEndpoint]
+    /// PROTOCOL "Selection rules for SM07".
+    static let systemKinds: Set<ArchitectureEntityKind> = [.application, .library, .datastore, .channel, .externalEndpoint, .ingress]
 
     public init(_ publication: ArchitecturePublication) {
         self.publication = publication
         var entities = [String: ArchitectureEntity](minimumCapacity: publication.entities.count)
         for e in publication.entities { entities[e.id] = e }
-        var container = [String: String](), containsChildren = [String: [String]]()
-        for r in publication.relations where r.family == .contains {
-            container[r.target] = r.source
-            containsChildren[r.source, default: []].append(r.target)
+        var container = [String: String](), declared = [String: Set<String>]()
+        for r in publication.relations {
+            switch r.family {
+            case .contains: container[r.target] = r.source
+            case .registers, .serves, .builds: declared[r.source, default: []].insert(r.target)
+            default: break
+            }
         }
-        var occurrenceParent = [String: [String: String]](), occurring = [String: Set<String>]()
+        var occurrenceParent = [String: [String: String]](), occurrenceContexts = [String: Set<String>]()
         for o in publication.occurrences {
-            occurring[o.contextID, default: []].insert(o.entityID)
+            occurrenceContexts[o.entityID, default: []].insert(o.contextID)
             if let parent = o.parentEntityID { occurrenceParent[o.contextID, default: [:]][o.entityID] = parent }
         }
         self.entities = entities
         self.container = container
-        self.containsChildren = containsChildren
+        self.declared = declared
         self.occurrenceParent = occurrenceParent
-        self.occurring = occurring
+        self.occurrenceContexts = occurrenceContexts
         self.contexts = Dictionary(publication.contexts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        self.registered = Set(publication.relations.filter { $0.family == .registers || $0.family == .serves }.flatMap { [$0.source, $0.target] })
     }
 
     // MARK: Scope
 
-    /// The entities a context reaches and their scene parents: the `contains`
-    /// container, otherwise the occurrence parent in that context.
+    /// PROTOCOL "Context scope": the members of a scene and every entity's scene
+    /// parent (the `contains` container, otherwise the occurrence parent in the
+    /// scene context). With no context the scene is the whole repository.
     struct Scope {
         let context: String?
         let members: Set<String>
         let parent: [String: String]
-        /// Children in canonical (ID byte) order.
+        /// Members by scene parent, in canonical (ID byte) order.
         let children: [String: [String]]
 
+        /// Scene ancestors, nearest first; they may lie outside the scope.
         func ancestors(_ id: String) -> [String] {
             var chain: [String] = [], current = id, seen: Set<String> = [id]
             while let next = parent[current], seen.insert(next).inserted {
@@ -267,34 +282,39 @@ public struct ArchitectureProjection: Sendable {
     }
 
     func scope(_ context: String?) -> Scope {
+        var parent = container
+        if let context {
+            for (entity, p) in occurrenceParent[context] ?? [:] where parent[entity] == nil { parent[entity] = p }
+        }
         var members = Set<String>()
         if let context {
-            for e in publication.entities where e.contextID == context || occurring[context]?.contains(e.id) == true {
-                members.insert(e.id)
-            }
-            // Contained entities follow their container, unless homed elsewhere.
-            var stack = Array(members)
-            while let id = stack.popLast() {
-                for child in containsChildren[id] ?? [] {
-                    let home = entities[child]?.contextID
-                    if home == nil || home == context, members.insert(child).inserted { stack.append(child) }
-                }
+            for e in publication.entities {
+                // Entities with occurrences are in the scenes of those contexts; others
+                // are in every scene when unhomed, else in their home context's.
+                let inScope = occurrenceContexts[e.id].map { $0.contains(context) } ?? (e.contextID == nil || e.contextID == context)
+                if inScope { members.insert(e.id) }
             }
         } else {
             members = Set(entities.keys)
         }
-        var parent = [String: String](minimumCapacity: members.count)
-        for id in members {
-            if let p = container[id], members.contains(p) {
-                parent[id] = p
-            } else if let context, let p = occurrenceParent[context]?[id], members.contains(p) {
-                parent[id] = p
-            }
-        }
         var children = [String: [String]]()
-        for (child, p) in parent { children[p, default: []].append(child) }
+        for id in members {
+            if let p = parent[id] { children[p, default: []].append(id) }
+        }
         for key in Array(children.keys) { children[key]!.sort(by: SceneOrder.precedes) }
         return Scope(context: context, members: members, parent: parent, children: children)
+    }
+
+    /// The scene context: the given one; for a focus scene, otherwise the focused
+    /// entity's home context (as SM05 `children` resolves it); otherwise none.
+    func sceneContext(_ request: ArchitectureSceneRequest) -> String? {
+        if let context = request.contextID { return context }
+        return request.focus.flatMap { entities[$0]?.contextID }
+    }
+
+    func relationInContext(_ r: ArchitectureRelation, _ context: String?) -> Bool {
+        guard let context, let own = r.contextID else { return true }
+        return own == context
     }
 
     // MARK: Scenes
@@ -306,29 +326,48 @@ public struct ArchitectureProjection: Sendable {
         return overviewScene(request)
     }
 
-    /// Top-level systems of a scope: system-kind entities with no system above them.
-    /// With none, the whole-repository view shows the repository itself; a context
-    /// with none is an empty scene.
+    func isSystem(_ id: String) -> Bool {
+        entities[id].map { Self.systemKinds.contains($0.kind) } ?? false
+    }
+
+    /// PROTOCOL selection: system-kind members with no system-kind scene ancestor;
+    /// with none, the repository.
     func systems(_ scope: Scope) -> [String] {
-        let systems = scope.members.filter { entities[$0].map { Self.systemKinds.contains($0.kind) } ?? false }
-        var top = systems.filter { id in !scope.ancestors(id).contains(where: systems.contains) }.sorted(by: SceneOrder.precedes)
-        if top.isEmpty, scope.context == nil {
-            top = publication.entities.filter { $0.kind == .repository }.map(\.id)
+        var above = [String: Bool]()
+        func systemAbove(_ id: String) -> Bool {
+            if let known = above[id] { return known }
+            var path = [id], current = id, seen: Set<String> = [id], result = false
+            while let next = scope.parent[current], seen.insert(next).inserted {
+                if isSystem(next) { result = true; break }
+                if let known = above[next] { result = known; break }
+                path.append(next)
+                current = next
+            }
+            for id in path { above[id] = result }
+            return result
+        }
+        var top = scope.members.filter { isSystem($0) && !systemAbove($0) }.sorted(by: SceneOrder.precedes)
+        if top.isEmpty {
+            top = publication.entities.filter { $0.kind == .repository && scope.members.contains($0.id) }.map(\.id)
         }
         return top
     }
 
     func overviewScene(_ request: ArchitectureSceneRequest) -> ArchitectureScene {
-        let scope = scope(request.contextID)
+        let context = sceneContext(request)
+        let scope = scope(context)
         var cardIDs = systems(scope)
-        // Each in-scope entity belongs to the nearest card at or above it.
-        let cardSet = Set(cardIDs)
-        let owner = cardOwners(scope, cards: cardSet)
-        let relations = lensRelations(request, scope: scope)
+        let owner = cardOwners(scope, cards: Set(cardIDs))
+        let lens = Set(request.lens.families)
+        var drawable: [ArchitectureRelation] = [], external: [String] = []
+        for r in publication.relations where lens.contains(r.family) && relationInContext(r, context) {
+            let (s, t) = (scope.members.contains(r.source), scope.members.contains(r.target))
+            if s && t { drawable.append(r) } else if s || t { external.append(r.id) }
+        }
         var omittedCards: [String] = []
         if cardIDs.count > ArchitectureScene.maxCards {
             var degree = [String: Int]()
-            for r in relations {
+            for r in drawable {
                 if let s = owner[r.source], let t = owner[r.target], s != t { degree[s, default: 0] += 1; degree[t, default: 0] += 1 }
             }
             let ranked = cardIDs.sorted { a, b in
@@ -339,11 +378,11 @@ public struct ArchitectureProjection: Sendable {
             cardIDs = Array(ranked.prefix(ArchitectureScene.maxCards)).sorted(by: SceneOrder.precedes)
         }
         let shown = Set(cardIDs)
-        let boundary = boundaryChildren(relations, scope: scope, owner: owner)
-        let cards = disambiguate(cardIDs.map { makeCard($0, scope: scope, boundary: boundary, direction: .down) }, scope: scope)
+        let boundary = boundaryChildren(scope: scope, owner: owner, context: context)
+        let cards = disambiguate(cardIDs.map { makeCard($0, scope: scope, boundary: boundary) }, scope: scope)
         var groups: [EdgeKey: [ArchitectureRelation]] = [:]
         var internalCount = 0
-        for r in relations {
+        for r in drawable {
             guard let s = owner[r.source], let t = owner[r.target], shown.contains(s), shown.contains(t), s != t else {
                 internalCount += 1
                 continue
@@ -356,113 +395,126 @@ public struct ArchitectureProjection: Sendable {
                                      edges: edges.map(\.sceneEdge)).canonicalized()
         return ArchitectureScene(request: request, input: input, group: nil, breadcrumbs: [], cards: cards, ports: [],
                                  edges: edges.map(\.edge), omittedCards: omittedCards, omittedPorts: [], omittedEdges: omittedEdges,
-                                 internalRelations: internalCount)
+                                 internalRelations: internalCount, externalRelations: external.sorted(by: SceneOrder.precedes))
     }
 
     func focusScene(_ focus: String, _ request: ArchitectureSceneRequest) -> ArchitectureScene {
-        let scope = scope(request.contextID)
-        // The focus entity's subtree in this scope (all of it when out of scope).
-        let local = scope.members.contains(focus) ? scope : self.scope(nil)
-        var children = (local.children[focus] ?? []).filter { entities[$0]?.kind != .ingress }
+        let context = sceneContext(request)
+        let scope = scope(context)
+        var children = (scope.children[focus] ?? []).filter { entities[$0]?.kind != .ingress }
         var omittedCards: [String] = []
         if children.count > ArchitectureScene.maxCards {
             omittedCards = Array(children.dropFirst(ArchitectureScene.maxCards))
             children = Array(children.prefix(ArchitectureScene.maxCards))
         }
         let childSet = Set(children)
-        // Inside: the focus and its descendants, each mapped to its visible child (or the focus).
+        // Inside: the focus and its in-scope descendants, each mapped to its visible
+        // child (or to the focus itself).
         var inside = [String: String]()
         inside[focus] = focus
-        for child in children {
+        for child in scope.children[focus] ?? [] {
             var stack = [child]
             while let id = stack.popLast() {
-                if inside[id] == nil { inside[id] = child; stack.append(contentsOf: local.children[id] ?? []) }
+                if inside[id] == nil {
+                    inside[id] = childSet.contains(child) ? child : focus
+                    stack.append(contentsOf: scope.children[id] ?? [])
+                }
             }
         }
-        // External ends map to their overview card in the request's scope.
-        let outerScope = request.contextID == nil ? local : scope
-        let outerCards = Set(systems(outerScope))
-        let outerOwner = cardOwners(outerScope, cards: outerCards)
-        let families = Set(request.lens.families).union([.registers, .serves])
-        let relations = publication.relations.filter { families.contains($0.family) && inScope($0, request.contextID) }
-        var boundary = Set<String>()
-        var externals = [String: (incoming: Bool, outgoing: Bool)]()
+        // A far end is shown as the child of its lowest common ancestor with the
+        // focus, so a sibling stays a sibling; with no common ancestor, as its
+        // overview card.
+        let lineage = Set([focus] + scope.ancestors(focus))
+        let owner = cardOwners(scope, cards: Set(systems(scope)))
+        func portEntity(_ x: String) -> String {
+            if lineage.contains(x) { return x }
+            var current = x, seen: Set<String> = [x]
+            while let p = scope.parent[current], seen.insert(p).inserted {
+                if lineage.contains(p) { return current }
+                current = p
+            }
+            return owner[x] ?? x
+        }
         let lens = Set(request.lens.families)
-        for r in relations where lens.contains(r.family) {
+        let registration: Set<ArchitectureFamily> = [.registers, .serves]
+        var relations: [ArchitectureRelation] = [], external: [String] = []
+        for r in publication.relations where (lens.contains(r.family) || registration.contains(r.family)) && relationInContext(r, context) {
+            let (s, t) = (inside[r.source] != nil, inside[r.target] != nil)
+            guard s || t else { continue }
+            // Registration is drawn inside only; a lens relation leaving the scope is listed.
+            if s != t, !lens.contains(r.family) { continue }
+            let member = { (id: String) in id == focus || scope.members.contains(id) }
+            if !member(r.source) || !member(r.target) {
+                if lens.contains(r.family) { external.append(r.id) }
+                continue
+            }
+            relations.append(r)
+        }
+        var directions = [String: (incoming: Bool, outgoing: Bool)]()
+        for r in relations {
             switch (inside[r.source], inside[r.target]) {
-            case (.some, .none): if let t = outerOwner[r.target] ?? (entities[r.target] != nil ? r.target : nil) { externals[t, default: (false, false)].outgoing = true }
-            case (.none, .some): if let s = outerOwner[r.source] ?? (entities[r.source] != nil ? r.source : nil) { externals[s, default: (false, false)].incoming = true }
+            case (.some, .none): directions[portEntity(r.target), default: (false, false)].outgoing = true
+            case (.none, .some): directions[portEntity(r.source), default: (false, false)].incoming = true
             default: break
             }
-            if let s = inside[r.source], inside[r.target] == nil, s != focus { boundary.insert(s) }
-            if let t = inside[r.target], inside[r.source] == nil, t != focus { boundary.insert(t) }
         }
-        var externalIDs = externals.keys.filter { $0 != focus && inside[$0] == nil }.sorted(by: SceneOrder.precedes)
+        var externalIDs = directions.keys.filter { $0 != focus }.sorted(by: SceneOrder.precedes)
         var omittedPorts: [String] = []
         if externalIDs.count > ArchitectureScene.maxBoundaryPorts {
             omittedPorts = Array(externalIDs.dropFirst(ArchitectureScene.maxBoundaryPorts))
             externalIDs = Array(externalIDs.prefix(ArchitectureScene.maxBoundaryPorts))
         }
         let ports = externalIDs.map { id in
-            ArchitectureBoundaryPort(nodeID: id, entityID: id, title: entities[id]?.name ?? id,
-                                     groupPortID: Self.derivedID("port", [focus, id]),
-                                     side: externals[id]?.outgoing == true ? .east : .west)
+            ArchitectureBoundaryPort(nodeID: Self.nodeID(id), entityID: id, title: entities[id]?.name ?? id,
+                                     groupPortID: Self.derivedID("scene-port", [focus, id]),
+                                     side: directions[id]?.outgoing == true ? .east : .west)
         }
         let portOf = Dictionary(uniqueKeysWithValues: ports.map { ($0.entityID, $0.groupPortID) })
-        let previewBoundary = boundaryChildren(relations.filter { request.lens.families.contains($0.family) }, scope: local, owner: inside)
-        let cards = disambiguate(children.map { makeCard($0, scope: local, boundary: previewBoundary.union(boundary), direction: .right) }, scope: local)
-        let group = makeCard(focus, scope: local, boundary: [], direction: .right)
+        let boundary = boundaryChildren(scope: scope, owner: inside, context: context)
+        let cards = disambiguate(children.map { makeCard($0, scope: scope, boundary: boundary) }, scope: scope)
+        let group = makeCard(focus, scope: scope, boundary: [])
         var groups: [EdgeKey: [ArchitectureRelation]] = [:]
         var internalCount = 0
         for r in relations {
-            let (s, t) = (inside[r.source], inside[r.target])
-            let visible = { (id: String) in id == focus || childSet.contains(id) }
-            switch (s, t) {
-            case let (.some(s), .some(t)) where s != t && visible(s) && visible(t) && s != focus && t != focus:
+            switch (inside[r.source], inside[r.target]) {
+            case let (.some(s), .some(t)):
+                guard s != t, s != focus, t != focus else { internalCount += 1; continue }
                 groups[EdgeKey(role: "inner", source: s, target: t, sourcePort: nil, targetPort: nil, relation: r, labelled: true), default: []].append(r)
-            case let (.some(s), .none) where lens.contains(r.family):
-                guard let ext = outerOwner[r.target] ?? (entities[r.target] != nil ? r.target : nil), let port = portOf[ext] else { internalCount += 1; continue }
+            case let (.some(s), .none):
+                let ext = portEntity(r.target)
+                guard let port = portOf[ext] else { internalCount += 1; continue }
                 groups[EdgeKey(role: "out", source: focus, target: ext, sourcePort: port, targetPort: nil, relation: r, labelled: true), default: []].append(r)
-                if s != focus, visible(s) {
+                if s != focus {
                     groups[EdgeKey(role: "leave", source: s, target: focus, sourcePort: nil, targetPort: port, relation: r, labelled: false), default: []].append(r)
                 }
-            case let (.none, .some(t)) where lens.contains(r.family):
-                guard let ext = outerOwner[r.source] ?? (entities[r.source] != nil ? r.source : nil), let port = portOf[ext] else { internalCount += 1; continue }
+            case let (.none, .some(t)):
+                let ext = portEntity(r.source)
+                guard let port = portOf[ext] else { internalCount += 1; continue }
                 groups[EdgeKey(role: "in", source: ext, target: focus, sourcePort: nil, targetPort: port, relation: r, labelled: true), default: []].append(r)
-                if t != focus, visible(t) {
+                if t != focus {
                     groups[EdgeKey(role: "enter", source: focus, target: t, sourcePort: port, targetPort: nil, relation: r, labelled: false), default: []].append(r)
                 }
-            default:
-                internalCount += 1
+            case (.none, .none):
+                break
             }
         }
         let (edges, omittedEdges) = makeEdges(groups)
         var nodes = cards.map { SceneNode(id: $0.nodeID, kind: .card, sizeBin: $0.sizeBin) }
-        nodes.append(SceneNode(id: focus, kind: .group, children: cards.map(\.nodeID),
+        nodes.append(SceneNode(id: group.nodeID, kind: .group, children: cards.map(\.nodeID),
                                ports: ports.map { ScenePort(id: $0.groupPortID, side: $0.side) }))
         nodes.append(contentsOf: ports.map { SceneNode(id: $0.nodeID, kind: .port, sizeBin: .port) })
         let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: .right), nodes: nodes,
                                      edges: edges.map(\.sceneEdge)).canonicalized()
-        let crumbs = Array(local.ancestors(focus).reversed()) + [focus]
+        let crumbs = Array(scope.ancestors(focus).reversed()) + [focus]
         return ArchitectureScene(request: request, input: input, group: group, breadcrumbs: crumbs, cards: cards, ports: ports,
-                                 edges: edges.map(\.edge), omittedCards: omittedCards, omittedPorts: omittedPorts.sorted(by: SceneOrder.precedes),
-                                 omittedEdges: omittedEdges, internalRelations: internalCount)
+                                 edges: edges.map(\.edge), omittedCards: omittedCards, omittedPorts: omittedPorts,
+                                 omittedEdges: omittedEdges, internalRelations: internalCount,
+                                 externalRelations: external.sorted(by: SceneOrder.precedes))
     }
 
     // MARK: Pieces
 
-    func inScope(_ r: ArchitectureRelation, _ context: String?) -> Bool {
-        guard let context, let own = r.contextID else { return true }
-        return own == context
-    }
-
-    func lensRelations(_ request: ArchitectureSceneRequest, scope: Scope) -> [ArchitectureRelation] {
-        let families = Set(request.lens.families)
-        return publication.relations.filter { families.contains($0.family) && inScope($0, request.contextID)
-            && scope.members.contains($0.source) && scope.members.contains($0.target) }
-    }
-
-    /// Each in-scope entity's nearest card at or above it.
+    /// Each member's nearest card at or above it (the walk may pass outside the scope).
     func cardOwners(_ scope: Scope, cards: Set<String>) -> [String: String] {
         var owner = [String: String](minimumCapacity: scope.members.count)
         for id in scope.members {
@@ -476,38 +528,41 @@ public struct ArchitectureProjection: Sendable {
                 path.append(next)
                 current = next
             }
-            if let found { for p in path { owner[p] = found } }
+            if let found { for p in path where scope.members.contains(p) { owner[p] = found } }
         }
         return owner
     }
 
-    /// Children (of any card) that take part in a relation crossing their card.
-    func boundaryChildren(_ relations: [ArchitectureRelation], scope: Scope, owner: [String: String]) -> Set<String> {
+    /// Children (of any card or focus) with a relation crossing it: PROTOCOL's second
+    /// preview rank. Every family but `contains` counts, independent of the lens.
+    func boundaryChildren(scope: Scope, owner: [String: String], context: String?) -> Set<String> {
         var result = Set<String>()
         func mark(_ id: String) {
             guard let card = owner[id] else { return }
             var current = id, seen: Set<String> = [id]
             while let next = scope.parent[current], next != card, seen.insert(next).inserted { current = next }
-            if current != card { result.insert(current) }
+            if current != card, scope.parent[current] == card { result.insert(current) }
         }
-        for r in relations where owner[r.source] != owner[r.target] {
+        for r in publication.relations where r.family != .contains && relationInContext(r, context) && owner[r.source] != owner[r.target] {
             mark(r.source)
             mark(r.target)
         }
         return result
     }
 
-    func makeCard(_ id: String, scope: Scope, boundary: Set<String>, direction: SceneDirection) -> ArchitectureCard {
+    func makeCard(_ id: String, scope: Scope, boundary: Set<String>) -> ArchitectureCard {
         let entity = entities[id]!
-        let all = scope.children[id] ?? []
-        let markers = all.compactMap { entities[$0] }.filter { $0.kind == .ingress }
+        let all = (scope.children[id] ?? []).compactMap { entities[$0] }
+        let markers = all.filter { $0.kind == .ingress }
             .sorted { a, b in ArchitectureBytes.equal(a.name, b.name) ? SceneOrder.precedes(a.id, b.id) : SceneOrder.precedes(a.name, b.name) }
             .map { ArchitectureMarker(entityID: $0.id, name: $0.name) }
-        let ranked = all.compactMap { entities[$0] }.filter { $0.kind != .ingress }.sorted { a, b in
-            let (ra, rb) = (previewRank(a, boundary: boundary), previewRank(b, boundary: boundary))
-            if ra != rb { return ra < rb }
-            if !ArchitectureBytes.equal(a.name, b.name) { return SceneOrder.precedes(a.name, b.name) }
-            return SceneOrder.precedes(a.id, b.id)
+        // PROTOCOL preview rank: declared targets of the system, then boundary
+        // children, then by ID. A name is never a role.
+        let firsts = declared[id] ?? []
+        let ranked = all.filter { $0.kind != .ingress }.sorted { a, b in
+            let rank = { (e: ArchitectureEntity) in firsts.contains(e.id) ? 0 : boundary.contains(e.id) ? 1 : 2 }
+            let (ra, rb) = (rank(a), rank(b))
+            return ra != rb ? ra < rb : SceneOrder.precedes(a.id, b.id)
         }
         let previews = ranked.prefix(4).map { ArchitecturePreviewRow(entityID: $0.id, name: $0.name, kind: $0.kind) }
         let hidden = ranked.dropFirst(4).map(\.id).sorted(by: SceneOrder.precedes)
@@ -516,16 +571,9 @@ public struct ArchitectureProjection: Sendable {
         case (.externalEndpoint, true): .external
         default: SceneBinTable.cardBin(previewRows: previews.count, hiddenChildren: hidden.count)
         }
-        return ArchitectureCard(nodeID: id, entityID: id, kind: entity.kind, title: entity.name, basis: basis(entity),
+        return ArchitectureCard(nodeID: Self.nodeID(id), entityID: id, kind: entity.kind, title: entity.name, basis: basis(entity),
                                 previews: Array(previews), hidden: hidden, markers: markers, sizeBin: bin)
     }
-
-    /// Registration or entry role first, then a boundary interaction, then the rest.
-    func previewRank(_ e: ArchitectureEntity, boundary: Set<String>) -> Int {
-        if e.kind == .application || registered.contains(e.id) { return 0 }
-        return boundary.contains(e.id) ? 1 : 2
-    }
-
 
     func basis(_ e: ArchitectureEntity) -> String {
         let kind = Self.kindLabel(e.kind)
@@ -582,6 +630,12 @@ public struct ArchitectureProjection: Sendable {
         return titled
     }
 
+    /// A scene node ID: the entity ID itself, or a bounded hash of a long one (the
+    /// layout input stays under its 4 MiB limit). `scene-node` cannot be an adapter.
+    static func nodeID(_ entity: String) -> String {
+        entity.utf8.count <= 256 ? entity : derivedID("scene-node", [entity])
+    }
+
     // MARK: Edges
 
     struct EdgeKey: Hashable {
@@ -604,8 +658,8 @@ public struct ArchitectureProjection: Sendable {
         }
 
         var id: String {
-            ArchitectureProjection.derivedID("edge", [role, source, target, sourcePort ?? "", targetPort ?? "", family, `protocol`,
-                                                       String(decoding: conditions, as: UTF8.self)])
+            ArchitectureProjection.derivedID("scene-edge", [role, source, target, sourcePort ?? "", targetPort ?? "", family, `protocol`,
+                                                             String(decoding: conditions, as: UTF8.self)])
         }
     }
 
@@ -618,35 +672,33 @@ public struct ArchitectureProjection: Sendable {
     }
 
     /// One scene edge per key; the largest groups first when over the edge budget.
+    /// Labels are measured only for the edges kept.
     func makeEdges(_ groups: [EdgeKey: [ArchitectureRelation]]) -> ([MadeEdge], Int) {
-        var made = groups.map { key, members -> MadeEdge in
-            let sorted = members.sorted { SceneOrder.precedes($0.id, $1.id) }
-            let first = sorted[0]
+        var keyed = groups.map { key, members in (key: key, id: key.id, members: members.sorted { SceneOrder.precedes($0.id, $1.id) }) }
+        var omitted = 0
+        if keyed.count > ArchitectureScene.maxEdges {
+            keyed.sort { a, b in a.members.count != b.members.count ? a.members.count > b.members.count : SceneOrder.precedes(a.id, b.id) }
+            omitted = keyed.count - ArchitectureScene.maxEdges
+            keyed = Array(keyed.prefix(ArchitectureScene.maxEdges))
+        }
+        keyed.sort { SceneOrder.precedes($0.id, $1.id) }
+        let font = ArchitectureLabelMetrics.font()
+        let made = keyed.map { item -> MadeEdge in
+            let first = item.members[0]
             var label: String?, bin: SceneLabelBin?
-            if key.labelled {
+            if item.key.labelled {
                 var seen = Set<String>(), labels: [String] = []
-                for l in sorted.compactMap(\.label).sorted(by: SceneOrder.precedes) where seen.insert(l).inserted { labels.append(l) }
+                for l in item.members.compactMap(\.label).sorted(by: SceneOrder.precedes) where seen.insert(l).inserted { labels.append(l) }
                 let text = ArchitectureLabelMetrics.text(first.family, labels: labels)
                 label = text
-                bin = ArchitectureLabelMetrics.bin(text)
+                bin = ArchitectureLabelMetrics.bin(text, font: font)
             }
-            let edge = ArchitectureSceneEdge(
-                edgeID: key.id, family: first.family, sourceNode: key.source, targetNode: key.target,
-                sourcePort: key.sourcePort, targetPort: key.targetPort, members: sorted.map(\.id), label: label, labelBin: bin,
+            return MadeEdge(edge: ArchitectureSceneEdge(
+                edgeID: item.id, family: first.family, sourceNode: Self.nodeID(item.key.source), targetNode: Self.nodeID(item.key.target),
+                sourcePort: item.key.sourcePort, targetPort: item.key.targetPort, members: item.members.map(\.id), label: label, labelBin: bin,
                 protocol: first.protocol, conditions: first.conditions,
-                dashed: first.family == .routes || first.family == .configuredEndpoint)
-            return MadeEdge(edge: edge)
+                dashed: first.family == .routes || first.family == .configuredEndpoint))
         }
-        var omitted = 0
-        if made.count > ArchitectureScene.maxEdges {
-            made.sort { a, b in
-                a.edge.members.count != b.edge.members.count ? a.edge.members.count > b.edge.members.count
-                    : SceneOrder.precedes(a.edge.edgeID, b.edge.edgeID)
-            }
-            omitted = made.count - ArchitectureScene.maxEdges
-            made = Array(made.prefix(ArchitectureScene.maxEdges))
-        }
-        made.sort { SceneOrder.precedes($0.edge.edgeID, $1.edge.edgeID) }
         return (made, omitted)
     }
 
@@ -663,17 +715,19 @@ public struct ArchitectureProjection: Sendable {
 
     // MARK: Outline
 
-    /// The scene's hierarchy as a tree for keyboard and VoiceOver: each card's whole
-    /// subtree with its relations, then everything else in scope (`unplaced`), so
-    /// nothing the scene hides is unreachable.
+    /// The scene's hierarchy as a tree for keyboard and VoiceOver: each card's (or
+    /// the focus's) whole in-scope subtree with every relation touching it, then, for
+    /// an overview, everything else in scope (`unplaced`), so nothing the scene hides
+    /// is unreachable. Relations to entities outside the scope are listed too.
     public func outline(_ request: ArchitectureSceneRequest) -> ArchitectureOutline {
-        let scope = scope(request.contextID)
+        let context = sceneContext(request)
+        let scope = scope(context)
         let scene = scene(request)
         var roots = scene.group.map { [$0.entityID] } ?? scene.cards.map(\.entityID) + scene.omittedCards
         if scene.group == nil { roots.sort(by: SceneOrder.precedes) }
-        let local = request.focus.flatMap { scope.members.contains($0) ? scope : self.scope(nil) } ?? scope
         var byEntity = [String: [ArchitectureOutlineRelation]]()
-        for r in publication.relations where r.family != .contains && local.members.contains(r.source) && local.members.contains(r.target) {
+        for r in publication.relations where r.family != .contains && relationInContext(r, context)
+            && (scope.members.contains(r.source) || scope.members.contains(r.target)) {
             let text = ArchitectureLabelMetrics.text(r.family, labels: r.label.map { [$0] } ?? [])
             byEntity[r.source, default: []].append(ArchitectureOutlineRelation(relationID: r.id, family: r.family, outgoing: true, otherID: r.target, label: text))
             byEntity[r.target, default: []].append(ArchitectureOutlineRelation(relationID: r.id, family: r.family, outgoing: false, otherID: r.source, label: text))
@@ -681,20 +735,20 @@ public struct ArchitectureProjection: Sendable {
         var placed = Set<String>()
         func item(_ id: String, depth: Int) -> ArchitectureOutlineItem? {
             guard let entity = entities[id], placed.insert(id).inserted else { return nil }
-            let children = depth < 256 ? (local.children[id] ?? []).compactMap { item($0, depth: depth + 1) } : []
+            let children = depth < 256 ? (scope.children[id] ?? []).compactMap { item($0, depth: depth + 1) } : []
             let relations = (byEntity[id] ?? []).sorted { SceneOrder.precedes($0.relationID + ($0.outgoing ? "1" : "0"), $1.relationID + ($1.outgoing ? "1" : "0")) }
             return ArchitectureOutlineItem(entityID: id, name: entity.name, kind: entity.kind, children: children, relations: relations)
         }
         let rootItems = roots.compactMap { item($0, depth: 0) }
         var unplaced: [ArchitectureOutlineItem] = []
         if request.focus == nil {
-            // Top of the remaining forest: entities whose parent is outside, or already placed.
-            for id in local.members.sorted(by: SceneOrder.precedes) where !placed.contains(id) {
-                if let p = local.parent[id], !placed.contains(p), local.members.contains(p) { continue }
+            // Top of the remaining forest: members whose parent is outside the scope
+            // or already placed; anything still left sits under a cycle.
+            for id in scope.members.sorted(by: SceneOrder.precedes) where !placed.contains(id) {
+                if let p = scope.parent[id], !placed.contains(p), scope.members.contains(p) { continue }
                 if let it = item(id, depth: 0) { unplaced.append(it) }
             }
-            // Anything left sits under a cycle; list it flat rather than lose it.
-            for id in local.members.sorted(by: SceneOrder.precedes) where !placed.contains(id) {
+            for id in scope.members.sorted(by: SceneOrder.precedes) where !placed.contains(id) {
                 if let it = item(id, depth: 0) { unplaced.append(it) }
             }
         }

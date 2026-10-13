@@ -209,3 +209,103 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
     _ = try SceneValidator.validate(scene.input)
     #expect(projection.outline(ArchitectureSceneRequest()).entityIDs.count == entities.count, "omitted cards stay in the outline")
 }
+
+// MARK: - Synthetic publications for the scope and selection rules
+
+private func entity(_ id: String, _ kind: ArchitectureEntityKind, _ name: String? = nil, home: String? = nil) -> ArchitectureEntity {
+    ArchitectureEntity(id: id, kind: kind, name: name ?? id, adapter: "test", ownedPaths: kind == .repository ? [""] : [], proof: [],
+                       evidenceCount: 0, contextID: home, detail: nil, reference: nil, technology: nil, unresolved: nil, legacyAreaKey: nil)
+}
+
+private func relation(_ family: ArchitectureFamily, _ source: String, _ target: String, context: String? = nil) -> ArchitectureRelation {
+    ArchitectureRelation(id: "relation:\(family.rawValue)-\(source)-\(target)", family: family, source: source, target: target, adapter: "test",
+                         proof: [], evidenceCount: 0, contextID: context, label: nil, protocol: nil, conditions: [])
+}
+
+private func context(_ id: String) -> ArchitectureContext {
+    ArchitectureContext(id: id, kind: .compose, name: id, adapter: "test", inputs: [], isDefault: false, profiles: [], parentID: nil, instantiatedBy: nil)
+}
+
+private func occurrence(_ entity: String, in context: String, parent: String? = nil) -> ArchitectureOccurrence {
+    ArchitectureOccurrence(id: "occurrence:\(entity)-\(context)", entityID: entity, contextID: context, parentEntityID: parent)
+}
+
+private func synthetic(_ entities: [ArchitectureEntity], _ relations: [ArchitectureRelation], contexts: [ArchitectureContext] = [],
+                       occurrences: [ArchitectureOccurrence] = []) -> ArchitectureProjection {
+    ArchitectureProjection(ArchitecturePublication(
+        schema: ArchitecturePublication.schema, schemaVersion: 1, projectID: "", generation: 0, tier: .full,
+        profile: ArchitectureVersioned(id: "default", version: 1), inputFingerprint: "", semanticRevision: "", publicationID: "",
+        adapters: [], entities: [entity("test:repo", .repository)] + entities, relations: relations, evidence: [], contexts: contexts,
+        coverage: [], occurrences: occurrences))
+}
+
+@Test func nestedFocusShowsSiblingsAsSiblingsNotTheContainer() throws {
+    let projection = synthetic(
+        [entity("test:pkg", .library), entity("test:router", .component), entity("test:users", .component), entity("test:engine", .component)],
+        [relation(.contains, "test:pkg", "test:router"), relation(.contains, "test:router", "test:users"),
+         relation(.contains, "test:pkg", "test:engine"), relation(.calls, "test:users", "test:engine")])
+    let router = projection.scene(ArchitectureSceneRequest(focus: "test:router"))
+    _ = try SceneValidator.validate(router.input)
+    #expect(router.breadcrumbs == ["test:pkg", "test:router"])
+    #expect(router.ports.map { "\($0.entityID) \($0.side.rawValue)" } == ["test:engine east"], "the sibling, never the container")
+    #expect(Set(router.edges.map { "\($0.sourceNode)→\($0.targetNode)" }) == ["test:router→test:engine", "test:users→test:router"])
+    let engine = projection.scene(ArchitectureSceneRequest(focus: "test:engine"))
+    #expect(engine.ports.map { "\($0.entityID) \($0.side.rawValue)" } == ["test:router west"], "the caller's branch under the common parent")
+}
+
+@Test func outOfScopeEndsAreListedNotDropped() throws {
+    let projection = synthetic(
+        [entity("test:svc", .application, home: "test:ctx"), entity("test:lib", .library), entity("test:far", .library)],
+        [relation(.references, "test:svc", "test:lib"), relation(.references, "test:svc", "test:far")],
+        contexts: [context("test:ctx"), context("test:other")], occurrences: [occurrence("test:far", in: "test:other")])
+    let request = ArchitectureSceneRequest(contextID: "test:ctx", lens: .dependency)
+    let overview = projection.scene(request)
+    // An unhomed entity with no occurrence is in every scene; one occurring elsewhere is not.
+    #expect(Set(overview.cards.map(\.entityID)) == ["test:svc", "test:lib"])
+    #expect(overview.edges.count == 1 && overview.externalRelations == ["relation:references-test:svc-test:far"])
+    let focus = projection.scene(ArchitectureSceneRequest(focus: "test:svc", contextID: "test:ctx", lens: .dependency))
+    #expect(focus.ports.map(\.entityID) == ["test:lib"] && focus.externalRelations == overview.externalRelations, "one rule for both scenes")
+    let outline = projection.outline(request)
+    let svc = try #require(outline.roots.first { $0.entityID == "test:svc" })
+    #expect(Set(svc.relations.map(\.otherID)) == ["test:lib", "test:far"], "the outline still lists it")
+}
+
+@Test func scopeAndSelectionFollowTheProtocol() throws {
+    let projection = synthetic(
+        [entity("test:svc", .application, home: "test:ctx"), entity("test:i80", .ingress, "80:80", home: "test:ctx"),
+         entity("test:entry", .ingress, "websecure", home: "test:ctx"), entity("test:s", .application),
+         entity("test:c1", .component, "f"), entity("test:c2", .component, "e"), entity("test:c3", .component, "d"),
+         entity("test:c4", .component, "c"), entity("test:c5", .component, "b"), entity("test:c6", .component, "a")],
+        [relation(.routes, "test:i80", "test:svc"), relation(.routes, "test:entry", "test:svc"), relation(.builds, "test:s", "test:c6")]
+            + (1...6).map { relation(.contains, "test:s", "test:c\($0)") },
+        contexts: [context("test:ctx"), context("test:empty")],
+        occurrences: [occurrence("test:svc", in: "test:ctx"), occurrence("test:i80", in: "test:ctx", parent: "test:svc"),
+                      occurrence("test:entry", in: "test:ctx")])
+    // A focus with no context uses its home context: the occurrence-parented port is a marker.
+    let focus = projection.scene(ArchitectureSceneRequest(focus: "test:svc"))
+    #expect(focus.group?.markers.map(\.name) == ["80:80"])
+    #expect(focus.ports.map(\.entityID) == ["test:entry"])
+    // A parentless ingress is a system card; a parented one stays a marker.
+    let overview = projection.scene(ArchitectureSceneRequest(contextID: "test:ctx"))
+    #expect(overview.cards.contains { $0.entityID == "test:entry" } && !overview.cards.contains { $0.entityID == "test:i80" })
+    #expect(overview.edges.map { "\($0.sourceNode)→\($0.targetNode)" } == ["test:entry→test:svc"])
+    // Previews: declared targets of the system, then boundary children, then by ID; never by name.
+    let whole = projection.scene(ArchitectureSceneRequest())
+    let s = try #require(whole.cards.first { $0.entityID == "test:s" })
+    #expect(s.previews.map(\.entityID) == ["test:c6", "test:c1", "test:c2", "test:c3"])
+    // Unhomed systems with no occurrence belong to every context; a context with no
+    // systems at all shows the repository.
+    #expect(projection.scene(ArchitectureSceneRequest(contextID: "test:empty")).cards.map(\.entityID) == ["test:s"])
+    let homedOnly = synthetic([entity("test:svc", .application, home: "test:ctx")], [], contexts: [context("test:ctx"), context("test:empty")])
+    #expect(homedOnly.scene(ArchitectureSceneRequest(contextID: "test:empty")).cards.map(\.entityID) == ["test:repo"])
+}
+
+@Test func longEntityIDsGetBoundedNodeIDs() throws {
+    let long = "test:" + String(repeating: "x", count: 3_000)
+    let projection = synthetic([entity(long, .library), entity("test:b", .library)], [relation(.references, "test:b", long)])
+    let scene = projection.scene(ArchitectureSceneRequest(lens: .dependency))
+    _ = try SceneValidator.validate(scene.input)
+    let card = try #require(scene.cards.first { $0.entityID == long })
+    #expect(card.nodeID.hasPrefix("scene-node:") && card.nodeID.utf8.count < 64)
+    #expect(scene.edges.first?.targetNode == card.nodeID)
+}

@@ -21,11 +21,8 @@ Model: Claude Opus 5.5 / xhigh, Ultracode off; matches the plan's Opus high+ tag
       publish/receive and launches.
     - `dependency`: references, imports, builds, packages and starts-after.
   - `initialOverview` picks the one default context when there is exactly one.
-- **Scope:**
-  - A context reaches the entities homed or occurring in it, plus their
-    contained descendants unless those are homed elsewhere.
-  - A scene parent is the `contains` container, otherwise the occurrence parent
-    in that context, which is SM05's `children` rule.
+- **Scope:** PROTOCOL "Context scope", as amended at SM07: with no context the
+  scene is the whole repository (see Review).
 - **Overview:**
   - **Cards:** one per top-level system (application, library, datastore,
     channel, external endpoint with no system above it). With none, the
@@ -134,6 +131,67 @@ The tests cover:
   files, sibling prefixes and unknown paths.
 - **Scale:** 1,200 libraries cap at 500 cards with 700 listed, the input is
   valid, and the outline still holds all 1,201 entities.
+
+## Review
+
+One light fresh review of `dd0f84c` found no blockers and three majors, all
+repaired. It confirmed:
+- determinism, with no Dictionary or Set order in the output;
+- the force unwraps are safe;
+- scene limits and cycle safety;
+- the FastAPI condition;
+- ownership parity.
+
+1. **Nested focus drew a sibling as the focus's own container.**
+   - Cause: far ends mapped to their overview card. When that card was the
+     focus's ancestor, it showed as an outside port.
+   - Repair: a far end is shown as the child of its lowest common ancestor with
+     the focus, falling back to its overview card.
+2. **Out-of-scope relation ends vanished from the overview but showed in focus
+   scenes.**
+   - Repair: one rule for both. Such lens relations are not drawn and are listed
+     in `externalRelations`, which is part of the canonical bytes. The outline
+     lists every relation touching an in-scope entity.
+3. **Scope and selection did not follow PROTOCOL's frozen rules.**
+   - Repairs:
+     - Scope now follows PROTOCOL: unhomed entities without occurrences are in
+       every scene, and entities occurring only elsewhere are out.
+     - Parents go through out-of-scope containers.
+     - A focus with no context takes its home context, like SM05 `children`.
+     - `ingress` is a system kind, so a parentless ingress gets a card; one under
+       a system stays a marker.
+     - The repository fallback applies in every context.
+     - Previews rank `registers`/`serves`/`builds` targets of the system first,
+       then boundary children (any family), then by ID, never by name.
+   - **One deliberate deviation, recorded in [PROTOCOL.md](PROTOCOL.md):** with no
+     context the scene is the whole repository.
+     - The SM03 fallback, "the default context of the scene's deployment kind",
+       was never defined.
+     - Literally, it would leave a repository-wide overview with only unhomed,
+       non-occurring entities, dropping every workspace member and Xcode target.
+     - SM05 `children` follows the same amended rule, with a new Rust test
+       (`no_scene_context_is_the_whole_repository`).
+
+Minor findings also addressed:
+- Label bins are measured only for the edges kept, with one font per scene.
+- System ancestry is memoized.
+- Entity IDs over 256 bytes get `scene-node:` hashed node IDs, so the layout input
+  stays under 4 MiB.
+- Derived IDs use prefixes that cannot be adapter names (`scene-edge:`,
+  `scene-port:`).
+
+New tests:
+- nested focus siblings;
+- out-of-scope ends listed in both scenes and the outline;
+- the scope and selection rules (home context for focus, ingress card versus
+  marker, PROTOCOL preview rank, repository fallback);
+- long IDs.
+
+After the repairs:
+- Projection tests: 13.
+- Full Core: 186 passed.
+- Rust: 208 passed; clippy clean. The protocol suite passes.
+- Cross-process: 392 files identical.
 
 ## Limits
 
