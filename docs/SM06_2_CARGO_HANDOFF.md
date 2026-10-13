@@ -146,6 +146,17 @@ Minor findings also fixed:
   - The hostile test gains that shape, plus an inline table under a long
     header.
 
+**Confirmation round 2** (release build of `e305c7d`): **PASS, nothing new.**
+
+| Shape (24 manifests of 1 MiB) | Before | Now |
+| --- | --- | --- |
+| Single-quoted keys under a 512 KiB header | 199 s | 2.3 s |
+| Inline table under a 512 KiB header | Not run | 2.2 s |
+| Long name with many features | 11.4 s | 10.6 s |
+| Expression blowup | 235 s | 3.5 s |
+
+The malformed-subject repro still publishes valid declarations.
+
 `Builder::occurrence` also adds each occurrence once. That fixes a major the
 SM06.3 review found, in the shared builder.
 
