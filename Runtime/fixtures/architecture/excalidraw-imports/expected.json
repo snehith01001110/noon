@@ -1,0 +1,556 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "excalidraw-imports",
+  "description": "The dependency lens of excalidraw (SM14.4): imports between the monorepo packages and their source groups, resolved through the root and per-package tsconfig paths.",
+  "corpus": {
+    "name": "excalidraw",
+    "commit": "541653c7c9d587d463a47daacff9fb30e45a52e7",
+    "license": "MIT"
+  },
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "excalidraw",
+      "ticket": "SM06.0"
+    },
+    {
+      "key": "app",
+      "kind": "application",
+      "name": "excalidraw-app",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "excalidraw-app/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"excalidraw-app\","
+        }
+      ]
+    },
+    {
+      "key": "nextjs",
+      "kind": "application",
+      "name": "with-nextjs",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"with-nextjs\","
+        }
+      ]
+    },
+    {
+      "key": "browser",
+      "kind": "application",
+      "name": "with-script-in-browser",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "examples/with-script-in-browser/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"with-script-in-browser\","
+        }
+      ]
+    },
+    {
+      "key": "docs",
+      "kind": "application",
+      "name": "docs",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"docs\","
+        }
+      ]
+    },
+    {
+      "key": "excalidraw",
+      "kind": "library",
+      "name": "@excalidraw/excalidraw",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/excalidraw\","
+        }
+      ]
+    },
+    {
+      "key": "common",
+      "kind": "library",
+      "name": "@excalidraw/common",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/common\","
+        }
+      ]
+    },
+    {
+      "key": "element",
+      "kind": "library",
+      "name": "@excalidraw/element",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/element\","
+        }
+      ]
+    },
+    {
+      "key": "math",
+      "kind": "library",
+      "name": "@excalidraw/math",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/math\","
+        }
+      ]
+    },
+    {
+      "key": "common_root",
+      "kind": "source_group",
+      "name": "packages/common",
+      "parent": "common",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/common/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/common\","
+        }
+      ],
+      "note": "Each package folder is also a source group, nested under its package; source groups are cited by a member file."
+    },
+    {
+      "key": "common_src",
+      "kind": "source_group",
+      "name": "src",
+      "parent": "common_root",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/common/src/index.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export * from \"./binary-heap\";"
+        }
+      ]
+    },
+    {
+      "key": "element_root",
+      "kind": "source_group",
+      "name": "packages/element",
+      "parent": "element",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/element/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/element\","
+        }
+      ]
+    },
+    {
+      "key": "element_src",
+      "kind": "source_group",
+      "name": "src",
+      "parent": "element_root",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/element/src/bounds.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import rough from \"roughjs/bin/rough\";"
+        }
+      ]
+    },
+    {
+      "key": "math_root",
+      "kind": "source_group",
+      "name": "packages/math",
+      "parent": "math",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/math/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/math\","
+        }
+      ]
+    },
+    {
+      "key": "math_src",
+      "kind": "source_group",
+      "name": "src",
+      "parent": "math_root",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/math/src/range.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { toBrandedType } from \"@excalidraw/common\";"
+        }
+      ]
+    },
+    {
+      "key": "excalidraw_root",
+      "kind": "source_group",
+      "name": "packages/excalidraw",
+      "parent": "excalidraw",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/excalidraw/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"@excalidraw/excalidraw\","
+        }
+      ]
+    },
+    {
+      "key": "components",
+      "kind": "source_group",
+      "name": "components",
+      "parent": "excalidraw_root",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/excalidraw/components/App.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import clsx from \"clsx\";"
+        }
+      ]
+    },
+    {
+      "key": "scripts",
+      "kind": "source_group",
+      "name": "scripts",
+      "parent": "repository",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "scripts/woff2/woff2-vite-plugins.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "// define `EXCALIDRAW_ASSET_PATH` as a SSOT"
+        }
+      ]
+    },
+    {
+      "key": "docs_root",
+      "kind": "source_group",
+      "name": "dev-docs",
+      "parent": "docs",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "dev-docs/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"docs\","
+        }
+      ]
+    },
+    {
+      "key": "docs_theme",
+      "kind": "source_group",
+      "name": "theme",
+      "parent": "docs_root",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "dev-docs/src/theme/ReactLiveScope/index.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import React from \"react\";"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "imports",
+      "source": "app",
+      "target": "excalidraw",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "excalidraw-app/App.tsx",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "} from \"@excalidraw/excalidraw\";"
+        },
+        {
+          "path": "excalidraw-app/App.tsx",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "import { trackEvent } from \"@excalidraw/excalidraw/analytics\";"
+        }
+      ],
+      "note": "The root tsconfig.json (which includes excalidraw-app) maps @excalidraw/excalidraw to packages/excalidraw/index.tsx, a file the library owns."
+    },
+    {
+      "family": "imports",
+      "source": "app",
+      "target": "common_src",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "excalidraw-app/App.tsx",
+          "lines": [
+            34,
+            34
+          ],
+          "text": "} from \"@excalidraw/common\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "app",
+      "target": "element_src",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "excalidraw-app/App.tsx",
+          "lines": [
+            50,
+            50
+          ],
+          "text": "import { isElementLink } from \"@excalidraw/element\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "app",
+      "target": "scripts",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "excalidraw-app/vite.config.mts",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "import { woff2BrowserPlugin } from \"../scripts/woff2/woff2-vite-plugins\";"
+        }
+      ],
+      "note": "Extension search (bundler) finds scripts/woff2/woff2-vite-plugins.js."
+    },
+    {
+      "family": "imports",
+      "source": "element_src",
+      "target": "common_src",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/element/src/bounds.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "} from \"@excalidraw/common\";"
+        }
+      ],
+      "note": "packages/element/tsconfig.json extends ../tsconfig.base.json, whose paths map @excalidraw/common to ./common/src/index.ts."
+    },
+    {
+      "family": "imports",
+      "source": "element_src",
+      "target": "math_src",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/element/src/bounds.ts",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "} from \"@excalidraw/math\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "common_src",
+      "target": "element_src",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/common/src/constants.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "} from \"@excalidraw/element/types\";"
+        },
+        {
+          "path": "packages/common/src/font-metadata.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "} from \"@excalidraw/element/types\";"
+        }
+      ],
+      "note": "Type-only imports of @excalidraw/element/types still name the module."
+    },
+    {
+      "family": "imports",
+      "source": "math_src",
+      "target": "common_src",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/math/src/range.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { toBrandedType } from \"@excalidraw/common\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "components",
+      "target": "common_src",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "packages/excalidraw/components/App.tsx",
+          "lines": [
+            95,
+            95
+          ],
+          "text": "} from \"@excalidraw/common\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "nextjs",
+      "target": "browser",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "examples/with-nextjs/src/excalidrawWrapper.tsx",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "import App from \"../../with-script-in-browser/components/ExampleApp\";"
+        }
+      ],
+      "note": "The example shares the other example's component through a relative path."
+    }
+  ],
+  "coverage": [],
+  "complete": {},
+  "forbidden": {
+    "entities": [],
+    "relations": [
+      {
+        "source": "docs_theme",
+        "target": "excalidraw",
+        "families": [
+          "imports"
+        ],
+        "reason": "dev-docs is not a workspace member: its @excalidraw/excalidraw is the published package (dev-docs/yarn.lock), and its tsconfig extends a package configuration, which is withheld.",
+        "cite": [
+          {
+            "path": "dev-docs/src/theme/ReactLiveScope/index.js",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "import \"@excalidraw/excalidraw/index.css\";"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

@@ -863,8 +863,9 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   re-check confirms the same state.
 - **Hashing:** a file larger than 16 MiB is not read; its digest covers its size
   only.
-- **Handed to adapters:** files of at most 1 MiB, declarations first, up to
-  25 MiB in total, chosen by size before any read.
+- **Handed to adapters:** files of at most 1 MiB, up to 25 MiB in total,
+  chosen by size before any read: declarations first, then source code (SM14.4),
+  then everything else.
 - **Re-check after reading:** HEAD, the `ls-files --stage` bytes, the path list
   and every file's `lstat` facts. A change means the repository changed during
   capture.
@@ -1440,6 +1441,44 @@ location; claims live in proof steps.
   - **`base_url_unresolved`:** no configuration or several; no serving
     server or several; another origin; unknown values.
   - **`call_unmatched`:** operations that match no single component.
+
+**JavaScript and TypeScript imports (SM14.4, adapter `web_imports`, full tier).**
+The dependency lens's `imports`, from the existing web resolution ("Web syntax
+and static local resolution" above) in an architecture mode.
+- **Owners:** every file belongs to its owner by the ownership rule, using every
+  entity of the full tier so far. Route and router components own their files,
+  and the rest belong to packages and source groups.
+- **One relation per owner pair:**
+  - Joins two different owners, with no conditions.
+  - Its proof cites up to 16 import statements, each the line of the
+    statement's specifier. `evidence_count` counts all of them.
+  - Code imports only: ES imports, including type-only, CommonJS file inputs
+    and HTML module scripts. A JavaScript import of a stylesheet counts.
+  - Excluded: CSS `@import` and `url()`, HTML stylesheets and assets, `?raw`
+    and `?url` inputs, and module URLs.
+- **Architecture mode:** unlike the dependency graph, which keeps its
+  documented subset:
+  - **Solution-style configurations:** a file outside the nearest
+    `tsconfig.json` scope resolves under the one referenced project whose scope
+    includes it, as TypeScript 3.9+ does. References are not inherited through
+    `extends`. More than one including project is `web_configuration_ambiguous`.
+  - **`compilerOptions.plugins` is ignored:** language-service plugins run in
+    the editor and do not change resolution.
+  - **Scope patterns:** several `*` in one `include`/`exclude` segment, each
+    matching any characters except `/`.
+  - **Extension search** applies to names with a dot (`./tag.controller`), as
+    in TypeScript, after the exact file.
+  - **No time budgets:** the scan and file time budgets (3 s, 100 ms) are
+    replaced by safety limits (60 s, 5 s), so the byte, record, node and
+    resolution-work budgets decide what is read, and the result does not
+    depend on the machine's speed.
+- **Withheld:** everything the resolution withholds, counted by code in notes
+  (for example `unresolved_relative_imports`, `web_configuration_unsupported`),
+  with the count and the resolution's message.
+- **Inventory:** contents are kept in this order: declarations first (now also
+  every `tsconfig*`/`jsconfig*` JSON), then source code (web sources and JSON,
+  Python, Swift, Rust, Go), then everything else. Large binaries cannot crowd
+  out sources, up to the 25 MiB total.
 
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.

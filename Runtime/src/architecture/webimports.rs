@@ -1,0 +1,324 @@
+//! SM14.4: the dependency lens for JavaScript and TypeScript. The existing web
+//! resolution (`js_index` parsing and `web_resolve`: relative paths, tsconfig
+//! `paths`, workspace exports, CommonJS `require`, HTML module scripts) resolves
+//! the repository's imports to files, in its architecture mode (solution-style
+//! configurations, no machine-speed time budgets). Each file belongs to its owner
+//! by the publication's ownership rule (PROTOCOL "Ownership"), and one `imports`
+//! relation joins two owners, proved by up to 16 import statements and counting
+//! all of them. Stylesheets, assets and module URLs are resources, not
+//! dependencies, and are left out; what does not resolve is counted in notes.
+use super::inventory::{Inventory, Kind};
+use super::model::*;
+use super::packages::{Budget, Builder, Cite, Declarations, Placement};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+pub const ADAPTER: &str = "web_imports";
+pub const VERSION: u64 = 1;
+/// Import kinds that are code dependencies (`js_index` edge kinds).
+const CODE: [&str; 4] = ["import", "type_import", "commonjs_require", "html_script"];
+/// Proof steps per relation, and notes kept.
+const MAX_PROOF: usize = 16;
+const MAX_NOTES: usize = 32;
+/// Time limits far above normal use, so the analyzer's byte, record, node and
+/// resolution budgets (deterministic) decide what is read, not the machine's
+/// speed. The worker's own deadline (120 s) bounds the whole run.
+const DEADLINE: Duration = Duration::from_secs(60);
+const FILE_TIME: Duration = Duration::from_secs(5);
+
+/// An import statement: the importing file, its location and the specifier.
+type Statement = (Vec<u8>, crate::js_index::Location, String);
+/// A byte range in a file, when the file's content is kept.
+type Span = Option<(usize, usize)>;
+
+fn rank(kind: EntityKind) -> u8 {
+    match kind {
+        EntityKind::Repository => 0,
+        EntityKind::SourceGroup => 1,
+        _ => 2,
+    }
+}
+
+/// The owner of each owned path: on the same path, any other kind beats
+/// `source_group`, which beats `repository`; then the byte-smallest ID.
+fn owners(entities: &[Entity]) -> BTreeMap<Vec<u8>, &Entity> {
+    let mut out: BTreeMap<Vec<u8>, &Entity> = BTreeMap::new();
+    for entity in entities {
+        for owned in &entity.owned_paths {
+            let Ok(path) = super::text::decode_path(owned, true) else {
+                continue;
+            };
+            let better = match out.get(&path) {
+                None => true,
+                Some(current) => {
+                    (rank(entity.kind), std::cmp::Reverse(entity.id.as_bytes()))
+                        > (rank(current.kind), std::cmp::Reverse(current.id.as_bytes()))
+                }
+            };
+            if better {
+                out.insert(path, entity);
+            }
+        }
+    }
+    out
+}
+
+/// The owner of `path`: the longest owned path that is the path itself or one of
+/// its directories, then the repository root.
+fn owner_of<'e>(owners: &BTreeMap<Vec<u8>, &'e Entity>, path: &[u8]) -> Option<&'e Entity> {
+    if let Some(e) = owners.get(path) {
+        return Some(e);
+    }
+    let mut end = path.len();
+    while let Some(slash) = path[..end].iter().rposition(|b| *b == b'/') {
+        if let Some(e) = owners.get(&path[..slash]) {
+            return Some(e);
+        }
+        end = slash;
+    }
+    owners.get(&b""[..]).copied()
+}
+
+/// The byte span of the line holding the import at 1-based `line` and UTF-8
+/// byte `column` (the analyzer's location, with JavaScript line terminators:
+/// LF, CR, CRLF, U+2028, U+2029), without leading whitespace or the terminator.
+fn span(starts: &[usize], source: &[u8], line: usize, column: usize) -> Option<(usize, usize)> {
+    let start = *starts.get(line.checked_sub(1)?)?;
+    let next = starts.get(line).copied().unwrap_or(source.len());
+    let at = start + column.checked_sub(1)?;
+    if at >= next {
+        return None;
+    }
+    let text = &source[start..next];
+    let terminator = if text.ends_with(b"\r\n") {
+        2
+    } else if text.ends_with(b"\n") || text.ends_with(b"\r") {
+        1
+    } else if text.ends_with("\u{2028}".as_bytes()) || text.ends_with("\u{2029}".as_bytes()) {
+        3
+    } else {
+        0
+    };
+    let end = (next - terminator).max(at + 1);
+    let begin = start
+        + source[start..at]
+            .iter()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
+    Some((begin, end))
+}
+
+/// Builds `imports` between the owners of the repository's JavaScript and
+/// TypeScript sources. `known` holds every entity of the publication so far.
+pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> Declarations {
+    let mut b = Builder::new(inventory, budget);
+    for entity in known {
+        b.know(&entity.id);
+    }
+    if !inventory
+        .entries
+        .iter()
+        .any(|e| crate::js_index::supported(&e.path))
+    {
+        return b.out;
+    }
+    let files: BTreeMap<Vec<u8>, &'static str> = inventory
+        .entries
+        .iter()
+        .map(|e| {
+            let kind = match e.kind {
+                Kind::Regular { .. } => "regular",
+                Kind::Symlink { .. } => "symlink",
+                Kind::Gitlink { .. } => "gitlink",
+                Kind::Other => "other",
+            };
+            (e.path.clone(), kind)
+        })
+        .collect();
+    let mut analyzer =
+        crate::js_index::Analyzer::for_architecture(Instant::now() + DEADLINE, FILE_TIME);
+    for entry in &inventory.entries {
+        let Kind::Regular { digest, .. } = &entry.kind else {
+            continue;
+        };
+        if !crate::js_index::supported(&entry.path) {
+            continue;
+        }
+        let source = inventory.kept.get(&entry.path).map(Vec::as_slice);
+        let _ = analyzer.observe_cached(
+            &entry.path,
+            "regular",
+            digest,
+            source,
+            None,
+            source.map(<[u8]>::len),
+        );
+    }
+    // Membership: every file's owner (total, because the repository owns "").
+    let owners = owners(known);
+    let project = "architecture";
+    let mut membership: BTreeMap<Vec<u8>, String> = BTreeMap::new();
+    let mut by_file_id: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+    for path in files.keys() {
+        if let Some(owner) = owner_of(&owners, path) {
+            membership.insert(path.clone(), owner.id.clone());
+        }
+        by_file_id.insert(crate::graph::identity("file", project, path), path.clone());
+    }
+    if membership.len() != files.len() {
+        return b.out;
+    }
+    let analysis = analyzer.finish_membership(project, &files, &membership);
+    // Owner pairs, with every import statement between them.
+    let mut pairs: BTreeMap<(String, String), Vec<Statement>> = BTreeMap::new();
+    for edge in &analysis.edges {
+        if !CODE.contains(&edge.kind) || edge.source_area_id == edge.target_area_id {
+            continue;
+        }
+        let evidence = analysis
+            .evidence
+            .get(&edge.id)
+            .map_or(&edge.evidence_sample[..], Vec::as_slice);
+        let list = pairs
+            .entry((edge.source_area_id.clone(), edge.target_area_id.clone()))
+            .or_default();
+        for item in evidence {
+            if let Some(path) = by_file_id.get(&item.source_file_id) {
+                list.push((
+                    path.clone(),
+                    item.source_location.clone(),
+                    item.import_specifier.clone(),
+                ));
+            }
+        }
+    }
+    let mut starts: BTreeMap<Vec<u8>, Vec<usize>> = BTreeMap::new();
+    for ((source, target), mut statements) in pairs {
+        if statements.is_empty() {
+            continue;
+        }
+        statements.sort_by(|a, b| (&a.0, a.1.line, a.1.column).cmp(&(&b.0, b.1.line, b.1.column)));
+        let total = statements.len() as u64;
+        let mut cites: Vec<(Vec<u8>, Span, String)> = Vec::new();
+        for (path, at, specifier) in statements.iter().take(MAX_PROOF) {
+            let span = inventory.kept.get(path).and_then(|s| {
+                let starts = starts
+                    .entry(path.clone())
+                    .or_insert_with(|| crate::js_index::line_starts(s));
+                span(starts, s, at.line, at.column)
+            });
+            cites.push((path.clone(), span, specifier.clone()));
+        }
+        let proof: Vec<(Cite, Option<String>)> = cites
+            .iter()
+            .map(|(path, span, specifier)| {
+                let claim = super::packages::text(&format!("imports {specifier}"), 256, "imports");
+                ((path.as_slice(), *span), Some(claim))
+            })
+            .collect();
+        let added = b.relation_with(
+            ADAPTER,
+            Family::Imports,
+            &source,
+            &target,
+            proof,
+            Placement::default(),
+            Vec::new(),
+        );
+        if added {
+            // The proof lists at most 16 statements; the count covers them all.
+            if let Some(r) = b
+                .out
+                .relations
+                .iter_mut()
+                .rev()
+                .find(|r| r.adapter == ADAPTER && r.source == source && r.target == target)
+            {
+                r.evidence_count = r.evidence_count.max(total);
+            }
+        }
+    }
+    for diagnostic in analysis
+        .diagnostics
+        .iter()
+        .filter(|d| d.count > 0 && d.code != "dependency_analysis_unavailable")
+        .take(MAX_NOTES)
+    {
+        // This analyzer's time limits are safety limits, not the graph's budgets.
+        let message = if diagnostic.code == "javascript_time_budget" {
+            "Web parsing reached its safety time limit (60 s per scan, 5 s per file).".to_owned()
+        } else {
+            diagnostic.message.clone()
+        };
+        b.note(
+            ADAPTER,
+            &diagnostic.code,
+            format!("{} × {}", diagnostic.count, message),
+            None,
+        );
+    }
+    let relations = b
+        .out
+        .relations
+        .iter()
+        .filter(|r| r.adapter == ADAPTER)
+        .count() as u64;
+    b.out.counts.insert(ADAPTER, (0, relations));
+    b.out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entity(id: &str, kind: EntityKind, path: &str) -> Entity {
+        Entity {
+            id: id.into(),
+            kind,
+            name: id.into(),
+            adapter: "x".into(),
+            owned_paths: vec![super::super::text::encode_path(path.as_bytes())],
+            proof: Vec::new(),
+            evidence_count: 1,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+        }
+    }
+
+    #[test]
+    fn the_longest_owned_path_wins_and_packages_beat_groups_on_the_same_path() {
+        let all = [
+            entity("structure:repo", EntityKind::Repository, ""),
+            entity("npm:pkg", EntityKind::Library, "packages/a"),
+            entity("structure:g.a", EntityKind::SourceGroup, "packages/a"),
+            entity("structure:g.src", EntityKind::SourceGroup, "packages/a/src"),
+            entity(
+                "express:r",
+                EntityKind::Component,
+                "packages/a/src/routes.ts",
+            ),
+        ];
+        let owners = owners(&all);
+        let of = |p: &str| owner_of(&owners, p.as_bytes()).map(|e| e.id.as_str());
+        assert_eq!(of("packages/a/index.ts"), Some("npm:pkg"));
+        assert_eq!(of("packages/a/src/x/y.ts"), Some("structure:g.src"));
+        assert_eq!(of("packages/a/src/routes.ts"), Some("express:r"));
+        assert_eq!(of("packages/ab/x.ts"), Some("structure:repo"));
+        assert_eq!(of("README.md"), Some("structure:repo"));
+    }
+
+    #[test]
+    fn spans_cover_the_import_line_with_javascript_line_terminators() {
+        let source = "import a from './a'\r  import b from './b'\u{2028}x".as_bytes();
+        let starts = crate::js_index::line_starts(source);
+        // Line 2, the specifier's quote at column 17.
+        let (begin, end) = span(&starts, source, 2, 17).unwrap();
+        assert_eq!(&source[begin..end], b"import b from './b'");
+        assert_eq!(span(&starts, source, 2, 99), None);
+        assert_eq!(span(&starts, source, 9, 1), None);
+    }
+}

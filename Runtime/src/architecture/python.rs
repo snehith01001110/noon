@@ -2373,6 +2373,14 @@ pub fn declarations(
     // Tracked env files (names only), by directory.
     let mut env_dirs: std::collections::HashMap<Vec<u8>, BTreeSet<String>> =
         std::collections::HashMap::new();
+    // A tracked `.env` whose content was not kept may set any variable.
+    let unread_env_dirs: BTreeSet<Vec<u8>> = inventory
+        .entries
+        .iter()
+        .filter(|e| e.path.rsplit(|c| *c == b'/').next() == Some(b".env"))
+        .filter(|e| !inventory.kept.contains_key(&e.path))
+        .map(|e| parent(&e.path))
+        .collect();
     for (path, source) in &inventory.kept {
         if path.rsplit(|c| *c == b'/').next() == Some(b".env") {
             env_dirs.entry(parent(path)).or_default().extend(
@@ -2429,9 +2437,10 @@ pub fn declarations(
         }
         let mut dir = parent(&class.path);
         loop {
-            if env_dirs
-                .get(&dir)
-                .is_some_and(|names| names.contains(&lower))
+            if unread_env_dirs.contains(&dir)
+                || env_dirs
+                    .get(&dir)
+                    .is_some_and(|names| names.contains(&lower))
             {
                 return true;
             }

@@ -165,3 +165,19 @@ Written from the `app/` and `pages/` file lists, each route file's exports,
   patterns are forbidden as routes. The routes themselves stay.
 - **Prisma:** the datasource remains forbidden as a datastore. SM14 does not
   model Prisma datasources as deployed stores.
+
+## SM14.4 — imports
+
+Eight key `imports` relations. The family is no longer complete: there are 72,
+mostly route components and groups importing `lib`, `components` and `config`.
+- **Resolution:**
+  - `tsconfig.json` maps `@/*` to `./*` (baseUrl `.`).
+  - Its `plugins: [{"name": "next"}]` is a language-service plugin for the
+    editor and does not change resolution, so the architecture resolver
+    ignores it.
+  - `contentlayer/generated` maps to `./.contentlayer/generated`, which is
+    generated and not in the repository. Its 7 imports stay unresolved
+    (`web_alias_unresolved`).
+- **Entities:** the groups `lib`, `components`, `config` and the root group
+  "Project files" (for `env.mjs`). Each is cited by a member file.
+

@@ -103,10 +103,10 @@ the reason and citation of each.
 ## Not enumerated
 
 - Source groups.
-- Source imports (for example `excalidraw-app/App.tsx` from
-  `@excalidraw/excalidraw` through the Vite alias) belong to SM14, in the full
-  tier. The structure tier holds no `imports` (plan SM06.0), so the family is
-  complete with none here.
+- Source imports belong to the full tier. The structure tier holds no `imports`
+  (plan SM06.0), so the family is complete with none here. The full tier's
+  imports are in the [`excalidraw-imports`](../excalidraw-imports/README.md) case
+  (SM14.4).
 - `contains` relations, other than through the build steps' `parent`.
 - Technology entries.
 - `docker-compose.yml`, `Dockerfile` and `.codesandbox/Dockerfile` (SM10). With

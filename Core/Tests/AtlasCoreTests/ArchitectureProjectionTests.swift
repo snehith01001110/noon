@@ -401,3 +401,29 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(try #require(projection.details(entity: backend.entityID, request: request)).identity
         == ["Reference backend:latest (not in the technology catalog)"])
 }
+
+/// SM14.4: the dependency lens draws the frontend's imports between its source
+/// groups, from the runtime's own resolution, and loses none of them.
+@Test func dependencyLensDrawsTheFrontendImports() throws {
+    let p = try publication("fastapi-compose.full")
+    let projection = ArchitectureProjection(p)
+    #expect(p.relations.contains { $0.family == .imports && $0.adapter == "web_imports" })
+    let src = try #require(p.entities.first { $0.kind == .sourceGroup && $0.name == "frontend/src" })
+    let request = ArchitectureSceneRequest(focus: src.id, lens: .dependency)
+    let scene = projection.scene(request)
+    _ = try SceneValidator.validate(scene.input)
+    let n = names(scene, projection)
+    let edges = Set(scene.edges.filter { $0.family == .imports }.map { "\(n[$0.sourceNode]!) → \(n[$0.targetNode]!)" })
+    #expect(edges.isSuperset(of: ["routes → hooks", "routes → client", "hooks → client", "components → lib"]))
+    // Every import between two different children is a member of their edge.
+    let cards = Set(scene.cards.map(\.entityID))
+    let card = { (id: String) in ([id] + projection.ancestors(of: id, request: request)).first { cards.contains($0) } }
+    var checked = 0
+    for r in p.relations where r.family == .imports {
+        guard let s = card(r.source), let t = card(r.target), s != t else { continue }
+        checked += 1
+        #expect(scene.edges.contains { $0.members.contains(r.id) && n[$0.sourceNode] == projection.entities[s]?.name
+            && n[$0.targetNode] == projection.entities[t]?.name }, "\(r.id)")
+    }
+    #expect(checked >= 20)
+}

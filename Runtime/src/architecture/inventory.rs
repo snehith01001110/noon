@@ -127,10 +127,23 @@ pub fn is_declaration(path: &[u8]) -> bool {
         b"next.config.mts",
     ];
     exact.contains(&lower.as_slice())
+        // SM14.4: TypeScript configurations, including `extends` bases such as
+        // `tsconfig.base.json`, decide how imports resolve.
+        || ((lower.starts_with(b"tsconfig") || lower.starts_with(b"jsconfig"))
+            && (lower.ends_with(b".json") || lower.ends_with(b".jsonc")))
         || lower.starts_with(b"dockerfile")
         || lower.ends_with(b".dockerfile")
         || ((lower.starts_with(b"compose") || lower.starts_with(b"docker-compose"))
             && (lower.ends_with(b".yml") || lower.ends_with(b".yaml")))
+}
+
+/// Source code an adapter parses: web sources and JSON (`js_index`), Python,
+/// Swift, Rust and Go.
+pub fn is_source(path: &[u8]) -> bool {
+    crate::js_index::supported(path)
+        || [b".py".as_slice(), b".pyi", b".swift", b".rs", b".go"]
+            .iter()
+            .any(|ext| path.ends_with(ext))
 }
 
 /// Opens `git` for `root` and checks it is the registered repository.
@@ -380,12 +393,23 @@ pub fn capture(
 
     // Decide which files adapters receive, by size only, declarations first, so the
     // choice is independent of read order.
+    // Then source code adapters parse, then everything else (images and fonts
+    // last), so large binaries cannot crowd out sources.
     let mut keep: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut kept_bytes = 0u64;
-    for declarations in [true, false] {
+    let rank = |path: &[u8]| {
+        if is_declaration(path) {
+            0
+        } else if is_source(path) {
+            1
+        } else {
+            2
+        }
+    };
+    for tier in 0..3 {
         for (path, _, kind) in &classified {
             if let Kind::Regular { size, .. } = kind {
-                if is_declaration(path) == declarations
+                if rank(path) == tier
                     && *size <= limits.max_kept_file_bytes
                     && kept_bytes + size <= limits.max_kept_bytes
                 {

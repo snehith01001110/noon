@@ -303,6 +303,24 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         bytes: node_budget.bytes.saturating_sub(spent_node),
     };
     let client = super::webclient::declarations(inventory, client_budget, &known, &images, &python);
+    let spent_client = spent(&client);
+    let imports_budget = super::packages::Budget {
+        entities: client_budget.entities.saturating_sub(client.entities.len()),
+        relations: client_budget
+            .relations
+            .saturating_sub(client.relations.len()),
+        bytes: client_budget.bytes.saturating_sub(spent_client),
+    };
+    // Imports join each file's owner among every entity published so far.
+    let owners: Vec<Entity> = known
+        .iter()
+        .chain(python.entities.iter())
+        .chain(web.entities.iter())
+        .chain(node.entities.iter())
+        .chain(client.entities.iter())
+        .cloned()
+        .collect();
+    let imports = super::webimports::declarations(inventory, imports_budget, &owners);
     let problem = |full: &Publication| {
         super::validate::validate(full)
             .err()
@@ -314,14 +332,28 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
                     .then(|| format!("the publication would be {size} bytes"))
             })
     };
-    let full = extend(
-        structure,
-        vec![deployment.clone(), python, web, node, client],
-        None,
-    );
+    let code = vec![python, web, node, client];
+    let mut sets = vec![deployment.clone()];
+    sets.extend(code.iter().cloned());
+    sets.push(imports);
+    let full = extend(structure, sets, None);
     let Some(reason) = problem(&full) else {
         return Ok(full);
     };
+    // Imports are the most numerous records: leave them out first.
+    let mut sets = vec![deployment.clone()];
+    sets.extend(code);
+    let without_imports = extend(
+        structure,
+        sets,
+        Some((
+            super::webimports::ADAPTER,
+            format!("Imports are not shown: {reason}"),
+        )),
+    );
+    if problem(&without_imports).is_none() {
+        return Ok(without_imports);
+    }
     let without_code = extend(
         structure,
         vec![deployment],
@@ -369,7 +401,7 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 7] = [
+    let versions: [(&'static str, u64); 8] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
         (super::python::BINDING, super::python::VERSION),
@@ -377,6 +409,7 @@ fn extend(
         (super::nodehttp::EXPRESS, super::nodehttp::VERSION),
         (super::nodehttp::FASTIFY, super::nodehttp::VERSION),
         (super::webclient::ADAPTER, super::webclient::VERSION),
+        (super::webimports::ADAPTER, super::webimports::VERSION),
     ];
     let mut known: std::collections::BTreeSet<String> =
         p.evidence.iter().map(|e| e.id.clone()).collect();

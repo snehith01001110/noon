@@ -227,6 +227,40 @@
           "text": "app.register(health);"
         }
       ]
+    },
+    {
+      "family": "imports",
+      "source": "fa-app",
+      "target": "fa-items",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "fastify-svc/app.mjs",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import items from './plugins/items.mjs';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "fa-app",
+      "target": "fa-health",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "fastify-svc/app.mjs",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import health from './plugins/health.mjs';"
+        }
+      ]
     }
   ],
   "coverage": [
