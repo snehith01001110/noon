@@ -1338,8 +1338,11 @@ location; claims live in proof steps.
 **Express and Fastify registration (SM14.2, adapters `express` and `fastify`, full tier).**
 - **Packages:** npm packages (SM06.1) with `express` or `fastify` in
   `dependencies` or `devDependencies`. Their JavaScript and TypeScript modules
-  are read with the pinned tree-sitter grammars, never executed. Files in
-  nested packages and `node_modules` are excluded.
+  are read with the pinned tree-sitter grammars, never executed.
+  - **One program for the whole repository:** a module reached from several
+    packages is read once.
+  - **One container per component:** the deepest package holding its module.
+  - **Not read:** `node_modules`.
 - **Reading:**
   - Top-level imports (ESM default, named and namespace; CommonJS `require`,
     destructured and inline);
@@ -1351,11 +1354,14 @@ location; claims live in proof steps.
     `.js` → `.ts`, and `index` files. Bare and aliased specifiers are not
     followed.
 - **Components:** named `<file>:<binding>`, each owning its module file and
-  contained by the package:
+  contained by its package:
   - `express()` creates an app; `Router()` and `express.Router()` create routers;
   - `Fastify()` creates an instance;
-  - a function registered with `register` is a plugin. `fastify-plugin`'s
-    `fp(f)` is `f`.
+  - a function registered with `register` is a plugin, named by its name, or
+    by `line N` when it is anonymous.
+  - `fastify-plugin`'s `fp(f)` is `f`, and a `prefix` given to it is ignored,
+    as Fastify ignores it.
+  - `var app = module.exports = express()` both binds and exports `app`.
   - An anonymous export is named `default`. A factory inside a chain takes the
     binding's name.
 - **`registers`** from registrar to mounted component: `.use([prefix,] router…)`
@@ -1364,7 +1370,8 @@ location; claims live in proof steps.
   - A computed prefix registers without a label and gets
     `route_prefix_unresolved`.
 - **Endpoints:** `get`, `post`, `put`, `delete`, `patch`, `options`, `head`,
-  `all`, and `.route(path).get(…)`. They go into the component's detail (a
+  `all` with a handler argument (Express's one-argument `app.get(name)` reads a
+  setting), and `.route(path).get(…)`. They go into the component's detail (a
   count and the methods), not into separate entities, as with FastAPI in SM11.
 - **Not followed** (`registration_unresolved` on the registrar):
   - routers returned by calls of repository code;
@@ -1375,7 +1382,9 @@ location; claims live in proof steps.
   depends on the running process.
 - **Bounds:**
   - 1 MiB and 200,000 syntax nodes per module;
-  - 2,000 modules and 500,000 evaluation steps per package;
+  - expression nesting of 64, counted across nested function bodies;
+  - for the whole run: 4,000 modules, 2,000,000 evaluation steps, and an
+    evaluator recursion of 512;
   - import chains 256 deep;
   - 4,096 endpoints per component.
 

@@ -43,8 +43,10 @@ Opus 5.5 / high tag.
 
 ## Checks
 
-- **Rust:** 258 tests. The 3 adapter tests cover parsing, resolution, and
-  3,000-deep import and plugin chains (bounded, with notes). Clippy is clean.
+- **Rust:** 264 tests, including 9 adapter tests. They cover parsing,
+  resolution, deep chains, deeply nested callbacks, nested plugins, inline
+  plugins and settings reads, long method chains, a module shared by
+  packages, and assignment-chain exports. Clippy is clean.
 - **Oracles at SM14.2:** 19 pass, 1 skipped (APFS). `verify.sh` runs at SM14.2.
 - **Swift validator:** accepts 38/38 dumps.
 - **Live suites:** worker, protocol, determinism and task context.
@@ -68,4 +70,39 @@ Opus 5.5 / high tag.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `c6f387c` confirmed the node-express oracle facts and
+found one blocker and five majors, all reproduced:
+
+- **B1 (blocker): nested callbacks overflowed the stack and killed the
+  worker.** The depth guard reset at each function body. It is now one
+  reader-wide counter (64), plus an evaluator recursion cap (512). 20,000
+  nested callbacks now pass on a test thread's stack.
+- **M1: a module reached from two packages had two containers.** Validation
+  then dropped every code-level declaration. There is now one program for the
+  repository, and each component's container is the deepest package holding its
+  module.
+- **M2: nested plugins sharing a parameter name got a false registrar.** The
+  previous value is now restored after a plugin body.
+- **M3: anonymous inline plugins merged into one component.** Now an anonymous
+  function is named by its line, a function expression by its own name, and the
+  component key includes the role.
+- **M4: long method chains were evaluated exponentially.** The receiver was
+  evaluated twice per link, and budgets were per package. The callee is now
+  taken from the evaluated receiver, budgets and parsing are shared across the
+  run, and a 60-link chain is linear.
+- **M5: `app.get('port')` was counted as a route.** An endpoint now needs a
+  handler argument.
+
+Minors fixed:
+- `var app = module.exports = express()`.
+- An `fp()` plugin's prefix is ignored.
+- The note for `use(middleware, router)` is worded as a possibility.
+- The oracle's `cors` guard now names a component that could exist.
+
+After the repairs (`f75a8d7`):
+- Rust 264.
+- Oracles: 19 pass, 1 skipped.
+- The Swift validator accepts 38/38 dumps.
+- The worker, protocol and determinism suites pass.
+
+CONFIRMATION_PENDING
