@@ -1605,9 +1605,9 @@ never from extractor output.
 
 ### Notes for later tickets
 
-- **SM12 task context** stores, per selection, `entity_id`, `kind`, `name` and up
-  to 8 owned paths with an `omitted_paths` count. It validates by `entity_id`
-  against either retained tier's publication. A saved draft is not re-validated
-  at launch after its publication is evicted.
+- **SM12 task context:** delivered as "Selected systems (SM12)" above. Each
+  selection stores its ID, name, kind and all owned paths, within the 16 KiB
+  budget. A capture is validated against the publication it names when a draft
+  is saved; a saved draft is not re-validated at launch.
 - **SM05** keeps an in-memory budget for all retained publications in the serve
   process.

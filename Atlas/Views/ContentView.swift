@@ -647,6 +647,8 @@ struct NewTaskView: View {
     /// Systems selected on the map (SM12), by entity ID in selection order.
     @State private var selectedSystems: [String] = []
     @State private var systemQuery = ""
+    /// Preselected target areas that no system carries (shown, not sent).
+    @State private var unmatchedAreas = 0
     private var projectKey: String? { projectID?.uuidString.lowercased() }
     private var mapProjection: ArchitectureProjection? { projectKey.flatMap { store.architectureMap.projections[$0] } }
     /// Systems replace target areas when the runtime takes them and the map is loaded.
@@ -670,13 +672,33 @@ struct NewTaskView: View {
         selectedSystems.isEmpty || !usesSystems || requestedContext.map { $0.systems.count == selectedSystems.count && (try? $0.validate(projectID: $0.projectID)) != nil } == true
     }
     private var graph: ProjectGraphSnapshot? { projectID.flatMap { store.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
+    /// Target areas are sent only from the legacy picker; with Systems shown, a
+    /// preselected area becomes its system instead (`adoptAreas`).
     private var requestedScope: TaskScope? {
-        guard let id = projectID, let graph, !selectedAreas.isEmpty else { return nil }
+        guard !usesSystems, let id = projectID, let graph, !selectedAreas.isEmpty else { return nil }
         let areas = graph.areas.filter { selectedAreas.contains($0.id) }.sorted { $0.id < $1.id }
         guard areas.count == selectedAreas.count else { return nil }
         return TaskScope(projectID: id.uuidString.lowercased(), areas: areas.map { TaskScope.Area(id: $0.id, name: $0.name) })
     }
-    private var scopeValid: Bool { selectedAreas.isEmpty || requestedScope.map { (try? $0.validate(projectID: $0.projectID)) != nil } == true }
+    private var scopeValid: Bool { usesSystems || selectedAreas.isEmpty || requestedScope.map { (try? $0.validate(projectID: $0.projectID)) != nil } == true }
+    /// Moves selected target areas to the systems that carry their legacy area key
+    /// (SM06.0 source groups), so nothing hidden is sent when Systems replaces areas.
+    private func adoptAreas() {
+        guard usesSystems, let key = projectKey, let projection = mapProjection, !selectedAreas.isEmpty else { return }
+        let adopted = ArchitectureTaskContext.entityIDs(forAreaIDs: selectedAreas.sorted(), projectID: key, publication: projection.publication)
+        for id in adopted.ids where !selectedSystems.contains(id) {
+            if selectedSystems.count < ArchitectureTaskContext.maxSystems { selectedSystems.append(id) } else { unmatchedAreas += 1 }
+        }
+        unmatchedAreas += adopted.unmatched
+        selectedAreas.removeAll()
+    }
+    private var contextProblem: String? {
+        guard usesSystems, !selectedSystems.isEmpty else { return nil }
+        guard let context = requestedContext, context.systems.count == selectedSystems.count else {
+            return "Some selected systems are no longer in the map. Clear the selection or choose them again."
+        }
+        return (try? context.validate(projectID: context.projectID)) == nil ? "The selected systems are too large to save. Choose fewer." : nil
+    }
     private var canSubmit: Bool {
         projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.busy && store.runtimeReady
             && (provider != "Claude Code" || store.providers.first(where: { $0.name == "Claude Code" })?.program != nil)
@@ -717,7 +739,11 @@ struct NewTaskView: View {
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 140)
-                    if !contextValid { Label("Some selected systems are no longer in the map. Clear the selection or choose them again.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+                    if let problem = contextProblem { Label(problem, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+                    if unmatchedAreas > 0 {
+                        Label(unmatchedAreas == 1 ? "The selected area has no matching system; choose systems instead." : "\(unmatchedAreas) selected areas have no matching system; choose systems instead.",
+                              systemImage: "info.circle").font(.caption).foregroundStyle(AtlasTheme.amber)
+                    }
                     if !selectedSystems.isEmpty { Button("Clear systems") { selectedSystems.removeAll() }.font(.caption) }
                     Text("Optional context for the agent from the map. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
                 }.font(.system(size: 12))
@@ -775,9 +801,11 @@ struct NewTaskView: View {
                 else if projects.count == 1 { projectID = projects[0].id }
                 if let area = store.newTaskContext.areaID { selectedAreas = [area] }
                 if let entity = store.newTaskContext.entityID { selectedSystems = [entity] }
+                adoptAreas()
             }
+            .onChange(of: usesSystems) { _, _ in adoptAreas() }
             .onChange(of: projectID) { old, new in
-                if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = "" }
+                if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
             }
     }
 }

@@ -41,6 +41,20 @@ public struct ArchitectureTaskContext: Codable, Equatable, Sendable {
         return ArchitectureTaskContext(projectID: projectID, publicationID: publication.publicationID, systems: systems)
     }
 
+    /// The systems carrying legacy target areas (`dir:<project>:<suffix>`), by their
+    /// `legacy_area_key`, in area order, and how many areas have none.
+    public static func entityIDs(forAreaIDs areas: [String], projectID: String,
+                                 publication: ArchitecturePublication) -> (ids: [String], unmatched: Int) {
+        var byKey = [String: String]()
+        for entity in publication.entities { if let key = entity.legacyAreaKey { byKey[key] = byKey[key] ?? entity.id } }
+        var ids: [String] = [], unmatched = 0
+        for area in areas {
+            guard let key = ArchitectureOverlaySession.areaKey(area, projectID: projectID), let id = byKey[key] else { unmatched += 1; continue }
+            if !ids.contains(id) { ids.append(id) }
+        }
+        return (ids, unmatched)
+    }
+
     /// The runtime's structural rules: 1–16 distinct systems of this project,
     /// well-formed identifiers, names and paths, at most 16 KiB.
     public func validate(projectID: String) throws {

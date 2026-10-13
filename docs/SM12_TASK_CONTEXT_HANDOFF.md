@@ -93,6 +93,37 @@ high+ tag.
 | App shell tests (architecture map, coordinator, graph shell, session inspector, workspace recovery, layout workspace) | All pass (the coordinator's real-runtime part skips without `ATLAS_RUNTIME`, as before) |
 | Private Debug build (`build/SM08/DerivedData`) | `BUILD SUCCEEDED`. Not launched |
 
+## Review
+
+One light fresh review of `1d0b40b` found one major, in the New task sheet.
+It confirmed:
+- decoding of old data unchanged;
+- atomic insert and remove;
+- validation that refuses foreign or stale captures but never a saved draft's
+  launch or a retry;
+- capability gating, with `launch(draft:)` acceptable;
+- a scope-only prompt that is byte-identical;
+- JSON escaping that matches between Rust and Swift.
+
+1. **Hidden area preselection.**
+   - Cause: an area preselected from the navigator or the area inspector stayed
+     selected but hidden once Systems replaced the area picker, and was still
+     sent as a scope. With no legacy graph, it disabled Run with no reason
+     shown.
+   - Repair: with Systems shown, a selected area becomes the system carrying its
+     `legacy_area_key` (`ArchitectureTaskContext.entityIDs(forAreaIDs:…)`), and
+     no scope is sent. That covers both opening the sheet and the map arriving
+     while it is open.
+   - Unmatched areas are reported in the picker, and the warning now tells "not
+     in the map" apart from "too large".
+   - Test: `targetAreasBecomeTheirSystems`.
+
+The stale SM12 note in PROTOCOL's "Notes for later tickets" is corrected.
+
+After the repairs:
+- Core 207.
+- The Debug build succeeds.
+
 ## Limits
 
 - **Picker contents:** the picker lists the current scene's outline entities
