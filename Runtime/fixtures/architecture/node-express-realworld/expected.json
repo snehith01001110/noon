@@ -689,8 +689,8 @@
       },
       {
         "kind": "component",
-        "name": "cors",
-        "reason": "app.use(cors()) mounts middleware, not a router.",
+        "name": "src/main.ts:line 13",
+        "reason": "app.use(cors()) mounts middleware, not a router: no component for that call.",
         "cite": [
           {
             "path": "src/main.ts",
