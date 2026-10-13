@@ -29,8 +29,8 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `project.graph` | project `id` | Versioned overview with stable areas, revision, coverage, and diagnostics |
 | `project.graph.files` | `id`, `revision`, `area_id`, optional `cursor`, `limit` | Revision-bound, byte-safe paginated area membership |
 | `project.graph.evidence` | `id`, `revision`, `edge_id`, optional `cursor`, `limit` | Revision-bound dependency evidence; no valid edge exists in inventory-only coverage |
-| `project.graph.configuration` | project `id` | Authoritative grouping revision, logical areas and file overrides |
-| `project.graph.configure` | `id`, `expected_revision`, `edit` | Transactional grouping mutation; rejects stale configuration |
+| `project.graph.configuration` | project `id` | **Deprecated (SM13).** Authoritative grouping revision, logical areas and file overrides |
+| `project.graph.configure` | `id`, `expected_revision`, `edit` | **Deprecated (SM13).** Transactional grouping mutation; rejects stale configuration |
 | `session.changes` | session `id` | Starting commit, current HEAD, changed-file records, observation time |
 | `session.diff` | session `id`, opaque `file_id` from changes | Bounded text preview, binary/truncation flags, observation time |
 | `session.integration.preflight` | session `id`, optional `target_ref` (local branch name or `refs/heads/…`) | Read-only merge check of the session branch's committed work against a local branch; negotiate `integration_preflight_v1` |
@@ -354,6 +354,13 @@ Notifications are hints: arm before first indexing, coalesce 150 ms with a one-s
 Native filesystem hints follow [notify 8.2 documentation](https://docs.rs/notify/8.2.0/notify/) and its [rescan contract](https://docs.rs/notify/8.2.0/notify/struct.Event.html#method.need_rescan). They do not establish that a repository is unchanged or that an agent performed a particular tool operation.
 
 ## Editable source grouping (G10-B)
+
+**Deprecated (SM13).** The app no longer edits areas or roles: the systems map
+replaced the area editor. The runtime still serves `project.graph.configuration`
+and `project.graph.configure` and advertises their capabilities for one more
+release, so older clients keep working. Stored configuration and declared roles
+stay in the database, and graph areas still carry `declared_role`, which current
+clients ignore. A later release removes the methods.
 
 `hello.capabilities` includes `project_graph_configuration`. Negotiate this before offering edits. Graph areas gain optional `parent_path` (folder context) and `origin` (`source_layout`, `directory_fallback`, `python_package`, `python_module_family`, `supabase_layout`, or `user`). Current graph generations use `grouping_settings: "source-groups-v3/python-packages-module-families/supabase-layout/sql/declared-roles-v1"`; `configuration_revision` is the authoritative decimal configuration revision, initially `"0"`. Historical v2 pages retain their original grouping. V1 pages reject a grouping revision that is no longer current. A captured older configuration cannot replace an already published newer one. A grouping-settings upgrade republishes membership and reaggregates retained extraction without invalidating the language parser caches.
 

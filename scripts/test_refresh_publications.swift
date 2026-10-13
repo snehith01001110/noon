@@ -23,8 +23,6 @@ private func require(_ value: @autoclosure () -> Bool, _ message: String) throws
         watch(workspace.$sessions.dropFirst(), "workspace.sessions")
         watch(workspace.$state.dropFirst(), "workspace.state")
         watch(workspace.$panes.dropFirst(), "workspace.panes")
-        watch(workspace.$graphLayout.dropFirst(), "workspace.graphLayout")
-        watch(workspace.$connectionRoutes.dropFirst(), "workspace.connectionRoutes")
         watch(inspection.objectWillChange, "inspection.objectWillChange")
         watch(inspection.$graphs.dropFirst(), "inspection.graphs")
         watch(inspection.$memberships.dropFirst(), "inspection.memberships")
@@ -71,11 +69,11 @@ struct RefreshPublicationFixtures {
         let c = InspectionCoordinator(workspace: w, reviews: review)
         w.update(projectIDs: projects, sessions: []); c.update(projectIDs: projects, sessions: [])
         let tracker = Notifications(); tracker.attach(w, c)
-        let state = w.state, panes = w.panes, layout = w.graphLayout, routes = w.connectionRoutes
+        let state = w.state, panes = w.panes
         for index in 1...5 {
             let before = tracker.counts
             w.update(projectIDs: projects, sessions: []); c.update(projectIDs: projects, sessions: [])
-            try require(w.state == state && w.panes == panes && w.graphLayout == layout && w.connectionRoutes == routes,
+            try require(w.state == state && w.panes == panes,
                         "Empty repeat changed presentation")
             try require(w.sessions.isEmpty && c.graphs.isEmpty && c.memberships.isEmpty && c.attributions.isEmpty &&
                         c.staleAttributionProjects.isEmpty && c.evidence == nil && c.activityTargets.isEmpty,
@@ -161,17 +159,13 @@ struct RefreshPublicationFixtures {
         }
         try require(loadedC.graphs[project]?.snapshot?.revision == "review-graph-1" && loadedC.graphs[project]?.error == nil,
                     "Fixture graph not accepted through original inspection queue")
-        let node = GraphNodeID(projectID: project, areaID: "source")
-        try require(loadedW.graphLayout.positions[node] != nil && loadedC.memberships[project] != nil,
-                    "Accepted graph did not populate layout/membership")
+        try require(loadedC.memberships[project] != nil, "Accepted graph did not populate membership")
         let loadedTracker = Notifications(); loadedTracker.attach(loadedW, loadedC)
-        let loadedLayout = loadedW.graphLayout, loadedRoutes = loadedW.connectionRoutes
         let loadedKeys = Set(loadedC.graphs.keys), loadedMembershipKeys = Set(loadedC.memberships.keys)
         for index in 1...5 {
             before = loadedTracker.counts
             loadedW.update(projectIDs: projects, sessions: []); loadedC.update(projectIDs: projects, sessions: [])
-            try require(loadedW.graphLayout == loadedLayout && loadedW.connectionRoutes == loadedRoutes &&
-                        Set(loadedC.graphs.keys) == loadedKeys && Set(loadedC.memberships.keys) == loadedMembershipKeys &&
+            try require(Set(loadedC.graphs.keys) == loadedKeys && Set(loadedC.memberships.keys) == loadedMembershipKeys &&
                         loadedC.graphs[project]?.snapshot?.revision == "review-graph-1" && loadedC.evidence == nil,
                         "Loaded repeat changed accepted graph/layout")
             try require(loadedTracker.delta(before).isEmpty, "Loaded identical graph refresh published unchanged values")
@@ -182,7 +176,7 @@ struct RefreshPublicationFixtures {
         before = loadedTracker.counts
         loadedW.update(projectIDs: [], sessions: []); loadedC.update(projectIDs: [], sessions: [])
         try require(loadedW.state.canvasScope == .allProjects && loadedW.state.selection == .none &&
-                    loadedW.graphLayout.positions.isEmpty && loadedW.connectionRoutes.isEmpty && loadedC.graphs.isEmpty &&
+                    loadedC.graphs.isEmpty &&
                     loadedC.memberships.isEmpty && loadedC.attributions.isEmpty && loadedC.evidence == nil,
                     "Project removal failed to evict graph/layout or reset selection")
         scenarios.append(["scenario": "loaded-project-removal", "notifications": loadedTracker.delta(before),

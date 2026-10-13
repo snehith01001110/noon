@@ -38,12 +38,13 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         model.update(projectIDs: ["p", "q"], sessions: [])
         try check(model.state.canvasScope == .project("q"), "focus restoration")
         model.select(.session("fixture-running"))
+        // SM13: placements from the retired area canvas stay on disk as loaded,
+        // through graph arrival, area removal and ordinary saves.
         model.updateGraph(try graph("p", areas: ["a"]))
-        let firstLoaded = try storage.load()
-        try check(firstLoaded.layout == saved, "late project fetch discarded saved coordinates")
-        model.updateGraph(try graph("q", areas: ["a"]))
-        try check(model.graphLayout == saved, "independent graph arrival moved nodes")
-        print("PASS independent project loading and focus restoration")
+        model.updateGraph(try graph("q", areas: []))
+        model.focus(.allProjects); model.focus(.project("q"))
+        try check(try storage.load().layout == saved, "graph arrival or a save changed retired placements")
+        print("PASS focus restoration; retired placements stay on disk unchanged")
         let oldRevision = model.focusRevision
         model.select(.area(projectID: "p", areaID: "a"))
         model.focus(.allProjects)
@@ -56,91 +57,7 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         model.select(.session("fixture-running"))
         model.clearMapSelection(); model.focus(.project("q"))
         try check(model.state.selection == .session("fixture-running"), "map navigation detached the session")
-        try check(model.graphLayout == saved, "map navigation moved saved nodes")
         print("PASS scope framing requests, graph deselection and session preservation")
-
-        // A saved project can arrive after a new project's first graph. Its
-        // coordinates still occupy space even while its snapshot is unloaded.
-        let arrivalDirectory = directory.appendingPathComponent("late-arrival")
-        let arrivalStorage = WorkspaceLayoutStorage(dataDirectory: arrivalDirectory)
-        let reserved = GraphLayout(positions: [a: GraphPoint(x: 0, y: 0), b: GraphPoint(x: 0, y: 108)])
-        for order in [["new-1", "new-2", "p", "q"], ["p", "q", "new-1", "new-2"]] {
-            try arrivalStorage.save(WorkspaceLayoutPreferences(layout: reserved))
-            let arrival = WorkspaceModel()
-            arrival.configureLayoutStorage(dataDirectory: arrivalDirectory)
-            arrival.update(projectIDs: ["p", "q", "new-1", "new-2"], sessions: [])
-            arrival.select(.session("owned-running"))
-            for project in order {
-                arrival.updateGraph(try graph(project, areas: project.hasPrefix("new-") ? ["a", "b"] : ["a"]))
-            }
-            try check(arrival.graphLayout.positions[a] == reserved.positions[a] && arrival.graphLayout.positions[b] == reserved.positions[b],
-                      "arrival moved saved positions")
-            let nodes = arrival.graphLayout.positions.keys.sorted()
-            for (index, left) in nodes.enumerated() {
-                for right in nodes.dropFirst(index + 1) {
-                    try check(!arrival.graphLayout.nodeBounds(left)!.intersects(arrival.graphLayout.nodeBounds(right)!),
-                              "new project overlapped a late arriving saved graph")
-                }
-            }
-            try check(arrival.state.selection == .session("owned-running"), "arrival changed session selection")
-            try check(try arrivalStorage.load().layout == arrival.graphLayout, "arrival result did not persist")
-        }
-        print("PASS new projects avoid unloaded saved positions in either arrival order")
-
-        let evictionDirectory = directory.appendingPathComponent("eviction-reservations")
-        let eviction = WorkspaceModel(); eviction.configureLayoutStorage(dataDirectory: evictionDirectory)
-        eviction.update(projectIDs: ["p", "q", "new"], sessions: [])
-        eviction.updateGraph(try graph("p", areas: ["a", "deleted"]))
-        eviction.updateGraph(try graph("q", areas: ["a"]))
-        let evictedPoint = eviction.graphLayout.positions[b]!
-        eviction.removeGraphSnapshot(projectID: "q")
-        try check(eviction.graphLayout.positions[b] == nil, "evicted graph stayed visible")
-        eviction.updateGraph(try graph("new", areas: ["a", "b"]))
-        eviction.arrange(scope: .project("new"))
-        eviction.arrange(scope: .allProjects)
-        eviction.updateGraph(try graph("q", areas: ["a"]))
-        try check(eviction.graphLayout.positions[b] == evictedPoint, "eviction lost saved coordinates")
-        for id in eviction.graphLayout.positions.keys where id.projectID != "q" {
-            try check(!eviction.graphLayout.nodeBounds(id)!.intersects(eviction.graphLayout.nodeBounds(b)!), "Arrange overlapped an evicted project")
-        }
-        eviction.updateGraph(try graph("p", areas: []))
-        let loadedEmpty = try WorkspaceLayoutStorage(dataDirectory: evictionDirectory).load()
-        try check(!loadedEmpty.layout.positions.keys.contains { $0.projectID == "p" }, "empty loaded graph kept reservations")
-        eviction.removeGraphSnapshot(projectID: "q")
-        eviction.update(projectIDs: ["p", "new"], sessions: [])
-        let removedProject = try WorkspaceLayoutStorage(dataDirectory: evictionDirectory).load()
-        try check(!removedProject.layout.positions.keys.contains { $0.projectID == "q" }, "removed project kept reservations")
-        print("PASS eviction, scoped and all Arrange, empty graph and project removal preserve reservation boundaries")
-
-        let moved = GraphPoint(x: 480, y: -108)
-        model.moveNode(a, to: moved)
-        model.updateGraph(try graph("p", areas: ["a"], revision: "status-only"))
-        try check(model.graphLayout.positions[a] == moved, "status refresh moved node")
-        model.updateGraph(try graph("p", areas: ["a", "new"]))
-        try check(model.graphLayout.positions[a] == moved && model.graphLayout.positions[b] == saved.positions[b], "new node moved existing nodes")
-        let beforeArrange = model.graphLayout
-        model.arrange(scope: .project("p"))
-        try check(model.graphLayout != beforeArrange && model.graphLayout.positions[b] == saved.positions[b], "Arrange crossed scope")
-        let arrangedP = model.graphLayout.positions[a]
-        model.arrange(scope: .project("q"))
-        try check(model.graphLayout.positions[a] == arrangedP, "second project's Arrange moved first project")
-        try check(!model.graphLayout.projectBounds("p")!.intersects(model.graphLayout.projectBounds("q")!), "scoped Arrange overlapped projects")
-        try check(model.state.selection == .session("fixture-running"), "layout changed session selection")
-        print("PASS manual placement, status refresh, additions and scoped Arrange")
-
-        model.updateGraph(try graph("q", areas: []))
-        try check(model.graphLayout.positions[b] == nil, "removed area retained in visible graph")
-        let afterRemoval = try storage.load()
-        try check(afterRemoval.layout.positions[b] == nil, "removed area retained on disk")
-        // Loading an empty graph must prune saved nodes even when the visible graph was already empty.
-        let emptyDirectory = directory.appendingPathComponent("empty-graph")
-        let emptyStorage = WorkspaceLayoutStorage(dataDirectory: emptyDirectory)
-        try emptyStorage.save(WorkspaceLayoutPreferences(layout: saved))
-        let empty = WorkspaceModel(); empty.configureLayoutStorage(dataDirectory: emptyDirectory)
-        empty.updateGraph(try graph("p", areas: []))
-        let emptyPreferences = try emptyStorage.load()
-        try check(emptyPreferences.layout.positions[a] == nil && emptyPreferences.layout.positions[b] != nil, "empty initial graph failed to persist pruning")
-        print("PASS removed areas and initially empty graphs persist pruning")
 
         let viewport = WorkspaceViewport(x: -27, y: 882, scale: 1.75)
         model.setViewport(viewport, scope: .project("q"))
@@ -148,8 +65,6 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         let restored = WorkspaceModel(); restored.configureLayoutStorage(dataDirectory: directory)
         try check(restored.state.canvasScope == .project("q") && restored.state.viewportByScope[.project("q")] == viewport,
                   "debounced viewport or focus did not survive reload")
-        restored.updateGraph(try graph("p", areas: ["a", "new"]))
-        try check(restored.graphLayout == model.graphLayout, "placement did not survive reload")
         model.setViewport(WorkspaceViewport(x: 111), scope: .allProjects)
         model.persistLayout() // The same flush used by application shutdown.
         let flushed = try storage.load()
@@ -160,21 +75,22 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         model.update(projectIDs: ["p"], sessions: [])
         try check(model.state.canvasScope == .allProjects && model.state.viewportByScope[.project("q")] == nil, "removed project focus was not reconciled")
         try check(try storage.load().focus == .allProjects, "focus reconciliation was not persisted")
-        print("PASS authoritative project removal reconciles saved focus")
+        try check(try storage.load().layout == saved, "project removal pruned retired placements")
+        print("PASS authoritative project removal reconciles saved focus and keeps retired placements")
 
         try Data("broken layout".utf8).write(to: storage.fileURL)
         let corrupt = WorkspaceModel(); corrupt.select(.session("untouched"))
         corrupt.configureLayoutStorage(dataDirectory: directory)
         try check(corrupt.layoutError != nil && corrupt.state.selection == .session("untouched"), "corrupt layout changed session presentation")
         corrupt.updateGraph(try graph("p", areas: ["a"]))
-        try check(corrupt.graphLayout.positions[a] != nil && corrupt.layoutError != nil, "corrupt layout failed automatic fallback or cleared its error")
-        corrupt.focus(.allProjects); corrupt.moveNode(a, to: GraphPoint(x: 250, y: 600))
+        try check(corrupt.layoutError != nil, "a graph cleared the load error")
+        corrupt.focus(.allProjects)
         corrupt.setViewport(WorkspaceViewport(x: 123), scope: .allProjects); corrupt.persistLayout()
         try await Task.sleep(for: .milliseconds(300))
         try check(try Data(contentsOf: storage.fileURL) == Data("broken layout".utf8) && corrupt.layoutError != nil,
                   "ordinary presentation action replaced invalid bytes")
         corrupt.resetLayout()
-        try check(corrupt.layoutError == nil && (try storage.load()).layout.positions[a] != nil,
+        try check(corrupt.layoutError == nil && (try storage.load()).layout.positions.isEmpty,
                   "explicit reset did not replace invalid data")
         try check(corrupt.state.selection == .session("untouched"), "reset discarded selected session")
         try check(try Data(contentsOf: database) == sentinel, "layout modified session database")
@@ -239,12 +155,14 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         print("PASS failed-load presentation bytes remain intact until explicit reset")
 
         panes.restoreWorkspace(); panes.select(.session("owned-shell"))
-        panes.moveNode(a, to: GraphPoint(x: 1234, y: 5678)); panes.setViewport(WorkspaceViewport(x: 500, y: 400, scale: 2), scope: .project("p"))
+        try paneLayoutStorage.save(WorkspaceLayoutPreferences(focus: panes.state.canvasScope, viewports: panes.state.viewportByScope, layout: saved))
+        panes.configureLayoutStorage(dataDirectory: paneDirectory)
+        panes.setViewport(WorkspaceViewport(x: 500, y: 400, scale: 2), scope: .project("p"))
         let resetState = panes.state
         panes.resetLayout()
         try check(panes.panes.preferences == .init() && panes.panes.focusMode == .workspace &&
-                  panes.relationshipFocus == nil && panes.state.viewportByScope.isEmpty && panes.graphLayout.positions[a] != GraphPoint(x: 1234, y: 5678),
-                  "Reset Layout did not restore panes, filters, automatic positions and initial fit")
+                  panes.relationshipFocus == nil && panes.state.viewportByScope.isEmpty && (try paneLayoutStorage.load()).layout == saved,
+                  "Reset Layout did not restore panes, filters and initial fit, or dropped retired placements")
         try check(panes.state.canvasScope == resetState.canvasScope && panes.state.selection == resetState.selection &&
                   panes.state.detailTabBySessionID == resetState.detailTabBySessionID && panes.state.selectedFileBySessionID == resetState.selectedFileBySessionID &&
                   (try Data(contentsOf: database)) == sentinel, "Reset Layout crossed into identity, tab, focus or runtime data")

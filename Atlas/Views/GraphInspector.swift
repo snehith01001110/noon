@@ -6,7 +6,6 @@ struct GraphInspector: View {
     let projectID: String
     let areaID: String?
     let edgeID: String?
-    @State private var editingAreas = false
     private var graph: ProjectGraphSnapshot? { store.inspections.graphs[projectID]?.snapshot }
     private var area: GraphArea? { graph?.areas.first { $0.id == areaID } }
     private var edge: GraphEdge? { graph?.edges.first { $0.id == edgeID } }
@@ -67,10 +66,9 @@ struct GraphInspector: View {
                 }.font(.system(size: 12)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
             }
         }.background(AtlasTheme.sidebar)
-            .sheet(isPresented: $editingAreas, onDismiss: updateMembershipInterest) { GraphAreaEditor(projectID: projectID, initialAreaID: area?.id) }
             .onAppear { updateMembershipInterest() }
-            .onChange(of: areaID) { _, _ in if !editingAreas { updateMembershipInterest() } }
-            .onChange(of: graph?.revision) { _, _ in if !editingAreas { updateMembershipInterest() } }
+            .onChange(of: areaID) { _, _ in updateMembershipInterest() }
+            .onChange(of: graph?.revision) { _, _ in updateMembershipInterest() }
             .onDisappear { store.inspections.setExpandedAreas([], projectID: projectID) }
     }
 
@@ -132,20 +130,12 @@ struct GraphInspector: View {
         if let area, !workspaceOnly {
             VStack(alignment: .leading, spacing: 8) {
                 Label(area.groupingLabel, systemImage: area.mapSymbol).font(.headline)
-                if let declaration = area.declaredRole {
-                    Text("\(declaration.role.label) · \(declaration.provenanceLabel)").fontWeight(.medium)
-                    Text("Your annotation of this named area; not verified deployment or runtime behavior.").foregroundStyle(AtlasTheme.muted)
-                    if declaration.role == .externalDependency {
-                        Text("Members are local source files. This role does not create a remote resource.").foregroundStyle(AtlasTheme.muted)
-                    }
-                }
                 if let parent = area.parentPath { Text("Parent: \(parent)").foregroundStyle(AtlasTheme.muted).textSelection(.enabled) }
                 if let grouping = area.groupingDescription { Text(grouping).foregroundStyle(AtlasTheme.muted) }
                 if area.groupingLabel == "Source group" {
                     Text("Origin: \(area.origin ?? "unavailable") · \(area.kind.rawValue)")
                         .foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
                 }
-                Button("Edit Areas…") { editingAreas = true }
             }
         }
         Text(workspaceOnly ? "Unmatched workspace files" : "Files (\(area?.fileCount ?? 0))").font(.headline)
@@ -208,8 +198,6 @@ struct GraphInspector: View {
         if !store.workspace.showsRelationship(edge, projectID: projectID) {
             Label("This connection is hidden by the current filters.", systemImage: "line.3.horizontal.decrease.circle").foregroundStyle(AtlasTheme.amber)
             RelationshipFilterMenu()
-        } else if edge.sourceAreaID != edge.targetAreaID && store.workspace.connectionRoutes[CanvasEdgeID(projectID: projectID, edgeID: edge.id)] == nil {
-            Text("No clear map route is available at the current node positions. Evidence remains available here.").foregroundStyle(AtlasTheme.amber)
         }
         Text("\(edge.typeLabel) · \(edge.evidenceCount) \(edge.evidenceCount == 1 ? "reference" : "references")").font(.headline)
         if let revision = graph?.revision {

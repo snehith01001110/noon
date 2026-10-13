@@ -5,7 +5,6 @@ import SwiftUI
 final class WorkspaceModel: ObservableObject {
     @Published private(set) var state = WorkspaceState()
     @Published private(set) var sessions: [SessionRecord] = []
-    @Published private(set) var graphLayout = GraphLayout()
     @Published private(set) var layoutError: String?
     @Published private(set) var panes = WorkspacePaneState()
     @Published private(set) var presentationError: String?
@@ -19,9 +18,7 @@ final class WorkspaceModel: ObservableObject {
     }
     var inspectorExpanded: Bool { panes.focusMode == .details && hasDetailSelection }
     var detailsVisible: Bool { panes.detailsVisible(hasSelection: hasDetailSelection) }
-    @Published private(set) var connectionRoutes: [CanvasEdgeID: [GraphPoint]] = [:]
     @Published private var lastSelectedArea: GraphNodeID?
-    private var routingDirty = true
     var relationshipCategories: Set<GraphRelationshipCategory> {
         get { panes.preferences.relationshipCategories }
         set { panes.preferences.relationshipCategories = newValue; persistPresentation() }
@@ -43,8 +40,10 @@ final class WorkspaceModel: ObservableObject {
     private var presentationStorage: WorkspacePresentationStorage?
     private var layoutWritesBlocked = false
     private var presentationWritesBlocked = false
-    private var savedLayout = GraphLayout()
-    private var graphs: [String: ProjectGraphSnapshot] = [:]
+    /// Area placements from the retired area canvas (SM13): kept in
+    /// `graph-layout-v1.json` exactly as loaded, never read or changed.
+    private var savedPlacements = GraphLayout()
+    private var knownProjectIDs: Set<String> = []
     private var pendingSave: Task<Void, Never>?
     var onPresentationChange: (() -> Void)?
 
@@ -56,7 +55,7 @@ final class WorkspaceModel: ObservableObject {
         do {
             let preferences = try storage.load()
             state = preferences.restoring(into: state)
-            savedLayout = preferences.layout
+            savedPlacements = preferences.layout
         } catch {
             // Retain failed-load bytes until an explicit Reset Layout authorizes replacement.
             layoutWritesBlocked = true
@@ -142,9 +141,8 @@ final class WorkspaceModel: ObservableObject {
         pendingSave?.cancel(); pendingSave = nil
         panes = WorkspacePaneState()
         state.viewportByScope.removeAll()
-        savedLayout = GraphLayout()
         layoutWritesBlocked = false; presentationWritesBlocked = false
-        rebuildLayout(); persistLayout(); persistPresentation()
+        persistLayout(); persistPresentation()
         layoutResetRevision += 1
     }
     func setDetailTab(_ tab: SessionDetailTab, sessionID: String) { state.detailTabBySessionID[sessionID] = tab; onPresentationChange?() }
@@ -163,10 +161,8 @@ final class WorkspaceModel: ObservableObject {
         }
     }
 
-    /// Graphs arrive independently; unrefreshed projects retain their saved coordinates.
+    /// A new graph snapshot clears selections of areas and relationships it no longer has.
     func updateGraph(_ snapshot: ProjectGraphSnapshot) {
-        if graphs[snapshot.projectID]?.edges != snapshot.edges { routingDirty = true }
-        graphs[snapshot.projectID] = snapshot
         if let focus = lastSelectedArea, focus.projectID == snapshot.projectID,
            focus.areaID != "workspace-only", !snapshot.areas.contains(where: { $0.id == focus.areaID }) { lastSelectedArea = nil }
         switch state.selection {
@@ -176,63 +172,6 @@ final class WorkspaceModel: ObservableObject {
             if !snapshot.edges.contains(where: { $0.id == edge }) { select(.none) }
         default: break
         }
-        rebuildLayout()
-    }
-
-    /// Evict indexed structure while retaining saved presentation coordinates.
-    func removeGraphSnapshot(projectID: String) {
-        guard graphs.removeValue(forKey: projectID) != nil else { return }
-        routingDirty = true
-        rebuildLayout()
-    }
-
-    func arrange(scope: CanvasScope) {
-        let input = GraphLayoutInput(snapshots: Array(graphs.values))
-        let arranged: GraphLayout
-        if case .project(let id) = scope {
-            arranged = GraphLayoutEngine.arrangeProject(id, in: input, preserving: savedLayout, reserving: unloadedPlacements)
-        } else { arranged = GraphLayoutEngine.layout(input, reserving: unloadedPlacements, arrange: true) }
-        let projectIDs = Set(graphs.keys)
-        savedLayout.positions = savedLayout.positions.filter { !projectIDs.contains($0.key.projectID) }
-            .merging(arranged.positions) { _, new in new }
-        rebuildLayout()
-    }
-
-    func compactProjects() {
-        savedLayout = GraphLayoutEngine.compactProjects(savedLayout)
-        rebuildLayout()
-        persistLayout()
-    }
-
-    func moveNode(_ id: GraphNodeID, to point: GraphPoint) {
-        guard graphLayout.positions[id] != nil, point.isFinite,
-              abs(point.x) <= 1_000_000_000, abs(point.y) <= 1_000_000_000 else { return }
-        graphLayout.positions[id] = point
-        savedLayout.positions[id] = point
-        connectionRoutes = WorkspaceCanvasModel(layout: graphLayout, graphs: graphs, scope: .allProjects, collapsed: []).routes()
-        persistLayout()
-    }
-
-    /// A graph that has not arrived (or was evicted) still owns its saved space.
-    /// Removed areas in a loaded graph are deliberately excluded and can be pruned.
-    private var unloadedPlacements: GraphLayout {
-        GraphLayout(positions: savedLayout.positions.filter { graphs[$0.key.projectID] == nil })
-    }
-
-    private func rebuildLayout() {
-        let previousSaved = savedLayout
-        let next = GraphLayoutEngine.layout(GraphLayoutInput(snapshots: Array(graphs.values)),
-                                           preserving: savedLayout, reserving: unloadedPlacements)
-        let loaded = Set(graphs.keys)
-        savedLayout.positions = savedLayout.positions.filter { !loaded.contains($0.key.projectID) }
-            .merging(next.positions) { _, new in new }
-        let changed = graphLayout != next
-        if changed { graphLayout = next }
-        if changed || routingDirty {
-            connectionRoutes = WorkspaceCanvasModel(layout: next, graphs: graphs, scope: .allProjects, collapsed: []).routes()
-            routingDirty = false
-        }
-        if changed || previousSaved != savedLayout { persistLayout() }
     }
 
     func persistLayout() {
@@ -240,7 +179,7 @@ final class WorkspaceModel: ObservableObject {
         guard let storage, !layoutWritesBlocked else { return }
         do {
             try storage.save(WorkspaceLayoutPreferences(focus: state.canvasScope,
-                                                       viewports: state.viewportByScope, layout: savedLayout))
+                                                       viewports: state.viewportByScope, layout: savedPlacements))
             layoutError = nil
         } catch { layoutError = error.localizedDescription }
     }
@@ -255,16 +194,9 @@ final class WorkspaceModel: ObservableObject {
         var nextPanes = panes
         nextPanes.reconcile(hasSelection: hasDetailSelection)
         if nextPanes != panes { panes = nextPanes }
-        let removed = Set(graphs.keys).subtracting(projectIDs)
-        graphs = graphs.filter { projectIDs.contains($0.key) }
-        let oldLayout = savedLayout
-        savedLayout.positions = savedLayout.positions.filter { projectIDs.contains($0.key.projectID) }
-        if !removed.isEmpty || oldLayout != savedLayout {
-            savedLayout = GraphLayoutEngine.compactProjects(savedLayout)
-            routingDirty = true; rebuildLayout()
-            projectRemovalRevision += 1
-        }
-        if previous.canvasScope != state.canvasScope || previous.viewportByScope != state.viewportByScope || oldLayout != savedLayout {
+        if !knownProjectIDs.subtracting(projectIDs).isEmpty { projectRemovalRevision += 1 }
+        knownProjectIDs = projectIDs
+        if previous.canvasScope != state.canvasScope || previous.viewportByScope != state.viewportByScope {
             persistLayout()
         }
     }

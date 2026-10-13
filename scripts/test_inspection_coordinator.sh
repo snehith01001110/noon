@@ -7,7 +7,7 @@ swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-nam
     Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
     -o "$task_directory/libAtlasCore.dylib"
 swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
-    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkspaceCanvasModel.swift \
+    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift \
     Atlas/Models/SessionReviewModel.swift Atlas/Models/InspectionQueue.swift Atlas/Models/InspectionCoordinator.swift \
     scripts/test_inspection_coordinator.swift -o "$task_directory/inspection-coordinator-fixture"
 "$task_directory/inspection-coordinator-fixture"

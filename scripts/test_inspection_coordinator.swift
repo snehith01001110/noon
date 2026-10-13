@@ -531,7 +531,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         workspace.update(projectIDs: ["a"], sessions: sessions)
         coordinator.update(projectIDs: ["a"], sessions: sessions)
         try await settle(coordinator)
-        let positions = workspace.graphLayout
+        let selection = workspace.state.selection
         await feed.configure(try activityPage(1, requested: nil), hold: true)
         let pending = Task { await coordinator.pollActivity() }
         while await feed.calls() < 1 { await Task.yield() }
@@ -541,7 +541,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         await feed.release(); await pending.value
         try check(coordinator.activityTargets[1]?.areaID == "dir:a:Lg" && coordinator.activityError == nil,
                   "complete exact membership did not attribute observed file")
-        try check(workspace.graphLayout == positions && workspace.sessions.first?.state == .running,
+        try check(workspace.state.selection == selection && workspace.sessions.first?.state == .running,
                   "activity publication changed topology or lifecycle")
         print("PASS activity feed one in-flight request, exact file attribution and stable topology")
 
@@ -558,7 +558,7 @@ private actor FixtureActivityLoader: ActivityLoading {
                   "regrouped activity did not use current membership")
         print("PASS activity membership is withheld during revision change and follows regrouping")
 
-        let layout = workspace.graphLayout
+        let scope = workspace.state.canvasScope
         await feed.configure(try activityPage(6, requested: coordinator.activity.cursor, dropped: 5, gap: true))
         await coordinator.pollActivity()
         let firstToken = coordinator.activityRecoveryToken!
@@ -575,7 +575,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         try check(newReviewCount > reviewCount,
                   "gap recovery did not refresh authoritative workspace review")
         coordinator.completeActivityRecovery(token: newerToken)
-        try check(coordinator.activityRecoveryToken == nil && workspace.graphLayout == layout,
+        try check(coordinator.activityRecoveryToken == nil && workspace.state.canvasScope == scope,
                   "gap recovery moved graph or remained uncleared")
         let cursor = coordinator.activity.cursor
         await feed.configure(try activityPage(2, requested: cursor, stream: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"), hold: true)
@@ -1152,7 +1152,7 @@ private actor RecoveryLoader: InspectionLoading {
         let expected = try await client.request("project.graph.evidence", params: .object(["id": .string(selected), "schema_version": .number(2),
             "revision": .string(graph.revision), "edge_id": .string(edge.id), "limit": .number(200)])).decode(GraphEvidencePage.self)
         try check(!expected.evidence.isEmpty, "real evidence control empty")
-        let layout = workspace.graphLayout
+        let scope = workspace.state.canvasScope
         for action in ["Retry", "map refresh"] {
             workspace.select(.none)
             // Actual retained-cache eviction: the other eight registered projects
@@ -1167,7 +1167,7 @@ private actor RecoveryLoader: InspectionLoading {
             try check(coordinator.evidence?.error == nil && coordinator.evidence?.loaded == true &&
                       coordinator.evidence?.records == expected.evidence && coordinator.evidence?.revision == graph.revision,
                       "real same-revision recovery did not restore exact evidence")
-            try check(workspace.graphLayout == layout && workspace.state.selection == .dependency(projectID: selected, edgeID: edge.id),
+            try check(workspace.state.canvasScope == scope && workspace.state.selection == .dependency(projectID: selected, edgeID: edge.id),
                       "real recovery changed layout or selected relationship")
             print("PASS real nine-project eviction: \(action) restores same-revision exact evidence")
         }
