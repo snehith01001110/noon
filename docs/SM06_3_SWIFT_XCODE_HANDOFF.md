@@ -8,8 +8,11 @@ Ticket: [execution plan §SM06.3](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md).
 
 Model: Claude Opus 5.5 / xhigh, Ultracode off; matches the plan's Opus high+ tag.
 
-Branch `sm06-3-swift` is rebased on the repaired SM06.2 (`d40e497`). It is
-developed in the worktree `build/sm06-3-worktree`.
+Branch `sm06-3-swift`, in the worktree `build/sm06-3-worktree`, is rebased onto
+main after the SM06.2 merge (`f613a25`). After the rebase:
+- `cargo test`: 207 passed; clippy clean.
+- Oracles: 17 pass, 1 skipped.
+- The live suites pass.
 
 ## Source
 
