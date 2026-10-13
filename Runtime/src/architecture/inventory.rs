@@ -119,6 +119,12 @@ pub fn is_declaration(path: &[u8]) -> bool {
         b".dockerignore",
         b"tsconfig.json",
         b"pnpm-workspace.yaml",
+        // SM14.1: a Next.js config decides which files are routes.
+        b"next.config.js",
+        b"next.config.mjs",
+        b"next.config.cjs",
+        b"next.config.ts",
+        b"next.config.mts",
     ];
     exact.contains(&lower.as_slice())
         || lower.starts_with(b"dockerfile")

@@ -46,7 +46,7 @@
     {
       "subject": "inventory-sync",
       "code": "unresolved_destination",
-      "ticket": "SM14",
+      "ticket": "SM14.3",
       "cite": [
         {
           "path": "inventory_sync/cli.py",

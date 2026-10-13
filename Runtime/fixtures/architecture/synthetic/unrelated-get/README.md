@@ -21,7 +21,7 @@
 | --- | --- |
 | SM06.0 | `repository` `unrelated-get`. |
 | SM06.1 | `application` `inventory-sync`: runnable, because `[project.scripts]` declares an entry point (`pyproject.toml:2`, `:9-10`). |
-| SM14 | Coverage note `unresolved_destination` on `inventory-sync` for `cli.py:14`. |
+| SM14.3 | Coverage note `unresolved_destination` on `inventory-sync` for `cli.py:14`. |
 
 - **Relations:** none apart from `contains`. `calls`, `configured_endpoint`,
   `reads`, `writes`, `binds` and every deployment family are complete with

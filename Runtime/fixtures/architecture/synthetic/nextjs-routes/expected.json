@@ -1,0 +1,647 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "nextjs-routes",
+  "description": "Two Next.js apps and a plain package: src/ routers, route groups, private folders, parallel slots, an intercepting route, renamed and star-exported handler methods, a pages router beside the app router, and a computed basePath.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "repo",
+      "ticket": "SM06.0",
+      "note": "The repository entity; its source groups are not enumerated."
+    },
+    {
+      "key": "pkg-web",
+      "kind": "application",
+      "name": "web",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "web/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"web\","
+        },
+        {
+          "path": "web/package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"next\": \"14.2.0\","
+        }
+      ]
+    },
+    {
+      "key": "pkg-site",
+      "kind": "application",
+      "name": "site",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "site/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"site\","
+        },
+        {
+          "path": "site/package.json",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "    \"next\": \"14.2.0\""
+        }
+      ]
+    },
+    {
+      "key": "pkg-tool",
+      "kind": "library",
+      "name": "tool",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "tool/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"tool\","
+        }
+      ]
+    },
+    {
+      "key": "web-home",
+      "kind": "component",
+      "name": "/",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js page.",
+      "cite": [
+        {
+          "path": "web/src/app/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Home() {"
+        }
+      ]
+    },
+    {
+      "key": "web-product",
+      "kind": "component",
+      "name": "/products/[id]",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js page; the (shop) group is not in the path.",
+      "cite": [
+        {
+          "path": "web/src/app/(shop)/products/[id]/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Product({ params }: { params: { id: string } }) {"
+        }
+      ]
+    },
+    {
+      "key": "web-items",
+      "kind": "component",
+      "name": "/api/items",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js route handler GET, POST.",
+      "cite": [
+        {
+          "path": "web/src/app/api/items/route.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export const GET = async () => Response.json([])"
+        },
+        {
+          "path": "web/src/app/api/items/route.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "export async function POST(req: Request) {"
+        }
+      ]
+    },
+    {
+      "key": "web-health",
+      "kind": "component",
+      "name": "/api/health",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js route handler GET, HEAD (renamed exports).",
+      "cite": [
+        {
+          "path": "web/src/app/api/health/route.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "export { handler as GET, handler as HEAD }"
+        }
+      ]
+    },
+    {
+      "key": "web-proxy",
+      "kind": "component",
+      "name": "/api/proxy",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js route handler; a star re-export does not declare its methods.",
+      "cite": [
+        {
+          "path": "web/src/app/api/proxy/route.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export * from \"../items/route\""
+        }
+      ]
+    },
+    {
+      "key": "web-dashboard",
+      "kind": "component",
+      "name": "/dashboard",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js page; the @stats slot renders inside it and is not another route.",
+      "cite": [
+        {
+          "path": "web/src/app/dashboard/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Dashboard() {"
+        }
+      ]
+    },
+    {
+      "key": "web-about",
+      "kind": "component",
+      "name": "/about",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js pages-router page.",
+      "cite": [
+        {
+          "path": "web/src/pages/about.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function About() {"
+        }
+      ]
+    },
+    {
+      "key": "web-blog",
+      "kind": "component",
+      "name": "/blog",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js pages-router page; index is the folder path.",
+      "cite": [
+        {
+          "path": "web/src/pages/blog/index.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Blog() {"
+        }
+      ]
+    },
+    {
+      "key": "web-legacy",
+      "kind": "component",
+      "name": "/api/legacy",
+      "parent": "pkg-web",
+      "ticket": "SM14.1",
+      "note": "Next.js pages-router API route; methods not declared.",
+      "cite": [
+        {
+          "path": "web/src/pages/api/legacy.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function handler(req: any, res: any) {"
+        }
+      ]
+    },
+    {
+      "key": "site-home",
+      "kind": "component",
+      "name": "/",
+      "parent": "pkg-site",
+      "ticket": "SM14.1",
+      "note": "Named by its path inside the app; the basePath is computed, so the registration carries no path label.",
+      "cite": [
+        {
+          "path": "site/app/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Landing() {"
+        }
+      ]
+    },
+    {
+      "key": "site-guide",
+      "kind": "component",
+      "name": "/guide",
+      "parent": "pkg-site",
+      "ticket": "SM14.1",
+      "note": "Named by its path inside the app; the basePath is computed, so the registration carries no path label.",
+      "cite": [
+        {
+          "path": "site/app/guide/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Guide() {"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-home",
+      "label": "/",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/app/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Home() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-product",
+      "label": "/products/[id]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/app/(shop)/products/[id]/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Product({ params }: { params: { id: string } }) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-items",
+      "label": "/api/items",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/app/api/items/route.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export const GET = async () => Response.json([])"
+        },
+        {
+          "path": "web/src/app/api/items/route.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "export async function POST(req: Request) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-health",
+      "label": "/api/health",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/app/api/health/route.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "export { handler as GET, handler as HEAD }"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-proxy",
+      "label": "/api/proxy",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/app/api/proxy/route.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export * from \"../items/route\""
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-dashboard",
+      "label": "/dashboard",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/app/dashboard/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Dashboard() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-about",
+      "label": "/about",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/pages/about.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function About() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-blog",
+      "label": "/blog",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/pages/blog/index.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Blog() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-web",
+      "target": "web-legacy",
+      "label": "/api/legacy",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "web/src/pages/api/legacy.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function handler(req: any, res: any) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-site",
+      "target": "site-home",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "site/app/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Landing() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg-site",
+      "target": "site-guide",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "cite": [
+        {
+          "path": "site/app/guide/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function Guide() {"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "pkg-web",
+      "code": "intercepting_route_unresolved",
+      "ticket": "SM14.1",
+      "note": "An intercepting route depends on navigation state; it is withheld.",
+      "cite": [
+        {
+          "path": "web/src/app/@modal/(.)products/[id]/page.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default function ProductModal() {"
+        }
+      ]
+    },
+    {
+      "subject": "pkg-site",
+      "code": "route_prefix_unresolved",
+      "ticket": "SM14.1",
+      "note": "basePath comes from the environment.",
+      "cite": [
+        {
+          "path": "site/next.config.mjs",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  basePath: process.env.SITE_BASE_PATH,"
+        }
+      ]
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "component",
+      "interface",
+      "datastore",
+      "channel",
+      "ingress",
+      "external_endpoint"
+    ],
+    "families": [
+      "registers",
+      "serves",
+      "calls",
+      "routes",
+      "configured_endpoint",
+      "imports",
+      "reads",
+      "writes",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "component",
+        "name": "/settings",
+        "reason": "tool does not depend on next; an app/ folder alone is not a Next.js router.",
+        "cite": [
+          {
+            "path": "tool/app/settings/page.tsx",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "export default function Settings() {"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/_lib",
+        "reason": "A private folder (leading underscore) is never routed.",
+        "cite": [
+          {
+            "path": "web/src/app/_lib/route.ts",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "// A private folder: never a route, whatever the file is called."
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/(.)products/[id]",
+        "reason": "An intercepting route is withheld, not registered under its folder name.",
+        "cite": [
+          {
+            "path": "web/src/app/@modal/(.)products/[id]/page.tsx",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "export default function ProductModal() {"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/_app",
+        "reason": "_app and _document customize the pages router; they are not routes.",
+        "cite": [
+          {
+            "path": "web/src/pages/_app.tsx",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "export default function App({ Component, pageProps }: any) {"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/_document",
+        "reason": "_app and _document customize the pages router; they are not routes.",
+        "cite": [
+          {
+            "path": "web/src/pages/_document.tsx",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "export { default } from \"next/document\""
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/docs",
+        "reason": "The computed basePath is never guessed.",
+        "cite": [
+          {
+            "path": "site/next.config.mjs",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "  basePath: process.env.SITE_BASE_PATH,"
+          }
+        ]
+      }
+    ],
+    "relations": [],
+    "text": []
+  }
+}
