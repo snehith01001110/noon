@@ -644,6 +644,31 @@ struct NewTaskView: View {
     @State private var projectID: UUID?
     @State private var selectedAreas: Set<String> = []
     @State private var areaQuery = ""
+    /// Systems selected on the map (SM12), by entity ID in selection order.
+    @State private var selectedSystems: [String] = []
+    @State private var systemQuery = ""
+    private var projectKey: String? { projectID?.uuidString.lowercased() }
+    private var mapProjection: ArchitectureProjection? { projectKey.flatMap { store.architectureMap.projections[$0] } }
+    /// Systems replace target areas when the runtime takes them and the map is loaded.
+    private var usesSystems: Bool { store.taskContextAvailable && mapProjection != nil }
+    /// Entities of the current scene's outline (not its connections), at most 500.
+    private var systemRows: [ArchitectureOutlineRow] {
+        guard let key = projectKey else { return [] }
+        var out: [ArchitectureOutlineRow] = [], seen = Set<String>()
+        var stack = Array((store.architectureMap.outlineRows[key] ?? []).reversed())
+        while let row = stack.popLast(), out.count < 500 {
+            if row.id.contains("|e|"), seen.insert(row.entityID).inserted { out.append(row) }
+            stack.append(contentsOf: (row.children ?? []).reversed())
+        }
+        return out
+    }
+    private var requestedContext: ArchitectureTaskContext? {
+        guard usesSystems, let key = projectKey, let projection = mapProjection, !selectedSystems.isEmpty else { return nil }
+        return ArchitectureTaskContext.capture(projectID: key, publication: projection.publication, entityIDs: selectedSystems)
+    }
+    private var contextValid: Bool {
+        selectedSystems.isEmpty || !usesSystems || requestedContext.map { $0.systems.count == selectedSystems.count && (try? $0.validate(projectID: $0.projectID)) != nil } == true
+    }
     private var graph: ProjectGraphSnapshot? { projectID.flatMap { store.inspections.graphs[$0.uuidString.lowercased()]?.snapshot } }
     private var requestedScope: TaskScope? {
         guard let id = projectID, let graph, !selectedAreas.isEmpty else { return nil }
@@ -653,13 +678,13 @@ struct NewTaskView: View {
     }
     private var scopeValid: Bool { selectedAreas.isEmpty || requestedScope.map { (try? $0.validate(projectID: $0.projectID)) != nil } == true }
     private var canSubmit: Bool {
-        projectID != nil && scopeValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.busy && store.runtimeReady
+        projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.busy && store.runtimeReady
             && (provider != "Claude Code" || store.providers.first(where: { $0.name == "Claude Code" })?.program != nil)
     }
     private func submitTask() {
         guard canSubmit else { return }
-        if provider == "Claude Code" { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope) }
-        else { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope) }
+        if provider == "Claude Code" { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+        else { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
     }
     private var projects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     var body: some View {
@@ -670,6 +695,33 @@ struct NewTaskView: View {
                 ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
             }
             if let projectID, store.projectsNeedingConfirmation.contains(projectID) { ProjectFolderConfirmation(projectID: projectID) }
+            if usesSystems {
+                DisclosureGroup(selectedSystems.isEmpty ? "Systems (optional)" : "Systems (\(selectedSystems.count))") {
+                    TextField("Find system", text: $systemQuery).textFieldStyle(.roundedBorder)
+                        .accessibilityLabel("Find system")
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 8) {
+                            ForEach(systemRows.filter { systemQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(systemQuery) }.prefix(200)) { row in
+                                Toggle(isOn: Binding(get: { selectedSystems.contains(row.entityID) }, set: { on in
+                                    if on { if !selectedSystems.contains(row.entityID) { selectedSystems.append(row.entityID) } }
+                                    else { selectedSystems.removeAll { $0 == row.entityID } }
+                                })) {
+                                    HStack(spacing: 6) {
+                                        Text(row.title).lineLimit(1)
+                                        Text(row.detail).font(.caption).foregroundStyle(AtlasTheme.muted)
+                                    }
+                                }
+                                .toggleStyle(.checkbox)
+                                .disabled(!selectedSystems.contains(row.entityID) && selectedSystems.count >= ArchitectureTaskContext.maxSystems)
+                                .accessibilityLabel("System \(row.title), \(row.detail)")
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.frame(maxHeight: 140)
+                    if !contextValid { Label("Some selected systems are no longer in the map. Clear the selection or choose them again.", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+                    if !selectedSystems.isEmpty { Button("Clear systems") { selectedSystems.removeAll() }.font(.caption) }
+                    Text("Optional context for the agent from the map. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                }.font(.system(size: 12))
+            } else {
             DisclosureGroup(selectedAreas.isEmpty ? "Target areas (optional)" : "Target areas (\(selectedAreas.count))") {
                 TextField("Find target area", text: $areaQuery).textFieldStyle(.roundedBorder)
                     .accessibilityLabel("Find target area")
@@ -689,6 +741,7 @@ struct NewTaskView: View {
                 if !selectedAreas.isEmpty { Button("Clear target areas") { selectedAreas.removeAll() }.font(.caption) }
                 Text("Optional context for the agent. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
             }.font(.system(size: 12))
+            }
             PromptEditor(text: $title, canSubmit: canSubmit, focusOnAppear: true, onSubmit: submitTask)
                 .frame(height: 130).atlasPanel()
             Text("Return to \(provider == "Claude Code" ? "run" : "save draft") · Shift-Return for a new line")
@@ -706,12 +759,12 @@ struct NewTaskView: View {
             HStack {
                 Spacer()
                 Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save draft") { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope) }
-                    .disabled(projectID == nil || !scopeValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady)
+                Button("Save draft") { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+                    .disabled(projectID == nil || !scopeValid || !contextValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady)
                 if provider == "Claude Code" {
-                    Button("Run with Claude") { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope) }
+                    Button("Run with Claude") { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
                         .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(projectID == nil || !scopeValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady || store.providers.first(where: { $0.name == "Claude Code" })?.program == nil)
+                        .disabled(projectID == nil || !scopeValid || !contextValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady || store.providers.first(where: { $0.name == "Claude Code" })?.program == nil)
                 }
             }
         }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.accent).preferredColorScheme(.dark)
@@ -721,9 +774,10 @@ struct NewTaskView: View {
                 if let id = store.newTaskContext.projectID { projectID = UUID(uuidString: id) }
                 else if projects.count == 1 { projectID = projects[0].id }
                 if let area = store.newTaskContext.areaID { selectedAreas = [area] }
+                if let entity = store.newTaskContext.entityID { selectedSystems = [entity] }
             }
             .onChange(of: projectID) { old, new in
-                if old != nil && old != new { selectedAreas.removeAll(); areaQuery = "" }
+                if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = "" }
             }
     }
 }

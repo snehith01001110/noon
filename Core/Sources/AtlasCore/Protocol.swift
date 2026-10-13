@@ -85,10 +85,13 @@ public struct ProjectRecord: Codable, Identifiable, Sendable {
 public struct DraftRecord: Codable, Identifiable, Sendable {
     public let id: String; public let projectID: String; public let title: String; public let provider: String; public let createdAt: Int64
     public let requestedScope: TaskScope?
-    public init(id: String, projectID: String, title: String, provider: String, createdAt: Int64, requestedScope: TaskScope? = nil) {
+    public let requestedContext: ArchitectureTaskContext?
+    public init(id: String, projectID: String, title: String, provider: String, createdAt: Int64, requestedScope: TaskScope? = nil,
+                requestedContext: ArchitectureTaskContext? = nil) {
         self.id = id; self.projectID = projectID; self.title = title; self.provider = provider; self.createdAt = createdAt; self.requestedScope = requestedScope
+        self.requestedContext = requestedContext
     }
-    enum CodingKeys: String, CodingKey { case id, title, provider; case projectID = "project_id", createdAt = "created_at", requestedScope = "requested_scope" }
+    enum CodingKeys: String, CodingKey { case id, title, provider; case projectID = "project_id", createdAt = "created_at", requestedScope = "requested_scope", requestedContext = "requested_context" }
 }
 public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     public let id: String; public let projectID: String; public let title: String; public let provider: String
@@ -98,6 +101,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     public let integration: String?; public let agentState: String?
     public let archived: Bool?
     public let requestedScope: TaskScope?
+    public let requestedContext: ArchitectureTaskContext?
     public let effectivePrompt: String?
     public var isArchived: Bool { archived == true }
     public var statusLabel: String {
@@ -114,7 +118,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         default: return state.displayName
         }
     }
-    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", effectivePrompt = "effective_prompt" }
+    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt" }
 }
 public struct ChangedFile: Decodable, Identifiable, Sendable {
     public let id: String; public let path: String; public let status: String

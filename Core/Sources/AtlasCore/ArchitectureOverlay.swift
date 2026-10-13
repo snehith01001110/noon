@@ -13,12 +13,14 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
     public let editedFiles: [[UInt8]]
     /// Requested context as legacy area keys (`dir:<suffix>`, without the project).
     public let requestedAreaKeys: [String]
+    /// Systems selected with the task (SM12), by entity ID; they anchor first.
+    public let requestedEntityIDs: [String]
     public let attention: Bool
 
     public init(sessionID: String, changedFiles: [[UInt8]] = [], readFiles: [[UInt8]] = [], editedFiles: [[UInt8]] = [],
-                requestedAreaKeys: [String] = [], attention: Bool = false) {
+                requestedAreaKeys: [String] = [], requestedEntityIDs: [String] = [], attention: Bool = false) {
         self.sessionID = sessionID; self.changedFiles = changedFiles; self.readFiles = readFiles; self.editedFiles = editedFiles
-        self.requestedAreaKeys = requestedAreaKeys; self.attention = attention
+        self.requestedAreaKeys = requestedAreaKeys; self.requestedEntityIDs = requestedEntityIDs; self.attention = attention
     }
 
     /// A review or activity file ID (standard base64 of the raw path; review IDs of
@@ -103,8 +105,10 @@ public struct ArchitectureOverlay: Equatable, Sendable {
         }
         var anchors = [String: String](), requested = [String: Set<String>]()
         for session in sessions {
-            for key in session.requestedAreaKeys {
-                guard let entity = keys[key], let n = drawn(entity) else { continue }
+            // Selected systems first, then legacy requested areas.
+            let candidates = session.requestedEntityIDs + session.requestedAreaKeys.compactMap { keys[$0] }
+            for entity in candidates {
+                guard let n = drawn(entity) else { continue }
                 anchors[session.sessionID] = n
                 requested[n, default: []].insert(session.sessionID)
                 break

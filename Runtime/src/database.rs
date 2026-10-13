@@ -38,6 +38,9 @@ pub struct Session {
     pub agent_state: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub requested_scope: Option<crate::task_scope::Scope>,
+    /// Systems selected on the map (SM12); absent for older sessions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requested_context: Option<crate::task_context::Context>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_prompt: Option<String>,
 }
@@ -542,6 +545,9 @@ impl Database {
             if let Some(scope) = self.draft_scope(&id)? {
                 draft["requested_scope"] = serde_json::to_value(scope)?;
             }
+            if let Some(context) = self.draft_context(&id)? {
+                draft["requested_context"] = serde_json::to_value(context)?;
+            }
             drafts.push(draft);
         }
         Ok(
@@ -550,6 +556,21 @@ impl Database {
             "integrated":crate::merge::integrated(&self.0)?}),
         )
     }
+    pub fn draft_context(&self, id: &str) -> Result<Option<crate::task_context::Context>> {
+        let data: Option<String> = self
+            .0
+            .query_row(
+                "SELECT value FROM metadata WHERE key=?1",
+                [format!("draft_context:{id}")],
+                |r| r.get(0),
+            )
+            .optional()?;
+        data.map(|value| {
+            serde_json::from_str(&value).context("Invalid saved task context; data preserved")
+        })
+        .transpose()
+    }
+
     pub fn draft_scope(&self, id: &str) -> Result<Option<crate::task_scope::Scope>> {
         let data: Option<String> = self
             .0

@@ -18,9 +18,9 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `providers` | `{}` | Known executables and honest capability descriptors |
 | `project.add` | `path` | Explicit canonical Git registration and historical filesystem binding; returns stable `id`. Re-adding a retained removed project restores its visibility, not removed chats |
 | `project.remove` | `id` | Refuses preparing/running/stopping tasks. Unregisters unreferenced projects; otherwise hides the project/drafts and archives inactive sessions. Preserves source files, workspaces and referenced history |
-| `draft.save` | UUID `id`, `project_id`, `title`, `provider`, optional `requested_scope` | Atomic draft/context insert; repeated ID must match project, literal instructions, provider and scope |
+| `draft.save` | UUID `id`, `project_id`, `title`, `provider`, optional `requested_scope`, optional `requested_context` (SM12) | Atomic draft/context insert; repeated ID must match project, literal instructions, provider and scope |
 | `draft.remove` | `id` | Remove draft metadata only |
-| `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks" \| "codex_terminal"`, optional `requested_scope` | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
+| `session.start` | UUID `id`, `project_id`, `title`, `provider`, absolute `program`, string array `args`, optional `draft_id`, optional `integration: "claude_hooks" \| "codex_hooks" \| "codex_terminal"`, optional `requested_scope`, optional `requested_context` (SM12) | Persist intent, asynchronously create a locked ISO workspace, then spawn a PTY; repeated identical ID does not run twice |
 | `session.workspace.inspect` | `id` | Explicit read-only recovery inspection on the two-slot worker pool; never creates, adopts, reconciles, unlocks, removes or restarts a workspace |
 | `session.workspace.reconcile` | `id` | Explicit non-destructive recovery of an already-owned stopped workspace; durable original proof/base/intent, exact Locked Git validation, no legacy adoption or cleanup |
 | `session.workspace.adopt` | `id` | Explicit stopped Locked ownerless legacy adoption; separate durable intent, preserved original baseline/history, no launch or cleanup |
@@ -491,6 +491,42 @@ Limits: 1 MiB/source, 64 KiB/manifest, 32 MiB scan input, 512 configurations, 50
 ### Requested task context (G11-F)
 
 `requested_scope` is optional on draft/save and session/start and on returned draft/session records. Missing or null means unscoped. Its shape is `{"project_id":"<registered project>","areas":[{"id":"<project-namespaced area ID>","name":"<captured name>"}]}`. It contains 1–16 distinct area IDs, at most 16 KiB serialized metadata, IDs up to 4,096 UTF-8 bytes and names up to 256 UTF-8 bytes. Only `dir`, `logical` and `module-family` namespaces with the exact project owner and a nonempty ASCII alphanumeric/underscore/hyphen suffix are accepted. Names must be nonempty and contain no control characters. These are captured user-requested IDs/names, not proof of current graph membership or a file-access boundary.
+
+**Selected systems (SM12, capability `architecture_task_context_v1`).**
+`requested_context` is optional on `draft.save` and `session.start` and on
+returned draft and session records. Missing or null means no systems. Its shape
+is `{"project_id":"<project>","publication_id":"sha256:<64 hex>","systems":[{"id","name","kind","paths"}]}`:
+- **Limits:** 1–16 distinct systems, at most 16 KiB.
+- **System fields:**
+  - `id` is the entity ID as published (`<adapter>:<local>`);
+  - `name` is 1–256 bytes, with no control characters;
+  - `kind` is an entity kind;
+  - `paths` are the entity's owned paths as published (unpadded base64url,
+    `""` for the root; at most 256, each a safe relative path).
+- **Validation:**
+  - **Structure:** checked on every call.
+  - **The capture itself:** a new draft (or a launch without one) is also
+    checked against the publication it names. That publication must be
+    retained for the project, and every system must exist there with the same
+    name, kind and owned paths. Otherwise the call fails ("select them
+    again").
+  - **Once saved:** a draft keeps its capture as taken. A repeated `draft.save`
+    must match it, and launches from the draft must carry it exactly, whatever
+    the map shows later.
+- **Storage:** the draft's capture lives under `metadata` key
+  `draft_context:<id>`, and is removed with the draft; the session's lives in
+  `sessions.data`.
+- **Prompt:** when `integration` is set, the effective prompt is the literal
+  instructions, then the requested-areas block (if any), then
+  `\n\nAtlas selected systems (context only; file access is unrestricted):\n`
+  and a compact JSON array of `{kind,name,paths}` objects, with keys sorted and
+  paths decoded (`.` is the root).
+- **Older clients and runtimes:** a client sends the field only when the
+  runtime advertises the capability. An older runtime refuses unknown fields,
+  so an older runtime's tasks carry no systems. They are never turned into a
+  scope.
+- **Meaning:** context only, never observed membership or a file-access
+  boundary.
 
 Draft text preserves its exact literal whitespace. Draft and scope are saved/deleted atomically using `drafts` and the existing `metadata` key `draft_scope:<draft ID>`; database schema remains 4. Session scope is immutable launch context in the existing JSON record. Area rename/removal never rewrites it. Native details resolve availability against exact current project/area IDs and retain historical names.
 

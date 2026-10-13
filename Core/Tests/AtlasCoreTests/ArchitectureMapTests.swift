@@ -190,6 +190,7 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
 }
 
 @Test func mapSelectionsPrefillNewTasks() {
-    #expect(TaskCreationContext.resolve(selection: .entity(projectID: "p", entityID: "e"), canvasScope: .allProjects) == TaskCreationContext(projectID: "p"))
+    // SM12: a selected map entity is also preselected as a system.
+    #expect(TaskCreationContext.resolve(selection: .entity(projectID: "p", entityID: "e"), canvasScope: .allProjects) == TaskCreationContext(projectID: "p", entityID: "e"))
     #expect(TaskCreationContext.resolve(selection: .mapEdge(projectID: "q", edgeID: "x"), canvasScope: .project("p")) == TaskCreationContext(projectID: "q"))
 }

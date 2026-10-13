@@ -77,8 +77,11 @@ struct TaskDraft: Identifiable, Codable {
     let provider: String
     let createdAt: Date
     let requestedScope: TaskScope?
-    init(id: UUID, projectID: UUID, title: String, provider: String, createdAt: Date, requestedScope: TaskScope? = nil) {
+    let requestedContext: ArchitectureTaskContext?
+    init(id: UUID, projectID: UUID, title: String, provider: String, createdAt: Date, requestedScope: TaskScope? = nil,
+         requestedContext: ArchitectureTaskContext? = nil) {
         self.id = id; self.projectID = projectID; self.title = title; self.provider = provider; self.createdAt = createdAt; self.requestedScope = requestedScope
+        self.requestedContext = requestedContext
     }
 }
 
@@ -138,6 +141,8 @@ final class AtlasStore: ObservableObject {
     /// G13-B: latest merge attempt per session, completed targets per session, and
     /// request errors that never reached the journal.
     @Published private(set) var mergeAvailable = false
+    /// The runtime accepts selected systems with a task (SM12).
+    @Published private(set) var taskContextAvailable = false
     @Published private(set) var mergeAttempts: [String: IntegrationAttempt] = [:]
     @Published private(set) var integratedTargets: [String: [String]] = [:]
     @Published private(set) var mergeErrors: [String: String] = [:]
@@ -193,6 +198,7 @@ final class AtlasStore: ObservableObject {
                 do { if importPreferences { try await self.importLegacy(using: client) } }
                 catch { self.runtimeError = error.localizedDescription }
                 self.mergeAvailable = await client.supportsIntegrationMerge()
+                self.taskContextAvailable = await client.supportsTaskContext()
                 self.runtimeReady = true
                 self.inspections.start(client: client)
                 self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
@@ -246,7 +252,8 @@ final class AtlasStore: ObservableObject {
         }
         let savedDrafts = try snapshot.drafts.map { record in
             guard let id = UUID(uuidString: record.id), let projectID = UUID(uuidString: record.projectID) else { throw RuntimeFailure("Invalid draft identity in storage") }
-            return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope)
+            return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope,
+                             requestedContext: record.requestedContext)
         }
         projectsNeedingConfirmation = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
         projects = [.demo] + records
@@ -406,37 +413,56 @@ final class AtlasStore: ObservableObject {
         projectsNeedingConfirmation.remove(projectID)
         return true
     }
-    func saveDraft(title: String, provider: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil) {
+    /// Draft parameters. Selected systems are sent only to a runtime that accepts
+    /// them (an older runtime refuses the field); without it the task has none.
+    private func draftParams(id: String, projectID: String, title: String, provider: String, scope: TaskScope?,
+                             context: ArchitectureTaskContext?, client: RuntimeClient) async throws -> [String: JSONValue] {
+        let supported = context == nil ? false : await client.supportsTaskContext()
+        return try TaskRequest.draft(id: id, projectID: projectID, title: title, provider: provider, scope: scope,
+                                     context: context, contextSupported: supported)
+    }
+    func saveDraft(title: String, provider: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
+                   requestedContext: ArchitectureTaskContext? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo else { runtimeError = "Choose a registered Git project."; return }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        do { try requestedScope?.validate(projectID: destination.uuidString.lowercased()) }
-        catch { runtimeError = error.localizedDescription; return }
+        do {
+            try requestedScope?.validate(projectID: destination.uuidString.lowercased())
+            try requestedContext?.validate(projectID: destination.uuidString.lowercased())
+        } catch { runtimeError = error.localizedDescription; return }
         let projectID = destination.uuidString.lowercased()
         perform { client in
-            _ = try await client.request("draft.save", params: .object(["id": .string(UUID().uuidString.lowercased()), "project_id": .string(projectID), "title": .string(title), "provider": .string(provider), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null]))
+            let params = try await self.draftParams(id: UUID().uuidString.lowercased(), projectID: projectID, title: title, provider: provider,
+                                                    scope: requestedScope, context: requestedContext, client: client)
+            _ = try await client.request("draft.save", params: .object(params))
             self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
         }
     }
-    func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil, onStarted: (() -> Void)? = nil) {
+    func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
+                       requestedContext: ArchitectureTaskContext? = nil, onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
         guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, let program = providers.first(where: { $0.name == "Claude Code" })?.program else { return }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        do { try requestedScope?.validate(projectID: destination.uuidString.lowercased()) }
-        catch { runtimeError = error.localizedDescription; return }
+        do {
+            try requestedScope?.validate(projectID: destination.uuidString.lowercased())
+            try requestedContext?.validate(projectID: destination.uuidString.lowercased())
+        } catch { runtimeError = error.localizedDescription; return }
         let projectID = destination.uuidString.lowercased()
         let draftID = UUID().uuidString.lowercased()
         let sessionID = UUID().uuidString.lowercased()
         perform { client in
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
-            _ = try await client.request("draft.save", params: .object([
-                "id": .string(draftID), "project_id": .string(projectID), "title": .string(title), "provider": .string("Claude Code"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
-            ]))
-            let result = try await client.request("session.start", params: .object([
+            let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: "Claude Code",
+                                                   scope: requestedScope, context: requestedContext, client: client)
+            _ = try await client.request("draft.save", params: .object(draft))
+            var start: [String: JSONValue] = [
                 "id": .string(sessionID), "project_id": .string(projectID), "draft_id": .string(draftID),
                 "title": .string(title), "provider": .string("Claude Code"), "program": .string(program),
                 "args": .array([]), "integration": .string("claude_hooks"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
-            ]))
+            ]
+            // The launch carries exactly what the draft saved.
+            if let context = draft["requested_context"] { start["requested_context"] = context }
+            let result = try await client.request("session.start", params: .object(start))
             self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
@@ -465,13 +491,16 @@ final class AtlasStore: ObservableObject {
     func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false, submitCodexPrompt: Bool = false, onStarted: (() -> Void)? = nil) {
         perform { client in
             guard try await self.confirmProjectIfNeeded(draft.projectID, client: client) else { return }
-            let result = try await client.request("session.start", params: .object([
+            var start: [String: JSONValue] = [
                 "id": .string(launchID.uuidString.lowercased()), "project_id": .string(draft.projectID.uuidString.lowercased()),
                 "draft_id": .string(draft.id.uuidString.lowercased()),
                 "integration": observeClaude ? .string("claude_hooks") : observeCodex ? .string("codex_hooks") : submitCodexPrompt ? .string("codex_terminal") : .null,
                 "title": .string(draft.title), "provider": .string(provider), "program": .string(program), "args": .array(args.map(JSONValue.string)),
                 "requested_scope": try draft.requestedScope.map(JSONValue.encode) ?? .null
-            ]))
+            ]
+            // A saved draft launches with exactly the systems it captured.
+            if let context = draft.requestedContext { start["requested_context"] = try JSONValue.encode(context) }
+            let result = try await client.request("session.start", params: .object(start))
             self.selectedLiveSessionID = result["id"].string
             self.section = .agents; self.workspace.showTasks()
             onStarted?()

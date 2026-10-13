@@ -44,8 +44,9 @@ struct WorkspaceCanvasView: View {
             }
             let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
+            let systems = session.requestedContext?.systems.map(\.id) ?? []
             return ArchitectureOverlaySession(sessionID: session.id, changedFiles: changed, readFiles: read, editedFiles: edited,
-                                              requestedAreaKeys: keys, attention: session.attention)
+                                              requestedAreaKeys: keys, requestedEntityIDs: systems, attention: session.attention)
         }
     }
     private func overlays(_ blocks: [ArchitectureMapBlock]) -> [String: ArchitectureOverlay] {
@@ -402,6 +403,7 @@ struct WorkspaceCanvasView: View {
                         Text(summary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                         Text(activity.gitSummary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                         if let scope = session.requestedScope { Text(scope.summary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(scope.summary) }
+                        if let context = session.requestedContext { Text(context.summary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(context.summary) }
                         if let changes = review.changes {
                             Text("\(changes.files.count) \(changes.files.count == 1 ? "file" : "files") since start\(review.changesError == nil ? "" : " · stale")")
                                 .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)

@@ -22,6 +22,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var integrationPreflightAvailable = false
     private var integrationMergeAvailable = false
     private var architectureMapAvailable = false
+    private var taskContextAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -259,6 +260,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 graphVersion = version
                 graphConfigurationAvailable = configurationAvailable
                 graphDeclaredRolesAvailable = false
+                taskContextAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -272,6 +274,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
                     architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
+                    taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
                 }
                 continuation.resume()
@@ -334,6 +337,13 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsIntegrationPreflight() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: integrationPreflightAvailable) }
+        }
+    }
+    /// Whether the runtime accepts selected systems with a task (SM12). Without
+    /// it a task carries no systems; they are never turned into a scope.
+    public func supportsTaskContext() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: taskContextAvailable) }
         }
     }
     public func supportsArchitectureMap() async -> Bool {

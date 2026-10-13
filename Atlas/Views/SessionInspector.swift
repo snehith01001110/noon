@@ -39,6 +39,10 @@ struct SessionInspector: View {
                         SessionWorkspaceRecoveryButton(session: session, recovery: store.workspaceRecovery).id(session.id + ":recovery")
                     }
                     if let scope = session.requestedScope { RequestedScopeButton(session: session, scope: scope).id(session.id + ":scope") }
+                    if let context = session.requestedContext {
+                        Label(context.summary, systemImage: "square.stack.3d.up").font(.caption).lineLimit(1)
+                            .foregroundStyle(AtlasTheme.muted).help(context.summary + " (context only; file access is unrestricted)")
+                    }
                     Spacer()
                 }.padding(.horizontal, 16).padding(.bottom, 8)
                 Picker("Session detail", selection: Binding(get: { tab }, set: { value in
