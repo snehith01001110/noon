@@ -298,7 +298,7 @@ impl<'s> Extractor<'s> {
     fn block(&mut self, node: tree_sitter::Node, conds: &Conds, out: &mut Vec<Stmt>) {
         if self.depth >= MAX_DEPTH {
             // Too deep to read: whatever it binds is unknown.
-            self.hidden(node, out);
+            self.hidden(node, out, false);
             return;
         }
         self.depth += 1;
@@ -337,8 +337,8 @@ impl<'s> Extractor<'s> {
     /// `while`, `match`, exception handlers, `else`/`finally`, and `global` in
     /// function bodies), recorded as unknown bindings so no later claim relies
     /// on an earlier value.
-    fn hidden(&mut self, node: tree_sitter::Node, out: &mut Vec<Stmt>) {
-        let mut stack = vec![(node, false)];
+    fn hidden(&mut self, node: tree_sitter::Node, out: &mut Vec<Stmt>, in_function: bool) {
+        let mut stack = vec![(node, in_function)];
         let mut names: Vec<String> = Vec::new();
         while let Some((current, in_function)) = stack.pop() {
             if !self.tick() {
@@ -611,7 +611,7 @@ impl<'s> Extractor<'s> {
                     if node.child_by_field_name("body") == Some(child) {
                         self.block(child, conds, out);
                     } else {
-                        self.hidden(child, out);
+                        self.hidden(child, out, false);
                     }
                 }
             }
@@ -626,7 +626,7 @@ impl<'s> Extractor<'s> {
                 }
                 if let Some(body) = node.child_by_field_name("body") {
                     // Only `global` declarations inside matter at module level.
-                    self.hidden(body, out);
+                    self.hidden(body, out, true);
                 }
             }
             "class_definition" => self.class(node, conds, out),
@@ -637,7 +637,7 @@ impl<'s> Extractor<'s> {
             }
             "with_statement" | "for_statement" | "while_statement" | "match_statement"
             | "delete_statement" | "global_statement" | "nonlocal_statement" => {
-                self.hidden(node, out)
+                self.hidden(node, out, false)
             }
             _ => self.walrus(node, out),
         }
@@ -869,6 +869,8 @@ impl<'s> Extractor<'s> {
     /// in `after` mode rewrites the fields it assigns on `self`; any other model
     /// or root validator may rewrite every field (`*`).
     fn validator(&mut self, item: tree_sitter::Node, validators: &mut Vec<(Vec<String>, usize)>) {
+        // What an `after` model validator assigns is read once per definition.
+        let mut assigned: Option<Option<Vec<String>>> = None;
         let mut cursor = item.walk();
         let decorators: Vec<tree_sitter::Node> = item
             .named_children(&mut cursor)
@@ -902,13 +904,15 @@ impl<'s> Extractor<'s> {
                     let after = kwargs
                         .iter()
                         .any(|(k, v)| k == "mode" && *v == Expr::Str("after".into()));
-                    let assigned = if after {
-                        self.self_assignments(item)
+                    let fields = if after {
+                        assigned
+                            .get_or_insert_with(|| self.self_assignments(item))
+                            .clone()
                     } else {
                         None
                     };
                     validators.push((
-                        assigned.unwrap_or_else(|| vec!["*".to_owned()]),
+                        fields.unwrap_or_else(|| vec!["*".to_owned()]),
                         decorator.start_byte(),
                     ));
                 }
@@ -923,8 +927,9 @@ impl<'s> Extractor<'s> {
     fn self_assignments(&mut self, item: tree_sitter::Node) -> Option<Vec<String>> {
         let definition = item.child_by_field_name("definition")?;
         let body = definition.child_by_field_name("body")?;
-        let text = self.text(body);
-        if text.contains("setattr") || text.contains("__dict__") || text.contains("model_copy") {
+        let text = &self.source[body.start_byte()..body.end_byte()];
+        let mentions = |word: &[u8]| text.windows(word.len()).any(|w| w == word);
+        if mentions(b"setattr") || mentions(b"__dict__") || mentions(b"model_copy") {
             return None;
         }
         let mut out = BTreeSet::new();
@@ -1796,28 +1801,67 @@ type Mapped = (String, (Vec<u8>, Option<(usize, usize)>));
 /// `.dockerignore` matching work for image paths across the whole adapter.
 const IMAGE_WORK: u64 = 2_000_000_000;
 
-/// Image paths of repository paths, memoized per (image, path) and charged to
-/// one shared matching budget.
+/// What makes two images map paths the same way.
+type BuildKey<'a> = (
+    &'a [u8],
+    &'a [(Vec<u8>, String, bool, (Vec<u8>, Option<(usize, usize)>))],
+    &'a [String],
+);
+
+/// (Serve, service) pairs visited for `serves`; past it the rest are noted.
+const MAX_SERVE_PAIRS: usize = 1_000_000;
+
+/// Image paths of repository paths, memoized per build (services built the same
+/// way share it) and charged to one shared matching budget.
 struct ImagePaths<'a> {
     images: &'a [ServiceImage],
+    /// Each image's build: the first image with the same context, copies and
+    /// ignore rules.
+    build_of: Vec<usize>,
+    /// Build → the images built that way.
+    members: BTreeMap<usize, Vec<usize>>,
     known: BTreeMap<(usize, Vec<u8>), Option<Mapped>>,
     work: u64,
     spent: bool,
 }
 
-impl ImagePaths<'_> {
-    fn get(
-        &mut self,
-        image: usize,
-        path: &[u8],
-    ) -> Option<Mapped> {
-        let key = (image, path.to_vec());
+impl<'a> ImagePaths<'a> {
+    fn new(images: &'a [ServiceImage]) -> Self {
+        // A build is identified by its context, copies and ignore rules.
+        let mut first: std::collections::HashMap<BuildKey, usize> =
+            std::collections::HashMap::new();
+        let mut build_of = Vec::with_capacity(images.len());
+        let mut members: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+        for (k, image) in images.iter().enumerate() {
+            let build = *first
+                .entry((
+                    image.context.as_slice(),
+                    image.copies.as_slice(),
+                    image.ignore.as_slice(),
+                ))
+                .or_insert(k);
+            build_of.push(build);
+            members.entry(build).or_default().push(k);
+        }
+        ImagePaths {
+            images,
+            build_of,
+            members,
+            known: BTreeMap::new(),
+            work: 0,
+            spent: false,
+        }
+    }
+
+    fn get(&mut self, image: usize, path: &[u8]) -> Option<Mapped> {
+        let build = self.build_of[image];
+        let key = (build, path.to_vec());
         if let Some(known) = self.known.get(&key) {
             return known.clone();
         }
         let work = &mut self.work;
         let mut refused = false;
-        let found = self.images[image]
+        let found = self.images[build]
             .image_path(path, &mut |units| {
                 *work = work.saturating_add(units);
                 refused |= *work > IMAGE_WORK;
@@ -1827,6 +1871,19 @@ impl ImagePaths<'_> {
         self.spent |= refused;
         self.known.insert(key, found.clone());
         found
+    }
+
+    /// The images whose build holds `path`.
+    fn carrying(&mut self, path: &[u8]) -> Vec<usize> {
+        let builds: Vec<usize> = self.members.keys().copied().collect();
+        let mut out = Vec::new();
+        for build in builds {
+            if self.get(build, path).is_some() {
+                out.extend(self.members[&build].iter().copied());
+            }
+        }
+        out.sort_unstable();
+        out
     }
 }
 
@@ -2045,12 +2102,7 @@ pub fn declarations(
         inventory,
         newlines: BTreeMap::new(),
     };
-    let mut paths = ImagePaths {
-        images,
-        known: BTreeMap::new(),
-        work: 0,
-        spent: false,
-    };
+    let mut paths = ImagePaths::new(images);
     // Entities: objects, then each settings class's own fields, under their package.
     for object in objects.values() {
         let id = object_id(object);
@@ -2152,9 +2204,7 @@ pub fn declarations(
     let mut carriers: BTreeMap<Vec<u8>, Vec<usize>> = BTreeMap::new();
     for class in &classes {
         if !carriers.contains_key(&class.path) {
-            let carried = (0..images.len())
-                .filter(|k| paths.get(*k, &class.path).is_some())
-                .collect();
+            let carried = paths.carrying(&class.path);
             carriers.insert(class.path.clone(), carried);
         }
     }
@@ -2344,6 +2394,7 @@ pub fn declarations(
         );
     }
     // serves: a served directory filled by a stage of an image that runs the app.
+    let mut pairs = 0usize;
     let mut served = BTreeSet::new();
     for serve in &serves {
         let (Val::Object(app), Val::Path(directory)) = (&serve.app, &serve.directory) else {
@@ -2376,8 +2427,14 @@ pub fn declarations(
             );
             continue;
         };
-        for (k, image) in images.iter().enumerate() {
-            if !image.runs_python || paths.get(k, &app.path).is_none() {
+        let carrying = paths.carrying(&app.path);
+        for k in carrying {
+            let image = &images[k];
+            pairs += 1;
+            if pairs > MAX_SERVE_PAIRS {
+                break;
+            }
+            if !image.runs_python {
                 continue;
             }
             let Some((image_path, copy_cite)) = paths.get(k, directory) else {
@@ -2535,6 +2592,15 @@ pub fn declarations(
             format!(
                 "More than {MAX_MODULES} Python modules would be read; the rest are not analyzed."
             ),
+            None,
+        );
+    }
+    if pairs > MAX_SERVE_PAIRS {
+        b.note(
+            FASTAPI,
+            "analysis_budget",
+            "Some served directories are not analyzed: too many served directories and services."
+                .into(),
             None,
         );
     }

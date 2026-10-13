@@ -2872,21 +2872,63 @@ both-b = ["dep:gated"]
     }
 
     #[test]
+    fn many_serves_services_and_stacked_validators_stay_bounded() {
+        let mut main = String::from("from pathlib import Path\nfrom fastapi import FastAPI\nD = Path(__file__).parent / \"static\"\napp = FastAPI()\n");
+        for i in 0..3_000 {
+            main.push_str(&format!("app.frontend(\"/\", directory=D / \"d{i}\")\n"));
+        }
+        let mut validators = String::from("from pydantic import model_validator\nfrom pydantic_settings import BaseSettings\n\n\nclass S(BaseSettings):\n    P: str = \"/p\"\n\n");
+        for _ in 0..5_000 {
+            validators.push_str("    @model_validator(mode=\"after\")\n");
+        }
+        validators.push_str("    def v(self):\n");
+        for _ in 0..5_000 {
+            validators.push_str("        setattr(self, \"P\", self.P)\n");
+        }
+        validators.push_str("        return self\n");
+        let mut compose = String::from("services:\n");
+        for i in 0..400 {
+            compose.push_str(&format!("  s{i}:\n    build: .\n"));
+        }
+        let started = Instant::now();
+        let p = python_repo(
+            &compose,
+            &[
+                ("app/main.py", main.as_bytes()),
+                ("app/settings.py", validators.as_bytes()),
+            ],
+        );
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
+        assert!(all_notes(&p)
+            .iter()
+            .any(|n| n.contains("A validator may rewrite P")));
+    }
+
+    #[test]
     fn rebindings_in_unread_blocks_make_names_unknown() {
-        let main = b"from fastapi import FastAPI, APIRouter\napp = FastAPI()\nr1 = APIRouter(prefix=\"/old1\")\nwith ctx():\n    r1 = APIRouter(prefix=\"/new1\")\nr2 = APIRouter(prefix=\"/old2\")\nfor _ in range(1):\n    r2 = APIRouter(prefix=\"/new2\")\nr3 = APIRouter(prefix=\"/old3\")\ntry:\n    pass\nfinally:\n    r3 = APIRouter(prefix=\"/new3\")\nx = r4 = APIRouter(prefix=\"/four\")\nr6 = APIRouter(prefix=\"/old6\")\n\n\ndef f():\n    global r6\n    r6 = APIRouter(prefix=\"/new6\")\n\n\nf()\napp.include_router(r1)\napp.include_router(r2)\napp.include_router(r3)\napp.include_router(r4)\napp.include_router(r6)\n";
+        let main = b"from fastapi import FastAPI, APIRouter\napp = FastAPI()\nr1 = APIRouter(prefix=\"/old1\")\nwith ctx():\n    r1 = APIRouter(prefix=\"/new1\")\nr2 = APIRouter(prefix=\"/old2\")\nfor _ in range(1):\n    r2 = APIRouter(prefix=\"/new2\")\nr3 = APIRouter(prefix=\"/old3\")\ntry:\n    pass\nfinally:\n    r3 = APIRouter(prefix=\"/new3\")\nx = r4 = APIRouter(prefix=\"/four\")\nr6 = APIRouter(prefix=\"/old6\")\n\n\ndef f():\n    global r6\n    r6 = APIRouter(prefix=\"/new6\")\n\n\nf()\nr7 = APIRouter(prefix=\"/seven\")\n\n\n@app.get(\"/\")\ndef handler():\n    r7 = 1\n    return r7\n\n\napp.include_router(r1)\napp.include_router(r2)\napp.include_router(r3)\napp.include_router(r4)\napp.include_router(r6)\napp.include_router(r7)\n";
         let p = python_repo(
             "services:\n  api:\n    build: .\n",
             &[("app/main.py", main)],
         );
         let registers = registers_of(&p);
-        // Only the chained target resolves, to the one object both names hold.
+        // The chained target resolves, to the one object both names hold; a
+        // function's local of the same name hides nothing.
         assert_eq!(
             registers,
-            BTreeSet::from([(
-                "app.main:app".to_owned(),
-                "app.main:x".to_owned(),
-                Some("/four".to_owned())
-            )])
+            BTreeSet::from([
+                (
+                    "app.main:app".to_owned(),
+                    "app.main:x".to_owned(),
+                    Some("/four".to_owned())
+                ),
+                (
+                    "app.main:app".to_owned(),
+                    "app.main:r7".to_owned(),
+                    Some("/seven".to_owned())
+                ),
+            ])
         );
         let notes = all_notes(&p);
         assert_eq!(

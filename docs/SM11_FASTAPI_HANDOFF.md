@@ -163,8 +163,35 @@ Found while repairing:
     `EMAILS_FROM_NAME` is noted;
   - other model validators and root validators mark every field.
 
+**Confirmation round 1** (`8ff20be`): M1–M10 were confirmed fixed. In release:
+- 8,000 elifs: 43 ms.
+- Inheritance: 90 ms.
+- Serves: 14–20 ms.
+- No leaks, false labels or false binds.
+
+It found three new majors in the repair code, all fixed:
+1. **Function locals.**
+   - Cause: the `global` walk recorded every local of a top-level function as
+     a module binder, so a handler's `r = 1` hid the module's `r`.
+   - Repair: function bodies are walked as functions; only `global` is
+     collected.
+   - Test: `r7` in `rebindings_in_unread_blocks_make_names_unknown`.
+2. **The serves × services memo grew with their product** (570 MB).
+   - Repair: image paths are memoized per build (services built the same way
+     share it). Carriers are found per build, and (serve, service) pairs are
+     capped at 1M with a note.
+3. **Quadratic validator scans.**
+   - Cause: `self_assignments` copied and scanned the validator body once per
+     stacked decorator.
+   - Repair: it is read once per definition, scanning the source slice in
+     place.
+
+   Test for 2 and 3: `many_serves_services_and_stacked_validators_stay_bounded`
+   (400 services × 3,000 served directories, 5,000 stacked validators), 0.5 s in
+   release.
+
 After the repairs:
-- Rust 244; clippy clean.
+- Rust 245; clippy clean.
 - Oracles: 17 pass.
 - The Swift validator accepts 34/34 dumps.
 - Core 202 with the refreshed fixture; the cross-process check (516 files); the
