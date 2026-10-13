@@ -23,7 +23,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 
 ## Now
 
-- **SM10.2 — Dockerfile stages and Traefik labels: complete, integrated `MERGE_SM102` (October 13):**
+- **SM10.2 — Dockerfile stages and Traefik labels: complete, integrated `f109062` (October 13):**
   - **Dockerfile reader:** a bounded, hand-written reader (stages, COPY/ADD,
     inherited WORKDIRs, opaque RUN, heredocs).
   - **Stages:** the stages a build reaches are components under the service.
@@ -374,7 +374,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 - **Release review:** User requested a thorough pre-publication review after the UI revision. [Findings and recommendations](PUBLIC_RELEASE_REVIEW_OCT12.md) identify a confirmed read-timeout/session-shutdown defect, unresolved real-launch/map failures, prerequisite/provider-flow gaps and missing packaged notices/icon. Review only; proposed implementation is not complete. Fresh independent Sol6.1 / High source review is at `build/PublicReleaseReview/independent-review.md`; one existing timeout test passed.
 - **Phase:** October 12 user-requested thorough UI revision is reviewed and integrated at `b4e3b0e`; matching private Debug build/signature and affected checks passed. [UI revision handoff](UI_REVISION_OCT12.md) records design, tests, original failures, repairs and limits. Standing Sol / High override applies; parent selection is unverified. The persistent goal still reports paused from the prior session; no new goal was created.
 - **Checkout:** local `main`, including prior reviewed R1/R2/R3 and wheel zoom plus the new UI revision. Xcode `atlas → My Mac` / Cmd-R builds this checkout into `build/XcodePlay`. No push or production/Current launch or interruption.
-- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier) and SM10.2 (`MERGE_SM102`, Dockerfile stages, packaging and Traefik routes) are complete. Next is **SM11 — FastAPI code-level slice**:
+- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier) and SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) are complete. Next is **SM11 — FastAPI code-level slice**:
 - a deterministic, bounded Python binding layer (the existing indexer is wall-clock bounded);
 - `registers` with literal prefixes and settings conditions;
 - `serves` bound to SM10.2's image mapping;
