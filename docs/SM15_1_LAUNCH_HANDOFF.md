@@ -77,7 +77,7 @@ This is a scope decision for the user.
 
 ## Checks
 
-- Rust 277, with tests for the chain, rebinding, interpolation, unrun
+- Rust 281 (after the repairs), with tests for the chain, rebinding, interpolation, unrun
   processes, direct launches, syntax errors elsewhere and textual counts.
   clippy and fmt are clean.
 - Oracles at SM15.1: 21 pass, 1 skipped. Citations: 22 cases OK.
@@ -93,4 +93,52 @@ This is a scope decision for the user.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `5247203` confirmed the Atlas chain. It
+reproduced four majors end to end on disposable repositories:
+
+1. **A guard with two lookups** followed the first binding for both. Now each
+   lookup takes the `let x =` right before it.
+2. **Rebindings missed:** capture-list names and tuple or case patterns. Also
+   typealiases (and other names) shadowing `T`; a `self.process` merged with a
+   local `process`; and a second `executableURL` assignment.
+   - Every pattern name, capture name and parameter now counts as a binding.
+   - One linear text index counts `class`, `struct`, `actor`, `enum`,
+     `protocol`, `typealias`, `func`, `let` and `var` declarations, and
+     extensions.
+   - Receivers are `self.p` (the property) or `p` (a local bound once,
+     otherwise the property).
+   - Exactly one `executableURL` assignment is required, and the direct form
+     needs the local bound once.
+3. **Membership ignored exclusions.** These now make the file uncertain, which
+   withholds the claim:
+   - synchronized folders with exceptions or explicit file types;
+   - SwiftPM manifests naming `exclude` or `sources`, or with versioned
+     siblings.
+4. **Hostile input took past 120 s**, and each cause is now bounded:
+   - **The initializer check** was quadratic: counts are memoized per name and
+     charged to the file's node budget. 11,000 assignments now take 75 ms on
+     release, down from 125 s.
+   - **Membership loops:** duplicate list entries are removed and every step
+     counts. A 1 MB pbxproj of repeated entries now takes 8 ms.
+   - **The text scan:** a linear index, with names over 256 bytes withheld.
+     25 MiB now takes 8 ms.
+
+**Minors:**
+- **Fixed:**
+  - SwiftPM membership now cites the target's declaration.
+  - A Swift file not kept withholds initializer chains.
+- **Kept:** the phase note can sort ahead of other Xcode notes past 64
+  phases. It is still counted in `omitted_notes`.
+
+**Tests:** new unit tests cover each finding: the two-lookup guard;
+captures, tuples and typealiases; a replaced, shadowed or captured process;
+SwiftPM `exclude`/`sources`; the text index.
+
+**After the repairs:**
+- Rust 281, clippy clean.
+- Oracles at SM15.1: 21 pass, 1 skipped.
+- The Swift validator accepts 42/42 dumps.
+- The Atlas full tier is unchanged apart from envelope fields.
+- The worker suite.
+
+CONFIRMATION_PENDING

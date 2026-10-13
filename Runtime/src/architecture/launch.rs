@@ -36,7 +36,6 @@ const MAX_LOOKUPS: usize = 256;
 /// Nodes walked following lookups, types scanned in the text, and target
 /// membership entries, across the repository.
 const MAX_WORK: usize = 4_000_000;
-const MAX_TEXT_SCANS: usize = 32;
 const MAX_MEMBERSHIP: usize = 500_000;
 /// Safety limits far above normal use; the budgets above decide what is read.
 const DEADLINE: Duration = Duration::from_secs(30);
@@ -150,24 +149,33 @@ fn walk<'t>(node: Node<'t>, budget: &mut usize, mut each: impl FnMut(Node<'t>)) 
     true
 }
 
-/// Whether `node` binds `name` anywhere below it (a `let`/`var`, an optional
-/// binding, a closure or function parameter, a `for` pattern).
-fn rebinds(node: Node, source: &[u8], name: &str, budget: &mut usize) -> bool {
-    let mut found = false;
+/// Whether an identifier is a binding: a bound identifier (`let`, `guard let`,
+/// `if let`), any name in a pattern (tuples, `case let`, `for`), a closure or
+/// function parameter, or a capture-list name.
+fn binding(n: Node) -> bool {
+    n.kind() == "simple_identifier"
+        && n.parent().is_some_and(|p| {
+            p.child_by_field_name("bound_identifier") == Some(n)
+                || matches!(p.kind(), "pattern" | "lambda_parameter" | "parameter")
+                || (p.kind() == "capture_list_item" && children(p).first() == Some(&n))
+        })
+}
+
+/// How many times `name` is bound under `node`, or `None` when the budget ran
+/// out first (a binding may have been missed).
+fn bindings(node: Node, source: &[u8], name: &str, budget: &mut usize) -> Option<usize> {
+    let mut found = 0;
     let complete = walk(node, budget, |n| {
-        let bound = matches!(
-            n.kind(),
-            "simple_identifier" if n.parent().is_some_and(|p| {
-                p.child_by_field_name("bound_identifier") == Some(n)
-                    || matches!(p.kind(), "lambda_parameter" | "parameter")
-            })
-        );
-        if bound && node_text(n, source) == name {
-            found = true;
+        if binding(n) && node_text(n, source) == name {
+            found += 1;
         }
     });
-    // An incomplete walk may have missed a binding.
-    found || !complete
+    complete.then_some(found)
+}
+
+/// Whether `node` may bind `name`: it does, or the walk was cut short.
+fn rebinds(node: Node, source: &[u8], name: &str, budget: &mut usize) -> bool {
+    bindings(node, source, name, budget) != Some(0)
 }
 
 /// An initializer that launches a process from one of its parameters.
@@ -207,43 +215,64 @@ struct Facts {
     work: usize,
 }
 
-/// How many times `name` is declared as a type, and extended, in the text:
-/// `class|struct|actor|enum|extension` followed by the whole word. Comments and
-/// strings count too, which can only withhold a claim.
-fn textual(sources: &[&[u8]], name: &str) -> (usize, usize) {
-    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
-    let (mut declared, mut extended) = (0, 0);
-    for source in sources {
-        let mut from = 0;
-        while let Some(i) = source[from..]
-            .windows(name.len())
-            .position(|w| w == name.as_bytes())
-        {
-            let at = from + i;
-            from = at + 1;
-            let after = source.get(at + name.len()).copied();
-            if at > 0 && word(source[at - 1]) || after.is_some_and(word) {
-                continue;
-            }
-            let before = source[..at].iter().rposition(|b| !b.is_ascii_whitespace());
-            let Some(end) = before.map(|e| e + 1) else {
-                continue;
-            };
-            if end == at {
-                continue;
-            }
-            let start = source[..end]
-                .iter()
-                .rposition(|b| !word(*b))
-                .map_or(0, |s| s + 1);
-            match &source[start..end] {
-                b"class" | b"struct" | b"actor" | b"enum" => declared += 1,
-                b"extension" => extended += 1,
-                _ => {}
+/// How often each name follows a declaring keyword in the text: as a type,
+/// typealias, protocol, function or variable (`declared`), or an `extension`.
+/// One linear pass over every Swift file; comments and strings count too,
+/// which can only withhold a claim.
+#[derive(Default)]
+struct TypeIndex {
+    declared: BTreeMap<Vec<u8>, usize>,
+    extended: BTreeMap<Vec<u8>, usize>,
+}
+
+/// Longest type name followed through the text.
+const MAX_TYPE_NAME: usize = 256;
+
+impl TypeIndex {
+    fn build(sources: &[&[u8]]) -> TypeIndex {
+        let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+        let mut index = TypeIndex::default();
+        for source in sources {
+            let mut previous: &[u8] = b"";
+            let mut i = 0;
+            while i < source.len() {
+                if !word(source[i]) {
+                    // Whitespace keeps the previous word; anything else ends it.
+                    if !source[i].is_ascii_whitespace() {
+                        previous = b"";
+                    }
+                    i += 1;
+                    continue;
+                }
+                let start = i;
+                while i < source.len() && word(source[i]) {
+                    i += 1;
+                }
+                let token = &source[start..i];
+                if token.len() <= MAX_TYPE_NAME {
+                    match previous {
+                        b"class" | b"struct" | b"actor" | b"enum" | b"protocol" | b"typealias"
+                        | b"func" | b"let" | b"var" => {
+                            *index.declared.entry(token.to_vec()).or_default() += 1;
+                        }
+                        b"extension" => *index.extended.entry(token.to_vec()).or_default() += 1,
+                        _ => {}
+                    }
+                }
+                previous = token;
             }
         }
+        index
     }
-    (declared, extended)
+
+    fn counts(&self, name: &str) -> Option<(usize, usize)> {
+        (name.len() <= MAX_TYPE_NAME).then(|| {
+            (
+                self.declared.get(name.as_bytes()).copied().unwrap_or(0),
+                self.extended.get(name.as_bytes()).copied().unwrap_or(0),
+            )
+        })
+    }
 }
 
 fn line(source: &[u8], at: Span) -> Span {
@@ -305,6 +334,10 @@ fn parameters(init: Node, source: &[u8]) -> Vec<(Option<String>, String)> {
 }
 
 /// The parameter of `init` whose value a `Process()` runs, with the lines.
+/// A receiver is `self.p` (the stored property `p`) or `p` (a local
+/// `let p = Process()` when the body binds `p` exactly once there, else the
+/// property). It must have exactly one `executableURL` assignment, from a
+/// parameter the body never rebinds, and a `run()`.
 fn launches_from(
     path: &[u8],
     source: &[u8],
@@ -317,8 +350,8 @@ fn launches_from(
         return Vec::new();
     };
     let mut locals: BTreeMap<String, Node> = BTreeMap::new();
-    let mut assigned: Vec<(String, String, Node)> = Vec::new();
-    let mut runs: BTreeMap<String, Node> = BTreeMap::new();
+    let mut assigned: Vec<(Vec<String>, Node, Node)> = Vec::new();
+    let mut runs: Vec<(Vec<String>, Node)> = Vec::new();
     let ok = walk(body, budget, |n| {
         if let Some((name, value)) = let_binding(n, source) {
             if new_process(value, source) {
@@ -330,28 +363,19 @@ fn launches_from(
                 .child_by_field_name("target")
                 .and_then(|t| children(t).into_iter().next())
                 .and_then(|t| dotted(t, source));
-            let result = n.child_by_field_name("result");
-            if let (Some(mut target), Some(result)) = (target, result) {
-                if target.first().map(String::as_str) == Some("self") {
-                    target.remove(0);
-                }
-                if let [receiver, field] = &target[..] {
-                    if field == "executableURL" && result.kind() == "simple_identifier" {
-                        assigned.push((receiver.clone(), node_text(result, source).to_owned(), n));
-                    }
+            if let (Some(target), Some(result)) = (target, n.child_by_field_name("result")) {
+                if target.last().map(String::as_str) == Some("executableURL") {
+                    assigned.push((target[..target.len() - 1].to_vec(), result, n));
                 }
             }
         }
         if let Some(c) = call(n).filter(|_| n.kind() == "call_expression") {
-            if let Some(mut path) = callee(c).and_then(|f| dotted(f, source)) {
-                if path.first().map(String::as_str) == Some("self") {
-                    path.remove(0);
-                }
-                if let [receiver, method] = &path[..] {
+            if let Some(path) = callee(c).and_then(|f| dotted(f, source)) {
+                if let Some((method, receiver)) = path.split_last() {
                     if matches!(method.as_str(), "run" | "launch")
                         && args(c, source).is_some_and(|a| a.is_empty())
                     {
-                        runs.entry(receiver.clone()).or_insert(n);
+                        runs.push((receiver.to_vec(), n));
                     }
                 }
             }
@@ -360,30 +384,70 @@ fn launches_from(
     if !ok {
         return Vec::new();
     }
+    // What a receiver path names: ("local", p) or ("property", p).
+    let mut counted: BTreeMap<String, Option<usize>> = BTreeMap::new();
+    let mut count = |name: &str, budget: &mut usize| -> Option<usize> {
+        *counted
+            .entry(name.to_owned())
+            .or_insert_with(|| bindings(body, source, name, budget))
+    };
+    let mut resolve = |receiver: &[String], budget: &mut usize| -> Option<(bool, String)> {
+        match receiver {
+            [this, p] if this == "self" => processes.contains_key(p).then(|| (false, p.clone())),
+            [p] => match count(p, budget)? {
+                0 => processes.contains_key(p).then(|| (false, p.clone())),
+                1 if locals.contains_key(p) => Some((true, p.clone())),
+                _ => None,
+            },
+            _ => None,
+        }
+    };
+    let mut targets: BTreeMap<(bool, String), Vec<(Node, Node)>> = BTreeMap::new();
+    for (receiver, result, at) in &assigned {
+        match resolve(receiver, budget) {
+            Some(key) => targets.entry(key).or_default().push((*result, *at)),
+            // An assignment to a receiver that cannot be told apart withholds all.
+            None => return Vec::new(),
+        }
+    }
+    let mut ran: BTreeMap<(bool, String), Node> = BTreeMap::new();
+    for (receiver, at) in &runs {
+        if let Some(key) = resolve(receiver, budget) {
+            ran.entry(key).or_insert(*at);
+        }
+    }
     let mut out = Vec::new();
-    for (receiver, value, at) in assigned {
-        let Some(run) = runs.get(&receiver) else {
+    for ((local, receiver), list) in targets {
+        // Exactly one assignment: a second one could replace the executable.
+        let [(result, at)] = list[..] else {
             continue;
         };
-        let Some((label, _)) = params.iter().find(|(_, internal)| *internal == value) else {
+        let Some(run) = ran.get(&(local, receiver.clone())) else {
             continue;
         };
-        let Some(label) = label.clone() else {
-            continue;
-        };
-        if rebinds(body, source, &value, &mut 50_000) {
+        if result.kind() != "simple_identifier" {
             continue;
         }
-        let process = if let Some(local) = locals.get(&receiver) {
-            step(path, source, *local, format!("{receiver} is a new Process"))
-        } else if let Some(property) = processes.get(&receiver) {
-            (
-                path.to_vec(),
-                line(source, *property),
+        let value = node_text(result, source);
+        let Some((Some(label), _)) = params.iter().find(|(_, internal)| internal == value) else {
+            continue;
+        };
+        if count(value, budget) != Some(0) {
+            continue;
+        }
+        let process = if local {
+            step(
+                path,
+                source,
+                locals[&receiver],
                 format!("{receiver} is a new Process"),
             )
         } else {
-            continue;
+            (
+                path.to_vec(),
+                line(source, processes[&receiver]),
+                format!("{receiver} is a new Process"),
+            )
         };
         out.push((
             label.clone(),
@@ -505,15 +569,20 @@ fn read(path: &[u8], source: &[u8], deadline: Instant, facts: &mut Facts) {
         let Some(name) = auxiliary(c, source) else {
             continue;
         };
-        // The binding: `guard let x = <lookup>` or `let x = <lookup>`.
+        // The binding: `guard let x = <lookup>` or `let x = <lookup>`. In a guard
+        // with several bindings, it is the `let x =` right before this call.
         let Some(parent) = c.parent() else { continue };
         let (bound, statement) = match parent.kind() {
             "guard_statement" => {
-                let pattern = children(parent)
-                    .into_iter()
-                    .find(|n| n.kind() == "value_binding_pattern");
-                match (parent.child_by_field_name("bound_identifier"), pattern) {
-                    (Some(b), Some(p)) if node_text(p, source) == "let" => {
+                let equals = c.prev_sibling().filter(|n| n.kind() == "=");
+                let name = equals.and_then(|e| e.prev_sibling()).filter(|n| {
+                    parent.child_by_field_name("bound_identifier").is_some() && binding(*n)
+                });
+                let pattern = name.and_then(|n| n.prev_sibling());
+                match (name, pattern) {
+                    (Some(b), Some(p))
+                        if p.kind() == "value_binding_pattern" && node_text(p, source) == "let" =>
+                    {
                         (node_text(b, source).to_owned(), parent)
                     }
                     _ => continue,
@@ -552,7 +621,7 @@ fn read(path: &[u8], source: &[u8], deadline: Instant, facts: &mut Facts) {
         };
         let mut shadowed = false;
         let mut locals: BTreeSet<String> = BTreeSet::new();
-        let mut assigned: Vec<(String, Node)> = Vec::new();
+        let mut assigned: Vec<(String, Node, bool)> = Vec::new();
         let mut runs: BTreeMap<String, Node> = BTreeMap::new();
         let mut b = MAX_WORK.saturating_sub(facts.work);
         let allowed = b;
@@ -605,8 +674,10 @@ fn read(path: &[u8], source: &[u8], deadline: Instant, facts: &mut Facts) {
                     if let (Some([receiver, field]), Some(result)) =
                         (target.as_deref(), n.child_by_field_name("result"))
                     {
-                        if field == "executableURL" && node_text(result, source) == bound {
-                            assigned.push((receiver.clone(), n));
+                        if field == "executableURL" {
+                            let ours = result.kind() == "simple_identifier"
+                                && node_text(result, source) == bound;
+                            assigned.push((receiver.clone(), n, ours));
                         }
                     }
                 }
@@ -622,10 +693,27 @@ fn read(path: &[u8], source: &[u8], deadline: Instant, facts: &mut Facts) {
         if shadowed {
             continue;
         }
-        for (receiver, at) in assigned {
-            if let (true, Some(run)) = (locals.contains(&receiver), runs.get(&receiver)) {
+        for (receiver, at, ours) in &assigned {
+            // The receiver is the one local `Process()`, bound once in these
+            // statements, and this is its only `executableURL` assignment.
+            let only = assigned.iter().filter(|(r, _, _)| r == receiver).count() == 1;
+            let mut once = MAX_WORK.saturating_sub(facts.work);
+            let before = once;
+            let bound_once = later
+                .iter()
+                .map(|n| bindings(*n, source, receiver, &mut once))
+                .try_fold(0, |sum, n| n.map(|n| sum + n))
+                == Some(1);
+            facts.work += before - once;
+            if let (true, true, true, true, Some(run)) = (
+                *ours,
+                only,
+                bound_once,
+                locals.contains(receiver),
+                runs.get(receiver),
+            ) {
                 lookup.direct.push(vec![
-                    step(path, source, at, format!("sets {receiver}.executableURL")),
+                    step(path, source, *at, format!("sets {receiver}.executableURL")),
                     step(path, source, *run, format!("runs {receiver}")),
                 ]);
             }
@@ -644,14 +732,39 @@ fn under<'i>(inventory: &'i Inventory, dir: &[u8]) -> impl Iterator<Item = &'i V
         .take_while(move |k| k.starts_with(&prefix))
 }
 
+/// A file whose compiling targets cannot be told: a synchronized folder with
+/// exceptions or explicit file types, or a SwiftPM manifest with `exclude` or
+/// `sources`. It withholds any launch from the file.
+const UNCERTAIN: &str = "?";
+
 /// Which target compiles each file: Xcode Sources phases and synchronized
 /// folders, and SwiftPM target folders. Each entry carries its proof.
-fn compilers(inventory: &Inventory, known: &[Entity]) -> Option<Compilers> {
+fn compilers(
+    inventory: &Inventory,
+    known: &[Entity],
+    evidence: &BTreeMap<&str, &Evidence>,
+) -> Option<Compilers> {
     let mut out: Compilers = BTreeMap::new();
     let ids: BTreeSet<&str> = known.iter().map(|e| e.id.as_str()).collect();
-    // Past the cap nothing is returned: a partial map could make a file look
-    // compiled by one target when it is compiled by two.
-    let mut entries = 0usize;
+    // Every iteration counts toward the cap. Past it nothing is returned: a
+    // partial map could make a file look compiled by one target when it is
+    // compiled by two.
+    let mut work = 0usize;
+    let mut charge = || {
+        work += 1;
+        work <= MAX_MEMBERSHIP
+    };
+    let unique = |value: &serde_json::Value| -> Vec<String> {
+        let mut seen = BTreeSet::new();
+        value
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+            .filter(|id| seen.insert(*id))
+            .map(str::to_owned)
+            .collect()
+    };
     for (path, bytes) in &inventory.kept {
         let parts: Vec<&[u8]> = path.rsplit(|c| *c == b'/').take(2).collect();
         if parts.first() != Some(&&b"project.pbxproj"[..])
@@ -672,38 +785,29 @@ fn compilers(inventory: &Inventory, known: &[Entity]) -> Option<Compilers> {
                 .get(id)
                 .map(|s| (path.clone(), line(bytes, *s), claim))
         };
-        let mut seen = BTreeSet::new();
-        for target_id in project["targets"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|v| v.as_str())
-        {
-            if !seen.insert(target_id) {
-                continue;
+        for target_id in unique(&project["targets"]) {
+            if !charge() {
+                return None;
             }
-            let entity = super::swift::xcode_target(path, target_id);
+            let entity = super::swift::xcode_target(path, &target_id);
             if !ids.contains(entity.as_str()) {
                 continue;
             }
-            let target = &objects[target_id];
-            for phase_id in target["buildPhases"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.as_str())
-            {
-                let phase = &objects[phase_id];
+            let target = &objects[target_id.as_str()];
+            let name = target["name"].as_str().unwrap_or("the target");
+            for phase_id in unique(&target["buildPhases"]) {
+                if !charge() {
+                    return None;
+                }
+                let phase = &objects[phase_id.as_str()];
                 if phase["isa"] != "PBXSourcesBuildPhase" {
                     continue;
                 }
-                for file_id in phase["files"]
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(|v| v.as_str())
-                {
-                    let Some(reference) = objects[file_id]["fileRef"].as_str() else {
+                for file_id in unique(&phase["files"]) {
+                    if !charge() {
+                        return None;
+                    }
+                    let Some(reference) = objects[file_id.as_str()]["fileRef"].as_str() else {
                         continue;
                     };
                     let Some(Some(file)) = locations.get(reference) else {
@@ -711,47 +815,41 @@ fn compilers(inventory: &Inventory, known: &[Entity]) -> Option<Compilers> {
                     };
                     let steps = [
                         cite(reference, "the file reference".into()),
-                        cite(file_id, "its build file".into()),
-                        cite(
-                            phase_id,
-                            format!(
-                                "compiled by {}",
-                                target["name"].as_str().unwrap_or("the target")
-                            ),
-                        ),
+                        cite(&file_id, "its build file".into()),
+                        cite(&phase_id, format!("compiled by {name}")),
                     ]
                     .into_iter()
                     .flatten()
                     .collect();
-                    if entries >= MAX_MEMBERSHIP {
-                        return None;
-                    }
-                    entries += 1;
                     out.entry(file.clone())
                         .or_default()
                         .push((entity.clone(), steps));
                 }
             }
-            for group in target["fileSystemSynchronizedGroups"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|v| v.as_str())
-            {
-                let Some(Some(dir)) = locations.get(group) else {
+            for group in unique(&target["fileSystemSynchronizedGroups"]) {
+                if !charge() {
+                    return None;
+                }
+                let g = &objects[group.as_str()];
+                let Some(Some(dir)) = locations.get(group.as_str()) else {
                     continue;
                 };
-                let steps: Vec<Step> = cite(group, "a synchronized folder of the target".into())
+                let excepted = g["isa"] != "PBXFileSystemSynchronizedRootGroup"
+                    || g["exceptions"].as_array().is_some_and(|a| !a.is_empty())
+                    || !g["exceptions"].is_null() && !g["exceptions"].is_array()
+                    || !g["explicitFileTypes"].is_null()
+                    || !g["explicitFolders"].is_null();
+                let steps: Vec<Step> = cite(&group, "a synchronized folder of the target".into())
                     .into_iter()
                     .collect();
                 for file in under(inventory, dir) {
-                    if entries >= MAX_MEMBERSHIP {
+                    if !charge() {
                         return None;
                     }
-                    entries += 1;
+                    let id = if excepted { UNCERTAIN } else { entity.as_str() };
                     out.entry(file.clone())
                         .or_default()
-                        .push((entity.clone(), steps.clone()));
+                        .push((id.to_owned(), steps.clone()));
                 }
             }
         }
@@ -760,22 +858,69 @@ fn compilers(inventory: &Inventory, known: &[Entity]) -> Option<Compilers> {
         .iter()
         .filter(|e| e.adapter == "swiftpm" && e.kind == EntityKind::Component)
     {
+        let proof: Vec<Step> = e
+            .proof
+            .iter()
+            .take(1)
+            .filter_map(|p| evidence.get(p.evidence_id.as_str()))
+            .filter_map(|ev| {
+                let path = super::text::decode_path(&ev.path, false).ok()?;
+                Some((
+                    path,
+                    (ev.start as usize, ev.end as usize),
+                    format!("compiled by the SwiftPM target {}", e.name),
+                ))
+            })
+            .collect();
         for owned in &e.owned_paths {
             let Ok(dir) = super::text::decode_path(owned, false) else {
                 continue;
             };
+            let uncertain = manifest_filters(inventory, &dir);
             for file in under(inventory, &dir) {
-                if entries >= MAX_MEMBERSHIP {
+                if !charge() {
                     return None;
                 }
-                entries += 1;
+                let id = if uncertain { UNCERTAIN } else { e.id.as_str() };
                 out.entry(file.clone())
                     .or_default()
-                    .push((e.id.clone(), Vec::new()));
+                    .push((id.to_owned(), proof.clone()));
             }
         }
     }
     Some(out)
+}
+
+/// Whether the SwiftPM manifest nearest above `dir` may narrow a target's
+/// files: it names `exclude` or `sources`, or versioned manifests exist beside
+/// it. Without a readable manifest, the folder is uncertain too.
+fn manifest_filters(inventory: &Inventory, dir: &[u8]) -> bool {
+    let mut current = dir.to_vec();
+    loop {
+        let manifest = super::packages::join(&current, b"Package.swift");
+        if let Some(text) = inventory.kept.get(&manifest) {
+            let words = |w: &[u8]| {
+                text.windows(w.len()).enumerate().any(|(i, x)| {
+                    x == w
+                        && (i == 0 || !text[i - 1].is_ascii_alphanumeric())
+                        && text
+                            .get(i + w.len())
+                            .is_none_or(|b| !b.is_ascii_alphanumeric())
+                })
+            };
+            let prefix = super::packages::join(&current, b"Package@swift-");
+            let versioned = inventory
+                .kept
+                .range(prefix.clone()..)
+                .next()
+                .is_some_and(|(k, _)| k.starts_with(&prefix));
+            return words(b"exclude") || words(b"sources") || versioned;
+        }
+        if current.is_empty() {
+            return true;
+        }
+        current = super::packages::parent_dir(&current);
+    }
 }
 
 /// `launches` relations from Swift sources. `structure` is the structure-tier
@@ -830,7 +975,7 @@ pub fn declarations(
         .iter()
         .map(|e| (e.id.as_str(), e))
         .collect();
-    let Some(compilers) = compilers(inventory, known) else {
+    let Some(compilers) = compilers(inventory, known, &evidence) else {
         b.note(
             ADAPTER,
             "analysis_budget",
@@ -839,11 +984,19 @@ pub fn declarations(
         );
         return b.out;
     };
-    let texts: Vec<&[u8]> = swift
+    // Types are counted in the text of every Swift file; one not kept could
+    // hide a second declaration, so then no initializer chain is followed.
+    let unkept = inventory
+        .entries
         .iter()
-        .map(|p| inventory.kept[*p].as_slice())
-        .collect();
-    let mut scans: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+        .any(|e| e.path.ends_with(b".swift") && !inventory.kept.contains_key(&e.path));
+    let index = (!unkept && facts.lookups.iter().any(|l| !l.calls.is_empty())).then(|| {
+        let texts: Vec<&[u8]> = swift
+            .iter()
+            .map(|p| inventory.kept[*p].as_slice())
+            .collect();
+        TypeIndex::build(&texts)
+    });
     let mut relations: BTreeMap<(String, String), Vec<Step>> = BTreeMap::new();
     for lookup in &facts.lookups {
         let mut chains: Vec<Vec<Step>> = lookup.direct.clone();
@@ -853,16 +1006,7 @@ pub fn declarations(
                 facts.declared.get(type_name).copied().unwrap_or(0),
                 facts.extended.get(type_name).copied().unwrap_or(0),
             );
-            if parsed.0 != 1 {
-                continue;
-            }
-            if !scans.contains_key(type_name) && scans.len() >= MAX_TEXT_SCANS {
-                continue;
-            }
-            let scanned = *scans
-                .entry(type_name.clone())
-                .or_insert_with(|| textual(&texts, type_name));
-            if scanned != parsed {
+            if parsed.0 != 1 || index.as_ref().and_then(|i| i.counts(type_name)) != Some(parsed) {
                 continue;
             }
             let inits = facts.inits.get(type_name).map(Vec::as_slice).unwrap_or(&[]);
@@ -916,6 +1060,11 @@ pub fn declarations(
             .map(Vec::as_slice)
             .unwrap_or(&[]);
         let distinct: BTreeSet<&str> = sources.iter().map(|(id, _)| id.as_str()).collect();
+        let distinct: BTreeSet<&str> = if distinct.contains(UNCERTAIN) {
+            BTreeSet::new()
+        } else {
+            distinct
+        };
         let [source] = distinct.into_iter().collect::<Vec<_>>()[..] else {
             b.note(
                 ADAPTER,
@@ -1058,12 +1207,144 @@ public final class Client {
     }
 
     #[test]
-    fn types_are_counted_in_the_text() {
+    fn types_are_counted_in_one_pass_over_the_text() {
         let a: &[u8] =
             b"final class Client {}\nextension Client {}\nlet ClientX = 1 // class Clientele";
-        let b: &[u8] = b"struct  Client<T> {}";
-        assert_eq!(textual(&[a, b], "Client"), (2, 1));
-        assert_eq!(textual(&[a], "Clientele"), (1, 0));
+        let b: &[u8] = b"struct  Client<T> {}\ntypealias Other = Client";
+        let index = TypeIndex::build(&[a, b]);
+        assert_eq!(index.counts("Client"), Some((2, 1)));
+        assert_eq!(index.counts("Clientele"), Some((1, 0)));
+        assert_eq!(index.counts("Other"), Some((1, 0)));
+        assert_eq!(index.counts(&"A".repeat(300)), None);
+    }
+
+    /// The launch chains a set of files gives, as (lookup name, type) pairs.
+    fn chains(files: &[(&str, &str)]) -> Vec<(String, String)> {
+        let f = facts(files);
+        let texts: Vec<&[u8]> = files.iter().map(|(_, s)| s.as_bytes()).collect();
+        let index = TypeIndex::build(&texts);
+        let mut out = Vec::new();
+        for l in &f.lookups {
+            for (t, _, passed, _) in &l.calls {
+                let parsed = (
+                    f.declared.get(t).copied().unwrap_or(0),
+                    f.extended.get(t).copied().unwrap_or(0),
+                );
+                let launches = f
+                    .launchers
+                    .get(t)
+                    .into_iter()
+                    .flatten()
+                    .any(|x| &x.label == passed);
+                if parsed.0 == 1 && index.counts(t) == Some(parsed) && launches {
+                    out.push((l.name.clone(), t.clone()));
+                }
+            }
+            for _ in &l.direct {
+                out.push((l.name.clone(), "Process".into()));
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn each_binding_of_a_guard_follows_its_own_lookup() {
+        let app = r#"
+func start() throws {
+    guard let helper = Bundle.main.url(forAuxiliaryExecutable: "helper"),
+          let runtime = Bundle.main.url(forAuxiliaryExecutable: "runtime") else { return }
+    _ = try Client(executable: helper, dataDirectory: d)
+    print(runtime)
+}
+"#;
+        assert_eq!(
+            chains(&[("a.swift", app), ("c.swift", CLIENT)]),
+            [("helper".to_owned(), "Client".to_owned())]
+        );
+    }
+
+    #[test]
+    fn captures_tuples_and_typealiases_withhold_the_claim() {
+        let lookup = r#"guard let runtime = Bundle.main.url(forAuxiliaryExecutable: "runtime") else { return }"#;
+        let capture = format!("func s() throws {{\n{lookup}\nlet go = {{ [runtime = other] in _ = try? Client(executable: runtime, dataDirectory: d) }}\n}}");
+        let tuple = format!("func s() throws {{\n{lookup}\ndo {{ let (runtime, _) = (other, 1); _ = try Client(executable: runtime, dataDirectory: d) }}\n}}");
+        let alias = format!("struct Store {{ typealias Client = Fake\nfunc s() throws {{\n{lookup}\n_ = try Client(executable: runtime, dataDirectory: d)\n}} }}");
+        for app in [capture, tuple, alias] {
+            assert!(
+                chains(&[("a.swift", &app), ("c.swift", CLIENT)]).is_empty(),
+                "{app}"
+            );
+        }
+    }
+
+    #[test]
+    fn initializers_with_a_replaced_or_ambiguous_process_do_not_launch() {
+        let twice = r#"
+public final class Client {
+    private let process = Process()
+    public init(executable: URL, dataDirectory: URL) throws {
+        process.executableURL = executable
+        process.executableURL = dataDirectory
+        try process.run()
+    }
+}
+"#;
+        let shadow = r#"
+public final class Client {
+    private let process = Process()
+    public init(executable: URL, dataDirectory: URL) throws {
+        let process = Process()
+        process.executableURL = executable
+        try self.process.run()
+    }
+}
+"#;
+        let captured = r#"
+public final class Client {
+    private let process = Process()
+    public init(executable: URL, dataDirectory: URL) throws {
+        let configure = { [executable = dataDirectory] in self.process.executableURL = executable }
+        configure()
+        try process.run()
+    }
+}
+"#;
+        for client in [twice, shadow, captured] {
+            assert!(
+                facts(&[("c.swift", client)]).launchers.is_empty(),
+                "{client}"
+            );
+        }
+    }
+
+    #[test]
+    fn swiftpm_manifests_that_narrow_sources_are_uncertain() {
+        use crate::architecture::inventory::{Inventory, Stats};
+        let inventory = |manifest: &str| Inventory {
+            entries: Vec::new(),
+            kept: [(b"Pkg/Package.swift".to_vec(), manifest.as_bytes().to_vec())]
+                .into_iter()
+                .collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+        };
+        assert!(manifest_filters(
+            &inventory(r#".executableTarget(name: "App", exclude: ["x.swift"])"#),
+            b"Pkg/Sources/App"
+        ));
+        assert!(manifest_filters(
+            &inventory(r#".target(name: "App", sources: ["a"])"#),
+            b"Pkg/Sources/App"
+        ));
+        assert!(!manifest_filters(
+            &inventory(r#".executableTarget(name: "App")"#),
+            b"Pkg/Sources/App"
+        ));
+        assert!(
+            manifest_filters(&inventory(""), b"Other/Sources/App"),
+            "no manifest above"
+        );
     }
 
     #[test]
