@@ -627,3 +627,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review, then a confirmation that passed after the
     alias-byte, linear-key and offset repairs.
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM10.2 implemented and integrated (merge `MERGE_SM102`).
+  - **Built:** Dockerfile stages, image packaging and Traefik routes.
+  - **Review:** a light review, then two confirmation rounds; the second
+    passed.
+  - Opus 5.5 / xhigh.

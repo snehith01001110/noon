@@ -147,6 +147,12 @@ cost grows with bytes. One 3,900-byte segment against 512 long rules took about
   - The claim for a destination that is not known statically now says why.
 - Test: `long_segments_and_wide_ignore_rules_stay_bounded` (0.35 s debug).
 
+**Confirmation round 2** (`395ee66`): **PASS, no majors.** In release:
+- The earlier probes take about 0.1 s per run, down from 13.5–64 s.
+- A variant built to sit just under every cap takes 0.27 s; 8 images take
+  0.31 s.
+- About 9.7k cheap-rule mappings take 0.75 s.
+
 After the repairs:
 - Rust 235; clippy clean.
 - Oracles: 17 pass.
