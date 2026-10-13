@@ -1291,8 +1291,10 @@ location; claims live in proof steps.
 
 **Next.js routes (SM14.1, adapter `nextjs`, full tier).**
 - **Apps:** an npm package (SM06.1) whose `package.json` has `next` in
-  `dependencies` or `devDependencies`. Its routers are `app/` and `pages/` at the
-  package root, or `src/app/` and `src/pages/` when neither is at the root.
+  `dependencies` or `devDependencies`. The routers are chosen separately, like
+  Next.js does: `app/` if present at the package root, else `src/app/`, and the
+  same for `pages/`. Files inside a nested package belong to that package, never
+  to the outer app.
 - **Routes:** each route is a `component` named by its URL pattern and owning its
   file. The package `contains` it and `registers` it, with the pattern as the
   label. Its detail says what it is:
@@ -1301,10 +1303,14 @@ location; claims live in proof steps.
     segments keep their spelling (`[id]`, `[...slug]`, `[[...slug]]`).
   - **Pages-router files:** `index` names its folder, and `api/**` files are API
     routes.
-  - **Route handler methods:** taken from the file's top-level export lines.
-    These forms count: `export (async) function GET`, `export const GET =`, and
-    `export { handler as GET }`. `export *` declares none, so no methods are
-    claimed.
+  - **Route handler methods:** taken from top-level `export` lines at column 0.
+    A small lexer skips comments, strings and template literals. These forms
+    count: `export (async) function GET`, `export const GET =`, and
+    `export { handler as GET }`, including lists over several lines.
+    - **Possibly incomplete:** an `export *`, an unclosed list or a file over
+      512 KiB leaves the set open. The detail then adds "other methods may be
+      re-exported".
+    - **No method found:** the detail says "methods not declared".
   - **One file per pattern:** when two files give the same pattern, the first in
     path order wins.
 - **Not routes:**
@@ -1315,14 +1321,18 @@ location; claims live in proof steps.
   - `_app`, `_document`, `_error`, `404`, `500` and `*.d.ts`.
 - **Withheld, with notes on the package:**
   - **Intercepting routes** `(.)`, `(..)`, `(...)`: `intercepting_route_unresolved`.
-  - **`basePath` or `i18n`** in `next.config.*`, or a config file that was not
-    read: `route_prefix_unresolved`. Registrations then carry no label, because
+  - **`basePath` or `i18n`** named in `next.config.*`: `route_prefix_unresolved`. Registrations then carry no label, because
     the label is the claimed URL path.
-  - **`pageExtensions`:** `route_files_unresolved`, and no routes are claimed.
+  - **`pageExtensions`, or a config file that exists but was not read** (a link,
+    oversized, or not kept): `route_files_unresolved`, and no routes are
+    claimed. `next.config.*` files are kept early with the declaration files.
+  - **A path that cannot be a label** (over 256 bytes, edge spaces or control
+    characters): `route_path_unrepresentable`, and that route is not claimed.
   - **A `middleware.*` file** at the root or in `src/`: `middleware_unanalyzed`.
     Its rewrites and redirects are not claimed; the routes stay.
-- **Bounds:** 4,096 routes per app and 512 KiB scanned per file. Inventory
-  scanning across apps is capped, with an `analysis_budget` note. The adapter
+- **Bounds:** 4,096 routes per app, 512 KiB scanned per file, and 16 citations
+  per route. Each file is scanned by at most one app. Inventory scanning across
+  apps is capped, with an `analysis_budget` note. The adapter
   shares the full tier's budget after the Python adapters.
 
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`

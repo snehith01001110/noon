@@ -61,14 +61,50 @@ Opus 5.5 / high tag.
 
 ## Limits
 
-- **Methods** come from single-line export statements. Multi-line `export { … }`
-  lists and methods assigned after declaration are not read; the detail then
-  says no methods are declared.
+- **Methods** come from column-0 top-level exports. Methods assigned after
+  declaration, or exported through a regular-expression literal the lexer
+  misreads, are not seen.
 - **Plugin wrappers** around `next.config` (`withContentlayer(...)`) are trusted
   not to add a `basePath`. Only names the config file spells are detected.
 - **Metadata routes** (`robots.ts`, `sitemap.ts`, image files) are not modeled.
+- **Route ownership:** route components own their files. In a source group's
+  focus scene, edits to a route file are therefore credited to the project
+  header (the route is not in that scene), not to the group.
+- **Config imports:** a config that imports another file, or uses spreads, is
+  trusted like a plugin wrapper.
 - **User acceptance** (the taxonomy map in the app) is pending.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `1a7136e` confirmed the oracle facts against the
+source and found four majors, all reproduced:
+
+1. **Invalid labels.** A route path that is not valid label text dropped the
+   whole code level. Now that route is withheld with
+   `route_path_unrepresentable`, with no truncation and no `/` fallback name.
+2. **Unread configs.** A `next.config.*` that was not read (a link, oversized,
+   or not kept) still let routes be claimed. Now no routes are claimed
+   (`route_files_unresolved`). The config joins the early-kept declaration
+   files, and middleware detection sees links too.
+3. **Methods.** Comments and template strings counted as exports, `export *`
+   was ignored, and multi-line lists were dropped. Now a lexer keeps top-level
+   code only, exports must be at column 0, and lists span lines. A star export,
+   an unclosed list or truncation marks the methods as possibly incomplete.
+4. **Hostile route files.** They exceeded the worker deadline (20 nested apps
+   timed out at 120 s). Now there are at most 16 citations per route, and each
+   file belongs to at most one app (nested packages own their files). The same
+   layout now publishes in 1.7 s on a debug build.
+
+Minors fixed:
+- `app` and `pages` pick their `src/` folder separately.
+- `pages/api.ts` is an API route.
+- The taxonomy metadata-route reason now says they are real routes that SM14.1
+  does not model.
+
+After the repairs:
+- Rust 255 (3 new adapter tests for the review's cases).
+- Oracles: 18 pass, 1 skipped.
+- The Swift validator accepts 36/36 dumps.
+- The worker, protocol and determinism suites pass.
+
+CONFIRMATION_PENDING

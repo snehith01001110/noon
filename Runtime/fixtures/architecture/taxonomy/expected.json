@@ -1301,7 +1301,7 @@
       {
         "kind": "component",
         "name": "/robots.txt",
-        "reason": "Metadata files (robots, sitemap, Open Graph images) are not modeled as routes in SM14.1.",
+        "reason": "Metadata routes (robots, sitemap, Open Graph images) are real routes in Next.js 13.3, but SM14.1 does not model them; a later ticket that does replaces this entry.",
         "cite": [
           {
             "path": "app/robots.ts",
@@ -1316,7 +1316,7 @@
       {
         "kind": "component",
         "name": "/opengraph-image",
-        "reason": "Metadata files (robots, sitemap, Open Graph images) are not modeled as routes in SM14.1.",
+        "reason": "Metadata routes (robots, sitemap, Open Graph images) are real routes in Next.js 13.3, but SM14.1 does not model them; a later ticket that does replaces this entry.",
         "cite": [
           {
             "path": "app/layout.tsx",

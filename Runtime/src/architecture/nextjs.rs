@@ -6,17 +6,19 @@
 //!
 //! Only what the files declare is claimed. Route groups `(x)` leave the path;
 //! private folders `_x`, parallel-slot content `@x` and special files are not
-//! routes; intercepting routes are withheld with a note. Handler methods come
-//! from the file's own export statements; a star re-export declares none. A
-//! `next.config` that names `basePath` or `i18n` makes every path relative to
-//! something unknown, so registrations lose their label; one that names
-//! `pageExtensions` changes which files are routes, so none are claimed. A
-//! middleware file only gets a note: what it rewrites or redirects is withheld,
-//! and the routes stay.
-use super::inventory::{Inventory, Kind};
+//! routes; intercepting routes and paths that cannot be a label are withheld
+//! with a note. Handler methods come from the file's own top-level export
+//! statements (comments and strings are skipped); a star re-export, an
+//! unfinished export list or a file too long to scan marks the list as possibly
+//! incomplete. A `next.config` that names `basePath` or `i18n` makes every path
+//! relative to something unknown, so registrations lose their label; one that
+//! names `pageExtensions`, or that was not read at all, leaves which files are
+//! routes unknown, so none are claimed. A middleware file only gets a note: what
+//! it rewrites or redirects is withheld, and the routes stay.
+use super::inventory::{Entry, Inventory, Kind};
 use super::model::*;
-use super::packages::{b64, join, record_id, text, Budget, Builder, Cite, Declarations, Placement};
-use super::text::encode_path;
+use super::packages::{b64, join, record_id, Budget, Builder, Cite, Declarations, Placement};
+use super::text::{check_text, encode_path};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
@@ -25,7 +27,7 @@ pub const VERSION: u64 = 1;
 /// Next.js's default page extensions.
 const EXTENSIONS: [&str; 4] = ["tsx", "ts", "jsx", "js"];
 const METHODS: [&str; 7] = ["GET", "HEAD", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"];
-const CONFIGS: [&str; 5] = [
+pub const CONFIGS: [&str; 5] = [
     "next.config.js",
     "next.config.mjs",
     "next.config.cjs",
@@ -38,9 +40,12 @@ const MIDDLEWARE: [&str; 4] = [
     "middleware.mjs",
     "middleware.tsx",
 ];
-/// Routes per app, and the bytes of one file scanned for exports.
+/// Routes per app, bytes of one file scanned, citations per route, and the
+/// lines an `export { … }` list may span.
 const MAX_ROUTES: usize = 4096;
 const MAX_SCAN: usize = 512 * 1024;
+const MAX_CITES: usize = 16;
+const MAX_LIST_LINES: usize = 64;
 /// Inventory entries scanned across all apps.
 const MAX_WORK: u64 = 20_000_000;
 
@@ -57,22 +62,106 @@ struct Route {
     shape: Shape,
 }
 
-/// Exported handler methods and the byte spans of the lines declaring them.
+/// Exported handler methods and the spans of the lines declaring them.
 struct Exports {
     methods: Vec<&'static str>,
-    star: bool,
+    /// A star re-export, an unfinished export list or a truncated scan: other
+    /// methods may be exported.
+    incomplete: bool,
     spans: Vec<(usize, usize)>,
 }
 
-fn lines(source: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
-    let mut at = 0;
-    source[..source.len().min(MAX_SCAN)]
-        .split(|b| *b == b'\n')
-        .map(move |line| {
-            let start = at;
-            at += line.len() + 1;
-            (start, line)
-        })
+/// The lines of `source` (within [`MAX_SCAN`]) that start in top-level code, not
+/// inside a block comment, a string, a template literal or a template
+/// expression. A small lexer; regular-expression literals are not recognized.
+fn code_lines(source: &[u8]) -> Vec<(usize, &[u8])> {
+    let source = &source[..source.len().min(MAX_SCAN)];
+    #[derive(PartialEq)]
+    enum State {
+        Code,
+        Block,
+        Template,
+    }
+    let mut state = State::Code;
+    // Brace depth inside each open `${ … }`; non-empty means not top level.
+    let mut expressions: Vec<usize> = Vec::new();
+    let mut out = Vec::new();
+    let mut line_start = 0;
+    let mut top = true;
+    let mut i = 0;
+    while i < source.len() {
+        let b = source[i];
+        if b == b'\n' {
+            if top {
+                out.push((line_start, &source[line_start..i]));
+            }
+            line_start = i + 1;
+            top = state == State::Code && expressions.is_empty();
+            i += 1;
+            continue;
+        }
+        match state {
+            State::Block => {
+                if source[i..].starts_with(b"*/") {
+                    state = State::Code;
+                    i += 1;
+                }
+            }
+            State::Template => {
+                if b == b'\\' {
+                    i += 1;
+                } else if b == b'`' {
+                    state = State::Code;
+                } else if source[i..].starts_with(b"${") {
+                    expressions.push(0);
+                    state = State::Code;
+                    i += 1;
+                }
+            }
+            State::Code => {
+                if source[i..].starts_with(b"//") {
+                    while i < source.len() && source[i] != b'\n' {
+                        i += 1;
+                    }
+                    continue;
+                } else if source[i..].starts_with(b"/*") {
+                    state = State::Block;
+                    i += 1;
+                } else if b == b'\'' || b == b'"' {
+                    i += 1;
+                    while i < source.len() && source[i] != b && source[i] != b'\n' {
+                        if source[i] == b'\\' {
+                            i += 1;
+                        }
+                        i += 1;
+                    }
+                    if i < source.len() && source[i] == b'\n' {
+                        continue;
+                    }
+                } else if b == b'`' {
+                    state = State::Template;
+                } else if b == b'{' {
+                    if let Some(depth) = expressions.last_mut() {
+                        *depth += 1;
+                    }
+                } else if b == b'}' {
+                    match expressions.last_mut() {
+                        Some(0) => {
+                            expressions.pop();
+                            state = State::Template;
+                        }
+                        Some(depth) => *depth -= 1,
+                        None => {}
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    if top && line_start < source.len() {
+        out.push((line_start, &source[line_start..]));
+    }
+    out
 }
 
 fn identifier(bytes: &[u8]) -> &[u8] {
@@ -87,29 +176,69 @@ fn method(name: &[u8]) -> Option<&'static str> {
     METHODS.iter().copied().find(|m| m.as_bytes() == name)
 }
 
-/// The methods a route handler exports, from its top-level export lines.
+fn span_of(start: usize, line: &[u8]) -> (usize, usize) {
+    (start, start + line.trim_ascii_end().len())
+}
+
+/// The methods a route handler exports, from its top-level `export` lines (at
+/// column 0, outside comments and strings).
 fn exports(source: &[u8]) -> Exports {
     let mut out = Exports {
         methods: Vec::new(),
-        star: false,
+        incomplete: source.len() > MAX_SCAN,
         spans: Vec::new(),
     };
-    for (start, line) in lines(source) {
-        let trimmed = line.trim_ascii();
-        let Some(rest) = trimmed.strip_prefix(b"export ") else {
+    let lines = code_lines(source);
+    let add = |out: &mut Exports, found: Vec<&'static str>, span| {
+        if found.is_empty() {
+            return;
+        }
+        for m in found {
+            if !out.methods.contains(&m) {
+                out.methods.push(m);
+            }
+        }
+        if out.spans.len() < MAX_CITES {
+            out.spans.push(span);
+        }
+    };
+    for (index, (start, line)) in lines.iter().enumerate() {
+        let Some(rest) = line.strip_prefix(b"export") else {
             continue;
         };
-        let span = (start, start + line.trim_ascii_end().len());
+        if !rest
+            .first()
+            .is_some_and(|b| b.is_ascii_whitespace() || *b == b'{' || *b == b'*')
+        {
+            continue;
+        }
         let rest = rest.trim_ascii_start();
-        let mut found = Vec::new();
+        let span = span_of(*start, line);
         if rest.starts_with(b"*") {
-            out.star = true;
-            out.spans.push(span);
+            out.incomplete = true;
+            if out.spans.len() < MAX_CITES {
+                out.spans.push(span);
+            }
             continue;
         }
         if let Some(body) = rest.strip_prefix(b"{") {
-            let body = &body[..body.iter().position(|b| *b == b'}').unwrap_or(body.len())];
-            for item in body.split(|b| *b == b',') {
+            // The list may continue on the following lines, up to its `}`.
+            let mut list = body.to_vec();
+            let mut closed = body.contains(&b'}');
+            for (_, next) in lines.iter().skip(index + 1).take(MAX_LIST_LINES) {
+                if closed {
+                    break;
+                }
+                list.push(b',');
+                list.extend_from_slice(next);
+                closed = next.contains(&b'}');
+            }
+            if !closed {
+                out.incomplete = true;
+            }
+            let list = &list[..list.iter().position(|b| *b == b'}').unwrap_or(list.len())];
+            let mut found = Vec::new();
+            for item in list.split(|b| *b == b',') {
                 let words: Vec<&[u8]> = item
                     .split(|b| b.is_ascii_whitespace())
                     .filter(|w| !w.is_empty())
@@ -121,25 +250,20 @@ fn exports(source: &[u8]) -> Exports {
                 };
                 found.extend(method(exported));
             }
-        } else {
-            let rest = rest
-                .strip_prefix(b"async ")
-                .map(<[u8]>::trim_ascii_start)
-                .unwrap_or(rest);
-            for keyword in [&b"function "[..], b"const ", b"let ", b"var "] {
-                if let Some(name) = rest.strip_prefix(keyword) {
-                    found.extend(method(identifier(name.trim_ascii_start())));
-                }
+            add(&mut out, found, span);
+            continue;
+        }
+        let rest = rest
+            .strip_prefix(b"async ")
+            .map(<[u8]>::trim_ascii_start)
+            .unwrap_or(rest);
+        let mut found = Vec::new();
+        for keyword in [&b"function "[..], b"const ", b"let ", b"var "] {
+            if let Some(name) = rest.strip_prefix(keyword) {
+                found.extend(method(identifier(name.trim_ascii_start())));
             }
         }
-        if !found.is_empty() {
-            for m in found {
-                if !out.methods.contains(&m) {
-                    out.methods.push(m);
-                }
-            }
-            out.spans.push(span);
-        }
+        add(&mut out, found, span);
     }
     out.methods
         .sort_by_key(|m| METHODS.iter().position(|x| x == m));
@@ -147,39 +271,35 @@ fn exports(source: &[u8]) -> Exports {
 }
 
 /// The span of the line that declares a page: its default export, else its first
-/// export, else its first line.
+/// export, else its first line, all in top-level code.
 fn declaring_line(source: &[u8]) -> Option<(usize, usize)> {
     let mut first_export = None;
     let mut first_line = None;
-    for (start, line) in lines(source) {
-        let trimmed = line.trim_ascii();
-        let span = (start, start + line.trim_ascii_end().len());
-        if first_line.is_none() && !trimmed.is_empty() {
+    for (start, line) in code_lines(source) {
+        let span = span_of(start, line);
+        if first_line.is_none() && !line.trim_ascii().is_empty() {
             first_line = Some(span);
         }
-        if trimmed.starts_with(b"export default") {
+        if line.starts_with(b"export default") {
             return Some(span);
         }
-        if first_export.is_none() && trimmed.starts_with(b"export ") {
+        if first_export.is_none() && line.starts_with(b"export ") {
             first_export = Some(span);
         }
     }
     first_export.or(first_line)
 }
 
-/// The first line of `source` naming `word` as an identifier.
-fn mentions(source: &[u8], word: &[u8]) -> Option<(usize, usize)> {
-    lines(source)
-        .find(|(_, line)| {
-            line.windows(word.len()).enumerate().any(|(i, w)| {
-                w == word
-                    && (i == 0 || !(line[i - 1].is_ascii_alphanumeric() || line[i - 1] == b'_'))
-                    && line
-                        .get(i + word.len())
-                        .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
-            })
-        })
-        .map(|(start, line)| (start, start + line.trim_ascii_end().len()))
+/// Whether `source` names `word` as an identifier anywhere (comments included:
+/// a config is judged conservatively).
+fn mentions(source: &[u8], word: &[u8]) -> bool {
+    source.windows(word.len()).enumerate().any(|(i, w)| {
+        w == word
+            && (i == 0 || !(source[i - 1].is_ascii_alphanumeric() || source[i - 1] == b'_'))
+            && source
+                .get(i + word.len())
+                .is_none_or(|b| !(b.is_ascii_alphanumeric() || *b == b'_'))
+    })
 }
 
 fn depends_on_next(inventory: &Inventory, dir: &[u8]) -> bool {
@@ -272,7 +392,7 @@ fn pages_route(rel: &[u8]) -> Found {
     if stem != b"index" {
         segments.push(stem);
     }
-    let shape = if dirs.first() == Some(&&b"api"[..]) {
+    let shape = if segments.first() == Some(&&b"api"[..]) {
         Shape::Api
     } else {
         Shape::Page
@@ -294,7 +414,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
     for entity in known {
         b.know(&entity.id);
     }
-    let mut apps: Vec<(Vec<u8>, String)> = known
+    let packages: Vec<(Vec<u8>, String)> = known
         .iter()
         .filter(|e| {
             e.adapter == "npm" && matches!(e.kind, EntityKind::Application | EntityKind::Library)
@@ -305,9 +425,25 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
                 e.id.clone(),
             ))
         })
+        .collect();
+    let mut apps: Vec<&(Vec<u8>, String)> = packages
+        .iter()
         .filter(|(dir, _)| depends_on_next(inventory, dir))
         .collect();
     apps.sort();
+    // Configuration and middleware entries of any kind (a link counts as present).
+    let special: BTreeMap<&[u8], &Entry> = inventory
+        .entries
+        .iter()
+        .filter(|e| {
+            let name = e.path.rsplit(|b| *b == b'/').next().unwrap_or(&e.path);
+            CONFIGS
+                .iter()
+                .chain(MIDDLEWARE.iter())
+                .any(|n| n.as_bytes() == name)
+        })
+        .map(|e| (e.path.as_slice(), e))
+        .collect();
     let present = !apps.is_empty();
     // Each app scans the inventory once; the total is bounded, so many apps
     // cannot multiply the work.
@@ -323,7 +459,16 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             );
             break;
         }
-        app(&mut b, &dir, &package);
+        // Packages nested inside this one own their files: never this app's routes.
+        let nested: Vec<&[u8]> = packages
+            .iter()
+            .map(|(d, _)| d.as_slice())
+            .filter(|d| {
+                d.len() > dir.len()
+                    && (dir.is_empty() || d.starts_with(&[dir.as_slice(), b"/"].concat()))
+            })
+            .collect();
+        app(&mut b, dir, package, &nested, &special);
     }
     if present || b.out.notes.contains_key(ADAPTER) {
         let entities = b
@@ -343,63 +488,86 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
     b.out
 }
 
-fn app(b: &mut Builder, dir: &[u8], package: &str) {
+fn file_name(path: &[u8]) -> String {
+    String::from_utf8_lossy(path.rsplit(|b| *b == b'/').next().unwrap_or(path)).into_owned()
+}
+
+fn app(
+    b: &mut Builder,
+    dir: &[u8],
+    package: &str,
+    nested: &[&[u8]],
+    special: &BTreeMap<&[u8], &Entry>,
+) {
     let inventory = b.inventory;
     let prefix: Vec<u8> = if dir.is_empty() {
         Vec::new()
     } else {
         [dir, b"/"].concat()
     };
+    let inside = |path: &[u8], d: &[u8]| path.starts_with(d) && path.get(d.len()) == Some(&b'/');
     let files: Vec<&[u8]> = inventory
         .entries
         .iter()
         .filter(|e| matches!(e.kind, Kind::Regular { .. }))
+        .filter(|e| !nested.iter().any(|d| inside(&e.path, d)))
         .filter_map(|e| e.path.strip_prefix(prefix.as_slice()))
         .filter(|rel| !rel.split(|b| *b == b'/').any(|p| p == b"node_modules"))
         .collect();
-    let rooted = files
-        .iter()
-        .any(|f| f.starts_with(b"app/") || f.starts_with(b"pages/"));
-    let (app_dir, pages_dir): (&[u8], &[u8]) = if rooted {
-        (b"app/", b"pages/")
+    // Next.js picks `app` and `pages` separately: the root folder, else `src/`.
+    let app_dir: &[u8] = if files.iter().any(|f| f.starts_with(b"app/")) {
+        b"app/"
     } else {
-        (b"src/app/", b"src/pages/")
+        b"src/app/"
+    };
+    let pages_dir: &[u8] = if files.iter().any(|f| f.starts_with(b"pages/")) {
+        b"pages/"
+    } else {
+        b"src/pages/"
     };
 
     // Configuration that changes paths or route files.
     let mut unprefixed = None;
     for name in CONFIGS {
         let path = join(dir, name.as_bytes());
-        if !b.has_file(&path) {
-            continue;
-        }
-        let Some(source) = inventory.kept.get(&path) else {
-            unprefixed.get_or_insert((path.clone(), None, "was not read"));
+        let Some(entry) = special.get(path.as_slice()) else {
             continue;
         };
-        if mentions(source, b"pageExtensions").is_some() {
+        let source = matches!(entry.kind, Kind::Regular { .. })
+            .then(|| inventory.kept.get(&path))
+            .flatten();
+        let Some(source) = source else {
             b.note_about(
                 ADAPTER,
                 "route_files_unresolved",
-                format!("{name} sets pageExtensions, so which files are routes is not claimed."),
+                format!("{name} was not read (a link, too large, or not kept), so which files are routes is not claimed."),
+                Some(&path),
+                package,
+            );
+            return;
+        };
+        if mentions(source, b"pageExtensions") {
+            b.note_about(
+                ADAPTER,
+                "route_files_unresolved",
+                format!("{name} names pageExtensions, so which files are routes is not claimed."),
                 Some(&path),
                 package,
             );
             return;
         }
-        for word in [&b"basePath"[..], b"i18n"] {
-            if let Some(span) = mentions(source, word) {
-                unprefixed.get_or_insert((path.clone(), Some(span), "names basePath or i18n"));
-            }
+        if mentions(source, b"basePath") || mentions(source, b"i18n") {
+            unprefixed.get_or_insert(path);
         }
     }
-    if let Some((path, _, why)) = &unprefixed {
-        let name = String::from_utf8_lossy(path.rsplit(|b| *b == b'/').next().unwrap_or(path))
-            .into_owned();
+    if let Some(path) = &unprefixed {
         b.note_about(
             ADAPTER,
             "route_prefix_unresolved",
-            format!("{name} {why}, so route paths may carry a prefix; registrations have no path label."),
+            format!(
+                "{} names basePath or i18n, so route paths may carry a prefix; registrations have no path label.",
+                file_name(path)
+            ),
             Some(path),
             package,
         );
@@ -407,7 +575,7 @@ fn app(b: &mut Builder, dir: &[u8], package: &str) {
     for root in [&b""[..], b"src/"] {
         for name in MIDDLEWARE {
             let path = join(dir, &[root, name.as_bytes()].concat());
-            if b.has_file(&path) {
+            if special.contains_key(path.as_slice()) {
                 b.note_about(
                     ADAPTER,
                     "middleware_unanalyzed",
@@ -433,6 +601,18 @@ fn app(b: &mut Builder, dir: &[u8], package: &str) {
         };
         match found {
             Found::Route(mut route) => {
+                route.file = join(dir, rel);
+                // The path is the label and the name: it must be valid text.
+                if check_text(&route.pattern, 1, 256, "label").is_err() {
+                    b.note_about(
+                        ADAPTER,
+                        "route_path_unrepresentable",
+                        "A route path is too long or has characters a label cannot hold; the route is not claimed.".into(),
+                        Some(&route.file),
+                        package,
+                    );
+                    continue;
+                }
                 if routes.len() >= MAX_ROUTES {
                     b.note_about(
                         ADAPTER,
@@ -443,7 +623,6 @@ fn app(b: &mut Builder, dir: &[u8], package: &str) {
                     );
                     break;
                 }
-                route.file = join(dir, rel);
                 routes.entry(route.pattern.clone()).or_insert(route);
             }
             Found::Intercepting => b.note_about(
@@ -462,19 +641,21 @@ fn app(b: &mut Builder, dir: &[u8], package: &str) {
         let (spans, detail) = match route.shape {
             Shape::Handler => {
                 let found = source.map(exports);
-                let methods = found
-                    .as_ref()
-                    .map(|e| e.methods.join(", "))
-                    .filter(|m| !m.is_empty());
-                let spans = found.map(|e| e.spans).unwrap_or_default();
+                let spans = found.as_ref().map(|e| e.spans.clone()).unwrap_or_default();
                 let spans = if spans.is_empty() {
                     source.and_then(declaring_line).into_iter().collect()
                 } else {
                     spans
                 };
-                let detail = match methods {
-                    Some(methods) => format!("Next.js route handler · {methods}"),
-                    None => "Next.js route handler · methods not declared".into(),
+                let detail = match &found {
+                    Some(e) if !e.methods.is_empty() && !e.incomplete => {
+                        format!("Next.js route handler · {}", e.methods.join(", "))
+                    }
+                    Some(e) if !e.methods.is_empty() => format!(
+                        "Next.js route handler · {}; other methods may be re-exported",
+                        e.methods.join(", ")
+                    ),
+                    _ => "Next.js route handler · methods not declared".into(),
                 };
                 (spans, detail)
             }
@@ -497,6 +678,7 @@ fn app(b: &mut Builder, dir: &[u8], package: &str) {
         } else {
             spans
                 .iter()
+                .take(MAX_CITES)
                 .map(|s| (route.file.as_slice(), Some(*s)))
                 .collect()
         };
@@ -504,12 +686,11 @@ fn app(b: &mut Builder, dir: &[u8], package: &str) {
             ADAPTER,
             format!("route:{}:{}", b64(dir), b64(route.pattern.as_bytes())),
         );
-        let name = text(&route.pattern, 256, "/");
         if !b.entity(
             ADAPTER,
             id.clone(),
             EntityKind::Component,
-            name,
+            route.pattern.clone(),
             vec![encode_path(&route.file)],
             cites[0],
             None,
@@ -586,6 +767,7 @@ mod tests {
             route("api/auth/[...nextauth].ts"),
             Some(("/api/auth/[...nextauth]".into(), true))
         );
+        assert_eq!(route("api.ts"), Some(("/api".into(), true)));
         assert_eq!(route("feed.xml.ts"), Some(("/feed.xml".into(), false)));
         for special in [
             "_app.tsx",
@@ -600,20 +782,200 @@ mod tests {
     }
 
     #[test]
-    fn handler_methods_come_from_export_lines() {
+    fn handler_methods_come_from_top_level_export_lines() {
         let e = exports(b"export const runtime = \"edge\"\nexport async function GET(req) {}\nexport const POST = async () => {}\n// export function PUT() {}\nexport { a as DELETE, b as helper, PATCH }\n");
         assert_eq!(e.methods, vec!["GET", "POST", "DELETE", "PATCH"]);
-        assert!(!e.star && e.spans.len() == 3);
-        let star = exports(b"export * from \"../items/route\"\n");
-        assert!(star.star && star.methods.is_empty());
+        assert!(!e.incomplete && e.spans.len() == 3);
+        // Comments, strings and templates never declare methods.
+        let hidden = exports(b"/*\nexport async function DELETE() {}\n*/\nconst s = `\nexport async function PUT() {}\n`\nconst t = `${ `\nexport function HEAD() {}\n` }`\n  export function OPTIONS() {}\nexport async function GET() {}\n");
+        assert_eq!(hidden.methods, vec!["GET"]);
+        // A star re-export or an unfinished list leaves the set open.
+        let star = exports(b"export * from \"../base\"\nexport async function POST() {}\n");
+        assert!(star.incomplete && star.methods == vec!["POST"]);
+        let list = exports(b"function h() {}\nexport {\n  h as GET,\n  h as POST,\n}\n");
+        assert!(!list.incomplete && list.methods == vec!["GET", "POST"]);
+        let open = exports(b"export {\n  h as GET,\n");
+        assert!(open.incomplete && open.methods == vec!["GET"]);
         let none = exports(b"const GET = 1\nexport default handler\n");
-        assert!(none.methods.is_empty() && !none.star);
+        assert!(none.methods.is_empty() && !none.incomplete);
+        // Citations stay bounded however many export lines there are.
+        let many = exports(&b"export * from \"x\"\n".repeat(10_000));
+        assert!(many.incomplete && many.spans.len() == MAX_CITES);
+    }
+
+    use crate::architecture::inventory::Stats;
+
+    /// An inventory of regular files with content, plus links (path, target).
+    fn inventory(files: &[(&str, &str)], links: &[&str]) -> Inventory {
+        let mut entries: Vec<Entry> = files
+            .iter()
+            .map(|(path, text)| Entry {
+                path: path.as_bytes().to_vec(),
+                kind: Kind::Regular {
+                    digest: [7; 32],
+                    size: text.len() as u64,
+                    executable: false,
+                    oversized: false,
+                },
+            })
+            .chain(links.iter().map(|path| Entry {
+                path: path.as_bytes().to_vec(),
+                kind: Kind::Symlink {
+                    target: b"elsewhere".to_vec(),
+                },
+            }))
+            .collect();
+        entries.sort_by(|a, b| a.path.cmp(&b.path));
+        Inventory {
+            entries,
+            kept: files
+                .iter()
+                .map(|(p, t)| (p.as_bytes().to_vec(), t.as_bytes().to_vec()))
+                .collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+        }
+    }
+
+    fn package(dir: &str) -> Entity {
+        Entity {
+            id: format!("npm:pkg.{}", b64(dir.as_bytes())),
+            kind: EntityKind::Application,
+            name: dir.into(),
+            adapter: "npm".into(),
+            owned_paths: vec![encode_path(dir.as_bytes())],
+            proof: Vec::new(),
+            evidence_count: 1,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+        }
+    }
+
+    const NEXT: &str = "{\"dependencies\": {\"next\": \"14.2.0\"}}";
+    const ROOMY: Budget = Budget {
+        entities: 10_000,
+        relations: 10_000,
+        bytes: 64 * 1024 * 1024,
+    };
+
+    fn routes(inv: &Inventory, known: &[Entity]) -> (Vec<String>, Vec<String>) {
+        let out = declarations(inv, ROOMY, known);
+        let mut names: Vec<String> = out.entities.iter().map(|e| e.name.clone()).collect();
+        names.sort();
+        let codes = out
+            .notes
+            .get(ADAPTER)
+            .map(|n| n.iter().map(|n| n.code.clone()).collect())
+            .unwrap_or_default();
+        (names, codes)
+    }
+
+    #[test]
+    fn unread_or_linked_configs_claim_no_routes() {
+        let page = ("web/app/page.tsx", "export default function Home() {}\n");
+        let known = [package("web")];
+        // A symlinked config is not read: no routes, one note.
+        let linked = inventory(&[("web/package.json", NEXT), page], &["web/next.config.js"]);
+        assert_eq!(
+            routes(&linked, &known),
+            (vec![], vec!["route_files_unresolved".into()])
+        );
+        // A regular config that was not kept is not read either.
+        let mut unkept = inventory(
+            &[
+                ("web/package.json", NEXT),
+                page,
+                ("web/next.config.mjs", "export default {}"),
+            ],
+            &[],
+        );
+        unkept.kept.remove(b"web/next.config.mjs".as_slice());
+        assert_eq!(
+            routes(&unkept, &known),
+            (vec![], vec!["route_files_unresolved".into()])
+        );
+        // pageExtensions in the config: none either.
+        let extensions = inventory(
+            &[
+                ("web/package.json", NEXT),
+                page,
+                (
+                    "web/next.config.js",
+                    "module.exports = { pageExtensions: ['page.tsx'] }",
+                ),
+            ],
+            &[],
+        );
+        assert_eq!(
+            routes(&extensions, &known),
+            (vec![], vec!["route_files_unresolved".into()])
+        );
+        // A linked middleware still gets its note.
+        let middleware = inventory(&[("web/package.json", NEXT), page], &["web/middleware.ts"]);
+        assert_eq!(
+            routes(&middleware, &known),
+            (vec!["/".into()], vec!["middleware_unanalyzed".into()])
+        );
+    }
+
+    #[test]
+    fn unrepresentable_paths_and_nested_apps_are_never_claimed() {
+        let long = format!("web/app/{}/page.tsx", "x".repeat(300));
+        let inv = inventory(
+            &[
+                ("web/package.json", NEXT),
+                ("web/app/page.tsx", "export default function Home() {}\n"),
+                (long.as_str(), "export default function Long() {}\n"),
+                (
+                    "web/app/docs /page.tsx",
+                    "export default function Docs() {}\n",
+                ),
+                // A nested Next.js package inside the outer app's router.
+                ("web/app/inner/package.json", NEXT),
+                (
+                    "web/app/inner/app/page.tsx",
+                    "export default function Inner() {}\n",
+                ),
+            ],
+            &[],
+        );
+        let (names, codes) = routes(&inv, &[package("web"), package("web/app/inner")]);
+        // `/` twice: the outer app's and the inner app's own root; never `/inner/app`.
+        assert_eq!(names, vec!["/".to_string(), "/".into()]);
+        assert_eq!(
+            codes
+                .iter()
+                .filter(|c| *c == "route_path_unrepresentable")
+                .count(),
+            2
+        );
+    }
+
+    #[test]
+    fn app_and_pages_pick_their_src_folders_separately() {
+        let inv = inventory(
+            &[
+                ("package.json", NEXT),
+                ("pages/about.tsx", "export default function About() {}\n"),
+                ("src/app/page.tsx", "export default function Home() {}\n"),
+            ],
+            &[],
+        );
+        assert_eq!(
+            routes(&inv, &[package("")]).0,
+            vec!["/".to_string(), "/about".into()]
+        );
     }
 
     #[test]
     fn config_words_are_identifiers() {
-        assert!(mentions(b"const c = { basePath: '/x' }", b"basePath").is_some());
-        assert!(mentions(b"const myBasePath = 1", b"basePath").is_none());
-        assert!(mentions(b"const basePathname = 1", b"basePath").is_none());
+        assert!(mentions(b"const c = { basePath: '/x' }", b"basePath"));
+        assert!(!mentions(b"const myBasePath = 1", b"basePath"));
+        assert!(!mentions(b"const basePathname = 1", b"basePath"));
     }
 }
