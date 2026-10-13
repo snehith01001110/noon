@@ -40,6 +40,8 @@ enum Message {
     Inspection(u64, Response),
     /// The merge worker (an attempt or startup recovery) finished.
     Merged,
+    /// An architecture analysis worker finished and its output was verified.
+    Architecture(crate::architecture::jobs::Completion),
 }
 struct Runner {
     child: Child,
@@ -89,6 +91,8 @@ struct Server {
     graph_index: Arc<crate::graph_index::GraphIndex>,
     /// One merge attempt or recovery at a time, off the control loop.
     merging: bool,
+    /// Architecture analysis workers (SM04); unadvertised until SM05.
+    architecture: crate::architecture::jobs::Jobs,
 }
 impl Server {
     fn handle(&mut self, request: &Request) -> Result<Value> {
@@ -108,6 +112,28 @@ impl Server {
                 crate::activity::read(&self.db, serde_json::from_value(request.params.clone())?)
             }
             "providers" => Ok(json!(providers())),
+            "project.architecture.refresh" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Refresh {
+                    id: String,
+                }
+                let p: Refresh = serde_json::from_value(request.params.clone())?;
+                let name: String =
+                    self.db
+                        .0
+                        .query_row("SELECT name FROM projects WHERE id=?1", [&p.id], |r| {
+                            r.get(0)
+                        })?;
+                // Decode only; the worker validates the identity before using Git.
+                let identity = crate::repository_identity::load_record(&self.db.0, &p.id)?;
+                self.architecture
+                    .refresh(crate::architecture::jobs::Target {
+                        project_id: p.id,
+                        name,
+                        identity,
+                    })
+            }
             "project.add" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -1098,6 +1124,7 @@ impl Server {
         self.db.save_session(&session)
     }
     fn shutdown(&mut self, messages: &mpsc::Receiver<Message>) -> Result<()> {
+        self.architecture.shutdown();
         for job in self.inspections.values() {
             job.cancel();
         }
@@ -1137,6 +1164,7 @@ impl Server {
         self.shutdown_fallback()
     }
     fn shutdown_fallback(&mut self) -> Result<()> {
+        self.architecture.shutdown();
         for job in self.inspections.values() {
             job.cancel();
         }
@@ -1344,6 +1372,8 @@ pub fn run() -> Result<()> {
             }
         }
     });
+    let dir_for_architecture = dir.clone();
+    let tx_for_architecture = tx.clone();
     let mut server = Server {
         db,
         reconciliation_database,
@@ -1355,6 +1385,12 @@ pub fn run() -> Result<()> {
         next_inspection: 0,
         reconciling: HashMap::new(),
         merging: false,
+        architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
+            let tx = tx_for_architecture;
+            move |completion| {
+                let _ = tx.send(Message::Architecture(completion));
+            }
+        }),
     };
     // Classify merges left unfinished by a previous runtime before accepting new ones.
     let pending = crate::merge::pending(&server.db.0)?;
@@ -1416,6 +1452,7 @@ pub fn run() -> Result<()> {
                 ))?;
             }
             Ok(Message::Merged) => server.merging = false,
+            Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Inspection(key, response)) => {
                 server.reconciling.remove(&key);
                 if let Some(job) = server.inspections.remove(&key) {
@@ -1462,6 +1499,7 @@ pub fn run() -> Result<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        server.architecture.tick();
         let timed_out: Vec<_> = server
             .runners
             .iter()

@@ -1,0 +1,651 @@
+//! `atlas-runtime analyze`: the one-shot analysis worker (SM04). It reads one JSON
+//! line, captures the inventory, writes each tier's publication file and prints one
+//! status line per tier. The parent owns the process group, enforces the deadline
+//! and re-checks the repository; the worker keeps no wall-clock budget of its own,
+//! so its output depends only on repository bytes and the profile.
+
+use super::canonical;
+use super::files;
+use super::inventory::{self, Inventory, Limits};
+use super::model::*;
+use super::text::{check_text, redact, sanitize_text};
+use anyhow::{bail, Context, Result};
+use serde::{Deserialize, Serialize};
+use std::io::{BufRead, Read, Write};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileInput {
+    pub id: String,
+    pub version: u64,
+}
+
+/// The single stdin line.
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Input {
+    pub project_id: String,
+    pub generation: u64,
+    /// The project's display name, used for the repository entity.
+    pub name: String,
+    pub repository_identity: crate::repository_identity::Repository,
+    pub profile: ProfileInput,
+    pub output_dir: PathBuf,
+    pub cache_dir: PathBuf,
+    pub deadline_ms: u64,
+}
+
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct StatusStats {
+    pub files: usize,
+    pub regular: usize,
+    pub kept_files: usize,
+    pub kept_bytes: u64,
+    pub not_kept: usize,
+    pub oversized: usize,
+    pub symlinks: usize,
+    pub gitlinks: usize,
+    pub other: usize,
+}
+
+/// One stdout line per tier. `status` is `ok` or `repository_changing`; the
+/// remaining fields are present only for `ok`.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct Status {
+    pub tier: String,
+    pub status: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub output: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub index_sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stats: Option<StatusStats>,
+}
+
+pub const DEFAULT_PROFILE: (&str, u64) = ("default", 1);
+pub const STATUS_LIMIT: usize = 16 * 1024;
+const INPUT_LIMIT: usize = 64 * 1024;
+
+/// The analysis profile's admission bounds.
+pub fn limits(profile: &ProfileInput) -> Result<Limits> {
+    if (profile.id.as_str(), profile.version) != DEFAULT_PROFILE {
+        bail!(
+            "unknown analysis profile {} v{}",
+            profile.id,
+            profile.version
+        );
+    }
+    Ok(inventory::DEFAULT_LIMITS)
+}
+
+/// Debug-only failure hooks for the runtime's ownership tests.
+fn hook(stage: &str) {
+    #[cfg(debug_assertions)]
+    if let Ok(hook) = std::env::var("ATLAS_ARCHITECTURE_WORKER_HOOK") {
+        match (hook.as_str(), stage) {
+            ("abort", "start") => std::process::abort(),
+            ("hang", "start") => loop {
+                std::thread::sleep(Duration::from_secs(3600));
+            },
+            ("allocate", "start") => {
+                // An allocation the system refuses ends the process like an OOM kill.
+                let size = isize::MAX as usize / 2;
+                let layout = std::alloc::Layout::from_size_align(size, 8).unwrap();
+                let pointer = unsafe { std::alloc::alloc(layout) };
+                if pointer.is_null() {
+                    std::alloc::handle_alloc_error(layout);
+                }
+            }
+            ("partial", "written") => std::process::abort(),
+            ("malformed", "start") => {
+                println!("{{\"tier\":\"structure\",\"status\":");
+                std::process::exit(0);
+            }
+            _ => {}
+        }
+    }
+    let _ = stage;
+}
+
+pub fn run() -> Result<()> {
+    let mut line = Vec::new();
+    std::io::stdin()
+        .lock()
+        .take(INPUT_LIMIT as u64 + 1)
+        .read_until(b'\n', &mut line)?;
+    if line.len() > INPUT_LIMIT {
+        bail!("analysis input exceeds 64 KiB");
+    }
+    let input: Input = serde_json::from_slice(&line).context("invalid analysis input")?;
+    hook("start");
+    let deadline = Instant::now() + Duration::from_millis(input.deadline_ms.clamp(1_000, 600_000));
+    let limits = limits(&input.profile)?;
+    if !super::text::is_uuid(&input.project_id)
+        || !input.output_dir.is_absolute()
+        || !input.cache_dir.is_absolute()
+    {
+        bail!("analysis input has an invalid project or directory");
+    }
+    input.repository_identity.validate_until(deadline)?;
+    let output = files::private_directory(&input.output_dir)?;
+    files::sweep_temporaries(&output)?;
+    let git = inventory::reader(
+        input.repository_identity.root(),
+        input.repository_identity.common(),
+        deadline,
+    )?;
+    let mut stdout = std::io::stdout().lock();
+    let inventory = match inventory::capture(&git, &git.root, limits, &mut inventory::capture_pause)
+    {
+        Ok(inventory) => inventory,
+        Err(error) if error.downcast_ref::<inventory::Changing>().is_some() => {
+            let status = Status {
+                tier: Tier::Structure.as_str().into(),
+                status: "repository_changing".into(),
+                output: None,
+                sha256: None,
+                head: None,
+                index_sha256: None,
+                stats: None,
+            };
+            writeln!(stdout, "{}", serde_json::to_string(&status)?)?;
+            return Ok(());
+        }
+        Err(error) => return Err(error),
+    };
+    let publication = structure_publication(&input, &inventory, limits)?;
+    super::validate::validate(&publication)
+        .map_err(|error| anyhow::anyhow!("worker produced an invalid publication: {error}"))?;
+    let name = files::file_name(input.generation, Tier::Structure);
+    let sha256 = files::write(
+        &output,
+        &name,
+        &super::validate::encode_publication(&publication),
+    )?;
+    hook("written");
+    let s = inventory.stats;
+    let status = Status {
+        tier: Tier::Structure.as_str().into(),
+        status: "ok".into(),
+        output: Some(name),
+        sha256: Some(sha256),
+        head: Some(inventory.head.clone()),
+        index_sha256: Some(inventory.index_sha256.clone()),
+        stats: Some(StatusStats {
+            files: s.files,
+            regular: s.regular,
+            kept_files: s.kept_files,
+            kept_bytes: s.kept_bytes,
+            not_kept: s.not_kept,
+            oversized: s.oversized,
+            symlinks: s.symlinks,
+            gitlinks: s.gitlinks,
+            other: s.other,
+        }),
+    };
+    let line = serde_json::to_string(&status)?;
+    if line.len() >= STATUS_LIMIT {
+        bail!("status line exceeds 16 KiB");
+    }
+    writeln!(stdout, "{line}")?;
+    Ok(())
+}
+
+pub const REPOSITORY_ID: &str = "structure:cmVwb3NpdG9yeQ";
+
+fn repository_name(name: &str) -> String {
+    let candidate = redact(&sanitize_text(name.as_bytes(), 256));
+    if check_text(&candidate, 1, 256, "name").is_ok() {
+        candidate
+    } else {
+        "Repository".into()
+    }
+}
+
+fn note(code: &str, message: String) -> Note {
+    Note {
+        code: code.into(),
+        message,
+        path: None,
+        subject_id: None,
+        evidence_ids: Vec::new(),
+    }
+}
+
+/// The structure tier as of SM04: the repository entity and inventory coverage.
+/// SM06 adds source groups and declarations.
+pub fn structure_publication(
+    input: &Input,
+    inventory: &Inventory,
+    limits: Limits,
+) -> Result<Publication> {
+    let profile = Versioned {
+        id: input.profile.id.clone(),
+        version: input.profile.version,
+    };
+    let repository = Entity {
+        id: REPOSITORY_ID.into(),
+        kind: EntityKind::Repository,
+        name: repository_name(&input.name),
+        adapter: "structure".into(),
+        owned_paths: vec![String::new()],
+        proof: Vec::new(),
+        evidence_count: 0,
+        context_id: None,
+        detail: None,
+        reference: None,
+        technology: None,
+        unresolved: None,
+        legacy_area_key: None,
+    };
+    let s = inventory.stats;
+    let mut notes = vec![note(
+        "ignore_rule_repository_local",
+        "Only the repository's own ignore rules apply; global and system excludes are not used."
+            .into(),
+    )];
+    if s.symlinks + s.gitlinks + s.other > 0 {
+        notes.push(note(
+            "excluded_input",
+            format!(
+                "Not analyzed: {} symbolic links, {} submodules or nested repositories and {} special files.",
+                s.symlinks, s.gitlinks, s.other
+            ),
+        ));
+    }
+    if s.oversized > 0 {
+        notes.push(note(
+            "oversized_input",
+            format!(
+                "{} files larger than {} bytes are not read.",
+                s.oversized, limits.max_hashed_file_bytes
+            ),
+        ));
+    }
+    if s.not_kept > 0 {
+        notes.push(note(
+            "analysis_budget",
+            format!(
+                "{} files are outside the analysis budget and are not analyzed.",
+                s.not_kept
+            ),
+        ));
+    }
+    notes.sort_by(|a, b| {
+        (a.code.as_bytes(), a.message.as_bytes()).cmp(&(b.code.as_bytes(), b.message.as_bytes()))
+    });
+    let status = if notes.len() > 1 {
+        CoverageStatus::Partial
+    } else {
+        CoverageStatus::Supported
+    };
+    let mut coverage = Coverage {
+        id: String::new(),
+        entity_id: REPOSITORY_ID.into(),
+        adapter: "structure".into(),
+        status,
+        declarations: 0,
+        relations: 0,
+        notes,
+        omitted_notes: 0,
+    };
+    coverage.id = canonical::coverage_id(&coverage);
+    let mut publication = Publication {
+        schema: SCHEMA.into(),
+        schema_version: SCHEMA_VERSION,
+        project_id: input.project_id.clone(),
+        generation: input.generation,
+        tier: Tier::Structure,
+        profile: profile.clone(),
+        input_fingerprint: inventory::fingerprint(inventory, &profile, limits),
+        semantic_revision: String::new(),
+        publication_id: String::new(),
+        adapters: vec![
+            Versioned {
+                id: "atlas".into(),
+                version: 1,
+            },
+            Versioned {
+                id: "structure".into(),
+                version: 1,
+            },
+        ],
+        entities: vec![repository],
+        relations: Vec::new(),
+        evidence: Vec::new(),
+        contexts: Vec::new(),
+        coverage: vec![coverage],
+        occurrences: Vec::new(),
+    };
+    publication.semantic_revision = canonical::semantic_revision(&publication);
+    publication.publication_id = canonical::publication_id(&publication);
+    Ok(publication)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::architecture::inventory::{Kind, DEFAULT_LIMITS};
+    use crate::architecture::validate;
+    use std::collections::BTreeSet;
+    use std::fs;
+    use std::path::Path;
+    use std::process::Command;
+
+    fn git(root: &Path, args: &[&str]) -> String {
+        let output = Command::new("/usr/bin/git")
+            .arg("-C")
+            .arg(root)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8(output.stdout).unwrap().trim().to_owned()
+    }
+
+    fn fixture() -> (tempfile::TempDir, PathBuf) {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path().join("repo");
+        fs::create_dir(&root).unwrap();
+        git(&root, &["init", "-q", "-b", "main"]);
+        git(
+            &root,
+            &["config", "user.email", "atlas-tests@example.invalid"],
+        );
+        git(&root, &["config", "user.name", "Atlas Tests"]);
+        fs::create_dir_all(root.join("src")).unwrap();
+        fs::write(root.join("README.md"), "fixture\n").unwrap();
+        fs::write(root.join("src/main.py"), "print('hi')\n").unwrap();
+        fs::write(root.join("package.json"), "{\"name\": \"fixture\"}\n").unwrap();
+        fs::write(
+            root.join("compose.yml"),
+            "services:\n  web:\n    image: nginx\n",
+        )
+        .unwrap();
+        fs::write(root.join("logo.bin"), [0u8, 159, 146, 150, 255, 0, 1]).unwrap();
+        fs::write(root.join(".gitignore"), "*.log\n").unwrap();
+        fs::write(root.join("debug.log"), "ignored\n").unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "fixture"]);
+        fs::create_dir_all(root.join("scratch")).unwrap();
+        fs::write(root.join("scratch/todo.txt"), "untracked but not ignored\n").unwrap();
+        let root = root.canonicalize().unwrap();
+        (temp, root)
+    }
+
+    fn input(root: &Path) -> Input {
+        let common = root.join(".git").canonicalize().unwrap();
+        Input {
+            project_id: "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44".into(),
+            generation: 3,
+            name: "fixture".into(),
+            repository_identity: crate::repository_identity::Repository::capture(root, &common)
+                .unwrap(),
+            profile: ProfileInput {
+                id: DEFAULT_PROFILE.0.into(),
+                version: DEFAULT_PROFILE.1,
+            },
+            output_dir: PathBuf::from("/nonexistent/output"),
+            cache_dir: PathBuf::from("/nonexistent/cache"),
+            deadline_ms: 60_000,
+        }
+    }
+
+    fn capture_with(
+        root: &Path,
+        limits: Limits,
+        after_read: &mut dyn FnMut(),
+    ) -> Result<Inventory> {
+        let common = root.join(".git").canonicalize().unwrap();
+        let git = inventory::reader(root, &common, Instant::now() + Duration::from_secs(60))?;
+        inventory::capture(&git, &git.root, limits, after_read)
+    }
+
+    fn publish(root: &Path) -> (Vec<u8>, Inventory) {
+        let inventory = capture_with(root, DEFAULT_LIMITS, &mut || {}).unwrap();
+        let publication = structure_publication(&input(root), &inventory, DEFAULT_LIMITS).unwrap();
+        validate::validate(&publication).unwrap();
+        (validate::encode_publication(&publication), inventory)
+    }
+
+    fn paths(inventory: &Inventory) -> BTreeSet<String> {
+        inventory
+            .entries
+            .iter()
+            .map(|e| String::from_utf8_lossy(&e.path).into_owned())
+            .collect()
+    }
+
+    #[test]
+    fn identical_bytes_across_runs_mtimes_relocation_and_configured_excludes() {
+        let (temp, root) = fixture();
+        let (first, inventory) = publish(&root);
+        assert!(paths(&inventory).contains("scratch/todo.txt"));
+        assert!(
+            !paths(&inventory).contains("debug.log"),
+            "repository-local ignore rules apply"
+        );
+        assert_eq!(publish(&root).0, first);
+
+        // Changed mtimes.
+        let status = Command::new("/usr/bin/touch")
+            .args(["-t", "200001010000"])
+            .arg(root.join("README.md"))
+            .arg(root.join("src/main.py"))
+            .status()
+            .unwrap();
+        assert!(status.success());
+        assert_eq!(publish(&root).0, first);
+
+        // A relocated copy of the checkout.
+        let moved = temp.path().join("elsewhere/repo");
+        fs::create_dir_all(moved.parent().unwrap()).unwrap();
+        assert!(Command::new("/bin/cp")
+            .arg("-R")
+            .arg(&root)
+            .arg(&moved)
+            .status()
+            .unwrap()
+            .success());
+        assert_eq!(publish(&moved.canonicalize().unwrap()).0, first);
+
+        // An excludes file from configuration (as a global one would be) changes nothing.
+        let excludes = temp.path().join("excludes");
+        fs::write(&excludes, "scratch/\nsrc/\n*.json\n").unwrap();
+        git(
+            &root,
+            &["config", "core.excludesFile", excludes.to_str().unwrap()],
+        );
+        assert_eq!(publish(&root).0, first);
+    }
+
+    #[test]
+    fn fingerprint_changes_with_edits_renames_deletes_and_ignore_rules() {
+        let (_temp, root) = fixture();
+        let profile = Versioned {
+            id: "default".into(),
+            version: 1,
+        };
+        let fingerprint =
+            |root: &Path| inventory::fingerprint(&publish(root).1, &profile, DEFAULT_LIMITS);
+        let mut seen = vec![fingerprint(&root)];
+        fs::write(root.join("README.md"), "edited\n").unwrap();
+        seen.push(fingerprint(&root));
+        git(&root, &["mv", "src/main.py", "src/app.py"]);
+        seen.push(fingerprint(&root));
+        fs::remove_file(root.join("logo.bin")).unwrap();
+        seen.push(fingerprint(&root));
+        fs::write(root.join(".gitignore"), "*.log\nscratch/\n").unwrap();
+        seen.push(fingerprint(&root));
+        let distinct: BTreeSet<_> = seen.iter().collect();
+        assert_eq!(distinct.len(), seen.len(), "{seen:?}");
+    }
+
+    #[test]
+    fn links_gitlinks_binaries_oversized_and_unusual_names_are_classified() {
+        let (temp, root) = fixture();
+        std::os::unix::fs::symlink("README.md", root.join("inside-link")).unwrap();
+        std::os::unix::fs::symlink(temp.path(), root.join("outside-link")).unwrap();
+        let commit = git(&root, &["rev-parse", "HEAD"]);
+        // An uninitialized submodule: a gitlink in the index over an empty directory.
+        fs::create_dir_all(root.join("vendor/sub")).unwrap();
+        git(
+            &root,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{commit},vendor/sub"),
+            ],
+        );
+        let nested = root.join("nested");
+        fs::create_dir(&nested).unwrap();
+        git(&nested, &["init", "-q"]);
+        fs::write(nested.join("secret.txt"), "never read\n").unwrap();
+        fs::write(root.join("cafe\u{301}.py"), "x = 1\n").unwrap();
+        fs::write(root.join("line\nbreak.txt"), "odd name\n").unwrap();
+        let big = vec![7u8; (DEFAULT_LIMITS.max_hashed_file_bytes + 1) as usize];
+        fs::write(root.join("big.bin"), &big).unwrap();
+
+        let (_, inventory) = publish(&root);
+        let kind = |path: &str| {
+            inventory
+                .entries
+                .iter()
+                .find(|e| e.path == path.as_bytes())
+                .map(|e| e.kind.clone())
+        };
+        assert_eq!(
+            kind("inside-link"),
+            Some(Kind::Symlink {
+                target: b"README.md".to_vec()
+            })
+        );
+        assert!(matches!(kind("outside-link"), Some(Kind::Symlink { .. })));
+        assert_eq!(
+            kind("vendor/sub"),
+            Some(Kind::Gitlink {
+                commit: Some(commit)
+            })
+        );
+        assert_eq!(kind("nested"), Some(Kind::Gitlink { commit: None }));
+        assert!(
+            !paths(&inventory).iter().any(|p| p.starts_with("nested/")),
+            "gitlinks are never entered"
+        );
+        // macOS Git precomposes Unicode names (`core.precomposeunicode`, set by
+        // `git init`), so the NFD name written here is listed in NFC.
+        let unicode = kind("cafe\u{301}.py").or_else(|| kind("caf\u{e9}.py"));
+        assert!(matches!(unicode, Some(Kind::Regular { .. })));
+        assert!(matches!(
+            kind("line\nbreak.txt"),
+            Some(Kind::Regular { .. })
+        ));
+        assert!(matches!(kind("logo.bin"), Some(Kind::Regular { .. })));
+        assert!(matches!(
+            kind("big.bin"),
+            Some(Kind::Regular {
+                oversized: true,
+                ..
+            })
+        ));
+        assert!(!inventory.kept.contains_key(b"big.bin".as_slice()));
+        assert!(inventory.kept.contains_key(b"package.json".as_slice()));
+        let stats = inventory.stats;
+        assert_eq!((stats.symlinks, stats.gitlinks, stats.oversized), (2, 2, 1));
+    }
+
+    #[test]
+    fn an_edit_during_capture_is_reported_as_changing() {
+        let (_temp, root) = fixture();
+        let changing = |result: Result<Inventory>| {
+            result
+                .err()
+                .is_some_and(|e| e.downcast_ref::<inventory::Changing>().is_some())
+        };
+        let file = root.join("README.md");
+        assert!(changing(capture_with(&root, DEFAULT_LIMITS, &mut || {
+            fs::write(&file, "edited mid-capture\n").unwrap()
+        })));
+        let untracked = root.join("new.txt");
+        assert!(changing(capture_with(&root, DEFAULT_LIMITS, &mut || {
+            fs::write(&untracked, "appeared\n").unwrap()
+        })));
+        let staged = root.clone();
+        assert!(changing(capture_with(&root, DEFAULT_LIMITS, &mut || {
+            git(&staged, &["add", "new.txt"]);
+        })));
+        assert!(capture_with(&root, DEFAULT_LIMITS, &mut || {}).is_ok());
+    }
+
+    #[test]
+    fn the_analysis_budget_keeps_declarations_first_and_is_order_independent() {
+        let (_temp, root) = fixture();
+        let size = |path: &str| fs::metadata(root.join(path)).unwrap().len();
+        // Room for the declarations only.
+        let limits = Limits {
+            max_kept_bytes: size("package.json") + size("compose.yml"),
+            ..DEFAULT_LIMITS
+        };
+        let inventory = capture_with(&root, limits, &mut || {}).unwrap();
+        let kept: Vec<_> = inventory
+            .kept
+            .keys()
+            .map(|k| String::from_utf8_lossy(k).into_owned())
+            .collect();
+        assert_eq!(kept, ["compose.yml", "package.json"]);
+        assert_eq!(inventory.stats.not_kept, inventory.stats.regular - 2);
+        let publication = structure_publication(&input(&root), &inventory, limits).unwrap();
+        assert!(publication.coverage[0]
+            .notes
+            .iter()
+            .any(|n| n.code == "analysis_budget"));
+    }
+
+    #[test]
+    fn publication_files_round_trip_and_reject_damage() {
+        let (temp, root) = fixture();
+        let (_, inventory) = publish(&root);
+        let publication = structure_publication(&input(&root), &inventory, DEFAULT_LIMITS).unwrap();
+        let dir = files::private_directory(&temp.path().join("out/publications")).unwrap();
+        fs::write(temp.path().join("out/publications/.stale.tmp"), "x").unwrap();
+        assert_eq!(files::sweep_temporaries(&dir).unwrap(), 1);
+        let name = files::file_name(3, Tier::Structure);
+        let sha = files::write(&dir, &name, &validate::encode_publication(&publication)).unwrap();
+        let (read, checksum) = files::read(&dir, &name).unwrap();
+        assert_eq!((read, checksum), (publication, sha));
+        assert_eq!(files::latest_generation(&dir).unwrap(), Some(3));
+        let path = temp.path().join("out/publications").join(&name);
+        let mut bytes = fs::read(&path).unwrap();
+        let last = bytes.len() - 1;
+        bytes[last] ^= 1;
+        fs::write(&path, &bytes).unwrap();
+        assert!(files::read(&dir, &name).is_err());
+        assert_eq!(
+            files::parse_name("12.structure.json"),
+            Some((12, Tier::Structure))
+        );
+        for bad in [
+            "012.structure.json",
+            "1.other.json",
+            ".1.structure.json",
+            "1.structure.json.tmp",
+        ] {
+            assert_eq!(files::parse_name(bad), None, "{bad}");
+        }
+        files::remove_generation(&dir, 3).unwrap();
+        assert_eq!(files::latest_generation(&dir).unwrap(), None);
+    }
+}

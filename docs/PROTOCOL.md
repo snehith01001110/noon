@@ -731,16 +731,83 @@ case-insensitive) is refused.
 
 ### Worker files (SM04)
 
-The one-shot worker (`atlas-runtime analyze`) reads one JSON line:
-`{project_id, generation, root, common, repository_identity, profile, output_dir, cache_dir, deadline_ms}`.
-- It writes each tier as one Publication document,
-  `<output_dir>/<generation>.<tier>.json`: a 64-hex SHA-256 of the body, a
-  newline, then the canonical bytes. The write is tmp + rename + fsync.
-- It prints at most one status line per tier, structure first:
-  `{tier, status, output, sha256, head, index_sha256, stats}`.
-- It applies a deterministic canonical-byte budget (48 MiB per tier). It omits
-  records in canonical omission order and adds a `budget_omitted` coverage note,
-  so an over-limit publication is never produced.
+The one-shot worker (`atlas-runtime analyze`) reads one JSON line of at most 64
+KiB:
+`{project_id, generation, name, repository_identity, profile, output_dir, cache_dir, deadline_ms}`.
+- **`name`:** the project's display name, which the repository entity uses.
+- **`repository_identity`:** the stored binding, which carries the root and the
+  common directory. The worker validates it before running Git.
+- **`profile`:** `{id, version}`. Only `default` v1 exists.
+
+The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
+`publications/` and `cache/`, both private (0700).
+
+**Inventory** (`architecture::inventory`):
+- **Listing:** `git -c core.excludesFile=/dev/null ls-files` (staged, plus
+  untracked non-ignored, minus deleted), so only repository-local ignore rules
+  apply.
+- **Admission:** at most 50,000 paths. Links are classified, never followed:
+  symlinks keep their target bytes, and gitlinks and untracked nested
+  repositories are not entered.
+- **Reading:** files are read once, through `openat(O_NOFOLLOW)` from the root
+  descriptor.
+- **Hashing:** a file larger than 16 MiB is not read; its digest covers its size
+  only.
+- **Handed to adapters:** files of at most 1 MiB, declarations first, up to
+  25 MiB in total, chosen by size before any read.
+- **Re-check after reading:** HEAD, the `ls-files --stage` bytes, the path list
+  and every file's `lstat` facts. A change means the repository changed during
+  capture.
+
+`input_fingerprint` frames the profile, the limits, the ignore rule and every
+entry's path, kind and content identity. Mtimes and the root path are not
+included.
+
+**Output:**
+- **File:** each tier is written as `<output_dir>/<generation>.<tier>.json`: a
+  64-hex SHA-256 of the body, a newline, then the canonical bytes.
+  - The write is a temp file `.<uuid>.tmp`, fsync, `renameat`, then a directory
+    fsync.
+  - The worker removes leftover `.tmp` files at start.
+  - It validates its own publication before writing.
+- **Status line:** at most one per tier, structure first, under 16 KiB:
+  `{tier, status, output?, sha256?, head?, index_sha256?, stats?}`.
+  - `status` is `ok` (with every field) or `repository_changing` (with no
+    other field).
+  - As of SM04 only the structure tier exists. It holds the repository entity
+    and inventory coverage notes (`ignore_rule_repository_local`,
+    `excluded_input`, `oversized_input`, `analysis_budget`).
+- **Budget:** the worker applies a deterministic canonical-byte budget of
+  48 MiB per tier. It omits records in canonical omission order and adds a
+  `budget_omitted` coverage note, so an over-limit publication is never
+  produced. (This starts to matter once SM06 adds records.)
+
+**Runtime ownership** (`architecture::jobs`):
+- **Spawning:** the worker is spawned like `workspace-create`: `current_exe`,
+  its own process group, cleaned Git variables, and stderr kept up to 8 KiB.
+  Dropping the job SIGKILLs the group.
+- **Deadline:** the control loop enforces it; the profile default is 120 s.
+  Shutdown kills every worker.
+- **Verification:** a reader thread verifies the output off the control loop:
+  - exactly one well-formed status line;
+  - the expected file name;
+  - the checksum;
+  - full validation;
+  - a matching `generation` and `project_id`;
+  - HEAD and the index digest still equal to the status line.
+
+  Workers never take an inspection-lane permit.
+- **Retries and generations:**
+  - Every run, including a retry, takes a new generation.
+  - `repository_changing` is retried up to 3 attempts, 250 ms apart.
+  - A crash, a malformed status, an invalid file or a timeout fails the run. Any
+    file of that generation is removed.
+  - A report for a generation that is no longer running is discarded, along
+    with its files.
+  - The newest two generations are kept.
+- **`project.architecture.refresh`** (`{id}` → `{generation, job}`) starts a
+  run, or marks one queued behind the running run. It is served but **not
+  advertised** until SM05 adds the publication store, `read` and the capability.
 
 ### Publication
 

@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""SM04: the runtime owns the one-shot architecture worker. Publications are
+verified before they count. Failures, hangs and shutdown leave no publication
+files and never disturb live sessions. Real Git fixtures with a private runtime."""
+import base64
+import hashlib
+import json
+import os
+import stat
+import subprocess
+import time
+import unittest
+from pathlib import Path
+
+import test_runtime as runtime
+
+# Failure hooks exist only in debug runtimes.
+DEBUG = '/release/' not in str(runtime.BINARY)
+
+
+def client_with(directory, env):
+    saved = {key: os.environ.get(key) for key in env}
+    os.environ.update(env)
+    try:
+        return runtime.Client(directory)
+    finally:
+        for key, value in saved.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+
+class ArchitectureWorkerTests(unittest.TestCase):
+    setUp = runtime.RuntimeTests.setUp
+    tearDown = runtime.RuntimeTests.tearDown
+    git = runtime.RuntimeTests.git
+    launch = runtime.RuntimeTests.launch
+    state = runtime.RuntimeTests.state
+    wait_state = runtime.RuntimeTests.wait_state
+    output = runtime.RuntimeTests.output
+
+    def restart(self, env):
+        self.client.close()
+        self.client = client_with(self.directory, env)
+        self.client.call('hello')
+
+    def publications(self):
+        directory = self.directory / 'architecture-v1' / self.project / 'publications'
+        return sorted(p.name for p in directory.iterdir()) if directory.exists() else []
+
+    def workers(self):
+        rows = subprocess.check_output(['ps', '-axo', 'pid=,ppid=,command='], text=True).splitlines()
+        found = []
+        for row in rows:
+            parts = row.split(None, 2)
+            if len(parts) == 3 and parts[1] == str(self.client.process.pid) and parts[2].endswith(' analyze'):
+                found.append(int(parts[0]))
+        return found
+
+    def alive(self, pid):
+        result = subprocess.run(['ps', '-p', str(pid), '-o', 'stat='], capture_output=True, text=True)
+        return result.returncode == 0 and not result.stdout.strip().startswith('Z')
+
+    def wait_for(self, predicate, timeout=15, message='condition'):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            value = predicate()
+            if value:
+                return value
+            time.sleep(.03)
+        self.fail(f'timed out waiting for {message}')
+
+    def read_publication(self, name):
+        data = (self.directory / 'architecture-v1' / self.project / 'publications' / name).read_bytes()
+        header, body = data[:64], data[65:]
+        self.assertEqual(data[64:65], b'\n')
+        self.assertEqual(header.decode(), hashlib.sha256(body).hexdigest())
+        return json.loads(body)
+
+    def live_sessions(self):
+        sessions = []
+        for tag in ('FIRST', 'SECOND'):
+            session, _ = self.launch(f'printf "{tag}_READY\\n"; while IFS= read -r line; do printf "{tag}_REPLY=%s\\n" "$line"; done')
+            self.wait_state(session['id'], {'running'})
+            self.wait_for(lambda: f'{tag}_READY'.encode() in self.output(session['id']), message=f'{tag} ready')
+            sessions.append((tag, session['id']))
+        return sessions
+
+    def assert_sessions_live(self, sessions, marker):
+        for tag, identity in sessions:
+            self.client.call('session.input', {'id': identity, 'data': base64.b64encode(f'{marker}\n'.encode()).decode()})
+            self.wait_for(lambda: f'{tag}_REPLY={marker}'.encode() in self.output(identity), message=f'{tag} reply')
+            self.client.call('session.resize', {'id': identity, 'rows': 40, 'cols': 120})
+            self.assertEqual(self.state(identity)['state'], 'running')
+
+    def test_refresh_publishes_a_verified_structure_publication_and_prunes(self):
+        reply = self.client.call('project.architecture.refresh', {'id': self.project})
+        self.assertEqual(reply['generation'], 1)
+        self.assertEqual(reply['job']['state'], 'running')
+        self.wait_for(lambda: '1.structure.json' in self.publications() and not self.workers(), message='publication 1')
+        publication = self.read_publication('1.structure.json')
+        self.assertEqual((publication['schema'], publication['tier'], publication['generation']), ('atlas.architecture-publication', 'structure', 1))
+        self.assertEqual(publication['project_id'], self.project)
+        self.assertEqual([e['kind'] for e in publication['entities']], ['repository'])
+        self.assertEqual(publication['entities'][0]['name'], 'project with spaces')
+        notes = [n['code'] for n in publication['coverage'][0]['notes']]
+        self.assertIn('ignore_rule_repository_local', notes)
+        for generation in (2, 3):
+            # The previous run may still be verifying (job state is readable only
+            # from SM05); a refresh then queues and the queued run takes the next
+            # generation.
+            reply = self.client.call('project.architecture.refresh', {'id': self.project})
+            self.assertIn((reply['generation'], reply['job']['state']), {(generation, 'running'), (generation - 1, 'queued')})
+            self.wait_for(lambda: f'{generation}.structure.json' in self.publications() and not self.workers(), message=f'publication {generation}')
+        # Pruning follows the runtime's verification of generation 3.
+        self.wait_for(lambda: self.publications() == ['2.structure.json', '3.structure.json'], message='pruned to two generations')
+        # Unchanged repository bytes give the same identity.
+        self.assertEqual(self.read_publication('2.structure.json')['publication_id'], self.read_publication('3.structure.json')['publication_id'])
+        self.assertTrue(self.client.call('project.architecture.refresh', {'id': 'not-a-project'}, error=True))
+        self.assertTrue(self.client.call('project.architecture.refresh', {'id': self.project, 'extra': 1}, error=True))
+
+    @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
+    def test_worker_failures_leave_no_files_and_live_sessions_continue(self):
+        for hook in ('abort', 'allocate', 'malformed', 'partial', 'hang'):
+            with self.subTest(hook=hook):
+                self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': hook, 'ATLAS_ARCHITECTURE_DEADLINE_MS': '1500'})
+                sessions = self.live_sessions()
+                before = self.publications()
+                self.client.call('project.architecture.refresh', {'id': self.project})
+                if hook == 'hang':
+                    self.wait_for(self.workers, timeout=5, message='worker start')
+                self.assert_sessions_live(sessions, f'during-{hook}')
+                self.wait_for(lambda: not self.workers(), timeout=10, message='worker gone')
+                time.sleep(.2)
+                self.assertEqual(self.publications(), before, hook)
+                start = time.monotonic()
+                self.assertEqual(self.client.call('hello')['protocol_version'], 1)
+                self.assertLess(time.monotonic() - start, 2)
+                self.assert_sessions_live(sessions, f'after-{hook}')
+                self.client.call('session.stop', {'id': sessions[0][1]})
+                self.wait_state(sessions[0][1], {'stopped'})
+                self.assert_sessions_live(sessions[1:], f'after-stop-{hook}')
+                self.client.call('session.stop', {'id': sessions[1][1]})
+                self.wait_state(sessions[1][1], {'stopped'})
+
+    @unittest.skipUnless(DEBUG, 'the capture pause exists only in debug runtimes')
+    def test_an_edit_during_capture_is_retried_under_a_new_generation(self):
+        self.restart({'ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS': '1500'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(self.workers, timeout=5, message='worker start')
+        time.sleep(.7)
+        (self.repo / 'README.md').write_text('edited during capture\n')
+        self.wait_for(lambda: self.publications() and not self.workers(), timeout=20, message='retried publication')
+        self.assertEqual(self.publications(), ['2.structure.json'])
+        self.assertEqual(self.read_publication('2.structure.json')['generation'], 2)
+
+    @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
+    def test_shutdown_kills_a_running_worker_and_refresh_queues_behind_it(self):
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'hang'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        [worker] = self.wait_for(self.workers, timeout=5, message='worker start')
+        queued = self.client.call('project.architecture.refresh', {'id': self.project})
+        self.assertEqual((queued['generation'], queued['job']['state']), (1, 'queued'))
+        self.client.close()
+        self.wait_for(lambda: not self.alive(worker), timeout=5, message='worker killed')
+        self.assertEqual(self.publications(), [])
+        self.client = runtime.Client(self.directory)
+
+    def test_repository_hooks_and_scripts_never_execute(self):
+        markers = [self.root / name for name in ('hook-ran', 'postinstall-ran', 'build-rs-ran')]
+        (self.repo / 'package.json').write_text(json.dumps({'name': 'sentinel', 'scripts': {'postinstall': f'touch "{markers[1]}"'}}))
+        (self.repo / 'Cargo.toml').write_text('[package]\nname = "sentinel"\nversion = "0.1.0"\nedition = "2021"\nbuild = "build.rs"\n')
+        (self.repo / 'build.rs').write_text(f'fn main() {{ std::fs::write("{markers[2]}", "").unwrap(); }}\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'sentinels')
+        hook = self.repo / '.git' / 'hooks' / 'pre-commit'
+        hook.write_text(f'#!/bin/sh\ntouch "{markers[0]}"\n')
+        hook.chmod(hook.stat().st_mode | stat.S_IXUSR)
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: '1.structure.json' in self.publications() and not self.workers(), message='publication')
+        for marker in markers:
+            self.assertFalse(marker.exists(), marker.name)
+
+
+if __name__ == '__main__':
+    unittest.main()

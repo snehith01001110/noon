@@ -1,0 +1,214 @@
+//! Publication files: `<generation>.<tier>.json` holding a 64-hex SHA-256 of the
+//! body, a newline, then the canonical bytes. Written temp + fsync + rename +
+//! directory fsync relative to a directory descriptor, so a killed writer leaves
+//! only a `.tmp` file that the next worker sweeps.
+
+use super::model::{Publication, Tier, MAX_BYTES};
+use anyhow::{bail, Context, Result};
+use sha2::{Digest, Sha256};
+use std::ffi::{CStr, CString};
+use std::fs::File;
+use std::io::{Read, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::io::{AsRawFd, FromRawFd};
+use std::path::Path;
+
+/// Opens (creating with mode 0700) a private directory without following a link.
+pub fn private_directory(path: &Path) -> Result<File> {
+    match std::fs::DirBuilder::new()
+        .mode(0o700)
+        .recursive(true)
+        .create(path)
+    {
+        Ok(()) => {}
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
+        Err(error) => return Err(error.into()),
+    }
+    let dir = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+        .with_context(|| format!("architecture directory {} is unavailable", path.display()))?;
+    dir.set_permissions(std::fs::Permissions::from_mode(0o700))?;
+    Ok(dir)
+}
+
+pub fn file_name(generation: u64, tier: Tier) -> String {
+    format!("{generation}.{}.json", tier.as_str())
+}
+
+/// Parses `<generation>.<tier>.json`.
+pub fn parse_name(name: &str) -> Option<(u64, Tier)> {
+    let stem = name.strip_suffix(".json")?;
+    let (generation, tier) = stem.split_once('.')?;
+    if generation.is_empty()
+        || (generation.len() > 1 && generation.starts_with('0'))
+        || !generation.bytes().all(|b| b.is_ascii_digit())
+    {
+        return None;
+    }
+    Some((generation.parse().ok()?, Tier::parse(tier)?))
+}
+
+fn entries(dir: &File) -> Result<Vec<String>> {
+    // Read the listing through a duplicate so the caller's descriptor stays usable.
+    let fd = unsafe { libc::dup(dir.as_raw_fd()) };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let stream = unsafe { libc::fdopendir(fd) };
+    if stream.is_null() {
+        unsafe { libc::close(fd) };
+        return Err(std::io::Error::last_os_error().into());
+    }
+    unsafe { libc::rewinddir(stream) };
+    let mut names = Vec::new();
+    loop {
+        let entry = unsafe { libc::readdir(stream) };
+        if entry.is_null() {
+            break;
+        }
+        let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
+        if let Ok(name) = name.to_str() {
+            if name != "." && name != ".." {
+                names.push(name.to_owned());
+            }
+        }
+    }
+    unsafe { libc::closedir(stream) };
+    names.sort();
+    Ok(names)
+}
+
+fn unlink(dir: &File, name: &str) -> Result<()> {
+    let name = CString::new(name)?;
+    if unsafe { libc::unlinkat(dir.as_raw_fd(), name.as_ptr(), 0) } != 0 {
+        let error = std::io::Error::last_os_error();
+        if error.kind() != std::io::ErrorKind::NotFound {
+            return Err(error.into());
+        }
+    }
+    Ok(())
+}
+
+/// Removes temporary files left by a killed writer.
+pub fn sweep_temporaries(dir: &File) -> Result<usize> {
+    let mut removed = 0;
+    for name in entries(dir)? {
+        if name.starts_with('.') && name.ends_with(".tmp") {
+            unlink(dir, &name)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
+/// Removes every publication file of `generation`, for a failed or discarded run.
+pub fn remove_generation(dir: &File, generation: u64) -> Result<()> {
+    for name in entries(dir)? {
+        if parse_name(&name).is_some_and(|(g, _)| g == generation) {
+            unlink(dir, &name)?;
+        }
+    }
+    Ok(())
+}
+
+/// Keeps the `keep` newest generations of publication files and removes the rest.
+pub fn prune(dir: &File, keep: usize) -> Result<()> {
+    let generations: std::collections::BTreeSet<u64> = entries(dir)?
+        .iter()
+        .filter_map(|n| parse_name(n))
+        .map(|(g, _)| g)
+        .collect();
+    for old in generations.iter().rev().skip(keep) {
+        remove_generation(dir, *old)?;
+    }
+    Ok(())
+}
+
+/// The newest generation present, if any.
+pub fn latest_generation(dir: &File) -> Result<Option<u64>> {
+    Ok(entries(dir)?
+        .iter()
+        .filter_map(|n| parse_name(n))
+        .map(|(g, _)| g)
+        .max())
+}
+
+/// Writes `body` as `name` atomically and durably; returns the body's SHA-256 (hex).
+pub fn write(dir: &File, name: &str, body: &[u8]) -> Result<String> {
+    if body.len() > MAX_BYTES {
+        bail!("publication is larger than 64 MiB");
+    }
+    let checksum = format!("{:x}", Sha256::digest(body));
+    let temporary = CString::new(format!(".{}.tmp", uuid::Uuid::new_v4()))?;
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            temporary.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    let result = (|| -> Result<()> {
+        file.write_all(checksum.as_bytes())?;
+        file.write_all(b"\n")?;
+        file.write_all(body)?;
+        file.sync_all()?;
+        let target = CString::new(name)?;
+        if unsafe {
+            libc::renameat(
+                dir.as_raw_fd(),
+                temporary.as_ptr(),
+                dir.as_raw_fd(),
+                target.as_ptr(),
+            )
+        } != 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        dir.sync_all()?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = unlink(dir, temporary.to_str().unwrap_or_default());
+    }
+    result.map(|()| checksum)
+}
+
+/// Reads `name`, checks its checksum line and fully validates the publication.
+pub fn read(dir: &File, name: &str) -> Result<(Publication, String)> {
+    let c_name = CString::new(name)?;
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            c_name.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error())
+            .with_context(|| format!("publication {name} is unavailable"));
+    }
+    let file = unsafe { File::from_raw_fd(fd) };
+    if !file.metadata()?.is_file() {
+        bail!("publication {name} is not a regular file");
+    }
+    let mut bytes = Vec::new();
+    file.take((MAX_BYTES + 66) as u64).read_to_end(&mut bytes)?;
+    if bytes.len() < 66 || bytes.len() > MAX_BYTES + 65 || bytes[64] != b'\n' {
+        bail!("publication {name} has an invalid size or header");
+    }
+    let (header, body) = (&bytes[..64], &bytes[65..]);
+    let checksum = format!("{:x}", Sha256::digest(body));
+    if header != checksum.as_bytes() {
+        bail!("publication {name} fails its checksum");
+    }
+    let publication = super::validate::decode_publication(body)
+        .map_err(|error| anyhow::anyhow!("publication {name} is invalid: {error}"))?;
+    Ok((publication, checksum))
+}
