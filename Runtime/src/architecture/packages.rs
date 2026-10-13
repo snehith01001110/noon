@@ -209,14 +209,14 @@ impl TomlIndex {
                 continue;
             }
             if let Some((key, _)) = trimmed.split_once('=') {
-                let key = key.trim().trim_matches('"');
+                let key = key.trim().trim_matches(['"', '\'']);
                 // `a.b = …` also answers lookups for `a`.
                 let first = key
                     .split('.')
                     .next()
                     .unwrap_or(key)
                     .trim()
-                    .trim_matches('"');
+                    .trim_matches(['"', '\'']);
                 index.keys.entry((current, key.to_owned())).or_insert(span);
                 index
                     .keys

@@ -48,8 +48,13 @@ impl Manifest {
     /// As `line`, with the table already interned (a dependency table is looked up
     /// once, however many keys follow its header).
     fn line_in(&self, id: Option<usize>, table: &str, key: &str) -> Option<Span> {
-        id.and_then(|id| self.lines.at(id, key))
-            .or_else(|| self.lines.get(&format!("{table}.{key}"), ""))
+        // The `[table.key]` fallback costs the table name per lookup; a hostile
+        // header can be hundreds of KiB long, so long tables cite the whole file.
+        id.and_then(|id| self.lines.at(id, key)).or_else(|| {
+            (table.len() <= 1024 && key.len() <= 1024)
+                .then(|| self.lines.get(&format!("{table}.{key}"), ""))
+                .flatten()
+        })
     }
 }
 

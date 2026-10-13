@@ -132,6 +132,20 @@ Minor findings also fixed:
 - With `dep:` in use, features listing `<dep>/<feature>` (not `<dep>?/…`) also
   enable the dependency.
 
+**Confirmation round 1** (release build of `d40e497`):
+- **Fixed:** every original probe. One expression-blowup manifest went from
+  10.5 s to 0.13 s; 24 manifests from 235 s to 3.5 s. The memory peaks of
+  870 MB and 1.09 GB are now about 20 MB.
+- **One major remained:** the `[table.key]` citation fallback still formatted the
+  whole table name for every key the index missed. A 512 KiB target header with
+  single-quoted keys took 9.5 s per manifest, and 24 manifests took 199 s.
+- **Repairs:**
+  - The index strips `'` as well as `"` from keys.
+  - The fallback is skipped for table or key names over 1 KiB, which then cite
+    the whole file.
+  - The hostile test gains that shape, plus an inline table under a long
+    header.
+
 `Builder::occurrence` also adds each occurrence once. That fixes a major the
 SM06.3 review found, in the shared builder.
 

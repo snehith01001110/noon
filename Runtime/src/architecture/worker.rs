@@ -1368,6 +1368,29 @@ both-b = ["dep:gated"]
             i += 1;
         }
         write("c/Cargo.toml", &c);
+        // A long target spec whose single-quoted keys must still be found in the index,
+        // and a section with no header of its own (an inline table) under it.
+        let mut d = format!(
+            "[package]\nname = \"d\"\n\n[target.'{}'.dependencies]\n",
+            "y".repeat(512 * 1024)
+        );
+        let mut i = 0;
+        while d.len() < 1_000_000 {
+            d.push_str(&format!("'d{i}' = {{ path = \"../p\" }}\n"));
+            i += 1;
+        }
+        write("d/Cargo.toml", &d);
+        let mut e = format!(
+            "[package]\nname = \"e\"\n\n[target.'{}']\ndependencies = {{ ",
+            "z".repeat(512 * 1024)
+        );
+        let mut i = 0;
+        while e.len() < 1_000_000 {
+            e.push_str(&format!("e{i} = {{ path = \"../p\" }}, "));
+            i += 1;
+        }
+        e.push_str("}\n");
+        write("e/Cargo.toml", &e);
         let started = Instant::now();
         let (bytes, _) = publish(&root);
         assert!(
