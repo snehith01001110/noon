@@ -66,7 +66,7 @@ validation. It also sweeps, prunes and finds the latest generation.
 
 | Check | Result |
 | --- | --- |
-| `cargo test` | 178 passed |
+| `cargo test` | 178 passed (180 after the repairs) |
 | `cargo clippy --all-targets -D warnings`, `cargo fmt --check` | Clean |
 | Architecture unit tests (6 new in `worker.rs`) | Pass |
 | `scripts/test_architecture_worker.py` (new, 7 tests after the review) | 3 consecutive passing runs, before and after the repairs |
@@ -131,6 +131,30 @@ New tests:
   staging leftovers.
 
 The live suite (7 tests) passed three consecutive runs after the repairs.
+
+**Confirmation** (the same reviewer, short): **PASS.** Its probes were re-run:
+- **Symlinked parent:** `ok`, with the same sha256 on both runs.
+- **SIGKILL during capture:** the worker exits immediately and leaves no file.
+- **Orphan collision:** the verified file's inode is unchanged.
+- **Crafted index:** refused before any outside read.
+
+It confirmed that the `CommandChild` change is a no-op for every caller except
+the worker, and that the lifeline cannot end a healthy worker.
+
+Two minor notes are left for later tickets:
+- `promote`'s directory fsync runs on the control loop, a small latency cost.
+- On a case-sensitive volume, an untracked path with a `.GIT` component fails
+  the run instead of being excluded.
+
+**Regression after the repairs:**
+
+| Suite | Result |
+| --- | --- |
+| `cargo test` | 180 passed |
+| `test_runtime.py` | OK |
+| `test_inspection_shutdown.py` | OK (1 existing skip) |
+| `test_workspace_inspection.py` | OK (2 existing skips) |
+| `test_graph.py` | OK |
 
 ## Limits and notes
 
