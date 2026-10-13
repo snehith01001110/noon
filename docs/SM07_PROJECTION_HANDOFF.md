@@ -187,6 +187,12 @@ repaired. It confirmed:
   - Ports are never emitted for anything inside.
   - New test: `focusReachesDescendantsUnderOutOfScopeContainers`.
 
+**Confirmation round 2** (`6e5baa3`): **PASS, no majors.**
+- Both repros now give valid, consistent scenes.
+- No probe produces invalid layout input.
+- Release timings for the wide case: overview 0.70 s, focus 0.06 s, outline
+  0.77 s. The deep case takes 0.24–0.27 s.
+
 Minor findings also addressed:
 - Label bins are measured only for the edges kept, with one font per scene.
 - System ancestry is memoized.

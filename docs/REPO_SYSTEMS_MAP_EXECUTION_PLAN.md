@@ -806,7 +806,20 @@ structure tier. Not user-visible until SM08.
 
 ### Stage 3 — the map
 
-#### SM07 — Projection model
+#### SM07 — Projection model — **complete**
+
+Delivered October 13 ([handoff](SM07_PROJECTION_HANDOFF.md)):
+- **Scenes:** `ArchitectureProjection` makes deterministic overview (`down`) and
+  focus scenes, following PROTOCOL's scope and selection rules. One amendment:
+  with no context, the scene is the whole repository.
+- **Content:** ranked previews, ingress markers, typed edge aggregation with
+  member IDs, and label bins measured from text. Ends outside the scope are
+  listed.
+- **Models:** an outline that enumerates everything in scope, and an ownership
+  index.
+- **Results:** the FastAPI overview has six cards and the oracle's edges.
+  Scene bytes are identical across processes.
+
 
 **Result:** pure AtlasCore code turns a publication into deterministic overview
 and focus scenes (SM01 contract), an outline model, and an ownership index for
