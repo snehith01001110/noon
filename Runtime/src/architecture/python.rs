@@ -75,6 +75,8 @@ const MAX_CONDS: usize = 16;
 const MAX_ENDPOINTS: usize = 4_096;
 const MAX_ROUTES: usize = 65_536;
 const MAX_MOUNT_DEPTH: usize = 16;
+/// Steps of the route-table walk across all applications.
+const MAX_ROUTE_STEPS: usize = 200_000;
 const HTTP_METHODS: [&str; 8] = [
     "get", "post", "put", "delete", "patch", "options", "head", "trace",
 ];
@@ -1822,47 +1824,62 @@ fn route_table(
     edges: &Edges,
     endpoints: &Endpoints,
     cites: &mut Cites,
-) -> Vec<super::packages::HttpRoute> {
+) -> (Vec<super::packages::HttpRoute>, bool) {
+    // Registrations by registrar, so each step reads only its own.
+    let mut by_registrar: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (i, (from, ..)) in edges.iter().enumerate() {
+        by_registrar.entry(from.as_str()).or_default().push(i);
+    }
     let mut out = Vec::new();
+    let mut steps = 0usize;
+    let mut spent = false;
     for app in objects.values().filter(|o| o.kind == ObjKind::App) {
-        let mut stack = vec![(
+        // (object, prefix, conditions, the registration path so far)
+        let mut stack: Vec<(String, String, Vec<Condition>, Vec<String>)> = vec![(
             app.name.clone(),
             String::new(),
-            Vec::<Condition>::new(),
-            0usize,
+            Vec::new(),
+            vec![app.name.clone()],
         )];
-        let mut seen = BTreeSet::new();
-        while let Some((name, prefix, conds, depth)) = stack.pop() {
-            if depth > MAX_MOUNT_DEPTH
-                || out.len() >= MAX_ROUTES
-                || !seen.insert((name.clone(), prefix.clone()))
-            {
-                continue;
+        while let Some((name, prefix, conds, path)) = stack.pop() {
+            steps += 1;
+            if steps > MAX_ROUTE_STEPS || out.len() >= MAX_ROUTES {
+                spent = true;
+                break;
             }
             let Some(object) = objects.get(&name) else {
                 continue;
             };
-            for (method, path, module, stmt) in endpoints.get(&name).into_iter().flatten() {
-                let Some(path) = path else { continue };
+            for (method, route, module, stmt) in endpoints.get(&name).into_iter().flatten() {
+                let Some(route) = route else { continue };
                 let (file, span) = cites.cite(&module.path, module.stmts[*stmt].at);
                 out.push(super::packages::HttpRoute {
                     server: object_id(app),
                     component: object_id(object),
                     method: method.clone(),
-                    path: format!("{prefix}{path}"),
+                    path: format!("{prefix}{route}"),
                     conditions: conds.clone(),
                     cite: (file, span),
                 });
             }
-            for (_, to, label, c) in edges.iter().rev().filter(|(f, ..)| *f == name) {
-                let Some(label) = label else { continue };
+            if path.len() > MAX_MOUNT_DEPTH {
+                continue;
+            }
+            for &i in by_registrar.get(name.as_str()).into_iter().flatten().rev() {
+                let (_, to, label, c) = &edges[i];
+                // A router already on this path would mount itself again: a cycle.
+                let Some(label) = label.as_ref().filter(|_| !path.contains(to)) else {
+                    continue;
+                };
                 let mut next = conds.clone();
                 next.extend(c.iter().cloned());
-                stack.push((to.clone(), format!("{prefix}{label}"), next, depth + 1));
+                let mut through = path.clone();
+                through.push(to.clone());
+                stack.push((to.clone(), format!("{prefix}{label}"), next, through));
             }
         }
     }
-    out
+    (out, spent)
 }
 
 fn object_id(object: &Obj) -> String {
@@ -2534,9 +2551,16 @@ pub fn declarations(
             conditions,
         );
     }
-    b.out
-        .routes
-        .extend(route_table(&objects, &edges, &endpoints, &mut cites));
+    let (routes, spent) = route_table(&objects, &edges, &endpoints, &mut cites);
+    if spent {
+        b.note(
+            FASTAPI,
+            "analysis_budget",
+            "Some routes are not listed: the registrations are too many or too deeply nested to walk.".into(),
+            None,
+        );
+    }
+    b.out.routes.extend(routes);
     // serves: a served directory filled by a stage of an image that runs the app.
     let mut pairs = 0usize;
     let mut served = BTreeSet::new();

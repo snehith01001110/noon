@@ -1471,11 +1471,14 @@ pub struct ServiceImage {
 #[derive(Clone, Debug)]
 pub struct BuiltStage {
     pub entity: String,
-    /// Repository paths copied from the build context (no `--from`).
-    pub sources: Vec<Vec<u8>>,
+    /// Repository paths copied from the build context (no `--from`), with the
+    /// offset of their `COPY`.
+    pub sources: Vec<(Vec<u8>, usize)>,
     pub args: Vec<(super::dockerfile::Arg, OwnedCite)>,
-    /// The offset of the stage's last `RUN`, if any.
-    pub last_run: Option<usize>,
+    /// `RUN` offsets and texts (held to see which variables they mention).
+    pub runs: Vec<(usize, String)>,
+    /// `ENV` names of the stage and the stages it is based on.
+    pub env: BTreeSet<String>,
     /// Names the service's `build.args` sets; or unknown.
     pub build_args: BTreeSet<String>,
     pub build_args_unknown: bool,
@@ -2070,8 +2073,26 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
                 .copies
                 .iter()
                 .filter(|c| c.from.is_none())
-                .flat_map(|c| c.sources.iter())
-                .filter_map(|source| repo_path(&context, source))
+                .flat_map(|c| c.sources.iter().map(move |s| (s, c.at)))
+                .filter_map(|(source, at)| Some((repo_path(&context, source)?, at)))
+                .collect();
+            let mut env: BTreeSet<String> = BTreeSet::new();
+            let mut current = Some(*index);
+            let mut hops = 0;
+            while let Some(i) = current {
+                env.extend(parsed.stages[i].env.iter().cloned());
+                hops += 1;
+                current = if hops < 64 {
+                    parsed.stage_before(&parsed.stages[i].base, i)
+                } else {
+                    None
+                };
+            }
+            let runs = stage
+                .runs
+                .iter()
+                .copied()
+                .zip(stage.run_texts.iter().cloned())
                 .collect();
             let args = stage
                 .args
@@ -2082,7 +2103,8 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
                 entity: entity.clone(),
                 sources,
                 args,
-                last_run: stage.runs.last().copied(),
+                runs,
+                env,
                 build_args: build.args.clone(),
                 build_args_unknown: build.args_unknown,
             }

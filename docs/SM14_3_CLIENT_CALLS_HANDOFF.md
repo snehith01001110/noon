@@ -87,6 +87,12 @@ ticket adds Python HTTP-client calls.
   Next.js servers (SM14.1, SM14.2) are not matched yet.
 - **No raw `fetch`:** only generated clients are read. Plain `fetch('/api/…')`
   is not read.
+- **The bundle walk does not follow path aliases** (`@/client`). It narrows only
+  configurations; operations come from every generated module of the package,
+  bundled or not.
+- **Values must be established:** a base URL counts only from a `VITE_` build
+  `ARG` that nothing can replace (see PROTOCOL). Builds that set it any other
+  way withhold their calls.
 - **One configuration:** the base URL must be the package's one bundled
   configuration. Next.js `createClientConfig` and runtime overrides are not
   read.
@@ -96,4 +102,51 @@ ticket adds Python HTTP-client calls.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `a9d84d7` confirmed the FastAPI oracle facts against
+source. The template's own README and deploy workflow state the same-origin
+design. The review found five majors, all reproduced:
+
+1. **The FastAPI route-table walk was exponential.** A self-including router
+   took 11 s and 3.4 GB. The walk now has a budget (200,000 steps, with a
+   note), stops at a router already on the path, and indexes edges by
+   registrar. The probe now takes 0.2 s.
+2. **Operation × route matching was unbounded.** Routes are now indexed by
+   method and segment count, with a work budget shared across packages for
+   parsing and matching.
+3. **Build-time evaluation claimed same-origin falsely:**
+   - an `ENV` after the `ARG`;
+   - a value set inside a `RUN`;
+   - an `ARG` placed after the build;
+   - a non-`VITE_` name;
+   - modes, `envDir`, or an `ENV` with no `ARG`.
+
+   Now a value is established only by an unreplaceable `VITE_` `ARG` default
+   before the first `RUN` after the package copy. That rules out `ENV` in the
+   chain, `RUN` mentions, compose build args, and Vite `define`/`envPrefix`.
+   Everything else is unknown, and the unset branch is gone.
+4. **Only the first matching route's conditions counted.** Now an
+   unconditional hit wins; otherwise the call is listed once per distinct
+   condition set.
+5. **A UTF-8 boundary panic in the common prefix.** The prefix is now cut on
+   character boundaries.
+
+Minors fixed:
+- `{param}` needs a non-empty segment.
+- Generator markers use the generators' header wording.
+
+Minors kept:
+- **Bundle filtering:** operations are not restricted to the bundle, because
+  restricting them dropped the template's `sdk.gen.ts`, which is reached only
+  through the `@/client` alias.
+- **For the user:** in the default Compose view, the five calls are listed, not
+  drawn. They are drawn in the repository view. The Python HTTP-client
+  deferral is a scope decision for the user.
+
+After the repairs:
+- Rust 268, with tests for each case.
+- Oracles: 20 pass, 1 skipped.
+- The Swift validator accepts 40/40 dumps.
+- Core 206, with the refreshed fixture.
+- The projection check, and the worker, protocol and determinism suites.
+
+CONFIRMATION_PENDING

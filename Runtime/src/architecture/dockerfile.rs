@@ -53,6 +53,9 @@ pub struct Stage {
     pub copies: Vec<Copy>,
     /// Offsets of `RUN` instructions (opaque).
     pub runs: Vec<usize>,
+    /// Their text (at most 4 KiB each), held only to see which variables a
+    /// command mentions; never analyzed or published.
+    pub run_texts: Vec<String>,
     /// The working directory at the end of the stage (U+0001 when unknown); a
     /// stage built on this one starts there.
     pub workdir: String,
@@ -341,6 +344,7 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     workdir: String::new(),
                     env: Vec::new(),
                     args: Vec::new(),
+                    run_texts: Vec::new(),
                     command: None,
                     entrypoint: None,
                 });
@@ -390,7 +394,19 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     at,
                 });
             }
-            "RUN" => file.stages.last_mut().expect("checked above").runs.push(at),
+            "RUN" => {
+                let stage = file.stages.last_mut().expect("checked above");
+                stage.runs.push(at);
+                let mut text = rest.to_owned();
+                if text.len() > 4096 {
+                    let mut end = 4096;
+                    while !text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    text.truncate(end);
+                }
+                stage.run_texts.push(text);
+            }
             "ENV" => {
                 let words = arguments(rest);
                 let names: Vec<String> = if words.first().is_some_and(|w| w.contains('=')) {
