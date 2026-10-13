@@ -340,7 +340,10 @@ struct ArchitectureInspector: View {
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }.background(AtlasTheme.sidebar)
-            .task(id: key) { content = await compute() }
+            .task(id: key) {
+                let computed = await compute()
+                if !Task.isCancelled { content = computed }
+            }
     }
 
     private func compute() async -> Content {

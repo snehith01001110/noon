@@ -176,6 +176,23 @@ New tests:
 - the controller test checks outline rows and targets;
 - Core `mapSelectionsPrefillNewTasks`.
 
+**Confirmation** (`44e22be`): **PASS, no new majors.** The reviewer traced the
+chevron, header Back and Find→reveal sequences, and each now fits the scene that
+arrives. The probe rerun at 41k entities:
+- the outline takes 78 ms and inspector details 13 ms, both off the main actor;
+- Find takes 144 ms per keystroke for a broad query and 42 ms for a narrow one,
+  now once per keystroke;
+- fixture-sized publications (29–170 entities) take negligible time.
+
+One minor was applied afterwards: the inspector's task checks for cancellation
+before assigning, so a slower stale result can't replace a newer one.
+
+These remain minor:
+- `fitPending` can stay armed when navigation produces no new scene, until the
+  user pans or presses Fit.
+- Find results don't refresh while the sheet is open.
+- Find's broad-query cost at the protocol's size limits belongs to SM17.
+
 After the repairs:
 - Core 196.
 - The controller and coordinator suites pass.
