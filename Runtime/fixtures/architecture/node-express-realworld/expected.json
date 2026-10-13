@@ -2,13 +2,13 @@
   "schema": "atlas.architecture-oracle",
   "schema_version": 1,
   "case": "node-express-realworld",
-  "description": "Declarations of the RealWorld Express + Prisma API: one runnable root package, its three opaque package.json scripts, no workspace and no local dependencies.",
+  "description": "Declarations of the RealWorld Express + Prisma API: one runnable root package, its three opaque package.json scripts, no workspace and no local dependencies; and (SM14.2) its Express app, router tree and mount prefixes.",
   "corpus": {
     "name": "node-express-realworld-example-app",
     "commit": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
     "license": "MIT"
   },
-  "scope": "declarations",
+  "scope": "full",
   "contexts": [],
   "entities": [
     {
@@ -104,10 +104,299 @@
           "text": "    \"test\": \"nx test\""
         }
       ]
+    },
+    {
+      "key": "express_app",
+      "kind": "component",
+      "name": "src/main.ts:app",
+      "parent": "pkg",
+      "ticket": "SM14.2",
+      "note": "The Express app: `express` is the default import of the express package.",
+      "cite": [
+        {
+          "path": "src/main.ts",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "const app = express();"
+        }
+      ]
+    },
+    {
+      "key": "routes_default",
+      "kind": "component",
+      "name": "src/app/routes/routes.ts:default",
+      "parent": "pkg",
+      "ticket": "SM14.2",
+      "note": "The anonymous router the module exports by default.",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "export default Router().use('/api', api);"
+        }
+      ]
+    },
+    {
+      "key": "api_router",
+      "kind": "component",
+      "name": "src/app/routes/routes.ts:api",
+      "parent": "pkg",
+      "ticket": "SM14.2",
+      "note": "`Router` is the named import from express.",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "const api = Router()"
+        }
+      ]
+    },
+    {
+      "key": "tag_router",
+      "kind": "component",
+      "name": "src/app/routes/tag/tag.controller.ts:router",
+      "parent": "pkg",
+      "ticket": "SM14.2",
+      "note": "Registers GET /tags.",
+      "cite": [
+        {
+          "path": "src/app/routes/tag/tag.controller.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "const router = Router();"
+        }
+      ]
+    },
+    {
+      "key": "article_router",
+      "kind": "component",
+      "name": "src/app/routes/article/article.controller.ts:router",
+      "parent": "pkg",
+      "ticket": "SM14.2",
+      "note": "Registers the article and comment routes.",
+      "cite": [
+        {
+          "path": "src/app/routes/article/article.controller.ts",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "const router = Router();"
+        }
+      ]
+    },
+    {
+      "key": "profile_router",
+      "kind": "component",
+      "name": "src/app/routes/profile/profile.controller.ts:router",
+      "parent": "pkg",
+      "ticket": "SM14.2",
+      "note": "Registers the profile and follow routes.",
+      "cite": [
+        {
+          "path": "src/app/routes/profile/profile.controller.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "const router = Router();"
+        }
+      ]
+    },
+    {
+      "key": "auth_router",
+      "kind": "component",
+      "name": "src/app/routes/auth/auth.controller.ts:router",
+      "parent": "pkg",
+      "ticket": "SM14.2",
+      "note": "Registers the user and login routes.",
+      "cite": [
+        {
+          "path": "src/app/routes/auth/auth.controller.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "const router = Router();"
+        }
+      ]
     }
   ],
-  "relations": [],
-  "coverage": [],
+  "relations": [
+    {
+      "family": "registers",
+      "source": "express_app",
+      "target": "routes_default",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "src/main.ts",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "app.use(routes);"
+        },
+        {
+          "path": "src/main.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import routes from './app/routes/routes';"
+        }
+      ],
+      "note": "app.use(routes): `routes` is the default import of ./app/routes/routes; no prefix."
+    },
+    {
+      "family": "registers",
+      "source": "routes_default",
+      "target": "api_router",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "export default Router().use('/api', api);"
+        }
+      ],
+      "label": "/api",
+      "note": "Router().use('/api', api)."
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "tag_router",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "  .use(tagsController)"
+        },
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import tagsController from './tag/tag.controller';"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "article_router",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "  .use(articlesController)"
+        },
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import articlesController from './article/article.controller';"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "profile_router",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "  .use(profileController)"
+        },
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "import profileController from './profile/profile.controller';"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "auth_router",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "  .use(authController);"
+        },
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import authController from './auth/auth.controller';"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "express_app",
+      "code": "static_root_unresolved",
+      "ticket": "SM14.2",
+      "note": "express.static(__dirname + '/assets'): __dirname is the running build's directory, not src/, so the served folder is not claimed.",
+      "cite": [
+        {
+          "path": "src/main.ts",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "app.use(express.static(__dirname + '/assets'));"
+        }
+      ]
+    }
+  ],
   "complete": {
     "contexts": true,
     "kinds": [
@@ -367,6 +656,51 @@
             "text": "# Run the container with `docker run -p 3000:3000 -t api`."
           }
         ]
+      },
+      {
+        "kind": "component",
+        "name": "src/app/routes/auth/auth.ts:auth",
+        "reason": "An object of express-jwt middleware is not a router; middleware is not registered as a system.",
+        "cite": [
+          {
+            "path": "src/app/routes/auth/auth.ts",
+            "lines": [
+              14,
+              14
+            ],
+            "text": "const auth = {"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "src/app/routes/auth/auth.ts:default",
+        "reason": "An object of express-jwt middleware is not a router; middleware is not registered as a system.",
+        "cite": [
+          {
+            "path": "src/app/routes/auth/auth.ts",
+            "lines": [
+              28,
+              28
+            ],
+            "text": "export default auth;"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "cors",
+        "reason": "app.use(cors()) mounts middleware, not a router.",
+        "cite": [
+          {
+            "path": "src/main.ts",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "app.use(cors());"
+          }
+        ]
       }
     ],
     "relations": [
@@ -467,12 +801,44 @@
             "text": "export default Router().use('/api', api);"
           }
         ]
+      },
+      {
+        "families": [
+          "serves"
+        ],
+        "source": "express_app",
+        "target": "*",
+        "reason": "The static root depends on __dirname at run time; it is withheld.",
+        "cite": [
+          {
+            "path": "src/main.ts",
+            "lines": [
+              19,
+              19
+            ],
+            "text": "app.use(express.static(__dirname + '/assets'));"
+          }
+        ]
       }
     ],
     "text": [
       {
         "value": "superSecret",
         "reason": "Hard-coded fallback JWT signing secret; credential values never appear in a publication.",
+        "cite": [
+          {
+            "path": "src/app/routes/auth/auth.ts",
+            "lines": [
+              16,
+              16
+            ],
+            "text": "    secret: process.env.JWT_SECRET || 'superSecret',"
+          }
+        ]
+      },
+      {
+        "value": "superSecret",
+        "reason": "A committed secret fallback must never be published.",
         "cite": [
           {
             "path": "src/app/routes/auth/auth.ts",

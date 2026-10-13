@@ -1335,6 +1335,53 @@ location; claims live in proof steps.
   apps is capped, with an `analysis_budget` note. The adapter
   shares the full tier's budget after the Python adapters.
 
+**Express and Fastify registration (SM14.2, adapters `express` and `fastify`, full tier).**
+- **Packages:** npm packages (SM06.1) with `express` or `fastify` in
+  `dependencies` or `devDependencies`. Their JavaScript and TypeScript modules
+  are read with the pinned tree-sitter grammars, never executed. Files in
+  nested packages and `node_modules` are excluded.
+- **Reading:**
+  - Top-level imports (ESM default, named and namespace; CommonJS `require`,
+    destructured and inline);
+  - bindings, function declarations and expression statements;
+  - exports (`export default`, `export { … }`, `module.exports`, `exports.x`);
+  - the bodies of functions registered as Fastify plugins, one level, with the
+    first parameter as the plugin instance.
+  - Relative specifiers resolve like Node and TypeScript: extensions,
+    `.js` → `.ts`, and `index` files. Bare and aliased specifiers are not
+    followed.
+- **Components:** named `<file>:<binding>`, each owning its module file and
+  contained by the package:
+  - `express()` creates an app; `Router()` and `express.Router()` create routers;
+  - `Fastify()` creates an instance;
+  - a function registered with `register` is a plugin. `fastify-plugin`'s
+    `fp(f)` is `f`.
+  - An anonymous export is named `default`. A factory inside a chain takes the
+    binding's name.
+- **`registers`** from registrar to mounted component: `.use([prefix,] router…)`
+  and `.register(plugin[, { prefix }])`.
+  - The label is the literal prefix.
+  - A computed prefix registers without a label and gets
+    `route_prefix_unresolved`.
+- **Endpoints:** `get`, `post`, `put`, `delete`, `patch`, `options`, `head`,
+  `all`, and `.route(path).get(…)`. They go into the component's detail (a
+  count and the methods), not into separate entities, as with FastAPI in SM11.
+- **Not followed** (`registration_unresolved` on the registrar):
+  - routers returned by calls of repository code;
+  - dynamic `import()`;
+  - plugins nested more than 16 deep.
+
+  Static mounts (`express.static`) get `static_root_unresolved`: the folder
+  depends on the running process.
+- **Bounds:**
+  - 1 MiB and 200,000 syntax nodes per module;
+  - 2,000 modules and 500,000 evaluation steps per package;
+  - import chains 256 deep;
+  - 4,096 endpoints per component.
+
+  Spent bounds add an `analysis_budget` note. The adapters run after `nextjs`,
+  on the remaining full-tier budget.
+
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
 - `notes` hold at most 64 entries and are unique. Each is

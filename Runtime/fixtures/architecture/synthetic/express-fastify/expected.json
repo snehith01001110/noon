@@ -1,0 +1,354 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "express-fastify",
+  "description": "An Express service in CommonJS and a Fastify service in ESM: mounted routers and plugins with literal, computed and missing prefixes, route chaining, destructured requires, a fastify-plugin wrapper, a router factory and a dynamic import.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "repo",
+      "ticket": "SM06.0",
+      "note": "The repository entity; its source groups are not enumerated."
+    },
+    {
+      "key": "pkg-express",
+      "kind": "application",
+      "name": "express-svc",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "express-svc/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"express-svc\","
+        }
+      ]
+    },
+    {
+      "key": "pkg-fastify",
+      "kind": "application",
+      "name": "fastify-svc",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "fastify-svc/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"fastify-svc\","
+        }
+      ]
+    },
+    {
+      "key": "ex-app",
+      "kind": "component",
+      "name": "express-svc/server.js:app",
+      "parent": "pkg-express",
+      "ticket": "SM14.2",
+      "note": "The Express app; also registers GET /health.",
+      "cite": [
+        {
+          "path": "express-svc/server.js",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "const app = express();"
+        }
+      ]
+    },
+    {
+      "key": "ex-users",
+      "kind": "component",
+      "name": "express-svc/routes/users.js:router",
+      "parent": "pkg-express",
+      "ticket": "SM14.2",
+      "note": "Routes GET and POST / (route chaining) and GET /:id.",
+      "cite": [
+        {
+          "path": "express-svc/routes/users.js",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "const router = express.Router();"
+        }
+      ]
+    },
+    {
+      "key": "ex-admin",
+      "kind": "component",
+      "name": "express-svc/routes/admin.js:admin",
+      "parent": "pkg-express",
+      "ticket": "SM14.2",
+      "note": "Exported in an object literal; required by destructuring.",
+      "cite": [
+        {
+          "path": "express-svc/routes/admin.js",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "const admin = Router();"
+        }
+      ]
+    },
+    {
+      "key": "fa-app",
+      "kind": "component",
+      "name": "fastify-svc/app.mjs:app",
+      "parent": "pkg-fastify",
+      "ticket": "SM14.2",
+      "note": "The Fastify instance; also registers GET /.",
+      "cite": [
+        {
+          "path": "fastify-svc/app.mjs",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "const app = Fastify({ logger: true });"
+        }
+      ]
+    },
+    {
+      "key": "fa-items",
+      "kind": "component",
+      "name": "fastify-svc/plugins/items.mjs:items",
+      "parent": "pkg-fastify",
+      "ticket": "SM14.2",
+      "note": "A plugin: its routes are registered on its first parameter.",
+      "cite": [
+        {
+          "path": "fastify-svc/plugins/items.mjs",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export default async function items(fastify, opts) {"
+        }
+      ]
+    },
+    {
+      "key": "fa-health",
+      "kind": "component",
+      "name": "fastify-svc/plugins/health.mjs:health",
+      "parent": "pkg-fastify",
+      "ticket": "SM14.2",
+      "note": "fp(health) wraps the same plugin.",
+      "cite": [
+        {
+          "path": "fastify-svc/plugins/health.mjs",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "async function health(fastify) {"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "registers",
+      "source": "ex-app",
+      "target": "ex-users",
+      "label": "/users",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "express-svc/server.js",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "app.use('/users', users);"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "ex-app",
+      "target": "ex-admin",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "note": "The prefix is a variable from the environment: registered without a label.",
+      "cite": [
+        {
+          "path": "express-svc/server.js",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "app.use(prefix, admin);"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "fa-app",
+      "target": "fa-items",
+      "label": "/v1/items",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "fastify-svc/app.mjs",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "app.register(items, { prefix: '/v1/items' });"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "fa-app",
+      "target": "fa-health",
+      "conditions": [],
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "fastify-svc/app.mjs",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "app.register(health);"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "ex-app",
+      "code": "route_prefix_unresolved",
+      "ticket": "SM14.2",
+      "cite": [
+        {
+          "path": "express-svc/server.js",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "app.use(prefix, admin);"
+        }
+      ]
+    },
+    {
+      "subject": "ex-app",
+      "code": "registration_unresolved",
+      "ticket": "SM14.2",
+      "note": "A router returned by a call is not followed.",
+      "cite": [
+        {
+          "path": "express-svc/server.js",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "app.use('/made', makeRouter());"
+        }
+      ]
+    },
+    {
+      "subject": "fa-app",
+      "code": "registration_unresolved",
+      "ticket": "SM14.2",
+      "note": "A dynamic import is not followed.",
+      "cite": [
+        {
+          "path": "fastify-svc/app.mjs",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "app.register(import('./plugins/lazy.mjs'));"
+        }
+      ]
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "component",
+      "interface",
+      "datastore",
+      "channel",
+      "ingress",
+      "external_endpoint"
+    ],
+    "families": [
+      "registers",
+      "serves",
+      "calls",
+      "routes",
+      "configured_endpoint",
+      "imports",
+      "reads",
+      "writes",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "component",
+        "name": "express-svc/routes/factory.js:r",
+        "reason": "A router built inside a function body is not a module-level system.",
+        "cite": [
+          {
+            "path": "express-svc/routes/factory.js",
+            "lines": [
+              4,
+              4
+            ],
+            "text": "  const r = Router();"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "fastify-svc/plugins/lazy.mjs:lazy",
+        "reason": "Only reached through a dynamic import, which is not followed.",
+        "cite": [
+          {
+            "path": "fastify-svc/plugins/lazy.mjs",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "export default async function lazy(fastify) {"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/made",
+        "reason": "A prefix never names a system.",
+        "cite": [
+          {
+            "path": "express-svc/server.js",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "app.use('/made', makeRouter());"
+          }
+        ]
+      }
+    ],
+    "relations": [],
+    "text": []
+  }
+}

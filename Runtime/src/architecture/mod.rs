@@ -18,6 +18,7 @@ pub mod jobs;
 pub mod lexical;
 pub mod model;
 pub mod nextjs;
+pub mod nodehttp;
 pub mod packages;
 pub mod python;
 pub mod store;

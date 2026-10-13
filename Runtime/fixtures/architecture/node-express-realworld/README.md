@@ -7,7 +7,7 @@ gothinkster/node-express-realworld-example-app, pinned at
 **License:** MIT, as `package.json:4` declares (`"license": "MIT"`). The
 repository has no license file at this commit.
 
-**Scope:** `declarations`, written for SM06.0 and SM06.1. It covers the package,
+**Scope:** `full` (it was `declarations`, written for SM06.0 and SM06.1; SM14.2 below adds the Express facts). It covers the package,
 its scripts and workspaces. Routes, Prisma, datastores and clients wait for
 SM14, which needs its own full-scope oracle written from source review.
 
@@ -159,3 +159,30 @@ expected entities, kinds, parents, `unresolved` codes and citations hold.
 - **Open (producer question, not an oracle fact):** a root package cannot own
   `""` (reserved for the repository), so SM06.1 must choose its `owned_paths`
   explicitly; the oracle does not compare them.
+
+## SM14.2 — Express registration
+
+Written from `src/main.ts`, `src/app/routes/routes.ts`, the four
+`*.controller.ts` files and `auth/auth.ts` at the pinned commit.
+
+- **Components** (children of the package), named `<file>:<binding>`:
+  - the app `src/main.ts:app`, from `express()`;
+  - the anonymous router `routes.ts:default`, exported by default;
+  - `routes.ts:api`;
+  - the four controllers' `router`s.
+- **Registrations** (`registers`):
+  - app → `routes.ts:default`, from `app.use(routes)` with no prefix. `routes`
+    is the default import of `./app/routes/routes`.
+  - `routes.ts:default` → `api`, with label `/api`.
+  - `api` → each controller router, through `.use(controller)`. Each is a
+    default import.
+- **Endpoints** (`router.get('/tags', …)` and the like) belong to their
+  router's detail, as FastAPI's do in SM11. They are not separate entities.
+- **Withheld:**
+  - `express.static(__dirname + '/assets')`: `__dirname` is the build output at
+    run time. It gets a `static_root_unresolved` note, and `serves` is
+    forbidden.
+  - `auth.optional`/`auth.required` (express-jwt) and `cors()` are middleware,
+    not routers, and are forbidden as components.
+- **Forbidden text:** `superSecret`, the committed JWT secret fallback.
+

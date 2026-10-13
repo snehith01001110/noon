@@ -509,7 +509,8 @@ fn app(
     let files: Vec<&[u8]> = inventory
         .entries
         .iter()
-        .filter(|e| matches!(e.kind, Kind::Regular { .. }))
+        // The cheap prefix check first: the nested-package check is per package.
+        .filter(|e| matches!(e.kind, Kind::Regular { .. }) && e.path.starts_with(prefix.as_slice()))
         .filter(|e| !nested.iter().any(|d| inside(&e.path, d)))
         .filter_map(|e| e.path.strip_prefix(prefix.as_slice()))
         .filter(|rel| !rel.split(|b| *b == b'/').any(|p| p == b"node_modules"))
