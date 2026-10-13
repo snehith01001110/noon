@@ -104,7 +104,8 @@ class ArchitectureWorkerTests(unittest.TestCase):
         publication = self.read_publication('1.structure.json')
         self.assertEqual((publication['schema'], publication['tier'], publication['generation']), ('atlas.architecture-publication', 'structure', 1))
         self.assertEqual(publication['project_id'], self.project)
-        self.assertEqual([e['kind'] for e in publication['entities']], ['repository'])
+        # The repository and its fallback source group (SM06.0) for the root README.
+        self.assertEqual(sorted(e['kind'] for e in publication['entities']), ['repository', 'source_group'])
         self.assertEqual(publication['entities'][0]['name'], 'project with spaces')
         notes = [n['code'] for n in publication['coverage'][0]['notes']]
         self.assertIn('ignore_rule_repository_local', notes)

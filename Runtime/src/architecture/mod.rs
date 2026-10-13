@@ -14,6 +14,7 @@ pub mod jobs;
 pub mod lexical;
 pub mod model;
 pub mod store;
+pub mod structure;
 pub mod text;
 pub mod validate;
 pub mod worker;
