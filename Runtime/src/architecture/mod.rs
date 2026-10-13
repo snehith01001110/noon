@@ -15,6 +15,7 @@ pub mod evidence;
 pub mod files;
 pub mod inventory;
 pub mod jobs;
+pub mod launch;
 pub mod lexical;
 pub mod model;
 pub mod nextjs;

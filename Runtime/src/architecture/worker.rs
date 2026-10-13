@@ -304,12 +304,21 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     };
     let client = super::webclient::declarations(inventory, client_budget, &known, &images, &python);
     let spent_client = spent(&client);
-    let imports_budget = super::packages::Budget {
+    let launch_budget = super::packages::Budget {
         entities: client_budget.entities.saturating_sub(client.entities.len()),
         relations: client_budget
             .relations
             .saturating_sub(client.relations.len()),
         bytes: client_budget.bytes.saturating_sub(spent_client),
+    };
+    let launch = super::launch::declarations(inventory, launch_budget, structure);
+    let spent_launch = spent(&launch);
+    let imports_budget = super::packages::Budget {
+        entities: launch_budget.entities.saturating_sub(launch.entities.len()),
+        relations: launch_budget
+            .relations
+            .saturating_sub(launch.relations.len()),
+        bytes: launch_budget.bytes.saturating_sub(spent_launch),
     };
     // Imports join each file's owner among every entity published so far.
     let owners: Vec<Entity> = known
@@ -332,7 +341,7 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
                     .then(|| format!("the publication would be {size} bytes"))
             })
     };
-    let code = vec![python, web, node, client];
+    let code = vec![python, web, node, client, launch];
     let mut sets = vec![deployment.clone()];
     sets.extend(code.iter().cloned());
     sets.push(imports);
@@ -401,7 +410,7 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 8] = [
+    let versions: [(&'static str, u64); 9] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
         (super::python::BINDING, super::python::VERSION),
@@ -410,6 +419,7 @@ fn extend(
         (super::nodehttp::FASTIFY, super::nodehttp::VERSION),
         (super::webclient::ADAPTER, super::webclient::VERSION),
         (super::webimports::ADAPTER, super::webimports::VERSION),
+        (super::launch::ADAPTER, super::launch::VERSION),
     ];
     let mut known: std::collections::BTreeSet<String> =
         p.evidence.iter().map(|e| e.id.clone()).collect();

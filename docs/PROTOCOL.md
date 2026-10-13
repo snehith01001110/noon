@@ -1480,6 +1480,61 @@ and static local resolution" above) in an architecture mode.
   Python, Swift, Rust, Go), then everything else. Large binaries cannot crowd
   out sources, up to the 25 MiB total.
 
+**Process launches (SM15, adapter `process_launch`, full tier).** A `launches`
+relation needs every link of one chain in Swift source:
+1. **The lookup:** a constant binding of a literal auxiliary-executable lookup,
+   `guard let x = Bundle.main.url(forAuxiliaryExecutable: "name")` or
+   `let x = …`. In a guard with several bindings, it is the `let x =` right
+   before that lookup. Interpolated or escaped literals do not count.
+2. **The launch:** later in the same statement list, with `x` never rebound
+   there, one of:
+   - `p.executableURL = x` and `p.run()` on a local `let p = Process()`. `p`
+     must be bound once there and assigned once.
+   - `T(label: x, …)`, where `T` is declared exactly once and has exactly one
+     initializer with the call's labels. That initializer must set the
+     `executableURL` of one `Process()` exactly once, from a parameter it
+     never rebinds, and run it. The `Process()` is either:
+     - `self.p`, a stored property;
+     - `p`, a local bound once in the initializer, or else the property.
+
+   **Rebindings:** these all count: `let`/`var`, optional bindings, any name in
+   a pattern (tuples, `case let`, `for`), closure and function parameters, and
+   capture-list names.
+
+   **Uniqueness of `T`:** one linear pass over the text of every Swift file
+   counts each name after `class`, `struct`, `actor`, `enum`, `protocol`,
+   `typealias`, `func`, `let` or `var`, and after `extension`. The counts must
+   equal what was parsed: one declaration, and every extension read. Names
+   over 256 bytes, or a Swift file not kept, withhold the claim.
+3. **The target:** exactly one declared Cargo binary named `name`. A binary's
+   name is the executable it produces.
+4. **The source:** exactly one target compiling the file: an Xcode target
+   through its Sources phase or a synchronized folder, or a SwiftPM target by
+   its folder. Any of these makes the file uncertain, which withholds the
+   claim:
+   - a synchronized folder with exceptions or explicit file types;
+   - a SwiftPM manifest that names `exclude` or `sources`, or has versioned
+     siblings.
+
+**What it records:**
+- **The proof** cites each link: the lookup, the call, the initializer, the
+  process, `executableURL`, `run()`, the target membership and the binary's
+  declaration.
+- **Syntax errors:** a file with one elsewhere is still read; the lookup's
+  statement list and the initializer's type declaration must be error-free.
+- **Withheld, with notes:** `launch_unresolved` (no chain followed),
+  `launch_target_unresolved` (no or several binaries), `launch_source_unresolved`
+  (no or several compiling targets).
+- **Bounds:** 32 MiB of Swift parsed; 200,000 nodes per file, which also
+  covers the initializer checks; 256 lookups; 4 million nodes walked following
+  them; 500,000 membership steps, with duplicate list entries removed. Past
+  the membership cap, no launch is claimed.
+
+**Script phases (the `xcode` adapter, since SM15):** every shell-script build
+phase carries a `scripted_build_unresolved` note with itself as the subject.
+The phase runs a script Atlas does not analyze, so what it builds or embeds at
+its declared outputs stays unresolved.
+
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
 - `notes` hold at most 64 entries and are unique. Each is
