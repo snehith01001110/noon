@@ -655,7 +655,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
     PASS.
   - **Checkpoint B:** automated work complete.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM14.1 implemented and integrated (merge `MERGE_SM14_1`).
+- 2026-10-13 — SM14.1 implemented and integrated (merge `98c2247`).
   - **Built:** Next.js routes.
   - **Review:** a light review and its confirmation; the confirmation was
     PASS.
