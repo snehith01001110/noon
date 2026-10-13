@@ -64,7 +64,7 @@ updated.
 
 | Check | Result |
 | --- | --- |
-| `cargo test` | 197 passed (after the repairs) |
+| `cargo test` | 199 passed (after both repair rounds) |
 | `cargo clippy -D warnings`, `cargo fmt` | Clean |
 | New unit tests | Pass: globs and ranges, JSON member spans, an end-to-end workspace fixture, byte-exact citations, determinism |
 | Oracle runner, `--ticket SM06.1 --corpus …` | 17 passed, 0 failed, 1 skipped (`raw-paths`: APFS) |
@@ -126,6 +126,32 @@ Also fixed:
 - `[project]` must be a table.
 
 New tests replay the reviewer's repros. The hostile manifests publish in 0.75 s.
+
+**Confirmation round 1** found two more majors, now repaired:
+1. **Hostile inputs could still time out the tier, and a timeout has no
+   fallback.** Two causes:
+   - line numbers rescanned the manifest for every evidence record;
+   - TOML key lookups rescanned the file;
+   - total glob work was unbounded.
+
+   Repairs:
+   - A cached newline index (binary search) and a one-pass TOML key index.
+   - Glob runs of `**` collapse to one, patterns are capped at 64 segments, and a
+     global glob-work budget stops with an `analysis_budget` note.
+   - The reviewer's 1 MiB manifest (25,000 scripts and 40,000 `file:`
+     dependencies) and the 256 deep-pattern case together take 1.9 s in debug.
+     Before, each timed out at 120 s.
+2. **The 48 MiB fallback dropped every package from a large monorepo.**
+   - Declarations now get a budget of entities, relations and canonical bytes:
+     what the source groups leave of the decode limits and the 48 MiB budget.
+   - Records go in by value: every package (npm, then Python), then
+     references, then scripts.
+   - Evidence is created only when its record is accepted, and a relation needs
+     both endpoints.
+   - A tight budget therefore trims scripts and keeps every package (unit test).
+     The all-or-nothing fallback remains only as a last resort.
+
+Also fixed: the fallback note passes the same text check as every other note.
 
 ## Limits
 

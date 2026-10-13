@@ -330,18 +330,36 @@ fn assemble(
     }
     let paths: Vec<Vec<u8>> = inventory.entries.iter().map(|e| e.path.clone()).collect();
     let groups = super::structure::source_groups(&input.project_id, REPOSITORY_ID, &paths)?;
+    // Declarations get what the source groups leave of the decode limits and the
+    // byte budget, minus a margin for the envelope and coverage.
     let declarations = if with_declarations {
-        super::packages::declarations(inventory)
+        let group_bytes: usize = groups
+            .entities
+            .iter()
+            .map(|e| canonical::entity(e, true).bytes().len())
+            .sum::<usize>()
+            + groups
+                .relations
+                .iter()
+                .map(|r| canonical::relation(r, true).bytes().len())
+                .sum::<usize>();
+        let budget = super::packages::Budget {
+            entities: MAX_ENTITIES.saturating_sub(groups.entities.len() + 1),
+            relations: MAX_RELATIONS.saturating_sub(groups.relations.len()),
+            bytes: PUBLICATION_BUDGET.saturating_sub(group_bytes + 1024 * 1024),
+        };
+        super::packages::declarations(inventory, budget)
     } else {
         Default::default()
     };
     if let Some(reason) = omitted {
         notes.push(note(
             "analysis_budget",
-            redact(&sanitize_text(
-                format!("Package declarations are not shown: {reason}").as_bytes(),
+            super::packages::text(
+                &format!("Package declarations are not shown: {reason}"),
                 512,
-            )),
+                "Package declarations are not shown.",
+            ),
         ));
     }
     notes.extend(groups.notes);
