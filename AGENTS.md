@@ -12,7 +12,7 @@ Two October 12 plan reviews are delivered. The authoritative plan is
 with verified ground truth; the [first review](docs/REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md)
 and [handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md) are historical context. Do not
 repeat either review. SM00 is complete at `2d6b37a`. SM01 (`a7d1305`), SM02
-(`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`), SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`), SM06.3 (`b0a8fbe`), SM07 (`86e9341`), SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`), SM09 (`07002ad`), SM10.1 (`a453e29`), SM10.2 (`f109062`) SM11 (`62fe9de`), SM12 (`07bb71a`), SM13 (SM13.1 `72d9e2a`, SM13.2 `edbab80`) SM14.1 (`98c2247`), SM14.2 (`2260b94`), SM14.3 (`13d87a9`) and SM14.4 (`MERGE_SM14_4`) are complete (Checkpoints A and B automated work, and SM14 of Checkpoint C; the user's map acceptance is pending). Continue with SM15 under the plan's **Claude Opus 5.5 / high** tags
+(`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`), SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`), SM06.3 (`b0a8fbe`), SM07 (`86e9341`), SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`), SM09 (`07002ad`), SM10.1 (`a453e29`), SM10.2 (`f109062`) SM11 (`62fe9de`), SM12 (`07bb71a`), SM13 (SM13.1 `72d9e2a`, SM13.2 `edbab80`) SM14.1 (`98c2247`), SM14.2 (`2260b94`), SM14.3 (`13d87a9`) and SM14.4 (`28f3834`) are complete (Checkpoints A and B automated work, and SM14 of Checkpoint C; the user's map acceptance is pending). Continue with SM15 under the plan's **Claude Opus 5.5 / high** tags
 (implementation and fresh independent review; this supersedes the Sol tags for
 map work only) and the release-first rules below. The user has answered the
 plan's product questions; the map is redesigned in place, the legacy editor is
