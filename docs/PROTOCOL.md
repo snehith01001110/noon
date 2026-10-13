@@ -809,9 +809,15 @@ included.
   `{tier, status, output?, sha256?, head?, index_sha256?, stats?}`.
   - `status` is `ok` (with every field) or `repository_changing` (with no
     other field).
-  - As of SM04 only the structure tier exists. It holds the repository entity
-    and inventory coverage notes (`ignore_rule_repository_local`,
-    `excluded_input`, `oversized_input`, `analysis_budget`).
+  - The structure tier holds the repository entity, inventory coverage notes
+    (`ignore_rule_repository_local`, `excluded_input`, `oversized_input`,
+    `analysis_budget`), source groups and package declarations (SM06).
+  - **Full tier (SM10.1):** after the structure line, the worker writes the full
+    tier as `<output_dir>/.<generation>.<run_id>.full.pending` and prints its
+    line. The full tier holds every structure record plus deployment declarations
+    (`compose`, with `catalog` technology). If they would make it invalid, exceed
+    a decode limit or the byte budget, it is published without them and a
+    `compose` coverage note says why.
 - **Budget:** the worker applies a deterministic canonical-byte budget of
   48 MiB per tier. It omits records in canonical omission order and adds a
   `budget_omitted` coverage note, so an over-limit publication is never
@@ -827,8 +833,10 @@ included.
 - **Deadline:** the control loop enforces it; the profile default is 120 s.
   Shutdown kills every worker.
 - **Verification:** a reader thread verifies the output off the control loop:
-  - exactly one well-formed status line;
-  - the expected file name;
+  - one well-formed structure status line, optionally followed by one full-tier
+    line from the same capture (same HEAD and index digest, the full staging name,
+    the same `input_fingerprint`);
+  - the expected file names;
   - the checksum;
   - full validation;
   - a matching `generation` and `project_id`;
@@ -840,6 +848,10 @@ included.
   - `repository_changing` is retried up to 3 attempts, 250 ms apart.
   - A crash, a malformed status, an invalid file or a timeout fails the run. Any
     file of that generation is removed.
+  - A worker that ends after a valid structure line but before the full line
+    publishes the structure tier only; the retained full tier stays at its older
+    generation, so `read`'s default tier is then `structure`. A full line that
+    is present but does not verify fails the whole run.
   - A report for a generation that is no longer running is discarded, along
     with its files.
   - The newest two generations are kept.
@@ -1026,8 +1038,11 @@ location; claims live in proof steps.
   `swiftpm`, `xcode`, `npm`, `python`, `go`, `dockerfile`, `traefik`.
 - `inputs` are paths in declared merge order: not sorted, unique, at most 64.
   For example, Compose's default context is the first of `compose.yaml`,
-  `compose.yml`, `docker-compose.yaml` and `docker-compose.yml`, then its
-  `*.override.*`. Other Compose files are separate, unpaired contexts.
+  `compose.yml`, `docker-compose.yml` and `docker-compose.yaml` (Compose's own
+  lookup order), then the first of `compose.override.yml`,
+  `compose.override.yaml`, `docker-compose.override.yml` and
+  `docker-compose.override.yaml`. Other Compose files are separate, unpaired
+  contexts.
 - `profiles` are active profile names, matching `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`.
   At most 16, sorted and unique. The default context has none.
 - `parent_id` nests contexts, for example Skaffold → Kustomize. It must be
@@ -1037,6 +1052,50 @@ location; claims live in proof steps.
   args.
 - At most one `is_default` per `(kind, parent_id)`. A second default is
   `invalid_value`.
+
+**Compose adapter (SM10.1).**
+- **Contexts:** per directory, a default context of the first default file
+  plus the first override file, in the order above; every other
+  `compose.*.y(a)ml` or `docker-compose.*.y(a)ml` file is its own context. Only
+  the first directory in path order with a default file has `is_default: true`,
+  and it keeps that claim even when its file cannot be read. Each profile declared there is a further
+  context with `profiles: [p]`: the profile-less services plus that profile's.
+- **Merge subset (override onto base):**
+  - `image`, `container_name`, `network_mode` and `profiles` replace;
+  - `ports` append, without repeating an entry;
+  - `environment` merges by name, and the later value wins;
+  - `depends_on` and `networks` merge by name;
+  - `!reset` and `!override` apply;
+  - `extends` and `include` are not followed, and are noted.
+- **Entities:**
+  - Services are homed in their context.
+  - Published `ports` are `ingress` under their service (a `contains` relation
+    and an occurrence parent), named as written; the long syntax is
+    `[ip:]published:target[/protocol]`.
+- **Relations:**
+  - `depends_on` is `starts_after`, with the condition as `label`.
+  - An environment value is a `configured_endpoint` (label: the variable name,
+    protocol: the URL scheme) only when its literal host names exactly one other
+    service of the context on a shared network (service name, `container_name`
+    or a network alias). More than one gives an `ambiguous_host` note; an
+    interpolated host gives an `unresolved_destination` note.
+  - A bare value counts only under an address-like variable name (`*_HOST`,
+    `*_URL`, `*_ADDR`, …). A list of hosts (with a comma or whitespace) names no
+    single destination.
+  - `network_mode` services are not resolved.
+- **Never read or substituted:** interpolation (`${VAR:-default}` stays
+  symbolic), `env_file` and `.env` files. Values never enter the publication.
+- **Bounds:**
+  - Files over 1 MiB, nesting deeper than 64, more than 200,000 nodes, or more
+    than 50,000 nodes or 4 MiB of text copied for anchors and aliases withhold
+    that file, and with it its context, with a note. Parsing is linear in the
+    input.
+  - A malformed service, field or entry withholds only that claim.
+- **Catalog (`catalog.rs`, version 1):** exact image repositories after Docker
+  Hub normalization: `postgres`, `mysql`, `mongo` and `redis` give a
+  `datastore`; `traefik`, `adminer`, `mailpit`/`axllent/mailpit`, `rabbitmq`,
+  `nats` and `kafka`/`apache/kafka` give an `application` with that technology.
+  Any other image is a `reference` only.
 
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.

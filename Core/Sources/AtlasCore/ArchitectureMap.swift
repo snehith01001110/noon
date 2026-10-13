@@ -445,6 +445,9 @@ public struct ArchitectureEntityDetails: Equatable, Sendable {
     /// "What it is": kind and basis.
     public let basis: String
     public let contextName: String?
+    /// The declared identity: a catalog technology with its basis, or the
+    /// declared image or package reference the catalog does not list.
+    public let identity: [String]
     public let ownedPaths: [String]
     public let unresolved: String?
     /// "Contains", in canonical order (bounded; `childCount` is the total).
@@ -541,10 +544,25 @@ extension ArchitectureProjection {
             path.isEmpty ? "(repository root)" : (try? ArchitectureText.decodePath(path, allowRoot: true)).map { String(decoding: $0, as: UTF8.self) } ?? path
         }
         return ArchitectureEntityDetails(
-            entity: entity, basis: basis(entity), contextName: entity.contextID.flatMap { contexts[$0]?.name }, ownedPaths: paths,
+            entity: entity, basis: basis(entity), contextName: entity.contextID.flatMap { contexts[$0]?.name },
+            identity: Self.identity(entity), ownedPaths: paths,
             unresolved: entity.unresolved.map(Self.unresolvedText),
             children: children.prefix(childLimit).map { ArchitecturePreviewRow(entityID: $0.id, name: $0.name, kind: $0.kind) },
             childCount: children.count, relations: relations, proof: proofItems(entity.proof))
+    }
+
+    /// "PostgreSQL, matched by image repository postgres", or "Image or package
+    /// reference backend:latest (not in the technology catalog)".
+    static func identity(_ entity: ArchitectureEntity) -> [String] {
+        var lines: [String] = []
+        if let technology = entity.technology {
+            let basis = technology.basisKind == .imageRepository ? "image repository" : "package"
+            lines.append("\(technology.label), matched by \(basis) \(technology.basisKey)")
+        }
+        if let reference = entity.reference {
+            lines.append("Reference \(reference) (not in the technology catalog)")
+        }
+        return lines
     }
 
     /// Inspector content for a scene edge: every member relation and its proof.

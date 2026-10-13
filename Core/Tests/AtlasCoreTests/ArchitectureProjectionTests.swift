@@ -336,3 +336,42 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     _ = try SceneValidator.validate(scene.input)
     #expect(scene.ports.isEmpty && scene.edges.map { "\($0.sourceNode)→\($0.targetNode)" } == ["test:k→test:z"])
 }
+
+/// SM10.1: the runtime's own FastAPI full tier (Compose only; routes, packaging and
+/// registration arrive in SM10.2 and SM11).
+@Test func runtimeComposeTierGivesTheSixServiceOverview() throws {
+    let p = try publication("fastapi-compose.full")
+    let projection = ArchitectureProjection(p)
+    let request = ArchitectureSceneRequest.initialOverview(p)
+    let compose = p.contexts.filter { $0.kind == .compose }
+    #expect(request.contextID == compose.first { $0.isDefault }?.id)
+    #expect(Set(compose.map(\.name)) == ["compose.yml + compose.override.yml", "compose.deploy.yml"])
+    let scene = projection.scene(request)
+    let n = names(scene, projection)
+    #expect(Set(scene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend", "mailpit", "playwright"])
+    _ = try SceneValidator.validate(scene.input)
+    let db = try #require(scene.cards.first { $0.title == "db" })
+    #expect(db.basis == "Datastore · PostgreSQL" && db.sizeBin == .datastore)
+    #expect(try #require(scene.cards.first { $0.title == "proxy" }).markers.map(\.name) == ["8090:8080", "80:80"])
+    #expect(try #require(scene.cards.first { $0.title == "mailpit" }).markers.map(\.name) == ["1025:1025", "8025:8025"])
+    let edges = Set(scene.edges.map { "\(n[$0.sourceNode]!) \($0.family.rawValue) \(n[$0.targetNode]!)" })
+    #expect(edges == [
+        "backend configured_endpoint db", "backend configured_endpoint mailpit",
+        "playwright configured_endpoint backend", "playwright configured_endpoint mailpit",
+    ])
+    let playwright = try #require(scene.edges.first { n[$0.sourceNode] == "playwright" && n[$0.targetNode] == "backend" })
+    #expect(playwright.members.count == 2 && playwright.label == "PLAYWRIGHT_BASE_URL, VITE_API_URL")
+    let dependency = projection.scene(ArchitectureSceneRequest(contextID: request.contextID, lens: .dependency))
+    #expect(dependency.edges.allSatisfy { $0.family == .startsAfter } && dependency.edges.count == 4)
+    // The deploy file is its own context: four image-less applications, no arrows.
+    let deploy = try #require(compose.first { !$0.isDefault })
+    let deployScene = projection.scene(ArchitectureSceneRequest(contextID: deploy.id))
+    #expect(Set(deployScene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend"])
+    #expect(deployScene.cards.allSatisfy { $0.kind == .application } && deployScene.edges.isEmpty)
+    // The inspector shows the catalog basis, or the reference the catalog lacks.
+    let dbDetails = try #require(projection.details(entity: db.entityID, request: request))
+    #expect(dbDetails.identity == ["PostgreSQL, matched by image repository postgres"])
+    let backend = try #require(scene.cards.first { $0.title == "backend" })
+    #expect(try #require(projection.details(entity: backend.entityID, request: request)).identity
+        == ["Reference backend:latest (not in the technology catalog)"])
+}

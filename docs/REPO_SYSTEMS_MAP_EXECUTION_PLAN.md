@@ -927,7 +927,14 @@ continuity in the existing shell tests).
 
 #### SM10 — Deployment declarations
 
-##### SM10.1 — Compose contexts, symbolic interpolation and the technology catalog
+##### SM10.1 — Compose contexts, symbolic interpolation and the technology catalog — **complete**
+
+Delivered October 13 ([handoff](SM10_1_COMPOSE_HANDOFF.md)):
+- **Compose:** contexts and profiles, the catalog, ingress, ordering, and
+  same-network endpoints.
+- **Full tier:** worker output and runtime verification.
+- **YAML:** pinned `yaml-rust2` 0.13.0 behind a bounded tree.
+
 
 **Result:** the FastAPI map shows its six default-context services, published
 ports as ingress, configured endpoints resolved only to same-context services
