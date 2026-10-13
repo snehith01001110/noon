@@ -408,18 +408,26 @@ public struct ArchitectureProjection: Sendable {
             children = Array(children.prefix(ArchitectureScene.maxCards))
         }
         let childSet = Set(children)
-        // Inside: the focus and its in-scope descendants, each mapped to its visible
-        // child (or to the focus itself).
+        // Inside: the focus and every member whose scene-parent chain reaches it,
+        // through out-of-scope containers too (as the overview's card owners do),
+        // mapped to the visible child on that path, or to the focus itself.
         var inside = [String: String]()
         inside[focus] = focus
-        for child in scope.children[focus] ?? [] {
-            var stack = [child]
-            while let id = stack.popLast() {
-                if inside[id] == nil {
-                    inside[id] = childSet.contains(child) ? child : focus
-                    stack.append(contentsOf: scope.children[id] ?? [])
-                }
+        var below = [String: String](), outside = Set<String>()
+        for id in scope.members where id != focus {
+            var path = [id], current = id, seen: Set<String> = [id], result: String?
+            while true {
+                guard let p = scope.parent[current], seen.insert(p).inserted else { break }
+                if p == focus { result = current; break }
+                if let known = below[p] { result = known; break }
+                if outside.contains(p) { break }
+                path.append(p)
+                current = p
             }
+            for node in path {
+                if let result { below[node] = result } else { outside.insert(node) }
+            }
+            if let result { inside[id] = childSet.contains(result) ? result : focus }
         }
         // A far end is shown as the child of its lowest common ancestor with the
         // focus, so a sibling stays a sibling; with no common ancestor, as its
@@ -458,7 +466,8 @@ public struct ArchitectureProjection: Sendable {
             default: break
             }
         }
-        var externalIDs = directions.keys.filter { $0 != focus }.sorted(by: SceneOrder.precedes)
+        // A port is never something drawn inside the group.
+        var externalIDs = directions.keys.filter { inside[$0] == nil && !childSet.contains($0) }.sorted(by: SceneOrder.precedes)
         var omittedPorts: [String] = []
         if externalIDs.count > ArchitectureScene.maxBoundaryPorts {
             omittedPorts = Array(externalIDs.dropFirst(ArchitectureScene.maxBoundaryPorts))

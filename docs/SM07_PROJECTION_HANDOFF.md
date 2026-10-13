@@ -172,6 +172,21 @@ repaired. It confirmed:
      - SM05 `children` follows the same amended rule, with a new Rust test
        (`no_scene_context_is_the_whole_repository`).
 
+**Confirmation round 1** (`4b5e367`):
+- **Confirmed fixed:** M1–M3 and the performance minors. Release timings:
+  0.70 s for the wide case, down from 2.07 s; 0.24 s for the deep chain, down
+  from 4.0 s. PROTOCOL and SM05 `children` agree.
+- **One new major:** focus scenes built "inside" from in-scope children only,
+  while the overview walks through out-of-scope containers.
+  - A service bound to a package that occurs only in another context lost its
+    relation in the focus scene.
+  - Another valid shape gave a duplicate card/port ID.
+- **Repair:**
+  - "Inside" follows each member's scene-parent chain through out-of-scope
+    containers, to the visible child on that path or to the focus.
+  - Ports are never emitted for anything inside.
+  - New test: `focusReachesDescendantsUnderOutOfScopeContainers`.
+
 Minor findings also addressed:
 - Label bins are measured only for the edges kept, with one font per scene.
 - System ancestry is memoized.
@@ -188,7 +203,7 @@ New tests:
 - long IDs.
 
 After the repairs:
-- Projection tests: 13.
+- Projection tests: 14.
 - Full Core: 186 passed.
 - Rust: 208 passed; clippy clean. The protocol suite passes.
 - Cross-process: 392 files identical.

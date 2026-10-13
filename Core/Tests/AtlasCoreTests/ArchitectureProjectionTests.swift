@@ -309,3 +309,30 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(card.nodeID.hasPrefix("scene-node:") && card.nodeID.utf8.count < 64)
     #expect(scene.edges.first?.targetNode == card.nodeID)
 }
+
+@Test func focusReachesDescendantsUnderOutOfScopeContainers() throws {
+    // A service bound to a package that occurs only in another context.
+    let package = synthetic(
+        [entity("test:backend", .application, home: "test:compose"), entity("test:pkg", .library), entity("test:engine", .component),
+         entity("test:db", .datastore, home: "test:compose")],
+        [relation(.contains, "test:backend", "test:pkg"), relation(.contains, "test:pkg", "test:engine"), relation(.calls, "test:engine", "test:db")],
+        contexts: [context("test:compose"), context("test:python")],
+        occurrences: [occurrence("test:pkg", in: "test:python")])
+    let overview = package.scene(ArchitectureSceneRequest(contextID: "test:compose"))
+    #expect(overview.edges.map { "\($0.sourceNode)→\($0.targetNode)" } == ["test:backend→test:db"])
+    let focus = package.scene(ArchitectureSceneRequest(focus: "test:backend"))
+    _ = try SceneValidator.validate(focus.input)
+    #expect(focus.ports.map(\.entityID) == ["test:db"], "the overview's edge is in the focus scene too")
+    #expect(focus.edges.contains { $0.family == .calls && $0.targetNode == "test:db" })
+    // A member below an out-of-scope container below a visible child stays inside it.
+    let nested = synthetic(
+        [entity("test:f", .library), entity("test:k", .component), entity("test:y", .component), entity("test:x", .component),
+         entity("test:z", .component)],
+        [relation(.contains, "test:f", "test:k"), relation(.contains, "test:k", "test:y"), relation(.contains, "test:y", "test:x"),
+         relation(.contains, "test:f", "test:z"), relation(.calls, "test:x", "test:z")],
+        contexts: [context("test:ctx"), context("test:other")],
+        occurrences: [occurrence("test:y", in: "test:other")])
+    let scene = nested.scene(ArchitectureSceneRequest(focus: "test:f", contextID: "test:ctx"))
+    _ = try SceneValidator.validate(scene.input)
+    #expect(scene.ports.isEmpty && scene.edges.map { "\($0.sourceNode)→\($0.targetNode)" } == ["test:k→test:z"])
+}
