@@ -187,6 +187,13 @@ Producers and oracles share these naming rules:
   lockfile. A root that only aggregates members (no main/module/exports/bin and
   no runtime `dependencies`) is the context, not a package entity. Its scripts
   are `build_step`s homed in that context with no parent.
+- **Root ownership:** a package at the repository root owns the root `""`
+  only when it has runtime facts:
+  - npm: runnable, main/module/exports/bin, or runtime `dependencies`;
+  - Python: any `[project]`.
+
+  A tooling-only root `package.json` (linters, scripts) owns just itself. Only a
+  package owning a directory gathers the source groups under it.
 - **npm package kind:** `application` when the package declares `bin`, or a
   `start`/`dev` script together with an app framework in `dependencies` (for
   example react/react-dom, next, express, @docusaurus/core) and no

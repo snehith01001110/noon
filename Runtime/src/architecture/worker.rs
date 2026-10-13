@@ -243,10 +243,38 @@ fn note(code: &str, message: String) -> Note {
 
 /// The structure tier as of SM04: the repository entity and inventory coverage.
 /// SM06 adds source groups and declarations.
+/// The structure tier. If declarations make the publication invalid, exceed a
+/// decode limit or the 48 MiB budget, it is published without them and says why;
+/// the repository's folders are always shown.
 pub fn structure_publication(
     input: &Input,
     inventory: &Inventory,
     limits: Limits,
+) -> Result<Publication> {
+    let full = assemble(input, inventory, limits, true, None)?;
+    let problem = super::validate::validate(&full)
+        .err()
+        .map(|e| e.to_string())
+        .or_else(|| super::validate::exceeds_limits(&full))
+        .or_else(|| {
+            let size = super::validate::encode_publication(&full).len();
+            (size > PUBLICATION_BUDGET).then(|| format!("the publication would be {size} bytes"))
+        });
+    match problem {
+        None => Ok(full),
+        Some(reason) => assemble(input, inventory, limits, false, Some(reason)),
+    }
+}
+
+/// Canonical bytes allowed per tier (PROTOCOL "Worker files").
+pub const PUBLICATION_BUDGET: usize = 48 * 1024 * 1024;
+
+fn assemble(
+    input: &Input,
+    inventory: &Inventory,
+    limits: Limits,
+    with_declarations: bool,
+    omitted: Option<String>,
 ) -> Result<Publication> {
     let profile = Versioned {
         id: input.profile.id.clone(),
@@ -302,7 +330,20 @@ pub fn structure_publication(
     }
     let paths: Vec<Vec<u8>> = inventory.entries.iter().map(|e| e.path.clone()).collect();
     let groups = super::structure::source_groups(&input.project_id, REPOSITORY_ID, &paths)?;
-    let declarations = super::packages::declarations(inventory);
+    let declarations = if with_declarations {
+        super::packages::declarations(inventory)
+    } else {
+        Default::default()
+    };
+    if let Some(reason) = omitted {
+        notes.push(note(
+            "analysis_budget",
+            redact(&sanitize_text(
+                format!("Package declarations are not shown: {reason}").as_bytes(),
+                512,
+            )),
+        ));
+    }
     notes.extend(groups.notes);
     // Canonical note order: (code, message, path, subject_id), absent first; at most 64.
     notes.sort_by(|a, b| {
@@ -878,6 +919,126 @@ mod tests {
             br#""name": "@m/ui""#
         );
         assert_eq!(publish(&root).0, bytes, "deterministic");
+    }
+
+    #[test]
+    fn hostile_manifests_never_fail_the_structure_tier() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        // A script name past the identifier limit.
+        write(
+            "long/package.json",
+            &format!(
+                r#"{{"name": "long", "main": "i.js", "scripts": {{"{}": "x"}}}}"#,
+                "s".repeat(3100)
+            ),
+        );
+        // More workspace roots than contexts allowed.
+        for i in 0..1001 {
+            write(&format!("ws{i:04}/package.json"), r#"{"workspaces": []}"#);
+        }
+        // An exponential-backtracking glob.
+        write(
+            "glob/package.json",
+            r#"{"private": true, "workspaces": ["*a*a*a*a*a*a*a*a*a*a*a*a*a*a*b"]}"#,
+        );
+        write(
+            &format!("glob/{}/package.json", "a".repeat(60)),
+            r#"{"name": "aaa"}"#,
+        );
+        let started = Instant::now();
+        let (bytes, _) = publish(&root);
+        assert!(
+            started.elapsed() < Duration::from_secs(60),
+            "{:?}",
+            started.elapsed()
+        );
+        let publication = crate::architecture::validate::decode_publication(&bytes).unwrap();
+        assert!(publication.contexts.len() <= 500);
+        let npm = publication
+            .coverage
+            .iter()
+            .find(|c| c.adapter == "npm")
+            .unwrap();
+        assert!(npm.notes.iter().any(|n| n.code == "analysis_budget"));
+        assert!(
+            publication
+                .entities
+                .iter()
+                .any(|e| e.id.starts_with("npm:h.")),
+            "the long script keeps a hashed ID"
+        );
+    }
+
+    #[test]
+    fn workspace_membership_is_by_whole_path_segments_and_tooling_roots_stay_small() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        write(
+            "apps/package.json",
+            r#"{"private": true, "workspaces": ["*"]}"#,
+        );
+        write("apps/web/package.json", r#"{"name": "web"}"#);
+        write("apps-legacy/package.json", r#"{"name": "legacy"}"#);
+        // A tooling-only root next to a Python project at the root.
+        write(
+            "package.json",
+            r#"{"name": "tooling", "private": true, "devDependencies": {"eslint": "9"}, "scripts": {"lint": "eslint ."}}"#,
+        );
+        write("pyproject.toml", "[project]\nname = \"My_Lib\"\n[tool.uv.sources]\nother-lib = { workspace = true }\n[tool.uv.workspace]\nmembers = [\"other\"]\n");
+        write("other/pyproject.toml", "[project]\nname = \"other_lib\"\n");
+        write("src/app/main.py", "print()\n");
+        let (bytes, _) = publish(&root);
+        let publication = crate::architecture::validate::decode_publication(&bytes).unwrap();
+        let entity = |name: &str| {
+            publication
+                .entities
+                .iter()
+                .find(|e| e.name == name)
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let legacy = entity("legacy");
+        assert!(
+            publication
+                .occurrences
+                .iter()
+                .all(|o| o.entity_id != legacy.id),
+            "apps-legacy is not in the apps workspace"
+        );
+        assert!(publication
+            .occurrences
+            .iter()
+            .any(|o| o.entity_id == entity("web").id));
+        let tooling = entity("tooling");
+        assert_eq!(
+            tooling.owned_paths,
+            [crate::architecture::text::encode_path(b"package.json")],
+            "a tooling-only root owns only itself"
+        );
+        assert!(publication
+            .relations
+            .iter()
+            .all(|r| !(r.family == Family::Contains
+                && r.source == tooling.id
+                && r.target.starts_with("structure:"))));
+        assert_eq!(entity("My_Lib").owned_paths, [String::new()]);
+        assert!(
+            publication
+                .relations
+                .iter()
+                .any(|r| r.family == Family::References
+                    && r.source == entity("My_Lib").id
+                    && r.target == entity("other_lib").id),
+            "PEP 503 names match"
+        );
     }
 
     #[test]

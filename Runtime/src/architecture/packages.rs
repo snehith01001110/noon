@@ -198,26 +198,60 @@ fn toml_line(source: &[u8], table: &str, key: &str) -> Option<(usize, usize)> {
     None
 }
 
+/// Records an adapter may add before it stops with an `analysis_budget` note;
+/// together they stay well inside the publication's decode limits.
+const MAX_DECLARED_ENTITIES: usize = 40_000;
+const MAX_DECLARED_RELATIONS: usize = 80_000;
+const MAX_DECLARED_CONTEXTS: usize = 500;
+const MAX_WORKSPACE_PATTERNS: usize = 256;
+const MAX_PATTERN_BYTES: usize = 1024;
+
+/// `<adapter>:<local>`, or a hashed local part when the key would exceed the
+/// identifier limit (a very long path or script name).
+fn record_id(adapter: &str, local: String) -> String {
+    let id = format!("{adapter}:{local}");
+    if id.len() <= super::text::MAX_ID_BYTES {
+        return id;
+    }
+    use sha2::{Digest, Sha256};
+    format!("{adapter}:h.{:x}", Sha256::digest(local.as_bytes()))
+}
+
 struct Builder<'a> {
     inventory: &'a Inventory,
     out: Declarations,
+    digests: BTreeMap<&'a [u8], [u8; 32]>,
+    evidence_ids: BTreeSet<String>,
+    relation_ids: BTreeSet<String>,
+    entity_ids: BTreeSet<String>,
+    budget_noted: BTreeSet<&'static str>,
 }
 
 impl Builder<'_> {
+    /// Whether one more record of this sort fits; notes the first refusal.
+    fn room(&mut self, adapter: &'static str, entities: bool) -> bool {
+        let fits = if entities {
+            self.out.entities.len() < MAX_DECLARED_ENTITIES
+        } else {
+            self.out.relations.len() < MAX_DECLARED_RELATIONS
+        };
+        if !fits && self.budget_noted.insert(adapter) {
+            self.note(
+                adapter,
+                "analysis_budget",
+                "Some declarations are not shown: the declaration budget is spent.".into(),
+                None,
+            );
+        }
+        fits
+    }
+
     /// Evidence for `[start, end)` of `path`, or path-only evidence.
     fn evidence(&mut self, path: &[u8], span: Option<(usize, usize)>) -> String {
-        let digest = self
-            .inventory
-            .entries
-            .iter()
-            .find(|e| e.path == path)
-            .and_then(|e| match &e.kind {
-                Kind::Regular { digest, .. } => Some(digest),
-                _ => None,
-            });
         let digest = format!(
             "sha256:{}",
-            digest
+            self.digests
+                .get(path)
                 .map(|d| d.iter().map(|b| format!("{b:02x}")).collect::<String>())
                 .unwrap_or_default()
         );
@@ -246,7 +280,7 @@ impl Builder<'_> {
         };
         evidence.id = canonical::evidence_id(&evidence);
         let id = evidence.id.clone();
-        if !self.out.evidence.iter().any(|e| e.id == id) {
+        if self.evidence_ids.insert(id.clone()) {
             self.out.evidence.push(evidence);
         }
         id
@@ -282,7 +316,7 @@ impl Builder<'_> {
             conditions,
         };
         r.id = canonical::relation_id(&r);
-        if !self.out.relations.iter().any(|x| x.id == r.id) {
+        if self.relation_ids.insert(r.id.clone()) {
             self.out.relations.push(r);
         }
     }
@@ -299,6 +333,7 @@ impl Builder<'_> {
         context: Option<String>,
         unresolved: Option<&str>,
     ) {
+        self.entity_ids.insert(id.clone());
         self.out.entities.push(Entity {
             id,
             kind,
@@ -327,7 +362,9 @@ impl Builder<'_> {
     }
 }
 
-/// Matches a workspace glob (`*` within one segment, `**` across segments).
+/// Matches a workspace glob (`*` within one segment, `**` across segments) in
+/// polynomial time: a two-pointer wildcard match per segment and a memoized walk
+/// over segments.
 fn glob(pattern: &[u8], path: &[u8]) -> bool {
     let pattern: Vec<&[u8]> = pattern
         .split(|b| *b == b'/')
@@ -335,24 +372,97 @@ fn glob(pattern: &[u8], path: &[u8]) -> bool {
         .collect();
     let path: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
     fn segment(p: &[u8], s: &[u8]) -> bool {
-        match p.iter().position(|b| *b == b'*') {
-            None => p == s,
-            Some(star) => {
-                let (prefix, rest) = (&p[..star], &p[star + 1..]);
-                s.starts_with(prefix)
-                    && (0..=s.len() - prefix.len()).any(|k| segment(rest, &s[prefix.len() + k..]))
+        let (mut i, mut j) = (0, 0);
+        let (mut star, mut mark) = (None, 0);
+        while j < s.len() {
+            if i < p.len() && p[i] != b'*' && p[i] == s[j] {
+                i += 1;
+                j += 1;
+            } else if i < p.len() && p[i] == b'*' {
+                star = Some(i);
+                mark = j;
+                i += 1;
+            } else if let Some(at) = star {
+                i = at + 1;
+                mark += 1;
+                j = mark;
+            } else {
+                return false;
             }
         }
+        p[i..].iter().all(|b| *b == b'*')
     }
-    fn walk(p: &[&[u8]], s: &[&[u8]]) -> bool {
-        match (p.first(), s.first()) {
-            (None, None) => true,
-            (Some(&b"**"), _) => walk(&p[1..], s) || (!s.is_empty() && walk(p, &s[1..])),
-            (Some(head), Some(first)) => segment(head, first) && walk(&p[1..], &s[1..]),
-            _ => false,
+    // matched[a][b]: pattern[a..] matches path[b..].
+    let mut matched = vec![vec![false; path.len() + 1]; pattern.len() + 1];
+    matched[pattern.len()][path.len()] = true;
+    for a in (0..pattern.len()).rev() {
+        for b in (0..=path.len()).rev() {
+            matched[a][b] = if pattern[a] == b"**" {
+                matched[a + 1][b] || (b < path.len() && matched[a][b + 1])
+            } else {
+                b < path.len() && segment(pattern[a], path[b]) && matched[a + 1][b + 1]
+            };
         }
     }
-    walk(&pattern, &path)
+    matched[0][0]
+}
+
+/// Workspace patterns, bounded in count and length.
+fn bounded_patterns(
+    b: &mut Builder,
+    adapter: &'static str,
+    patterns: Vec<String>,
+    manifest: &[u8],
+) -> Vec<String> {
+    let total = patterns.len();
+    let kept: Vec<String> = patterns
+        .into_iter()
+        .filter(|p| p.len() <= MAX_PATTERN_BYTES)
+        .take(MAX_WORKSPACE_PATTERNS)
+        .collect();
+    if kept.len() < total {
+        b.note(
+            adapter,
+            "analysis_budget",
+            format!(
+                "{} workspace patterns are too long or too many and are ignored.",
+                total - kept.len()
+            ),
+            Some(manifest),
+        );
+    }
+    kept
+}
+
+/// Whether `dir` lies strictly inside `root` (by whole path segments), and the
+/// path relative to it.
+fn inside<'d>(root: &[u8], dir: &'d [u8]) -> Option<&'d [u8]> {
+    if dir == root || !owns(root, dir) {
+        return None;
+    }
+    Some(if root.is_empty() {
+        dir
+    } else {
+        &dir[root.len() + 1..]
+    })
+}
+
+/// PEP 503 normalized project name.
+fn normalized(name: &str) -> String {
+    let mut out = String::new();
+    let mut separator = false;
+    for c in name.chars() {
+        if matches!(c, '-' | '_' | '.') {
+            separator = true;
+        } else {
+            if separator && !out.is_empty() {
+                out.push('-');
+            }
+            separator = false;
+            out.push(c.to_ascii_lowercase());
+        }
+    }
+    out
 }
 
 /// Whether a member's `version` satisfies a dependency range (`*`, exact, `^`, `~`,
@@ -404,15 +514,35 @@ struct NpmPackage {
     path: Vec<u8>,
     dir: Vec<u8>,
     json: Value,
-    spans: Vec<(Vec<String>, usize, usize)>,
+    /// Member spans by key path; the first occurrence of a repeated key wins.
+    spans: std::collections::HashMap<Vec<String>, (usize, usize)>,
+}
+
+fn span_index(
+    members: Vec<(Vec<String>, usize, usize)>,
+) -> std::collections::HashMap<Vec<String>, (usize, usize)> {
+    let mut index = std::collections::HashMap::new();
+    for (path, start, end) in members {
+        index.entry(path).or_insert((start, end));
+    }
+    index
 }
 
 impl NpmPackage {
     fn span(&self, keys: &[&str]) -> Option<(usize, usize)> {
         self.spans
-            .iter()
-            .find(|(p, _, _)| p.iter().map(String::as_str).eq(keys.iter().copied()))
-            .map(|(_, s, e)| (*s, *e))
+            .get(&keys.iter().map(|k| (*k).to_owned()).collect::<Vec<_>>())
+            .copied()
+    }
+    /// Facts that make a root package own the repository root: being runnable,
+    /// exporting an entry point, or having runtime dependencies. A tooling-only
+    /// root manifest (linters, scripts) owns just itself.
+    fn runtime(&self) -> bool {
+        self.application()
+            || ["main", "module", "exports", "bin"]
+                .iter()
+                .any(|k| self.has(k))
+            || !self.deps("dependencies").is_empty()
     }
     fn has(&self, key: &str) -> bool {
         self.json.get(key).is_some_and(|v| !v.is_null())
@@ -476,9 +606,22 @@ impl NpmPackage {
 
 /// Builds npm and Python declarations from the kept manifests.
 pub fn declarations(inventory: &Inventory) -> Declarations {
+    let digests = inventory
+        .entries
+        .iter()
+        .filter_map(|e| match &e.kind {
+            Kind::Regular { digest, .. } => Some((e.path.as_slice(), *digest)),
+            _ => None,
+        })
+        .collect();
     let mut b = Builder {
         inventory,
         out: Declarations::default(),
+        digests,
+        evidence_ids: BTreeSet::new(),
+        relation_ids: BTreeSet::new(),
+        entity_ids: BTreeSet::new(),
+        budget_noted: BTreeSet::new(),
     };
     npm(&mut b);
     python(&mut b);
@@ -501,7 +644,7 @@ fn npm(b: &mut Builder) {
                 path: path.clone(),
                 dir: parent_dir(path),
                 json,
-                spans: json_members(bytes),
+                spans: span_index(json_members(bytes)),
             }),
             _ => b.note(
                 "npm",
@@ -524,7 +667,11 @@ fn npm(b: &mut Builder) {
         );
     }
     let dirs: BTreeSet<Vec<u8>> = packages.iter().map(|p| p.dir.clone()).collect();
-    let pkg_id = |dir: &[u8]| format!("npm:pkg:{}", b64(dir));
+    let pkg_id = |dir: &[u8]| record_id("npm", format!("pkg:{}", b64(dir)));
+    let ws_id = |dir: &[u8]| record_id("npm", format!("ws:{}", b64(dir)));
+    let by_dir: BTreeMap<&[u8], &NpmPackage> =
+        packages.iter().map(|p| (p.dir.as_slice(), p)).collect();
+    let mut created: BTreeSet<String> = BTreeSet::new();
 
     // Workspaces: contexts and their members.
     let mut membership: BTreeMap<Vec<u8>, String> = BTreeMap::new(); // member dir → context id
@@ -532,9 +679,24 @@ fn npm(b: &mut Builder) {
     let mut workspace_names: BTreeMap<String, BTreeMap<String, (Vec<u8>, String)>> =
         BTreeMap::new();
     for package in packages.iter().filter(|p| p.workspaces().is_some()) {
-        let context_id = format!("npm:ws:{}", b64(&package.dir));
+        if b.out.contexts.len() >= MAX_DECLARED_CONTEXTS {
+            b.note(
+                "npm",
+                "analysis_budget",
+                "Further workspaces are not shown: too many workspace roots.".into(),
+                Some(&package.path),
+            );
+            break;
+        }
+        let context_id = ws_id(&package.dir);
         let mut members = BTreeSet::new();
-        for pattern in package.workspaces().unwrap_or_default() {
+        let patterns = bounded_patterns(
+            b,
+            "npm",
+            package.workspaces().unwrap_or_default(),
+            &package.path,
+        );
+        for pattern in patterns {
             let (negated, pattern) = match pattern.strip_prefix('!') {
                 Some(rest) => (true, rest.to_owned()),
                 None => (false, pattern),
@@ -542,15 +704,9 @@ fn npm(b: &mut Builder) {
             let matched: Vec<Vec<u8>> = dirs
                 .iter()
                 .filter(|d| {
-                    **d != package.dir && (package.dir.is_empty() || d.starts_with(&package.dir))
-                })
-                .filter(|d| {
-                    let relative = if package.dir.is_empty() {
-                        d.to_vec()
-                    } else {
-                        d[package.dir.len() + 1..].to_vec()
-                    };
-                    glob(pattern.trim_end_matches('/').as_bytes(), &relative)
+                    inside(&package.dir, d).is_some_and(|relative| {
+                        glob(pattern.trim_end_matches('/').as_bytes(), relative)
+                    })
                 })
                 .cloned()
                 .collect();
@@ -570,6 +726,7 @@ fn npm(b: &mut Builder) {
                 }
             }
         }
+        created.insert(context_id.clone());
         b.out.contexts.push(Context {
             id: context_id.clone(),
             kind: ContextKind::Npm,
@@ -586,7 +743,7 @@ fn npm(b: &mut Builder) {
             membership
                 .entry(dir.clone())
                 .or_insert_with(|| context_id.clone());
-            if let Some(member) = packages.iter().find(|p| p.dir == dir) {
+            if let Some(member) = by_dir.get(dir.as_slice()) {
                 let version = member
                     .json
                     .get("version")
@@ -602,9 +759,12 @@ fn npm(b: &mut Builder) {
     let mut declared = 0u64;
     for package in &packages {
         let aggregator = package.aggregator();
-        let context = format!("npm:ws:{}", b64(&package.dir));
+        let context = ws_id(&package.dir);
         let entity_id = pkg_id(&package.dir);
         if !aggregator {
+            if !b.room("npm", true) {
+                break;
+            }
             let kind = if package.application() {
                 EntityKind::Application
             } else {
@@ -617,7 +777,14 @@ fn npm(b: &mut Builder) {
                 kind,
                 text(&package.name(), 256, "package"),
                 "npm",
-                vec![encode_path(&package.dir)],
+                // A tooling-only root manifest owns itself, not the repository root.
+                vec![encode_path(
+                    if package.dir.is_empty() && !package.runtime() {
+                        &package.path
+                    } else {
+                        &package.dir
+                    },
+                )],
                 proof,
                 None,
                 None,
@@ -640,10 +807,16 @@ fn npm(b: &mut Builder) {
             .and_then(Value::as_object)
             .map_or_else(Vec::new, |m| m.keys().cloned().collect());
         for script in scripts {
-            let id = format!(
-                "npm:script:{}:{}",
-                b64(&package.dir),
-                URL_SAFE_NO_PAD.encode(script.as_bytes())
+            if !b.room("npm", true) || (aggregator && !created.contains(&context)) {
+                break;
+            }
+            let id = record_id(
+                "npm",
+                format!(
+                    "script:{}:{}",
+                    b64(&package.dir),
+                    URL_SAFE_NO_PAD.encode(script.as_bytes())
+                ),
             );
             let proof = b.proof(&package.path, package.span(&["scripts", script.as_str()]));
             let name = text(&format!("script {script}"), 256, "script");
@@ -711,11 +884,14 @@ fn npm(b: &mut Builder) {
                 let Some(target_dir) = target_dir else {
                     continue;
                 };
+                let target = pkg_id(&target_dir);
                 if target_dir == package.dir
-                    || packages
-                        .iter()
-                        .find(|p| p.dir == target_dir)
-                        .is_none_or(NpmPackage::aggregator)
+                    || by_dir
+                        .get(target_dir.as_slice())
+                        .is_none_or(|p| p.aggregator())
+                    || !b.entity_ids.contains(&source)
+                    || !b.entity_ids.contains(&target)
+                    || !b.room("npm", false)
                 {
                     continue;
                 }
@@ -734,7 +910,7 @@ fn npm(b: &mut Builder) {
                     "npm",
                     Family::References,
                     &source,
-                    &pkg_id(&target_dir),
+                    &target,
                     proof,
                     conditions,
                 );
@@ -797,12 +973,22 @@ fn python(b: &mut Builder) {
             ),
         }
     }
+    // Only a `[project]` table declares a project.
+    let declares = |p: &Project| p.toml.get("project").is_some_and(toml::Value::is_table);
     let dirs: BTreeSet<Vec<u8>> = projects
         .iter()
-        .filter(|p| p.toml.get("project").is_some())
+        .filter(|p| declares(p))
         .map(|p| p.dir.clone())
         .collect();
-    let pkg_id = |dir: &[u8]| format!("python:pkg:{}", b64(dir));
+    let pkg_id = |dir: &[u8]| record_id("python", format!("pkg:{}", b64(dir)));
+    let project_name = |p: &Project| {
+        p.toml
+            .get("project")
+            .and_then(|t| t.get("name"))
+            .and_then(toml::Value::as_str)
+            .map(normalized)
+    };
+    let mut created: BTreeSet<String> = BTreeSet::new();
     let mut membership: BTreeMap<Vec<u8>, String> = BTreeMap::new();
     for project in &projects {
         let Some(workspace) = project
@@ -813,7 +999,16 @@ fn python(b: &mut Builder) {
         else {
             continue;
         };
-        let context_id = format!("python:ws:{}", b64(&project.dir));
+        if b.out.contexts.len() >= MAX_DECLARED_CONTEXTS {
+            b.note(
+                "python",
+                "analysis_budget",
+                "Further workspaces are not shown: too many workspace roots.".into(),
+                Some(&project.path),
+            );
+            break;
+        }
+        let context_id = record_id("python", format!("ws:{}", b64(&project.dir)));
         let patterns: Vec<String> = workspace
             .get("members")
             .and_then(toml::Value::as_array)
@@ -830,20 +1025,16 @@ fn python(b: &mut Builder) {
                     .filter_map(|v| v.as_str().map(str::to_owned))
                     .collect()
             });
+        let patterns = bounded_patterns(b, "python", patterns, &project.path);
+        let excludes = bounded_patterns(b, "python", excludes, &project.path);
         for pattern in &patterns {
             let matched: Vec<&Vec<u8>> = dirs
                 .iter()
                 .filter(|d| {
-                    **d != project.dir && (project.dir.is_empty() || d.starts_with(&project.dir))
-                })
-                .filter(|d| {
-                    let relative = if project.dir.is_empty() {
-                        d.to_vec()
-                    } else {
-                        d[project.dir.len() + 1..].to_vec()
-                    };
-                    glob(pattern.as_bytes(), &relative)
-                        && !excludes.iter().any(|x| glob(x.as_bytes(), &relative))
+                    inside(&project.dir, d).is_some_and(|relative| {
+                        glob(pattern.as_bytes(), relative)
+                            && !excludes.iter().any(|x| glob(x.as_bytes(), relative))
+                    })
                 })
                 .collect();
             if matched.is_empty() {
@@ -860,6 +1051,7 @@ fn python(b: &mut Builder) {
                     .or_insert_with(|| context_id.clone());
             }
         }
+        created.insert(context_id.clone());
         b.out.contexts.push(Context {
             id: context_id,
             kind: ContextKind::Python,
@@ -883,9 +1075,12 @@ fn python(b: &mut Builder) {
     }
     let mut declared = 0;
     for project in &projects {
-        let Some(table) = project.toml.get("project") else {
+        let Some(table) = project.toml.get("project").filter(|t| t.is_table()) else {
             continue;
         };
+        if !b.room("python", true) {
+            break;
+        }
         let name = table.get("name").and_then(toml::Value::as_str).map_or_else(
             || String::from_utf8_lossy(&project.dir).into_owned(),
             str::to_owned,
@@ -937,7 +1132,7 @@ fn python(b: &mut Builder) {
         }
     }
     // Local sources: `[tool.uv.sources] name = { workspace = true }` or `{ path = "…" }`.
-    for project in projects.iter().filter(|p| p.toml.get("project").is_some()) {
+    for project in projects.iter().filter(|p| declares(p)) {
         let Some(sources) = project
             .toml
             .get("tool")
@@ -951,15 +1146,11 @@ fn python(b: &mut Builder) {
             let target = if let Some(path) = source.get("path").and_then(toml::Value::as_str) {
                 normalize(&join(&project.dir, path.as_bytes())).filter(|d| dirs.contains(d))
             } else if source.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
+                let wanted = normalized(name);
                 projects
                     .iter()
-                    .find(|p| {
-                        p.toml
-                            .get("project")
-                            .and_then(|t| t.get("name"))
-                            .and_then(toml::Value::as_str)
-                            == Some(name.as_str())
-                    })
+                    .filter(|p| declares(p))
+                    .find(|p| project_name(p).as_deref() == Some(wanted.as_str()))
                     .map(|p| p.dir.clone())
             } else {
                 None
@@ -967,6 +1158,13 @@ fn python(b: &mut Builder) {
             let Some(target) = target.filter(|t| *t != project.dir) else {
                 continue;
             };
+            let (source_id, target_id) = (pkg_id(&project.dir), pkg_id(&target));
+            if !b.entity_ids.contains(&source_id)
+                || !b.entity_ids.contains(&target_id)
+                || !b.room("python", false)
+            {
+                continue;
+            }
             let proof = b.proof(
                 &project.path,
                 toml_line(&project.source, "tool.uv.sources", name),
@@ -974,8 +1172,8 @@ fn python(b: &mut Builder) {
             b.relation(
                 "python",
                 Family::References,
-                &pkg_id(&project.dir),
-                &pkg_id(&target),
+                &source_id,
+                &target_id,
                 proof,
                 Vec::new(),
             );

@@ -64,7 +64,7 @@ updated.
 
 | Check | Result |
 | --- | --- |
-| `cargo test` | 195 passed |
+| `cargo test` | 197 passed (after the repairs) |
 | `cargo clippy -D warnings`, `cargo fmt` | Clean |
 | New unit tests | Pass: globs and ranges, JSON member spans, an end-to-end workspace fixture, byte-exact citations, determinism |
 | Oracle runner, `--ticket SM06.1 --corpus …` | 17 passed, 0 failed, 1 skipped (`raw-paths`: APFS) |
@@ -83,7 +83,49 @@ kinds, families and contexts.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `7a2d071`. It confirmed:
+- no command-text leaks;
+- name sanitization;
+- dropped `file:` escapes;
+- malformed manifests become notes;
+- valid containment after re-parenting;
+- determinism.
+
+It found four majors, all repaired:
+1. **A tiny hostile manifest failed the whole tier.** Three causes:
+   - a script name past the 4 KiB identifier limit;
+   - more than 1,000 workspace contexts;
+   - an exponential workspace glob, which timed out at 120 s.
+
+   Repairs:
+   - IDs fall back to a hashed local part (`<adapter>:h.<sha256>`).
+   - The adapters stop at 40,000 entities, 80,000 relations and 500 contexts,
+     with an `analysis_budget` note. A reference needs both of its endpoints.
+   - The glob matcher is polynomial (two-pointer segments plus a memoized walk),
+     with at most 256 patterns of at most 1 KiB each.
+   - The worker rebuilds without declarations, with a reason note, if a
+     publication would fail validation, exceed a decode count
+     (`validate::exceeds_limits`) or pass 48 MiB.
+   - Source groups whose key is past the 4,000-byte legacy-key grammar are left
+     out.
+2. **Byte-prefix membership.** `apps-legacy` joined the `apps` workspace.
+   Membership now compares whole path segments (`inside`).
+3. **Quadratic work.** 4,000 packages took 121 s. The fixes are a path→digest
+   index, evidence and relation ID sets, an index of member spans, and a
+   directory→package map.
+4. **A tooling-only root `package.json` took over Python repositories.** A root
+   package now owns `""` and gathers source groups only with runtime facts:
+   - npm: runnable, main/module/exports/bin, or runtime dependencies;
+   - Python: any `[project]`.
+
+   Otherwise it owns only its manifest. The rule is in the fixture README
+   conventions.
+
+Also fixed:
+- uv source names are matched with PEP 503 normalization;
+- `[project]` must be a table.
+
+New tests replay the reviewer's repros. The hostile manifests publish in 0.75 s.
 
 ## Limits
 

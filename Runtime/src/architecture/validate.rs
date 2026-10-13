@@ -37,6 +37,29 @@ pub fn validate(p: &Publication) -> Result<()> {
     hashes(p)
 }
 
+/// The first decode count limit a typed publication exceeds, if any. `validate`
+/// checks grammar and structure; these limits are enforced when decoding.
+pub fn exceeds_limits(p: &Publication) -> Option<String> {
+    let counts = [
+        ("entities", p.entities.len(), MAX_ENTITIES),
+        ("relations", p.relations.len(), MAX_RELATIONS),
+        ("evidence records", p.evidence.len(), MAX_EVIDENCE),
+        ("contexts", p.contexts.len(), MAX_CONTEXTS),
+        ("coverage records", p.coverage.len(), MAX_COVERAGE),
+        ("occurrences", p.occurrences.len(), MAX_OCCURRENCES),
+        ("adapters", p.adapters.len(), MAX_ADAPTERS),
+        (
+            "owned paths",
+            p.entities.iter().map(|e| e.owned_paths.len()).sum(),
+            MAX_TOTAL_OWNED_PATHS,
+        ),
+    ];
+    counts
+        .into_iter()
+        .find(|(_, count, limit)| count > limit)
+        .map(|(what, count, limit)| format!("{count} {what} exceed the limit of {limit}"))
+}
+
 /// Canonical bytes of a valid publication.
 pub fn encode_publication(p: &Publication) -> Vec<u8> {
     canonical::publication(p).bytes()

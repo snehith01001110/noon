@@ -171,6 +171,11 @@ pub fn source_groups(
         let Some((kind, suffix)) = legacy_parts(id, project_id) else {
             continue;
         };
+        // The legacy key grammar allows 4,000 suffix bytes; a deeper folder key is
+        // left out and its files fall to an enclosing group or the repository.
+        if suffix.len() > 4000 {
+            continue;
+        }
         let raw = URL_SAFE_NO_PAD.decode(suffix).ok();
         let directory = (kind == "dir")
             .then_some(raw)
