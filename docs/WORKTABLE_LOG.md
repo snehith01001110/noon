@@ -581,7 +581,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
     more; all were fixed.
   - **Corpus oracles at SM06.0:** 17 pass, 1 skipped (APFS).
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM06.1 implemented and integrated (merge `MERGE_SM061`).
+- 2026-10-13 — SM06.1 implemented and integrated (merge `4265d03`).
   - **Built:** npm and Python package declarations, with budgeted, phased
     records.
   - **Review:** a light review and two confirmation rounds; every major was
