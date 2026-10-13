@@ -3,7 +3,8 @@
 //! own their directory; a workspace root that only aggregates members is a context
 //! (`npm` or `python`) whose members occur in it; scripts are opaque `build_step`
 //! entities; local dependencies are `references`. Every claim cites the bytes that
-//! declare it. Nothing here evaluates code or runs a package manager.
+//! declare it. Nothing here evaluates code or runs a package manager. The Cargo
+//! adapter (`cargo.rs`, SM06.2) shares this builder and its budget.
 
 use super::canonical;
 use super::inventory::{Inventory, Kind};
@@ -168,48 +169,81 @@ fn json_members(source: &[u8]) -> Vec<(Vec<String>, usize, usize)> {
     out
 }
 
-/// One-pass index of a TOML file's lines: `(table, key)` → line span, and
-/// `(table, "")` → the table's header line. Lookups are then constant-time, however
-/// many keys a hostile manifest has.
-pub(super) fn toml_index(
-    source: &[u8],
-) -> std::collections::HashMap<(String, String), (usize, usize)> {
-    let mut index = std::collections::HashMap::new();
-    let mut current = String::new();
-    let mut offset = 0;
-    for line in source.split(|b| *b == b'\n') {
-        let start = offset;
-        offset += line.len() + 1;
-        let text = String::from_utf8_lossy(line);
-        let trimmed = text.trim();
-        if trimmed.starts_with('[') {
-            current = trimmed
-                .trim_matches(|c| c == '[' || c == ']')
-                .trim()
-                .to_owned();
-            index
-                .entry((current.clone(), String::new()))
-                .or_insert((start, start + line.len()));
-            continue;
+/// Table and key names without quotes, so `target.'cfg(unix)'` and the parsed
+/// `cfg(unix)` agree.
+pub(super) fn bare(s: &str) -> String {
+    s.replace(['\'', '"'], "")
+}
+
+/// One-pass index of a TOML file's lines: `key = …` lines per table, and each
+/// table's header line. Table names are interned (without quotes), so a long header
+/// costs its length once however many keys follow it, and the first occurrence of
+/// a table or key wins.
+pub(super) struct TomlIndex {
+    tables: std::collections::HashMap<String, usize>,
+    headers: std::collections::HashMap<usize, (usize, usize)>,
+    keys: std::collections::HashMap<(usize, String), (usize, usize)>,
+}
+
+impl TomlIndex {
+    pub(super) fn new(source: &[u8]) -> TomlIndex {
+        let mut index = TomlIndex {
+            tables: std::collections::HashMap::new(),
+            headers: std::collections::HashMap::new(),
+            keys: std::collections::HashMap::new(),
+        };
+        index.tables.insert(String::new(), 0);
+        let mut current = 0;
+        let mut offset = 0;
+        for line in source.split(|b| *b == b'\n') {
+            let start = offset;
+            offset += line.len() + 1;
+            let text = String::from_utf8_lossy(line);
+            let trimmed = text.trim();
+            let span = (start, start + line.len());
+            if trimmed.starts_with('[') {
+                let name = bare(trimmed.trim_matches(|c| c == '[' || c == ']').trim());
+                let next = index.tables.len();
+                current = *index.tables.entry(name).or_insert(next);
+                index.headers.entry(current).or_insert(span);
+                continue;
+            }
+            if let Some((key, _)) = trimmed.split_once('=') {
+                let key = key.trim().trim_matches(['"', '\'']);
+                // `a.b = …` also answers lookups for `a`.
+                let first = key
+                    .split('.')
+                    .next()
+                    .unwrap_or(key)
+                    .trim()
+                    .trim_matches(['"', '\'']);
+                index.keys.entry((current, key.to_owned())).or_insert(span);
+                index
+                    .keys
+                    .entry((current, first.to_owned()))
+                    .or_insert(span);
+            }
         }
-        if let Some((key, _)) = trimmed.split_once('=') {
-            let key = key.trim().trim_matches('"');
-            // `a.b = …` also answers lookups for `a`.
-            let first = key
-                .split('.')
-                .next()
-                .unwrap_or(key)
-                .trim()
-                .trim_matches('"');
-            index
-                .entry((current.clone(), key.to_owned()))
-                .or_insert((start, start + line.len()));
-            index
-                .entry((current.clone(), first.to_owned()))
-                .or_insert((start, start + line.len()));
+        index
+    }
+
+    /// The interned ID of a table, for repeated lookups under one long header.
+    pub(super) fn table(&self, table: &str) -> Option<usize> {
+        self.tables.get(&bare(table)).copied()
+    }
+
+    /// `key = …` in table `id`, or that table's header line when `key` is empty.
+    pub(super) fn at(&self, id: usize, key: &str) -> Option<(usize, usize)> {
+        if key.is_empty() {
+            self.headers.get(&id).copied()
+        } else {
+            self.keys.get(&(id, key.to_owned())).copied()
         }
     }
-    index
+
+    pub(super) fn get(&self, table: &str, key: &str) -> Option<(usize, usize)> {
+        self.at(self.table(table)?, key)
+    }
 }
 
 /// What declarations may add, so the publication stays inside the decode limits and
@@ -252,6 +286,7 @@ pub(super) struct Builder<'a> {
     evidence_ids: BTreeSet<String>,
     relation_ids: BTreeSet<String>,
     pub(super) entity_ids: BTreeSet<String>,
+    occurrence_ids: BTreeSet<String>,
     budget_noted: BTreeSet<&'static str>,
     glob_work: u64,
 }
@@ -276,6 +311,7 @@ impl<'a> Builder<'a> {
             evidence_ids: BTreeSet::new(),
             relation_ids: BTreeSet::new(),
             entity_ids: BTreeSet::new(),
+            occurrence_ids: BTreeSet::new(),
             budget_noted: BTreeSet::new(),
             glob_work: 0,
         }
@@ -290,6 +326,11 @@ impl<'a> Builder<'a> {
                 None,
             );
         }
+    }
+
+    /// Whether `path` is a regular file of the inventory.
+    pub(super) fn has_file(&self, path: &[u8]) -> bool {
+        self.digests.contains_key(path)
     }
 
     /// 1-based line of byte `at` in `path` (a kept file), via a cached newline index.
@@ -478,6 +519,7 @@ impl<'a> Builder<'a> {
         true
     }
 
+    /// Adds an occurrence of an accepted entity, once.
     pub(super) fn occurrence(&mut self, entity_id: &str, context_id: &str) {
         if !self.entity_ids.contains(entity_id) {
             return;
@@ -489,6 +531,9 @@ impl<'a> Builder<'a> {
             parent_entity_id: None,
         };
         o.id = canonical::occurrence_id(&o);
+        if !self.occurrence_ids.insert(o.id.clone()) {
+            return;
+        }
         self.bytes += canonical::occurrence(&o).bytes().len();
         self.out.occurrences.push(o);
     }
@@ -526,23 +571,65 @@ impl<'a> Builder<'a> {
         });
     }
 
-    /// `glob`, charged against the publication's matching budget.
-    pub(super) fn glob(&mut self, adapter: &'static str, pattern: &[u8], path: &[u8]) -> bool {
-        let segments = |b: &[u8]| b.split(|c| *c == b'/').count() as u64;
-        self.glob_work += segments(pattern) * segments(path) + 1;
-        if self.glob_work > GLOB_WORK {
-            if self.budget_noted.insert("glob") {
-                self.note(
-                    adapter,
-                    "analysis_budget",
-                    "Workspace patterns are too costly to expand; some members are not grouped."
-                        .into(),
-                    None,
-                );
-            }
+    /// Charges `units` of matching work; false (with one note) once the
+    /// publication's budget is spent.
+    fn charge(&mut self, adapter: &'static str, units: u64) -> bool {
+        self.glob_work = self.glob_work.saturating_add(units);
+        if self.glob_work <= GLOB_WORK {
+            return true;
+        }
+        if self.budget_noted.insert("glob") {
+            self.note(
+                adapter,
+                "analysis_budget",
+                "Workspace patterns are too costly to expand; some members are not grouped.".into(),
+                None,
+            );
+        }
+        false
+    }
+
+    /// Whether the matching budget is spent. Membership loops stop then, so roots ×
+    /// patterns × directories stays bounded however many there are.
+    pub(super) fn matching_spent(&self) -> bool {
+        self.glob_work > GLOB_WORK
+    }
+
+    /// Whether `dir` lies inside `root` and its relative path matches `pattern`.
+    /// Every candidate costs one unit plus the match work.
+    pub(super) fn matches(
+        &mut self,
+        adapter: &'static str,
+        root: &[u8],
+        pattern: &str,
+        dir: &[u8],
+    ) -> bool {
+        if !self.charge(adapter, 1) {
             return false;
         }
-        glob(pattern, path)
+        let Some(relative) = inside(root, dir) else {
+            return false;
+        };
+        let pattern = pattern.trim_end_matches('/').as_bytes();
+        let segments = |b: &[u8]| b.split(|c| *c == b'/').count() as u64;
+        self.charge(adapter, segments(pattern) * segments(relative)) && glob(pattern, relative)
+    }
+
+    /// Whether an exclusion pattern matches `dir`. Once the budget is spent this
+    /// answers true, so an unchecked exclusion never admits a member.
+    pub(super) fn excluded(
+        &mut self,
+        adapter: &'static str,
+        root: &[u8],
+        excludes: &[String],
+        dir: &[u8],
+    ) -> bool {
+        for pattern in excludes {
+            if self.matches(adapter, root, pattern, dir) {
+                return true;
+            }
+        }
+        self.matching_spent()
     }
 }
 
@@ -796,14 +883,19 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     let mut b = Builder::new(inventory, budget);
     let npm = Npm::read(&mut b);
     let python = Python::read(&mut b);
+    let cargo = super::cargo::Cargo::read(&mut b);
     npm.packages(&mut b);
     python.packages(&mut b);
+    cargo.packages(&mut b);
+    cargo.binaries(&mut b);
     npm.references(&mut b);
     python.references(&mut b);
+    cargo.references(&mut b);
     npm.scripts(&mut b);
     for (adapter, present) in [
         ("npm", !npm.packages.is_empty()),
         ("python", !python.projects.is_empty()),
+        ("cargo", cargo.present()),
     ] {
         if present || b.out.notes.contains_key(adapter) {
             let declared = b
@@ -903,13 +995,14 @@ impl Npm {
                 let pattern = pattern.trim_end_matches('/').to_owned();
                 let mut matched = Vec::new();
                 for dir in &dirs {
-                    if let Some(relative) = inside(&package.dir, dir) {
-                        if b.glob("npm", pattern.as_bytes(), relative) {
-                            matched.push(dir.clone());
-                        }
+                    if b.matching_spent() {
+                        break;
+                    }
+                    if b.matches("npm", &package.dir, &pattern, dir) {
+                        matched.push(dir.clone());
                     }
                 }
-                if matched.is_empty() && !negated {
+                if matched.is_empty() && !negated && !b.matching_spent() {
                     b.note(
                         "npm",
                         "workspace_glob_unmatched",
@@ -1132,7 +1225,7 @@ struct PythonProject {
     path: Vec<u8>,
     dir: Vec<u8>,
     toml: toml::Value,
-    lines: std::collections::HashMap<(String, String), (usize, usize)>,
+    lines: TomlIndex,
 }
 
 impl PythonProject {
@@ -1147,7 +1240,7 @@ impl PythonProject {
             .map(str::to_owned)
     }
     fn line(&self, table: &str, key: &str) -> Option<(usize, usize)> {
-        self.lines.get(&(table.to_owned(), key.to_owned())).copied()
+        self.lines.get(table, key)
     }
 }
 
@@ -1175,7 +1268,7 @@ impl Python {
                     path: path.clone(),
                     dir: parent_dir(path),
                     toml,
-                    lines: toml_index(bytes),
+                    lines: TomlIndex::new(bytes),
                 }),
                 None => b.note(
                     "python",
@@ -1237,15 +1330,16 @@ impl Python {
             for pattern in &patterns {
                 let mut matched = Vec::new();
                 for dir in &dirs {
-                    if let Some(relative) = inside(&project.dir, dir) {
-                        if b.glob("python", pattern.as_bytes(), relative)
-                            && !excludes.iter().any(|x| glob(x.as_bytes(), relative))
-                        {
-                            matched.push(dir.clone());
-                        }
+                    if b.matching_spent() {
+                        break;
+                    }
+                    if b.matches("python", &project.dir, pattern, dir)
+                        && !b.excluded("python", &project.dir, &excludes, dir)
+                    {
+                        matched.push(dir.clone());
                     }
                 }
-                if matched.is_empty() {
+                if matched.is_empty() && !b.matching_spent() {
                     b.note(
                         "python",
                         "workspace_glob_unmatched",
@@ -1537,6 +1631,55 @@ mod tests {
             started.elapsed()
         );
         assert!(declarations.entities.iter().any(|e| e.name == "big"));
+    }
+
+    #[test]
+    fn membership_work_is_bounded_across_roots_patterns_and_directories() {
+        // 500 roots of each kind × 256 patterns × 20,000 package directories would be
+        // billions of candidate checks without the shared matching budget.
+        let patterns: Vec<String> = (0..256).map(|i| format!(r#""x{i}/*""#)).collect();
+        let mut files = Vec::new();
+        for i in 0..500 {
+            files.push((
+                format!("r{i:03}/package.json"),
+                format!(
+                    r#"{{"private": true, "workspaces": [{}]}}"#,
+                    patterns.join(",")
+                )
+                .into_bytes(),
+            ));
+            files.push((
+                format!("c{i:03}/Cargo.toml"),
+                format!(
+                    "[workspace]\nmembers = [{}]\nexclude = [{}]\n",
+                    patterns.join(","),
+                    patterns.join(",")
+                )
+                .into_bytes(),
+            ));
+        }
+        for i in 0..20_000 {
+            files.push((
+                format!("p/{i:05}/package.json"),
+                br#"{"name": "p"}"#.to_vec(),
+            ));
+            files.push((
+                format!("p/{i:05}/Cargo.toml"),
+                b"[package]\nname = \"p\"\n".to_vec(),
+            ));
+        }
+        let started = std::time::Instant::now();
+        let declarations = declarations(&inventory(files), ROOMY);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(declarations
+            .notes
+            .values()
+            .flatten()
+            .any(|n| n.code == "analysis_budget"));
     }
 
     #[test]

@@ -754,7 +754,18 @@ monorepo corpus repos show their packages and workspace members; ambiguous
 globs are explicit; a `package.json` in `node_modules` is never admitted
 (ignored by repository rules); scripts are opaque declared outputs.
 
-##### SM06.2 — Cargo workspace and binary declarations
+##### SM06.2 — Cargo workspace and binary declarations — **complete**
+
+Delivered October 13 ([handoff](SM06_2_CARGO_HANDOFF.md)):
+- **Packages:** Cargo packages are `application` with a binary, otherwise
+  `library`.
+- **Binaries:** explicit and implicit binaries sit under their package.
+- **Workspaces:** each `[workspace]` is a `cargo` context. Members are listed
+  members, the root package and in-tree path dependencies.
+- **Path dependencies:** they become `references`, with optional, target and
+  dev/build conditions that always pass the condition grammar.
+- **Oracles:** all 17 runnable cases pass at SM06.2.
+
 
 **Result:** workspace members, `[[bin]]` (including custom `path`), path
 dependencies, optional/target predicates kept as conditions.

@@ -6,6 +6,7 @@
 
 pub mod cache;
 pub mod canonical;
+pub mod cargo;
 pub mod decode;
 pub mod evidence;
 pub mod files;

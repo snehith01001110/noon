@@ -588,3 +588,11 @@ Release follow-up: one real live-session/restart check passed against the exact 
     fixed and the final round was PASS.
   - **Corpus oracles at SM06.1:** 17 pass, 1 skipped (APFS).
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM06.2 implemented and integrated (merge `MERGE_SM062`).
+  - **Built:** Cargo packages, binaries, workspaces and path dependencies with
+    conditions.
+  - **Shared builder:** bounded membership matching.
+  - **Review:** a light review, then two confirmation rounds; the final round was
+    PASS.
+  - **Corpus oracles:** 17 pass, 1 skipped.
+  - Opus 5.5 / xhigh.
