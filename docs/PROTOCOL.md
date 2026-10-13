@@ -1141,6 +1141,75 @@ location; claims live in proof steps.
   `nats` and `kafka`/`apache/kafka` give an `application` with that technology.
   Any other image is a `reference` only.
 
+**FastAPI and settings adapters (SM11, `fastapi` and `binding`).**
+- **Binding layer:** a deterministic, bounded binding layer reads module
+  top-level statements of the repository's Python packages:
+  - imports (aliases, submodules, relative), assignments, classes and calls;
+  - statements inside top-level `if` (as conditions) and `try` bodies.
+  - **Name resolution:** a name resolves to its binding before the use site, so
+    reassignment and shadowing break only the claims that depend on them.
+    - Unknown: a conditional binding, a star import, and any name bound inside
+      a block that is not read (`with`, `for`, `while`, `match`, `try`
+      handlers, `else`/`finally`, walrus, `del`) or declared `global` in a
+      function.
+    - In a chained assignment, every target holds the first target's object.
+    - More than 16 guarding conditions are opaque: nothing under them is
+      claimed.
+  - **Bounds:** 2,000 modules, 200,000 syntax nodes per module, nesting 48, and
+    64 evaluation hops. Modules are read only when they mention a rule's names
+    or are reached through imports.
+- **Entities:** FastAPI applications, routers and database engines are
+  `component`s named `module:name`, under the Python package that owns their
+  file.
+  - An earlier rebinding of a name keeps `module:name@L<line>`.
+  - The fields each `BaseSettings` class declares are `setting` entities named
+    by the field, under the package. Inherited fields stay on their declaring
+    class; inheritance is read 16 deep.
+  - A field's variable is unknown under:
+    - class keywords;
+    - a non-call or splatted `model_config`;
+    - an inner `Config`;
+    - `alias_generator`;
+    - an alias in the annotation or default;
+    - a non-literal `env_prefix`.
+
+    A settings instance comes only from an argument-less constructor.
+- **Registration:** `X.include_router(R, prefix=…)` is `registers` X → R.
+  - **Label:** the literal include prefix plus R's own `APIRouter(prefix=…)`. A
+    settings default counts as literal only when all of these hold (names only;
+    values are never read):
+    - the field has no validator, and neither it nor its variable is sensitive;
+    - nothing may set the variable: no service carrying the code (its
+      `environment`, tracked `env_file`s or image `ENV`), no `env_file` of the
+      class, and no tracked `.env` in the module's directory or above;
+    - no carrying service has an untracked `env_file`, and the class has no
+      non-literal `env_file` (either makes the variable unknown). A non-literal prefix keeps
+    the relation without a label, with a note.
+  - **Conditions:** an enclosing `if settings.F == "v"` (or `!=`) is
+    `environment_equals` on F's variable (`env_prefix` applied), but only when
+    F has no default (or `None`) and no validator, so an unset variable cannot
+    satisfy it.
+    - Any other condition is an `expression`. Its string literals are blanked
+      when it mentions a sensitive name.
+    - Conditions that contradict each other, or more than 16 of them, withhold
+      the claim with a note.
+- **Serving:** `app.frontend(path, directory=D)`, or a `StaticFiles` mount, is
+  `serves` from the app to the stage that fills D's image path. Literal
+  `Path(__file__)` arithmetic gives D. The service's image must hold the app's
+  module, through its context copies (SM10.2), and the service's command or
+  entrypoint must run Python (`python`, `fastapi`, `uvicorn`, `gunicorn`,
+  `hypercorn`, `granian`, `daphne`). The relation is placed in that service's
+  context and carries the statement's conditions.
+- **Binds:**
+  - A settings field `binds` to each Compose service that runs Python, whose
+    image holds the settings module, and whose environment declares the field's
+    variable
+    (case-insensitive unless `case_sensitive=True`). It is placed in that
+    context and labelled with the variable as declared.
+  - An engine created from `create_engine(str(settings.F))` `binds` to F's
+    setting.
+  - A field validator is an `unanalyzed_transformation` note on its setting.
+
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
 - `notes` hold at most 64 entries and are unique. Each is

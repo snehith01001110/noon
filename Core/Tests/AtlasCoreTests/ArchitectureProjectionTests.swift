@@ -337,8 +337,8 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(scene.ports.isEmpty && scene.edges.map { "\($0.sourceNode)→\($0.targetNode)" } == ["test:k→test:z"])
 }
 
-/// SM10.1–SM10.2: the runtime's own FastAPI full tier (Compose, Dockerfile stages and
-/// Traefik routes; registration arrives in SM11).
+/// SM10.1–SM11: the runtime's own FastAPI full tier (Compose, Dockerfile stages,
+/// Traefik routes, and the FastAPI and settings code level).
 @Test func runtimeComposeTierGivesTheSixServiceOverview() throws {
     let p = try publication("fastapi-compose.full")
     let projection = ArchitectureProjection(p)
@@ -369,6 +369,18 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     // The inspector connects the backend to its packaged stage, with the image path.
     let backendDetails = try #require(projection.details(entity: backendCard.entityID, request: request))
     #expect(backendDetails.relations.contains { $0.family == .packages && $0.otherName == "frontend-build" && $0.text.contains("/app/backend/app/frontend") })
+    // SM11: the package's registration tree and the served build, from the runtime.
+    let package = try #require(p.entities.first { $0.name == "app" && $0.adapter == "python" })
+    let inside = projection.scene(ArchitectureSceneRequest(focus: package.id))
+    _ = try SceneValidator.validate(inside.input)
+    let m = names(inside, projection)
+    let registrations = inside.edges.filter { $0.family == .registers }.map { "\(m[$0.sourceNode]!) → \(m[$0.targetNode]!)" }
+    #expect(Set(registrations).count == 6 && registrations.contains("app.main:app → app.api.main:api_router"))
+    #expect(inside.edges.first { m[$0.targetNode] == "app.api.main:api_router" }?.label?.contains("/api/v1") == true)
+    #expect(inside.edges.first { m[$0.targetNode] == "app.api.routes.private:router" }?.conditions.first?.kind == .environmentEquals)
+    let app = try #require(p.entities.first { $0.name == "app.main:app" })
+    let appDetails = try #require(projection.details(entity: app.id, request: ArchitectureSceneRequest()))
+    #expect(appDetails.relations.contains { $0.family == .serves && $0.otherName == "frontend-build" })
     let playwright = try #require(scene.edges.first { n[$0.sourceNode] == "playwright" && n[$0.targetNode] == "backend" })
     #expect(playwright.members.count == 2 && playwright.label == "PLAYWRIGHT_BASE_URL, VITE_API_URL")
     let dependency = projection.scene(ArchitectureSceneRequest(contextID: request.contextID, lens: .dependency))
