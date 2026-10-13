@@ -319,7 +319,7 @@ fn relation_grammar(r: &Relation) -> Result<()> {
     record_size(canonical::relation(r, true), &at)
 }
 
-fn condition_grammar(c: &Condition, at: &str) -> Result<()> {
+pub(super) fn condition_grammar(c: &Condition, at: &str) -> Result<()> {
     let at = format!("{at} condition {}", c.kind.as_str());
     if (c.kind == ConditionKind::EnvironmentEquals) != c.value.is_some() {
         return invalid(format!(

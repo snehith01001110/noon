@@ -169,48 +169,81 @@ fn json_members(source: &[u8]) -> Vec<(Vec<String>, usize, usize)> {
     out
 }
 
-/// One-pass index of a TOML file's lines: `(table, key)` → line span, and
-/// `(table, "")` → the table's header line. Lookups are then constant-time, however
-/// many keys a hostile manifest has.
-pub(super) fn toml_index(
-    source: &[u8],
-) -> std::collections::HashMap<(String, String), (usize, usize)> {
-    let mut index = std::collections::HashMap::new();
-    let mut current = String::new();
-    let mut offset = 0;
-    for line in source.split(|b| *b == b'\n') {
-        let start = offset;
-        offset += line.len() + 1;
-        let text = String::from_utf8_lossy(line);
-        let trimmed = text.trim();
-        if trimmed.starts_with('[') {
-            current = trimmed
-                .trim_matches(|c| c == '[' || c == ']')
-                .trim()
-                .to_owned();
-            index
-                .entry((current.clone(), String::new()))
-                .or_insert((start, start + line.len()));
-            continue;
+/// Table and key names without quotes, so `target.'cfg(unix)'` and the parsed
+/// `cfg(unix)` agree.
+pub(super) fn bare(s: &str) -> String {
+    s.replace(['\'', '"'], "")
+}
+
+/// One-pass index of a TOML file's lines: `key = …` lines per table, and each
+/// table's header line. Table names are interned (without quotes), so a long header
+/// costs its length once however many keys follow it, and the first occurrence of
+/// a table or key wins.
+pub(super) struct TomlIndex {
+    tables: std::collections::HashMap<String, usize>,
+    headers: std::collections::HashMap<usize, (usize, usize)>,
+    keys: std::collections::HashMap<(usize, String), (usize, usize)>,
+}
+
+impl TomlIndex {
+    pub(super) fn new(source: &[u8]) -> TomlIndex {
+        let mut index = TomlIndex {
+            tables: std::collections::HashMap::new(),
+            headers: std::collections::HashMap::new(),
+            keys: std::collections::HashMap::new(),
+        };
+        index.tables.insert(String::new(), 0);
+        let mut current = 0;
+        let mut offset = 0;
+        for line in source.split(|b| *b == b'\n') {
+            let start = offset;
+            offset += line.len() + 1;
+            let text = String::from_utf8_lossy(line);
+            let trimmed = text.trim();
+            let span = (start, start + line.len());
+            if trimmed.starts_with('[') {
+                let name = bare(trimmed.trim_matches(|c| c == '[' || c == ']').trim());
+                let next = index.tables.len();
+                current = *index.tables.entry(name).or_insert(next);
+                index.headers.entry(current).or_insert(span);
+                continue;
+            }
+            if let Some((key, _)) = trimmed.split_once('=') {
+                let key = key.trim().trim_matches('"');
+                // `a.b = …` also answers lookups for `a`.
+                let first = key
+                    .split('.')
+                    .next()
+                    .unwrap_or(key)
+                    .trim()
+                    .trim_matches('"');
+                index.keys.entry((current, key.to_owned())).or_insert(span);
+                index
+                    .keys
+                    .entry((current, first.to_owned()))
+                    .or_insert(span);
+            }
         }
-        if let Some((key, _)) = trimmed.split_once('=') {
-            let key = key.trim().trim_matches('"');
-            // `a.b = …` also answers lookups for `a`.
-            let first = key
-                .split('.')
-                .next()
-                .unwrap_or(key)
-                .trim()
-                .trim_matches('"');
-            index
-                .entry((current.clone(), key.to_owned()))
-                .or_insert((start, start + line.len()));
-            index
-                .entry((current.clone(), first.to_owned()))
-                .or_insert((start, start + line.len()));
+        index
+    }
+
+    /// The interned ID of a table, for repeated lookups under one long header.
+    pub(super) fn table(&self, table: &str) -> Option<usize> {
+        self.tables.get(&bare(table)).copied()
+    }
+
+    /// `key = …` in table `id`, or that table's header line when `key` is empty.
+    pub(super) fn at(&self, id: usize, key: &str) -> Option<(usize, usize)> {
+        if key.is_empty() {
+            self.headers.get(&id).copied()
+        } else {
+            self.keys.get(&(id, key.to_owned())).copied()
         }
     }
-    index
+
+    pub(super) fn get(&self, table: &str, key: &str) -> Option<(usize, usize)> {
+        self.at(self.table(table)?, key)
+    }
 }
 
 /// What declarations may add, so the publication stays inside the decode limits and
@@ -253,6 +286,7 @@ pub(super) struct Builder<'a> {
     evidence_ids: BTreeSet<String>,
     relation_ids: BTreeSet<String>,
     pub(super) entity_ids: BTreeSet<String>,
+    occurrence_ids: BTreeSet<String>,
     budget_noted: BTreeSet<&'static str>,
     glob_work: u64,
 }
@@ -277,6 +311,7 @@ impl<'a> Builder<'a> {
             evidence_ids: BTreeSet::new(),
             relation_ids: BTreeSet::new(),
             entity_ids: BTreeSet::new(),
+            occurrence_ids: BTreeSet::new(),
             budget_noted: BTreeSet::new(),
             glob_work: 0,
         }
@@ -484,6 +519,7 @@ impl<'a> Builder<'a> {
         true
     }
 
+    /// Adds an occurrence of an accepted entity, once.
     pub(super) fn occurrence(&mut self, entity_id: &str, context_id: &str) {
         if !self.entity_ids.contains(entity_id) {
             return;
@@ -495,6 +531,9 @@ impl<'a> Builder<'a> {
             parent_entity_id: None,
         };
         o.id = canonical::occurrence_id(&o);
+        if !self.occurrence_ids.insert(o.id.clone()) {
+            return;
+        }
         self.bytes += canonical::occurrence(&o).bytes().len();
         self.out.occurrences.push(o);
     }
@@ -1186,7 +1225,7 @@ struct PythonProject {
     path: Vec<u8>,
     dir: Vec<u8>,
     toml: toml::Value,
-    lines: std::collections::HashMap<(String, String), (usize, usize)>,
+    lines: TomlIndex,
 }
 
 impl PythonProject {
@@ -1201,7 +1240,7 @@ impl PythonProject {
             .map(str::to_owned)
     }
     fn line(&self, table: &str, key: &str) -> Option<(usize, usize)> {
-        self.lines.get(&(table.to_owned(), key.to_owned())).copied()
+        self.lines.get(table, key)
     }
 }
 
@@ -1229,7 +1268,7 @@ impl Python {
                     path: path.clone(),
                     dir: parent_dir(path),
                     toml,
-                    lines: toml_index(bytes),
+                    lines: TomlIndex::new(bytes),
                 }),
                 None => b.note(
                     "python",

@@ -11,27 +11,21 @@
 use super::canonical;
 use super::model::*;
 use super::packages::{
-    b64, bounded_patterns, inside, join, normalize, parent_dir, record_id, text, toml_index,
-    Builder, Cite,
+    b64, bounded_patterns, inside, join, normalize, parent_dir, record_id, text, Builder, Cite,
+    TomlIndex,
 };
-use super::text::{check_text, encode_path, is_safe_relative};
+use super::text::{encode_path, is_safe_relative};
+use super::validate::condition_grammar;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 
 type Span = (usize, usize);
 
-/// Table and key names compared without quotes, so `target.'cfg(unix)'` and the
-/// parsed `cfg(unix)` agree.
-fn bare(s: &str) -> String {
-    s.replace(['\'', '"'], "")
-}
-
 struct Manifest {
     path: Vec<u8>,
     dir: Vec<u8>,
     toml: toml::Value,
-    /// `(bare table, key)` → line span, and `(bare table, "")` → header line.
-    lines: HashMap<(String, String), Span>,
+    lines: TomlIndex,
     /// Each `[[bin]]` table, header to last line, in file order.
     bin_tables: Vec<Span>,
 }
@@ -47,14 +41,15 @@ impl Manifest {
     fn workspace(&self) -> Option<&toml::value::Table> {
         self.toml.get("workspace").and_then(toml::Value::as_table)
     }
-    /// `key = …` in `[table]`, a `[table.key]` header, or the `[table]` header.
+    /// `key = …` in `[table]`, or a `[table.key]` header.
     fn line(&self, table: &str, key: &str) -> Option<Span> {
-        let table = bare(table);
-        let get = |t: &str, k: &str| self.lines.get(&(t.to_owned(), k.to_owned())).copied();
-        if key.is_empty() {
-            return get(&table, "");
-        }
-        get(&table, key).or_else(|| get(&format!("{table}.{key}"), ""))
+        self.line_in(self.lines.table(table), table, key)
+    }
+    /// As `line`, with the table already interned (a dependency table is looked up
+    /// once, however many keys follow its header).
+    fn line_in(&self, id: Option<usize>, table: &str, key: &str) -> Option<Span> {
+        id.and_then(|id| self.lines.at(id, key))
+            .or_else(|| self.lines.get(&format!("{table}.{key}"), ""))
     }
 }
 
@@ -89,11 +84,10 @@ fn package_id(dir: &[u8]) -> String {
 
 /// One dependency entry with a local path.
 struct Dependency<'m> {
-    section: String,
+    /// Index of its table in the `Section` list.
+    section: usize,
     key: &'m str,
     table: &'m toml::value::Table,
-    target: Option<String>,
-    scope: Option<&'static str>,
     dir: Vec<u8>,
 }
 
@@ -130,22 +124,13 @@ impl Cargo {
                 .ok()
                 .and_then(|s| s.parse::<toml::Value>().ok())
             {
-                Some(toml) => {
-                    let mut raw: Vec<((String, String), Span)> =
-                        toml_index(bytes).into_iter().collect();
-                    raw.sort_by_key(|(_, span)| *span);
-                    let mut lines = HashMap::new();
-                    for ((table, key), span) in raw {
-                        lines.entry((bare(&table), bare(&key))).or_insert(span);
-                    }
-                    manifests.push(Manifest {
-                        path: path.clone(),
-                        dir: parent_dir(path),
-                        toml,
-                        lines,
-                        bin_tables: bin_tables(bytes),
-                    });
-                }
+                Some(toml) => manifests.push(Manifest {
+                    path: path.clone(),
+                    dir: parent_dir(path),
+                    toml,
+                    lines: TomlIndex::new(bytes),
+                    bin_tables: bin_tables(bytes),
+                }),
                 None => b.note(
                     "cargo",
                     "unsupported_construct",
@@ -239,7 +224,7 @@ impl Cargo {
                         break;
                     }
                     if b.matches("cargo", &manifest.dir, pattern, dir)
-                        && !b.excluded("cargo", &manifest.dir, &excludes, dir)
+                        && !excluded(b, &manifest.dir, &excludes, dir)
                     {
                         matched += 1;
                         if eligible(dir, &cargo.membership) && seen.insert(dir.clone()) {
@@ -261,11 +246,11 @@ impl Cargo {
             let mut queue: VecDeque<Vec<u8>> = members.iter().cloned().collect();
             while let Some(dir) = queue.pop_front() {
                 let member = &manifests[packages[&dir]];
-                for dependency in dependencies(member, Some(manifest)) {
+                for dependency in dependencies(member, Some(manifest)).1 {
                     if inside(&manifest.dir, &dependency.dir).is_none()
                         || !eligible(&dependency.dir, &cargo.membership)
                         || seen.contains(&dependency.dir)
-                        || b.excluded("cargo", &manifest.dir, &excludes, &dependency.dir)
+                        || excluded(b, &manifest.dir, &excludes, &dependency.dir)
                     {
                         continue;
                     }
@@ -380,40 +365,17 @@ impl Cargo {
                 continue;
             }
             let package_name = manifest.name().unwrap_or_default();
-            // `dep:<name>` → the features that enable it, in one pass.
-            let mut enabled_by: HashMap<&str, Vec<&str>> = HashMap::new();
-            for (feature, list) in manifest
-                .toml
-                .get("features")
-                .and_then(toml::Value::as_table)
-                .into_iter()
-                .flatten()
-            {
-                for item in list
-                    .as_array()
-                    .into_iter()
-                    .flatten()
-                    .filter_map(toml::Value::as_str)
-                {
-                    if let Some(name) = item.strip_prefix("dep:") {
-                        let features = enabled_by.entry(name).or_default();
-                        if features.last() != Some(&feature.as_str()) {
-                            features.push(feature);
-                        }
-                    }
-                }
-            }
+            let enabling = Enabling::new(manifest);
+            // Conditions are computed once per key and per table: a hostile manifest
+            // repeats both freely.
+            let mut optional: HashMap<&str, Condition> = HashMap::new();
             let workspace = self.workspace_of.get(dir).map(|&w| &self.manifests[w]);
-            for dependency in dependencies(manifest, workspace) {
+            let (sections, dependencies) = dependencies(manifest, workspace);
+            for dependency in dependencies {
                 if dependency.dir == *dir || !self.packages.contains_key(&dependency.dir) {
                     continue;
                 }
-                let flag = |kind, subject: String| Condition {
-                    kind,
-                    subject,
-                    value: None,
-                    negated: false,
-                };
+                let section = &sections[dependency.section];
                 let mut conditions = Vec::new();
                 if dependency
                     .table
@@ -421,44 +383,23 @@ impl Cargo {
                     .and_then(toml::Value::as_bool)
                     == Some(true)
                 {
-                    let enabling = enabled_by
-                        .get(dependency.key)
-                        .map_or(&[][..], Vec::as_slice);
-                    conditions.push(match enabling {
-                        // Without a `dep:` use, Cargo defines an implicit feature named after it.
-                        [] => flag(
-                            ConditionKind::FeatureEnabled,
-                            format!("{package_name}/{}", dependency.key),
-                        ),
-                        [one] => flag(
-                            ConditionKind::FeatureEnabled,
-                            format!("{package_name}/{one}"),
-                        ),
-                        many => flag(
-                            ConditionKind::Expression,
-                            format!(
-                                "any of features {}",
-                                many.iter()
-                                    .map(|f| format!("{package_name}/{f}"))
-                                    .collect::<Vec<_>>()
-                                    .join(", ")
-                            ),
-                        ),
-                    });
+                    conditions.push(
+                        optional
+                            .entry(dependency.key)
+                            .or_insert_with(|| enabling.condition(&package_name, dependency.key))
+                            .clone(),
+                    );
                 }
-                if let Some(target) = &dependency.target {
-                    conditions.push(flag(ConditionKind::TargetMatches, target.clone()));
-                }
-                if let Some(scope) = dependency.scope {
+                conditions.extend(section.target.clone());
+                if let Some(scope) = section.scope {
                     conditions.push(flag(ConditionKind::BuildScope, scope.into()));
                 }
-                // A subject the text grammar refuses is dropped, never the relation.
-                conditions.retain(|c| check_text(&c.subject, 1, 256, "condition").is_ok());
+                conditions.retain(|c| condition_grammar(c, "condition").is_ok());
                 conditions.sort_by_key(|c| canonical::condition(c).bytes());
                 conditions.dedup();
                 let cite = (
                     manifest.path.as_slice(),
-                    manifest.line(&dependency.section, dependency.key),
+                    manifest.line_in(section.table, &section.name, dependency.key),
                 );
                 b.relation(
                     "cargo",
@@ -473,26 +414,158 @@ impl Cargo {
     }
 }
 
+fn flag(kind: ConditionKind, subject: String) -> Condition {
+    Condition {
+        kind,
+        subject,
+        value: None,
+        negated: false,
+    }
+}
+
+/// Cargo's `exclude` entries are paths: they exclude a directory and everything
+/// below it.
+fn excluded(b: &mut Builder, root: &[u8], excludes: &[String], dir: &[u8]) -> bool {
+    let mut current = dir;
+    loop {
+        if b.excluded("cargo", root, excludes, current) {
+            return true;
+        }
+        match current.iter().rposition(|c| *c == b'/') {
+            Some(i) if inside(root, &current[..i]).is_some() => current = &current[..i],
+            _ => return false,
+        }
+    }
+}
+
+/// Which features enable each optional dependency, read once per manifest.
+struct Enabling<'m> {
+    /// `dep:<name>` users: with any, Cargo defines no implicit feature.
+    explicit: HashMap<&'m str, Vec<&'m str>>,
+    /// `<name>/<feature>` users (not `<name>?/…`), which also enable the dependency.
+    through: HashMap<&'m str, Vec<&'m str>>,
+}
+
+impl<'m> Enabling<'m> {
+    fn new(manifest: &'m Manifest) -> Enabling<'m> {
+        let mut enabling = Enabling {
+            explicit: HashMap::new(),
+            through: HashMap::new(),
+        };
+        let features = manifest
+            .toml
+            .get("features")
+            .and_then(toml::Value::as_table);
+        for (feature, list) in features.into_iter().flatten() {
+            for item in list
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(toml::Value::as_str)
+            {
+                if let Some(name) = item.strip_prefix("dep:") {
+                    enabling.explicit.entry(name).or_default().push(feature);
+                } else if let Some((name, _)) = item.split_once('/') {
+                    if !name.ends_with('?') {
+                        enabling.through.entry(name).or_default().push(feature);
+                    }
+                }
+            }
+        }
+        enabling
+    }
+
+    /// The condition under which optional dependency `key` is enabled: one feature
+    /// as `feature_enabled`, several as an `expression`. A subject the grammar
+    /// refuses becomes a shorter expression, never an unconditional relation.
+    fn condition(&self, package: &str, key: &str) -> Condition {
+        let mut features: Vec<&str> = match self.explicit.get(key) {
+            Some(users) => users
+                .iter()
+                .chain(self.through.get(key).into_iter().flatten())
+                .copied()
+                .collect(),
+            // Without a `dep:` use, Cargo defines an implicit feature named after it.
+            None => vec![key],
+        };
+        features.sort_unstable_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
+        features.dedup();
+        let valid = |c: Condition| condition_grammar(&c, "condition").is_ok().then_some(c);
+        let part = |f: &str| {
+            !package.is_empty() && !f.is_empty() && !package.contains('/') && !f.contains('/')
+        };
+        if let [one] = features.as_slice() {
+            if part(one) && package.len() + one.len() < 256 {
+                if let Some(c) = valid(flag(
+                    ConditionKind::FeatureEnabled,
+                    format!("{package}/{one}"),
+                )) {
+                    return c;
+                }
+            }
+        } else if features.iter().all(|f| part(f)) {
+            let mut subject = String::from("any of features");
+            let fits = features.iter().enumerate().all(|(i, f)| {
+                let separator = if i == 0 { " " } else { ", " };
+                if subject.len() + separator.len() + package.len() + 1 + f.len() > 256 {
+                    return false;
+                }
+                subject.push_str(separator);
+                subject.push_str(package);
+                subject.push('/');
+                subject.push_str(f);
+                true
+            });
+            if fits {
+                if let Some(c) = valid(flag(ConditionKind::Expression, subject)) {
+                    return c;
+                }
+            }
+        }
+        if features.len() > 1 {
+            flag(
+                ConditionKind::Expression,
+                format!("any of {} features", features.len()),
+            )
+        } else {
+            flag(ConditionKind::Expression, "optional dependency".into())
+        }
+    }
+}
+
+/// A dependency table: its name as written (for citations) and the predicates it
+/// implies.
+struct Section {
+    name: String,
+    /// The table's interned ID in the manifest's line index.
+    table: Option<usize>,
+    target: Option<Condition>,
+    scope: Option<&'static str>,
+}
+
 /// Every dependency entry of `manifest` that names a local path, directly or
-/// through `workspace = true` inheritance from `workspace`.
+/// through `workspace = true` inheritance from `workspace`, with the tables they sit
+/// in. Each table's name and predicates are built once.
 fn dependencies<'m>(
     manifest: &'m Manifest,
     workspace: Option<&'m Manifest>,
-) -> Vec<Dependency<'m>> {
+) -> (Vec<Section>, Vec<Dependency<'m>>) {
     const SECTIONS: [(&str, Option<&str>); 3] = [
         ("dependencies", None),
         ("dev-dependencies", Some("dev")),
         ("build-dependencies", Some("build")),
     ];
-    let mut sections: Vec<(
-        String,
-        &toml::value::Table,
-        Option<String>,
-        Option<&'static str>,
-    )> = Vec::new();
+    let mut tables: Vec<&toml::value::Table> = Vec::new();
+    let mut sections: Vec<Section> = Vec::new();
     for (section, scope) in SECTIONS {
         if let Some(table) = manifest.toml.get(section).and_then(toml::Value::as_table) {
-            sections.push((section.to_owned(), table, None, scope));
+            tables.push(table);
+            sections.push(Section {
+                name: section.to_owned(),
+                table: manifest.lines.table(section),
+                target: None,
+                scope,
+            });
         }
     }
     for (spec, target) in manifest
@@ -502,19 +575,32 @@ fn dependencies<'m>(
         .into_iter()
         .flatten()
     {
+        // A spec the grammar refuses keeps the predicate as a plain expression.
+        let condition = Some(spec)
+            .filter(|s| s.len() <= 256)
+            .map(|s| flag(ConditionKind::TargetMatches, s.clone()))
+            .filter(|c| condition_grammar(c, "condition").is_ok())
+            .unwrap_or_else(|| {
+                flag(
+                    ConditionKind::Expression,
+                    "target-specific dependency".into(),
+                )
+            });
         for (section, scope) in SECTIONS {
             if let Some(table) = target.get(section).and_then(toml::Value::as_table) {
-                sections.push((
-                    format!("target.{spec}.{section}"),
-                    table,
-                    Some(spec.clone()),
+                let name = format!("target.{spec}.{section}");
+                tables.push(table);
+                sections.push(Section {
+                    table: manifest.lines.table(&name),
+                    name,
+                    target: Some(condition.clone()),
                     scope,
-                ));
+                });
             }
         }
     }
     let mut out = Vec::new();
-    for (section, table, target, scope) in sections {
+    for (index, table) in tables.into_iter().enumerate() {
         for (key, entry) in table {
             let Some(entry) = entry.as_table() else {
                 continue;
@@ -531,17 +617,15 @@ fn dependencies<'m>(
             };
             if let Some(dir) = dir {
                 out.push(Dependency {
-                    section: section.clone(),
+                    section: index,
                     key,
                     table: entry,
-                    target: target.clone(),
-                    scope,
                     dir,
                 });
             }
         }
     }
-    out
+    (sections, out)
 }
 
 /// The package's binaries, explicit then implicit, without duplicate names or files.
@@ -590,12 +674,18 @@ fn binaries(manifest: &Manifest, files: &BTreeSet<&[u8]>) -> Vec<Binary> {
             table: tables.map(|t| t[i]),
         });
     }
-    let autobins = manifest
-        .toml
-        .get("package")
+    // Edition 2015 (the default) turns discovery off once any `[[bin]]` is declared.
+    let package = manifest.toml.get("package");
+    let edition_2015 = package
+        .and_then(|p| p.get("edition"))
+        .is_none_or(|e| e.as_str() == Some("2015"));
+    let autobins = match package
         .and_then(|p| p.get("autobins"))
         .and_then(toml::Value::as_bool)
-        != Some(false);
+    {
+        Some(explicit) => explicit,
+        None => !edition_2015 || declared.is_empty(),
+    };
     if !autobins {
         return out;
     }

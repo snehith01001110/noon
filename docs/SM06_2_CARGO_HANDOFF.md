@@ -60,7 +60,7 @@ Model: Claude Opus 5.5 / xhigh, Ultracode off; matches the plan's Opus high+ tag
 
 | Check | Result |
 | --- | --- |
-| `cargo test` | 202 passed |
+| `cargo test` | 202 passed (204 after the review repairs) |
 | `cargo clippy -D warnings`, `cargo fmt --check` | Clean |
 | New tests | `cargo_declarations_follow_the_oracle_conventions`, `hostile_cargo_manifests_stay_fast_and_valid` (4.5 s debug), `membership_work_is_bounded_across_roots_patterns_and_directories` (3.6 s debug) |
 | Oracle runner, `--ticket SM06.2 --corpus …` | 17 passed, 0 failed, 1 skipped (`raw-paths`: APFS) |
@@ -89,11 +89,64 @@ The ripgrep case, whose kinds, families and contexts are complete, covers:
 The Atlas snapshot case covers the implicit `atlas-runtime` binary and the
 `vendor/iso-code` member.
 
+## Review
+
+One light fresh review of `4ccd3ee` found two majors, both repaired. It
+confirmed that Cargo semantics, the panic paths, the matching budget and npm and
+Python behavior were sound.
+
+1. **Hostile `Cargo.toml` files could time out or exhaust memory, and the
+   structure tier has no fallback.** Release probes:
+   - 24 manifests each repeating one optional dependency in 10,000 target tables
+     with about 27,800 enabling features took 235 s, past the 120 s deadline;
+   - a long package name with many features reached 870 MB at 128 KB;
+   - a long target spec with many dependencies reached 1.09 GB at 132 KB.
+
+   The cause was per-dependency rebuilding of the feature condition and
+   per-entry copies of long table headers. Repairs:
+   - The enabling features are read once per manifest (`Enabling`), and each
+     optional key's condition is built once, bounded by length while it is
+     written.
+   - Dependency tables are listed once (`Section`, with name, interned table,
+     target condition and scope), and entries hold an index into them.
+   - The shared `TomlIndex` (`packages.rs`, also used by Python) interns table
+     names, so a long header costs its length once.
+   - A new test publishes three manifests just under 1 MiB, one of each shape. It
+     finishes inside a 30 s debug bound; all four Cargo tests take about 6 s.
+2. **One malformed manifest dropped every declaration in the repository.**
+   - Cause: `feature_enabled` needs exactly `package/feature`. A slash in a key
+     or feature, or an empty package name, failed validation of the whole
+     declaration set, so the publication fell back to no declarations at all.
+   - Repair:
+     - Conditions now pass the validator's own `condition_grammar` (now
+       `pub(super)`).
+     - A subject it would refuse becomes an honest `expression`: "optional
+       dependency", "any of N features" or "target-specific dependency". It is
+       never dropped, so an optional dependency never looks unconditional.
+
+Minor findings also fixed:
+- `exclude` entries are path prefixes, as in Cargo.
+- Edition 2015 (the default) turns implicit binaries off once any `[[bin]]` is
+  declared, as Cargo does. The conventions fixture now declares
+  `edition = "2021"`.
+- With `dep:` in use, features listing `<dep>/<feature>` (not `<dep>?/…`) also
+  enable the dependency.
+
+`Builder::occurrence` also adds each occurrence once. That fixes a major the
+SM06.3 review found, in the shared builder.
+
+New test: `cargo_conditions_stay_valid_and_follow_cargo_rules`.
+
+After the repairs:
+- `cargo test`: 204 passed; clippy and fmt clean.
+- The live suites pass.
+- Corpus oracles at SM06.2: 17 pass, 1 skipped.
+
 ## Limits
 
 - `[patch]`, `[replace]`, `package.workspace` pointers and `default-members` are
   not read. Registry and git dependencies are not references.
-- Features are not evaluated. A feature that enables another feature which uses
-  `dep:` is not followed; the condition names the direct feature only.
+- Features are not evaluated transitively: a feature that enables another
+  enabling feature is not followed.
 - Binaries declared as inline arrays (`bin = [{ … }]`) cite the package name
   line, because only `[[bin]]` headers are located.

@@ -950,6 +950,7 @@ mod tests {
         let manifest = r#"[package]
 name = "app"
 version = "0.1.0"
+edition = "2021"
 
 [[bin]]
 name = "tool"
@@ -1220,6 +1221,193 @@ both-b = ["dep:gated"]
             .filter(|r| r.adapter == "cargo" && r.family == Family::References)
             .count();
         assert!(references > 1, "{references}");
+    }
+
+    #[test]
+    fn cargo_conditions_stay_valid_and_follow_cargo_rules() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        write("p/Cargo.toml", "[package]\nname = \"p\"\n");
+        write("web/package.json", r#"{"name": "web", "main": "i.js"}"#);
+        // Subjects `feature_enabled` cannot hold: a slash in the key or feature, an empty name.
+        write("slash/Cargo.toml", "[package]\nname = \"slash\"\n\n[dependencies]\n\"x/y\" = { path = \"../p\", optional = true }\n");
+        write(
+            "empty/Cargo.toml",
+            "[package]\nname = \"\"\n\n[dependencies]\np = { path = \"../p\", optional = true }\n",
+        );
+        write("feat/Cargo.toml", "[package]\nname = \"feat\"\n\n[dependencies]\np = { path = \"../p\", optional = true }\n\n[features]\n\"a/b\" = [\"dep:p\"]\n");
+        // `dep:` plus a `p/feature` entry: both features enable it.
+        write("through/Cargo.toml", "[package]\nname = \"through\"\n\n[dependencies]\np = { path = \"../p\", optional = true }\n\n[features]\nx = [\"dep:p\"]\ny = [\"p/extra\"]\nz = [\"p?/weak\"]\n");
+        // Edition 2015 with a declared binary: no implicit ones.
+        write(
+            "old/Cargo.toml",
+            "[package]\nname = \"old\"\n\n[[bin]]\nname = \"tool\"\npath = \"tool.rs\"\n",
+        );
+        write("old/src/main.rs", "fn main() {}\n");
+        // `exclude` is a path prefix.
+        write(
+            "ws/Cargo.toml",
+            "[workspace]\nmembers = [\"app\"]\nexclude = [\"vendor\"]\n",
+        );
+        write("ws/app/Cargo.toml", "[package]\nname = \"wsapp\"\nedition = \"2021\"\n\n[dependencies]\nv = { path = \"../vendor/v\" }\n");
+        write("ws/vendor/v/Cargo.toml", "[package]\nname = \"v\"\n");
+        let (bytes, _) = publish(&root);
+        let p = validate::decode_publication(&bytes).unwrap();
+        assert!(
+            p.entities
+                .iter()
+                .any(|e| e.adapter == "npm" && e.name == "web"),
+            "other adapters keep their records"
+        );
+        let id = |adapter: &str, name: &str| {
+            p.entities
+                .iter()
+                .find(|e| e.adapter == adapter && e.name == name)
+                .map(|e| e.id.clone())
+        };
+        let conditions = |source: &str| -> Vec<String> {
+            let source = p
+                .entities
+                .iter()
+                .find(|e| {
+                    e.adapter == "cargo"
+                        && e.owned_paths
+                            == vec![crate::architecture::text::encode_path(source.as_bytes())]
+                })
+                .unwrap();
+            let r = p
+                .relations
+                .iter()
+                .find(|r| r.family == Family::References && r.source == source.id)
+                .unwrap();
+            r.conditions
+                .iter()
+                .map(|c| format!("{}:{}", c.kind.as_str(), c.subject))
+                .collect()
+        };
+        assert_eq!(conditions("slash"), vec!["expression:optional dependency"]);
+        assert_eq!(conditions("empty"), vec!["expression:optional dependency"]);
+        assert_eq!(conditions("feat"), vec!["expression:optional dependency"]);
+        assert_eq!(
+            conditions("through"),
+            vec!["expression:any of features through/x, through/y"]
+        );
+        let binaries: Vec<&str> = p
+            .relations
+            .iter()
+            .filter(|r| {
+                r.family == Family::Contains
+                    && r.adapter == "cargo"
+                    && Some(&r.source) == id("cargo", "old").as_ref()
+            })
+            .map(|r| {
+                p.entities
+                    .iter()
+                    .find(|e| e.id == r.target)
+                    .unwrap()
+                    .name
+                    .as_str()
+            })
+            .collect();
+        assert_eq!(binaries, vec!["tool"]);
+        let v = id("cargo", "v").unwrap();
+        assert!(
+            !p.occurrences.iter().any(|o| o.entity_id == v),
+            "excluded by its parent directory"
+        );
+        assert!(p
+            .occurrences
+            .iter()
+            .any(|o| Some(&o.entity_id) == id("cargo", "wsapp").as_ref()));
+    }
+
+    #[test]
+    fn hostile_cargo_manifests_at_the_kept_limit_stay_fast() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            assert!(body.len() < 1024 * 1024, "{path}: {}", body.len());
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        write("p/Cargo.toml", "[package]\nname = \"p\"\n");
+        // One optional dependency repeated in 10,000 target tables, enabled by ~27,000 features.
+        let mut a = String::from("[package]\nname = \"a\"\n\n");
+        for i in 0..10_000 {
+            a.push_str(&format!(
+                "[target.a{i}.dependencies]\nd0 = {{ path = \"../p\", optional = true }}\n"
+            ));
+        }
+        a.push_str("[features]\n");
+        let mut i = 0;
+        while a.len() < 1_000_000 {
+            a.push_str(&format!("f{i} = [\"dep:d0\"]\n"));
+            i += 1;
+        }
+        write("a/Cargo.toml", &a);
+        // A long package name and many enabling features.
+        let mut b = format!("[package]\nname = \"{}\"\n\n[dependencies]\nd = {{ path = \"../p\", optional = true }}\n\n[features]\n", "n".repeat(60_000));
+        let mut i = 0;
+        while b.len() < 1_000_000 {
+            b.push_str(&format!("f{i} = [\"dep:d\"]\n"));
+            i += 1;
+        }
+        write("b/Cargo.toml", &b);
+        // A long target spec over many path dependencies.
+        let mut c = format!(
+            "[package]\nname = \"c\"\n\n[target.'{}'.dependencies]\n",
+            "x".repeat(100_000)
+        );
+        let mut i = 0;
+        while c.len() < 1_000_000 {
+            c.push_str(&format!("k{i} = {{ path = \"../p\" }}\n"));
+            i += 1;
+        }
+        write("c/Cargo.toml", &c);
+        let started = Instant::now();
+        let (bytes, _) = publish(&root);
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
+        let p = validate::decode_publication(&bytes).unwrap();
+        let references = |name: &str| {
+            let source = p
+                .entities
+                .iter()
+                .find(|e| {
+                    e.adapter == "cargo"
+                        && e.owned_paths
+                            == vec![crate::architecture::text::encode_path(name.as_bytes())]
+                })
+                .unwrap();
+            p.relations
+                .iter()
+                .filter(|r| r.family == Family::References && r.source == source.id)
+                .cloned()
+                .collect::<Vec<_>>()
+        };
+        let a = references("a");
+        assert!(
+            !a.is_empty()
+                && a.iter().all(|r| r
+                    .conditions
+                    .iter()
+                    .any(|c| c.subject.starts_with("any of ") && c.subject.ends_with(" features")))
+        );
+        assert!(references("b").iter().all(|r| r
+            .conditions
+            .iter()
+            .any(|c| c.kind == ConditionKind::Expression)));
+        assert!(references("c").iter().all(|r| r
+            .conditions
+            .iter()
+            .any(|c| c.subject == "target-specific dependency")));
     }
 
     #[test]
