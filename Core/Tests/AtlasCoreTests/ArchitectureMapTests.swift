@@ -25,10 +25,18 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: structure, error: nil) == .structureOnly)
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: full, error: nil) == .complete)
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: full, error: nil) == .interrupted)
-    #expect(ArchitectureMapStatus.from(read: try read("retrying", reason: "repository_changing"), publication: full, error: nil) == .repositoryChanging)
+    #expect(ArchitectureMapStatus.from(read: try read("retrying", reason: "repository_changing"), publication: full, error: nil) == .repositoryChanging(retrying: true))
+    // Every state without progress offers an action.
+    let exhausted = ArchitectureMapStatus.from(read: try read("failed", reason: "repository_changing"), publication: full, error: nil)
+    #expect(exhausted == .repositoryChanging(retrying: false) && exhausted.offersRetry)
+    let idle = ArchitectureMapStatus.from(read: try read("idle"), publication: nil, error: nil)
+    #expect(idle == .notMapped && idle.offersRetry && idle.actionTitle == "Map Project")
+    #expect(ArchitectureMapStatus.from(read: try read("running"), publication: full, error: "runtime gone") == .readFailed("runtime gone"))
+    #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: nil, error: nil) == .unavailable("The analysis stopped unexpectedly."))
     #expect(ArchitectureMapStatus.mappingConnections.message == "Structure ready. Mapping supported connections…")
     #expect(ArchitectureMapStatus.structureOnly.message == "Source structure ready. Connections for this stack aren’t mapped yet.")
-    #expect(ArchitectureMapStatus.interrupted.offersRetry && !ArchitectureMapStatus.repositoryChanging.offersRetry)
+    #expect(ArchitectureMapStatus.interrupted.offersRetry && !ArchitectureMapStatus.repositoryChanging(retrying: true).offersRetry)
+    #expect(!ArchitectureMapStatus.loading.offersRetry && !ArchitectureMapStatus.updating.offersRetry)
 }
 
 @Test func navigationEntersGoesBackAndReconciles() throws {
@@ -46,7 +54,7 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(navigation.stack.count == 1, "a vanished entity's scene is dropped")
     navigation.setContext("oracle:no-such-context")
     navigation.reconcile(with: p)
-    #expect(navigation.current.contextID == nil)
+    #expect(navigation.current.contextID == ArchitectureSceneRequest.initialOverview(p).contextID, "an unknown context falls back to the initial overview")
 }
 
 /// Counts layouts; optionally reports itself as the native engine (a fallback).
@@ -54,13 +62,15 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     let identity = SceneEngineIdentity(id: "test.engine", version: "1")
     var calls = 0
     let fallback: Bool
-    init(fallback: Bool = false) { self.fallback = fallback }
+    let environment: String?
+    init(fallback: Bool = false, environment: String? = nil) { self.fallback = fallback; self.environment = environment }
     func layout(_ input: SceneLayoutInput) async throws -> SceneGeometry {
         calls += 1
         var geometry = try NativeSceneLayout.layout(input)
         if !fallback {
             geometry.viewKey.engineID = identity.id
             geometry.viewKey.engineVersion = identity.version
+            if let environment { geometry.viewKey.engineEnvironment = environment }
         }
         return geometry
     }
@@ -146,4 +156,25 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     #expect(Set(edgeDetails.members.map(\.text)) == ["PLAYWRIGHT_BASE_URL", "VITE_API_URL"])
     let script = try #require(p.entities.first { $0.unresolved == "scripted_build_unresolved" })
     #expect(projection.details(entity: script.id, request: ArchitectureSceneRequest())?.unresolved?.contains("script") == true)
+}
+
+@Test func cachedGeometryIsReusedOnlyOnTheSameEngineEnvironment() async throws {
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let project = UUID().uuidString.lowercased()
+    let p = try fixture("fastapi-default.full")
+    let scene = ArchitectureProjection(p).scene(.initialOverview(p))
+    let store = ArchitectureGeometryStore(dataDirectory: directory)
+    let old = CountingEngine(environment: "jsc=OLD;os=26")
+    _ = try await ArchitectureSceneLayouts(engine: old, store: store, environment: "jsc=OLD;os=26").layout(scene, projectID: project)
+    // After a JavaScriptCore or macOS update the cached ELK geometry is laid out again.
+    let new = CountingEngine(environment: "jsc=NEW;os=27")
+    let updated = ArchitectureSceneLayouts(engine: new, store: store, environment: "jsc=NEW;os=27")
+    let fresh = try await updated.layout(scene, projectID: project)
+    #expect(new.calls == 1 && fresh.geometry.viewKey.engineEnvironment == "jsc=NEW;os=27")
+    // On the same environment it is reused.
+    let same = CountingEngine(environment: "jsc=NEW;os=27")
+    _ = try await ArchitectureSceneLayouts(engine: same, store: store, environment: "jsc=NEW;os=27").layout(scene, projectID: project)
+    #expect(same.calls == 0)
+    #expect(SceneLayoutEnvironment.current.hasPrefix("jsc=") && SceneLayoutEnvironment.current.contains(";os="))
 }

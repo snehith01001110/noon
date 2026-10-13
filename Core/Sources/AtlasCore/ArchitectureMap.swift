@@ -6,10 +6,13 @@ import Foundation
 
 // MARK: - States
 
-/// What the map tells the user about its data (plan §3.4 states table).
+/// What the map tells the user about its data (plan §3.4 states table). Every state
+/// without progress offers an action.
 public enum ArchitectureMapStatus: Equatable, Sendable {
-    /// No publication yet; analysis is queued or running.
+    /// No publication yet; analysis is queued, running or retrying.
     case loading
+    /// No publication and no analysis yet (for example, a refresh that never started).
+    case notMapped
     /// No publication, and the map could not be read or built.
     case unavailable(String)
     /// The structure tier is shown while the full tier is analyzed.
@@ -22,12 +25,16 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case complete
     /// The last update failed; the previous map is shown.
     case interrupted
-    /// Files changed during analysis; the previous map is shown.
-    case repositoryChanging
+    /// Files changed during analysis; the previous map is shown. While the runtime
+    /// retries there is nothing to do; once it gives up, Retry is offered.
+    case repositoryChanging(retrying: Bool)
+    /// The map could not be read; the last one is shown.
+    case readFailed(String)
 
     public var message: String? {
         switch self {
         case .loading: "Mapping this project…"
+        case .notMapped: "This project hasn’t been mapped yet."
         case .unavailable(let reason): "Couldn’t build the map. \(reason)"
         case .mappingConnections: "Structure ready. Mapping supported connections…"
         case .updating: "Updating the map…"
@@ -35,25 +42,32 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .complete: nil
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
+        case .readFailed(let reason): "Couldn’t refresh the map. \(reason) Showing the last map."
         }
     }
 
     public var offersRetry: Bool {
         switch self {
-        case .interrupted, .unavailable: true
+        case .notMapped, .unavailable, .interrupted, .readFailed: true
+        case .repositoryChanging(let retrying): !retrying
         default: false
         }
     }
+
+    /// The action's title when `offersRetry`.
+    public var actionTitle: String { self == .notMapped ? "Map Project" : "Retry" }
 
     public static func from(read: ArchitectureRead?, publication: ArchitecturePublication?, error: String?) -> ArchitectureMapStatus {
         let job = read?.job
         let busy = ["queued", "running", "retrying"].contains(job?.state ?? "")
         guard let publication else {
-            if busy || (read == nil && error == nil) { return .loading }
             if job?.state == "failed" { return .unavailable(Self.reasonText(job?.reason)) }
-            return error.map { .unavailable($0) } ?? .loading
+            if let error { return .unavailable(error) }
+            return busy || read == nil ? .loading : .notMapped
         }
-        if job?.reason == "repository_changing", job?.state == "failed" || job?.state == "retrying" { return .repositoryChanging }
+        if let error { return .readFailed(error) }
+        if job?.reason == "repository_changing", job?.state == "retrying" { return .repositoryChanging(retrying: true) }
+        if job?.reason == "repository_changing", job?.state == "failed" { return .repositoryChanging(retrying: false) }
         if job?.state == "failed" { return .interrupted }
         if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
         return publication.tier == .full ? .complete : .structureOnly
@@ -63,8 +77,8 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         switch reason {
         case "timeout": "Analysis took too long."
         case "repository_changing": "Files kept changing while mapping."
-        case .some(let other): "Analysis failed (\(other))."
-        case nil: "Analysis failed."
+        case "worker_failed": "The analysis stopped unexpectedly."
+        default: "Analysis failed."
         }
     }
 }
@@ -113,7 +127,8 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
     public mutating func reconcile(with publication: ArchitecturePublication) {
         let entities = Set(publication.entities.map(\.id))
         if let context = stack[0].contextID, !publication.contexts.contains(where: { $0.id == context }) {
-            stack = [ArchitectureSceneRequest(lens: current.lens)]
+            let initial = ArchitectureSceneRequest.initialOverview(publication)
+            stack = [ArchitectureSceneRequest(contextID: initial.contextID, lens: current.lens)]
             return
         }
         if let gone = stack.firstIndex(where: { $0.focus.map { !entities.contains($0) } ?? false }) {
@@ -191,24 +206,50 @@ public struct ArchitectureGeometryStore: Sendable {
     }
 }
 
-/// Lays scenes out off the main actor and caches geometry by view key (input digest
-/// plus engine identity). Only geometry from the primary engine is persisted: a
-/// fallback layout lasts for the session, so a helper that recovers is used again.
+/// The layout helper's environment string (`jsc=<build>;os=<version>`), computed as
+/// the helper computes it, so cached ELK geometry is reused only on the same
+/// JavaScriptCore and macOS build (LAYOUT_ENGINE_DECISION).
+public enum SceneLayoutEnvironment {
+    public static let current: String = {
+        let info = Bundle(identifier: "com.apple.JavaScriptCore")?.infoDictionary
+            ?? Bundle(path: "/System/Library/Frameworks/JavaScriptCore.framework")?.infoDictionary
+        let jsc = info?["CFBundleVersion"] as? String ?? "unknown"
+        return "jsc=\(jsc);os=\(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }()
+}
+
+/// Lays scenes out off the main actor and caches geometry by view key: the input
+/// digest and the engine's ID, version and environment. A cached entry is reused only
+/// when its own view key names the current engine and environment. Only geometry
+/// from the primary engine is persisted: a fallback layout lasts for the session, so
+/// a helper that recovers is used again.
 public actor ArchitectureSceneLayouts {
     public let engine: any SceneLayoutEngine
     let store: ArchitectureGeometryStore?
     private var cache: [String: [(key: String, geometry: SceneGeometry)]] = [:]
     private var session: [String: SceneGeometry] = [:]
     private var loaded: Set<String> = []
+    /// Bumped by `forget`, so a layout finishing afterwards is not saved.
+    private var epochs: [String: Int] = [:]
+    /// Environments the primary engine produced geometry for this session.
+    private var observed: Set<String> = []
+    private let expected: Set<String>
     public private(set) var layouts = 0
 
-    public init(engine: any SceneLayoutEngine, store: ArchitectureGeometryStore?) {
+    public init(engine: any SceneLayoutEngine, store: ArchitectureGeometryStore?, environment: String = SceneLayoutEnvironment.current) {
         self.engine = engine
         self.store = store
+        expected = [engine.identity.environment, environment]
     }
 
     static func key(_ input: SceneLayoutInput, _ engine: SceneEngineIdentity) -> String {
-        [input.digest, engine.id, engine.version, engine.environment].joined(separator: "|")
+        [input.digest, engine.id, engine.version].joined(separator: "|")
+    }
+
+    /// Whether cached geometry came from the current engine on this environment.
+    func current(_ geometry: SceneGeometry, _ identity: SceneEngineIdentity) -> Bool {
+        geometry.viewKey.engineID == identity.id && geometry.viewKey.engineVersion == identity.version
+            && (expected.contains(geometry.viewKey.engineEnvironment) || observed.contains(geometry.viewKey.engineEnvironment))
     }
 
     public func layout(_ scene: ArchitectureScene, projectID: String) async throws -> ArchitectureLaidOutScene {
@@ -221,7 +262,7 @@ public actor ArchitectureSceneLayouts {
         }
         if let index = cache[projectID]?.lastIndex(where: { $0.key == key }) {
             let entry = cache[projectID]!.remove(at: index)
-            if (try? SceneValidator.validate(entry.geometry, for: input)) != nil {
+            if current(entry.geometry, identity), (try? SceneValidator.validate(entry.geometry, for: input)) != nil {
                 cache[projectID]!.append(entry)
                 return ArchitectureLaidOutScene(scene: scene, geometry: entry.geometry)
             }
@@ -230,8 +271,11 @@ public actor ArchitectureSceneLayouts {
             return ArchitectureLaidOutScene(scene: scene, geometry: geometry)
         }
         layouts += 1
+        let epoch = epochs[projectID, default: 0]
         let geometry = try await engine.layout(input)
+        guard epochs[projectID, default: 0] == epoch else { return ArchitectureLaidOutScene(scene: scene, geometry: geometry) }
         if geometry.viewKey.engineID == identity.id {
+            observed.insert(geometry.viewKey.engineEnvironment)
             var entries = cache[projectID] ?? []
             entries.append((key, geometry))
             if entries.count > ArchitectureGeometryStore.maxEntries { entries.removeFirst(entries.count - ArchitectureGeometryStore.maxEntries) }
@@ -245,6 +289,7 @@ public actor ArchitectureSceneLayouts {
 
     /// Forgets a removed project's geometry, in memory and on disk.
     public func forget(projectID: String) {
+        epochs[projectID, default: 0] += 1
         cache[projectID] = nil
         loaded.remove(projectID)
         session = session.filter { !$0.key.hasPrefix(projectID + "|") }
