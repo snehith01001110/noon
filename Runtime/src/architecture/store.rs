@@ -12,8 +12,8 @@ use std::fmt;
 
 /// Canonical bytes of one page of records.
 pub const PAGE_BYTES: usize = 768 * 1024;
-/// Budget for the variable part of a `children` reply.
-pub const CHILDREN_BYTES: usize = 768 * 1024;
+/// Budget for a whole `children` reply's records, keeping it under 1 MiB.
+pub const CHILDREN_BYTES: usize = 896 * 1024;
 
 /// Method failures, each with a stable wire code.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -231,8 +231,13 @@ pub fn children(
     for o in &p.occurrences {
         occurrences.entry(o.entity_id.as_str()).or_default().push(o);
     }
+    // In scope: entities with an occurrence in the scene context; otherwise
+    // unhomed entities, or entities homed in the scene context.
     let in_scope = |id: &str| match occurrences.get(id) {
-        None => true,
+        None => entities[id]
+            .context_id
+            .as_deref()
+            .is_none_or(|home| scene == Some(home)),
         Some(list) => scene.is_some_and(|scene| list.iter().any(|o| o.context_id == scene)),
     };
     let container: BTreeMap<&str, &str> = p
@@ -258,49 +263,92 @@ pub fn children(
         .copied()
         .filter(|id| in_scope(id) && scene_parent(id) == Some(entity_id))
         .collect();
+    let mut touching: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, r) in p.relations.iter().enumerate() {
+        touching.entry(r.source.as_str()).or_default().push(index);
+        if r.target != r.source {
+            touching.entry(r.target.as_str()).or_default().push(index);
+        }
+    }
 
+    // One budget for the whole reply: page children, every relation touching them,
+    // and the far-end entities, each charged with its array separator. A page ends
+    // before a child whose relations do not fit, so returned children carry all of
+    // their relations; only a single child too large on its own is truncated.
     let scope = format!("children:{entity_id}:{}", scene.unwrap_or(""));
     let start = offset(cursor_text, &p.publication_id, &scope, all.len())?;
+    let entity_bytes = |id: &str| canonical::entity(entities[id], true).bytes().len() + 1;
     let mut page: Vec<&str> = Vec::new();
-    let mut used = 0;
+    let mut members: BTreeSet<&str> = BTreeSet::new();
+    let mut included: BTreeSet<usize> = BTreeSet::new();
+    let mut boundary: BTreeSet<&str> = BTreeSet::new();
+    let mut used = 0usize;
+    let mut truncated = false;
     for id in &all[start..] {
         if page.len() == limit {
             break;
         }
-        let bytes = canonical::entity(entities[id], true).bytes().len();
-        if !page.is_empty() && used + bytes > CHILDREN_BYTES / 2 {
-            break;
+        // The cost of adding this child, given what the page already holds.
+        let mut cost = entity_bytes(id);
+        let mut refund = 0;
+        if boundary.contains(id) {
+            refund = entity_bytes(id);
         }
-        used += bytes;
-        page.push(id);
-    }
-    let members: BTreeSet<&str> = page.iter().copied().collect();
-    let mut relations = Vec::new();
-    let mut boundary: BTreeSet<&str> = BTreeSet::new();
-    let mut relation_bytes = 0;
-    let mut truncated = false;
-    for r in &p.relations {
-        let (source, target) = (r.source.as_str(), r.target.as_str());
-        if !(members.contains(source) || members.contains(target)) {
-            continue;
-        }
-        let bytes = canonical::relation(r, true).bytes();
-        if relation_bytes + bytes.len() > CHILDREN_BYTES / 2 {
-            truncated = true;
-            break;
-        }
-        relation_bytes += bytes.len();
-        relations.push(serde_json::from_slice::<Value>(&bytes).expect("canonical bytes are JSON"));
-        for end in [source, target] {
-            if !members.contains(end) {
-                boundary.insert(end);
+        let mut new_relations = Vec::new();
+        let mut new_boundary: BTreeSet<&str> = BTreeSet::new();
+        for &index in touching.get(id).map(Vec::as_slice).unwrap_or_default() {
+            if included.contains(&index) {
+                continue;
             }
+            let r = &p.relations[index];
+            let relation_cost = canonical::relation(r, true).bytes().len() + 1;
+            let mut ends_cost = 0;
+            for end in [r.source.as_str(), r.target.as_str()] {
+                if end != *id
+                    && !members.contains(end)
+                    && !boundary.contains(end)
+                    && !new_boundary.contains(end)
+                {
+                    ends_cost += entity_bytes(end);
+                }
+            }
+            if page.is_empty() && used + cost + relation_cost + ends_cost > CHILDREN_BYTES {
+                // A lone child whose relations exceed the reply: keep what fits.
+                truncated = true;
+                break;
+            }
+            cost += relation_cost + ends_cost;
+            new_relations.push(index);
+            for end in [r.source.as_str(), r.target.as_str()] {
+                if end != *id && !members.contains(end) && !boundary.contains(end) {
+                    new_boundary.insert(end);
+                }
+            }
+        }
+        if !page.is_empty() && used + cost - refund > CHILDREN_BYTES {
+            break;
+        }
+        used = used + cost - refund;
+        page.push(id);
+        members.insert(id);
+        boundary.remove(id);
+        included.extend(new_relations);
+        boundary.extend(new_boundary);
+        if truncated {
+            break;
         }
     }
     let encode = |id: &&str| {
         serde_json::from_slice::<Value>(&canonical::entity(entities[id], true).bytes())
             .expect("canonical bytes are JSON")
     };
+    let relations: Vec<Value> = included
+        .iter()
+        .map(|&index| {
+            serde_json::from_slice::<Value>(&canonical::relation(&p.relations[index], true).bytes())
+                .expect("canonical bytes are JSON")
+        })
+        .collect();
     let mut reply = json!({
         "entities": page.iter().map(encode).collect::<Vec<_>>(),
         "relations": relations,
@@ -327,8 +375,9 @@ pub fn proof_page<'a>(
     cursor_text: Option<&str>,
     limit: usize,
 ) -> Result<ProofPage<'a>, MethodError> {
-    if !(1..=50).contains(&limit) {
-        return Err(MethodError::InvalidValue("limit must be 1-50".into()));
+    // 30 items of at most a 4 KiB excerpt (up to 6× when escaped) stay under 1 MiB.
+    if !(1..=30).contains(&limit) {
+        return Err(MethodError::InvalidValue("limit must be 1-30".into()));
     }
     let (proof, scope) = match (relation_id, entity_id) {
         (Some(id), None) => (
@@ -497,6 +546,87 @@ mod tests {
             children(&p, backend, None, None, 0),
             Err(MethodError::InvalidValue(_))
         ));
+    }
+
+    #[test]
+    fn children_replies_stay_within_budget_with_large_boundary_entities() {
+        let mut p = base();
+        let backend = "compose:c2VydmljZTpiYWNrZW5k".to_owned();
+        let app = "fastapi:YXBwLm1haW4uYXBw".to_owned();
+        let template = p.entities.iter().find(|e| e.id == app).unwrap().clone();
+        let evidence = template.proof[0].evidence_id.clone();
+        // 1,500 far ends of about 4 KiB each, all related to one child of `backend`.
+        for i in 0..1500 {
+            let mut far = template.clone();
+            far.id = format!("fastapi:far{i:04}");
+            far.owned_paths = (0..64)
+                .map(|j| {
+                    crate::architecture::text::encode_path(
+                        format!("far/{i}/{j:03}/padding").as_bytes(),
+                    )
+                })
+                .collect();
+            p.entities.push(far);
+            let mut r = p
+                .relations
+                .iter()
+                .find(|r| r.family == Family::Registers)
+                .unwrap()
+                .clone();
+            r.source = app.clone();
+            r.target = format!("fastapi:far{i:04}");
+            r.proof = vec![ProofStep {
+                evidence_id: evidence.clone(),
+                claim: None,
+            }];
+            r.id = canonical::relation_id(&r);
+            p.relations.push(r);
+        }
+        // The page stops before the large child; the child then comes alone, with
+        // as many of its relations as fit, and says so.
+        let first = children(&p, &backend, None, None, 500).unwrap();
+        assert_eq!(
+            ids(&first, "entities"),
+            ["compose:aW5ncmVzczpiYWNrZW5kOjgwMDA"]
+        );
+        assert!(first.get("relations_truncated").is_none());
+        let next = first["next_cursor"].as_str().unwrap();
+        let second = children(&p, &backend, None, Some(next), 500).unwrap();
+        assert_eq!(ids(&second, "entities"), [app.as_str()]);
+        assert_eq!(second["relations_truncated"], json!(true));
+        for reply in [&first, &second] {
+            let size = serde_json::to_vec(reply).unwrap().len();
+            assert!(size <= 1024 * 1024, "{size}");
+        }
+    }
+
+    #[test]
+    fn homed_entities_without_occurrences_stay_in_their_home_scene() {
+        let mut p = base();
+        let backend = "compose:c2VydmljZTpiYWNrZW5k";
+        let mut extra = p.entities.iter().find(|e| e.id == backend).unwrap().clone();
+        extra.id = "compose:aG9tZWQ".into();
+        extra.name = "homed".into();
+        p.entities.push(extra);
+        let mut contains = p
+            .relations
+            .iter()
+            .find(|r| r.family == Family::Contains && r.source == backend)
+            .unwrap()
+            .clone();
+        contains.target = "compose:aG9tZWQ".into();
+        p.relations.push(contains);
+        let home = children(&p, backend, None, None, 50).unwrap();
+        assert!(ids(&home, "entities").contains(&"compose:aG9tZWQ".to_owned()));
+        let deploy = children(
+            &p,
+            backend,
+            Some("compose:Y29tcG9zZS5kZXBsb3kueW1s"),
+            None,
+            50,
+        )
+        .unwrap();
+        assert!(!ids(&deploy, "entities").contains(&"compose:aG9tZWQ".to_owned()));
     }
 
     #[test]

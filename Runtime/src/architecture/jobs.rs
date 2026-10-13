@@ -123,8 +123,14 @@ struct Project {
     /// A refresh arrived while a run was active or another project held the worker.
     wanted: bool,
     /// The last verified publication per tier; failures never replace these.
-    structure: Option<Arc<Publication>>,
-    full: Option<Arc<Publication>>,
+    structure: Option<Retained>,
+    full: Option<Retained>,
+}
+
+/// A retained publication and its header, built once rather than on every `read`.
+struct Retained {
+    publication: Arc<Publication>,
+    header: Value,
 }
 
 impl Project {
@@ -135,9 +141,13 @@ impl Project {
         };
         if slot
             .as_ref()
-            .is_none_or(|current| current.generation < publication.generation)
+            .is_none_or(|current| current.publication.generation < publication.generation)
         {
-            *slot = Some(publication);
+            let header = super::store::header(&publication);
+            *slot = Some(Retained {
+                publication,
+                header,
+            });
         }
     }
 }
@@ -264,11 +274,11 @@ impl Jobs {
         let empty = Project::default();
         let project = self.projects.get(project_id).unwrap_or(&empty);
         let mut reply = json!({"job": Self::describe(project)["job"]});
-        if let Some(p) = &project.structure {
-            reply["structure"] = super::store::header(p);
+        if let Some(retained) = &project.structure {
+            reply["structure"] = retained.header.clone();
         }
-        if let Some(p) = &project.full {
-            reply["full"] = super::store::header(p);
+        if let Some(retained) = &project.full {
+            reply["full"] = retained.header.clone();
         }
         reply
     }
@@ -283,6 +293,7 @@ impl Jobs {
         let retained: Vec<&Arc<Publication>> = project
             .into_iter()
             .flat_map(|p| p.structure.iter().chain(p.full.iter()))
+            .map(|r| &r.publication)
             .collect();
         if retained.is_empty() {
             return Err(super::store::MethodError::NoPublication);

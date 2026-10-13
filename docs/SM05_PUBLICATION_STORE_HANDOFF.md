@@ -113,7 +113,43 @@ The protocol test covers:
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `be16731`, limited to blockers and majors. It confirmed:
+- G2 registration;
+- no inspection-lane use by analysis;
+- the atomic swap, including that a late restore cannot win;
+- that the cache cannot poison a publication.
+
+It found no blockers and three majors, all repaired:
+1. **`children` reply size.** `boundary` had no byte budget. A probe reply of
+   11.9 MB exceeded the 1 MiB contract and the client's 8 MiB framer, which
+   takes the fatal path.
+   - One budget (896 KiB of records) now covers children, relations and boundary
+     entities, separators included.
+   - A page ends before a child whose relations do not fit. Only a lone,
+     oversized child is truncated, and it says so (`relations_truncated`, now
+     documented).
+   - Evidence pages are limited to 30 items, so escaped excerpts stay under
+     1 MiB.
+2. **`.env` excerpts leaked comments and multi-line values.** They now show only
+   `KEY=<redacted>` for assignments. An excerpt that starts inside a PEM block is
+   redacted up to its END line.
+3. **Context scope for homed entities with no occurrence.** `children` admitted
+   them in every scene. They now stay in their home scene, and the contract states
+   this explicitly.
+
+It also noted that `read` rebuilt both headers on every call, about 50 ms per
+tier at the 64 MiB cap, with the app polling every 1.5 s. Headers are now built
+once, when a publication is retained.
+
+**Left for SM08:** `.architecture` loads share the app `InspectionQueue`'s two
+running slots, as the ticket's `InspectionKey` design implies. A large fetch can
+delay a graph or diff refresh.
+
+New tests:
+- the large-boundary budget, with every page at or under 1 MiB and the lone
+  child truncated;
+- home-scene scoping;
+- `.env` and leading-PEM redaction.
 
 ## Deviations from the ticket text
 

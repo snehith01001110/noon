@@ -129,10 +129,22 @@ fn read(root: &File, path: &[u8]) -> Option<Vec<u8>> {
     (bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes)
 }
 
-/// Removes PEM blocks (`-----BEGIN …-----` through the matching `-----END …-----`).
+/// Removes PEM material: each `-----BEGIN …-----` through its `-----END …-----`,
+/// an unterminated BEGIN through the end, and, when the excerpt starts inside a
+/// block (an END with no BEGIN before it), everything up to that END line.
 fn without_pem(text: &str) -> String {
-    let mut out = String::new();
     let mut rest = text;
+    let mut out = String::new();
+    if let Some(end) = rest.find("-----END ") {
+        if rest.find("-----BEGIN ").is_none_or(|begin| begin > end) {
+            let after = end + "-----END ".len();
+            let close = rest[after..]
+                .find("-----")
+                .map_or(rest.len(), |i| after + i + 5);
+            out.push_str("<redacted>");
+            rest = &rest[close..];
+        }
+    }
     while let Some(start) = rest.find("-----BEGIN ") {
         out.push_str(&rest[..start]);
         match rest[start..].find("-----END ") {
@@ -154,6 +166,37 @@ fn without_pem(text: &str) -> String {
     out
 }
 
+/// `.env` excerpts show only the names of assignments (`KEY=<redacted>`, keeping a
+/// leading `export`). Comments, continuation lines and anything else are dropped.
+fn env_keys(text: &str) -> String {
+    text.lines()
+        .filter_map(|line| {
+            let trimmed = line.trim_start();
+            let body = trimmed.strip_prefix("export ").unwrap_or(trimmed);
+            let (key, _) = body.split_once('=')?;
+            let key = key.trim_end();
+            let valid = key
+                .bytes()
+                .next()
+                .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
+                && key
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+            valid.then(|| {
+                format!(
+                    "{}{key}=<redacted>",
+                    if body.len() < trimmed.len() {
+                        "export "
+                    } else {
+                        ""
+                    }
+                )
+            })
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// The excerpt transform: lossy UTF-8 cut on a scalar boundary at 4 KiB, then
 /// redacted. Key files show nothing; `.env` files show keys only.
 pub fn excerpt(path: &[u8], bytes: &[u8]) -> (String, bool) {
@@ -173,15 +216,7 @@ pub fn excerpt(path: &[u8], bytes: &[u8]) -> (String, bool) {
     }
     let text = &text[..cut];
     let shown = if name == b".env" || name.starts_with(b".env.") {
-        text.lines()
-            .map(|line| match line.split_once('=') {
-                Some((key, _)) if !line.trim_start().starts_with('#') => {
-                    format!("{key}=<redacted>")
-                }
-                _ => line.to_owned(),
-            })
-            .collect::<Vec<_>>()
-            .join("\n")
+        env_keys(text)
     } else {
         redact(&without_pem(text))
     };
@@ -204,7 +239,19 @@ mod tests {
             b"config/.env.local",
             b"# comment\nSECRET_KEY=abc\nDOMAIN=example.com\n",
         );
-        assert_eq!(text, "# comment\nSECRET_KEY=<redacted>\nDOMAIN=<redacted>");
+        assert_eq!(text, "SECRET_KEY=<redacted>\nDOMAIN=<redacted>");
+        // Comments, continuation lines and multi-line values never appear.
+        let (text, _) = excerpt(
+            b".env",
+            b"PRIVATE_KEY=\"-----BEGIN RSA PRIVATE KEY-----\nMIIEsecretKEYbody\n-----END RSA PRIVATE KEY-----\"\n# old token ghp_secret123\nexport API=1\n",
+        );
+        assert_eq!(text, "PRIVATE_KEY=<redacted>\nexport API=<redacted>");
+        // An excerpt that starts inside a PEM block shows none of it.
+        let (text, _) = excerpt(
+            b"notes.md",
+            b"MIIEsecretKEYbody\n-----END RSA PRIVATE KEY-----\nafter",
+        );
+        assert_eq!(text, "<redacted>\nafter");
         assert_eq!(excerpt(b"certs/server.KEY", b"anything").0, "<redacted>");
         let (text, _) = excerpt(
             b"notes.md",
