@@ -1061,10 +1061,13 @@ location; claims live in proof steps.
   and it keeps that claim even when its file cannot be read. Each profile declared there is a further
   context with `profiles: [p]`: the profile-less services plus that profile's.
 - **Merge subset (override onto base):**
-  - `image`, `container_name`, `network_mode` and `profiles` replace;
+  - `image`, `container_name`, `network_mode`, `profiles` and `command`
+    replace;
   - `ports` append, without repeating an entry;
-  - `environment` merges by name, and the later value wins;
+  - `environment` and `labels` merge by name, and the later value wins;
   - `depends_on` and `networks` merge by name;
+  - `build` merges by key (`context`, `dockerfile`, `target`);
+  - `volumes` merge by target;
   - `!reset` and `!override` apply;
   - `extends` and `include` are not followed, and are noted.
 - **Entities:**
@@ -1091,6 +1094,39 @@ location; claims live in proof steps.
     that file, and with it its context, with a note. Parsing is linear in the
     input.
   - A malformed service, field or entry withholds only that claim.
+- **Images (SM10.2):** a service's `build` (context and `dockerfile`, relative to
+  the project directory, and `target`) names a repository Dockerfile.
+  - **Reading:** a bounded reader (`dockerfile.rs`) takes stages, `COPY`/`ADD`
+    with `--from`, `WORKDIR`, and `ARG`/`ENV` names. `RUN` is opaque, and
+    heredoc bodies are skipped.
+  - **Stages:** the stages the built stage reaches through `FROM` and
+    `COPY --from` are `component`s homed in the context. Each sits under the
+    service, by a `contains` relation and an occurrence parent, and is named by
+    the stage (`stage N` when unnamed). The built stage is the service itself.
+  - **Packaging:** `COPY --from=<stage>` is `packages` from the copying stage, or
+    the service, to that stage. Its label is the image destination after
+    `WORKDIR`. The claim also gives the source path that destination holds
+    through the built stage's own `COPY`s from the context (path arithmetic,
+    honoring `.dockerignore`).
+  - **Opaque steps:** a stage with `RUN` gets a `scripted_build_unresolved`
+    note.
+  - **Not analyzed, with a note:** a build outside the repository, an
+    interpolated path, a missing Dockerfile or target, and `dockerfile_inline`.
+- **Traefik routes (SM10.2):** a service routes only when its own merged
+  `command` holds `--providers.docker` and it mounts the Docker socket.
+  - **Without a socket mount:** a note, and no routes.
+  - **Exposure:** with `--providers.docker.exposedbydefault=false`, a target
+    needs `traefik.enable=true`.
+  - **Routes:** each `traefik.http.routers.<r>.rule` label gives `routes` from
+    the proxy to the labelled service. The label is the rule, the protocol is
+    `http`, and the proof is the rule, `traefik.enable`, the service port, the
+    provider flag and the socket mount.
+  - **Router service:** a router binds to the one Traefik service its container
+    defines (the documented default). A router naming a service the container
+    does not define, or a container with several services and a router that
+    names none, stays unresolved with a note.
+  - **Scope:** entrypoints are proxy configuration, not entities, and Traefik
+    files are not read.
 - **Catalog (`catalog.rs`, version 1):** exact image repositories after Docker
   Hub normalization: `postgres`, `mysql`, `mongo` and `redis` give a
   `datastore`; `traefik`, `adminer`, `mailpit`/`axllent/mailpit`, `rabbitmq`,

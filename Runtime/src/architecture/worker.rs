@@ -2215,6 +2215,177 @@ both-b = ["dep:gated"]
     }
 
     #[test]
+    fn dockerfile_stages_packages_and_traefik_routes() {
+        let compose = br#"services:
+  proxy:
+    image: traefik:v3
+    command: ["--providers.docker", "--providers.docker.exposedByDefault=false"]
+    volumes: ["/var/run/docker.sock:/var/run/docker.sock:ro"]
+  web:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      target: prod
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.web.rule: Host(`example.test`)
+  multi:
+    image: example/multi
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.m.rule=PathPrefix(`/m`)
+      - traefik.http.services.a.loadbalancer.server.port=80
+      - traefik.http.services.b.loadbalancer.server.port=81
+  named:
+    image: example/named
+    labels:
+      - traefik.enable=true
+      - traefik.http.routers.n.rule=PathPrefix(`/n`)
+      - traefik.http.routers.n.service=elsewhere
+  hidden:
+    image: example/hidden
+    labels:
+      - traefik.http.routers.h.rule=PathPrefix(`/h`)
+  escape:
+    build: ../outside
+  missing:
+    build:
+      context: web
+      dockerfile: Nope.dockerfile
+  untargeted:
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      target: absent
+"#;
+        let dockerfile = b"FROM node:20 AS deps\nRUN npm ci\nFROM deps AS build\nCOPY web /src\nRUN npm run build\nFROM nginx AS prod\nCOPY web/conf /etc/nginx\nCOPY --from=build /src/dist /usr/share/nginx/html\nCOPY --from=build /src/extra /etc/nginx/extra\nCOPY --from=build /src/secret /etc/nginx/secret\nFROM prod AS test\nCOPY --from=build /src/tests /tests\n";
+        let p = full_tier(&[
+            ("compose.yml", compose),
+            ("web/Dockerfile", dockerfile),
+            ("web/conf/nginx.conf", b"events {}\n"),
+            (".dockerignore", b"web/conf/secret\n"),
+        ]);
+        let default = context_named(&p, "compose.yml");
+        let name = |id: &str| p.entities.iter().find(|e| e.id == id).unwrap().name.clone();
+        let web = homed(&p, default, "web");
+        // Stages the target reaches are components under the service; `test` is not reached.
+        let mut stages: Vec<String> = p
+            .occurrences
+            .iter()
+            .filter(|o| o.parent_entity_id.as_deref() == Some(web.id.as_str()))
+            .map(|o| p.entities.iter().find(|e| e.id == o.entity_id).unwrap())
+            .filter(|e| e.kind == EntityKind::Component)
+            .map(|e| e.name.clone())
+            .collect();
+        stages.sort();
+        assert_eq!(stages, ["build", "deps"]);
+        let packages: Vec<(String, String, Option<String>, Option<String>)> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Packages)
+            .map(|r| {
+                (
+                    name(&r.source),
+                    name(&r.target),
+                    r.label.clone(),
+                    r.proof[0].claim.clone(),
+                )
+            })
+            .collect();
+        assert_eq!(packages.len(), 3);
+        let claim = |label: &str| {
+            packages
+                .iter()
+                .find(|p| p.2.as_deref() == Some(label))
+                .unwrap()
+                .3
+                .clone()
+                .unwrap()
+        };
+        assert!(packages
+            .iter()
+            .all(|(s, t, _, _)| s == "web" && t == "build"));
+        assert_eq!(
+            claim("/usr/share/nginx/html"),
+            "copies stage build to /usr/share/nginx/html"
+        );
+        assert_eq!(
+            claim("/etc/nginx/extra"),
+            "copies stage build to /etc/nginx/extra, which is web/conf/extra in the source tree"
+        );
+        // `.dockerignore` excludes it, so it maps to no source path.
+        assert_eq!(
+            claim("/etc/nginx/secret"),
+            "copies stage build to /etc/nginx/secret"
+        );
+        let routes: Vec<(String, String, Option<String>)> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Routes)
+            .map(|r| (name(&r.source), name(&r.target), r.label.clone()))
+            .collect();
+        assert_eq!(
+            routes,
+            [(
+                "proxy".into(),
+                "web".into(),
+                Some("Host(`example.test`)".into())
+            )]
+        );
+        let notes = compose_notes(&p);
+        let has = |text: &str| notes.iter().any(|n| n.message.contains(text));
+        for expected in [
+            "Router m of multi does not name one Traefik service",
+            "Router n of named does not name one Traefik service",
+            "RUN in stage deps of web/Dockerfile is opaque",
+            "RUN in stage build of web/Dockerfile is opaque",
+            "The build of service escape is not a repository path",
+            "Service missing builds web/Nope.dockerfile, which is not in the repository",
+            "Service untargeted builds a stage that web/Dockerfile does not declare",
+        ] {
+            assert!(has(expected), "{expected}: {notes:#?}");
+        }
+        assert!(
+            !has("Router h"),
+            "a service without traefik.enable is not exposed"
+        );
+    }
+
+    #[test]
+    fn hostile_builds_and_labels_stay_fast() {
+        // One flow-style line holding hundreds of services that share one build, and
+        // a Dockerfile with every stage copying from every earlier one.
+        let mut compose = String::from("{services: {");
+        for i in 0..60 {
+            compose.push_str(&format!(
+                "s{i}: {{build: ., command: [--providers.docker], volumes: [/var/run/docker.sock:/var/run/docker.sock], labels: {{traefik.http.routers.r{i}.rule: x, traefik.http.routers.q{i}.rule: y}}}}, "
+            ));
+        }
+        compose.push_str("}}\n");
+        let mut dockerfile = String::new();
+        for stage in 0..40 {
+            dockerfile.push_str(&format!("FROM base AS s{stage}\nRUN x\n"));
+            for earlier in 0..stage {
+                dockerfile.push_str(&format!("COPY --from=s{earlier} /a /b{earlier}\n"));
+            }
+        }
+        dockerfile.push_str("COPY . /app\n");
+        // About 20,000 records, inside the budget; the work is linear in them.
+        let started = Instant::now();
+        let p = full_tier(&[
+            ("compose.yml", compose.as_bytes()),
+            ("Dockerfile", dockerfile.as_bytes()),
+        ]);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
+        assert!(compose_notes(&p)
+            .iter()
+            .any(|n| n.message.contains("More than 16 services enable")));
+        assert!(p.relations.iter().any(|r| r.family == Family::Packages));
+        assert!(p.relations.iter().any(|r| r.family == Family::Routes));
+    }
+
+    #[test]
     fn a_spent_budget_drops_arrows_before_services() {
         let (_temp, root) = fixture();
         fs::write(
