@@ -37,6 +37,11 @@ pub struct Stage {
     /// The working directory at the end of the stage (U+0001 when unknown); a
     /// stage built on this one starts there.
     pub workdir: String,
+    /// Names `ENV` sets in this stage (values are never kept).
+    pub env: Vec<String>,
+    /// The stage's last `CMD` and `ENTRYPOINT` words, as written.
+    pub command: Option<Vec<String>>,
+    pub entrypoint: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -313,6 +318,9 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     copies: Vec::new(),
                     runs: Vec::new(),
                     workdir: String::new(),
+                    env: Vec::new(),
+                    command: None,
+                    entrypoint: None,
                 });
             }
             "WORKDIR" => {
@@ -361,8 +369,29 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                 });
             }
             "RUN" => file.stages.last_mut().expect("checked above").runs.push(at),
-            "ARG" | "ENV" | "LABEL" | "EXPOSE" | "USER" | "VOLUME" | "CMD" | "ENTRYPOINT"
-            | "SHELL" | "STOPSIGNAL" | "HEALTHCHECK" | "ONBUILD" | "MAINTAINER" => {}
+            "ENV" => {
+                let words = arguments(rest);
+                let names: Vec<String> = if words.first().is_some_and(|w| w.contains('=')) {
+                    words
+                        .iter()
+                        .filter_map(|w| w.split_once('=').map(|(k, _)| k.to_owned()))
+                        .collect()
+                } else {
+                    words.into_iter().take(1).collect()
+                };
+                let stage = file.stages.last_mut().expect("checked above");
+                for name in names {
+                    if stage.env.len() < 256 && !name.is_empty() && !name.contains('$') {
+                        stage.env.push(name);
+                    }
+                }
+            }
+            "CMD" => file.stages.last_mut().expect("checked above").command = Some(arguments(rest)),
+            "ENTRYPOINT" => {
+                file.stages.last_mut().expect("checked above").entrypoint = Some(arguments(rest))
+            }
+            "ARG" | "LABEL" | "EXPOSE" | "USER" | "VOLUME" | "SHELL" | "STOPSIGNAL"
+            | "HEALTHCHECK" | "ONBUILD" | "MAINTAINER" => {}
             _ => file.unsupported.push(at),
         }
     }

@@ -2560,15 +2560,19 @@ both-b = ["dep:gated"]
                 "backend/app/api/shadow.py",
                 b"from fastapi import APIRouter\nfrom app.api.routes import users\n\nr = APIRouter()\nr.include_router(users.router)\nusers = object()\nr.include_router(users.router)\n",
             ),
+            (
+                "backend/app/api/defaults.py",
+                b"from fastapi import APIRouter\nfrom app.core.config import settings\n\nd = APIRouter()\nd2 = APIRouter()\nif settings.API_V1_STR == \"/v9\":\n    d.include_router(d2)\n",
+            ),
             ("backend/app/api/routes/users.py", b"from fastapi import APIRouter\n\nrouter = APIRouter(prefix=\"/users\")\nadmin = APIRouter()\n"),
             ("backend/app/api/routes/items.py", b"from fastapi import APIRouter\n\nrouter = APIRouter(tags=[\"items\"])\n"),
             ("backend/app/api/routes/unused_mod.py", b"from fastapi import APIRouter\n\nrouter = APIRouter()\n"),
             (
                 "backend/app/core/config.py",
-                b"from pydantic import field_validator\nfrom pydantic_settings import BaseSettings, SettingsConfigDict\n\n\nclass Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix=\"APP_\")\n    API_V1_STR: str = \"/api/v1\"\n    MODE: str = \"dev\"\n    DATABASE_URL: str\n\n    @field_validator(\"DATABASE_URL\", mode=\"after\")\n    @classmethod\n    def check(cls, v):\n        return v\n\n\nsettings = Settings()\n",
+                b"from pydantic import field_validator\nfrom pydantic_settings import BaseSettings, SettingsConfigDict\n\n\nclass Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix=\"APP_\")\n    API_V1_STR: str = \"/api/v1\"\n    MODE: str | None = None\n    DATABASE_URL: str\n\n    @field_validator(\"DATABASE_URL\", mode=\"after\")\n    @classmethod\n    def check(cls, v):\n        return v\n\n\nsettings = Settings()\n",
             ),
             ("backend/app/core/db.py", b"from sqlmodel import create_engine\nfrom app.core.config import settings\n\nengine = create_engine(str(settings.DATABASE_URL), pool_pre_ping=True)\n"),
-            ("backend/Dockerfile", b"FROM node:20 AS web\nRUN npm run build\nFROM python:3.12\nWORKDIR /srv\nCOPY backend/app /srv/app\nCOPY --from=web /out /srv/app/static\n"),
+            ("backend/Dockerfile", b"FROM node:20 AS web\nRUN npm run build\nFROM python:3.12\nWORKDIR /srv\nCOPY backend/app /srv/app\nCOPY --from=web /out /srv/app/static\nCMD [\"uvicorn\", \"app.main:app\"]\n"),
             (
                 "compose.yml",
                 b"services:\n  api:\n    build:\n      context: .\n      dockerfile: backend/Dockerfile\n    environment:\n      APP_DATABASE_URL: postgresql://db/app\n      APP_MODE: dev\n  db:\n    image: postgres:16\n",
@@ -2613,6 +2617,8 @@ both-b = ["dep:gated"]
                     "app.api.routes.users:admin",
                     None
                 ),
+                // A condition on a field with a default is shown as text.
+                expect("app.api.defaults:d", "app.api.defaults:d2", None),
                 // Shadowing breaks only the call after the rebinding.
                 expect(
                     "app.api.shadow:r",
@@ -2648,6 +2654,12 @@ both-b = ["dep:gated"]
                 true
             )
         );
+        let defaulted = p
+            .relations
+            .iter()
+            .find(|r| r.family == Family::Registers && name(&r.target) == "app.api.defaults:d2")
+            .unwrap();
+        assert_eq!(defaulted.conditions[0].kind, ConditionKind::Expression);
         // Serving through the image mapping to the stage that fills the directory.
         let serves: Vec<(String, String, Option<String>)> = p
             .relations
@@ -2689,7 +2701,7 @@ both-b = ["dep:gated"]
             .flat_map(|c| &c.notes)
             .collect();
         let has = |text: &str| notes.iter().any(|n| n.message.contains(text));
-        assert!(has("A validator rewrites DATABASE_URL"), "{notes:#?}");
+        assert!(has("A validator may rewrite DATABASE_URL"), "{notes:#?}");
         assert!(
             has("include_router at line 7 of backend/app/api/shadow.py"),
             "{notes:#?}"
@@ -2698,7 +2710,7 @@ both-b = ["dep:gated"]
             has("include_router at line 20 of backend/app/main.py"),
             "the dynamic factory: {notes:#?}"
         );
-        assert!(has("is not a literal"), "{notes:#?}");
+        assert!(has("is not known statically"), "{notes:#?}");
         // Nothing inside a function is read.
         assert!(!p.entities.iter().any(|e| e.name.contains("inner")));
     }
@@ -2742,7 +2754,10 @@ both-b = ["dep:gated"]
             ("app/deep.py", deep.as_bytes()),
             ("app/huge.py", huge.as_bytes()),
             ("app/config.py", settings.as_bytes()),
-            ("Dockerfile", b"FROM python\nCOPY . /srv\n"),
+            (
+                "Dockerfile",
+                b"FROM python\nCOPY . /srv\nCMD [\"python\", \"-m\", \"app\"]\n",
+            ),
             ("compose.yml", environment.as_bytes()),
         ]);
         let elapsed = started.elapsed();
@@ -2763,6 +2778,317 @@ both-b = ["dep:gated"]
         assert!(p.coverage.iter().flat_map(|c| &c.notes).any(|n| n
             .message
             .contains("app/huge.py is not read: it has more than 200,000 syntax nodes")));
+    }
+
+    /// A root Python package `app` built into a service that runs it, plus `extra`.
+    fn python_repo(compose: &str, extra: &[(&str, &[u8])]) -> Publication {
+        let mut files: Vec<(&str, &[u8])> = vec![
+            ("pyproject.toml", b"[project]\nname = \"app\"\nversion = \"1\"\n"),
+            ("app/__init__.py", b""),
+            ("Dockerfile", b"FROM python:3.12\nWORKDIR /srv\nCOPY . /srv\nCMD [\"uvicorn\", \"app.main:app\"]\n"),
+            ("compose.yml", compose.as_bytes()),
+        ];
+        files.extend_from_slice(extra);
+        full_tier(&files)
+    }
+
+    fn registers_of(p: &Publication) -> BTreeSet<(String, String, Option<String>)> {
+        let name = |id: &str| p.entities.iter().find(|e| e.id == id).unwrap().name.clone();
+        p.relations
+            .iter()
+            .filter(|r| r.family == Family::Registers)
+            .map(|r| (name(&r.source), name(&r.target), r.label.clone()))
+            .collect()
+    }
+
+    fn all_notes(p: &Publication) -> Vec<String> {
+        p.coverage
+            .iter()
+            .flat_map(|c| &c.notes)
+            .map(|n| n.message.clone())
+            .collect()
+    }
+
+    #[test]
+    fn long_chains_deep_targets_and_inheritance_stay_bounded() {
+        let mut elifs = String::from(
+            "from fastapi import APIRouter\nr = APIRouter()\nq = APIRouter()\nif x0:\n    a = 1\n",
+        );
+        for i in 1..20_000 {
+            elifs.push_str(&format!("elif x{i}:\n    a = 1\n"));
+        }
+        elifs.push_str("else:\n    r.include_router(q)\n");
+        let tuples = format!(
+            "from fastapi import APIRouter\n{}a{} = 1\n",
+            "(".repeat(30_000),
+            ")".repeat(30_000)
+        );
+        let mut chain =
+            String::from("from pydantic_settings import BaseSettings\n\nclass C0(BaseSettings):\n");
+        for i in 0..4_000 {
+            chain.push_str(&format!("    F{i}: str = \"v\"\n"));
+        }
+        for k in 1..1_000 {
+            chain.push_str(&format!("\nclass C{k}(C{}):\n    pass\n", k - 1));
+        }
+        chain.push_str("\nsettings = C999()\n");
+        let mut main = String::from("from pathlib import Path\nfrom fastapi import FastAPI\nD = Path(__file__).parent / \"static\"\napp = FastAPI()\n");
+        for i in 0..2_000 {
+            main.push_str(&format!("app.frontend(\"/x{i}\", directory=D)\n"));
+        }
+        let mut compose = String::from("services:\n");
+        for i in 0..100 {
+            compose.push_str(&format!("  s{i}:\n    build: .\n"));
+        }
+        let ignore: String = (0..512)
+            .map(|i| format!("*{}c{i}\n", "a".repeat(120)))
+            .collect();
+        let started = Instant::now();
+        let p = python_repo(
+            &compose,
+            &[
+                ("app/elifs.py", elifs.as_bytes()),
+                ("app/tuples.py", tuples.as_bytes()),
+                ("app/chain.py", chain.as_bytes()),
+                ("app/main.py", main.as_bytes()),
+                (".dockerignore", ignore.as_bytes()),
+            ],
+        );
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
+        // Under more than 16 conditions nothing is claimed, and it says so.
+        assert!(!registers_of(&p).iter().any(|(s, _, _)| s == "app.elifs:r"));
+        assert!(all_notes(&p)
+            .iter()
+            .any(|n| n.contains("cannot be shown exactly")));
+        // Each class's own fields only: 4,000 settings, not 4 million.
+        assert_eq!(
+            p.entities
+                .iter()
+                .filter(|e| e.kind == EntityKind::Setting)
+                .count(),
+            4_000
+        );
+    }
+
+    #[test]
+    fn rebindings_in_unread_blocks_make_names_unknown() {
+        let main = b"from fastapi import FastAPI, APIRouter\napp = FastAPI()\nr1 = APIRouter(prefix=\"/old1\")\nwith ctx():\n    r1 = APIRouter(prefix=\"/new1\")\nr2 = APIRouter(prefix=\"/old2\")\nfor _ in range(1):\n    r2 = APIRouter(prefix=\"/new2\")\nr3 = APIRouter(prefix=\"/old3\")\ntry:\n    pass\nfinally:\n    r3 = APIRouter(prefix=\"/new3\")\nx = r4 = APIRouter(prefix=\"/four\")\nr6 = APIRouter(prefix=\"/old6\")\n\n\ndef f():\n    global r6\n    r6 = APIRouter(prefix=\"/new6\")\n\n\nf()\napp.include_router(r1)\napp.include_router(r2)\napp.include_router(r3)\napp.include_router(r4)\napp.include_router(r6)\n";
+        let p = python_repo(
+            "services:\n  api:\n    build: .\n",
+            &[("app/main.py", main)],
+        );
+        let registers = registers_of(&p);
+        // Only the chained target resolves, to the one object both names hold.
+        assert_eq!(
+            registers,
+            BTreeSet::from([(
+                "app.main:app".to_owned(),
+                "app.main:x".to_owned(),
+                Some("/four".to_owned())
+            )])
+        );
+        let notes = all_notes(&p);
+        assert_eq!(
+            notes
+                .iter()
+                .filter(|n| n.contains("the application or router is not resolved"))
+                .count(),
+            4,
+            "{notes:#?}"
+        );
+    }
+
+    #[test]
+    fn settings_variables_stay_unknown_when_configured_dynamically() {
+        let config = br#"from typing import Annotated
+from pydantic import Field, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+from fastapi import FastAPI, APIRouter
+
+
+class A(BaseSettings, env_prefix="ENVA_"):
+    P: str = "/a"
+
+
+class B(BaseSettings):
+    model_config = {"env_prefix": "B_"}
+    P: str = "/b"
+
+
+class C(BaseSettings):
+    model_config = SettingsConfigDict(**common)
+    P: str = "/c"
+
+
+class D(BaseSettings):
+    class Config:
+        env_prefix = "D_"
+
+    P: str = "/d"
+
+
+class E(BaseSettings):
+    P: Annotated[str, Field(validation_alias="OTHER")] = "/e"
+
+
+class G(BaseSettings):
+    P: str = "/g"
+
+    @field_validator("P")
+    @classmethod
+    def v(cls, x):
+        return x
+
+
+class K(BaseSettings):
+    P: str = "/k"
+
+
+a = A()
+b = B()
+c = C()
+d = D()
+e = E()
+g = G()
+h = K(P="/h")
+app = FastAPI()
+for_each = [APIRouter() for _ in range(1)]
+ra = APIRouter()
+rb = APIRouter()
+rc = APIRouter()
+rd = APIRouter()
+re = APIRouter()
+rg = APIRouter()
+rh = APIRouter()
+app.include_router(ra, prefix=a.P)
+app.include_router(rb, prefix=b.P)
+app.include_router(rc, prefix=c.P)
+app.include_router(rd, prefix=d.P)
+app.include_router(re, prefix=e.P)
+app.include_router(rg, prefix=g.P)
+app.include_router(rh, prefix=h.P)
+"#;
+        let p = python_repo(
+            "services:\n  api:\n    build: .\n    environment:\n      P: x\n      ENVA_P: x\n",
+            &[("app/main.py", config)],
+        );
+        let registers = registers_of(&p);
+        assert_eq!(registers.len(), 7, "{registers:#?}");
+        assert!(
+            registers.iter().all(|(_, _, label)| label.is_none()),
+            "{registers:#?}"
+        );
+        // Opaque or aliased classes bind nothing; a validated field still binds by name.
+        let binds: BTreeSet<String> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Binds)
+            .map(|r| r.source.clone())
+            .collect();
+        let class_of = |id: &str| p.entities.iter().find(|e| e.id == id).unwrap().proof.len();
+        assert!(!binds.is_empty());
+        for id in &binds {
+            let _ = class_of(id);
+        }
+        let bound: BTreeSet<String> = binds
+            .iter()
+            .map(|id| {
+                crate::architecture::text::decode_path(id.rsplit('.').next().unwrap(), true)
+                    .map(|b| String::from_utf8_lossy(&b).into_owned())
+                    .unwrap_or_default()
+            })
+            .collect();
+        assert!(
+            bound
+                .iter()
+                .all(|b| b.contains(":G.P") || b.contains(":K.P")),
+            "{bound:#?}"
+        );
+    }
+
+    #[test]
+    fn env_files_and_image_env_provide_variables() {
+        let main = b"from pydantic_settings import BaseSettings\nfrom fastapi import FastAPI, APIRouter\n\n\nclass S(BaseSettings):\n    P: str = \"/p\"\n    Q: str = \"/q\"\n    R: str = \"/r\"\n\n\ns = S()\napp = FastAPI()\nrp = APIRouter()\nrq = APIRouter()\nrr = APIRouter()\napp.include_router(rp, prefix=s.P)\napp.include_router(rq, prefix=s.Q)\napp.include_router(rr, prefix=s.R)\n";
+        let compose = "services:\n  api:\n    build: .\n    env_file: config/api.env\n";
+        let p = python_repo(compose, &[
+            ("app/main.py", main),
+            ("config/api.env", b"P=/secret-from-env-file\n"),
+            ("Dockerfile", b"FROM python:3.12\nENV Q=/from-image\nWORKDIR /srv\nCOPY . /srv\nCMD [\"uvicorn\", \"app.main:app\"]\n"),
+        ]);
+        let labels: BTreeMap<String, Option<String>> = registers_of(&p)
+            .into_iter()
+            .map(|(_, t, l)| (t, l))
+            .collect();
+        assert_eq!(labels["app.main:rp"], None, "env_file sets P");
+        assert_eq!(labels["app.main:rq"], None, "the image's ENV sets Q");
+        assert_eq!(labels["app.main:rr"].as_deref(), Some("/r"));
+        assert!(!String::from_utf8(validate::encode_publication(&p))
+            .unwrap()
+            .contains("secret-from-env-file"));
+        // An env_file that is not tracked could set anything.
+        let p = python_repo(
+            "services:\n  api:\n    build: .\n    env_file: .env.local\n",
+            &[("app/main.py", main)],
+        );
+        assert!(registers_of(&p).iter().all(|(_, _, l)| l.is_none()));
+    }
+
+    #[test]
+    fn sensitive_condition_literals_are_redacted() {
+        let main = b"import os\nfrom pydantic_settings import BaseSettings\nfrom fastapi import FastAPI, APIRouter\n\n\nclass S(BaseSettings):\n    SECRET_KEY: str | None = None\n\n\ns = S()\napp = FastAPI()\nr = APIRouter()\nq = APIRouter()\nif s.SECRET_KEY == \"hunter2-ultra-secret-value\":\n    app.include_router(r)\nif os.environ.get(\"PAYMENT_TOKEN\") == \"tok_live_51Hsecret\":\n    app.include_router(q)\n";
+        let p = python_repo(
+            "services:\n  api:\n    build: .\n",
+            &[("app/main.py", main)],
+        );
+        let bytes = String::from_utf8(validate::encode_publication(&p)).unwrap();
+        assert!(
+            !bytes.contains("hunter2-ultra-secret-value") && !bytes.contains("tok_live_51Hsecret")
+        );
+        let registers = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Registers)
+            .count();
+        assert_eq!(registers, 2);
+        assert!(p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Registers)
+            .all(|r| r
+                .conditions
+                .iter()
+                .all(|c| c.kind == ConditionKind::Expression && c.subject.contains("<redacted>"))));
+    }
+
+    #[test]
+    fn services_that_do_not_run_python_get_no_binds() {
+        let main = b"from pydantic_settings import BaseSettings\n\n\nclass S(BaseSettings):\n    ENVIRONMENT: str = \"local\"\n\n\ns = S()\n";
+        let compose = "services:\n  api:\n    build: .\n    environment:\n      ENVIRONMENT: production\n  web:\n    build:\n      context: .\n      dockerfile: Dockerfile.web\n    environment:\n      ENVIRONMENT: production\n";
+        let p = python_repo(
+            compose,
+            &[
+                ("app/main.py", main),
+                (
+                    "Dockerfile.web",
+                    b"FROM node:20\nWORKDIR /web\nCOPY . .\nCMD [\"node\", \"server.js\"]\n",
+                ),
+            ],
+        );
+        let targets: BTreeSet<String> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Binds)
+            .map(|r| {
+                p.entities
+                    .iter()
+                    .find(|e| e.id == r.target)
+                    .unwrap()
+                    .name
+                    .clone()
+            })
+            .collect();
+        assert_eq!(targets, BTreeSet::from(["api".to_owned()]));
     }
 
     #[test]

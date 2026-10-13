@@ -79,7 +79,7 @@ projection decision for the user's Checkpoint A review, not a fact change.
 | Check | Result |
 | --- | --- |
 | `scripts/run_architecture_oracles.py --ticket SM11 --corpus …` | 17 pass, 1 skip. Every SM11 fact passes, as do FastAPI's forbidden facts and its completeness: contexts, the datastore/channel/ingress/build_step kinds and the listed families, all checked at SM11 for the first time |
-| Rust `cargo test` | 238 passed; clippy `-D warnings` and fmt clean |
+| Rust `cargo test` | 238 passed at `65b16bd`; 244 after the review repairs. clippy `-D warnings` and fmt clean |
 | `fastapi_bindings_break_exactly_the_dependent_claims` | Alias import; settings default; non-literal prefix (relation kept, label withheld, note); reassignment (the second router, the first as `@L`); a shadowed name breaking only the later call; unused import (no registration); dynamic factory (note; nothing inside functions); a `!=` condition with `env_prefix`; serving through the image to the stage; binds to the service and from the engine; the validator note |
 | `a_provided_setting_withholds_its_default_prefix` | A `.env` naming the variable withholds the default label; its value never appears |
 | `hostile_python_stays_linear` | 10k routers, 1,000-deep nesting, a 5,000-field settings class with a 512-variable service, and a module past the node bound (noted). Release 2.5 s for two full runs |
@@ -89,6 +89,87 @@ projection decision for the user's Checkpoint A review, not a fact change.
 | `test_architecture_projection.sh` / `test_architecture_map.sh` | 516 identical files / PASS |
 
 No app source changed, so there was no app build.
+
+## Review
+
+One light fresh review of `65b16bd` found ten majors and no data-loss
+blockers. All are repaired, each with a regression test. It confirmed:
+- correct coverage per adapter in `extend`;
+- correct evidence dedupe;
+- the staged fallback;
+- deterministic output.
+
+**Untrusted input:**
+1. **Quadratic `elif` conditions** (4.2 GB for 8,000 clauses).
+   - Repair: conditions are shared per block (`Rc`). Past 16 they are one
+     opaque marker, and the chain stops growing. Nothing under an opaque
+     condition is claimed; it is noted instead.
+2. **`collect_names` recursion.** Nested tuple targets overflowed the stack.
+   - Repair: depth-capped; past the cap, later names are unknown.
+3. **Quadratic settings inheritance.**
+   - Repair: a parent-linked chain, 16 deep. Entities are only each class's own
+     fields.
+4. **A fresh `.dockerignore` budget per `image_path` call.**
+   - Repair: image paths are memoized per (image, path) under one shared
+     budget, and serves are deduplicated.
+
+   Test: `long_chains_deep_targets_and_inheritance_stay_bounded`, which covers
+   all four: 20,000 elifs, 30,000-deep tuples, 1,000 subclasses over 4,000
+   fields, and 2,000 serves × 100 services under hostile ignore rules.
+
+**False claims:**
+5. **Rebindings in unread blocks** (`with`, `for`, `try` handlers,
+   `else`/`finally`, `global`, walrus, `del`, chained assignment).
+   - Repair: they are now unknown bindings. Chained targets alias the first
+     target's object.
+   - Test: `rebindings_in_unread_blocks_make_names_unknown`.
+6. **Wrong variable names** (class keywords, dict or splatted `model_config`,
+   v1 `Config`, annotation aliases, constructor arguments, validated prefix
+   fields).
+   - Repair: all of these now withhold the variable or the default label.
+   - Test: `settings_variables_stay_unknown_when_configured_dynamically`.
+7. **Missed providers.**
+   - Repair: `ServiceImage` reports tracked `env_file` names and the image's
+     Dockerfile `ENV` names. An untracked `env_file`, or the class's own
+     non-literal or untracked `env_file`, makes the variable unknown.
+   - Test: `env_files_and_image_env_provide_variables`.
+8. **`environment_equals` on fields with defaults.**
+   - Repair: it is used only for fields without a default (or with `None`)
+     and without validators; otherwise the condition is an `expression`.
+   - Repair: more than 16 conditions withhold the claim instead of
+     truncating.
+   - Tests: the updated `fastapi_bindings…` (a `None` default gives
+     `environment_equals`; a defaulted field gives an `expression`).
+
+**Secrets:**
+9. **Literal values leaked through `expression` conditions.**
+   - Repair: string literals are blanked when the condition mentions a
+     sensitive name, and sensitive fields never give a default label.
+   - Test: `sensitive_condition_literals_are_redacted`.
+
+**Binds to the wrong service:**
+10. **Binds and serves to services that don't run the code.**
+    - Repair: they now require the service's command or entrypoint (Compose,
+      else the image's `CMD`/`ENTRYPOINT`) to run Python.
+    - Test: `services_that_do_not_run_python_get_no_binds`.
+
+Found while repairing:
+- Conditional `serves` ignored its conditions; it now carries them, or is
+  withheld with a note.
+- `None`, `True` and `False` are separate tree-sitter node kinds, and are now
+  read.
+- `@model_validator` handling:
+  - in `after` mode, it marks the fields it assigns on `self`, so FastAPI's
+    `EMAILS_FROM_NAME` is noted;
+  - other model validators and root validators mark every field.
+
+After the repairs:
+- Rust 244; clippy clean.
+- Oracles: 17 pass.
+- The Swift validator accepts 34/34 dumps.
+- Core 202 with the refreshed fixture; the cross-process check (516 files); the
+  controller test.
+- The live suites: 8 / 6 OK.
 
 ## Limits
 

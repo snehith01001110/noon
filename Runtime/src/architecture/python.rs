@@ -56,14 +56,41 @@ struct Cond {
     expr: Expr,
     negated: bool,
     at: usize,
+    /// The condition as written (at most 256 bytes), for `expression` labels.
     text: String,
+    /// Stands for conditions that cannot be represented (past the bound, or a
+    /// block that is not read); a statement under it is never claimed.
+    opaque: bool,
 }
+
+/// The conditions guarding a statement, shared by every statement of a block.
+type Conds = Rc<Vec<Cond>>;
+
+/// Conditions per statement; deeper `elif` chains are opaque.
+const MAX_CONDS: usize = 16;
 
 #[derive(Clone, Debug)]
 struct Field {
     name: String,
     default: Option<Expr>,
     at: usize,
+    /// The annotation or default renames the variable (`alias`, `validation_alias`).
+    aliased: bool,
+}
+
+/// What a settings class's configuration says, when it is read statically.
+#[derive(Clone, Debug, Default)]
+struct Config {
+    prefix: Option<String>,
+    case_sensitive: Option<bool>,
+    /// `env_file` paths; None when it is not a literal.
+    env_files: Option<Vec<String>>,
+    /// Class keywords, an inner `Config`, a non-call or splatted
+    /// `model_config`, an `alias_generator` or a non-literal value: the
+    /// variable names are unknown.
+    opaque: bool,
+    /// Whether `model_config` (or an inner `Config`) is declared at all.
+    declared: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -81,7 +108,7 @@ enum Kind {
         name: String,
         bound: String,
     },
-    /// `from m import *`: names after it are unknown.
+    /// `from m import *` (or a binding too deep to read): names after it are unknown.
     Star,
     Assign {
         target: String,
@@ -94,9 +121,9 @@ enum Kind {
         name: String,
         bases: Vec<Expr>,
         fields: Vec<Field>,
-        /// (fields, the validator's line).
+        /// (fields, the validator's line); `*` stands for every field.
         validators: Vec<(Vec<String>, usize)>,
-        config: Vec<(String, Expr)>,
+        config: Config,
     },
     Expr(Expr),
 }
@@ -104,7 +131,7 @@ enum Kind {
 #[derive(Clone, Debug)]
 struct Stmt {
     at: usize,
-    conds: Vec<Cond>,
+    conds: Conds,
     kind: Kind,
 }
 
@@ -113,6 +140,9 @@ struct Extractor<'s> {
     nodes: usize,
     /// Nesting of blocks (`if`, `try`), bounded by [`MAX_DEPTH`].
     depth: usize,
+    /// Names a function declares `global`: rebound when it runs, so unknown.
+    globals: BTreeSet<String>,
+    opaque: Conds,
 }
 
 impl<'s> Extractor<'s> {
@@ -131,6 +161,10 @@ impl<'s> Extractor<'s> {
         }
         match node.kind() {
             "identifier" => Expr::Name(self.text(node)),
+            // Constants have their own node kinds.
+            "none" => Expr::Name("None".into()),
+            "true" => Expr::Name("True".into()),
+            "false" => Expr::Name("False".into()),
             "attribute" => match (
                 node.child_by_field_name("object"),
                 node.child_by_field_name("attribute"),
@@ -162,6 +196,7 @@ impl<'s> Extractor<'s> {
                                 kwargs.push((name, self.expr(value, depth + 1)));
                             }
                         } else if child.kind() != "comment" {
+                            // Splats (`*a`, `**k`) are kept as unknown positional values.
                             args.push(self.expr(child, depth + 1));
                         }
                     }
@@ -207,10 +242,9 @@ impl<'s> Extractor<'s> {
                 if operands.len() != 2 {
                     return Expr::Other;
                 }
-                let operator = operators.join(" ");
                 Expr::Compare(
                     Box::new(self.expr(*operands[0], depth + 1)),
-                    operator,
+                    operators.join(" "),
                     Box::new(self.expr(*operands[1], depth + 1)),
                 )
             }
@@ -261,8 +295,10 @@ impl<'s> Extractor<'s> {
     }
 
     /// Top-level statements of a block, with the conditions that guard them.
-    fn block(&mut self, node: tree_sitter::Node, conds: &[Cond], out: &mut Vec<Stmt>) {
+    fn block(&mut self, node: tree_sitter::Node, conds: &Conds, out: &mut Vec<Stmt>) {
         if self.depth >= MAX_DEPTH {
+            // Too deep to read: whatever it binds is unknown.
+            self.hidden(node, out);
             return;
         }
         self.depth += 1;
@@ -278,24 +314,126 @@ impl<'s> Extractor<'s> {
     }
 
     fn condition(&mut self, node: tree_sitter::Node, negated: bool) -> Cond {
+        let end = node.end_byte().min(node.start_byte() + 256);
         Cond {
             expr: self.expr(node, 0),
             negated,
             at: node.start_byte(),
-            text: {
-                // Shown as a condition label (at most 256 bytes).
-                let end = node.end_byte().min(node.start_byte() + 256);
-                String::from_utf8_lossy(&self.source[node.start_byte()..end]).into_owned()
-            },
+            text: String::from_utf8_lossy(&self.source[node.start_byte()..end]).into_owned(),
+            opaque: false,
         }
     }
 
-    fn statement(&mut self, node: tree_sitter::Node, conds: &[Cond], out: &mut Vec<Stmt>) {
+    /// `conds` plus `extra`, or the opaque marker past [`MAX_CONDS`].
+    fn guard(&self, conds: &Conds, extra: impl Iterator<Item = Cond>) -> Conds {
+        let extra: Vec<Cond> = extra.take(MAX_CONDS + 1).collect();
+        if conds.iter().any(|c| c.opaque) || conds.len() + extra.len() > MAX_CONDS {
+            return self.opaque.clone();
+        }
+        Rc::new(conds.iter().cloned().chain(extra).collect())
+    }
+
+    /// Names bound anywhere inside a block that is not read (`with`, `for`,
+    /// `while`, `match`, exception handlers, `else`/`finally`, and `global` in
+    /// function bodies), recorded as unknown bindings so no later claim relies
+    /// on an earlier value.
+    fn hidden(&mut self, node: tree_sitter::Node, out: &mut Vec<Stmt>) {
+        let mut stack = vec![(node, false)];
+        let mut names: Vec<String> = Vec::new();
+        while let Some((current, in_function)) = stack.pop() {
+            if !self.tick() {
+                // Past the node bound everything after this point is unknown.
+                out.push(Stmt {
+                    at: node.start_byte(),
+                    conds: self.opaque.clone(),
+                    kind: Kind::Star,
+                });
+                return;
+            }
+            let kind = current.kind();
+            if kind == "global_statement" {
+                let mut cursor = current.walk();
+                for name in current
+                    .named_children(&mut cursor)
+                    .filter(|n| n.kind() == "identifier")
+                {
+                    let name = self.text(name);
+                    self.globals.insert(name);
+                }
+                continue;
+            }
+            if !in_function {
+                match kind {
+                    "assignment" | "augmented_assignment" | "for_statement" | "for_in_clause" => {
+                        if let Some(left) = current.child_by_field_name("left") {
+                            if !collect_names(left, self.source, &mut names, 0) {
+                                out.push(Stmt {
+                                    at: node.start_byte(),
+                                    conds: self.opaque.clone(),
+                                    kind: Kind::Star,
+                                });
+                            }
+                        }
+                    }
+                    "named_expression" => {
+                        if let Some(name) = current.child_by_field_name("name") {
+                            names.push(self.text(name));
+                        }
+                    }
+                    "as_pattern_target" | "delete_statement" => {
+                        collect_names(current, self.source, &mut names, 0);
+                    }
+                    "aliased_import" => {
+                        if let Some(alias) = current.child_by_field_name("alias") {
+                            names.push(self.text(alias));
+                        }
+                    }
+                    "import_statement" | "import_from_statement" => {
+                        let mut cursor = current.walk();
+                        let items: Vec<tree_sitter::Node> = current
+                            .children_by_field_name("name", &mut cursor)
+                            .collect();
+                        for item in items.into_iter().filter(|i| i.kind() == "dotted_name") {
+                            let text = self.text(item);
+                            names.push(text.split('.').next().unwrap_or("").to_owned());
+                        }
+                    }
+                    "function_definition" | "class_definition" => {
+                        if let Some(name) = current.child_by_field_name("name") {
+                            names.push(self.text(name));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            let entering_function = matches!(kind, "function_definition" | "lambda");
+            let mut cursor = current.walk();
+            let children: Vec<tree_sitter::Node> = current.named_children(&mut cursor).collect();
+            for child in children.into_iter().rev() {
+                stack.push((
+                    child,
+                    in_function || entering_function || kind == "class_definition",
+                ));
+            }
+        }
+        for target in names {
+            out.push(Stmt {
+                at: node.start_byte(),
+                conds: self.opaque.clone(),
+                kind: Kind::Assign {
+                    target,
+                    value: Expr::Other,
+                },
+            });
+        }
+    }
+
+    fn statement(&mut self, node: tree_sitter::Node, conds: &Conds, out: &mut Vec<Stmt>) {
         let at = node.start_byte();
         let push = |out: &mut Vec<Stmt>, kind: Kind| {
             out.push(Stmt {
                 at,
-                conds: conds.to_vec(),
+                conds: conds.clone(),
                 kind,
             })
         };
@@ -392,42 +530,17 @@ impl<'s> Extractor<'s> {
                     return;
                 };
                 match inner.kind() {
-                    "assignment" => {
-                        let (Some(left), Some(right)) = (
-                            inner.child_by_field_name("left"),
-                            inner.child_by_field_name("right"),
-                        ) else {
-                            // A bare annotation (`x: int`) binds nothing at module level.
-                            return;
-                        };
-                        if left.kind() == "identifier" {
-                            let target = self.text(left);
-                            let value = self.expr(right, 0);
-                            push(out, Kind::Assign { target, value });
-                        } else {
-                            // Tuple or attribute targets: the names they bind are unknown.
-                            let mut names = Vec::new();
-                            collect_names(left, self.source, &mut names);
-                            for target in names {
-                                push(
-                                    out,
-                                    Kind::Assign {
-                                        target,
-                                        value: Expr::Other,
-                                    },
-                                );
-                            }
-                        }
-                    }
+                    "assignment" => self.assignment(inner, conds, out),
                     "augmented_assignment" => {
-                        if let Some(left) = inner
-                            .child_by_field_name("left")
-                            .filter(|l| l.kind() == "identifier")
-                        {
+                        let mut names = Vec::new();
+                        if let Some(left) = inner.child_by_field_name("left") {
+                            collect_names(left, self.source, &mut names, 0);
+                        }
+                        for target in names {
                             push(
                                 out,
                                 Kind::Assign {
-                                    target: self.text(left),
+                                    target,
                                     value: Expr::Other,
                                 },
                             );
@@ -436,8 +549,10 @@ impl<'s> Extractor<'s> {
                     "call" => {
                         let call = self.expr(inner, 0);
                         push(out, Kind::Expr(call));
+                        // A walrus inside the call binds names too.
+                        self.walrus(inner, out);
                     }
-                    _ => {}
+                    _ => self.walrus(inner, out),
                 }
             }
             "if_statement" => {
@@ -445,9 +560,9 @@ impl<'s> Extractor<'s> {
                     return;
                 };
                 let first = self.condition(condition, false);
+                self.walrus(condition, out);
                 let mut previous = vec![first.clone()];
-                let mut guarded = conds.to_vec();
-                guarded.push(first);
+                let guarded = self.guard(conds, std::iter::once(first));
                 if let Some(body) = node.child_by_field_name("consequence") {
                     self.block(body, &guarded, out);
                 }
@@ -456,11 +571,10 @@ impl<'s> Extractor<'s> {
                     .children_by_field_name("alternative", &mut cursor)
                     .collect();
                 for alternative in alternatives {
-                    let mut guarded: Vec<Cond> = conds.to_vec();
-                    guarded.extend(previous.iter().map(|c| Cond {
+                    let negations = previous.iter().map(|c| Cond {
                         negated: !c.negated,
                         ..c.clone()
-                    }));
+                    });
                     match alternative.kind() {
                         "elif_clause" => {
                             let Some(condition) = alternative.child_by_field_name("condition")
@@ -468,13 +582,18 @@ impl<'s> Extractor<'s> {
                                 continue;
                             };
                             let cond = self.condition(condition, false);
-                            guarded.push(cond.clone());
-                            previous.push(cond);
+                            let guarded =
+                                self.guard(conds, negations.chain(std::iter::once(cond.clone())));
+                            // Past the bound the chain is opaque; stop growing it.
+                            if previous.len() <= MAX_CONDS {
+                                previous.push(cond);
+                            }
                             if let Some(body) = alternative.child_by_field_name("consequence") {
                                 self.block(body, &guarded, out);
                             }
                         }
                         "else_clause" => {
+                            let guarded = self.guard(conds, negations);
                             if let Some(body) = alternative.child_by_field_name("body") {
                                 self.block(body, &guarded, out);
                             }
@@ -484,8 +603,16 @@ impl<'s> Extractor<'s> {
                 }
             }
             "try_statement" => {
-                if let Some(body) = node.child_by_field_name("body") {
-                    self.block(body, conds, out);
+                // The body runs unless it raises; handlers, `else` and `finally`
+                // may or may not run, so what they bind is unknown.
+                let mut cursor = node.walk();
+                let children: Vec<tree_sitter::Node> = node.named_children(&mut cursor).collect();
+                for child in children {
+                    if node.child_by_field_name("body") == Some(child) {
+                        self.block(child, conds, out);
+                    } else {
+                        self.hidden(child, out);
+                    }
                 }
             }
             "function_definition" => {
@@ -497,6 +624,10 @@ impl<'s> Extractor<'s> {
                         },
                     );
                 }
+                if let Some(body) = node.child_by_field_name("body") {
+                    // Only `global` declarations inside matter at module level.
+                    self.hidden(body, out);
+                }
             }
             "class_definition" => self.class(node, conds, out),
             "decorated_definition" => {
@@ -504,28 +635,132 @@ impl<'s> Extractor<'s> {
                     self.statement(definition, conds, out);
                 }
             }
-            _ => {}
+            "with_statement" | "for_statement" | "while_statement" | "match_statement"
+            | "delete_statement" | "global_statement" | "nonlocal_statement" => {
+                self.hidden(node, out)
+            }
+            _ => self.walrus(node, out),
         }
     }
 
-    fn class(&mut self, node: tree_sitter::Node, conds: &[Cond], out: &mut Vec<Stmt>) {
+    /// `x = y = value`: every target holds the same object (the first target's).
+    fn assignment(&mut self, node: tree_sitter::Node, conds: &Conds, out: &mut Vec<Stmt>) {
+        let at = node.start_byte();
+        let mut targets = Vec::new();
+        let mut current = node;
+        let value = loop {
+            let (Some(left), Some(right)) = (
+                current.child_by_field_name("left"),
+                current.child_by_field_name("right"),
+            ) else {
+                // A bare annotation (`x: int`) binds nothing at module level.
+                if targets.is_empty() {
+                    return;
+                }
+                break None;
+            };
+            targets.push(left);
+            if right.kind() == "assignment" && targets.len() < 64 {
+                current = right;
+                continue;
+            }
+            self.walrus(right, out);
+            break Some(right);
+        };
+        let value = value.map_or(Expr::Other, |v| self.expr(v, 0));
+        let mut first: Option<String> = None;
+        for target in targets {
+            if target.kind() == "identifier" {
+                let name = self.text(target);
+                let bound = match &first {
+                    None => value.clone(),
+                    Some(first) => Expr::Name(first.clone()),
+                };
+                out.push(Stmt {
+                    at,
+                    conds: conds.clone(),
+                    kind: Kind::Assign {
+                        target: name.clone(),
+                        value: bound,
+                    },
+                });
+                first.get_or_insert(name);
+            } else {
+                // Tuple, attribute or subscript targets: the names they bind are unknown.
+                let mut names = Vec::new();
+                if !collect_names(target, self.source, &mut names, 0) {
+                    out.push(Stmt {
+                        at,
+                        conds: self.opaque.clone(),
+                        kind: Kind::Star,
+                    });
+                }
+                for name in names {
+                    out.push(Stmt {
+                        at,
+                        conds: conds.clone(),
+                        kind: Kind::Assign {
+                            target: name,
+                            value: Expr::Other,
+                        },
+                    });
+                }
+            }
+        }
+    }
+
+    /// Walrus targets (`(x := …)`) inside an expression bind module names.
+    fn walrus(&mut self, node: tree_sitter::Node, out: &mut Vec<Stmt>) {
+        let mut stack = vec![node];
+        while let Some(current) = stack.pop() {
+            if !self.tick() {
+                return;
+            }
+            if current.kind() == "named_expression" {
+                if let Some(name) = current.child_by_field_name("name") {
+                    let target = self.text(name);
+                    out.push(Stmt {
+                        at: node.start_byte(),
+                        conds: self.opaque.clone(),
+                        kind: Kind::Assign {
+                            target,
+                            value: Expr::Other,
+                        },
+                    });
+                }
+            }
+            if matches!(
+                current.kind(),
+                "lambda" | "function_definition" | "class_definition"
+            ) {
+                continue;
+            }
+            let mut cursor = current.walk();
+            stack.extend(current.named_children(&mut cursor));
+        }
+    }
+
+    fn class(&mut self, node: tree_sitter::Node, conds: &Conds, out: &mut Vec<Stmt>) {
         let Some(name) = node.child_by_field_name("name") else {
             return;
         };
         let name = self.text(name);
         let mut bases = Vec::new();
+        let mut config = Config::default();
         if let Some(list) = node.child_by_field_name("superclasses") {
             let mut cursor = list.walk();
             let items: Vec<tree_sitter::Node> = list.named_children(&mut cursor).collect();
             for item in items {
-                if item.kind() != "keyword_argument" && item.kind() != "comment" {
-                    bases.push(self.expr(item, 0));
+                match item.kind() {
+                    // Class keywords configure pydantic models too.
+                    "keyword_argument" => config.opaque = true,
+                    "comment" => {}
+                    _ => bases.push(self.expr(item, 0)),
                 }
             }
         }
         let mut fields = Vec::new();
         let mut validators = Vec::new();
-        let mut config = Vec::new();
         if let Some(body) = node.child_by_field_name("body") {
             let mut cursor = body.walk();
             let items: Vec<tree_sitter::Node> = body.named_children(&mut cursor).collect();
@@ -550,58 +785,49 @@ impl<'s> Extractor<'s> {
                         };
                         let target = self.text(left);
                         let right = inner.child_by_field_name("right");
+                        let annotation = inner.child_by_field_name("type");
                         if target == "model_config" {
-                            if let Some(Expr::Call(_, _, kwargs)) = right.map(|r| self.expr(r, 0)) {
-                                config = kwargs;
+                            config.declared = true;
+                            match right.map(|r| self.expr(r, 0)) {
+                                Some(Expr::Call(_, args, kwargs)) if args.is_empty() => {
+                                    self.configure(&mut config, kwargs)
+                                }
+                                _ => config.opaque = true,
                             }
-                        } else if inner.child_by_field_name("type").is_some()
-                            && !target.starts_with('_')
-                        {
+                        } else if annotation.is_some() && !target.starts_with('_') {
                             let default = right.map(|r| self.expr(r, 0));
+                            let annotation_text =
+                                annotation.map(|a| self.text(a)).unwrap_or_default();
+                            let aliased = annotation_text.contains("alias")
+                                || matches!(&default, Some(Expr::Call(_, _, kwargs)) if kwargs.iter().any(|(k, _)| k.contains("alias") || k == "env"));
                             fields.push(Field {
                                 name: target,
                                 default,
                                 at: item.start_byte(),
+                                aliased,
                             });
                         }
                     }
-                    "decorated_definition" => {
-                        let mut cursor = item.walk();
-                        let decorators: Vec<tree_sitter::Node> = item
-                            .named_children(&mut cursor)
-                            .filter(|c| c.kind() == "decorator")
-                            .collect();
-                        for decorator in decorators {
-                            let mut cursor = decorator.walk();
-                            let Some(call) = decorator.named_children(&mut cursor).next() else {
-                                continue;
-                            };
-                            if let Expr::Call(function, args, _) = self.expr(call, 0) {
-                                let callee = match *function {
-                                    Expr::Name(n) => n,
-                                    Expr::Attr(_, n) => n,
-                                    _ => continue,
-                                };
-                                if callee == "field_validator" || callee == "validator" {
-                                    let names = args
-                                        .into_iter()
-                                        .filter_map(|a| match a {
-                                            Expr::Str(s) => Some(s),
-                                            _ => None,
-                                        })
-                                        .collect();
-                                    validators.push((names, decorator.start_byte()));
-                                }
-                            }
+                    "class_definition" => {
+                        // A v1 inner `class Config` configures the variables.
+                        if item
+                            .child_by_field_name("name")
+                            .map(|n| self.text(n))
+                            .as_deref()
+                            == Some("Config")
+                        {
+                            config.declared = true;
+                            config.opaque = true;
                         }
                     }
+                    "decorated_definition" => self.validator(item, &mut validators),
                     _ => {}
                 }
             }
         }
         out.push(Stmt {
             at: node.start_byte(),
-            conds: conds.to_vec(),
+            conds: conds.clone(),
             kind: Kind::Class {
                 name,
                 bases,
@@ -611,28 +837,168 @@ impl<'s> Extractor<'s> {
             },
         });
     }
-}
 
-fn collect_names(node: tree_sitter::Node, source: &[u8], out: &mut Vec<String>) {
-    if node.kind() == "identifier" {
-        out.push(String::from_utf8_lossy(&source[node.start_byte()..node.end_byte()]).into_owned());
-        return;
-    }
-    if matches!(
-        node.kind(),
-        "pattern_list" | "tuple_pattern" | "list_pattern" | "parenthesized_expression"
-    ) && out.len() < 64
-    {
-        let mut cursor = node.walk();
-        let children: Vec<tree_sitter::Node> = node.named_children(&mut cursor).collect();
-        for child in children {
-            collect_names(child, source, out);
+    /// Reads `SettingsConfigDict(...)` keywords; anything not literal is opaque.
+    fn configure(&self, config: &mut Config, kwargs: Vec<(String, Expr)>) {
+        for (key, value) in kwargs {
+            match (key.as_str(), value) {
+                ("env_prefix", Expr::Str(s)) => config.prefix = Some(s),
+                ("case_sensitive", Expr::Name(n)) if n == "True" || n == "False" => {
+                    config.case_sensitive = Some(n == "True")
+                }
+                ("env_file", Expr::Str(s)) => config.env_files = Some(vec![s]),
+                ("env_file", Expr::Name(n)) if n == "None" => config.env_files = Some(Vec::new()),
+                (
+                    "env_prefix"
+                    | "case_sensitive"
+                    | "env_file"
+                    | "alias_generator"
+                    | "env_nested_delimiter"
+                    | "populate_by_name",
+                    _,
+                ) => config.opaque = true,
+                _ => {}
+            }
+        }
+        if config.env_files.is_none() {
+            config.env_files = Some(Vec::new());
         }
     }
+
+    /// `@field_validator("A", "B")` rewrites those fields. A `@model_validator`
+    /// in `after` mode rewrites the fields it assigns on `self`; any other model
+    /// or root validator may rewrite every field (`*`).
+    fn validator(&mut self, item: tree_sitter::Node, validators: &mut Vec<(Vec<String>, usize)>) {
+        let mut cursor = item.walk();
+        let decorators: Vec<tree_sitter::Node> = item
+            .named_children(&mut cursor)
+            .filter(|c| c.kind() == "decorator")
+            .collect();
+        for decorator in decorators {
+            let mut cursor = decorator.walk();
+            let Some(expression) = decorator.named_children(&mut cursor).next() else {
+                continue;
+            };
+            let (callee, args, kwargs) = match self.expr(expression, 0) {
+                Expr::Call(function, args, kwargs) => (*function, args, kwargs),
+                other => (other, Vec::new(), Vec::new()),
+            };
+            let callee = match callee {
+                Expr::Name(n) | Expr::Attr(_, n) => n,
+                _ => continue,
+            };
+            match callee.as_str() {
+                "field_validator" | "validator" => {
+                    let names = args
+                        .into_iter()
+                        .map(|a| match a {
+                            Expr::Str(s) => s,
+                            _ => "*".to_owned(),
+                        })
+                        .collect();
+                    validators.push((names, decorator.start_byte()));
+                }
+                "model_validator" => {
+                    let after = kwargs
+                        .iter()
+                        .any(|(k, v)| k == "mode" && *v == Expr::Str("after".into()));
+                    let assigned = if after {
+                        self.self_assignments(item)
+                    } else {
+                        None
+                    };
+                    validators.push((
+                        assigned.unwrap_or_else(|| vec!["*".to_owned()]),
+                        decorator.start_byte(),
+                    ));
+                }
+                "root_validator" => validators.push((vec!["*".to_owned()], decorator.start_byte())),
+                _ => {}
+            }
+        }
+    }
+
+    /// Fields an `after` model validator assigns (`self.F = …`), or None when it
+    /// does anything this cannot follow (`setattr`, `__dict__`).
+    fn self_assignments(&mut self, item: tree_sitter::Node) -> Option<Vec<String>> {
+        let definition = item.child_by_field_name("definition")?;
+        let body = definition.child_by_field_name("body")?;
+        let text = self.text(body);
+        if text.contains("setattr") || text.contains("__dict__") || text.contains("model_copy") {
+            return None;
+        }
+        let mut out = BTreeSet::new();
+        let mut stack = vec![body];
+        while let Some(current) = stack.pop() {
+            if !self.tick() {
+                return None;
+            }
+            if matches!(current.kind(), "assignment" | "augmented_assignment") {
+                if let Some(left) = current
+                    .child_by_field_name("left")
+                    .filter(|l| l.kind() == "attribute")
+                {
+                    let object = left.child_by_field_name("object").map(|o| self.text(o));
+                    let attribute = left.child_by_field_name("attribute").map(|a| self.text(a));
+                    match (object.as_deref(), attribute) {
+                        (Some("self"), Some(attribute)) => {
+                            out.insert(attribute);
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            let mut cursor = current.walk();
+            stack.extend(current.named_children(&mut cursor));
+        }
+        Some(out.into_iter().collect())
+    }
 }
 
-/// The top-level statements of a module, or None when it does not parse.
-fn statements(source: &[u8]) -> Result<Vec<Stmt>, &'static str> {
+/// Identifiers a binding target names; false when the target nests too deeply
+/// to read (the caller then treats every later name as unknown).
+fn collect_names(
+    node: tree_sitter::Node,
+    source: &[u8],
+    out: &mut Vec<String>,
+    depth: usize,
+) -> bool {
+    if depth > MAX_DEPTH {
+        return false;
+    }
+    match node.kind() {
+        "identifier" => {
+            if out.len() < 256 {
+                out.push(
+                    String::from_utf8_lossy(&source[node.start_byte()..node.end_byte()])
+                        .into_owned(),
+                );
+            }
+            true
+        }
+        "pattern_list"
+        | "tuple_pattern"
+        | "list_pattern"
+        | "parenthesized_expression"
+        | "as_pattern_target"
+        | "delete_statement"
+        | "expression_list"
+        | "list_splat_pattern"
+        | "list"
+        | "tuple" => {
+            let mut cursor = node.walk();
+            let children: Vec<tree_sitter::Node> = node.named_children(&mut cursor).collect();
+            children
+                .into_iter()
+                .all(|child| collect_names(child, source, out, depth + 1))
+        }
+        _ => true,
+    }
+}
+
+/// The top-level statements of a module and the names its functions declare
+/// `global`, or why it is not read.
+fn statements(source: &[u8]) -> Result<(Vec<Stmt>, BTreeSet<String>), &'static str> {
     if source.len() > 1024 * 1024 {
         return Err("it is larger than 1 MiB");
     }
@@ -645,17 +1011,27 @@ fn statements(source: &[u8]) -> Result<Vec<Stmt>, &'static str> {
     if root.has_error() {
         return Err("it does not parse");
     }
+    let opaque = Rc::new(vec![Cond {
+        expr: Expr::Other,
+        negated: false,
+        at: 0,
+        text: String::new(),
+        opaque: true,
+    }]);
     let mut extractor = Extractor {
         source,
         nodes: 0,
         depth: 0,
+        globals: BTreeSet::new(),
+        opaque,
     };
     let mut out = Vec::new();
-    extractor.block(root, &[], &mut out);
+    let unconditional: Conds = Rc::new(Vec::new());
+    extractor.block(root, &unconditional, &mut out);
     if extractor.nodes > MAX_NODES {
         return Err("it has more than 200,000 syntax nodes");
     }
-    Ok(out)
+    Ok((out, extractor.globals))
 }
 
 // ---------------------------------------------------------------------------
@@ -672,6 +1048,8 @@ struct Module {
     /// Name → the statements that bind it, in order; and star imports.
     binders: std::collections::HashMap<String, Vec<usize>>,
     stars: Vec<usize>,
+    /// Names a function declares `global`: unknown everywhere.
+    globals: BTreeSet<String>,
 }
 
 impl Module {
@@ -682,6 +1060,9 @@ impl Module {
     /// The last statement before `site` that binds `name`, unless a star
     /// import comes after it (then the name is unknown: Some(None)).
     fn binder(&self, name: &str, site: usize) -> Option<Option<usize>> {
+        if self.globals.contains(name) {
+            return Some(None);
+        }
         let last = self.binders.get(name).and_then(|list| {
             let n = list.partition_point(|i| *i < site);
             n.checked_sub(1).map(|k| list[k])
@@ -725,34 +1106,57 @@ struct Obj {
     setting: Option<(Rc<Settings>, String)>,
 }
 
+/// Settings inheritance read per class (deeper chains are not settings).
+const MAX_INHERITANCE: usize = 16;
+
 #[derive(Debug)]
 struct Settings {
     module: String,
     name: String,
     path: Vec<u8>,
     at: usize,
-    fields: Vec<Field>,
-    /// Field → the validators that rewrite it.
+    /// Fields this class declares; inherited ones live on `parent`.
+    own: Vec<Field>,
+    parent: Option<Rc<Settings>>,
+    depth: usize,
+    /// Field → the lines of validators that rewrite it (`*`: every field).
     validators: BTreeMap<String, Vec<usize>>,
-    /// The environment-name prefix; None when it is not a literal.
+    /// The effective variable prefix; None when it is not known statically.
     prefix: Option<String>,
     case_sensitive: bool,
+    /// The effective `env_file` paths; None when they are not literals.
+    env_files: Option<Vec<String>>,
 }
 
 impl Settings {
-    fn field(&self, name: &str) -> Option<&Field> {
-        self.fields.iter().rev().find(|f| f.name == name)
+    /// A field visible in this class, and the class that declares it.
+    fn field(&self, name: &str) -> Option<(&Settings, &Field)> {
+        let mut class = Some(self);
+        while let Some(current) = class {
+            if let Some(field) = current.own.iter().rev().find(|f| f.name == name) {
+                return Some((current, field));
+            }
+            class = current.parent.as_deref();
+        }
+        None
+    }
+
+    /// Whether a validator anywhere in the chain may rewrite `name`.
+    fn validated(&self, name: &str) -> bool {
+        let mut class = Some(self);
+        while let Some(current) = class {
+            if current.validators.contains_key(name) || current.validators.contains_key("*") {
+                return true;
+            }
+            class = current.parent.as_deref();
+        }
+        false
     }
 
     /// The environment variable a field reads, when it is known statically.
     fn env(&self, field: &Field) -> Option<String> {
-        if let Some(Expr::Call(_, _, kwargs)) = &field.default {
-            if kwargs
-                .iter()
-                .any(|(k, _)| matches!(k.as_str(), "alias" | "validation_alias" | "env"))
-            {
-                return None;
-            }
+        if field.aliased {
+            return None;
         }
         Some(format!("{}{}", self.prefix.as_ref()?, field.name))
     }
@@ -766,6 +1170,11 @@ impl Settings {
             ),
         )
     }
+}
+
+/// The entity of field `name` as seen from `class` (declared there or inherited).
+fn field_id(class: &Settings, name: &str) -> Option<String> {
+    class.field(name).map(|(declaring, _)| declaring.id(name))
 }
 
 #[derive(Clone, Debug)]
@@ -912,7 +1321,7 @@ impl<'i> Program<'i> {
         if let Err(reason) = parsed {
             self.failures.insert(path.to_vec(), reason);
         }
-        let module = parsed.ok().map(|stmts| {
+        let module = parsed.ok().map(|(stmts, globals)| {
             let mut lines = vec![0];
             lines.extend(
                 source
@@ -947,6 +1356,7 @@ impl<'i> Program<'i> {
                 lines,
                 binders,
                 stars,
+                globals,
             })
         });
         self.parsed.insert(path.to_vec(), module.clone());
@@ -1070,7 +1480,7 @@ impl<'i> Program<'i> {
                 Val::Path(p) if attribute == "parent" => Val::Path(parent(&p)),
                 _ => Val::Unknown,
             },
-            Expr::Call(function, args, _) => {
+            Expr::Call(function, args, kwargs) => {
                 if let Expr::Attr(object, method) = function.as_ref() {
                     if matches!(method.as_str(), "resolve" | "absolute") {
                         if let Val::Path(p) = self.eval(module, object, site, hops) {
@@ -1094,7 +1504,9 @@ impl<'i> Program<'i> {
                         Some(arg) => self.eval(module, arg, site, hops),
                         None => Val::Unknown,
                     },
-                    Val::SettingsClass(c) => Val::Instance(c),
+                    Val::SettingsClass(c) if args.is_empty() && kwargs.is_empty() => {
+                        Val::Instance(c)
+                    }
                     _ => Val::Unknown,
                 }
             }
@@ -1214,8 +1626,9 @@ impl<'i> Program<'i> {
         else {
             return None;
         };
-        let mut inherited: Option<Rc<Settings>> = None;
+        let mut parent: Option<Rc<Settings>> = None;
         let mut settings = false;
+        let mut several = false;
         for base in bases {
             match self.eval(module, base, index, hops) {
                 Val::External(q)
@@ -1228,48 +1641,58 @@ impl<'i> Program<'i> {
                 }
                 Val::SettingsClass(c) => {
                     settings = true;
-                    inherited = Some(c);
+                    several |= parent.is_some();
+                    parent = Some(c);
                 }
                 _ => {}
             }
         }
-        if !settings {
+        let depth = parent.as_ref().map_or(0, |p| p.depth + 1);
+        if !settings || depth > MAX_INHERITANCE {
             return None;
         }
-        let mut all_fields: Vec<Field> = inherited
-            .as_ref()
-            .map(|c| c.fields.clone())
-            .unwrap_or_default();
-        all_fields.extend(fields.iter().cloned());
-        let mut rewritten: BTreeMap<String, Vec<usize>> = inherited
-            .as_ref()
-            .map(|c| c.validators.clone())
-            .unwrap_or_default();
+        let mut rewritten: BTreeMap<String, Vec<usize>> = BTreeMap::new();
         for (names, at) in validators {
             for field in names {
                 rewritten.entry(field.clone()).or_default().push(*at);
             }
         }
-        let prefix = match config.iter().find(|(k, _)| k == "env_prefix") {
-            Some((_, Expr::Str(s))) => Some(s.clone()),
-            Some(_) => None,
-            None => inherited
-                .as_ref()
-                .map_or(Some(String::new()), |c| c.prefix.clone()),
+        // Several settings bases merge configuration in MRO order, which is not
+        // followed: the variable names are then unknown.
+        let opaque =
+            config.opaque || several || parent.as_ref().is_some_and(|p| p.prefix.is_none());
+        let prefix = if opaque {
+            None
+        } else {
+            match &config.prefix {
+                Some(prefix) => Some(prefix.clone()),
+                None => parent
+                    .as_ref()
+                    .map_or(Some(String::new()), |p| p.prefix.clone()),
+            }
         };
-        let case_sensitive = match config.iter().find(|(k, _)| k == "case_sensitive") {
-            Some((_, Expr::Name(n))) => n == "True",
-            _ => inherited.as_ref().is_some_and(|c| c.case_sensitive),
+        let case_sensitive = config
+            .case_sensitive
+            .unwrap_or_else(|| parent.as_ref().is_some_and(|p| p.case_sensitive));
+        let env_files = match (&config.env_files, parent.as_ref().map(|p| &p.env_files)) {
+            (_, Some(None)) => None,
+            (None, _) if config.declared => None,
+            (Some(own), inherited) if !own.is_empty() || inherited.is_none() => Some(own.clone()),
+            (_, Some(Some(inherited))) => Some(inherited.clone()),
+            (_, None) => Some(Vec::new()),
         };
         let class = Rc::new(Settings {
             module: module.name.clone(),
             name: name.clone(),
             path: module.path.clone(),
             at: module.stmts[index].at,
-            fields: all_fields,
+            own: fields.clone(),
+            parent,
+            depth,
             validators: rewritten,
             prefix,
             case_sensitive,
+            env_files,
         });
         self.classes.insert(key, Some(class.clone()));
         Some(class)
@@ -1367,20 +1790,81 @@ fn adapter_of(object: &Obj) -> &'static str {
     }
 }
 
-/// Variable names a tracked `.env` declares (`NAME=` or `export NAME=`); values
-/// are never read.
-fn env_file_names(source: &[u8]) -> BTreeSet<String> {
-    String::from_utf8_lossy(source)
-        .lines()
-        .filter_map(|line| {
-            let line = line.trim_start();
-            let line = line.strip_prefix("export ").unwrap_or(line);
-            let (name, _) = line.split_once('=')?;
-            let name = name.trim();
-            identifier(name).then(|| name.to_owned())
-        })
-        .take(4096)
-        .collect()
+/// An image path and the COPY that maps it there.
+type Mapped = (String, (Vec<u8>, Option<(usize, usize)>));
+
+/// `.dockerignore` matching work for image paths across the whole adapter.
+const IMAGE_WORK: u64 = 2_000_000_000;
+
+/// Image paths of repository paths, memoized per (image, path) and charged to
+/// one shared matching budget.
+struct ImagePaths<'a> {
+    images: &'a [ServiceImage],
+    known: BTreeMap<(usize, Vec<u8>), Option<Mapped>>,
+    work: u64,
+    spent: bool,
+}
+
+impl ImagePaths<'_> {
+    fn get(
+        &mut self,
+        image: usize,
+        path: &[u8],
+    ) -> Option<Mapped> {
+        let key = (image, path.to_vec());
+        if let Some(known) = self.known.get(&key) {
+            return known.clone();
+        }
+        let work = &mut self.work;
+        let mut refused = false;
+        let found = self.images[image]
+            .image_path(path, &mut |units| {
+                *work = work.saturating_add(units);
+                refused |= *work > IMAGE_WORK;
+                !refused
+            })
+            .map(|(p, cite)| (p, cite.clone()));
+        self.spent |= refused;
+        self.known.insert(key, found.clone());
+        found
+    }
+}
+
+/// A condition's source text with string literals blanked when it mentions a
+/// sensitive name, so no compared secret reaches the publication.
+fn condition_text(text: &str) -> String {
+    let sensitive = text
+        .split(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+        .any(|word| !word.is_empty() && super::text::is_sensitive_key(word));
+    if !sensitive {
+        return text.to_owned();
+    }
+    let mut out = String::new();
+    let mut quote: Option<char> = None;
+    for c in text.chars() {
+        match quote {
+            Some(q) if c == q => {
+                out.push_str("<redacted>");
+                out.push(c);
+                quote = None;
+            }
+            Some(_) => {}
+            None => {
+                out.push(c);
+                if c == '"' || c == '\'' {
+                    quote = Some(c);
+                }
+            }
+        }
+    }
+    if quote.is_some() {
+        out.push_str("<redacted>");
+    }
+    out
+}
+
+fn sensitive(name: &str) -> bool {
+    super::text::is_sensitive_key(name)
 }
 
 /// Builds the FastAPI and settings declarations of the repository's Python
@@ -1407,23 +1891,22 @@ pub fn declarations(
             Some((dir, e.id.clone()))
         })
         .collect();
+    if owners.is_empty() {
+        return b.out;
+    }
     owners.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then_with(|| a.1.cmp(&b.1)));
     let mut roots: Vec<Vec<u8>> = Vec::new();
     for (dir, _) in &owners {
         roots.push(dir.clone());
         roots.push(super::packages::join(dir, b"src"));
     }
-    if owners.is_empty() {
-        return b.out;
-    }
-    let owner_of = |path: &[u8]| -> Option<String> {
+    let owner_of = |path: &[u8]| -> Option<(Vec<u8>, String)> {
         owners
             .iter()
             .find(|(dir, _)| dir.is_empty() || path.starts_with(&[dir.as_slice(), b"/"].concat()))
-            .map(|(_, id)| id.clone())
+            .cloned()
     };
     let mut program = Program::new(inventory, &roots);
-    // Seeds: modules that mention a rule's names.
     let seeds: Vec<(String, Vec<u8>)> = program
         .files
         .iter()
@@ -1442,31 +1925,29 @@ pub fn declarations(
     let mut serves: Vec<Serve> = Vec::new();
     for (name, path) in &seeds {
         let Some(module) = program.load(path, name) else {
+            let reason = program
+                .failures
+                .get(path)
+                .copied()
+                .unwrap_or("the module budget is spent");
             b.note(
                 FASTAPI,
                 "unsupported_construct",
-                format!(
-                    "{} is not read: {}.",
-                    String::from_utf8_lossy(path),
-                    program
-                        .failures
-                        .get(path)
-                        .copied()
-                        .unwrap_or("the module budget is spent")
-                ),
+                format!("{} is not read: {reason}.", String::from_utf8_lossy(path)),
                 Some(path),
             );
             continue;
         };
         for index in 0..module.stmts.len() {
             let mut hops = 0;
+            let unconditional = module.stmts[index].conds.is_empty();
             match &module.stmts[index].kind {
-                Kind::Assign { .. } if module.stmts[index].conds.is_empty() => {
+                Kind::Assign { .. } if unconditional => {
                     if let Val::Object(object) = program.assigned(&module, index, &mut hops) {
                         objects.entry(object.name.clone()).or_insert(object);
                     }
                 }
-                Kind::Class { .. } if module.stmts[index].conds.is_empty() => {
+                Kind::Class { .. } if unconditional => {
                     if let Some(class) = program.settings_class(&module, index, &mut hops) {
                         classes.push(class);
                     }
@@ -1508,13 +1989,12 @@ pub fn declarations(
                             let directory_expr = if method == "frontend" {
                                 keyword("directory").or_else(|| args.get(1)).cloned()
                             } else {
-                                // app.mount(path, StaticFiles(directory=...))
                                 match args.get(1).or_else(|| keyword("app")) {
                                     Some(Expr::Call(callee, inner_args, inner_kwargs)) => {
                                         let static_files =
                                             program.eval(&module, callee, index, &mut hops);
-                                        let is_static = matches!(&static_files, Val::External(q) if q.ends_with("staticfiles.StaticFiles"));
-                                        if !is_static {
+                                        if !matches!(&static_files, Val::External(q) if q.ends_with("staticfiles.StaticFiles"))
+                                        {
                                             continue;
                                         }
                                         inner_kwargs
@@ -1552,7 +2032,6 @@ pub fn declarations(
             }
         }
     }
-    // Objects reached only through imports are entities too.
     for include in &includes {
         for value in [&include.receiver, &include.router] {
             if let Val::Object(object) = value {
@@ -1566,7 +2045,13 @@ pub fn declarations(
         inventory,
         newlines: BTreeMap::new(),
     };
-    // Entities: objects, then settings fields, each under its package.
+    let mut paths = ImagePaths {
+        images,
+        known: BTreeMap::new(),
+        work: 0,
+        spent: false,
+    };
+    // Entities: objects, then each settings class's own fields, under their package.
     for object in objects.values() {
         let id = object_id(object);
         let adapter = adapter_of(object);
@@ -1587,7 +2072,7 @@ pub fn declarations(
                 ObjKind::Engine => "Database engine",
             };
             b.detail(&id, detail);
-            if let Some(owner) = owner_of(&object.path) {
+            if let Some((_, owner)) = owner_of(&object.path) {
                 b.relation(
                     adapter,
                     Family::Contains,
@@ -1604,9 +2089,9 @@ pub fn declarations(
     for class in &classes {
         let (class_path, class_span) = cites.cite(&class.path, class.at);
         let mut names = BTreeSet::new();
-        for field in class.fields.iter().rev() {
+        for field in class.own.iter().rev() {
             if !names.insert(field.name.clone()) {
-                continue; // overridden by a subclass field
+                continue;
             }
             let id = class.id(&field.name);
             let (path, span) = cites.cite(&class.path, field.at);
@@ -1628,7 +2113,7 @@ pub fn declarations(
                 Some(format!("field of settings class {}", class.name)),
             );
             b.detail(&id, &format!("Settings field of {}", class.name));
-            if let Some(owner) = owner_of(&class.path) {
+            if let Some((_, owner)) = owner_of(&class.path) {
                 b.relation(
                     BINDING,
                     Family::Contains,
@@ -1638,20 +2123,18 @@ pub fn declarations(
                     Vec::new(),
                 );
             }
-            if class.validators.contains_key(&field.name) {
+            if class.validated(&field.name) {
                 b.note_about(
                     BINDING,
                     "unanalyzed_transformation",
-                    format!("A validator rewrites {} before it is used; nothing is claimed through the rewritten value.", field.name),
+                    format!("A validator may rewrite {} before it is used; nothing is claimed through the rewritten value.", field.name),
                     Some(&class.path),
                     &id,
                 );
             }
         }
     }
-    // Which environment names a deployment or a tracked `.env` provides,
-    // indexed once: per image (lowercase name → declared names) and per `.env`
-    // directory.
+    // Which images carry each settings module, and which run Python.
     let image_names: Vec<std::collections::HashMap<String, Vec<String>>> = images
         .iter()
         .map(|image| {
@@ -1666,19 +2149,13 @@ pub fn declarations(
             names
         })
         .collect();
-    let mut env_dirs: std::collections::HashMap<
-        Vec<u8>,
-        std::collections::HashMap<String, Vec<String>>,
-    > = std::collections::HashMap::new();
-    for (path, source) in &inventory.kept {
-        if path.rsplit(|c| *c == b'/').next() == Some(b".env") {
-            let names = env_dirs.entry(parent(path)).or_default();
-            for name in env_file_names(source) {
-                names
-                    .entry(name.to_ascii_lowercase())
-                    .or_default()
-                    .push(name);
-            }
+    let mut carriers: BTreeMap<Vec<u8>, Vec<usize>> = BTreeMap::new();
+    for class in &classes {
+        if !carriers.contains_key(&class.path) {
+            let carried = (0..images.len())
+                .filter(|k| paths.get(*k, &class.path).is_some())
+                .collect();
+            carriers.insert(class.path.clone(), carried);
         }
     }
     let declared_in = |names: &std::collections::HashMap<String, Vec<String>>,
@@ -1695,32 +2172,68 @@ pub fn declarations(
             })
             .unwrap_or_default()
     };
-    // The images that carry each settings module.
-    let mut carriers: BTreeMap<Vec<u8>, Vec<usize>> = BTreeMap::new();
-    for class in &classes {
-        carriers.entry(class.path.clone()).or_insert_with(|| {
-            images
-                .iter()
-                .enumerate()
-                .filter(|(_, image)| image.image_path(&class.path).is_some())
-                .map(|(k, _)| k)
-                .collect()
-        });
-    }
-    let provided = |class: &Settings, env: &str| -> bool {
-        let carried = carriers.get(&class.path).map(Vec::as_slice).unwrap_or(&[]);
-        if carried
-            .iter()
-            .any(|k| !declared_in(&image_names[*k], class, env).is_empty())
-        {
-            return true;
+    // Tracked env files (names only), by directory.
+    let mut env_dirs: std::collections::HashMap<Vec<u8>, BTreeSet<String>> =
+        std::collections::HashMap::new();
+    for (path, source) in &inventory.kept {
+        if path.rsplit(|c| *c == b'/').next() == Some(b".env") {
+            env_dirs.entry(parent(path)).or_default().extend(
+                super::compose::env_file_names(source)
+                    .into_iter()
+                    .map(|n| n.to_ascii_lowercase()),
+            );
         }
-        // A tracked `.env` in the module's directory or any ancestor.
+    }
+    // Whether anything outside the code may set a field's variable: a carrying
+    // service (its environment, env files or image ENV), the class's own
+    // `env_file`, or a tracked `.env` above the module. Unknown counts as set.
+    let provided = |class: &Settings, env: &str| -> bool {
+        let lower = env.to_ascii_lowercase();
+        let carried = carriers.get(&class.path).map(Vec::as_slice).unwrap_or(&[]);
+        for &k in carried {
+            let image = &images[k];
+            if image.env_unknown
+                || !declared_in(&image_names[k], class, env).is_empty()
+                || image.env_names.iter().any(|n| n.eq_ignore_ascii_case(env))
+            {
+                return true;
+            }
+        }
+        match &class.env_files {
+            None => return true,
+            Some(files) => {
+                let package = owner_of(&class.path)
+                    .map(|(dir, _)| dir)
+                    .unwrap_or_default();
+                for file in files {
+                    let candidates: Vec<Vec<u8>> = [package.clone(), parent(&class.path)]
+                        .iter()
+                        .filter_map(|base| join_path(base, file))
+                        .collect();
+                    let tracked: Vec<&Vec<u8>> = candidates
+                        .iter()
+                        .filter(|c| inventory.kept.contains_key(*c))
+                        .collect();
+                    if tracked.is_empty() {
+                        return true;
+                    }
+                    if tracked.iter().any(|c| {
+                        inventory.kept.get(*c).is_some_and(|source| {
+                            super::compose::env_file_names(source)
+                                .iter()
+                                .any(|n| n.eq_ignore_ascii_case(env))
+                        })
+                    }) {
+                        return true;
+                    }
+                }
+            }
+        }
         let mut dir = parent(&class.path);
         loop {
             if env_dirs
                 .get(&dir)
-                .is_some_and(|names| !declared_in(names, class, env).is_empty())
+                .is_some_and(|names| names.contains(&lower))
             {
                 return true;
             }
@@ -1732,8 +2245,9 @@ pub fn declarations(
     };
     // registers
     for include in &includes {
-        let (path, span) = cites.cite(&include.module.path, include.module.stmts[include.stmt].at);
-        let line = include.module.line(include.module.stmts[include.stmt].at);
+        let at = include.module.stmts[include.stmt].at;
+        let (path, span) = cites.cite(&include.module.path, at);
+        let line = include.module.line(at);
         let file = String::from_utf8_lossy(&include.module.path).into_owned();
         let (Val::Object(receiver), Val::Object(router)) = (&include.receiver, &include.router)
         else {
@@ -1753,25 +2267,32 @@ pub fn declarations(
             Source::None => Prefix::None,
             Source::Literal(s) => Prefix::Literal(s.clone()),
             Source::Unknown => Prefix::Unknown,
-            Source::Field(class, field) => {
-                match class.field(field) {
-                    Some(f) => match (&f.default, class.env(f)) {
-                        (Some(Expr::Str(default)), Some(env)) if !provided(class, &env) => {
-                            proof.push((cites.cite(&class.path, f.at), Some(format!("{field} defaults to {default}; no deployment or .env sets {env}"))));
-                            Prefix::Literal(default.clone())
-                        }
-                        _ => Prefix::Unknown,
-                    },
-                    None => Prefix::Unknown,
-                }
-            }
+            Source::Field(class, field) => match class.field(field) {
+                // A default is the value only when nothing can set or rewrite it.
+                Some((declaring, f)) => match (&f.default, class.env(f)) {
+                    (Some(Expr::Str(default)), Some(env))
+                        if !class.validated(field)
+                            && !sensitive(&env)
+                            && !sensitive(field)
+                            && !provided(class, &env) =>
+                    {
+                        proof.push((
+                            cites.cite(&declaring.path, f.at),
+                            Some(format!("{field} defaults to {default}; no deployment, env file or .env sets {env}")),
+                        ));
+                        Prefix::Literal(default.clone())
+                    }
+                    _ => Prefix::Unknown,
+                },
+                None => Prefix::Unknown,
+            },
         };
         let label = match (&included, &router.prefix) {
             (Prefix::Unknown, _) | (_, Prefix::Unknown) => {
                 b.note_about(
                     FASTAPI,
                     "unresolved_destination",
-                    format!("The prefix of the router included at line {line} of {file} is not a literal."),
+                    format!("The prefix of the router included at line {line} of {file} is not known statically."),
                     Some(&include.module.path),
                     &object_id(router),
                 );
@@ -1799,7 +2320,7 @@ pub fn declarations(
             b.note(
                 FASTAPI,
                 "unsupported_construct",
-                format!("The conditions around include_router at line {line} of {file} contradict each other."),
+                format!("The conditions around include_router at line {line} of {file} cannot be shown exactly; it is not claimed."),
                 Some(&include.module.path),
             );
             continue;
@@ -1822,21 +2343,44 @@ pub fn declarations(
             conditions,
         );
     }
-    // serves: a served directory filled by a stage of an image that holds the app.
+    // serves: a served directory filled by a stage of an image that runs the app.
+    let mut served = BTreeSet::new();
     for serve in &serves {
         let (Val::Object(app), Val::Path(directory)) = (&serve.app, &serve.directory) else {
             continue;
         };
-        if app.kind != ObjKind::App {
+        if app.kind != ObjKind::App
+            || !served.insert((app.name.clone(), directory.clone(), serve.url.clone()))
+        {
             continue;
         }
         let (call_path, call_span) =
             cites.cite(&serve.module.path, serve.module.stmts[serve.stmt].at);
-        for image in images {
-            if image.image_path(&app.path).is_none() {
+        let mut guard_proof: Vec<Step> = Vec::new();
+        let Some(guards) = conditions(
+            &mut program,
+            &serve.module,
+            serve.stmt,
+            &mut cites,
+            &mut guard_proof,
+        ) else {
+            let line = serve.module.line(serve.module.stmts[serve.stmt].at);
+            b.note(
+                FASTAPI,
+                "unsupported_construct",
+                format!(
+                    "The conditions around the served directory at line {line} of {} cannot be shown exactly; it is not claimed.",
+                    String::from_utf8_lossy(&serve.module.path)
+                ),
+                Some(&serve.module.path),
+            );
+            continue;
+        };
+        for (k, image) in images.iter().enumerate() {
+            if !image.runs_python || paths.get(k, &app.path).is_none() {
                 continue;
             }
-            let Some((image_path, copy_cite)) = image.image_path(directory) else {
+            let Some((image_path, copy_cite)) = paths.get(k, directory) else {
                 continue;
             };
             let filled = image.packaged.iter().find(|(destination, _, _)| {
@@ -1846,30 +2390,26 @@ pub fn declarations(
             let Some((destination, stage, stage_cite)) = filled else {
                 continue;
             };
+            let shown = String::from_utf8_lossy(directory).into_owned();
             let mut proof: Vec<Step> = vec![(
                 (call_path.clone(), call_span),
-                Some(format!("serves {}", String::from_utf8_lossy(directory))),
+                Some(format!("serves {shown}")),
             )];
             if let Some(site) = serve.directory_site {
                 proof.push((
                     cites.cite(&serve.module.path, serve.module.stmts[site].at),
-                    Some(format!(
-                        "the directory is {}",
-                        String::from_utf8_lossy(directory)
-                    )),
+                    Some(format!("the directory is {shown}")),
                 ));
             }
             proof.push((
-                copy_cite.clone(),
-                Some(format!(
-                    "{} is {image_path} in the image",
-                    String::from_utf8_lossy(directory)
-                )),
+                copy_cite,
+                Some(format!("{shown} is {image_path} in the image")),
             ));
             proof.push((
                 stage_cite.clone(),
                 Some(format!("a stage fills {destination}")),
             ));
+            proof.extend(guard_proof.iter().cloned());
             let proof_refs: Vec<(Cite, Option<String>)> = proof
                 .iter()
                 .map(|((p, s), c)| ((p.as_slice(), *s), c.clone()))
@@ -1885,17 +2425,23 @@ pub fn declarations(
                     label: serve.url.as_ref().map(|u| text(u, 256, "/")),
                     protocol: None,
                 },
-                Vec::new(),
+                guards.clone(),
             );
         }
     }
-    // binds: settings fields to the deployments that provide them, engines to fields.
+    // binds: a class's own fields to the services that run the code and set them.
     for class in &classes {
-        let carried = carriers.get(&class.path).cloned().unwrap_or_default();
+        let carried: Vec<usize> = carriers
+            .get(&class.path)
+            .cloned()
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|k| images[*k].runs_python)
+            .collect();
         if carried.is_empty() {
             continue;
         }
-        for field in &class.fields {
+        for field in &class.own {
             let Some(env) = class.env(field) else {
                 continue;
             };
@@ -1906,7 +2452,7 @@ pub fn declarations(
                     let Some((winning, replaced)) = image.environment.get(&declared) else {
                         continue;
                     };
-                    let mut proof = vec![
+                    let mut proof: Vec<Step> = vec![
                         (
                             cites.cite(&class.path, field.at),
                             Some(format!("settings field {}", field.name)),
@@ -1947,7 +2493,10 @@ pub fn declarations(
         let Some((class, field)) = &object.setting else {
             continue;
         };
-        let Some(f) = class.field(field) else {
+        let Some((declaring, f)) = class.field(field) else {
+            continue;
+        };
+        let Some(target) = field_id(class, field) else {
             continue;
         };
         let label = class.env(f).unwrap_or_else(|| field.clone());
@@ -1957,7 +2506,7 @@ pub fn declarations(
                 Some(format!("the engine reads {field}")),
             ),
             (
-                cites.cite(&class.path, f.at),
+                cites.cite(&declaring.path, f.at),
                 Some(format!("settings field {field}")),
             ),
         ];
@@ -1969,7 +2518,7 @@ pub fn declarations(
             BINDING,
             Family::Binds,
             &object_id(object),
-            &class.id(field),
+            &target,
             proof_refs,
             Placement {
                 context: None,
@@ -1988,6 +2537,9 @@ pub fn declarations(
             ),
             None,
         );
+    }
+    if paths.spent {
+        b.note(FASTAPI, "analysis_budget", "Some code paths are not mapped into images: the .dockerignore matching budget is spent.".into(), None);
     }
     for adapter in [FASTAPI, BINDING] {
         let declared = b
@@ -2009,9 +2561,11 @@ pub fn declarations(
     b.out
 }
 
-/// The conditions guarding statement `index`: `settings.F == "v"` (or `!=`) is
-/// `environment_equals` on F's variable; anything else is shown as text. None
-/// when they contradict each other.
+/// The conditions guarding statement `index`. `settings.F == "v"` (or `!=`)
+/// is `environment_equals` on F's variable only when F has no default (or
+/// `None`) and no validator, so an unset variable cannot satisfy it; anything
+/// else is shown as text (literals blanked near sensitive names). None when
+/// they cannot be shown exactly: opaque, contradictory, or more than 16.
 fn conditions(
     program: &mut Program,
     module: &Rc<Module>,
@@ -2019,8 +2573,12 @@ fn conditions(
     cites: &mut Cites,
     proof: &mut Vec<Step>,
 ) -> Option<Vec<Condition>> {
+    let guards = module.stmts[index].conds.clone();
+    if guards.iter().any(|c| c.opaque) || guards.len() > MAX_CONDS {
+        return None;
+    }
     let mut out: Vec<Condition> = Vec::new();
-    for cond in &module.stmts[index].conds {
+    for cond in guards.iter() {
         proof.push((cites.cite(&module.path, cond.at), Some("condition".into())));
         let mut hops = 0;
         let compared = match &cond.expr {
@@ -2035,11 +2593,15 @@ fn conditions(
                 match (field, value) {
                     (Val::Field(class, name), Some(value)) => class
                         .field(&name)
-                        .and_then(|f| class.env(f))
+                        .filter(|(_, f)| {
+                            f.default.is_none() || f.default == Some(Expr::Name("None".into()))
+                        })
+                        .filter(|_| !class.validated(&name))
+                        .and_then(|(_, f)| class.env(f))
                         .filter(|env| {
                             env.len() <= 128
                                 && identifier(env)
-                                && !super::text::is_sensitive_key(env)
+                                && !sensitive(env)
                                 && value.len() <= 256
                         })
                         .map(|env| Condition {
@@ -2055,14 +2617,13 @@ fn conditions(
         };
         out.push(compared.unwrap_or_else(|| Condition {
             kind: ConditionKind::Expression,
-            subject: text(&cond.text, 256, "condition"),
+            subject: text(&condition_text(&cond.text), 256, "condition"),
             value: None,
             negated: cond.negated,
         }));
     }
     out.sort_by_key(|c| super::canonical::condition(c).bytes());
     out.dedup();
-    // A condition with its exact negation, or one variable equal to two values.
     for (i, a) in out.iter().enumerate() {
         for b in &out[i + 1..] {
             let negation = a.kind == b.kind
@@ -2079,9 +2640,6 @@ fn conditions(
                 return None;
             }
         }
-    }
-    if out.len() > 16 {
-        out.truncate(16);
     }
     Some(out)
 }

@@ -109,6 +109,10 @@ struct Service {
     command: Vec<(String, Site)>,
     /// Mounts as (source, target, declaration).
     volumes: Vec<(String, String, Site)>,
+    /// `env_file` paths as written.
+    env_files: Vec<String>,
+    /// `entrypoint` words; the last file that declares it wins.
+    entrypoint: Vec<String>,
 }
 
 /// A service's `build` (SM10.2): context and Dockerfile relative to the project
@@ -702,6 +706,30 @@ impl<'b, 'a> Reader<'b, 'a> {
                         if service.labels.len() < MAX_LABELS || service.labels.contains_key(&label) {
                             service.labels.insert(label, (text, Site { file, at }));
                         }
+                    }
+                }
+                "env_file" => {
+                    if reset || replace {
+                        service.env_files.clear();
+                    }
+                    let items: Vec<&Node> = match value.seq() {
+                        Some(items) => items.iter().collect(),
+                        None => vec![value],
+                    };
+                    for item in items.into_iter().take(64) {
+                        let path = scalar(item).or_else(|| item.get("path").and_then(scalar));
+                        match path {
+                            Some(path) => service.env_files.push(path.to_owned()),
+                            None => service.env_files.push(String::from("$unknown")),
+                        }
+                    }
+                }
+                "entrypoint" => {
+                    service.entrypoint.clear();
+                    if let Some(items) = value.seq() {
+                        service.entrypoint = items.iter().take(MAX_COMMAND).filter_map(scalar).map(str::to_owned).collect();
+                    } else if let Some(line) = scalar(value) {
+                        service.entrypoint = line.split_whitespace().take(MAX_COMMAND).map(str::to_owned).collect();
                     }
                 }
                 "command" => {
@@ -1412,13 +1440,64 @@ pub struct ServiceImage {
     /// The build context and its `.dockerignore` rules.
     pub context: Vec<u8>,
     pub ignore: Vec<String>,
+    /// Variable names the image or the service's `env_file`s provide besides
+    /// `environment` (Dockerfile `ENV` of the built stage and its bases;
+    /// tracked env files, names only).
+    pub env_names: BTreeSet<String>,
+    /// An `env_file` is not a tracked file, so what it provides is unknown.
+    pub env_unknown: bool,
+    /// The service's command or entrypoint runs a Python process.
+    pub runs_python: bool,
+}
+
+/// Commands that run Python code (by executable basename).
+const PYTHON_RUNNERS: [&str; 8] = [
+    "python",
+    "python3",
+    "fastapi",
+    "uvicorn",
+    "gunicorn",
+    "hypercorn",
+    "granian",
+    "daphne",
+];
+
+fn runs_python(words: &[String]) -> bool {
+    words.iter().flat_map(|w| w.split_whitespace()).any(|word| {
+        let base = word.rsplit('/').next().unwrap_or(word);
+        PYTHON_RUNNERS.contains(&base)
+            || (base.starts_with("python3.") && base[8..].bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+/// Variable names an env file declares (`NAME=` or `export NAME=`); values are
+/// never read.
+pub fn env_file_names(source: &[u8]) -> BTreeSet<String> {
+    String::from_utf8_lossy(source)
+        .lines()
+        .filter_map(|line| {
+            let line = line.trim_start();
+            let line = line.strip_prefix("export ").unwrap_or(line);
+            let (name, _) = line.split_once('=')?;
+            let name = name.trim();
+            (!name.is_empty()
+                && name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+                && !name.as_bytes()[0].is_ascii_digit())
+            .then(|| name.to_owned())
+        })
+        .take(4096)
+        .collect()
 }
 
 impl ServiceImage {
     /// The image path a repository path holds, through the context copies (the
     /// latest copy wins); None when no copy brings it in or `.dockerignore`
     /// excludes it.
-    pub fn image_path(&self, path: &[u8]) -> Option<(String, &OwnedCite)> {
+    pub fn image_path(
+        &self,
+        path: &[u8],
+        charge: &mut dyn FnMut(u64) -> bool,
+    ) -> Option<(String, &OwnedCite)> {
         for (origin, destination, directory, cite) in &self.copies {
             let rest = if path == origin.as_slice() {
                 Some(&[][..])
@@ -1438,11 +1517,7 @@ impl ServiceImage {
                 .strip_prefix(self.context.as_slice())
                 .map(|r| r.strip_prefix(b"/").unwrap_or(r))
                 .unwrap_or(path);
-            let mut work = 0u64;
-            let ignored = dockerfile::ignored_within(&self.ignore, relative, &mut |units| {
-                work += units;
-                work <= 50_000_000
-            });
+            let ignored = dockerfile::ignored_within(&self.ignore, relative, charge);
             if ignored != Some(false) {
                 return None;
             }
@@ -1916,6 +1991,46 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
             (name.clone(), (winning, replaced))
         })
         .collect();
+    // The built stage and the stages it is based on: their ENV, CMD and ENTRYPOINT.
+    let mut chain = vec![image.built];
+    while let Some(base) = parsed.stage_before(
+        &parsed.stages[*chain.last().expect("non-empty")].base,
+        *chain.last().expect("non-empty"),
+    ) {
+        if chain.len() >= 64 {
+            break;
+        }
+        chain.push(base);
+    }
+    let mut env_names: BTreeSet<String> = chain
+        .iter()
+        .flat_map(|i| parsed.stages[*i].env.iter().cloned())
+        .collect();
+    let command = if service.command.is_empty() {
+        chain
+            .iter()
+            .find_map(|i| parsed.stages[*i].command.clone())
+            .unwrap_or_default()
+    } else {
+        service.command.iter().map(|(w, _)| w.clone()).collect()
+    };
+    let entrypoint = if service.entrypoint.is_empty() {
+        chain
+            .iter()
+            .find_map(|i| parsed.stages[*i].entrypoint.clone())
+            .unwrap_or_default()
+    } else {
+        service.entrypoint.clone()
+    };
+    let mut env_unknown = false;
+    for env_file in &service.env_files {
+        let source =
+            repo_path(scene.dir, env_file).and_then(|path| reader.b.inventory.kept.get(&path));
+        match source {
+            Some(source) => env_names.extend(env_file_names(source)),
+            None => env_unknown = true,
+        }
+    }
     reader.b.out.images.push(ServiceImage {
         context_id: scene.id.clone(),
         service_id: owner.clone(),
@@ -1925,6 +2040,9 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
         packaged,
         context: context.clone(),
         ignore: image.rules.clone(),
+        env_names,
+        env_unknown,
+        runs_python: runs_python(&[entrypoint, command].concat()),
     });
 }
 
