@@ -14,7 +14,7 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 pub struct Declarations {
     pub entities: Vec<Entity>,
     pub relations: Vec<Relation>,
@@ -25,6 +25,8 @@ pub struct Declarations {
     pub notes: BTreeMap<&'static str, Vec<Note>>,
     /// Notes past the stored bound per adapter, counted as omitted.
     pub omitted_notes: BTreeMap<&'static str, u64>,
+    /// Analyzed service images (SM10.2), for later adapters (SM11).
+    pub images: Vec<super::compose::ServiceImage>,
     pub counts: BTreeMap<&'static str, (u64, u64)>,
 }
 
@@ -338,6 +340,12 @@ impl<'a> Builder<'a> {
                 None,
             );
         }
+    }
+
+    /// Accepts an entity published by an earlier tier or adapter as a relation
+    /// end (its record is not added again).
+    pub(super) fn know(&mut self, id: &str) {
+        self.entity_ids.insert(id.to_owned());
     }
 
     /// Whether `path` is a regular file of the inventory.

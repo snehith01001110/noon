@@ -1141,6 +1141,46 @@ location; claims live in proof steps.
   `nats` and `kafka`/`apache/kafka` give an `application` with that technology.
   Any other image is a `reference` only.
 
+**FastAPI and settings adapters (SM11, `fastapi` and `binding`).**
+- **Binding layer:** a deterministic, bounded binding layer reads module
+  top-level statements of the repository's Python packages:
+  - imports (aliases, submodules, relative), assignments, classes and calls;
+  - statements inside top-level `if` (as conditions) and `try` bodies.
+  - **Name resolution:** a name resolves to its binding before the use site, so
+    reassignment and shadowing break only the claims that depend on them. A
+    conditional binding, a star import or a function body is unknown.
+  - **Bounds:** 2,000 modules, 200,000 syntax nodes per module, nesting 48, and
+    64 evaluation hops. Modules are read only when they mention a rule's names
+    or are reached through imports.
+- **Entities:** FastAPI applications, routers and database engines are
+  `component`s named `module:name`, under the Python package that owns their
+  file.
+  - An earlier rebinding of a name keeps `module:name@L<line>`.
+  - The fields of `BaseSettings` classes are `setting` entities named by the
+    field, also under the package.
+- **Registration:** `X.include_router(R, prefix=…)` is `registers` X → R.
+  - **Label:** the literal include prefix plus R's own `APIRouter(prefix=…)`. A
+    settings default counts as literal only when no deployment that runs the
+    code, and no tracked `.env` in the module's directory or above, names the
+    variable (names only; values are never read). A non-literal prefix keeps
+    the relation without a label, with a note.
+  - **Conditions:** an enclosing `if settings.F == "v"` (or `!=`) is
+    `environment_equals` on F's variable (`env_prefix` applied); any other
+    condition is an `expression`.
+- **Serving:** `app.frontend(path, directory=D)`, or a `StaticFiles` mount, is
+  `serves` from the app to the stage that fills D's image path. Literal
+  `Path(__file__)` arithmetic gives D. The service's image must hold the app's
+  module, through its context copies (SM10.2). The relation is placed in that
+  service's context.
+- **Binds:**
+  - A settings field `binds` to each Compose service whose image holds the
+    settings module and whose environment declares the field's variable
+    (case-insensitive unless `case_sensitive=True`). It is placed in that
+    context and labelled with the variable as declared.
+  - An engine created from `create_engine(str(settings.F))` `binds` to F's
+    setting.
+  - A field validator is an `unanalyzed_transformation` note on its setting.
+
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
 - `notes` hold at most 64 entries and are unique. Each is

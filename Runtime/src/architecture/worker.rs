@@ -11,6 +11,7 @@ use super::model::*;
 use super::text::{check_text, redact, sanitize_text};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::io::{BufRead, Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -236,9 +237,11 @@ pub fn run() -> Result<()> {
     Ok(())
 }
 
-/// The full tier (SM10.1+): every structure record plus deployment declarations.
+/// The full tier (SM10+): every structure record plus deployment declarations
+/// (Compose, SM10) and code-level declarations (FastAPI and settings, SM11).
 /// If they make the publication invalid, exceed a decode limit or the 48 MiB
-/// budget, it is published without them and says why.
+/// budget, it is published with less (without the code level, then without
+/// deployments) and says why.
 pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Result<Publication> {
     let size = super::validate::encode_publication(structure).len();
     let budget = super::packages::Budget {
@@ -246,23 +249,71 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         relations: MAX_RELATIONS.saturating_sub(structure.relations.len()),
         bytes: PUBLICATION_BUDGET.saturating_sub(size + 1024 * 1024),
     };
-    let full = extend(
+    let mut deployment = super::compose::declarations(inventory, budget);
+    let images = std::mem::take(&mut deployment.images);
+    let spent: usize = deployment
+        .entities
+        .iter()
+        .map(|e| canonical::entity(e, true).bytes().len())
+        .chain(
+            deployment
+                .relations
+                .iter()
+                .map(|r| canonical::relation(r, true).bytes().len()),
+        )
+        .chain(
+            deployment
+                .evidence
+                .iter()
+                .map(|e| canonical::evidence(e).bytes().len()),
+        )
+        .sum();
+    let code_budget = super::packages::Budget {
+        entities: budget.entities.saturating_sub(deployment.entities.len()),
+        relations: budget.relations.saturating_sub(deployment.relations.len()),
+        bytes: budget.bytes.saturating_sub(spent),
+    };
+    let known: Vec<Entity> = structure
+        .entities
+        .iter()
+        .chain(deployment.entities.iter())
+        .cloned()
+        .collect();
+    let code = super::python::declarations(inventory, code_budget, &known, &images);
+    let problem = |full: &Publication| {
+        super::validate::validate(full)
+            .err()
+            .map(|e| e.to_string())
+            .or_else(|| super::validate::exceeds_limits(full))
+            .or_else(|| {
+                let size = super::validate::encode_publication(full).len();
+                (size > PUBLICATION_BUDGET)
+                    .then(|| format!("the publication would be {size} bytes"))
+            })
+    };
+    let full = extend(structure, vec![deployment.clone(), code], None);
+    let Some(reason) = problem(&full) else {
+        return Ok(full);
+    };
+    let without_code = extend(
         structure,
-        super::compose::declarations(inventory, budget),
-        None,
+        vec![deployment],
+        Some((
+            super::python::FASTAPI,
+            format!("Code-level declarations are not shown: {reason}"),
+        )),
     );
-    let problem = super::validate::validate(&full)
-        .err()
-        .map(|e| e.to_string())
-        .or_else(|| super::validate::exceeds_limits(&full))
-        .or_else(|| {
-            let size = super::validate::encode_publication(&full).len();
-            (size > PUBLICATION_BUDGET).then(|| format!("the publication would be {size} bytes"))
-        });
-    Ok(match problem {
-        None => full,
-        Some(reason) => extend(structure, Default::default(), Some(reason)),
-    })
+    if problem(&without_code).is_none() {
+        return Ok(without_code);
+    }
+    Ok(extend(
+        structure,
+        Vec::new(),
+        Some((
+            super::compose::ADAPTER,
+            format!("Deployment declarations are not shown: {reason}"),
+        )),
+    ))
 }
 
 /// Canonical note order: (code, message, path, subject_id), absent first; deduplicated.
@@ -281,76 +332,93 @@ fn sort_notes(notes: &mut Vec<Note>) {
     notes.dedup();
 }
 
-/// The structure publication as the full tier, with `declarations` added.
+/// The structure publication as the full tier, with each set of declarations
+/// added under its adapters' coverage records, and an optional `(adapter,
+/// reason)` note for what was left out.
 fn extend(
     structure: &Publication,
-    declarations: super::packages::Declarations,
-    omitted: Option<String>,
+    sets: Vec<super::packages::Declarations>,
+    omitted: Option<(&'static str, String)>,
 ) -> Publication {
-    let adapter = super::compose::ADAPTER;
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let mut notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
-    if let Some(reason) = omitted {
-        notes.push(note(
+    let versions: [(&'static str, u64); 3] = [
+        (super::compose::ADAPTER, super::compose::VERSION),
+        (super::python::FASTAPI, super::python::VERSION),
+        (super::python::BINDING, super::python::VERSION),
+    ];
+    let mut known: std::collections::BTreeSet<String> =
+        p.evidence.iter().map(|e| e.id.clone()).collect();
+    let mut technology = false;
+    let mut notes: BTreeMap<&'static str, Vec<Note>> = BTreeMap::new();
+    let mut counts: BTreeMap<&'static str, (u64, u64)> = BTreeMap::new();
+    let mut overflow: BTreeMap<&'static str, u64> = BTreeMap::new();
+    for set in sets {
+        for (adapter, list) in set.notes {
+            notes.entry(adapter).or_default().extend(list);
+        }
+        for (adapter, count) in set.counts {
+            counts.insert(adapter, count);
+        }
+        for (adapter, n) in set.omitted_notes {
+            *overflow.entry(adapter).or_default() += n;
+        }
+        technology |= set.entities.iter().any(|e| e.technology.is_some());
+        for evidence in set.evidence {
+            if known.insert(evidence.id.clone()) {
+                p.evidence.push(evidence);
+            }
+        }
+        p.entities.extend(set.entities);
+        p.relations.extend(set.relations);
+        p.contexts.extend(set.contexts);
+        p.occurrences.extend(set.occurrences);
+    }
+    if let Some((adapter, reason)) = omitted {
+        notes.entry(adapter).or_default().push(note(
             "analysis_budget",
-            super::packages::text(
-                &format!("Deployment declarations are not shown: {reason}"),
-                512,
-                "Deployment declarations are not shown.",
-            ),
+            super::packages::text(&reason, 512, "Declarations are not shown."),
         ));
     }
-    let counts = declarations.counts.get(adapter).copied();
-    if counts.is_some() || !notes.is_empty() {
-        sort_notes(&mut notes);
-        let omitted_notes = notes.len().saturating_sub(MAX_NOTES) as u64
-            + declarations
-                .omitted_notes
-                .get(adapter)
-                .copied()
-                .unwrap_or(0);
-        notes.truncate(MAX_NOTES);
-        let (declared, related) = counts.unwrap_or((0, 0));
+    for (adapter, version) in versions {
+        let list = notes.remove(adapter).unwrap_or_default();
+        let count = counts.get(adapter).copied();
+        if count.is_none() && list.is_empty() {
+            continue;
+        }
+        let mut list = list;
+        sort_notes(&mut list);
+        let omitted_notes = list.len().saturating_sub(MAX_NOTES) as u64
+            + overflow.get(adapter).copied().unwrap_or(0);
+        list.truncate(MAX_NOTES);
+        let (declared, related) = count.unwrap_or((0, 0));
         let mut record = Coverage {
             id: String::new(),
             entity_id: REPOSITORY_ID.into(),
             adapter: adapter.into(),
-            status: if notes.is_empty() {
+            status: if list.is_empty() {
                 CoverageStatus::Supported
             } else {
                 CoverageStatus::Partial
             },
             declarations: declared,
             relations: related,
-            notes,
+            notes: list,
             omitted_notes,
         };
         record.id = canonical::coverage_id(&record);
         p.coverage.push(record);
         p.adapters.push(Versioned {
             id: adapter.into(),
-            version: super::compose::VERSION,
+            version,
         });
     }
-    if declarations.entities.iter().any(|e| e.technology.is_some()) {
+    if technology {
         p.adapters.push(Versioned {
             id: "catalog".into(),
             version: super::catalog::VERSION,
         });
     }
-    let known: std::collections::BTreeSet<String> =
-        p.evidence.iter().map(|e| e.id.clone()).collect();
-    p.evidence.extend(
-        declarations
-            .evidence
-            .into_iter()
-            .filter(|e| !known.contains(&e.id)),
-    );
-    p.entities.extend(declarations.entities);
-    p.relations.extend(declarations.relations);
-    p.contexts.extend(declarations.contexts);
-    p.occurrences.extend(declarations.occurrences);
     p.entities
         .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
     p.relations
@@ -2470,6 +2538,252 @@ both-b = ["dep:gated"]
             .any(|n| n.message.contains("More than 16 services enable")));
         assert!(p.relations.iter().any(|r| r.family == Family::Packages));
         assert!(p.relations.iter().any(|r| r.family == Family::Routes));
+    }
+
+    /// A small FastAPI service exercising the binding rules (SM11).
+    fn fastapi_fixture(extra: &[(&str, &[u8])]) -> Publication {
+        let mut files: Vec<(&str, &[u8])> = vec![
+            ("backend/pyproject.toml", b"[project]\nname = \"app\"\nversion = \"0.1.0\"\n"),
+            ("backend/app/__init__.py", b""),
+            ("backend/app/api/__init__.py", b""),
+            ("backend/app/api/routes/__init__.py", b""),
+            ("backend/app/core/__init__.py", b""),
+            (
+                "backend/app/main.py",
+                b"from pathlib import Path\nfrom fastapi import FastAPI as Api\nimport app.api.main as api_main\nfrom app.api.routes import unused_mod\nfrom app.core.config import settings\n\nSTATIC = Path(__file__).parent / \"static\"\napp = Api()\napp.include_router(api_main.api_router, prefix=settings.API_V1_STR)\napp.frontend(\"/\", directory=STATIC)\n\n\ndef factory():\n    inner = Api()\n    inner.include_router(api_main.other)\n    return inner\n\n\nmade = factory()\nmade.include_router(api_main.api_router)\n",
+            ),
+            (
+                "backend/app/api/main.py",
+                b"from fastapi import APIRouter\nfrom app.api.routes import users, items\nfrom app.core.config import settings\n\napi_router = APIRouter()\napi_router.include_router(users.router)\napi_router.include_router(items.router, prefix=compute())\nother = APIRouter(prefix=\"/o\")\nother = APIRouter(prefix=\"/o2\")\napi_router.include_router(other)\nif settings.MODE != \"prod\":\n    api_router.include_router(users.admin)\n",
+            ),
+            (
+                "backend/app/api/shadow.py",
+                b"from fastapi import APIRouter\nfrom app.api.routes import users\n\nr = APIRouter()\nr.include_router(users.router)\nusers = object()\nr.include_router(users.router)\n",
+            ),
+            ("backend/app/api/routes/users.py", b"from fastapi import APIRouter\n\nrouter = APIRouter(prefix=\"/users\")\nadmin = APIRouter()\n"),
+            ("backend/app/api/routes/items.py", b"from fastapi import APIRouter\n\nrouter = APIRouter(tags=[\"items\"])\n"),
+            ("backend/app/api/routes/unused_mod.py", b"from fastapi import APIRouter\n\nrouter = APIRouter()\n"),
+            (
+                "backend/app/core/config.py",
+                b"from pydantic import field_validator\nfrom pydantic_settings import BaseSettings, SettingsConfigDict\n\n\nclass Settings(BaseSettings):\n    model_config = SettingsConfigDict(env_prefix=\"APP_\")\n    API_V1_STR: str = \"/api/v1\"\n    MODE: str = \"dev\"\n    DATABASE_URL: str\n\n    @field_validator(\"DATABASE_URL\", mode=\"after\")\n    @classmethod\n    def check(cls, v):\n        return v\n\n\nsettings = Settings()\n",
+            ),
+            ("backend/app/core/db.py", b"from sqlmodel import create_engine\nfrom app.core.config import settings\n\nengine = create_engine(str(settings.DATABASE_URL), pool_pre_ping=True)\n"),
+            ("backend/Dockerfile", b"FROM node:20 AS web\nRUN npm run build\nFROM python:3.12\nWORKDIR /srv\nCOPY backend/app /srv/app\nCOPY --from=web /out /srv/app/static\n"),
+            (
+                "compose.yml",
+                b"services:\n  api:\n    build:\n      context: .\n      dockerfile: backend/Dockerfile\n    environment:\n      APP_DATABASE_URL: postgresql://db/app\n      APP_MODE: dev\n  db:\n    image: postgres:16\n",
+            ),
+        ];
+        files.extend_from_slice(extra);
+        full_tier(&files)
+    }
+
+    #[test]
+    fn fastapi_bindings_break_exactly_the_dependent_claims() {
+        let p = fastapi_fixture(&[]);
+        let name = |id: &str| p.entities.iter().find(|e| e.id == id).unwrap().name.clone();
+        let registers: BTreeSet<(String, String, Option<String>)> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Registers)
+            .map(|r| (name(&r.source), name(&r.target), r.label.clone()))
+            .collect();
+        let expect =
+            |s: &str, t: &str, l: Option<&str>| (s.to_owned(), t.to_owned(), l.map(str::to_owned));
+        assert_eq!(
+            registers,
+            BTreeSet::from([
+                // Alias import and a settings default nothing provides.
+                expect("app.main:app", "app.api.main:api_router", Some("/api/v1")),
+                expect(
+                    "app.api.main:api_router",
+                    "app.api.routes.users:router",
+                    Some("/users")
+                ),
+                // A non-literal prefix keeps the registration, not the label.
+                expect(
+                    "app.api.main:api_router",
+                    "app.api.routes.items:router",
+                    None
+                ),
+                // Reassignment: the second router is the one included.
+                expect("app.api.main:api_router", "app.api.main:other", Some("/o2")),
+                expect(
+                    "app.api.main:api_router",
+                    "app.api.routes.users:admin",
+                    None
+                ),
+                // Shadowing breaks only the call after the rebinding.
+                expect(
+                    "app.api.shadow:r",
+                    "app.api.routes.users:router",
+                    Some("/users")
+                ),
+            ])
+        );
+        // The earlier binding of `other` is its own object; the unused import adds nothing.
+        assert!(p
+            .entities
+            .iter()
+            .any(|e| e.name.starts_with("app.api.main:other@L")));
+        assert!(p
+            .entities
+            .iter()
+            .any(|e| e.name == "app.api.routes.unused_mod:router"));
+        let conditional = p
+            .relations
+            .iter()
+            .find(|r| {
+                r.family == Family::Registers && name(&r.target) == "app.api.routes.users:admin"
+            })
+            .unwrap();
+        assert_eq!(conditional.conditions.len(), 1);
+        let c = &conditional.conditions[0];
+        assert_eq!(
+            (c.kind, c.subject.as_str(), c.value.as_deref(), c.negated),
+            (
+                ConditionKind::EnvironmentEquals,
+                "APP_MODE",
+                Some("prod"),
+                true
+            )
+        );
+        // Serving through the image mapping to the stage that fills the directory.
+        let serves: Vec<(String, String, Option<String>)> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Serves)
+            .map(|r| (name(&r.source), name(&r.target), r.label.clone()))
+            .collect();
+        assert_eq!(
+            serves,
+            [(
+                "app.main:app".to_owned(),
+                "web".to_owned(),
+                Some("/".to_owned())
+            )]
+        );
+        // Settings bind to the service that runs the code; the engine to its setting.
+        let binds: BTreeSet<(String, String, Option<String>)> = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Binds)
+            .map(|r| (name(&r.source), name(&r.target), r.label.clone()))
+            .collect();
+        assert_eq!(
+            binds,
+            BTreeSet::from([
+                expect("DATABASE_URL", "api", Some("APP_DATABASE_URL")),
+                expect("MODE", "api", Some("APP_MODE")),
+                expect(
+                    "app.core.db:engine",
+                    "DATABASE_URL",
+                    Some("APP_DATABASE_URL")
+                ),
+            ])
+        );
+        let notes: Vec<&Note> = p
+            .coverage
+            .iter()
+            .filter(|c| c.adapter == "fastapi" || c.adapter == "binding")
+            .flat_map(|c| &c.notes)
+            .collect();
+        let has = |text: &str| notes.iter().any(|n| n.message.contains(text));
+        assert!(has("A validator rewrites DATABASE_URL"), "{notes:#?}");
+        assert!(
+            has("include_router at line 7 of backend/app/api/shadow.py"),
+            "{notes:#?}"
+        );
+        assert!(
+            has("include_router at line 20 of backend/app/main.py"),
+            "the dynamic factory: {notes:#?}"
+        );
+        assert!(has("is not a literal"), "{notes:#?}");
+        // Nothing inside a function is read.
+        assert!(!p.entities.iter().any(|e| e.name.contains("inner")));
+    }
+
+    #[test]
+    fn hostile_python_stays_linear() {
+        // Many top-level statements, each looking names up; deep nesting; a large
+        // settings class shipped in an image with a large environment.
+        let mut main = String::from("from fastapi import FastAPI, APIRouter\napp = FastAPI()\n");
+        for i in 0..10_000 {
+            main.push_str(&format!("r{i} = APIRouter()\napp.include_router(r{i})\n"));
+        }
+        // Past the syntax-node bound a module is not read, and says why.
+        let huge = format!(
+            "from fastapi import APIRouter\n{}",
+            "a=b()\n".repeat(170_000)
+        );
+        let mut deep = String::from("from fastapi import APIRouter\nr = APIRouter()\n");
+        for depth in 0..1_000 {
+            deep.push_str(&format!("{}if x:\n", "    ".repeat(depth)));
+        }
+        deep.push_str(&format!("{}r.include_router(r)\n", "    ".repeat(1_000)));
+        let mut settings =
+            String::from("from pydantic_settings import BaseSettings\n\nclass S(BaseSettings):\n");
+        for i in 0..5_000 {
+            settings.push_str(&format!("    F{i}: str = \"v\"\n"));
+        }
+        settings.push_str("\nsettings = S()\n");
+        let mut environment = String::from("services:\n  api:\n    build: .\n    environment:\n");
+        for i in 0..512 {
+            environment.push_str(&format!("      F{i}: x\n"));
+        }
+        let started = Instant::now();
+        let p = full_tier(&[
+            (
+                "pyproject.toml",
+                b"[project]\nname = \"app\"\nversion = \"1\"\n",
+            ),
+            ("app/__init__.py", b""),
+            ("app/main.py", main.as_bytes()),
+            ("app/deep.py", deep.as_bytes()),
+            ("app/huge.py", huge.as_bytes()),
+            ("app/config.py", settings.as_bytes()),
+            ("Dockerfile", b"FROM python\nCOPY . /srv\n"),
+            ("compose.yml", environment.as_bytes()),
+        ]);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
+        let binds = p
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Binds)
+            .count();
+        assert_eq!(binds, 512);
+        assert!(
+            p.relations
+                .iter()
+                .filter(|r| r.family == Family::Registers)
+                .count()
+                >= 10_000
+        );
+        assert!(p.coverage.iter().flat_map(|c| &c.notes).any(|n| n
+            .message
+            .contains("app/huge.py is not read: it has more than 200,000 syntax nodes")));
+    }
+
+    #[test]
+    fn a_provided_setting_withholds_its_default_prefix() {
+        let p = fastapi_fixture(&[(".env", b"APP_API_V1_STR=/secret-value\n")]);
+        let bytes = String::from_utf8(validate::encode_publication(&p)).unwrap();
+        assert!(
+            !bytes.contains("/secret-value"),
+            ".env values are never read"
+        );
+        let main = p
+            .relations
+            .iter()
+            .find(|r| {
+                r.family == Family::Registers
+                    && p.entities
+                        .iter()
+                        .any(|e| e.id == r.source && e.name == "app.main:app")
+            })
+            .unwrap();
+        assert_eq!(main.label, None);
     }
 
     #[test]
