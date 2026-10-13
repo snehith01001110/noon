@@ -103,6 +103,8 @@ lost.
   counts as a change.
 - **Commits to a checkout's branch from another worktree:** these move the ref,
   and the ref counts.
+- **Nested repositories:** a folder that turns into a nested repository after
+  it was mapped is noticed by reconciliation, not by hints (see Review).
 - User acceptance (the map following edits in the app) is pending.
 
 ## Review
@@ -160,4 +162,12 @@ one more major.
   - This round changed only `watch.rs` and one `jobs.rs` error path, so the
     earlier app, Core and runtime results still apply.
 
-CONFIRMATION_PENDING
+**Confirmation round 2** (`f14fbfc`): **PASS, no blockers or majors.** The
+reviewer reran the submodule probe (generation stays at 1), the swap-file
+probe (refreshes) and the ignored-log probe (no run).
+
+Two rare edge cases remain as minors; reconciliation (300 s) catches both:
+- A tracked folder that later gains its own `.git` (`git init pkg`): edits to
+  its tracked files are dropped.
+- `git init` inside an untracked folder changes the inventory, but only
+  `dir/.git/...` events arrive, and those are dropped.
