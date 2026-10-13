@@ -153,6 +153,23 @@ New tests replay the reviewer's repros. The hostile manifests publish in 0.75 s.
 
 Also fixed: the fallback note passes the same text check as every other note.
 
+**Confirmation round 2** (the same reviewer, short): **PASS, no majors.** It reran
+every probe against a debug build of `0e25439`:
+
+| Probe | Result |
+| --- | --- |
+| 1 MiB manifest (25k scripts, 40k `file:` deps) | 12.6 s, valid |
+| 256 deep `**` patterns | 13.8 s; refused by the segment cap, with a note |
+| 63-segment alternating patterns (new) | 4.8 s; the glob-work budget fires, with a note |
+| 4000 packages, 45k files | 39.0 s; every package kept, scripts trimmed, note |
+| 60k scripts | 23.7 s, trimmed to the budget |
+
+The earlier repros (cases1, cases2 and cases4) still pass.
+
+One non-blocking gap was noted: there is no separate evidence-count budget. Only
+an extreme input could push evidence past 100k and trigger the last-resort
+fallback, because the byte budget keeps records well below that.
+
 ## Limits
 
 - **Script commands are withheld.** The SM03 limit still applies: the redaction

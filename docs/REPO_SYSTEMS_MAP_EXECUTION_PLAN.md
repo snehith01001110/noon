@@ -727,7 +727,19 @@ publish a non-empty structure tier; reversed inventory order gives identical
 output; ownership is total and unique; a `database` directory is a source
 group, nothing more.
 
-##### SM06.1 — JavaScript/TypeScript and Python package declarations
+##### SM06.1 — JavaScript/TypeScript and Python package declarations — **complete**
+
+Delivered October 13 ([handoff](SM06_1_PACKAGES_HANDOFF.md)):
+- **Packages:** npm and Python packages are `application`/`library` entities.
+  Workspace roots are `npm`/`python` contexts, scripts are opaque `build_step`
+  entities, and local dependencies are `references`.
+- **Budget:** declarations get a budget of entities, relations and bytes, and
+  are added in phases (packages, then references, then scripts). A large
+  monorepo therefore keeps every package.
+- **Hostile inputs:** bounded by indexed line lookups, capped patterns and a
+  glob-work budget.
+- **Oracles:** all 17 runnable corpus and synthetic cases pass at SM06.1.
+
 
 **Result:** `package.json` (npm/yarn/pnpm workspaces, `workspace:` protocol,
 scripts as opaque), `pyproject.toml`/`uv.lock` workspaces and project metadata
