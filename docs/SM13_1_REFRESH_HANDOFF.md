@@ -14,77 +14,123 @@ Opus 5.5 / high+ tag.
 ## Runtime
 
 - **Watcher.** `Runtime/src/architecture/watch.rs` starts with a project's first
-  refresh. It is a native watcher on the worktree and Git directory. When the
-  project is removed, the watcher is dropped off the control loop.
-- **Hints.**
-  - Any worktree path is a hint, except Git internals and paths under
-    directories the last run found ignored.
-  - The worker lists those directories with `git ls-files --others --ignored
-    --exclude-standard --directory` and repository-local rules only. That is at
-    most 256 directories and 3 KiB; they are reported on the structure status
-    line and never published or fingerprinted.
-  - In the Git directory, HEAD, `index`, `config`, `packed-refs` and refs count.
-    That includes a linked worktree's.
-  - New source directories count immediately. A new ignored directory causes at
-    most one run before it is known.
-- **Scheduling.**
-  - `Jobs::tick` refreshes a project 150 ms after its last hint, or 1 s into a
-    burst. Hint-driven runs of a project start at most every 5 s, and every
-    60 s after a failed run.
-  - Reconciliation runs every 300 s, or every 60 s when the watcher could not
-    start or lost events.
-  - A run's start clears the hints it covers. Hints never bypass the single
-    worker slot or the queue.
+  refresh in a runtime. It is a native watcher on the worktree and Git
+  directory. When the project is removed, the watcher and its classifier stop
+  off the control loop.
+- **Worktree hints.** A path counts unless the repository's own ignore rules
+  ignore it (`.gitignore` files and `info/exclude`, not global excludes, the
+  same rules the inventory uses).
+  - A classifier thread runs `git check-ignore` on new paths and their parent
+    directories. It runs outside the control loop, on the hardened, identity-
+    checked `GitReader` (`check_ignore`), and caches each answer by exact path.
+  - Ignored directories with no tracked file under them silence everything
+    below them.
+  - A `.gitignore`, `info/exclude`, index or HEAD change clears what was
+    learned.
+  - The classifier is bounded: 4,096 pending paths (overflow counts as a
+    change), a 16,384-entry cache, 4,096 learned directories, 1 MiB per query
+    and a 10 s Git deadline. A failed classification counts as a change.
+- **Git-directory hints.** This checkout's HEAD and index count (a linked
+  worktree's own), plus `config`, `packed-refs` and the checked-out branch's
+  ref. Other branches (each Atlas session has one), remote refs, objects, logs
+  and other worktrees do not.
+- **Scheduling.** `Jobs::tick` first starts waiting projects, then:
+  - refreshes a project 150 ms after its last hint, or 1 s into a burst;
+  - starts change-driven runs at least 5 s after the project's last run ended,
+    and 60 s after a failed run;
+  - reconciles 300 s after the last run ended, or 60 s when the watcher could
+    not start or lost events since that run began.
+  A run's start clears the hints it covers and the lost flag.
+- **Removal.** Removal kills the job and stops the watch. The project keeps its
+  generation counter and retained publications and is no longer listed. A
+  re-add continues numbering and shows the last map at once.
 - **Status.** `activity.read` replies carry `architecture: {<project>:
-  {generation, state}}` for every mapped project.
+  {generation, state}}` for every project refreshed in this runtime and not
+  removed.
 
 ### Deviation from G12
 
 G12 describes the graph index's pull-only watcher, with a forced re-read every
-60 s. A map run is a whole worker process. Reconciling every project's map every
-60 s would keep the one worker slot busy with several projects open. So the
-interval is 300 s with a working watcher, and G12's 60 s applies once events are
+60 s. A map run is a whole worker process, so reconciling every project's map
+every 60 s would keep the one worker slot busy with several projects open. The
+interval is 300 s with a working watcher; G12's 60 s applies once events are
 lost.
 
 ## App
 
-- `ActivityPage.architecture` is decoded when present.
-- `InspectionCoordinator.adoptArchitectureStatuses` reads each map whose status
-  changed (a run started, finished or failed) once, at selected priority for the
-  focused project. A read the full queue refuses is retried on the next page.
-- Interval reads remain only in three cases: without statuses (an older runtime,
-  or after a failed activity read), for a map not yet read, and for a map whose
-  last read failed.
+- **Statuses.** `ActivityPage.architecture` is decoded when present.
+  `InspectionCoordinator.adoptArchitectureStatuses` reads each map whose status
+  changed once, at selected priority for the focused project. A read that the
+  full queue refuses is retried on the next page.
+- **Fallback polling.** Interval reads remain only in three cases: without
+  statuses (an older runtime, or after a failed activity read), for a map not
+  yet read, and for a map whose last read failed.
+- **Refresh once per connection.** `AtlasStore` refreshes each project once per
+  runtime connection, and again after a re-add. That maps new projects, catches
+  changes made while Atlas was closed, and starts the runtime watching.
 
 ## Checks
 
-- Rust 248 (the new watcher test included); clippy clean. After the last
-  `jobs.rs` follow-ups (hints cleared at run start; failure pacing), Rust,
-  clippy, the live refresh suite (three times) and the worker suite were
-  rerun and pass.
-- The new live suite `scripts/test_architecture_refresh.py`, run three times
-  in a row (debug interval overrides):
-  - an edit, a new untracked source directory and a commit each refresh the map
-    with no request;
-  - churn in an ignored directory never starts a run;
-  - reconciliation runs without changes;
-  - removal drops the project's status and stops refreshes.
-- The coordinator suite, including the new status fixture: the first status
-  reads, unchanged statuses never read, each change reads once, and a missing
-  status falls back to polling.
-- The worker (8), protocol (6), task-context (5), scope (7) and
-  inspection-shutdown (9) suites.
-- The runtime suite (56).
-- Core 207; the graph-shell and refresh-publication fixtures.
-- The Debug build: succeeds. Not launched.
+- Rust 248 (the classifier test runs real Git: ignored logs, journals, ignored
+  directories and folders of ignored files; source beside them, in new
+  directories and force-added into ignored ones; rule changes; Git-directory
+  rules). Clippy is clean.
+- `scripts/test_architecture_refresh.py` (5 tests, three passes in a row,
+  debug interval overrides):
+  - **Changes refresh the map with no request:** an edit, a new untracked
+    source directory and a commit.
+  - **Ignored output never runs:** churn in an ignored directory, an ignored log
+    and a transient SQLite journal written for 3 s. Saving beside an ignored
+    swap file refreshes.
+  - **Timed-out runs aren't restarted by hints:** a run that hangs is killed at
+    its deadline, and edits don't restart it at the debug pace.
+  - **Restart:** the map is restored but not listed until one refresh; edits
+    then refresh it.
+  - **Session branches:** a session's own branch doesn't start a run.
+  - **Removal:** remove and re-add keep the last map and the numbering.
+  - **Reconciliation:** it runs without changes, and removal drops the status.
+- The coordinator suite, including the status fixture.
+- After the repairs:
+  - Live suites: worker (8), protocol (6), task context (5), inspection
+    shutdown (9), runtime (56), cleanup boundary (4) and workspace adoption
+    (58). These cover the `GitReader` change.
+  - Core 207. The Debug build succeeds; the app was not launched.
 
 ## Limits
 
 - Hints rely on FSEvents. Missed events are caught by reconciliation.
-- A new ignored directory causes one run before it is recognized, and its
-  publication is identical.
+- A path whose name starts with `:` isn't classified (pathspec magic) and
+  counts as a change.
+- **Commits to a checkout's branch from another worktree:** these move the ref,
+  and the ref counts.
 - User acceptance (the map following edits in the app) is pending.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `f0b1469` found five majors and no blockers:
+
+1. **Restart.** Maps restored after a runtime restart were never watched or
+   reconciled.
+2. **Folders of ignored files.** The worker's ignored listing included every
+   folder whose contents were all ignored, which silenced real source.
+3. **Ignored files.** Ignored files outside ignored folders (logs, journals)
+   restarted the map every 5 s.
+4. **Pacing.** Pacing counted from a run's start. The `lost` flag never
+   cleared, and change-driven runs jumped ahead of waiting projects.
+5. **Removal.** Removal dropped the generation counter and retained maps. A
+   re-add could reuse a killed run's generation.
+
+Repairs:
+- Majors 2 and 3: the classifier replaces the worker's listing, which is
+  removed with its status-line field.
+- Major 4: pacing counts from the end of the last run. A run's start clears
+  `lost`, and waiting projects start first.
+- Major 5: removal leaves a tombstone.
+- Major 1: the app refreshes once per connection.
+- Minors:
+  - Git-directory rules are narrowed to this checkout. Session branches no
+    longer trigger runs, and `info/exclude` counts.
+  - Restored projects aren't listed until refreshed.
+  - A failed second `watch()` retires off the loop.
+
+CONFIRMATION_PENDING

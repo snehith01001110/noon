@@ -34,8 +34,6 @@ pub enum Outcome {
         publication: Arc<Publication>,
         /// The full tier of the same run, when the worker completed it.
         full: Option<(String, Arc<Publication>)>,
-        /// Ignored directories for the watcher (SM13.1).
-        ignored: Vec<Vec<u8>>,
     },
     Changing,
     Failed {
@@ -129,10 +127,11 @@ struct Project {
     /// The last verified publication per tier; failures never replace these.
     structure: Option<Retained>,
     full: Option<Retained>,
-    /// Hints from the repository (SM13.1), once the project has been mapped.
+    /// Hints from the repository (SM13.1), once the project has been refreshed.
     watch: Option<super::watch::Watch>,
-    /// When the project's last run started.
-    started: Option<Instant>,
+    /// When the project's last run ended (completed, failed or timed out); hint
+    /// pacing and reconciliation count from here.
+    finished: Option<Instant>,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -349,10 +348,9 @@ impl Jobs {
         let generation = project.next_generation.unwrap_or(1);
         project.next_generation = Some(generation + 1);
         project.retry_at = None;
-        project.started = Some(Instant::now());
         // Hints so far are covered by this run; later ones start another.
         if let Some(watch) = &project.watch {
-            watch.take();
+            watch.run_started();
         }
         let directory = project_directory(data, &target.project_id);
         let deadline = Self::deadline();
@@ -410,6 +408,7 @@ impl Jobs {
             return;
         }
         project.job = None;
+        project.finished = Some(Instant::now());
         // Only the current run's verified staging file becomes a publication.
         let outcome = match (completion.outcome, &dir) {
             (
@@ -417,7 +416,6 @@ impl Jobs {
                     pending,
                     publication,
                     full,
-                    ignored,
                 },
                 Ok(dir),
             ) => {
@@ -440,7 +438,6 @@ impl Jobs {
                             pending,
                             publication,
                             full,
-                            ignored,
                         }
                     }
                     Err(error) => Outcome::Failed {
@@ -461,14 +458,8 @@ impl Jobs {
         }
         match outcome {
             Outcome::Published {
-                publication,
-                full,
-                ignored,
-                ..
+                publication, full, ..
             } => {
-                if let Some(watch) = &project.watch {
-                    watch.ignore(ignored);
-                }
                 project.state = Some(State::Idle);
                 project.reason = None;
                 project.attempts = 0;
@@ -533,6 +524,7 @@ impl Jobs {
                 if job.since.elapsed() > job.deadline {
                     let generation = job.generation;
                     project.job = None; // kills the process group
+                    project.finished = Some(Instant::now());
                     project.state = Some(State::Failed);
                     project.reason = Some("timeout");
                     if let Ok(dir) = publications(&self.data, id) {
@@ -555,7 +547,11 @@ impl Jobs {
                 }
             }
         }
-        // Refresh on change (SM13.1): settled hints, or reconciliation.
+        // Waiting projects take the worker before hint-driven runs.
+        self.start_next();
+        // Refresh on change (SM13.1): settled hints, or reconciliation, both paced
+        // from the end of the project's last run. A refresh while the worker is
+        // busy queues behind the waiting projects.
         let now = Instant::now();
         let due: Vec<String> = self
             .projects
@@ -565,7 +561,7 @@ impl Jobs {
             })
             .filter_map(|(id, p)| {
                 let watch = p.watch.as_ref()?;
-                let since = p.started.map(|s| now.duration_since(s));
+                let since = p.finished.map(|f| now.duration_since(f));
                 // After a failed run, changes retry at the reconciliation pace.
                 let pace = if p.state == Some(State::Failed) {
                     super::watch::RECONCILE_LOST
@@ -585,22 +581,31 @@ impl Jobs {
         self.start_next();
     }
 
-    /// Forgets a removed project: kills its worker and stops watching it. Its
-    /// publications stay on disk for a re-add.
+    /// A removed project stops: its worker is killed, its watch dropped and it no
+    /// longer reports a status. Its generation counter and retained publications
+    /// stay, so a re-add continues numbering and shows the last map at once.
     pub fn remove(&mut self, project_id: &str) {
         self.waiting.retain(|id| id != project_id);
-        if let Some(mut project) = self.projects.remove(project_id) {
+        if let Some(project) = self.projects.get_mut(project_id) {
+            project.job = None;
+            project.target = None;
+            project.wanted = false;
+            project.retry_at = None;
+            project.attempts = 0;
+            project.state = Some(State::Idle);
+            project.reason = None;
             if let Some(watch) = project.watch.take() {
                 watch.retire();
             }
         }
     }
 
-    /// Every known project's job generation and state, for the app to notice
-    /// changes without polling each project (SM13.1).
+    /// Every refreshed project's job generation and state, for the app to notice
+    /// changes without polling each project (SM13.1). Removed and merely restored
+    /// projects are not listed.
     pub fn statuses(&self) -> Value {
         let mut out = serde_json::Map::new();
-        for (id, project) in &self.projects {
+        for (id, project) in self.projects.iter().filter(|(_, p)| p.target.is_some()) {
             let job = &Self::describe(project)["job"];
             out.insert(
                 id.clone(),
@@ -843,12 +848,6 @@ fn verify(
                 pending: output,
                 publication: Arc::new(publication),
                 full,
-                ignored: status
-                    .ignored
-                    .iter()
-                    .take(super::inventory::MAX_IGNORED)
-                    .filter_map(|d| super::text::decode_path(d, false).ok())
-                    .collect(),
             }
         }
         Ok(_) => Outcome::Changing,

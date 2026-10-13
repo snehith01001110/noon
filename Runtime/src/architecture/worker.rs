@@ -71,10 +71,6 @@ pub struct Status {
     pub index_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<StatusStats>,
-    /// Structure line only: ignored directories (unpadded base64url), a refresh
-    /// hint for the runtime's watcher (SM13.1).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub ignored: Vec<String>,
 }
 
 pub const DEFAULT_PROFILE: (&str, u64) = ("default", 1);
@@ -181,7 +177,6 @@ pub fn run() -> Result<()> {
                 head: None,
                 index_sha256: None,
                 stats: None,
-                ignored: vec![],
             };
             writeln!(stdout, "{}", serde_json::to_string(&status)?)?;
             return Ok(());
@@ -201,11 +196,6 @@ pub fn run() -> Result<()> {
     hook("written");
     cache.trim()?;
     let s = inventory.stats;
-    let ignored: Vec<String> = inventory
-        .ignored
-        .iter()
-        .map(|d| base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, d))
-        .collect();
     let status = |tier: Tier, name: String, sha256: String| Status {
         tier: tier.as_str().into(),
         status: "ok".into(),
@@ -224,11 +214,6 @@ pub fn run() -> Result<()> {
             gitlinks: s.gitlinks,
             other: s.other,
         }),
-        ignored: if tier == Tier::Structure {
-            ignored.clone()
-        } else {
-            vec![]
-        },
     };
     // Two lines share the 16 KiB status budget; each is far smaller.
     let line = serde_json::to_string(&status(Tier::Structure, name, sha256))?;

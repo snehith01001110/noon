@@ -41,7 +41,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `session.interrupt` | `id` | Send ETX through the terminal |
 | `session.stop` | `id` | Stop owned processes; preserve workspace |
 | `session.output` | `id`, integer `after` (default 0) | Up to 32 chunks with `seq`/base64 `data`, `first_available`, `retention_bytes`, and `truncated` |
-| `activity.read` | optional opaque `cursor`, `limit` (default 128, range 1–128) | Activity v1 page; negotiate `activity_stream_v1` before polling. With `architecture_map_v1`, also `architecture`: `{<project id>: {generation, state}}` for every mapped project (SM13.1) |
+| `activity.read` | optional opaque `cursor`, `limit` (default 128, range 1–128) | Activity v1 page; negotiate `activity_stream_v1` before polling. With `architecture_map_v1`, also `architecture`: `{<project id>: {generation, state}}` for every project refreshed in this runtime and not removed (SM13.1) |
 | `session.acknowledge` | `id` | Clear observed attention without changing lifecycle |
 | `session.archive` | `id`, `archived` (Boolean) | Recoverably remove/restore a session. Removing an active process is rejected; explicitly stop it first. Retains identity, ISO workspace, baseline, output and activity history. |
 | `legacy.import` | `projects`, `drafts` arrays | Transactional, one-time preferences migration |
@@ -754,22 +754,38 @@ accept the `publication_id` of either retained tier.
   or while another project holds the worker, queues one more run. Repeated
   refreshes coalesce into it, and waiting projects start in request order.
 - **Refresh on change (SM13.1):**
-  - From a project's first refresh, the runtime watches its worktree and Git
-    directory. The watch stops when the project is removed.
-  - Hints come from any worktree path except Git internals and paths under the
-    directories the last run found ignored. Repository-local rules decide
-    that, and the worker reports at most 256 such directories. In the Git
-    directory only HEAD, `index`, `config`, `packed-refs` and refs count.
-  - Timing:
-    - A refresh starts 150 ms after the last hint, or 1 s into a burst.
-    - Hint-driven runs of a project start at most every 5 s.
-    - Reconciliation runs every 300 s, or every 60 s when the watcher could
-      not start or lost events.
-  - Hints decide only when to look. An unchanged repository publishes the same
-    `publication_id`.
-  - `activity.read` replies carry every mapped project's `{generation, state}`.
-    The app reads a map only when that changes. Without that field, from an
-    older runtime or after a failed activity read, it polls as before.
+  - **What the runtime watches.** From a project's first refresh in a runtime,
+    the runtime watches the project's worktree and Git directory. When the
+    project is removed, the watch stops. Clients refresh each project they show
+    once per runtime connection, and again after a re-add.
+  - **Worktree paths.** A path counts unless the repository's own ignore rules
+    ignore it. These are the inventory's rules: `.gitignore` files and
+    `info/exclude`, never global excludes.
+    - A thread outside the control loop asks `git check-ignore` about new paths
+      and their parent directories, and caches each answer by path.
+    - A directory found ignored, with no tracked file under it, silences
+      everything below it.
+    - A change to a `.gitignore`, `info/exclude`, the index or HEAD clears what
+      was learned.
+  - **Git directory.** Only this checkout's HEAD and index count, plus `config`,
+    `packed-refs` and the checked-out branch's ref. Other branches, including
+    each Atlas session's, do not count.
+  - **Timing.** All timing is measured from the end of the project's last run.
+    - A refresh starts 150 ms after the last change, or 1 s into a burst.
+    - Change-driven runs start at least 5 s after the last run ends, and at
+      least 60 s after a failed run.
+    - Reconciliation runs 300 s after the last run, or 60 s after it when the
+      watcher could not start or lost events since that run started.
+    - Waiting projects take the worker before change-driven runs.
+  - **Removal.** Removal keeps the project's generation counter and last
+    publications. A re-add continues numbering and shows the last map at once.
+  - **Statuses.** Changes decide only when to look; an unchanged repository
+    publishes the same `publication_id`.
+    - `activity.read` replies carry `{generation, state}` for every project
+      refreshed in this runtime and not removed.
+    - The app reads a map only when that changes.
+    - Without that field, from an older runtime or after a failed activity
+      read, the app polls as before.
 - **Extraction cache:** adapters (SM06+) use a per-project cache under
   `architecture-v1/<project>/cache`, at most 64 MiB. Its keys bind the content
   digest, path, adapter version and profile. Damaged entries are discarded.

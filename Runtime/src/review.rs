@@ -26,6 +26,7 @@ pub struct GitReader {
     preserve_config: bool,
     original_objects: bool,
     deadline: Instant,
+    literal_pathspecs: bool,
 }
 impl GitReader {
     pub fn until(root: &Path, deadline: Instant) -> Result<Self> {
@@ -51,6 +52,7 @@ impl GitReader {
             preserve_config,
             original_objects: false,
             deadline,
+            literal_pathspecs: true,
         };
         // --no-textconv does not disable clean filters. Override all configured
         // clean/process filters as well, including required ones such as Git LFS.
@@ -248,6 +250,36 @@ impl GitReader {
             .collect()
     }
     /// Exit status 1 is a result, not a failure: `Ok((true, ..))`. Other failures error.
+    /// `git check-ignore -z --stdin` with repository-local rules only: the
+    /// NUL-separated `paths` that are ignored. check-ignore refuses literal
+    /// pathspecs but matches each path literally; callers leave out paths that
+    /// start with `:` (pathspec magic).
+    pub fn check_ignore(&self, paths: Vec<u8>, limit: usize) -> Result<(Vec<u8>, bool)> {
+        let reader = GitReader {
+            root: self.root.clone(),
+            overrides: self.overrides.clone(),
+            disabled_filters: self.disabled_filters.clone(),
+            preserve_config: self.preserve_config,
+            original_objects: self.original_objects,
+            deadline: self.deadline,
+            literal_pathspecs: false,
+        };
+        reader
+            .execute(
+                &[
+                    "-c",
+                    "core.excludesFile=/dev/null",
+                    "check-ignore",
+                    "-z",
+                    "--stdin",
+                ],
+                limit,
+                true,
+                self.preserve_config,
+                Some(paths),
+            )
+            .map(|(_, output)| output)
+    }
     pub fn status_bytes(&self, args: &[&str], limit: usize) -> Result<(bool, Vec<u8>, bool)> {
         let (code, (bytes, truncated)) =
             self.execute(args, limit, true, self.preserve_config, None)?;
@@ -298,6 +330,10 @@ impl GitReader {
                 command.env_remove(key);
             }
         }
+        // After the inherited variables are removed, so a caller cannot unset it.
+        if self.literal_pathspecs {
+            command.env("GIT_LITERAL_PATHSPECS", "1");
+        }
         if self.original_objects {
             command
                 .env("GIT_NO_REPLACE_OBJECTS", "1")
@@ -306,7 +342,6 @@ impl GitReader {
         command
             .env("GIT_OPTIONAL_LOCKS", "0")
             .env("GIT_TERMINAL_PROMPT", "0")
-            .env("GIT_LITERAL_PATHSPECS", "1")
             .env("GIT_NO_LAZY_FETCH", "1")
             .env("GIT_TRACE2_EVENT", "0")
             .env("GIT_TRACE2", "0")
