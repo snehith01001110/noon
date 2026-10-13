@@ -621,7 +621,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
     reparenting fix.
   - **Review:** a light review and its confirmation; the confirmation was PASS.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM10.1 implemented and integrated (merge `MERGE_SM101`).
+- 2026-10-13 — SM10.1 implemented and integrated (merge `a453e29`).
   - **Built:** Compose contexts, the technology catalog, the full publication
     tier and the bounded YAML tree.
   - **Review:** a light review, then a confirmation that passed after the
