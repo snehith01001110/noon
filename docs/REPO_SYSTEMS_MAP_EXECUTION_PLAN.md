@@ -1082,6 +1082,14 @@ passes.
 
 #### SM14 — TypeScript/JavaScript depth
 
+Split in three reviewed slices, each starting from oracle facts written from
+source review:
+- **SM14.1 — Next.js routes: complete** October 13
+  ([handoff](SM14_1_NEXTJS_HANDOFF.md)).
+- **SM14.2 — Express/Fastify registration:** pending.
+- **SM14.3 — generated clients, same-origin base URLs, excalidraw and the
+  dependency lens:** pending.
+
 **Result:** Next.js (app and pages routers), Express/Fastify route registration,
 generated OpenAPI clients with literal paths, same-origin base URLs, and the
 dependency lens from existing web resolution. **Depends on:** SM11 (shared

@@ -107,4 +107,19 @@ After the repairs:
 - The Swift validator accepts 36/36 dumps.
 - The worker, protocol and determinism suites pass.
 
-CONFIRMATION_PENDING
+**Confirmation** (`e5910ba`, fresh debug and release builds, the review's
+probes rerun): **PASS, no majors.** The hostile nested layout now takes 2.2 s on
+a debug build.
+
+Follow-ups:
+- **Nested-package filter cost (SM14.2).** `app()` filters nested packages
+  over every inventory entry before stripping the app prefix. 100 chained apps,
+  5,000 packages and 20,000 entries add about 1.2 s in release. Stripping first
+  removes most of it.
+- **Structure tier on deep package chains (backlog).** It took 72 s on a
+  200-deep chain of 5,000 packages with no `next` at all, independent of this
+  ticket.
+- **Two export forms that under-claim.** Neither makes a false claim:
+  - `export const GET = …, POST = …` claims only GET;
+  - `export const { GET, POST } = handlers` (NextAuth v5) claims none, so its
+    detail says "methods not declared".
