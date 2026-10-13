@@ -144,7 +144,22 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
 public struct ArchitectureLaidOutScene: Equatable, Sendable {
     public let scene: ArchitectureScene
     public let geometry: SceneGeometry
+    /// Node frames by node ID, built once (the canvas reads them every frame).
+    public let frames: [String: SceneRect]
+    /// The entity each card, port or group node stands for.
+    public let entityByNode: [String: String]
     public var fallback: Bool { geometry.viewKey.engineID == NativeSceneLayout.engineIdentity.id }
+
+    public init(scene: ArchitectureScene, geometry: SceneGeometry) {
+        self.scene = scene
+        self.geometry = geometry
+        frames = Dictionary(geometry.nodes.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
+        var entities = [String: String]()
+        for card in scene.cards { entities[card.nodeID] = card.entityID }
+        for port in scene.ports { entities[port.nodeID] = port.entityID }
+        if let group = scene.group { entities[group.nodeID] = group.entityID }
+        entityByNode = entities
+    }
 }
 
 /// Geometry by view key in a versioned presentation document per project,
@@ -416,6 +431,8 @@ public struct ArchitectureProofItem: Equatable, Sendable {
 public struct ArchitectureRelationSummary: Equatable, Sendable {
     public let relationID: String
     public let family: ArchitectureFamily
+    public let sourceName: String
+    public let targetName: String
     public let outgoing: Bool
     public let otherID: String
     public let otherName: String
@@ -494,7 +511,8 @@ extension ArchitectureProjection {
     public func summary(_ r: ArchitectureRelation, from id: String) -> ArchitectureRelationSummary {
         let outgoing = r.source == id
         let other = outgoing ? r.target : r.source
-        return ArchitectureRelationSummary(relationID: r.id, family: r.family, outgoing: outgoing, otherID: other,
+        return ArchitectureRelationSummary(relationID: r.id, family: r.family, sourceName: entities[r.source]?.name ?? r.source,
+                                           targetName: entities[r.target]?.name ?? r.target, outgoing: outgoing, otherID: other,
                                            otherName: entities[other]?.name ?? other,
                                            text: ArchitectureLabelMetrics.text(r.family, labels: r.label.map { [$0] } ?? []),
                                            conditions: r.conditions.map(Self.conditionText))

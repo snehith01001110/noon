@@ -188,3 +188,8 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     state.reconcile(projectIDs: ["p"], sessionIDs: [])
     #expect(state.selection == .none, "a removed project's map selection is cleared")
 }
+
+@Test func mapSelectionsPrefillNewTasks() {
+    #expect(TaskCreationContext.resolve(selection: .entity(projectID: "p", entityID: "e"), canvasScope: .allProjects) == TaskCreationContext(projectID: "p"))
+    #expect(TaskCreationContext.resolve(selection: .mapEdge(projectID: "q", edgeID: "x"), canvasScope: .project("p")) == TaskCreationContext(projectID: "q"))
+}

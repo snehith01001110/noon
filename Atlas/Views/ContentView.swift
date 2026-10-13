@@ -564,9 +564,11 @@ struct WorkspaceSearchView: View {
         let subtitle: String
         let selection: WorkspaceSelection
     }
-    private var entries: [Entry] {
+    /// Map results, computed once per query (not on every redraw).
+    @State private var mapEntries: [Entry] = []
+    private func searchMap() {
         let order = store.projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() }
-        var result: [Entry] = query.isEmpty ? [] : store.architectureMap.find(query, order: order).map { project, found in
+        mapEntries = query.isEmpty ? [] : store.architectureMap.find(query, order: order).map { project, found in
             let name = store.projects.first { $0.id.uuidString.lowercased() == project }?.name ?? "Unavailable project"
             switch found.target {
             case .entity(let id):
@@ -575,6 +577,9 @@ struct WorkspaceSearchView: View {
                 return Entry(id: "\(project):relation:\(id)", title: found.title, subtitle: "\(name) · \(found.detail)", selection: .mapEdge(projectID: project, edgeID: id))
             }
         }
+    }
+    private var entries: [Entry] {
+        var result = mapEntries
         result += store.liveSessions.filter { !$0.isArchived }.map { session in
             Entry(id: "session:\(session.id)", title: session.title,
                 subtitle: "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)", selection: .session(session.id))
@@ -612,8 +617,8 @@ struct WorkspaceSearchView: View {
             Text(entries.count > 200 ? "Showing 200 of \(entries.count). Refine search to find any item." : "\(entries.count) items")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
         }.padding(20).frame(width: 580, height: 520).background(AtlasTheme.background)
-            .onAppear { focused = true; selectedID = entries.first?.id }
-            .onChange(of: query) { _, _ in selectedID = entries.first?.id }
+            .onAppear { focused = true; searchMap(); selectedID = entries.first?.id }
+            .onChange(of: query) { _, _ in searchMap(); selectedID = entries.first?.id }
             .onChange(of: entries.map(\.id)) { _, ids in if !ids.contains(selectedID ?? "") { selectedID = ids.first } }
     }
     private func moveSelection(_ offset: Int) {

@@ -52,6 +52,10 @@ public struct TaskCreationContext: Equatable, Sendable {
         if case .area(let project, let area) = selection, area != "workspace-only" {
             return Self(projectID: project, areaID: area)
         }
+        switch selection {
+        case .entity(let project, _), .mapEdge(let project, _): return Self(projectID: project)
+        default: break
+        }
         if case .project(let project) = canvasScope { return Self(projectID: project) }
         return Self(projectID: nil)
     }

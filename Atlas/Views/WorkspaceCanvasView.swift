@@ -15,6 +15,9 @@ struct WorkspaceCanvasView: View {
     @State private var pendingFit: Task<Void, Never>?
     @State private var coverageProjectID: String?
     @State private var showOutline = false
+    /// Set by navigation: the next scene to arrive is fitted, even though navigating
+    /// also changed the selection (which otherwise keeps the camera).
+    @State private var fitPending = false
     @Binding var collapsed: Set<String>
 
     private var map: ArchitectureMapController { store.architectureMap }
@@ -55,6 +58,18 @@ struct WorkspaceCanvasView: View {
     }
 
     var body: some View {
+        HStack(spacing: 0) {
+            canvas
+            if showOutline {
+                // Beside the canvas, outside its gesture surface, so the list scrolls.
+                ArchitectureOutlinePanel(projectIDs: order, close: { showOutline = false })
+                    .frame(width: 300).frame(maxHeight: .infinity).background(AtlasTheme.sidebar)
+                    .overlay(alignment: .leading) { Divider() }
+            }
+        }
+    }
+
+    private var canvas: some View {
         GeometryReader { geometry in
             let blocks = self.blocks
             let agentCards = agentCardBounds(blocks)
@@ -81,7 +96,7 @@ struct WorkspaceCanvasView: View {
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
                         ForEach(laidOut.scene.cards, id: \.nodeID) { card in
-                            if let frame = laidOut.geometry.nodes.first(where: { $0.id == card.nodeID })?.frame {
+                            if let frame = laidOut.frames[card.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
                                     ArchitectureCardView(card: card, projectID: block.projectID, scale: viewport.scale,
@@ -95,7 +110,7 @@ struct WorkspaceCanvasView: View {
                             }
                         }
                         ForEach(laidOut.scene.ports, id: \.nodeID) { port in
-                            if let frame = laidOut.geometry.nodes.first(where: { $0.id == port.nodeID })?.frame {
+                            if let frame = laidOut.frames[port.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
                                     ArchitecturePortView(port: port, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false) {
@@ -112,7 +127,7 @@ struct WorkspaceCanvasView: View {
                     if origin.x < geometry.size.width, origin.y < geometry.size.height,
                        origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, origin.y + 44 > 0 {
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, showCoverage: { coverageProjectID = block.projectID },
-                                              fitScene: { fit() })
+                                              fitScene: { navigated() })
                             .frame(width: max(360, min(block.frame.size.width * viewport.scale, 760)), alignment: .leading)
                             .offset(x: max(8, origin.x), y: origin.y)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
@@ -141,13 +156,6 @@ struct WorkspaceCanvasView: View {
             }
             .coordinateSpace(name: "atlasGraphCanvas")
             .clipped()
-            .overlay(alignment: .trailing) {
-                if showOutline {
-                    ArchitectureOutlinePanel(projectIDs: order, close: { showOutline = false })
-                        .frame(width: 300).frame(maxHeight: .infinity).background(AtlasTheme.sidebar)
-                        .overlay(alignment: .leading) { Divider() }
-                }
-            }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
@@ -176,11 +184,16 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.workspace.layoutResetRevision) { _, _ in
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
-            .onChange(of: sceneSignature) { _, _ in fitInitially() }
+            .onChange(of: sceneSignature) { _, _ in
+                if fitPending { autoFitScopes.insert(scope) }
+                fitInitially()
+            }
             .onChange(of: store.workspace.state.selection) { _, current in
-                if case .entity(let project, let entity) = current { map.reveal(projectID: project, entityID: entity) }
+                if case .entity(let project, let entity) = current, map.reveal(projectID: project, entityID: entity) { navigated() }
                 switch current {
-                case .entity, .mapEdge: autoFitScopes.remove(scope); pendingFit?.cancel()
+                case .entity, .mapEdge:
+                    // A plain selection keeps the camera; one made by navigation fits the new scene.
+                    if !fitPending { autoFitScopes.remove(scope); pendingFit?.cancel() }
                 default: break
                 }
             }
@@ -229,7 +242,8 @@ struct WorkspaceCanvasView: View {
             guard let edge = edges[route.id] else { continue }
             let selected = selectedEdge.map { $0.project == block.projectID && $0.edge == route.id } ?? false
             let touchesSelection = selectedEntity.map { selected in
-                selected.project == block.projectID && (laidOut.scene.cards.first { $0.nodeID == edge.sourceNode || $0.nodeID == edge.targetNode }?.entityID == selected.entity)
+                selected.project == block.projectID
+                    && (laidOut.entityByNode[edge.sourceNode] == selected.entity || laidOut.entityByNode[edge.targetNode] == selected.entity)
             } ?? false
             let color = selected ? AtlasTheme.blue : touchesSelection ? AtlasTheme.blue.opacity(0.7) : AtlasTheme.muted.opacity(0.55)
             for section in route.sections {
@@ -288,8 +302,14 @@ struct WorkspaceCanvasView: View {
     }
 
     private func enter(_ project: String, _ entity: String) {
+        navigated()
         map.enter(projectID: project, entityID: entity)
         store.workspace.select(.entity(projectID: project, entityID: entity))
+    }
+
+    /// Navigation changed the scene: fit the one that arrives next.
+    private func navigated() {
+        fitPending = true
         autoFitScopes.insert(scope)
     }
 
@@ -297,8 +317,8 @@ struct WorkspaceCanvasView: View {
         let project: String?
         if case .project(let id) = scope { project = id } else { project = store.workspace.state.selection.mapProjectID }
         guard let project, map.navigation[project]?.canGoBack == true else { return }
+        navigated()
         map.back(projectID: project)
-        autoFitScopes.insert(scope)
     }
 
     // MARK: Agent cards
@@ -364,12 +384,12 @@ struct WorkspaceCanvasView: View {
     }
     private func projectName(_ id: String) -> String { store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Unavailable project" }
     private func setViewport(_ value: WorkspaceViewport) {
-        autoFitScopes.remove(scope); pendingFit?.cancel()
+        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false
         store.workspace.setViewport(value, scope: scope)
     }
     private func zoom(_ factor: Double) { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))) }
     private func fit() {
-        autoFitScopes.remove(scope); pendingFit?.cancel(); applyFit()
+        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; applyFit()
     }
     private func applyFit() {
         let fitted = WorkspaceViewport.fitting(worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 56)
@@ -388,6 +408,7 @@ struct WorkspaceCanvasView: View {
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             guard requestedScope == scope, autoFitScopes.contains(scope) else { return }
             applyFit()
+            fitPending = false
         }
     }
 }

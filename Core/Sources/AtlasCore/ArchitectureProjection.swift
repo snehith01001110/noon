@@ -733,10 +733,10 @@ public struct ArchitectureProjection: Sendable {
     /// the focus's) whole in-scope subtree with every relation touching it, then, for
     /// an overview, everything else in scope (`unplaced`), so nothing the scene hides
     /// is unreachable. Relations to entities outside the scope are listed too.
-    public func outline(_ request: ArchitectureSceneRequest) -> ArchitectureOutline {
+    public func outline(_ request: ArchitectureSceneRequest, scene known: ArchitectureScene? = nil) -> ArchitectureOutline {
         let context = sceneContext(request)
         let scope = scope(context)
-        let scene = scene(request)
+        let scene = known ?? scene(request)
         var roots = scene.group.map { [$0.entityID] } ?? scene.cards.map(\.entityID) + scene.omittedCards
         if scene.group == nil { roots.sort(by: SceneOrder.precedes) }
         var byEntity = [String: [ArchitectureOutlineRelation]]()

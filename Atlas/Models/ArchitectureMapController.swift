@@ -19,6 +19,15 @@ struct ArchitectureMapBlock: Equatable {
     }
 }
 
+/// One outline row: an entity (with its children and connections), or a connection.
+struct ArchitectureOutlineRow: Identifiable, Hashable, Sendable {
+    let id: String
+    let entityID: String
+    let title: String
+    let detail: String
+    let children: [ArchitectureOutlineRow]?
+}
+
 /// Map presentation per project (SM08): navigation, the current scene laid out off
 /// the main actor, packing for the all-projects canvas, hit testing and Find. It
 /// never touches sessions, providers or task scope; navigation is presentation only.
@@ -29,6 +38,10 @@ final class ArchitectureMapController: ObservableObject {
     /// previous one on screen.
     @Published private(set) var laidOut: [String: ArchitectureLaidOutScene] = [:]
     @Published private(set) var layoutErrors: [String: String] = [:]
+    /// The current scene's outline per project, built with its layout off the main
+    /// actor, and each row's entity (for selection).
+    @Published private(set) var outlineRows: [String: [ArchitectureOutlineRow]] = [:]
+    private(set) var outlineTargets: [String: [String: String]] = [:]
     private(set) var projections: [String: ArchitectureProjection] = [:]
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
@@ -67,7 +80,9 @@ final class ArchitectureMapController: ObservableObject {
     func retain(projectIDs: Set<String>) {
         for id in Set(projections.keys).union(navigation.keys).subtracting(projectIDs) {
             tasks[id]?.cancel(); tasks[id] = nil
+            tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
+            outlineRows[id] = nil; outlineTargets[id] = nil
             let layouts = self.layouts
             Task { await layouts.forget(projectID: id) }
         }
@@ -99,16 +114,50 @@ final class ArchitectureMapController: ObservableObject {
         tokens[projectID] = token
         let layouts = self.layouts
         tasks[projectID] = Task { [weak self] in
-            let result: Result<ArchitectureLaidOutScene, any Error> = await Task.detached(priority: .userInitiated) {
-                do { return .success(try await layouts.layout(projection.scene(request), projectID: projectID)) }
-                catch { return .failure(error) }
+            let (result, rows, targets) = await Task.detached(priority: .userInitiated) { () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String]) in
+                let scene = projection.scene(request)
+                let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
+                do { return (.success(try await layouts.layout(scene, projectID: projectID)), rows, targets) }
+                catch { return (.failure(error), rows, targets) }
             }.value
             guard let self, self.tokens[projectID] == token else { return }
             switch result {
-            case .success(let scene): self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil
+            case .success(let scene):
+                self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil
+                self.outlineRows[projectID] = rows; self.outlineTargets[projectID] = targets
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
         }
+    }
+
+    /// Outline rows for a scene: each entity with its children and up to 50
+    /// connections per entity, and every row's entity.
+    nonisolated static func outline(_ outline: ArchitectureOutline, projection: ArchitectureProjection,
+                                    projectID: String) -> ([ArchitectureOutlineRow], [String: String]) {
+        var targets = [String: String]()
+        func row(_ item: ArchitectureOutlineItem, depth: Int) -> ArchitectureOutlineRow {
+            let connections = item.relations.prefix(50).map { relation -> ArchitectureOutlineRow in
+                let id = "\(projectID)|r|\(item.entityID)|\(relation.relationID)|\(relation.outgoing)"
+                targets[id] = relation.otherID
+                return ArchitectureOutlineRow(id: id, entityID: relation.otherID,
+                    title: "\(relation.outgoing ? "→" : "←") \(projection.entities[relation.otherID]?.name ?? relation.otherID)",
+                    detail: relation.label, children: nil)
+            }
+            let children = depth < 12 ? item.children.map { row($0, depth: depth + 1) } : []
+            let all = children + connections
+            let id = "\(projectID)|e|\(item.entityID)"
+            targets[id] = item.entityID
+            return ArchitectureOutlineRow(id: id, entityID: item.entityID, title: item.name,
+                                          detail: item.kind.rawValue.replacingOccurrences(of: "_", with: " "), children: all.isEmpty ? nil : all)
+        }
+        let rows = (outline.roots + outline.unplaced).map { row($0, depth: 0) }
+        return (rows, targets)
+    }
+
+    /// The entity an outline row selects, in any project.
+    func outlineTarget(_ rowID: String) -> (projectID: String, entityID: String)? {
+        for (project, targets) in outlineTargets { if let entity = targets[rowID] { return (project, entity) } }
+        return nil
     }
 
     /// Waits for pending layouts (tests and first frames).
@@ -165,16 +214,18 @@ final class ArchitectureMapController: ObservableObject {
 
     /// Brings a selected entity into view: when the current scene doesn't draw it,
     /// enters the focus scene of the nearest drawn ancestor that contains it.
-    func reveal(projectID: String, entityID: String) {
-        guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return }
+    /// Returns whether it entered a focus scene.
+    @discardableResult func reveal(projectID: String, entityID: String) -> Bool {
+        guard let projection = projections[projectID], let request = navigation[projectID]?.current else { return false }
         let scene = laidOut[projectID]?.scene ?? projection.scene(request)
         let drawn = Set(scene.cards.map(\.entityID) + scene.ports.map(\.entityID) + [scene.group?.entityID].compactMap { $0 })
-        if drawn.contains(entityID) { return }
+        if drawn.contains(entityID) { return false }
         for ancestor in projection.ancestors(of: entityID, request: request) where projection.entities[ancestor] != nil {
             if drawn.contains(ancestor) || ancestor == request.focus {
-                if ancestor != request.focus { enter(projectID: projectID, entityID: ancestor) }
-                return
+                if ancestor != request.focus { enter(projectID: projectID, entityID: ancestor); return true }
+                return false
             }
         }
+        return false
     }
 }

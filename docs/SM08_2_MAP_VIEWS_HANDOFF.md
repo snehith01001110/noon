@@ -118,7 +118,7 @@ presentation only (no session, provider or scope access).
 
 | Check | Result |
 | --- | --- |
-| Full Core `swift test` | 195 passed (adds `mapSelectionsReconcileWithProjects`) |
+| Full Core `swift test` | 195 passed (196 after the repairs) |
 | `scripts/test_architecture_map.sh` (new, in `verify.sh`) | PASS |
 | `scripts/test_inspection_coordinator.sh` | PASS. The SM05 assertion that only the focused project is read is updated: every project is read, the focused one first |
 | `test_graph_shell`, `test_layout_workspace`, `test_session_inspector`, `test_workspace_recovery` | PASS |
@@ -139,6 +139,47 @@ The new controller test covers, with real FastAPI and Atlas publications:
 Sessions: the map controller has no access to sessions, providers or task scope,
 so navigation cannot stop or interrupt them. Live-session continuity under real
 navigation is part of the user's acceptance pass.
+
+## Review
+
+One light fresh review of `d458755` found no blockers and no crash,
+session-safety or ownership defects. It found three majors, all repaired:
+1. **The outline couldn't be scrolled.** It was an overlay inside the canvas's
+   scroll and pinch monitor. It is now laid out beside the canvas, outside the
+   gesture surface.
+2. **Automatic fitting after navigation was cancelled or fitted the old scene.**
+   - Cause: the selection change from entering cleared auto-fit, and header
+     actions fitted the stale scene at once.
+   - Repair: navigation (enter, Back, breadcrumbs, context, and `reveal` when it
+     enters) sets a pending fit. The selection handler keeps it, the next scene
+     to arrive is fitted, and any user pan or zoom cancels it.
+3. **Main-actor work grew with publication size on every store change.** At
+   41k entities the review measured the outline at 162 ms and Find at 145 ms per
+   evaluation. Repairs:
+   - Outline rows and their selection targets are built off the main actor with
+     each layout (`ArchitectureMapController.outlineRows`), from the scene just
+     computed.
+   - Find runs once per query.
+   - The inspector's content is computed once per publication, request, scene
+     and selection, off the main actor.
+   - Edge members carry their source and target names, so no scan of every
+     relation is needed.
+   - Laid-out scenes carry node-frame and node→entity maps for the canvas.
+
+Minor findings also fixed:
+- `retain` bumps the layout token, so a removed project's in-flight layout is
+  dropped.
+- Edges touching the selected entity highlight from either end.
+- New Task pre-fills the project for map selections (`TaskCreationContext`).
+
+New tests:
+- the controller test checks outline rows and targets;
+- Core `mapSelectionsPrefillNewTasks`.
+
+After the repairs:
+- Core 196.
+- The controller and coordinator suites pass.
+- The Debug build succeeds, and `codesign --verify --deep --strict` is OK.
 
 ## User acceptance (pending)
 

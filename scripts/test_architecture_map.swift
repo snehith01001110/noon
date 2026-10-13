@@ -40,6 +40,13 @@ struct ArchitectureMapFixtures {
         try check(overview.scene.request.focus == nil && overview.scene.cards.count == 6, "FastAPI opens on its six-card overview")
         try check(map.request("p-fastapi")?.contextID == ArchitectureSceneRequest.initialOverview(fastapi).contextID, "initial context")
 
+        // The outline is built with the layout, and every row selects an entity.
+        let outline = try unwrap(map.outlineRows["p-fastapi"], "outline rows")
+        try check(outline.contains { $0.title == "backend" }, "the outline lists the overview's systems")
+        func all(_ rows: [ArchitectureOutlineRow]) -> [ArchitectureOutlineRow] { rows.flatMap { [$0] + all($0.children ?? []) } }
+        try check(all(outline).allSatisfy { map.outlineTarget($0.id)?.projectID == "p-fastapi" }, "every outline row maps to an entity")
+        try check(Set(all(outline).map(\.id)).count == all(outline).count, "outline row IDs are unique")
+
         // Navigation: enter, Back, lens.
         let backend = try unwrap(overview.scene.cards.first { $0.title == "backend" }, "backend card")
         map.enter(projectID: "p-fastapi", entityID: backend.entityID)
@@ -100,8 +107,9 @@ struct ArchitectureMapFixtures {
         await map.settle()
         try check(map.request("p-fastapi")?.focus == backend.entityID, "an unchanged publication keeps navigation")
         map.retain(projectIDs: ["p-fastapi"])
-        try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil, "a removed project is forgotten")
-        print("PASS SM08.2 map controller: navigation, packing, hits, Find, reveal, layout failure and retention")
+        try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
+                  && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
+        print("PASS SM08.2 map controller: outline, navigation, packing, hits, Find, reveal, layout failure and retention")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

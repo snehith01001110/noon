@@ -249,39 +249,18 @@ struct ArchitectureCoverageView: View {
 }
 
 /// Every system and connection of each project's current scene as a list, for the
-/// keyboard and VoiceOver. Selection is shared with the canvas.
+/// keyboard and VoiceOver. Rows are built off the main actor with each layout;
+/// selection is shared with the canvas.
 struct ArchitectureOutlinePanel: View {
     @EnvironmentObject private var store: AtlasStore
     let projectIDs: [String]
     let close: () -> Void
 
-    private struct Row: Identifiable, Hashable {
-        let id: String
-        let projectID: String
-        let entityID: String
-        let title: String
-        let detail: String
-        let children: [Row]?
-    }
-
-    private var rows: [Row] {
+    private var rows: [ArchitectureOutlineRow] {
         projectIDs.compactMap { project in
-            guard let projection = store.architectureMap.projection(project), let request = store.architectureMap.request(project) else { return nil }
-            let outline = projection.outline(request)
-            func row(_ item: ArchitectureOutlineItem, depth: Int) -> Row {
-                let connections = item.relations.prefix(50).map { relation in
-                    Row(id: "\(project)|r|\(relation.relationID)|\(relation.outgoing)", projectID: project, entityID: relation.otherID,
-                        title: "\(relation.outgoing ? "→" : "←") \(projection.entities[relation.otherID]?.name ?? relation.otherID)",
-                        detail: relation.label, children: nil)
-                }
-                let children = depth < 12 ? item.children.map { row($0, depth: depth + 1) } : []
-                let all = children + connections
-                return Row(id: "\(project)|e|\(item.entityID)", projectID: project, entityID: item.entityID, title: item.name,
-                           detail: item.kind.rawValue.replacingOccurrences(of: "_", with: " "), children: all.isEmpty ? nil : all)
-            }
+            guard let children = store.architectureMap.outlineRows[project] else { return nil }
             let name = store.projects.first { $0.id.uuidString.lowercased() == project }?.name ?? project
-            let items = outline.roots.map { row($0, depth: 0) } + outline.unplaced.map { row($0, depth: 0) }
-            return Row(id: "\(project)|project", projectID: project, entityID: "", title: name, detail: "project", children: items)
+            return ArchitectureOutlineRow(id: "\(project)|project", entityID: "", title: name, detail: "project", children: children)
         }
     }
 
@@ -294,8 +273,8 @@ struct ArchitectureOutlinePanel: View {
             }.padding(12)
             Divider()
             List(selection: Binding(get: { selectedRowID }, set: { id in
-                guard let id, let row = find(id, in: rows), !row.entityID.isEmpty else { return }
-                store.workspace.select(.entity(projectID: row.projectID, entityID: row.entityID))
+                guard let id, let target = store.architectureMap.outlineTarget(id) else { return }
+                store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
             })) {
                 OutlineGroup(rows, children: \.children) { row in
                     VStack(alignment: .leading, spacing: 1) {
@@ -311,14 +290,6 @@ struct ArchitectureOutlinePanel: View {
         guard case .entity(let project, let entity) = store.workspace.state.selection else { return nil }
         return "\(project)|e|\(entity)"
     }
-
-    private func find(_ id: String, in rows: [Row]) -> Row? {
-        for row in rows {
-            if row.id == id { return row }
-            if let found = find(id, in: row.children ?? []) { return found }
-        }
-        return nil
-    }
 }
 
 /// The inspector for a map selection: what it is, what it contains, what it connects
@@ -332,27 +303,61 @@ struct ArchitectureInspector: View {
     @State private var excerpts: [ArchitectureEvidenceItem] = []
     @State private var evidenceError: String?
     @State private var loadingEvidence = false
+    @State private var content: Content?
+
+    /// Details computed once per publication, scene and selection, off the main actor.
+    enum Content: Equatable {
+        case entity(ArchitectureEntityDetails)
+        case edge(ArchitectureEdgeDetails)
+        case relation(ArchitectureRelationSummary, meaning: String, proof: [ArchitectureProofItem])
+        case missing
+    }
+
+    private struct Key: Hashable {
+        let publicationID: String?
+        let request: ArchitectureSceneRequest?
+        let scene: String?
+        let selection: String
+    }
 
     private var map: ArchitectureMapController { store.architectureMap }
-    private var projection: ArchitectureProjection? { map.projection(projectID) }
     private var request: ArchitectureSceneRequest { map.request(projectID) ?? ArchitectureSceneRequest() }
+    private var key: Key {
+        let selected: String = switch selection { case .entity(let id): "e:" + id; case .edge(let id): "x:" + id }
+        return Key(publicationID: map.projection(projectID)?.publication.publicationID, request: map.request(projectID),
+                   scene: map.laidOut[projectID]?.scene.input.digest, selection: selected)
+    }
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                switch selection {
-                case .entity(let id):
-                    if let details = projection?.details(entity: id, request: request) { entityView(details) }
-                    else { unavailable }
-                case .edge(let id):
-                    if let edge = map.laidOut[projectID]?.scene.edges.first(where: { $0.edgeID == id }), let projection {
-                        edgeView(projection.details(edge: edge))
-                    } else if let projection, let relation = projection.publication.relations.first(where: { $0.id == id }) {
-                        relationView(relation, projection: projection)
-                    } else { unavailable }
+                switch content {
+                case .entity(let details): entityView(details)
+                case .edge(let details): edgeView(details)
+                case .relation(let summary, let meaning, let proof): relationView(summary, meaning: meaning, proof: proof)
+                case .missing: unavailable
+                case nil: ProgressView().controlSize(.small)
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
         }.background(AtlasTheme.sidebar)
+            .task(id: key) { content = await compute() }
+    }
+
+    private func compute() async -> Content {
+        guard let projection = map.projection(projectID) else { return .missing }
+        let request = self.request, selection = self.selection
+        let edge: ArchitectureSceneEdge? = if case .edge(let id) = selection { map.laidOut[projectID]?.scene.edges.first { $0.edgeID == id } } else { nil }
+        return await Task.detached(priority: .userInitiated) { () -> Content in
+            switch selection {
+            case .entity(let id):
+                return projection.details(entity: id, request: request).map(Content.entity) ?? .missing
+            case .edge(let id):
+                if let edge { return .edge(projection.details(edge: edge)) }
+                guard let relation = projection.publication.relations.first(where: { $0.id == id }) else { return .missing }
+                return .relation(projection.summary(relation, from: relation.source), meaning: ArchitectureProjection.meaning(relation.family),
+                                 proof: projection.proofItems(relation.proof))
+            }
+        }.value
     }
 
     private var unavailable: some View {
@@ -410,8 +415,7 @@ struct ArchitectureInspector: View {
         section("Connections (\(details.members.count))") {
             ForEach(details.members, id: \.relationID) { member in
                 VStack(alignment: .leading, spacing: 1) {
-                    let source = projection?.entities[projection?.publication.relations.first { $0.id == member.relationID }?.source ?? ""]?.name ?? ""
-                    Text("\(source) → \(member.otherName)").lineLimit(1)
+                    Text("\(member.sourceName) → \(member.targetName)").lineLimit(1)
                     Text(([member.text] + member.conditions).joined(separator: " · ")).font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
             }
@@ -419,14 +423,13 @@ struct ArchitectureInspector: View {
         evidence(details.proof, entityID: nil, relationID: details.members.count == 1 ? details.members[0].relationID : nil)
     }
 
-    @ViewBuilder private func relationView(_ relation: ArchitectureRelation, projection: ArchitectureProjection) -> some View {
-        let summary = projection.summary(relation, from: relation.source)
+    @ViewBuilder private func relationView(_ summary: ArchitectureRelationSummary, meaning: String, proof: [ArchitectureProofItem]) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text("\(projection.entities[relation.source]?.name ?? "") → \(summary.otherName)").font(.title3.weight(.semibold))
+            Text("\(summary.sourceName) → \(summary.targetName)").font(.title3.weight(.semibold))
             Text(([summary.text] + summary.conditions).joined(separator: " · ")).foregroundStyle(AtlasTheme.muted)
-            Text(ArchitectureProjection.meaning(relation.family)).font(.caption).foregroundStyle(AtlasTheme.muted)
+            Text(meaning).font(.caption).foregroundStyle(AtlasTheme.muted)
         }
-        evidence(projection.proofItems(relation.proof), entityID: nil, relationID: relation.id)
+        evidence(proof, entityID: nil, relationID: summary.relationID)
     }
 
     @ViewBuilder private func evidence(_ proof: [ArchitectureProofItem], entityID: String?, relationID: String?) -> some View {
@@ -459,7 +462,7 @@ struct ArchitectureInspector: View {
     }
 
     private func loadEvidence(entityID: String?, relationID: String?) {
-        guard let publicationID = projection?.publication.publicationID else { return }
+        guard let publicationID = map.projection(projectID)?.publication.publicationID else { return }
         loadingEvidence = true; evidenceError = nil
         Task {
             do {
