@@ -565,7 +565,7 @@ enum ArchitectureValidator {
         }
         // Each container's paths are decoded once; coverage is a prefix lookup, so the
         // check stays linear in the total number of owned paths.
-        var decoded: [String: Set<[UInt8]>] = [:]
+        var decoded: [String: Prefixes] = [:]
         for memberID in container.keys.sorted(by: ArchitectureBytes.less) {
             guard let member = index.entities[memberID], let ownerID = container[memberID], let owner = index.entities[ownerID] else { continue }
             let allowed: Bool
@@ -574,9 +574,9 @@ enum ArchitectureValidator {
             } else if owner.kind == .repository {
                 allowed = member.kind == .sourceGroup
             } else if member.kind == .sourceGroup {
-                let owned = decoded[owner.id] ?? Set(owner.ownedPaths.map { (try? T.decodePath($0, allowRoot: true)) ?? [] })
+                let owned = decoded[owner.id] ?? Prefixes(owner.ownedPaths.map { (try? T.decodePath($0, allowRoot: true)) ?? [] })
                 decoded[owner.id] = owned
-                allowed = member.ownedPaths.allSatisfy { covered(owned, (try? T.decodePath($0, allowRoot: false)) ?? []) }
+                allowed = member.ownedPaths.allSatisfy { owned.covers((try? T.decodePath($0, allowRoot: false)) ?? []) }
             } else {
                 allowed = true
             }
@@ -594,10 +594,42 @@ enum ArchitectureValidator {
     }
 
     /// Whether some path in `owned` (raw bytes; empty is the root) owns `file`.
-    static func covered(_ owned: Set<[UInt8]>, _ file: [UInt8]) -> Bool {
-        if owned.contains(file) || owned.contains([]) { return true }
-        for (i, byte) in file.enumerated() where byte == UInt8(ascii: "/") && owned.contains(Array(file[..<i])) { return true }
-        return false
+    /// Owned paths keyed by length and prefix hash, so a coverage query is one pass
+    /// over the file (mirrors Rust `Prefixes`).
+    struct Prefixes {
+        struct Key: Hashable {
+            let length: Int
+            let hash: UInt64
+        }
+
+        var root = false
+        var paths: [Key: [[UInt8]]] = [:]
+
+        static func step(_ hash: UInt64, _ byte: UInt8) -> UInt64 { hash &* 0x0000_0100_0000_01b3 &+ (UInt64(byte) + 1) }
+
+        init(_ owned: [[UInt8]]) {
+            for path in owned {
+                if path.isEmpty {
+                    root = true
+                    continue
+                }
+                paths[Key(length: path.count, hash: path.reduce(0, Prefixes.step)), default: []].append(path)
+            }
+        }
+
+        /// The root, `file` itself, or a prefix of `file` ending before a `/`.
+        func covers(_ file: [UInt8]) -> Bool {
+            if root { return true }
+            func found(_ length: Int, _ hash: UInt64) -> Bool {
+                paths[Key(length: length, hash: hash)]?.contains { $0.elementsEqual(file[..<length]) } ?? false
+            }
+            var hash: UInt64 = 0
+            for (i, byte) in file.enumerated() {
+                if byte == UInt8(ascii: "/"), found(i, hash) { return true }
+                hash = Prefixes.step(hash, byte)
+            }
+            return found(file.count, hash)
+        }
     }
 
     static func incompatible(_ conditions: [ArchitectureCondition], _ relation: String) throws {

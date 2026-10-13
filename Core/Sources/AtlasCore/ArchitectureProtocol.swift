@@ -769,13 +769,26 @@ enum ArchitectureText {
                 valueEnd = k
                 resume = k
             }
-            let value = bytes[valueStart..<valueEnd]
-            let exempt = Array(value) == redacted
-                || (value.starts(with: Array("${".utf8)) && interpolationEnd(value, valueStart) == valueEnd)
-            if !value.isEmpty && !exempt { return true }
+            if isCredentialValue(Array(bytes[valueStart..<valueEnd])) { return true }
             i = max(resume, i)
         }
         return false
+    }
+
+    /// Mirrors Rust `credential_literal`: safe values are empty, exactly `<redacted>`,
+    /// or one closed `${NAME}`, `${NAME:?message}` or `${NAME?message}`; a default or
+    /// alternate literal is checked in turn; any other `${…}` form is a credential.
+    static func isCredentialValue(_ value: [UInt8]) -> Bool {
+        if value.isEmpty || value == redacted { return false }
+        guard value.starts(with: Array("${".utf8)), interpolationEnd(value[...], 0) == value.count else { return true }
+        let innerEnd = value.count - 1
+        var i = 2
+        while i < innerEnd, alnum(value[i]) || value[i] == UInt8(ascii: "_") { i += 1 }
+        if i == 2 { return true }
+        let rest = Array(value[i..<innerEnd])
+        if rest.isEmpty || rest.starts(with: Array(":?".utf8)) || rest.starts(with: Array("?".utf8)) { return false }
+        guard let op = [":-", ":=", ":+", "-", "=", "+"].first(where: { rest.starts(with: Array($0.utf8)) }) else { return true }
+        return isCredentialValue(Array(value[(i + op.utf8.count)..<innerEnd]))
     }
 
     static func checkRedaction(_ bytes: [UInt8], _ field: String) throws {

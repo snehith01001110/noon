@@ -696,7 +696,7 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | `project.architecture.refresh` | `id` | `{generation, job}`. Idempotent: while a generation is queued, a refresh returns it. |
 | `project.architecture.read` | `id` | `{structure?, full?, job}`. Each present tier is a Publication header (every field except the record arrays). |
 | `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
-| `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children follow the same ancestry as SM07 (see "Context scope" below): the targets of the entity's `contains` relations, plus the entities whose occurrence in the scene context names it as `parent_entity_id`. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`). This is for focus scenes. |
+| `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children are the entities in the scene whose scene parent (see "Context scope" below) is `entity_id`. That parent is their `contains` container, or, for entities without one, their occurrence parent in the scene context. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`). This is for focus scenes. |
 | `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–50) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
 
 **Default tier:** the default is `full` if its generation is at or above the
@@ -1066,9 +1066,16 @@ means space, tab, LF or CR.
   - The value runs as follows:
     - starting with `"` or `'`: to the matching quote, or to the end of the text;
     - otherwise: to whitespace, `,`, `;` or `&`, stepping over `${…}` spans.
-  - A non-empty value is a credential unless it is exactly one closed `${…}`
-    span, or exactly `<redacted>`.
-  - `redact` replaces the value with `<redacted>`.
+  - A non-empty value is a credential unless it is:
+    - exactly `<redacted>`; or
+    - one closed `${NAME}`, `${NAME:?message}` or `${NAME?message}`, where `NAME`
+      is `[A-Za-z0-9_]+`.
+  - A default or alternate, `${NAME` followed by `:-`, `-`, `:=`, `=`, `:+` or
+    `+`, then `literal}`, is a committed literal, so the literal is checked in
+    turn as a value.
+  - Any other `${…}` form is a credential as a whole.
+  - `redact` replaces the credential part with `<redacted>`, for example
+    `${P:-<redacted>}`.
 
 ### Canonical JSON and hashes
 

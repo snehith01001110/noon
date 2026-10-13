@@ -89,13 +89,15 @@ private func replacing(_ data: Data, _ old: String, _ new: String) throws -> Dat
     for bad in ["QR", "QQ==", "Q", "a+b", "a/b"] { #expect(ArchitectureBytes.decodeBase64URL(bad) == nil) }
     for ok in ["DATABASE_URL", "postgresql://db:5432/app", "Host(`${DOMAIN:-localhost}`)", "token: ${GITHUB_TOKEN}",
                "POSTGRES_PASSWORD: <redacted>", "https://h/?token=&page=2", "email user@example.com",
-               "password: ${POSTGRES_PASSWORD:-change me}", #""password": "<redacted>""#] {
+               "password: ${POSTGRES_PASSWORD:?Variable not set}", "password: ${P:-<redacted>}", "password: ${A:-${B}}",
+               #""password": "<redacted>""#] {
         #expect((try? ArchitectureText.checkRedaction(Array(ok.utf8), "t")) != nil, "\(ok)")
     }
     for bad in ["postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app", "https://ghp_token@github.com/x",
                 "https://api.example/v1?Access_Token=abc", "https://x.example/cb#id_token=abc", "https://x.example/?api%5Fkey=1",
                 "SECRET_KEY=changethis", #"{"password": "hunter2"}"#, #""client_secret":"abc123""#,
-                "'api_key': 'sk-live-abc123'", "PASSWORD=${X}hunter2", "password: ${UNCLOSED"] {
+                "'api_key': 'sk-live-abc123'", "PASSWORD=${X}hunter2", "password: ${UNCLOSED",
+                "SECRET_KEY: ${SECRET_KEY:-changethis}", "password: ${A:-${B:-hunter2}}", "password: ${#PASSWORD}"] {
         #expect((try? ArchitectureText.checkRedaction(Array(bad.utf8), "t")) == nil, "\(bad)")
     }
 }
@@ -131,5 +133,10 @@ private func replacing(_ data: Data, _ old: String, _ new: String) throws -> Dat
         adapters: [], entities: entities, relations: relations, evidence: [], contexts: [], coverage: [], occurrences: [])
     let started = Date()
     try ArchitectureValidator.containment(publication, ArchitectureValidator.Index(publication))
+    // Deep paths: about 2,000 components each, matched by one hash pass.
+    let deep = ArchitectureValidator.Prefixes([Array("b".utf8)])
+    let file = Array(("b" + String(repeating: "/x", count: 2_000)).utf8)
+    for _ in 0..<200 { #expect(deep.covers(file)) }
+    #expect(!deep.covers(Array("bb/x".utf8)) && ArchitectureValidator.Prefixes([[]]).covers(Array("z".utf8)))
     #expect(Date().timeIntervalSince(started) < 10)
 }

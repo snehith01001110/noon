@@ -231,7 +231,15 @@
    "expect": "valid"
   },
   {
-   "file": "valid-interpolated-credential.json",
+   "file": "credential-interpolation-default.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "valid-interpolated-required.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-redacted-default.json",
    "expect": "valid"
   },
   {

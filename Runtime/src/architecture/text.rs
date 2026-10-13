@@ -390,15 +390,46 @@ fn credential_value_spans(bytes: &[u8]) -> Vec<(usize, usize)> {
                 (j, k, k)
             }
         };
-        let value = &bytes[value_start..value_end];
-        let exempt = value == REDACTED.as_bytes()
-            || (value.starts_with(b"${") && interpolation_end(value, 0) == Some(value.len()));
-        if !value.is_empty() && !exempt {
-            spans.push((value_start, value_end));
+        if let Some((start, end)) = credential_literal(&bytes[value_start..value_end]) {
+            spans.push((value_start + start, value_start + end));
         }
         i = resume.max(i);
     }
     spans
+}
+
+/// The credential part of a credential-field value, as a range within `value`, or
+/// `None` when the value is safe: empty, exactly `<redacted>`, or one closed
+/// `${NAME}`, `${NAME:?message}` or `${NAME?message}`. A default or alternate
+/// (`:-`, `-`, `:=`, `=`, `:+`, `+`) is a committed literal and is checked in turn;
+/// any other `${…}` form is a credential as a whole.
+fn credential_literal(value: &[u8]) -> Option<(usize, usize)> {
+    if value.is_empty() || value == REDACTED.as_bytes() {
+        return None;
+    }
+    if !(value.starts_with(b"${") && interpolation_end(value, 0) == Some(value.len())) {
+        return Some((0, value.len()));
+    }
+    let inner_end = value.len() - 1;
+    let mut i = 2;
+    while i < inner_end && (value[i].is_ascii_alphanumeric() || value[i] == b'_') {
+        i += 1;
+    }
+    if i == 2 {
+        return Some((0, value.len()));
+    }
+    let rest = &value[i..inner_end];
+    if rest.is_empty() || rest.starts_with(b":?") || rest.starts_with(b"?") {
+        return None;
+    }
+    let operator = [&b":-"[..], b":=", b":+", b"-", b"=", b"+"]
+        .into_iter()
+        .find(|op| rest.starts_with(op));
+    let Some(operator) = operator else {
+        return Some((0, value.len()));
+    };
+    let start = i + operator.len();
+    credential_literal(&value[start..inner_end]).map(|(a, b)| (start + a, start + b))
 }
 
 /// Rejects URL userinfo, sensitive query values and credential fields.
@@ -482,7 +513,11 @@ mod tests {
             "postgresql://db:5432/app",
             "Host(`${DOMAIN:-localhost}`)",
             "token: ${GITHUB_TOKEN}",
-            "password: ${POSTGRES_PASSWORD:-change me}",
+            "password: ${POSTGRES_PASSWORD:?Variable not set}",
+            "password: ${P?missing}",
+            "password: ${P:-<redacted>}",
+            "password: ${P:-}",
+            "password: ${A:-${B}}",
             r#""password": "<redacted>""#,
             "https://example.com/a?page=2&sort=name",
             "SMTP_HOST is symbolic in compose.yml",
@@ -506,6 +541,10 @@ mod tests {
             "'api_key': 'sk-live-abc123'",
             "PASSWORD=${X}hunter2",
             "password: ${UNCLOSED",
+            "POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-changethis}",
+            "SECRET_KEY: ${SECRET_KEY:-changethis}",
+            "password: ${A:-${B:-hunter2}}",
+            "password: ${#PASSWORD}",
         ] {
             assert_eq!(
                 check_redaction(bad, "t").unwrap_err().code,
@@ -529,6 +568,8 @@ mod tests {
                 r#"{"password": "<redacted>", "x": 1}"#,
             ),
             ("PASSWORD=${X}hunter2", "PASSWORD=<redacted>"),
+            ("PASSWORD=${P:-change me}", "PASSWORD=${P:-<redacted>}"),
+            ("token=${A:-${B:-x}}", "token=${A:-${B:-<redacted>}}"),
             (
                 "POSTGRES_PASSWORD: changethis",
                 "POSTGRES_PASSWORD: <redacted>",

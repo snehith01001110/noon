@@ -9,7 +9,7 @@ use super::lexical;
 use super::model::*;
 use super::text::*;
 use super::{clip, fail, ArchitectureError, Code};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 type Result<T> = std::result::Result<T, ArchitectureError>;
 
@@ -803,7 +803,7 @@ fn containment(p: &Publication, index: &Index) -> Result<()> {
     }
     // Each container's paths are decoded once; coverage is a prefix lookup, so the
     // check stays linear in the total number of owned paths.
-    let mut decoded: BTreeMap<&str, BTreeSet<Vec<u8>>> = BTreeMap::new();
+    let mut decoded: BTreeMap<&str, Prefixes> = BTreeMap::new();
     for (&member, &owner) in &container {
         let (member, owner) = (index.entities[member], index.entities[owner]);
         let allowed = match (owner.kind, member.kind) {
@@ -811,16 +811,17 @@ fn containment(p: &Publication, index: &Index) -> Result<()> {
             (EntityKind::Repository, kind) => kind == EntityKind::SourceGroup,
             (_, EntityKind::SourceGroup) => {
                 let owned = decoded.entry(owner.id.as_str()).or_insert_with(|| {
-                    owner
-                        .owned_paths
-                        .iter()
-                        .map(|path| decode_path(path, true).unwrap_or_default())
-                        .collect()
+                    Prefixes::new(
+                        owner
+                            .owned_paths
+                            .iter()
+                            .map(|path| decode_path(path, true).unwrap_or_default()),
+                    )
                 });
                 member
                     .owned_paths
                     .iter()
-                    .all(|group| covered(owned, &decode_path(group, false).unwrap_or_default()))
+                    .all(|group| owned.covers(&decode_path(group, false).unwrap_or_default()))
             }
             _ => true,
         };
@@ -859,15 +860,58 @@ fn containment(p: &Publication, index: &Index) -> Result<()> {
     acyclic(&context_parents, "context parents")
 }
 
-/// Whether some path in `owned` (raw bytes; empty is the root) owns `file`:
-/// `file` itself, the root, or a prefix of `file` ending before a `/`.
-fn covered(owned: &BTreeSet<Vec<u8>>, file: &[u8]) -> bool {
-    owned.contains(file)
-        || owned.contains(&[][..])
-        || file
-            .iter()
-            .enumerate()
-            .any(|(i, b)| *b == b'/' && owned.contains(&file[..i]))
+/// Owned paths keyed by `(length, prefix hash)`, so asking whether some owned path
+/// owns a file costs one pass over the file instead of one lookup per `/`.
+struct Prefixes {
+    root: bool,
+    paths: HashMap<(usize, u64), Vec<Vec<u8>>>,
+}
+
+impl Prefixes {
+    fn step(hash: u64, byte: u8) -> u64 {
+        hash.wrapping_mul(0x0000_0100_0000_01b3)
+            .wrapping_add(u64::from(byte) + 1)
+    }
+
+    fn new(owned: impl Iterator<Item = Vec<u8>>) -> Self {
+        let mut prefixes = Prefixes {
+            root: false,
+            paths: HashMap::new(),
+        };
+        for path in owned {
+            if path.is_empty() {
+                prefixes.root = true;
+                continue;
+            }
+            let hash = path.iter().fold(0, |h, b| Self::step(h, *b));
+            prefixes
+                .paths
+                .entry((path.len(), hash))
+                .or_default()
+                .push(path);
+        }
+        prefixes
+    }
+
+    /// The root, `file` itself, or a prefix of `file` ending before a `/`.
+    fn covers(&self, file: &[u8]) -> bool {
+        if self.root {
+            return true;
+        }
+        let found = |len: usize, hash: u64| {
+            self.paths
+                .get(&(len, hash))
+                .is_some_and(|candidates| candidates.iter().any(|p| p[..] == file[..len]))
+        };
+        let mut hash = 0;
+        for (i, byte) in file.iter().enumerate() {
+            if *byte == b'/' && found(i, hash) {
+                return true;
+            }
+            hash = Self::step(hash, *byte);
+        }
+        found(file.len(), hash)
+    }
 }
 
 fn incompatible(conditions: &[Condition], relation: &str) -> Result<()> {
@@ -1150,6 +1194,13 @@ mod tests {
         };
         let started = std::time::Instant::now();
         containment(&publication, &Index::new(&publication)).unwrap();
+        // Deep paths: about 2,000 components each, matched by one hash pass.
+        let deep = Prefixes::new(std::iter::once(b"b".to_vec()));
+        let file = format!("b{}", "/x".repeat(2_000));
+        for _ in 0..2_000 {
+            assert!(deep.covers(file.as_bytes()));
+        }
+        assert!(!deep.covers(b"bb/x") && Prefixes::new(std::iter::once(Vec::new())).covers(b"z"));
         assert!(
             started.elapsed() < std::time::Duration::from_secs(5),
             "{:?}",
