@@ -107,7 +107,7 @@ class ArchitectureWorkerTests(unittest.TestCase):
         # The repository and its fallback source group (SM06.0) for the root README.
         self.assertEqual(sorted(e['kind'] for e in publication['entities']), ['repository', 'source_group'])
         self.assertEqual(publication['entities'][0]['name'], 'project with spaces')
-        notes = [n['code'] for n in publication['coverage'][0]['notes']]
+        notes = [n['code'] for c in publication['coverage'] if c['adapter'] == 'structure' for n in c['notes']]
         self.assertIn('ignore_rule_repository_local', notes)
         for generation in (2, 3):
             # The previous run may still be verifying (job state is readable only

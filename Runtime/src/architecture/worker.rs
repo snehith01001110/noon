@@ -302,6 +302,7 @@ pub fn structure_publication(
     }
     let paths: Vec<Vec<u8>> = inventory.entries.iter().map(|e| e.path.clone()).collect();
     let groups = super::structure::source_groups(&input.project_id, REPOSITORY_ID, &paths)?;
+    let declarations = super::packages::declarations(inventory);
     notes.extend(groups.notes);
     // Canonical note order: (code, message, path, subject_id), absent first; at most 64.
     notes.sort_by(|a, b| {
@@ -354,22 +355,82 @@ pub fn structure_publication(
                 version: 1,
             },
         ],
-        entities: {
-            let mut entities = groups.entities;
-            entities.push(repository);
-            entities.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
-            entities
-        },
-        relations: {
-            let mut relations = groups.relations;
-            relations.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
-            relations
-        },
+        entities: Vec::new(),
+        relations: Vec::new(),
         evidence: Vec::new(),
         contexts: Vec::new(),
         coverage: vec![coverage],
         occurrences: Vec::new(),
     };
+    // Declarations (SM06.1+): records, each adapter's coverage and its version.
+    let mut entities = groups.entities;
+    entities.push(repository);
+    entities.extend(declarations.entities);
+    let mut relations = groups.relations;
+    relations.extend(declarations.relations);
+    super::packages::reparent_groups(&entities, &mut relations, REPOSITORY_ID);
+    for adapter in ["npm", "python"] {
+        let notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
+        let counts = declarations.counts.get(adapter).copied();
+        if counts.is_none() && notes.is_empty() {
+            continue;
+        }
+        let (declared, related) = counts.unwrap_or((0, 0));
+        let mut notes = notes;
+        notes.sort_by(|a, b| {
+            let key = |n: &Note| {
+                (
+                    n.code.clone().into_bytes(),
+                    n.message.clone().into_bytes(),
+                    n.path.clone(),
+                    n.subject_id.clone(),
+                )
+            };
+            key(a).cmp(&key(b))
+        });
+        notes.dedup();
+        let omitted = notes.len().saturating_sub(MAX_NOTES) as u64;
+        notes.truncate(MAX_NOTES);
+        let mut record = Coverage {
+            id: String::new(),
+            entity_id: REPOSITORY_ID.into(),
+            adapter: adapter.into(),
+            status: if notes.is_empty() {
+                CoverageStatus::Supported
+            } else {
+                CoverageStatus::Partial
+            },
+            declarations: declared,
+            relations: related,
+            notes,
+            omitted_notes: omitted,
+        };
+        record.id = canonical::coverage_id(&record);
+        publication.coverage.push(record);
+        publication.adapters.push(Versioned {
+            id: adapter.into(),
+            version: 1,
+        });
+    }
+    entities.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    relations.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    let mut evidence = declarations.evidence;
+    evidence.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    let mut contexts = declarations.contexts;
+    contexts.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    let mut occurrences = declarations.occurrences;
+    occurrences.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    publication
+        .coverage
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    publication
+        .adapters
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    publication.entities = entities;
+    publication.relations = relations;
+    publication.evidence = evidence;
+    publication.contexts = contexts;
+    publication.occurrences = occurrences;
     publication.semantic_revision = canonical::semantic_revision(&publication);
     publication.publication_id = canonical::publication_id(&publication);
     Ok(publication)
@@ -683,6 +744,143 @@ mod tests {
     }
 
     #[test]
+    fn package_declarations_follow_the_oracle_conventions() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        // An aggregating root (overwrites the fixture's package.json).
+        write(
+            "package.json",
+            r#"{"name": "mono", "private": true, "workspaces": ["packages/*", "apps/web", "missing/*"], "scripts": {"build": "turbo build"}}"#,
+        );
+        write(
+            "packages/core/package.json",
+            r#"{"name": "@m/core", "version": "1.2.0", "main": "index.js", "scripts": {"test": "jest"}}"#,
+        );
+        write(
+            "packages/ui/package.json",
+            r#"{"name": "@m/ui", "version": "0.1.0", "main": "index.js", "dependencies": {"@m/core": "^1.0.0"}, "devDependencies": {"@m/tools": "workspace:*"}}"#,
+        );
+        write(
+            "packages/tools/package.json",
+            r#"{"name": "@m/tools", "version": "0.0.1", "bin": {"m": "cli.js"}}"#,
+        );
+        write(
+            "apps/web/package.json",
+            r#"{"name": "web", "version": "0.0.0", "scripts": {"dev": "next dev"}, "dependencies": {"next": "14.0.0", "@m/ui": "0.1.0", "local": "file:../../vendor/local"}}"#,
+        );
+        write("vendor/local/package.json", r#"{"name": "local"}"#);
+        write("node_modules/junk/package.json", r#"{"name": "junk"}"#);
+        write(
+            "pyproject.toml",
+            "[tool.uv.workspace]\nmembers = [\"svc\"]\n",
+        );
+        write(
+            "svc/pyproject.toml",
+            "[project]\nname = \"svc\"\n[project.scripts]\nsvc = \"svc:main\"\n",
+        );
+        fs::write(root.join(".gitignore"), "*.log\nnode_modules/\n").unwrap();
+        let (bytes, inventory) = publish(&root);
+        let publication = crate::architecture::validate::decode_publication(&bytes).unwrap();
+        let entity = |name: &str| {
+            publication
+                .entities
+                .iter()
+                .find(|e| e.name == name)
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        assert!(
+            publication
+                .entities
+                .iter()
+                .all(|e| e.name != "mono" && e.name != "junk"),
+            "aggregating roots and node_modules are not packages"
+        );
+        assert_eq!(entity("@m/core").kind, EntityKind::Library);
+        assert_eq!(entity("@m/tools").kind, EntityKind::Application, "bin");
+        assert_eq!(
+            entity("web").kind,
+            EntityKind::Application,
+            "dev script + framework"
+        );
+        assert_eq!(
+            entity("svc").kind,
+            EntityKind::Application,
+            "project.scripts"
+        );
+        // Root scripts are homed in the npm context; member scripts sit under their package.
+        let build = entity("script build");
+        assert!(build
+            .context_id
+            .as_deref()
+            .is_some_and(|c| c.starts_with("npm:ws:")));
+        assert_eq!(
+            build.unresolved.as_deref(),
+            Some("scripted_build_unresolved")
+        );
+        let contains = |source: &str, target: &str| {
+            publication
+                .relations
+                .iter()
+                .any(|r| r.family == Family::Contains && r.source == source && r.target == target)
+        };
+        assert!(contains(&entity("@m/core").id, &entity("script test").id));
+        let references = |source: &str, target: &str| {
+            publication.relations.iter().find(|r| {
+                r.family == Family::References
+                    && r.source == entity(source).id
+                    && r.target == entity(target).id
+            })
+        };
+        assert!(references("@m/ui", "@m/core").is_some_and(|r| r.conditions.is_empty()));
+        assert!(references("@m/ui", "@m/tools")
+            .is_some_and(|r| r.conditions.len() == 1 && r.conditions[0].subject == "dev"));
+        assert!(references("web", "@m/ui").is_some() && references("web", "local").is_some());
+        assert!(publication
+            .occurrences
+            .iter()
+            .any(|o| o.entity_id == entity("@m/core").id && o.context_id.starts_with("npm:ws:")));
+        assert!(publication
+            .occurrences
+            .iter()
+            .any(|o| o.entity_id == entity("svc").id && o.context_id.starts_with("python:ws:")));
+        assert!(
+            publication
+                .occurrences
+                .iter()
+                .all(|o| o.entity_id != entity("local").id),
+            "not a workspace member"
+        );
+        let npm = publication
+            .coverage
+            .iter()
+            .find(|c| c.adapter == "npm")
+            .unwrap();
+        assert!(npm
+            .notes
+            .iter()
+            .any(|n| n.code == "workspace_glob_unmatched"));
+        // Every declaration cites its source bytes.
+        let evidence = |e: &Entity| {
+            publication
+                .evidence
+                .iter()
+                .find(|x| x.id == e.proof[0].evidence_id)
+                .unwrap()
+        };
+        let cited = evidence(entity("@m/ui"));
+        let source = &inventory.kept[b"packages/ui/package.json".as_slice()];
+        assert_eq!(
+            &source[cited.start as usize..cited.end as usize],
+            br#""name": "@m/ui""#
+        );
+        assert_eq!(publish(&root).0, bytes, "deterministic");
+    }
+
+    #[test]
     fn the_analysis_budget_keeps_declarations_first_and_is_order_independent() {
         let (_temp, root) = fixture();
         let size = |path: &str| fs::metadata(root.join(path)).unwrap().len();
@@ -700,10 +898,12 @@ mod tests {
         assert_eq!(kept, ["compose.yml", "package.json"]);
         assert_eq!(inventory.stats.not_kept, inventory.stats.regular - 2);
         let publication = structure_publication(&input(&root), &inventory, limits).unwrap();
-        assert!(publication.coverage[0]
-            .notes
+        let structure = publication
+            .coverage
             .iter()
-            .any(|n| n.code == "analysis_budget"));
+            .find(|c| c.adapter == "structure")
+            .unwrap();
+        assert!(structure.notes.iter().any(|n| n.code == "analysis_budget"));
     }
 
     #[test]

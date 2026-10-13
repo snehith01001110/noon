@@ -13,6 +13,7 @@ pub mod inventory;
 pub mod jobs;
 pub mod lexical;
 pub mod model;
+pub mod packages;
 pub mod store;
 pub mod structure;
 pub mod text;
