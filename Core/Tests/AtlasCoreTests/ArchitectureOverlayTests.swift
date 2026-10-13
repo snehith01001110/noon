@@ -72,3 +72,55 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
     for (x, y) in zip(frames, frames.dropFirst()) { #expect(!x.intersects(y) && x.maxY <= y.minY) }
     #expect(placed["c"]!.minY == 1000, "a far anchor is not pushed")
 }
+
+private func publication(_ name: String) throws -> ArchitecturePublication {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures/Architecture"))
+    return try ArchitecturePublication.decode(Data(contentsOf: url))
+}
+
+@Test func nestedPackagesReceiveTheirOwnFiles() throws {
+    // excalidraw: `packages/element` sits under the `packages` folder group.
+    let excalidraw = try publication("excalidraw.structure")
+    let projection = ArchitectureProjection(excalidraw), ownership = ArchitectureOwnershipIndex(excalidraw)
+    let element = try #require(excalidraw.entities.first { $0.adapter == "npm" && $0.name == "@excalidraw/element" })
+    let overview = try laidOut(projection, ArchitectureSceneRequest())
+    let elementNode = try #require(overview.scene.cards.first { $0.entityID == element.id }?.nodeID)
+    let elementPath = ArchitectureBytes.base64URL(Array("packages/element".utf8))
+    let groups = excalidraw.entities.filter { $0.kind == .sourceGroup && $0.legacyAreaKey != nil }
+    let area = try #require(groups.first { $0.ownedPaths == [elementPath] }?.legacyAreaKey)
+    let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: [
+        ArchitectureOverlaySession(sessionID: "s1", changedFiles: [raw("packages/element/src/bounds.ts")], requestedAreaKeys: [area]),
+    ])
+    #expect(result.badges[elementNode]?.changedFiles == 1 && result.outside.changedFiles == 0, "the package card, not the header")
+    #expect(result.anchors["s1"] == elementNode, "the package's folder anchors to the package")
+    // Inside the package's focus the file is inside the view too.
+    let focus = try laidOut(projection, ArchitectureSceneRequest(focus: element.id))
+    let inFocus = ArchitectureOverlay.build(focus, projection: projection, ownership: ownership,
+                                            sessions: [ArchitectureOverlaySession(sessionID: "s1", changedFiles: [raw("packages/element/src/bounds.ts")])])
+    #expect(inFocus.outside.changedFiles == 0)
+    // Atlas: vendored packages inside other packages get their own files.
+    let atlas = try publication("atlas.structure")
+    let atlasProjection = ArchitectureProjection(atlas), atlasOwnership = ArchitectureOwnershipIndex(atlas)
+    let atlasOverview = try laidOut(atlasProjection, ArchitectureSceneRequest())
+    // The card (not a same-named binary or target) of a system.
+    func card(_ adapter: String, _ name: String) throws -> String {
+        try #require(atlasOverview.scene.cards.first { card in
+            atlasProjection.entities[card.entityID].map { $0.adapter == adapter && $0.name == name } ?? false
+        }?.nodeID)
+    }
+    let vendored = ArchitectureOverlay.build(atlasOverview, projection: atlasProjection, ownership: atlasOwnership, sessions: [
+        ArchitectureOverlaySession(sessionID: "s1", changedFiles: [raw("Runtime/vendor/iso-code/src/adapters/x.rs"),
+                                                                   raw("Terminal/vendor/SwiftTerm/Sources/SwiftTerm/Apple/x.swift")]),
+    ])
+    let iso = try card("cargo", "iso-code"), swiftTerm = try card("swiftpm", "SwiftTerm")
+    let runtime = try card("cargo", "atlas-runtime"), terminal = try card("swiftpm", "AtlasTerminal")
+    #expect(vendored.badges[iso]?.changedFiles == 1)
+    #expect(vendored.badges[swiftTerm]?.changedFiles == 1)
+    #expect(vendored.badges[runtime] == nil && vendored.badges[terminal] == nil)
+}
+
+@Test func untrackedReviewFileIDsAreFiles() {
+    let id = "untracked:" + Data("Core/Sources/AtlasCore/New.swift".utf8).base64EncodedString()
+    #expect(ArchitectureOverlaySession.path(fileID: id) == Array("Core/Sources/AtlasCore/New.swift".utf8))
+    #expect(ArchitectureOverlaySession.path(fileID: "untracked:" + Data("../x".utf8).base64EncodedString()) == nil)
+}

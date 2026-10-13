@@ -21,9 +21,11 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
         self.requestedAreaKeys = requestedAreaKeys; self.attention = attention
     }
 
-    /// A review or activity file ID (standard base64 of the raw path), or nil.
+    /// A review or activity file ID (standard base64 of the raw path; review IDs of
+    /// untracked files carry an `untracked:` prefix), or nil.
     public static func path(fileID: String) -> [UInt8]? {
-        guard WorkspaceFileIdentity.isSafeRelativeFileID(fileID), let data = Data(base64Encoded: fileID) else { return nil }
+        let encoded = fileID.hasPrefix("untracked:") ? String(fileID.dropFirst("untracked:".count)) : fileID
+        guard WorkspaceFileIdentity.isSafeRelativeFileID(encoded), let data = Data(base64Encoded: encoded) else { return nil }
         return Array(data)
     }
 
@@ -66,12 +68,14 @@ public struct ArchitectureOverlay: Equatable, Sendable {
     public static func build(_ laidOut: ArchitectureLaidOutScene, projection: ArchitectureProjection,
                              ownership: ArchitectureOwnershipIndex, sessions: [ArchitectureOverlaySession]) -> ArchitectureOverlay {
         let request = laidOut.scene.request
+        // One scope for the whole build: walking ancestors must not rebuild it per owner.
+        let scope = projection.scope(projection.sceneContext(request))
         var nodeByEntity = [String: String]()
         for (node, entity) in laidOut.entityByNode { nodeByEntity[entity] = node }
         var drawnFor = [String: String?]()
         func drawn(_ entity: String) -> String? {
             if let known = drawnFor[entity] { return known }
-            let found = ([entity] + projection.ancestors(of: entity, request: request)).lazy.compactMap { nodeByEntity[$0] }.first
+            let found = ([entity] + scope.ancestors(entity)).lazy.compactMap { nodeByEntity[$0] }.first
             drawnFor[entity] = found
             return found
         }

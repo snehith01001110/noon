@@ -76,6 +76,49 @@ Sessions: the overlay only reads review snapshots, retained observations and
 session records. It touches no session, provider, permission or scope state, and
 the existing session, coordinator and recovery suites are unchanged.
 
+## Review
+
+One light fresh review of `40d40b3` found three majors, all repaired. It
+confirmed:
+- the area-key mapping (it matches the Rust legacy parts and `TaskScope`);
+- deduplicated, order-independent counts;
+- lane placement and leader-line coordinates;
+- read-only safety.
+
+1. **Nested packages got the wrong card, or the header.**
+   - Cause: the SM06.0/SM06.1 runtime `reparent_groups` only moved groups that
+     the repository contained. A package's own root folder nested under a covering
+     directory group kept that group as its container. That affected
+     `packages/element` under `packages` (49 excalidraw groups), and
+     `Runtime/vendor/iso-code` under `Runtime/vendor`.
+   - Effect: changes inside such packages went to the header or to the outer
+     package's card, and their requested areas didn't anchor.
+   - Repair: `reparent_groups` now moves every source group under the deepest
+     package that covers it, whenever that package is deeper than the group's
+     current container. Packages are looked up through an index of package roots
+     by path prefix, which stays linear.
+   - The package focus scenes now contain their own folders too.
+   - Tests:
+     - Rust `nested_package_roots_move_under_their_package`.
+     - Swift `nestedPackagesReceiveTheirOwnFiles`: the excalidraw element file
+       and area, plus the Atlas vendored iso-code and SwiftTerm files.
+   - The four structure fixtures were regenerated from the repaired runtime.
+2. **Untracked new files were dropped.** Review IDs of untracked files carry an
+   `untracked:` prefix, which is now stripped (test
+   `untrackedReviewFileIDsAreFiles`).
+3. **Overlay cost grew with entities × distinct owners.** Each ancestor walk
+   rebuilt the whole scene scope. The overlay now builds the scope once per build.
+   The reviewer measured the same work dropping from 12–748 ms to 0.4–4.4 ms.
+
+After the repairs:
+- Rust 209; clippy clean. Oracles: 17 pass, 1 skipped.
+- Core 201.
+- Cross-process check: 392 identical files. The controller test passes.
+- The Debug build succeeds, and codesign is OK.
+
+The reviewer also noted, without asking for a repair, that port nodes don't draw
+their badge. It stays a limit.
+
 ## Deviation
 
 The plan says to replace membership-page attribution. The map now uses ownership
@@ -90,4 +133,5 @@ feeds three things until SM13 removes the legacy area views:
 - Observed reads and edits count only retained observations, as before.
 - An agent card groups the sessions sharing one anchor (a menu when there are
   several).
+- Port nodes in focus scenes don't draw their badge.
 - User acceptance of the overlay is pending, with SM08's map acceptance.

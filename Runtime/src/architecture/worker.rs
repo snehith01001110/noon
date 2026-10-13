@@ -1759,6 +1759,79 @@ both-b = ["dep:gated"]
     }
 
     #[test]
+    fn nested_package_roots_move_under_their_package() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        // `packages/element` is a package nested under the `packages` folder group.
+        write(
+            "packages/element/package.json",
+            r#"{"name": "@x/element", "main": "index.js"}"#,
+        );
+        for i in 0..4 {
+            write(
+                &format!("packages/element/src/f{i}.ts"),
+                "export const a = 1;\n",
+            );
+            write(&format!("packages/other/g{i}.ts"), "export const b = 1;\n");
+        }
+        let (bytes, _) = publish(&root);
+        let p = validate::decode_publication(&bytes).unwrap();
+        let package = p
+            .entities
+            .iter()
+            .find(|e| e.adapter == "npm" && e.name == "@x/element")
+            .unwrap();
+        let container = |id: &str| {
+            p.relations
+                .iter()
+                .find(|r| r.family == Family::Contains && r.target == id)
+                .map(|r| r.source.clone())
+        };
+        let groups: Vec<&Entity> = p
+            .entities
+            .iter()
+            .filter(|e| e.kind == EntityKind::SourceGroup)
+            .collect();
+        // Every group inside the package reaches it through its containers.
+        let inside: Vec<&&Entity> = groups
+            .iter()
+            .filter(|g| {
+                g.owned_paths.iter().all(|path| {
+                    crate::architecture::text::decode_path(path, false)
+                        .is_ok_and(|raw| raw.starts_with(b"packages/element"))
+                })
+            })
+            .collect();
+        assert!(
+            !inside.is_empty(),
+            "the fixture has groups inside the package"
+        );
+        for group in inside {
+            let mut current = group.id.clone();
+            let mut reached = false;
+            for _ in 0..16 {
+                match container(&current) {
+                    Some(parent) if parent == package.id => {
+                        reached = true;
+                        break;
+                    }
+                    Some(parent) => current = parent,
+                    None => break,
+                }
+            }
+            assert!(
+                reached,
+                "group {} ({:?}) is not under the package",
+                group.name, group.owned_paths
+            );
+        }
+    }
+
+    #[test]
     fn hostile_manifests_never_fail_the_structure_tier() {
         let (_temp, root) = fixture();
         let write = |path: &str, body: &str| {
