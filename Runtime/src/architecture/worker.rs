@@ -1670,6 +1670,95 @@ both-b = ["dep:gated"]
     }
 
     #[test]
+    fn xcode_duplicates_and_product_scans_stay_valid_and_fast() {
+        let (_temp, root) = fixture();
+        let write = |path: &str, body: &str| {
+            assert!(body.len() < 1024 * 1024, "{path}: {}", body.len());
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        };
+        write("web/package.json", r#"{"name": "web", "main": "i.js"}"#);
+        let products: Vec<String> = (0..20)
+            .map(|i| format!(".library(name: \"L{i}\", targets: [\"T\"])"))
+            .collect();
+        write("P/Package.swift", &format!("let package = Package(name: \"P\", products: [{}], targets: [.target(name: \"T\")])\n", products.join(", ")));
+        // A target listed twice (as merges leave it) and a product used twice.
+        write(
+            "App/App.xcodeproj/project.pbxproj",
+            "{ objects = { R = {isa = PBXProject; mainGroup = G; targets = (T1, T1); packageReferences = (L1, L2); }; G = {isa = PBXGroup; children = (); sourceTree = \"<group>\"; }; T1 = {isa = PBXNativeTarget; name = App; productType = \"com.apple.product-type.application\"; buildPhases = (H, H); packageProductDependencies = (U, U); }; H = {isa = PBXShellScriptBuildPhase; name = Gen; outputPaths = (a, b); }; L1 = {isa = XCLocalSwiftPackageReference; relativePath = ../P; }; L2 = {isa = XCLocalSwiftPackageReference; relativePath = ../P; }; U = {isa = XCSwiftPackageProductDependency; productName = L3; }; }; rootObject = R; }",
+        );
+        // 9,000 references to one package and a product dependency listed ~200,000 times.
+        let references: Vec<String> = (0..9_000).map(|i| format!("R{i}")).collect();
+        let mut scan = format!(
+            "{{ objects = {{ P = {{isa = PBXProject; mainGroup = G; targets = (T); packageReferences = ({}); }}; G = {{isa = PBXGroup; children = (); sourceTree = \"<group>\"; }}; U = {{isa = XCSwiftPackageProductDependency; productName = zzz; }}; ",
+            references.join(", ")
+        );
+        for r in &references {
+            scan.push_str(&format!(
+                "{r} = {{isa = XCLocalSwiftPackageReference; relativePath = ../P; }}; "
+            ));
+        }
+        let uses = vec!["U"; (1_000_000 - scan.len() - 200) / 3];
+        scan.push_str(&format!("T = {{isa = PBXNativeTarget; name = Scan; packageProductDependencies = ({}); }}; }}; rootObject = P; }}", uses.join(", ")));
+        write("Scan/Scan.xcodeproj/project.pbxproj", &scan);
+        let started = Instant::now();
+        let (bytes, _) = publish(&root);
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
+        let p = validate::decode_publication(&bytes).unwrap();
+        assert!(
+            p.entities
+                .iter()
+                .any(|e| e.adapter == "npm" && e.name == "web"),
+            "other adapters keep their records"
+        );
+        let app = p
+            .entities
+            .iter()
+            .find(|e| e.adapter == "xcode" && e.name == "App")
+            .unwrap();
+        assert_eq!(
+            p.occurrences
+                .iter()
+                .filter(|o| o.entity_id == app.id)
+                .count(),
+            1
+        );
+        assert!(
+            p.entities
+                .iter()
+                .any(|e| e.adapter == "xcode" && e.name == "Scan"),
+            "the scan project was read: {:?}",
+            p.coverage
+                .iter()
+                .find(|c| c.adapter == "xcode")
+                .map(|c| &c.notes)
+        );
+        assert_eq!(
+            p.entities
+                .iter()
+                .filter(|e| e.adapter == "xcode" && e.name == "Gen")
+                .count(),
+            1
+        );
+        let package = p
+            .entities
+            .iter()
+            .find(|e| e.adapter == "swiftpm" && e.name == "P")
+            .unwrap();
+        assert!(
+            p.relations
+                .iter()
+                .any(|r| r.source == app.id && r.target == package.id),
+            "two references to one directory are not ambiguous"
+        );
+    }
+
+    #[test]
     fn hostile_manifests_never_fail_the_structure_tier() {
         let (_temp, root) = fixture();
         let write = |path: &str, body: &str| {

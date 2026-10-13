@@ -8,8 +8,8 @@ Ticket: [execution plan §SM06.3](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md).
 
 Model: Claude Opus 5.5 / xhigh, Ultracode off; matches the plan's Opus high+ tag.
 
-Branch `sm06-3-swift` is built on SM06.2 (`4ccd3ee`, under review at the time of
-writing). It is developed in the worktree `build/sm06-3-worktree`.
+Branch `sm06-3-swift` is rebased on the repaired SM06.2 (`d40e497`). It is
+developed in the worktree `build/sm06-3-worktree`.
 
 ## Source
 
@@ -80,7 +80,7 @@ document, for example for the Swift validator.
 
 | Check | Result |
 | --- | --- |
-| `cargo test` | 204 passed |
+| `cargo test` | 204 passed (207 after the review repairs) |
 | `cargo clippy -D warnings`, `cargo fmt --check` | Clean |
 | New tests | `swift_and_xcode_declarations_follow_the_oracle_conventions`, `hostile_swift_and_xcode_inputs_stay_fast_and_valid` (2.2 s debug) |
 | Oracle runner, `--ticket SM06.3 --corpus …` | 17 passed, 0 failed, 1 skipped (`raw-paths`: APFS) |
@@ -110,6 +110,43 @@ project and packages, plus a synthetic project and two extra manifests. It cover
 - 5,000 targets;
 - a 5,000-deep parenthesized name;
 - an invalid UTF-8 manifest.
+
+## Review
+
+One light fresh review of `9f46bee` found two majors, both repaired. It checked
+the following and found them sound:
+- panics, recursion and tree-sitter budgets;
+- `detail` byte accounting;
+- the `xcode()` graph parser, which is unchanged;
+- a realistic Xcode 16 project.
+
+1. **A target listed twice wiped every adapter's declarations.**
+   - Cause: the second listing added a duplicate occurrence. Validation then
+     failed, and the publication fell back to no declarations.
+   - Merged projects can leave duplicated list entries like this.
+   - Repairs:
+     - target, phase, product-dependency and target-dependency lists are
+       deduplicated (`Project::unique`);
+     - `Builder::occurrence` adds each occurrence once (in the SM06.2 repair).
+2. **Matching local products by name was quadratic.**
+   - Probe: three crafted 1 MiB projects timed the tier out at 120 s.
+   - Repair:
+     - a product → directory map is built once per project, from the distinct
+       local package directories;
+     - two references to the same directory are no longer ambiguous.
+   - The `detail` for declared outputs now reads only the outputs that fit,
+     about 256 bytes, cut at a character boundary.
+
+New test: `xcode_duplicates_and_product_scans_stay_valid_and_fast`. It covers:
+- a duplicated target, phase and product next to npm and SwiftPM packages;
+- a 1 MiB project with 9,000 references and about 140,000 product uses, which
+  publishes in about 0.3 s in debug.
+
+After the repairs:
+- `cargo test`: 207 passed; clippy and fmt clean.
+- The live suites pass.
+- Corpus oracles at SM06.3: 17 pass, 1 skipped. The Swift validator accepts all
+  17 published documents.
 
 ## Limits
 

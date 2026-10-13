@@ -424,9 +424,15 @@ impl Project {
     fn cite(&self, id: &str) -> Cite<'_> {
         (&self.path, self.spans.get(id).copied())
     }
+    /// The project's targets, each once (merged projects repeat list entries).
     fn targets(&self) -> Vec<&str> {
         let root = self.plist["rootObject"].as_str().unwrap_or("");
-        Self::list(&self.object(root)["targets"]).collect()
+        Self::unique(&self.object(root)["targets"])
+    }
+    /// A list's string entries, each once, in order.
+    fn unique(value: &Value) -> Vec<&str> {
+        let mut seen = BTreeSet::new();
+        Self::list(value).filter(|id| seen.insert(*id)).collect()
     }
 }
 
@@ -585,7 +591,7 @@ impl Xcode {
                 if !b.entity_ids.contains(&owner) {
                     continue;
                 }
-                for phase_id in Project::list(&project.object(target_id)["buildPhases"]) {
+                for phase_id in Project::unique(&project.object(target_id)["buildPhases"]) {
                     let phase = project.object(phase_id);
                     if phase["isa"] != "PBXShellScriptBuildPhase" {
                         continue;
@@ -613,9 +619,25 @@ impl Xcode {
                         None,
                         Some("scripted_build_unresolved"),
                     ) {
-                        let outputs: Vec<&str> = Project::list(&phase["outputPaths"]).collect();
-                        if !outputs.is_empty() {
-                            b.detail(&id, &format!("Declared outputs: {}", outputs.join(", ")));
+                        // Only what fits the 256-byte detail is read.
+                        let mut detail = String::new();
+                        for output in Project::list(&phase["outputPaths"]) {
+                            detail.push_str(if detail.is_empty() {
+                                "Declared outputs: "
+                            } else {
+                                ", "
+                            });
+                            let cut = (0..=output.len().min(300))
+                                .rev()
+                                .find(|i| output.is_char_boundary(*i))
+                                .unwrap_or(0);
+                            detail.push_str(&output[..cut]);
+                            if detail.len() > 256 {
+                                break;
+                            }
+                        }
+                        if !detail.is_empty() {
+                            b.detail(&id, &detail);
                         }
                         b.relation("xcode", Family::Contains, &owner, &id, None, Vec::new());
                     }
@@ -636,28 +658,36 @@ impl Xcode {
                         Some((id, normalize(&join(&project.root, path.as_bytes()))?))
                     })
                     .collect();
+            // Xcode omits `package` for local packages: the product name then picks
+            // the one local package directory that declares it (`None`: ambiguous).
+            let mut by_product: BTreeMap<&str, Option<&Vec<u8>>> = BTreeMap::new();
+            for dir in local.values().collect::<BTreeSet<_>>() {
+                for product in swiftpm
+                    .manifests
+                    .get(dir)
+                    .into_iter()
+                    .flat_map(|m| &m.products)
+                {
+                    by_product
+                        .entry(product.as_str())
+                        .and_modify(|found| {
+                            if *found != Some(dir) {
+                                *found = None;
+                            }
+                        })
+                        .or_insert(Some(dir));
+                }
+            }
             for target_id in project.targets() {
                 let source = xcode_target(&project.path, target_id);
                 let target = project.object(target_id);
-                for dependency_id in Project::list(&target["packageProductDependencies"]) {
+                for dependency_id in Project::unique(&target["packageProductDependencies"]) {
                     let dependency = project.object(dependency_id);
-                    // Xcode omits `package` for local packages: the product name
-                    // then picks the one local package that declares it.
                     let dir = match dependency["package"].as_str() {
                         Some(package) => local.get(package),
-                        None => {
-                            let product = dependency["productName"].as_str().unwrap_or("");
-                            let mut found = local.values().filter(|dir| {
-                                swiftpm
-                                    .manifests
-                                    .get(*dir)
-                                    .is_some_and(|m| m.products.contains(product))
-                            });
-                            match (found.next(), found.next()) {
-                                (Some(dir), None) => Some(dir),
-                                _ => None,
-                            }
-                        }
+                        None => dependency["productName"]
+                            .as_str()
+                            .and_then(|product| by_product.get(product).copied().flatten()),
                     };
                     let Some(dir) = dir else {
                         continue;
@@ -673,7 +703,7 @@ impl Xcode {
                         );
                     }
                 }
-                for dependency_id in Project::list(&target["dependencies"]) {
+                for dependency_id in Project::unique(&target["dependencies"]) {
                     let Some(other) = project.object(dependency_id)["target"].as_str() else {
                         continue;
                     };
