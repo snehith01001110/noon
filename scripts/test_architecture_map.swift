@@ -77,6 +77,15 @@ struct ArchitectureMapFixtures {
                   "a card click selects its entity")
         try check(map.hit(GraphPoint(x: -10_000, y: -10_000), in: blocks, tolerance: 6) == nil, "empty space hits nothing")
 
+        // SM09: the overlay of the current scene puts a change on its owning card.
+        let atlasScene = try requireScene(map, "p-atlas")
+        let core = try unwrap(atlas.entities.first { $0.adapter == "swiftpm" && $0.name == "AtlasCore" && $0.kind == .library }, "AtlasCore")
+        let overlay = try unwrap(map.overlay(projectID: "p-atlas", sessions: [ArchitectureOverlaySession(
+            sessionID: "s1", changedFiles: [Array("Core/Sources/AtlasCore/ArchitectureMap.swift".utf8)])]), "overlay")
+        let coreNode = try unwrap(atlasScene.scene.cards.first { $0.entityID == core.id }?.nodeID, "AtlasCore card")
+        try check(overlay.badges[coreNode]?.changedFiles == 1 && overlay.badges[coreNode]?.sessions == ["s1"], "a change badges its owning card")
+        try check(map.overlay(projectID: "p-unknown", sessions: []) == nil, "no overlay without a scene")
+
         // Find spans projects in the given order.
         let found = map.find("atlas", order: ["p-atlas", "p-fastapi"])
         try check(found.first?.projectID == "p-atlas", "Find lists the first project's matches first")
@@ -109,7 +118,7 @@ struct ArchitectureMapFixtures {
         map.retain(projectIDs: ["p-fastapi"])
         try check(map.laidOut["p-atlas"] == nil && map.navigation["p-atlas"] == nil && map.projection("p-atlas") == nil
                   && map.outlineRows["p-atlas"] == nil, "a removed project is forgotten")
-        print("PASS SM08.2 map controller: outline, navigation, packing, hits, Find, reveal, layout failure and retention")
+        print("PASS SM08.2/SM09 map controller: outline, navigation, packing, hits, overlay, Find, reveal, layout failure and retention")
     }
 
     @MainActor static func requireScene(_ map: ArchitectureMapController, _ project: String) throws -> ArchitectureLaidOutScene {

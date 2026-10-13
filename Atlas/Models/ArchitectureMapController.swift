@@ -43,6 +43,8 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var outlineRows: [String: [ArchitectureOutlineRow]] = [:]
     private(set) var outlineTargets: [String: [String: String]] = [:]
     private(set) var projections: [String: ArchitectureProjection] = [:]
+    /// Path → owner per project, for the agent overlay (SM09).
+    private(set) var ownership: [String: ArchitectureOwnershipIndex] = [:]
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var tokens: [String: Int] = [:]
@@ -69,6 +71,7 @@ final class ArchitectureMapController: ObservableObject {
         for (id, publication) in publications where publicationIDs[id] != publication.publicationID {
             publicationIDs[id] = publication.publicationID
             projections[id] = ArchitectureProjection(publication)
+            ownership[id] = ArchitectureOwnershipIndex(publication)
             var path = navigation[id] ?? ArchitectureMapNavigation(overview: .initialOverview(publication))
             path.reconcile(with: publication)
             navigation[id] = path
@@ -81,7 +84,7 @@ final class ArchitectureMapController: ObservableObject {
         for id in Set(projections.keys).union(navigation.keys).subtracting(projectIDs) {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
-            projections[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
+            projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil
             let layouts = self.layouts
             Task { await layouts.forget(projectID: id) }
@@ -199,6 +202,13 @@ final class ArchitectureMapController: ObservableObject {
         case .group(let node): return scene.group.flatMap { $0.nodeID == node ? .entity(projectID: projectID, entityID: $0.entityID) : nil }
         case .edge(let id): return .mapEdge(projectID: projectID, edgeID: id)
         }
+    }
+
+    /// The agent overlay of a project's current scene: changed and observed files on
+    /// the drawn systems that own them, and each session's anchor (SM09).
+    func overlay(projectID: String, sessions: [ArchitectureOverlaySession]) -> ArchitectureOverlay? {
+        guard let laidOut = laidOut[projectID], let projection = projections[projectID], let ownership = ownership[projectID] else { return nil }
+        return ArchitectureOverlay.build(laidOut, projection: projection, ownership: ownership, sessions: sessions)
     }
 
     /// Find across projects, in project order.

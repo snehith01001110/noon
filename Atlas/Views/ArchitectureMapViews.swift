@@ -31,6 +31,8 @@ struct ArchitectureCardView: View {
     let projectID: String
     let scale: Double
     let selected: Bool
+    /// Agent activity on this system (SM09); drawn over the card, never resizing it.
+    var badge: ArchitectureNodeBadge? = nil
     let enter: () -> Void
     /// Dragging a card pans the map (cards never move).
     let pan: (GraphPoint) -> Void
@@ -50,6 +52,7 @@ struct ArchitectureCardView: View {
                 }
             }
             Text(card.basis).font(.system(size: SceneTypography.basisPointSize)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge) } }
             if !card.markers.isEmpty {
                 HStack(spacing: 4) {
                     ForEach(card.markers.prefix(3), id: \.entityID) { marker in
@@ -100,6 +103,35 @@ struct ArchitectureCardView: View {
     }
 }
 
+/// Agent activity on a system: changed files, observed reads and edits, and the
+/// sessions whose requested context it is.
+struct ArchitectureAgentBadge: View {
+    let badge: ArchitectureNodeBadge
+    var body: some View {
+        HStack(spacing: 4) {
+            if badge.changedFiles > 0 { Label("\(badge.changedFiles)", systemImage: "pencil.line") }
+            if badge.readFiles > 0 || badge.editedFiles > 0 {
+                Label("\(badge.readFiles + badge.editedFiles)", systemImage: badge.editedFiles > 0 ? "pencil" : "eye")
+            }
+            if !badge.requestedBy.isEmpty { Image(systemName: "scope").accessibilityLabel("Requested context") }
+        }
+        .font(.system(size: 10, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2)
+        .foregroundStyle(badge.attention ? AtlasTheme.amber : AtlasTheme.accent)
+        .background(AtlasTheme.background.opacity(0.9), in: Capsule())
+        .help(text).accessibilityElement(children: .ignore).accessibilityLabel(text)
+    }
+
+    var text: String {
+        var parts: [String] = []
+        if badge.changedFiles > 0 { parts.append("\(badge.changedFiles) changed \(badge.changedFiles == 1 ? "file" : "files")") }
+        if badge.readFiles > 0 { parts.append("read \(badge.readFiles)") }
+        if badge.editedFiles > 0 { parts.append("edited \(badge.editedFiles)") }
+        if !badge.requestedBy.isEmpty { parts.append("requested by \(badge.requestedBy.count) \(badge.requestedBy.count == 1 ? "task" : "tasks")") }
+        let sessions = badge.sessions.count
+        return parts.joined(separator: ", ") + (sessions > 0 ? " · \(sessions) \(sessions == 1 ? "agent" : "agents")" : "")
+    }
+}
+
 /// An external system in a focus scene.
 struct ArchitecturePortView: View {
     let port: ArchitectureBoundaryPort
@@ -129,6 +161,8 @@ struct ArchitectureMapHeader: View {
     @EnvironmentObject private var store: AtlasStore
     let projectID: String
     @Binding var collapsed: Set<String>
+    /// Agent activity on files this view doesn't draw (SM09).
+    var outside: ArchitectureNodeBadge? = nil
     let showCoverage: () -> Void
     let fitScene: () -> Void
 
@@ -149,6 +183,9 @@ struct ArchitectureMapHeader: View {
                 }
                 breadcrumbs
                 Spacer(minLength: 4)
+                if let outside, !outside.isEmpty {
+                    ArchitectureAgentBadge(badge: outside).help("Outside this view: \(ArchitectureAgentBadge(badge: outside).text)")
+                }
                 if map.laidOut[projectID]?.fallback == true {
                     Text("Native layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
                         .help("The layout helper couldn’t lay out this view, so Atlas’s built-in layout is shown.")

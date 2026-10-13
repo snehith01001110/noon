@@ -1492,21 +1492,31 @@ impl Python {
     }
 }
 
-/// Moves each top-level source group under the deepest package whose owned path
-/// covers all of the group's paths.
+/// Moves each source group under the deepest package whose owned path covers it,
+/// whenever that package is deeper than the group's current container (the
+/// repository, or a covering directory group). A package's own root folder nested
+/// under a directory group therefore moves under the package, and every folder
+/// inside the package then follows it. Packages are found by walking the group
+/// path's prefixes against an index of package roots, so this stays linear in the
+/// number of groups times path depth.
 pub fn reparent_groups(entities: &[Entity], relations: &mut [Relation], repository_id: &str) {
-    let packages: Vec<(&Entity, Vec<u8>)> = entities
-        .iter()
-        .filter(|e| {
-            matches!(e.kind, EntityKind::Application | EntityKind::Library)
-                && e.owned_paths.len() == 1
-        })
-        .filter_map(|e| {
-            super::text::decode_path(&e.owned_paths[0], true)
-                .ok()
-                .map(|raw| (e, raw))
-        })
-        .collect();
+    // Package root → the package (the smallest ID among packages sharing a root).
+    let mut roots: BTreeMap<Vec<u8>, &Entity> = BTreeMap::new();
+    for e in entities.iter().filter(|e| {
+        matches!(e.kind, EntityKind::Application | EntityKind::Library) && e.owned_paths.len() == 1
+    }) {
+        let Ok(root) = super::text::decode_path(&e.owned_paths[0], true) else {
+            continue;
+        };
+        roots
+            .entry(root)
+            .and_modify(|best| {
+                if e.id < best.id {
+                    *best = e
+                }
+            })
+            .or_insert(e);
+    }
     let groups: BTreeMap<&str, Vec<Vec<u8>>> = entities
         .iter()
         .filter(|e| e.kind == EntityKind::SourceGroup)
@@ -1520,21 +1530,55 @@ pub fn reparent_groups(entities: &[Entity], relations: &mut [Relation], reposito
             )
         })
         .collect();
+    // The deepest package covering every path: candidates are the first path's
+    // prefixes at segment boundaries (and the root), deepest first.
+    let covering = |paths: &[Vec<u8>]| -> Option<(&Entity, usize)> {
+        let first = paths.first()?;
+        let mut cuts: Vec<usize> = first
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == b'/')
+            .map(|(i, _)| i)
+            .collect();
+        cuts.push(first.len());
+        cuts.reverse();
+        cuts.push(0);
+        cuts.into_iter().find_map(|cut| {
+            let root = &first[..cut];
+            let package = roots.get(root)?;
+            paths
+                .iter()
+                .all(|p| owns(root, p))
+                .then_some((*package, root.len()))
+        })
+    };
     for relation in relations.iter_mut() {
-        if relation.family != Family::Contains || relation.source != repository_id {
+        if relation.family != Family::Contains {
             continue;
         }
         let Some(paths) = groups.get(relation.target.as_str()) else {
             continue;
         };
-        let best = packages
-            .iter()
-            .filter(|(_, root)| paths.iter().all(|p| owns(root, p)))
-            .max_by(|a, b| a.1.len().cmp(&b.1.len()).then_with(|| b.0.id.cmp(&a.0.id)));
-        if let Some((package, _)) = best {
-            relation.source = package.id.clone();
-            relation.adapter = "structure".into();
-            relation.id = canonical::relation_id(relation);
+        // How deep the current container is: the repository is shallower than any
+        // package; a group is as deep as its longest path covering the member.
+        let depth: isize = if relation.source == repository_id {
+            -1
+        } else if let Some(container) = groups.get(relation.source.as_str()) {
+            container
+                .iter()
+                .filter(|c| paths.iter().all(|p| owns(c, p)))
+                .map(|c| c.len() as isize)
+                .max()
+                .unwrap_or(isize::MAX)
+        } else {
+            continue; // already under a package or another entity
+        };
+        if let Some((package, root)) = covering(paths) {
+            if root as isize > depth {
+                relation.source = package.id.clone();
+                relation.adapter = "structure".into();
+                relation.id = canonical::relation_id(relation);
+            }
         }
     }
 }

@@ -33,20 +33,60 @@ struct WorkspaceCanvasView: View {
         return ids
     }
     private var blocks: [ArchitectureMapBlock] { map.blocks(order: order, collapsed: collapsed) }
-    /// Agent cards share one lane right of every project.
-    private func agentCardBounds(_ blocks: [ArchitectureMapBlock]) -> [String: GraphRect] {
-        guard let right = blocks.map(\.frame.maxX).max() else { return [:] }
-        let active = Set(mapSessions.map(\.projectID))
-        var result: [String: GraphRect] = [:], nextY = -Double.greatestFiniteMagnitude
-        for block in blocks where active.contains(block.projectID) {
-            let card = GraphRect(origin: GraphPoint(x: right + 28, y: max(block.frame.minY, nextY)), size: GraphSize(width: 240, height: 192))
-            result[block.projectID] = card
-            nextY = card.maxY + 16
+    /// Each shown session's changed and observed files and requested context.
+    private func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
+        let observations = Dictionary(grouping: store.inspections.activity.observations, by: \.sessionID)
+        return mapSessions.filter { $0.projectID == projectID }.map { session in
+            var read: [[UInt8]] = [], edited: [[UInt8]] = []
+            for event in observations[session.id] ?? [] where event.belongs(to: session) {
+                guard let id = event.fileID, let path = ArchitectureOverlaySession.path(fileID: id) else { continue }
+                if event.kind == "read" { read.append(path) } else if event.kind == "edit" { edited.append(path) }
+            }
+            let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
+            let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
+            return ArchitectureOverlaySession(sessionID: session.id, changedFiles: changed, readFiles: read, editedFiles: edited,
+                                              requestedAreaKeys: keys, attention: session.attention)
+        }
+    }
+    private func overlays(_ blocks: [ArchitectureMapBlock]) -> [String: ArchitectureOverlay] {
+        var result = [String: ArchitectureOverlay]()
+        for block in blocks where block.laidOut != nil {
+            if let overlay = map.overlay(projectID: block.projectID, sessions: overlaySessions(block.projectID)) { result[block.projectID] = overlay }
         }
         return result
     }
+
+    /// Session cards: one per project and anchor (the system owning the tasks'
+    /// requested context, else the project), in a lane right of every project at
+    /// the anchor's height, never overlapping the map or each other (SM09).
+    private struct AgentCardPlacement {
+        let id: String
+        let projectID: String
+        let sessionIDs: [String]
+        let rect: GraphRect
+        let anchor: GraphPoint
+    }
+    private func agentCards(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> [AgentCardPlacement] {
+        guard let right = blocks.map(\.frame.maxX).max() else { return [] }
+        var groups: [String: (projectID: String, sessions: [String], anchor: GraphPoint)] = [:]
+        for block in blocks {
+            for session in mapSessions where session.projectID == block.projectID {
+                var anchor = GraphPoint(x: block.frame.maxX, y: block.frame.minY + 22), key = "\(block.projectID)|project"
+                if let node = overlays[block.projectID]?.anchors[session.id], let frame = block.laidOut?.frames[node] {
+                    let world = block.world(frame)
+                    anchor = GraphPoint(x: world.maxX, y: world.minY + 22)
+                    key = "\(block.projectID)|\(node)"
+                }
+                groups[key, default: (block.projectID, [], anchor)].sessions.append(session.id)
+            }
+        }
+        let placed = ArchitectureAgentLane.place(groups.map { (id: $0.key, top: $0.value.anchor.y - 22) }, laneX: right + 28)
+        return groups.compactMap { id, group in
+            placed[id].map { AgentCardPlacement(id: id, projectID: group.projectID, sessionIDs: group.sessions, rect: $0, anchor: group.anchor) }
+        }.sorted { $0.id < $1.id }
+    }
     private func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
-        (blocks.map(\.frame) + Array(agentCardBounds(blocks).values)).reduce(nil) { $0?.union($1) ?? $1 }
+        (blocks.map(\.frame) + agentCards(blocks, overlays(blocks)).map(\.rect)).reduce(nil) { $0?.union($1) ?? $1 }
     }
     private var selectedEntity: (project: String, entity: String)? {
         if case .entity(let project, let entity) = store.workspace.state.selection { return (project, entity) }
@@ -72,15 +112,15 @@ struct WorkspaceCanvasView: View {
     private var canvas: some View {
         GeometryReader { geometry in
             let blocks = self.blocks
-            let agentCards = agentCardBounds(blocks)
+            let overlays = self.overlays(blocks)
+            let agentCards = self.agentCards(blocks, overlays)
             let world = viewport.visibleWorldBounds(viewSize: GraphSize(width: geometry.size.width, height: geometry.size.height))
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
                     for block in blocks { drawBlock(block, in: &context) }
-                    for (id, card) in agentCards {
-                        guard let block = blocks.first(where: { $0.projectID == id }) else { continue }
-                        let start = viewport.viewPoint(from: GraphPoint(x: block.frame.maxX, y: block.frame.minY + 22))
-                        let end = viewport.viewPoint(from: GraphPoint(x: card.minX, y: card.minY + 22))
+                    for card in agentCards {
+                        let start = viewport.viewPoint(from: card.anchor)
+                        let end = viewport.viewPoint(from: GraphPoint(x: card.rect.minX, y: card.rect.minY + 22))
                         var attachment = Path()
                         attachment.move(to: CGPoint(x: start.x, y: start.y)); attachment.addLine(to: CGPoint(x: end.x, y: end.y))
                         context.stroke(attachment, with: .color(AtlasTheme.accent.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
@@ -101,6 +141,7 @@ struct WorkspaceCanvasView: View {
                                 if rect.intersects(world) {
                                     ArchitectureCardView(card: card, projectID: block.projectID, scale: viewport.scale,
                                                          selected: selectedEntity.map { $0.project == block.projectID && $0.entity == card.entityID } ?? false,
+                                                         badge: overlays[block.projectID]?.badges[card.nodeID],
                                                          enter: { enter(block.projectID, card.entityID) },
                                                          pan: { delta in setViewport(viewport.panned(by: delta)) })
                                         .frame(width: rect.size.width, height: rect.size.height)
@@ -126,7 +167,8 @@ struct WorkspaceCanvasView: View {
                     let origin = viewport.viewPoint(from: block.frame.origin)
                     if origin.x < geometry.size.width, origin.y < geometry.size.height,
                        origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, origin.y + 44 > 0 {
-                        ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, showCoverage: { coverageProjectID = block.projectID },
+                        ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
+                                              showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() })
                             .frame(width: max(360, min(block.frame.size.width * viewport.scale, 760)), alignment: .leading)
                             .offset(x: max(8, origin.x), y: origin.y)
@@ -135,12 +177,19 @@ struct WorkspaceCanvasView: View {
                             }
                     }
                 }
-                ForEach(Array(agentCards.keys).sorted(), id: \.self) { id in
-                    if let bounds = agentCards[id] {
-                        agentCard(projectID: id)
-                            .frame(width: bounds.size.width, height: bounds.size.height)
-                            .scaleEffect(viewport.scale, anchor: .topLeading)
-                            .offset(x: viewport.viewPoint(from: bounds.origin).x, y: viewport.viewPoint(from: bounds.origin).y)
+                ForEach(agentCards, id: \.id) { card in
+                    agentCard(projectID: card.projectID, sessionIDs: card.sessionIDs)
+                        .frame(width: card.rect.size.width, height: card.rect.size.height)
+                        .scaleEffect(viewport.scale, anchor: .topLeading)
+                        .offset(x: viewport.viewPoint(from: card.rect.origin).x, y: viewport.viewPoint(from: card.rect.origin).y)
+                }
+                ForEach(blocks, id: \.projectID) { block in
+                    // A focus group's own activity, at its top right.
+                    if let laidOut = block.laidOut, let group = laidOut.scene.group, let frame = laidOut.frames[group.nodeID],
+                       let badge = overlays[block.projectID]?.badges[group.nodeID], !badge.isEmpty {
+                        let rect = block.world(frame)
+                        let point = viewport.viewPoint(from: GraphPoint(x: rect.maxX, y: rect.minY))
+                        ArchitectureAgentBadge(badge: badge).fixedSize().offset(x: point.x - 120, y: point.y + 6).frame(width: 120, alignment: .trailing)
                     }
                 }
                 if store.projects.filter({ !$0.isDemo }).isEmpty {
@@ -323,8 +372,8 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Agent cards
 
-    @ViewBuilder private func agentCard(projectID: String) -> some View {
-        let sessions = mapSessions.filter { $0.projectID == projectID }.sorted {
+    @ViewBuilder private func agentCard(projectID: String, sessionIDs: [String]) -> some View {
+        let sessions = mapSessions.filter { $0.projectID == projectID && sessionIDs.contains($0.id) }.sorted {
             if ($0.id == store.selectedLiveSessionID) != ($1.id == store.selectedLiveSessionID) { return $0.id == store.selectedLiveSessionID }
             if $0.attention != $1.attention { return $0.attention }
             return $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt
