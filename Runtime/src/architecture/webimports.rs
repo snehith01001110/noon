@@ -238,14 +238,22 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             }
         }
     }
-    for diagnostic in analysis.diagnostics.iter().take(MAX_NOTES) {
-        if diagnostic.count == 0 || diagnostic.code == "dependency_analysis_unavailable" {
-            continue;
-        }
+    for diagnostic in analysis
+        .diagnostics
+        .iter()
+        .filter(|d| d.count > 0 && d.code != "dependency_analysis_unavailable")
+        .take(MAX_NOTES)
+    {
+        // This analyzer's time limits are safety limits, not the graph's budgets.
+        let message = if diagnostic.code == "javascript_time_budget" {
+            "Web parsing reached its safety time limit (60 s per scan, 5 s per file).".to_owned()
+        } else {
+            diagnostic.message.clone()
+        };
         b.note(
             ADAPTER,
             &diagnostic.code,
-            format!("{} × {}", diagnostic.count, diagnostic.message),
+            format!("{} × {}", diagnostic.count, message),
             None,
         );
     }

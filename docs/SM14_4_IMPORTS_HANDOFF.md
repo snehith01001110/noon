@@ -85,7 +85,7 @@ documented subset and settings unchanged:
 
 ## Checks
 
-- Rust 271, with tests for owners, citations and several-star globs; clippy
+- Rust 272 (after the repairs), with tests for owners, citations and several-star globs; clippy
   and fmt clean.
 - Oracles at SM14.4: 21 pass, 1 skipped (APFS). Citations: 22 cases OK.
 - The Swift validator accepts 42/42 dumps.
@@ -109,4 +109,49 @@ documented subset and settings unchanged:
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `311249e` found one major, reproduced end to end:
+
+**A referenced project with no `include` or `files` applied to every file in
+the repository.** A root script could resolve that project's `@/*` alias, and
+the result was a false `imports` relation.
+- **The rule:** TypeScript's default `**/*` is relative to the configuration's
+  own directory.
+- **The fix:** `applicable` now limits the default scope to the directory of
+  the configuration that sets it, the leaf of the `extends` chain. The nearest
+  configuration always contains the source, so the dependency graph is
+  unchanged.
+- **Test:** a new resolver test fails without the fix and passes with it.
+
+**Notes also addressed:**
+- **A tracked `.env` whose content was not kept** (the new keep order makes
+  this more likely) now counts as possibly setting any variable for the
+  Python settings check.
+- **The fallback** for a publication over a limit now leaves out the imports
+  first, then the code level, then deployments.
+- **Imports notes** are filtered before the 32-note cap. The time-limit note
+  now states the architecture limits.
+
+**Noted and kept:**
+- **Hostile scope globs and huge workspaces** can take about 10 s on release
+  before the 2M resolution budget binds. That is deterministic, and about 5×
+  under the 60 s safety limit.
+- **Bare third-party imports** in big workspaces spend the resolution budget,
+  which limits coverage but makes no false claims.
+
+**The reviewer confirmed:**
+- the dependency graph's resolver path is unchanged;
+- ownership matches PROTOCOL;
+- citations under every JavaScript line terminator;
+- the `evidence_count` override;
+- determinism;
+- spot-checked oracle facts in excalidraw and taxonomy;
+- node-express-realworld's completeness, by its own grep.
+
+**After the repairs:**
+- Rust 272, clippy clean.
+- Oracles at SM14.4: 21 pass, 1 skipped.
+- The Swift validator accepts 42/42 dumps.
+- The FastAPI output is unchanged apart from its project ID.
+- The worker suite.
+
+CONFIRMATION_PENDING

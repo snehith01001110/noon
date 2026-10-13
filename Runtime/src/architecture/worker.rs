@@ -332,14 +332,28 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
                     .then(|| format!("the publication would be {size} bytes"))
             })
     };
-    let full = extend(
-        structure,
-        vec![deployment.clone(), python, web, node, client, imports],
-        None,
-    );
+    let code = vec![python, web, node, client];
+    let mut sets = vec![deployment.clone()];
+    sets.extend(code.iter().cloned());
+    sets.push(imports);
+    let full = extend(structure, sets, None);
     let Some(reason) = problem(&full) else {
         return Ok(full);
     };
+    // Imports are the most numerous records: leave them out first.
+    let mut sets = vec![deployment.clone()];
+    sets.extend(code);
+    let without_imports = extend(
+        structure,
+        sets,
+        Some((
+            super::webimports::ADAPTER,
+            format!("Imports are not shown: {reason}"),
+        )),
+    );
+    if problem(&without_imports).is_none() {
+        return Ok(without_imports);
+    }
     let without_code = extend(
         structure,
         vec![deployment],

@@ -333,7 +333,17 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
-        Ok(files.unwrap_or(false) || (!excluded && included.unwrap_or(files.is_none())))
+        // With neither `files` nor `include`, TypeScript includes `**/*` under the
+        // configuration's own directory (the leaf of an `extends` chain). The
+        // nearest configuration always contains the source; a referenced project
+        // (solution-style selection) may not.
+        let default_scope = files.is_none()
+            && included.is_none()
+            && p.proof.last().is_some_and(|leaf| {
+                let dir = base(leaf);
+                dir.is_empty() || (source.starts_with(dir) && source.get(dir.len()) == Some(&b'/'))
+            });
+        Ok(files.unwrap_or(false) || (!excluded && included.unwrap_or(default_scope)))
     }
     fn file(&self, path: Vec<u8>) -> Result<Vec<u8>, Failure> {
         match self.files.get(&path) {
@@ -1057,6 +1067,57 @@ fn glob(pattern: &str, path: &str, several: bool) -> Result<bool, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_referenced_project_without_include_covers_only_its_own_directory() {
+        let configs = [
+            (
+                "tsconfig.json",
+                serde_json::json!({"files": [], "references": [{"path": "./app"}]}),
+            ),
+            (
+                "app/tsconfig.json",
+                serde_json::json!({"compilerOptions": {
+                "baseUrl": ".", "moduleResolution": "bundler", "paths": {"@/*": ["src/*"]}}}),
+            ),
+        ];
+        let mut files = BTreeMap::new();
+        let mut parsed = BTreeMap::new();
+        for (path, config) in configs {
+            files.insert(path.as_bytes().to_vec(), "regular");
+            parsed.insert(
+                path.as_bytes().to_vec(),
+                Arc::new(Parsed {
+                    config: Some(config),
+                    ..Parsed::default()
+                }),
+            );
+        }
+        for path in ["app/src/util.ts", "app/src/main.ts", "scripts/build.ts"] {
+            files.insert(path.as_bytes().to_vec(), "regular");
+        }
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        let mut resolver = Resolver::new(&files, &parsed, deadline).with_project_references();
+        // Inside the referenced project, its alias applies.
+        let inside = resolver.resolve(b"app/src/main.ts", "@/util", "import");
+        assert_eq!(
+            inside.ok().map(|r| r.target),
+            Some(b"app/src/util.ts".to_vec())
+        );
+        // Outside it, the project's default `**/*` does not reach: no claim.
+        assert!(resolver
+            .resolve(b"scripts/build.ts", "@/util", "import")
+            .is_err());
+        // Without the architecture mode, references stay unsupported.
+        let mut plain = Resolver::new(&files, &parsed, deadline);
+        assert!(plain
+            .resolve(b"app/src/main.ts", "@/util", "import")
+            .is_ok());
+        assert!(matches!(
+            plain.resolve(b"scripts/build.ts", "@/util", "import"),
+            Err("web_configuration_unsupported")
+        ));
+    }
+
     #[test]
     fn several_stars_in_a_segment_match_only_when_allowed() {
         assert!(glob("**/*.test.*", "src/a/b.test.ts", true).unwrap());
