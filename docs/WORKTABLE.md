@@ -23,7 +23,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 
 ## Now
 
-- **SM08.2 — native map views: complete, integrated `MERGE_SM082` (October 13):**
+- **SM08.2 — native map views: complete, integrated `a33615d` (October 13):**
   - **Canvas:** each project's current scene (overview or focus) is laid out by
     the helper with native fallback, then drawn natively:
     - cards with previews, markers and "+N more"; ports; focus groups;
