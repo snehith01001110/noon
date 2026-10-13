@@ -198,7 +198,8 @@ pub fn records(
     Ok(reply)
 }
 
-/// The scene context: the given one, or the entity's home context.
+/// The scene context: the given one, or the entity's home context, or none (the
+/// whole repository).
 fn scene_context<'a>(
     p: &'a Publication,
     entity: &'a Entity,
@@ -232,13 +233,17 @@ pub fn children(
         occurrences.entry(o.entity_id.as_str()).or_default().push(o);
     }
     // In scope: entities with an occurrence in the scene context; otherwise
-    // unhomed entities, or entities homed in the scene context.
-    let in_scope = |id: &str| match occurrences.get(id) {
-        None => entities[id]
-            .context_id
-            .as_deref()
-            .is_none_or(|home| scene == Some(home)),
-        Some(list) => scene.is_some_and(|scene| list.iter().any(|o| o.context_id == scene)),
+    // unhomed entities, or entities homed in the scene context. With no scene
+    // context, the whole repository (PROTOCOL "Context scope").
+    let in_scope = |id: &str| {
+        scene.is_none()
+            || match occurrences.get(id) {
+                None => entities[id]
+                    .context_id
+                    .as_deref()
+                    .is_none_or(|home| scene == Some(home)),
+                Some(list) => scene.is_some_and(|scene| list.iter().any(|o| o.context_id == scene)),
+            }
     };
     let container: BTreeMap<&str, &str> = p
         .relations
@@ -627,6 +632,23 @@ mod tests {
         )
         .unwrap();
         assert!(!ids(&deploy, "entities").contains(&"compose:aG9tZWQ".to_owned()));
+    }
+
+    #[test]
+    fn no_scene_context_is_the_whole_repository() {
+        let mut p = base();
+        let repository = "structure:cmVwb3NpdG9yeQ";
+        let group = "structure:ZGlyOmJhY2tlbmQ";
+        // A contained child that occurs in some context is still a child when no
+        // context resolves (the repository is unhomed).
+        p.occurrences.push(Occurrence {
+            id: "occurrence:test".into(),
+            entity_id: group.into(),
+            context_id: "compose:ZGVmYXVsdA".into(),
+            parent_entity_id: None,
+        });
+        let whole = children(&p, repository, None, None, 50).unwrap();
+        assert!(ids(&whole, "entities").contains(&group.to_owned()));
     }
 
     #[test]
