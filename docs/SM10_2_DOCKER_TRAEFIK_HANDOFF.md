@@ -127,8 +127,28 @@ Below major, also fixed:
   (`$((1<<2))` no longer swallows later stages).
 - Context sources clamp `..` at the context root.
 
+**Confirmation round 1** (`2dfb52b`): M1, M2b, M2c, M3 and M4 were confirmed
+fixed. The reviewer measured:
+- 1,000 distinct contexts at 0.6 s;
+- 170k heredocs at 4.9 ms;
+- the note probe at 42 MB, down from 703 MB.
+
+It also confirmed that the note cap cannot produce an invalid coverage record.
+
+One major remained (M2a): the `.dockerignore` charge counted segments, but the
+cost grows with bytes. One 3,900-byte segment against 512 long rules took about
+13.5 s per run while the charge was barely touched.
+- Repairs:
+  - An image path with a segment over 255 bytes (longer than any file name) is
+    never mapped.
+  - Each rule is now charged pattern bytes × path bytes × depth, an upper
+    bound on its matching work, against a 2-billion budget (well under a
+    second).
+  - The claim for a destination that is not known statically now says why.
+- Test: `long_segments_and_wide_ignore_rules_stay_bounded` (0.35 s debug).
+
 After the repairs:
-- Rust 234; clippy clean.
+- Rust 235; clippy clean.
 - Oracles: 17 pass.
 - The Swift validator accepts 34/34 dumps.
 - The FastAPI fixture is record-identical.

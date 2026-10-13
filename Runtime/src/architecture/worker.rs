@@ -2399,6 +2399,38 @@ both-b = ["dep:gated"]
     }
 
     #[test]
+    fn long_segments_and_wide_ignore_rules_stay_bounded() {
+        // A 3,900-byte segment is never mapped; 250-byte segments under 512
+        // 256-byte rules spend the matching budget instead of minutes.
+        let long = "a".repeat(3_900);
+        let wide = vec!["b".repeat(250); 15].join("/");
+        let mut dockerfile =
+            format!("FROM base AS s\nRUN x\nFROM base\nCOPY . /\nWORKDIR /{long}\n");
+        for i in 0..32 {
+            dockerfile.push_str(&format!(
+                "COPY --from=s /o x{i}\nCOPY --from=s /o /{wide}/y{i}\n"
+            ));
+        }
+        let ignore: String = (0..512)
+            .map(|i| format!("*{}c{i}\n", "a".repeat(250)))
+            .collect();
+        let started = Instant::now();
+        let p = full_tier(&[
+            ("compose.yml", b"services:\n  app:\n    build: .\n"),
+            ("Dockerfile", dockerfile.as_bytes()),
+            (".dockerignore", ignore.as_bytes()),
+        ]);
+        let elapsed = started.elapsed();
+        assert!(elapsed < Duration::from_secs(60), "{elapsed:?}");
+        // Labels are bounded to 256 bytes, so equal relations merge; the
+        // packaging itself is still claimed.
+        assert!(p.relations.iter().any(|r| r.family == Family::Packages));
+        assert!(compose_notes(&p)
+            .iter()
+            .any(|n| n.message.contains("matching budget is spent")));
+    }
+
+    #[test]
     fn hostile_builds_and_labels_stay_fast() {
         // One flow-style line holding hundreds of services that share one build, and
         // a Dockerfile with every stage copying from every earlier one.
@@ -2417,7 +2449,8 @@ both-b = ["dep:gated"]
             }
         }
         dockerfile.push_str("COPY . /app\n");
-        // Deep packaged paths against many .dockerignore rules stay bounded.
+        // Deep packaged paths, and one very long segment, against many
+        // .dockerignore rules stay bounded.
         let deep = vec!["d"; 1000].join("/");
         for stage in 0..32 {
             dockerfile.push_str(&format!("COPY --from=s{stage} /o /app/{deep}\n"));

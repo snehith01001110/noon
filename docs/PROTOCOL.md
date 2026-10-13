@@ -1111,8 +1111,9 @@ location; claims live in proof steps.
     `WORKDIR`. The claim also gives the source path that destination holds
     through the built stage's own `COPY`s from the context: path arithmetic,
     honoring `.dockerignore`. Context sources stay inside the context, `ADD` is
-    never mapped, and mapping is bounded (256 copies, 64-segment paths, a
-    matching budget, 64 distinct builds).
+    never mapped, and mapping is bounded: 256 copies, 64-segment paths with
+    segments of at most 255 bytes, a byte-charged matching budget, and 64
+    distinct builds.
   - **Opaque steps:** a stage with `RUN` gets a `scripted_build_unresolved`
     note.
   - **Not analyzed, with a note:** a build outside the repository, an

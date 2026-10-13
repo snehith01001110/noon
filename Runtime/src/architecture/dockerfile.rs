@@ -379,8 +379,9 @@ pub fn ignored(rules: &[String], path: &[u8]) -> bool {
     ignored_within(rules, path, &mut |_| true).unwrap_or(false)
 }
 
-/// [`ignored`], charging each match its pattern × path segments; None once
-/// `charge` refuses.
+/// [`ignored`], charging each rule an upper bound of its matching work
+/// (pattern bytes × path bytes × depth, since every parent prefix is tried);
+/// None once `charge` refuses.
 pub fn ignored_within(
     rules: &[String],
     path: &[u8],
@@ -397,9 +398,8 @@ pub fn ignored_within(
         if pattern.is_empty() {
             continue;
         }
-        let segments = pattern.split('/').count() as u64;
         // A rule matches the path or any of its parents.
-        if !charge((segments + 1) * (depth + 1) * depth) {
+        if !charge((pattern.len() as u64 + 1) * (path.len() as u64 + 1) * depth) {
             return None;
         }
         let mut matched = false;

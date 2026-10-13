@@ -1400,8 +1400,11 @@ const MAX_IMAGE_PATH: usize = 4096;
 const MAX_IMAGE_DEPTH: usize = 64;
 /// Distinct image analyses per publication.
 const MAX_IMAGES: usize = 64;
-/// `.dockerignore` matching work per publication (pattern × path segments).
-const MAPPING_WORK: u64 = 20_000_000;
+/// `.dockerignore` matching work per publication, in byte comparisons (an upper
+/// bound; well under a second of matching).
+const MAPPING_WORK: u64 = 2_000_000_000;
+/// No file name is longer; a longer image path segment is never mapped.
+const MAX_SEGMENT: usize = 255;
 
 /// A source inside the build context. BuildKit keeps sources inside it, so `..`
 /// stops at the context root.
@@ -1459,7 +1462,10 @@ fn source_path(
     rules: &[String],
     image: &str,
 ) -> Option<Vec<u8>> {
-    if image.len() > MAX_IMAGE_PATH || image.split('/').count() > MAX_IMAGE_DEPTH {
+    if image.len() > MAX_IMAGE_PATH
+        || image.split('/').count() > MAX_IMAGE_DEPTH
+        || image.split('/').any(|segment| segment.len() > MAX_SEGMENT)
+    {
         return None;
     }
     for copy in copies {
@@ -1770,7 +1776,7 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
                 display(m)
             ),
             (Some(d), None) => format!("copies stage {from_name} to {d}"),
-            (None, _) => format!("copies stage {from_name} to an interpolated path"),
+            (None, _) => format!("copies stage {from_name} to a path not known statically (an interpolated or relative destination under an unknown working directory)"),
         };
         let (copy_path, copy_span) = reader.cite_in(&path, copy.at);
         let (stage_path, stage_span) = reader.cite_in(&path, parsed.stages[*earlier].at);
