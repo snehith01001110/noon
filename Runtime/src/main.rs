@@ -1,4 +1,7 @@
 mod activity;
+// Consumed by the analysis worker (SM04) and the publication methods (SM05).
+#[cfg_attr(not(test), allow(dead_code))]
+mod architecture;
 mod code_map;
 mod codex;
 mod database;

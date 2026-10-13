@@ -646,3 +646,610 @@ The immutable request precedes a durable Deleting marker; successful completion
 is recorded separately. A missing path alone is not success. Core holds the
 session/wire reservation on a soft timeout and leaves terminal controls alive.
 See [R1 handoff](R1_CLEANUP_HANDOFF.md) for tests and review/acceptance limits.
+
+## Architecture map v1 (SM03 contract)
+
+Frozen by systems-map ticket SM03
+([plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) §3.1–§3.6). It was revised before
+implementation after a fresh three-lens design review (downstream consumers,
+semantic expressiveness, determinism and parity).
+
+This section fixes:
+- method and worker field names;
+- records, identifiers, paths and text rules;
+- canonical bytes and hashes;
+- validation order and error codes.
+
+`Runtime/src/architecture/` (Rust) and
+`Core/Sources/AtlasCore/ArchitectureProtocol.swift` (Swift) implement it.
+Shared vectors in `Runtime/fixtures/architecture/vectors/` prove that both accept
+and reject the same documents with the same code.
+
+**Status:** the runtime does **not** yet advertise or serve `architecture_map_v1`.
+SM04 writes publications, and SM05 adds the methods and the capability.
+
+**Versioning:**
+- Adding any enum value, field or method bumps `schema_version` or the
+  capability.
+- Persisted publications and caches of an older `schema_version` are discarded
+  and recomputed, never decoded leniently.
+
+### Capability and methods
+
+`hello.capabilities` adds `architecture_map_v1` once SM05 lands. Methods take the
+project ID as `id` and refuse unknown parameters.
+
+**Timeouts and lanes:**
+- The Swift client gives every method a local, non-fatal timeout. A slow or
+  failed architecture call never closes the runtime connection or a session.
+- `refresh`, `read`, `records` and `children` read memory. They use their own
+  client bound of four in-flight requests.
+- `evidence` re-reads a file. It uses the existing two-slot inspection
+  reservation and lane with SM00 semantics.
+
+**Replies** stay at or under **1 MiB**. A `limit` is a maximum: the server may
+return fewer items to stay under the cap. A `cursor` is opaque and bound to its
+`publication_id`.
+
+| Method | Parameters | Result |
+| --- | --- | --- |
+| `project.architecture.refresh` | `id` | `{generation, job}`. Idempotent: while a generation is queued, a refresh returns it. |
+| `project.architecture.read` | `id` | `{structure?, full?, job}`. Each present tier is a Publication header (every field except the record arrays). |
+| `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
+| `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. Returns the `contains` children of the entity, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`). This is for focus scenes. |
+| `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–50) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
+
+**Default tier:** the default is `full` if its generation is at or above the
+structure tier's, and `structure` otherwise. `records`, `children` and `evidence`
+accept the `publication_id` of either retained tier.
+
+**Method errors:** `no_publication`, `stale_publication`, `invalid_cursor`,
+`unknown_entity`, `unknown_relation`.
+
+**Job:** `{generation, state, tier_running?, reason?}`.
+- `state` is one of `idle`, `queued`, `running`, `retrying`, `failed`.
+- `reason` is one of `repository_changing`, `timeout`, `worker_failed`,
+  `invalid_output`, `superseded`, `budget_exceeded`.
+- `generation` increases per project across restarts and is persisted with the
+  publications.
+
+**Evidence re-reads** walk from the repository root descriptor with `openat` and
+`O_NOFOLLOW` on every component. They accept only regular files of bounded size,
+still admitted by the current inventory. A path component equal to `.git` (ASCII
+case-insensitive) is refused.
+- `stale: true` means the file no longer matches `digest`, or is no longer
+  readable as described above; `excerpt` is then absent.
+- `excerpt` is the lossy UTF-8 text of the byte range, cut on a scalar boundary
+  at 4 KiB (with `truncated`) and redacted by the **excerpt transform**:
+  - the value of `KEY=V`, `KEY: V` or `"KEY": "V"` becomes `<redacted>` when the
+    key is sensitive (see Redaction);
+  - URL userinfo is removed;
+  - sensitive query values are dropped;
+  - PEM blocks are removed.
+- Files named `.env` or `.env.*` and `*.pem`/`*.key` show keys only.
+- Excerpts are never persisted.
+
+### Worker files (SM04)
+
+The one-shot worker (`atlas-runtime analyze`) reads one JSON line:
+`{project_id, generation, root, common, repository_identity, profile, output_dir, cache_dir, deadline_ms}`.
+- It writes each tier as one Publication document,
+  `<output_dir>/<generation>.<tier>.json`: a 64-hex SHA-256 of the body, a
+  newline, then the canonical bytes. The write is tmp + rename + fsync.
+- It prints at most one status line per tier, structure first:
+  `{tier, status, output, sha256, head, index_sha256, stats}`.
+- It applies a deterministic canonical-byte budget (48 MiB per tier). It omits
+  records in canonical omission order and adds a `budget_omitted` coverage note,
+  so an over-limit publication is never produced.
+
+### Publication
+
+One complete, immutable result for one project and one tier. Every record array
+is required, may be empty and is in canonical order.
+
+| Field | Type |
+| --- | --- |
+| `schema` | `"atlas.architecture-publication"` |
+| `schema_version` | `1` |
+| `project_id` | Lowercase hyphenated UUID (36 bytes). Envelope only. |
+| `generation` | Integer. Envelope only. |
+| `tier` | `structure` (inventory, declarations, fallback source groups) or `full` |
+| `profile` | `{id, version}`. The analysis profile (budgets, admission bounds). `id` uses the adapter-ID grammar. |
+| `input_fingerprint` | `sha256:` + 64 lowercase hex. Covers admitted path bytes, kind/content digests, repository-local ignore inputs and the profile. Envelope only, a cache key. Reusing a publication requires equal `(input_fingerprint, profile, adapters, schema_version, tier)`. |
+| `semantic_revision` | `sha256:` + hex, recomputed and checked |
+| `publication_id` | `sha256:` + hex, recomputed and checked. Stores and caches key by `(project_id, publication_id)`. |
+| `adapters` | `[{id, version}]`. Must include `atlas`, the core analyzer (resolution, binding, ownership). An adapter may own no records (for example `catalog`). |
+| `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences` | Record arrays |
+
+A `structure` publication may contain only these relation families: `contains`,
+`builds`, `packages`, `imports`, `references` and `starts_after`. Any other
+family is `tier_violation`.
+
+### Records
+
+**Entity** `{id, kind, name, adapter, owned_paths, proof, evidence_count, context_id?, detail?, reference?, technology?, unresolved?, legacy_area_key?}`
+
+`kind` is one of:
+
+| Kind | Meaning |
+| --- | --- |
+| `repository` | The repository itself. Exactly one per publication. |
+| `source_group` | A fallback source group (SM06.0) |
+| `application` | A deployable or runnable unit: an app target, a service, a binary |
+| `library` | A package or library |
+| `component` | A part of an application: a router, a module, an engine |
+| `interface` | An API surface, such as a gRPC service or HTTP routes |
+| `setting` | A named configuration input: a settings field, an env entry, a config field |
+| `datastore` | A database or other store |
+| `channel` | A message channel, for publish/receive |
+| `external_endpoint` | An endpoint outside the repository |
+| `ingress` | A published host port or proxy entrypoint. The name is its symbolic binding, for example `80:80`, `${PORT:-80}:80` or `entrypoint http :80`. There is no invented "User" actor. |
+| `build_step` | An opaque script, phase or Dockerfile `RUN`, never analyzed |
+
+Deployment and workspace groupings (a Compose project, a Kustomization, a
+Skaffold config, a virtual Cargo workspace) are **Contexts, not entities**. Their
+members are placed by occurrences, so FastAPI's six services stay six systems.
+
+Entity fields:
+- **`owned_paths`:** repository-relative paths the entity owns, with prefix
+  semantics: a path owns itself and everything below `path/`. At most 256, sorted
+  by raw bytes and unique.
+  - They may be empty for kinds without source: `datastore`, `channel`,
+    `external_endpoint`, `ingress`, `setting`, `interface`, `build_step`.
+  - The repository entity owns the root `""`.
+- **Ownership:** the owner of a file is the entity whose matching owned path is
+  longest in raw bytes. On equal length, any other kind beats `source_group`,
+  which beats `repository`. Then the byte-smallest `id` wins. Ownership is total
+  because the repository owns the root.
+  - Scene attribution (SM07, SM09) uses the owner's nearest ancestor that is
+    visible in the scene.
+- **`proof`:** the ordered declaration sites, `[{evidence_id, claim?}]`. At most
+  64, unique by `evidence_id`, in proof order.
+  - Required, non-empty, except for `repository` and `source_group`.
+  - `evidence_count` ≥ `len(proof)` is the total number of sites, for when `proof`
+    is truncated.
+- **`context_id`:** the home context, for context-declared entities such as
+  Compose services, Kubernetes objects and ingress. Entities declared by code or
+  packages have none.
+  - A homed entity's occurrences use only its home context.
+  - A relation with `context_id` C may join only entities homed in C, or unhomed
+    entities.
+  - `contains` between two homed entities stays within one home context.
+  - A violation is `context_mismatch`. Separate projects and contexts therefore
+    never match by name or port.
+- **Display fields:**
+  - `detail`: basis line, 1–256 bytes.
+  - `reference`: the declared image or package reference when the catalog does
+    not list it, 1–256 bytes.
+  - `technology`: `{id, label, basis: {kind, key}}`. `id` matches
+    `[a-z0-9][a-z0-9_.-]{0,63}`, and `label` is 1–64 bytes.
+    `basis.kind` is `image_repository` or `package`, and `key` is the exact
+    repository or package name, for example `postgres` for `postgres:18`.
+- **`unresolved`:** a code in the note-code grammar, for example
+  `unresolved_destination`, `ambiguous_host` or `scripted_build_unresolved`.
+  Allowed on `interface`, `external_endpoint`, `ingress`, `setting` and
+  `build_step`.
+- **`legacy_area_key`:** only on `source_group`. It is `dir:` or
+  `module-family:` followed by `[A-Za-z0-9_-]{1,4000}`, without the project
+  segment.
+  - The legacy area ID is rebuilt as `<prefix>:<project_id>:<suffix>`.
+  - `logical:` keys come only from user configuration with random UUIDs. They are
+    never produced: SM06.0 calls `discover` with an empty configuration.
+
+**Relation** `{id, family, source, target, adapter, proof, evidence_count, context_id?, label?, protocol?, conditions}`
+
+Direction and roles are frozen:
+
+| Family | Source → target | Claim (plan §3.1) |
+| --- | --- | --- |
+| `contains` | container → member | Declared containment (target membership, workspace member, registration tree). No `context_id`, no conditions; per-context parentage uses occurrences. |
+| `builds` | builder (target, stage, `build_step`) → built item | Declared construction; never a successful build |
+| `packages` | packager (image, bundle) → packaged item | Declared packaging |
+| `imports` | importing source → imported | A source-level import statement |
+| `references` | declaring manifest owner → referenced | A manifest or build declaration (Cargo path dependency, npm `workspace:`, SwiftPM path, Xcode local package) |
+| `registers` | registrar → registered | Resolved framework registration |
+| `serves` | server → served content or interface | Resolved serving, with path |
+| `routes` | router or `ingress` → destination | Proxy, ingress or Service-selector rule |
+| `configured_endpoint` | configured consumer → destination | An explicit address in a named context; not traffic |
+| `calls` | caller → callee interface | A resolved call site; existence, not reachability |
+| `reads` / `writes` | actor → store | An operation plus a proven receiver-to-store binding |
+| `publishes` | producer → channel | |
+| `receives` | channel → consumer | |
+| `starts_after` | dependent → prerequisite | Deployment ordering only. A `depends_on` condition such as `service_healthy` goes in `label`, not `conditions`. |
+| `launches` | launching code → launched executable | A process launch (for example `Bundle.url(forAuxiliaryExecutable:)` plus `Process`) |
+| `binds` | consuming code identity → configuration provider | Settings field ↔ environment entry; label is the key name |
+
+- `source` and `target` are entity IDs; a `contains` relation never has the same
+  entity as both. `contains` relations form a forest:
+  - each entity has at most one container;
+  - there are no cycles;
+  - the repository may contain only `source_group` entities;
+  - a `source_group`'s container is the repository or an entity whose owned paths
+    cover all of the group's paths. A violation is `ownership_containment`.
+- **Text fields:**
+  - `label`: arrow text, 1–256 bytes, redacted. It carries the key, rule or path,
+    for example `DATABASE_URL`, ``Host(`${DOMAIN:-localhost}`)``, `/api/v1`,
+    `workspace:`.
+  - `protocol`: the wire protocol, matching `[a-z][a-z0-9+.-]{0,31}`.
+  - Producers never put line or byte positions in semantic text.
+- **`conditions`:** a **conjunction** of at most 16 entries, sorted by canonical
+  bytes and unique. A condition is `{kind, subject, value?, negated}`.
+
+  | `kind` | `subject` |
+  | --- | --- |
+  | `environment_equals` | An environment variable name `[A-Za-z_][A-Za-z0-9_]{0,127}`; requires `value` (0–256 bytes) |
+  | `profile_active` | A profile name |
+  | `feature_enabled` | `<package>/<feature>`, for example `ripgrep/unstable-index` |
+  | `target_matches` | cfg text, for example `cfg(windows)` |
+  | `build_scope` | `dev`, `build` or `test` |
+  | `expression` | Unanalyzed condition text |
+
+  - `value` is forbidden except on `environment_equals`. Text is 1–256 bytes
+    except `value`, and stays symbolic, never a substituted value.
+  - **Incompatible conditions** (`incompatible_conditions`):
+    - a condition together with its exact negation;
+    - two non-negated `environment_equals` on the same subject with different
+      values.
+  - An `environment_equals` whose subject is sensitive (see Redaction) is
+    `unredacted_credential`.
+  - Aggregation (SM07) merges only relations with byte-identical canonical
+    conditions, family, direction and protocol. `expression` conditions are
+    never treated as exclusive.
+- **Context:** `routes`, `configured_endpoint` and `starts_after` require
+  `context_id`.
+- **`proof`:** as for entities, in proof order: SM16's chain runs from the env
+  value, through the Service selector and Skaffold context, to the server
+  registration. Required and non-empty for every family except `contains`.
+  `evidence_count` ≥ `len(proof)`.
+
+**Evidence** `{id, path, digest, start, end, line_start, line_end}` is a pure
+location; claims live in proof steps.
+- `path` is a repository-relative path, never the root. `digest` is `sha256:` +
+  hex of the full file content.
+- `[start, end)` is a byte range with `start < end`. As the one exception,
+  path-only evidence for an existence claim such as an empty marker file is
+  `start = end = 0` with `line_start = line_end = 1`.
+- `line_start` = 1 + the number of LF bytes in `[0, start)`. `line_end` = 1 + the
+  number of LF bytes in `[0, max(start, end − 1))`. Lines are informational and
+  checked only for `line_start ≤ line_end`.
+
+**Context** `{id, kind, name, adapter, inputs, is_default, profiles, parent_id?, instantiated_by?}`
+- `kind` is one of `compose`, `kubernetes`, `kustomize`, `skaffold`, `cargo`,
+  `swiftpm`, `xcode`, `npm`, `python`, `go`, `dockerfile`, `traefik`.
+- `inputs` are paths in declared merge order: not sorted, unique, at most 64.
+  For example, Compose's default context is the first of `compose.yaml`,
+  `compose.yml`, `docker-compose.yaml` and `docker-compose.yml`, then its
+  `*.override.*`. Other Compose files are separate, unpaired contexts.
+- `profiles` are active profile names, matching `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`.
+  At most 16, sorted and unique. The default context has none.
+- `parent_id` nests contexts, for example Skaffold → Kustomize. It must be
+  acyclic and resolve.
+- `instantiated_by` is the entity whose declaration evaluates this context, for
+  example the Compose service whose `build:` uses a Dockerfile, with its build
+  args.
+- At most one `is_default` per `(kind, parent_id)`. A second default is
+  `invalid_value`.
+
+**Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
+- `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
+- `notes` hold at most 64 entries and are unique. Each is
+  `{code, message, path?, subject_id?, evidence_ids}`:
+  - `code` matches `[a-z][a-z0-9_]{0,63}`. Examples: `unresolved_destination`,
+    `excluded_input`, `ignore_rule_repository_local`,
+    `scripted_build_unresolved`, `unanalyzed_transformation`,
+    `unsupported_construct`, `budget_omitted`, `evidence_truncated`,
+    `owned_paths_truncated`.
+  - `message` is 1–512 bytes.
+  - `subject_id` is an entity or relation ID, which must resolve.
+  - `evidence_ids` hold at most 16, sorted and unique.
+  - Notes sort by `(code, message, path, subject_id)` in raw bytes, an absent
+    field sorting first.
+- `omitted_notes` counts notes past the 64.
+
+**Occurrence** `{id, entity_id, context_id, parent_entity_id?}` places an entity in
+a context, optionally under a parent.
+- There is at most one occurrence per `(entity_id, context_id)`.
+- The parent must have an occurrence in the same context. Parent links form a
+  forest within each context.
+- An entity with no occurrence is context-independent. SM07 chooses which
+  occurrence a scene shows.
+
+**Selection rules for SM07 (frozen here, no role field):**
+- **Systems:** the entities of kinds `application`, `library`, `datastore`,
+  `channel`, `external_endpoint` and `ingress` that have no ancestor of those
+  kinds. Ancestry follows `contains`, then the occurrence parent. If there are
+  none, the system is the repository.
+- **Previews** rank a system's children as follows:
+  1. targets of a `registers`, `serves` or `builds` relation from the system;
+  2. children with a relation that crosses the system's boundary;
+  3. then by `id`.
+
+  A name is never a role.
+
+### Identifiers, paths and text
+
+**Adapter IDs** match `[a-z][a-z0-9_]{0,31}`. For example: `atlas`, `structure`,
+`compose`, `dockerfile`, `traefik`, `cargo`, `swiftpm`, `xcode`, `npm`, `python`,
+`fastapi`, `binding`, `catalog`.
+- `relation`, `evidence`, `coverage` and `occurrence` are reserved.
+- `adapters` are sorted by `id`. Every record's `adapter` must be listed. `version`
+  is 1–65,535.
+
+**Entity and context IDs** are adapter-defined stable keys `<adapter>:<local>`:
+- `<adapter>` equals the record's `adapter`;
+- `<local>` matches `[A-Za-z0-9_.:-]+`;
+- at most 4,096 bytes;
+- repository-relative, never containing a project UUID or an absolute path.
+
+Byte-safe parts are unpadded base64url of redacted text. Adapters switch to a
+hashed local part when the key would pass the budget. IDs compare by bytes.
+Nothing may reference another publication's ID without its `publication_id`.
+
+**Derived IDs** are recomputed by both validators; a mismatch is
+`derived_id_mismatch`. `H(tag, f…)` is the lowercase hex SHA-256 over, for the tag
+and then each field, an 8-byte big-endian byte length followed by the UTF-8
+bytes. An absent optional field is encoded as zero length, which is distinct
+because present text is never empty.
+- Relation `id` = `relation:` + `H("atlas.relation.v1", adapter, family, source, target, context_id, label, protocol, canonical(conditions))`. Independent proofs by different adapters stay separate records.
+- Evidence `id` = `evidence:` + `H("atlas.evidence.v1", path, digest, start, end)`, where `path` is the encoded form and integers are minimal decimal ASCII.
+- Coverage `id` = `coverage:` + `H("atlas.coverage.v1", adapter, entity_id)`.
+- Occurrence `id` = `occurrence:` + `H("atlas.occurrence.v1", entity_id, context_id)`.
+
+**Paths** are unpadded base64url (RFC 4648 §5) of the raw bytes, in canonical
+encoding: no padding, no trailing nonzero bits, no `+` or `/`. Raw paths:
+- are 1–4,096 bytes;
+- contain no NUL;
+- do not start with `/`;
+- have no empty, `.` or `..` component;
+- have no component equal to `.git`, ASCII case-insensitive.
+
+The root `""` is allowed only in the repository's `owned_paths`. Paths sort and
+compare as raw bytes, and ownership tests `file == p || file starts with p + "/"`
+on bytes.
+
+**Text** rules apply to names, labels, details, references, technology labels,
+claims, messages, subjects and values:
+- **Forbidden scalars:** U+0000–001F, U+007F–009F, U+2028, U+2029, U+202A–202E and
+  U+2066–2069. These are explicit ranges, not category lookups.
+- The first and last byte is not `0x20`.
+- Present text is never empty, except `value`. Names are 1–256 bytes.
+- All equality, uniqueness, sorting and prefix tests use UTF-8 or raw bytes, never
+  Unicode canonical equivalence.
+
+Producers turn raw names into text with `sanitize_text(bytes, limit)`:
+1. lossy UTF-8, replacing each maximal invalid subpart with U+FFFD;
+2. forbidden scalars become U+FFFD;
+3. strip U+0020 at both ends;
+4. an empty result becomes U+FFFD;
+5. truncate at the last scalar boundary within the limit.
+
+**Redaction** is checked in every text field; a match is `unredacted_credential`.
+Producers apply `redact(text)` first. All scanning is on bytes, and "whitespace"
+means space, tab, LF or CR.
+
+- **URL userinfo.** After each `://`, the authority runs to the first `/`, `?`,
+  `#` or whitespace. A `${…}` span (nested braces counted) is skipped as opaque
+  while scanning. If the authority contains an `@` outside such spans, everything
+  from its start through its last such `@` is userinfo. Username-only userinfo
+  counts. `redact` removes it.
+- **Sensitive query values.** After each `?`, `&`, `#` or `;`, the name runs to
+  the next `=`, one of those delimiters, or whitespace.
+  - If the name is followed by `=`, is non-empty and is sensitive, then the value
+    (up to the next `&`, `#`, `;` or whitespace) must be empty.
+  - A name is sensitive when, percent-decoded and ASCII-lowercased, it is one of
+    `password`, `passwd`, `pwd`, `secret`, `token`, `key`, `apikey`, `api_key`,
+    `access_token`, `client_secret`, `sig`, `signature`, `x-amz-signature`,
+    `x-amz-credential` or `x-amz-security-token`, or it ends in `_token`,
+    `_secret`, `_key` or `password`.
+  - `redact` keeps `name=` and drops the value.
+- **Credential fields.** A key is a maximal run of `[A-Za-z0-9_.-]`.
+  - It is sensitive when it contains, ASCII case-insensitively, `password`,
+    `passwd`, `secret`, `token`, `api_key`, `apikey`, `private_key` or
+    `credential`.
+  - A sensitive key is followed by optional spaces, `=` or `:`, then optional
+    spaces, then a value that runs to whitespace, `,`, `;` or `&`.
+  - A non-empty value is a credential unless it starts with `${` or
+    `<redacted>`.
+  - `redact` replaces the value with `<redacted>`.
+
+### Canonical JSON and hashes
+
+**Canonical bytes:**
+- UTF-8 with no whitespace; object keys in UTF-8 byte order.
+- Strings are written by a dedicated writer: `"` and `\` are backslash-escaped,
+  bytes 0x00–0x1F become `\u00xx` (lowercase hex), and everything else is
+  emitted as-is.
+- Integers are minimal decimal. Booleans are `true`/`false`.
+- Floats and `null` never appear. Absent optional fields are omitted, and every
+  array field is present.
+- Rust uses a hand-written writer, not `serde_json::to_vec`.
+
+**Canonical order:**
+- Records by `id` bytes; `adapters` by `id`; `owned_paths` by raw bytes.
+- `conditions` by canonical bytes; note `evidence_ids` by bytes; notes as
+  above.
+- `proof` keeps proof order, and `inputs` keep merge order.
+
+**Hashes:**
+- `semantic_revision` = `sha256:` + hex SHA-256 of the canonical bytes of
+  `{schema:"atlas.architecture-semantic", schema_version:1, entities, relations, contexts, coverage, occurrences}`.
+  - Entities and relations omit `proof` and `evidence_count`.
+  - Notes omit `evidence_ids`.
+- `publication_id` = `sha256:` + hex SHA-256 of the canonical publication without
+  `project_id`, `generation`, `input_fingerprint` and `publication_id`. That is
+  the revision content plus proof, evidence, profile, adapters and tier.
+- **Determinism:** equivalent inputs (same repository bytes, profile and versions,
+  at any root and with any UUID, timing or traversal order) give byte-identical
+  canonical publications apart from the envelope.
+- The view key (scene, bins, projection policy, layout engine profile,
+  JavaScriptCore and macOS versions) is SM01/SM07's cache key and is not part of
+  the publication.
+
+### Validation order and error codes
+
+Decoders run these stages in order and report the first failure. Precedence is
+normative, so that Rust and Swift report the same code for any document.
+
+**Visiting order.** Unless a stage says otherwise, it visits:
+1. the envelope fields;
+2. `adapters`;
+3. then `entities`, `relations`, `evidence`, `contexts`, `coverage` and
+   `occurrences`.
+
+Records are visited in array order, and the fields of each record in the order its
+record line above lists them.
+
+**Stages:**
+
+1. **Size:** more than 64 MiB per publication, or more than 1 MiB per reply, is
+   `too_large`.
+2. **Lexical pre-pass**, on bytes:
+   - First, over the whole document: a byte-order mark, then any raw NUL, then
+     invalid UTF-8, each `malformed_json`.
+   - Then one left-to-right token scan, reporting the first failure in document
+     order:
+     - JSON syntax errors (including control characters in strings, bad escapes,
+       an unpaired `\uD800`–`\uDFFF` escape and trailing bytes) are
+       `malformed_json`;
+     - nesting deeper than 16 is `malformed_json`;
+     - more than 8 million tokens (values plus keys) is `too_large`;
+     - a number token other than `0|[1-9][0-9]{0,15}`, or above 2^53−1, is
+       `invalid_value`;
+     - `null` is `invalid_value`; optional fields are absent, never null;
+     - a key repeated in one object, compared by decoded bytes, is
+       `duplicate_field`.
+3. **Envelope:**
+   - a non-object document is `invalid_value`;
+   - then `schema`: missing is `missing_field`, and anything but the exact string
+     is `unsupported_schema`;
+   - then `schema_version`: missing is `missing_field`, and anything but the
+     integer `1` is `unsupported_schema`.
+
+   This holds even if other fields are unknown.
+4. **Typed decode.** Each object checks for unknown keys first:
+   - it reports the byte-smallest unknown key as `unknown_field`;
+   - it then visits its fields in order, reporting `missing_field` for an absent
+     required field (arrays included), or `invalid_value` for a wrong JSON type or
+     an unknown enum value;
+   - an object spelled as an array is `invalid_value`;
+   - arrays decode element by element and fail with `too_many` at the first
+     element past the limit, without preallocating;
+   - after the walk, more than 100,000 owned paths in total is `too_many`.
+5. **Field grammar**, in visiting order:
+
+   | Check | Code |
+   | --- | --- |
+   | `project_id` UUID; `profile.id`, adapter IDs (reserved IDs included), record and derived IDs; technology `id` | `invalid_identifier` |
+   | Canonical base64url paths and raw-path rules | `invalid_path` |
+   | Text rules | `invalid_text` |
+   | Redaction, including an `environment_equals` on a sensitive subject (checked after its value) | `unredacted_credential` |
+   | A `legacy_area_key` that is ill-formed or not on a `source_group` | `legacy_area` |
+   | Digest syntax; version ranges; `adapters` lacking `atlas`; `evidence_count` below the proof length; evidence ranges and lines; note-code, profile, protocol, environment-name, build-scope and `package/feature` grammars; `value` presence (checked first in a condition); `unresolved` on a disallowed kind; `contains` with context or conditions; a default context with profiles; `omitted_notes` with fewer than 64 notes | `invalid_value` |
+   | A record over 256 KiB of canonical bytes, checked last for each record | `too_large` |
+
+   - Envelope checks run in this order: `project_id`, `profile`, the three
+     digests.
+   - Each adapter is checked in turn, then whether `atlas` is present.
+   - Every record line is visited field by field. Entities check `adapter`
+     before `id`, and contexts likewise.
+   - A note's `subject_id` is accepted as an entity key or a relation ID.
+6. **Arrays:**
+   - **Adapters:** an equal adjacent `id` is `mixed_versions`, and an unsorted
+     list is `not_canonical`.
+   - **Records:** each collection checks its record order first (an equal
+     adjacent `id` is `duplicate_identifier`, out of order is `not_canonical`),
+     then each record's inner arrays in field order.
+   - **Inner arrays:** a repeat or mis-order in `owned_paths` (compared as raw
+     bytes), `proof`, `conditions`, `inputs`, `profiles`, notes and note
+     `evidence_ids` is `not_canonical`.
+7. **References and structure**, as passes in this order:
+   1. `dangling_reference`: adapters, contexts, entities, evidence and note
+      subjects, in visiting order.
+   2. `repository_entity`: exactly one repository, whose `owned_paths` is
+      `[""]`.
+   3. `missing_evidence`: entities, then relations.
+   4. `missing_context`.
+   5. `context_mismatch`:
+      - relations, where all homed endpoints and the `context_id` must name at
+        most one context;
+      - then occurrences, which must be in the entity's home context, and whose
+        parent must occur in the same context.
+   6. Containment:
+      - `contains` relations in order: a self-loop is `containment_cycle`, and a
+        second container is `multiple_containers`;
+      - then members by byte order of their ID, where the repository as a member,
+        the repository containing a non-`source_group`, or a `source_group` not
+        covered by its container is `ownership_containment`;
+      - then cycles (`containment_cycle`) in `contains`, then in each context's
+        occurrence parents, then in context parents.
+   7. `incompatible_conditions`.
+   8. `tier_violation`.
+   9. A second default context per `(kind, parent_id)` is `invalid_value`.
+8. **Derived IDs:** relations, evidence, coverage, then occurrences;
+   `derived_id_mismatch`.
+9. **Hashes:** `semantic_revision`, then `publication_id`; `hash_mismatch`.
+   Swift checks these only on a whole reassembled publication.
+
+| Code | Meaning |
+| --- | --- |
+| `malformed_json` | Lexical failure (see stage 2) |
+| `too_large` | Byte or token cap |
+| `unknown_field` / `duplicate_field` / `missing_field` | As named |
+| `invalid_value` | Wrong type, unknown enum value, number grammar, `null`, range |
+| `unsupported_schema` | Unknown `schema` or `schema_version` |
+| `too_many` | Array count limit |
+| `invalid_identifier` / `invalid_path` / `invalid_text` | Grammar |
+| `unredacted_credential` | Redaction rule matched |
+| `legacy_area` | Ill-formed or misplaced `legacy_area_key` |
+| `duplicate_identifier` / `not_canonical` / `mixed_versions` | Array rules |
+| `dangling_reference` | Unresolved entity, context, evidence, subject or adapter |
+| `missing_evidence` / `missing_context` | Required proof or context absent |
+| `context_mismatch` | Home-context rule violated |
+| `containment_cycle` / `multiple_containers` / `ownership_containment` | `contains` forest rules |
+| `repository_entity` | Not exactly one repository owning the root |
+| `incompatible_conditions` | Contradictory conjunction |
+| `tier_violation` | Family not allowed in a structure publication |
+| `derived_id_mismatch` / `hash_mismatch` | Recomputation differs |
+
+A shared vector contains exactly one defect.
+
+**Limits:**
+- 50,000 entities, 100,000 relations, 100,000 evidence records, 1,000 contexts,
+  10,000 coverage records and 100,000 occurrences;
+- 256 owned paths per entity, 100,000 in total;
+- 64 proof steps per record;
+- 16 conditions per relation;
+- 64 notes per coverage record, 16 evidence IDs per note;
+- 64 adapters, 64 context inputs and 16 profiles.
+
+The per-record canonical size is ≤ 256 KiB.
+
+### Oracle fixtures
+
+`Runtime/fixtures/architecture/<case>/expected.json` (schema
+`atlas.architecture-oracle` v1), each with a `README.md`, records hand-reviewed
+expectations for a pinned corpus checkout. They are written from source review,
+never from extractor output.
+- Every expected or forbidden fact cites `path` and `lines` with the exact text
+  of the first cited line.
+- Entities have oracle-local `key`s and match a publication by
+  `(kind, name, home context, parent key)`. Context comes from the entity's home
+  context or its occurrences.
+- Relations match by family, endpoint keys, context, label and canonical
+  conditions.
+- `ticket` names the systems-map ticket that must first produce the fact.
+- Forbidden facts and forbidden text, such as tracked `.env` values, are listed
+  explicitly.
+- Synthetic cases (`Runtime/fixtures/architecture/synthetic/<case>/`) describe
+  their repository as `files.json` (`atlas.architecture-synthetic-repo` v1:
+  base64url path bytes; file, executable, symlink and gitlink entries). Tests
+  materialize them in temporary repositories.
+
+### Notes for later tickets
+
+- **SM12 task context** stores, per selection, `entity_id`, `kind`, `name` and up
+  to 8 owned paths with an `omitted_paths` count. It validates by `entity_id`
+  against either retained tier's publication. A saved draft is not re-validated
+  at launch after its publication is evicted.
+- **SM05** keeps an in-memory budget for all retained publications in the serve
+  process.

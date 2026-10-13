@@ -1,0 +1,110 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+private let vectorDirectory = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    .appendingPathComponent("Runtime/fixtures/architecture/vectors")
+
+private func vector(_ name: String) throws -> Data { try Data(contentsOf: vectorDirectory.appendingPathComponent(name)) }
+
+private func code(_ data: Data) -> String {
+    do {
+        _ = try ArchitecturePublication.decode(data)
+        return "valid"
+    } catch let error as ArchitectureError {
+        return error.code.rawValue
+    } catch {
+        return "unexpected \(error)"
+    }
+}
+
+private func replacing(_ data: Data, _ old: String, _ new: String) throws -> Data {
+    let text = String(decoding: data, as: UTF8.self)
+    let range = try #require(text.range(of: old))
+    return Data(text.replacingCharacters(in: range, with: new).utf8)
+}
+
+@Test func sharedArchitectureVectorsProduceTheirExpectedCodes() throws {
+    let manifest = try #require(JSONSerialization.jsonObject(with: vector("manifest.json")) as? [String: Any])
+    let items = try #require(manifest["vectors"] as? [[String: String]])
+    #expect(items.count >= 80)
+    var failures: [String] = []
+    for item in items {
+        let file = try #require(item["file"]), expected = try #require(item["expect"])
+        let data = try vector(file)
+        let actual = code(data)
+        if actual != expected { failures.append("\(file): expected \(expected), got \(actual)") }
+        if expected == "valid", let publication = try? ArchitecturePublication.decode(data), publication.canonicalJSON() != data {
+            failures.append("\(file): re-encoding differs")
+        }
+    }
+    #expect(failures.isEmpty, "\(failures.joined(separator: "\n"))")
+}
+
+@Test func architectureDecodingIgnoresWhitespaceAndKeyOrder() throws {
+    let data = try vector("valid-base.json")
+    let object = try JSONSerialization.jsonObject(with: data)
+    let pretty = try JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .withoutEscapingSlashes])
+    #expect(try ArchitecturePublication.decode(pretty).canonicalJSON() == data)
+}
+
+@Test func architectureDecoderRejectsWhatFoundationWouldAccept() throws {
+    let base = try vector("valid-base.json")
+    #expect(code(try replacing(base, #""profile":{"id":"default","version":1}"#, #""profile":["default",1]"#)) == "invalid_value")
+    #expect(code(try replacing(base, #""generation":7"#, #""generation":7.0"#)) == "invalid_value")
+    #expect(code(Data([0xEF, 0xBB, 0xBF]) + base) == "malformed_json")
+    #expect(code(try replacing(base, #""generation":7"#, #""generation":7,"generation":8"#)) == "duplicate_field")
+    #expect(code(try replacing(base, #""generation":7"#, #""generation":true"#)) == "invalid_value")
+    // NFC and NFD spellings of one key are different keys, so the second is unknown.
+    #expect(code(try replacing(base, #""generation":7"#, "\"generation\":7,\"caf\u{e9}\":1,\"cafe\u{301}\":1")) == "unknown_field")
+    #expect(code(try replacing(base, #""generation":7"#, #""generation":7,"x":"\u+041""#)) == "malformed_json")
+}
+
+@Test func architectureLexicalLimitsMatchTheRuntime() {
+    func check(_ text: String) -> String { code(Data(text.utf8)) }
+    #expect(check(String(repeating: "[", count: 16) + String(repeating: "]", count: 16)) == "invalid_value")
+    #expect(check(String(repeating: "[", count: 17) + String(repeating: "]", count: 17)) == "malformed_json")
+    #expect(check(#"{"a":9007199254740992}"#) == "invalid_value")
+    #expect(check(#"{"a":"\ud800"}"#) == "malformed_json")
+    #expect(check(#"{"a":null}"#) == "invalid_value")
+    #expect(check("{} x") == "malformed_json")
+    #expect(check(#"{"schema_version":1}"#) == "missing_field")
+}
+
+@Test func architectureOwnershipPrefersLongestPathThenDeclaredKinds() throws {
+    let publication = try ArchitecturePublication.decode(vector("valid-base.json"))
+    func owner(_ path: String) -> String? { publication.owner(of: Array(path.utf8))?.name }
+    #expect(owner("README.md") == "full-stack-fastapi-template")
+    #expect(owner("backend/pyproject.toml") == "backend")
+    #expect(publication.owner(of: Array("backend/app/models.py".utf8))?.kind == .application)
+    #expect(owner("backend/app/main.py") == "app.main:app")
+}
+
+@Test func architectureBase64AndRedactionMatchTheRuntimeRules() throws {
+    for raw: [UInt8] in [[], [0x41], [0x61, 0x2F, 0xFF, 0xFE], Array("backend/app".utf8)] {
+        let encoded = ArchitectureBytes.base64URL(raw)
+        #expect(ArchitectureBytes.decodeBase64URL(encoded) == raw)
+    }
+    for bad in ["QR", "QQ==", "Q", "a+b", "a/b"] { #expect(ArchitectureBytes.decodeBase64URL(bad) == nil) }
+    for ok in ["DATABASE_URL", "postgresql://db:5432/app", "Host(`${DOMAIN:-localhost}`)", "token: ${GITHUB_TOKEN}",
+               "POSTGRES_PASSWORD: <redacted>", "https://h/?token=&page=2", "email user@example.com"] {
+        #expect((try? ArchitectureText.checkRedaction(Array(ok.utf8), "t")) != nil, "\(ok)")
+    }
+    for bad in ["postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app", "https://ghp_token@github.com/x",
+                "https://api.example/v1?Access_Token=abc", "https://x.example/cb#id_token=abc", "https://x.example/?api%5Fkey=1",
+                "SECRET_KEY=changethis"] {
+        #expect((try? ArchitectureText.checkRedaction(Array(bad.utf8), "t")) == nil, "\(bad)")
+    }
+}
+
+/// Differential run against the runtime: `ATLAS_ARCH_DIFF_DIR=<dir>` writes
+/// `<dir>/swift-codes.txt` with one `file code` line per `*.json` document.
+@Test func architectureDifferentialCodesWhenRequested() throws {
+    guard let path = ProcessInfo.processInfo.environment["ATLAS_ARCH_DIFF_DIR"] else { return }
+    let directory = URL(fileURLWithPath: path)
+    let files = try FileManager.default.contentsOfDirectory(atPath: path).filter { $0.hasSuffix(".json") }.sorted()
+    var out = ""
+    for file in files { out += "\(file) \(code(try Data(contentsOf: directory.appendingPathComponent(file))))\n" }
+    try Data(out.utf8).write(to: directory.appendingPathComponent("swift-codes.txt"))
+}
