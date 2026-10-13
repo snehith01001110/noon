@@ -676,7 +676,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review found one major, which was repaired; the
     confirmation was PASS.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM15.1 implemented and integrated (merge `MERGE_SM15_1`).
+- 2026-10-13 — SM15.1 implemented and integrated (merge `9818b52`).
   - **Built:** the runtime launch, the unresolved embedding, and ripgrep's
     full tier.
   - **Review:** a light review, then confirmation rounds 1 (one more major)
