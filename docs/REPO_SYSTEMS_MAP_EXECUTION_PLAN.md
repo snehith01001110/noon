@@ -556,7 +556,22 @@ bytes.
 
 ### Stage 2 — analysis pipeline
 
-#### SM04 — Inventory admission and the one-shot analysis worker
+#### SM04 — Inventory admission and the one-shot analysis worker — **complete**
+
+Delivered October 12 ([handoff](SM04_ANALYSIS_WORKER_HANDOFF.md)):
+- **Worker:** `atlas-runtime analyze` writes a self-validated structure-tier
+  publication under a per-run staging name. The runtime promotes the file only
+  for the run it currently owns.
+- **Inventory:** repository-local ignore rules only. Links are never followed,
+  files are read once from the root descriptor, and unsafe index paths are
+  refused.
+- **Ownership:** the worker runs in its own process group, the deadline is
+  enforced, and the stdin lifeline ends an orphaned worker. Verification runs off
+  the control loop, and every retry takes a new generation.
+- **Contract change:** files are `<generation>.<tier>.json`, per the SM03
+  contract, not `<generation>.json`.
+- **For SM05:** `project.architecture.refresh` is served but unadvertised.
+
 
 **Result:** `atlas-runtime analyze` produces a deterministic inventory-tier
 facts file for a repository without using the inspection lane, is owned and

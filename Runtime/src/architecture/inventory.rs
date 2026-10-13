@@ -1,0 +1,596 @@
+//! Inventory admission for the analysis worker (SM04). Lists the repository with
+//! repository-local ignore rules only, classifies entries without following links,
+//! reads admitted files once from the root descriptor, and re-checks the repository
+//! afterwards so an edit during capture is reported instead of published.
+//!
+//! Every result is a function of repository bytes and the profile: paths are sorted
+//! by bytes, budgets are applied in a fixed order, and no wall clock, mtime or
+//! traversal order reaches the output.
+
+use crate::review::GitReader;
+use anyhow::{bail, Context, Result};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::CString;
+use std::fs::File;
+use std::io::Read;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::io::{AsRawFd, FromRawFd};
+use std::path::Path;
+
+/// Admission bounds. Part of the analysis profile, so part of the fingerprint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Limits {
+    pub max_files: usize,
+    /// Files larger than this are hashed but never handed to adapters.
+    pub max_kept_file_bytes: u64,
+    /// Total bytes handed to adapters, declarations first.
+    pub max_kept_bytes: u64,
+    /// Files larger than this are not read; their digest covers size only.
+    pub max_hashed_file_bytes: u64,
+}
+
+pub const DEFAULT_LIMITS: Limits = Limits {
+    max_files: 50_000,
+    max_kept_file_bytes: 1024 * 1024,
+    max_kept_bytes: 25 * 1024 * 1024,
+    max_hashed_file_bytes: 16 * 1024 * 1024,
+};
+
+/// What admission found at a path. Nothing here follows a link or enters a gitlink.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Kind {
+    /// A regular file with the SHA-256 of its content, or of its size when oversized.
+    Regular {
+        digest: [u8; 32],
+        size: u64,
+        executable: bool,
+        oversized: bool,
+    },
+    /// A symbolic link with its target bytes; never followed.
+    Symlink { target: Vec<u8> },
+    /// A submodule (index mode 160000, with its commit) or an untracked nested repository.
+    Gitlink { commit: Option<String> },
+    /// A directory, FIFO, socket or device where the index expects a file.
+    Other,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Entry {
+    pub path: Vec<u8>,
+    pub kind: Kind,
+}
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Stats {
+    pub files: usize,
+    pub regular: usize,
+    pub kept_files: usize,
+    pub kept_bytes: u64,
+    pub not_kept: usize,
+    pub oversized: usize,
+    pub symlinks: usize,
+    pub gitlinks: usize,
+    pub other: usize,
+}
+
+/// One consistent capture of the repository.
+pub struct Inventory {
+    pub entries: Vec<Entry>,
+    /// Content handed to adapters, by path.
+    pub kept: BTreeMap<Vec<u8>, Vec<u8>>,
+    /// `HEAD` commit, or empty for an unborn branch.
+    pub head: String,
+    /// SHA-256 (hex) of `git ls-files --stage -z`.
+    pub index_sha256: String,
+    pub stats: Stats,
+}
+
+/// The repository changed while it was being captured; the caller retries.
+#[derive(Debug)]
+pub struct Changing(pub String);
+
+impl std::fmt::Display for Changing {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "repository changed during capture: {}", self.0)
+    }
+}
+
+impl std::error::Error for Changing {}
+
+/// File names whose content adapters read first (SM06/SM10 declarations).
+pub fn is_declaration(path: &[u8]) -> bool {
+    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
+    let lower = name.to_ascii_lowercase();
+    let exact: &[&[u8]] = &[
+        b"package.json",
+        b"cargo.toml",
+        b"pyproject.toml",
+        b"package.swift",
+        b"project.pbxproj",
+        b"go.mod",
+        b"go.work",
+        b"setup.cfg",
+        b"setup.py",
+        b"kustomization.yaml",
+        b"kustomization.yml",
+        b"skaffold.yaml",
+        b"chart.yaml",
+        b".dockerignore",
+        b"tsconfig.json",
+        b"pnpm-workspace.yaml",
+    ];
+    exact.contains(&lower.as_slice())
+        || lower.starts_with(b"dockerfile")
+        || lower.ends_with(b".dockerfile")
+        || ((lower.starts_with(b"compose") || lower.starts_with(b"docker-compose"))
+            && (lower.ends_with(b".yml") || lower.ends_with(b".yaml")))
+}
+
+/// Opens `git` for `root` and checks it is the registered repository.
+pub fn reader(root: &Path, common: &Path, deadline: std::time::Instant) -> Result<GitReader> {
+    let git = GitReader::until(root, deadline)?;
+    crate::review::verify_identity(&git, common)?;
+    Ok(git)
+}
+
+/// The listing commands, with global and system excludes disabled so only
+/// repository-local ignore rules apply.
+struct Listing {
+    head: String,
+    stage: Vec<u8>,
+    index_sha256: String,
+    paths: BTreeSet<Vec<u8>>,
+    /// Index mode and object for each tracked path (first stage wins).
+    modes: BTreeMap<Vec<u8>, (Vec<u8>, String)>,
+}
+
+const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
+
+fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
+    let (unborn, head, _) =
+        git.status_bytes(&["rev-parse", "--verify", "--quiet", "HEAD"], 4096)?;
+    let head = if unborn {
+        String::new()
+    } else {
+        String::from_utf8(head)?.trim().to_owned()
+    };
+    let stage = git.bytes(&[NO_EXCLUDES[0], NO_EXCLUDES[1], "ls-files", "--stage", "-z"])?;
+    let others = git.bytes(&[
+        NO_EXCLUDES[0],
+        NO_EXCLUDES[1],
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+    ])?;
+    let deleted = git.bytes(&[
+        NO_EXCLUDES[0],
+        NO_EXCLUDES[1],
+        "ls-files",
+        "--deleted",
+        "-z",
+    ])?;
+    let deleted: BTreeSet<&[u8]> = deleted
+        .split(|b| *b == 0)
+        .filter(|p| !p.is_empty())
+        .collect();
+    let mut modes = BTreeMap::new();
+    let mut paths = BTreeSet::new();
+    for record in stage.split(|b| *b == 0).filter(|r| !r.is_empty()) {
+        // "<mode> <object> <stage>\t<path>"
+        let tab = record
+            .iter()
+            .position(|b| *b == b'\t')
+            .context("malformed ls-files --stage record")?;
+        let (meta, path) = (&record[..tab], &record[tab + 1..]);
+        let mut fields = meta.split(|b| *b == b' ');
+        let mode = fields.next().context("malformed ls-files mode")?.to_vec();
+        let object =
+            String::from_utf8(fields.next().context("malformed ls-files object")?.to_vec())?;
+        // A hand-written index can name any path; never open one outside the root.
+        if !super::text::is_safe_relative(path) {
+            bail!("The Git index lists an unsafe path; the repository was not analyzed");
+        }
+        if !deleted.contains(path) {
+            modes.entry(path.to_vec()).or_insert((mode, object));
+            paths.insert(path.to_vec());
+        }
+    }
+    for path in others.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        // A trailing `/` marks an untracked nested repository.
+        if !super::text::is_safe_relative(path.strip_suffix(b"/").unwrap_or(path)) {
+            bail!("Git listed an unsafe untracked path; the repository was not analyzed");
+        }
+        paths.insert(path.to_vec());
+    }
+    if paths.len() > limits.max_files {
+        bail!(
+            "Project contains more than {} files; the architecture inventory limit is reached",
+            limits.max_files
+        );
+    }
+    let index_sha256 = format!("{:x}", Sha256::digest(&stage));
+    Ok(Listing {
+        head,
+        stage,
+        index_sha256,
+        paths,
+        modes,
+    })
+}
+
+/// `lstat` facts used only to detect change during capture; never published.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Stamp {
+    dev: u64,
+    ino: u64,
+    mode: u32,
+    size: u64,
+    mtime: (i64, i64),
+    ctime: (i64, i64),
+}
+
+fn stamp(stat: &libc::stat) -> Stamp {
+    Stamp {
+        dev: stat.st_dev as u64,
+        ino: stat.st_ino,
+        mode: stat.st_mode as u32,
+        size: stat.st_size as u64,
+        mtime: (stat.st_mtime, stat.st_mtime_nsec),
+        ctime: (stat.st_ctime, stat.st_ctime_nsec),
+    }
+}
+
+/// Opens each parent directory component with `O_NOFOLLOW`, returning the parent
+/// directory and the final component. A replaced or symlinked parent fails.
+fn parent_of(root: &File, path: &[u8]) -> std::io::Result<(File, CString)> {
+    let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
+    let last = parts.pop().unwrap_or_default();
+    let mut dir = root.try_clone()?;
+    for part in parts {
+        let name = CString::new(part).map_err(std::io::Error::other)?;
+        let fd = unsafe {
+            libc::openat(
+                dir.as_raw_fd(),
+                name.as_ptr(),
+                libc::O_RDONLY | libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+        dir = unsafe { File::from_raw_fd(fd) };
+    }
+    Ok((dir, CString::new(last).map_err(std::io::Error::other)?))
+}
+
+fn lstat_at(dir: &File, name: &CString) -> std::io::Result<libc::stat> {
+    let mut stat: libc::stat = unsafe { std::mem::zeroed() };
+    if unsafe {
+        libc::fstatat(
+            dir.as_raw_fd(),
+            name.as_ptr(),
+            &mut stat,
+            libc::AT_SYMLINK_NOFOLLOW,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(stat)
+}
+
+fn is_type(stat: &libc::stat, kind: libc::mode_t) -> bool {
+    stat.st_mode & libc::S_IFMT == kind
+}
+
+/// Debug-only pause between reading and re-checking, so process tests can edit
+/// mid-capture (`ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS`).
+pub fn capture_pause() {
+    #[cfg(debug_assertions)]
+    if let Ok(ms) = std::env::var("ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS") {
+        if let Ok(ms) = ms.parse::<u64>() {
+            std::thread::sleep(std::time::Duration::from_millis(ms.min(30_000)));
+        }
+    }
+}
+
+/// Captures the repository at `root`. `Err` with a [`Changing`] cause means retry.
+/// `after_read` runs between reading and the re-check (a test seam).
+pub fn capture(
+    git: &GitReader,
+    root: &Path,
+    limits: Limits,
+    after_read: &mut dyn FnMut(),
+) -> Result<Inventory> {
+    let before = list(git, limits)?;
+    let root_dir = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_CLOEXEC)
+        .open(root)
+        .context("repository root is unavailable")?;
+    let changing = |what: &str| anyhow::Error::new(Changing(what.to_owned()));
+
+    // Pass 1: classify every path without reading content.
+    let mut classified: Vec<(Vec<u8>, Option<Stamp>, Kind)> =
+        Vec::with_capacity(before.paths.len());
+    // Entries under a parent that is a symlink or file, re-checked after reading.
+    let mut blocked: Vec<Vec<u8>> = Vec::new();
+    for listed in &before.paths {
+        if let Some(path) = listed.strip_suffix(b"/") {
+            // `ls-files --others` lists an untracked nested repository as `dir/`.
+            classified.push((path.to_vec(), None, Kind::Gitlink { commit: None }));
+            continue;
+        }
+        if let Some((mode, object)) = before.modes.get(listed) {
+            if mode == b"160000" {
+                classified.push((
+                    listed.clone(),
+                    None,
+                    Kind::Gitlink {
+                        commit: Some(object.clone()),
+                    },
+                ));
+                continue;
+            }
+        }
+        // A parent replaced by a symlink or a file is a stable state Git still
+        // lists (as `git status` shows): exclude the entry without reading it,
+        // and confirm the same state in the re-check.
+        let (dir, name) = match parent_of(&root_dir, listed) {
+            Ok(parent) => parent,
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+                blocked.push(listed.clone());
+                classified.push((listed.clone(), None, Kind::Other));
+                continue;
+            }
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
+                return Err(changing("a listed path vanished"));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let stat = match lstat_at(&dir, &name) {
+            Ok(stat) => stat,
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
+                return Err(changing("a listed path vanished"));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let kind = if is_type(&stat, libc::S_IFREG) {
+            Kind::Regular {
+                digest: [0; 32],
+                size: stat.st_size as u64,
+                executable: stat.st_mode & 0o111 != 0,
+                oversized: false,
+            }
+        } else if is_type(&stat, libc::S_IFLNK) {
+            Kind::Symlink { target: Vec::new() }
+        } else {
+            Kind::Other
+        };
+        classified.push((listed.clone(), Some(stamp(&stat)), kind));
+    }
+
+    // Decide which files adapters receive, by size only, declarations first, so the
+    // choice is independent of read order.
+    let mut keep: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut kept_bytes = 0u64;
+    for declarations in [true, false] {
+        for (path, _, kind) in &classified {
+            if let Kind::Regular { size, .. } = kind {
+                if is_declaration(path) == declarations
+                    && *size <= limits.max_kept_file_bytes
+                    && kept_bytes + size <= limits.max_kept_bytes
+                {
+                    kept_bytes += size;
+                    keep.insert(path.clone());
+                }
+            }
+        }
+    }
+
+    // Pass 2: read content once.
+    let mut kept = BTreeMap::new();
+    for (path, stamp_before, kind) in &mut classified {
+        match kind {
+            Kind::Regular {
+                digest,
+                size,
+                oversized,
+                ..
+            } => {
+                if *size > limits.max_hashed_file_bytes {
+                    *oversized = true;
+                    let mut hasher = Sha256::new();
+                    hasher.update(b"atlas.architecture.oversized.v1\0");
+                    hasher.update(size.to_be_bytes());
+                    digest.copy_from_slice(&hasher.finalize());
+                    continue;
+                }
+                let (dir, name) = parent_of(&root_dir, path)
+                    .map_err(|_| changing("a parent directory changed"))?;
+                let fd = unsafe {
+                    libc::openat(
+                        dir.as_raw_fd(),
+                        name.as_ptr(),
+                        libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+                    )
+                };
+                if fd < 0 {
+                    return Err(changing("a file could not be reopened"));
+                }
+                let file = unsafe { File::from_raw_fd(fd) };
+                let metadata = file.metadata()?;
+                let expected = stamp_before.expect("regular files carry a stamp");
+                if !metadata.is_file()
+                    || metadata.dev() != expected.dev
+                    || metadata.ino() != expected.ino
+                {
+                    return Err(changing("a file was replaced"));
+                }
+                let mut hasher = Sha256::new();
+                let mut content = Vec::new();
+                let mut buffer = vec![0u8; 64 * 1024];
+                let mut total = 0u64;
+                let mut reader = file.take(*size + 1);
+                loop {
+                    let n = reader.read(&mut buffer)?;
+                    if n == 0 {
+                        break;
+                    }
+                    total += n as u64;
+                    hasher.update(&buffer[..n]);
+                    if keep.contains(path.as_slice()) {
+                        content.extend_from_slice(&buffer[..n]);
+                    }
+                }
+                if total != *size {
+                    return Err(changing("a file changed size while it was read"));
+                }
+                digest.copy_from_slice(&hasher.finalize());
+                if keep.contains(path.as_slice()) {
+                    kept.insert(path.clone(), content);
+                }
+            }
+            Kind::Symlink { target } => {
+                let (dir, name) = parent_of(&root_dir, path)
+                    .map_err(|_| changing("a parent directory changed"))?;
+                let mut buffer = vec![0u8; 4097];
+                let n = unsafe {
+                    libc::readlinkat(
+                        dir.as_raw_fd(),
+                        name.as_ptr(),
+                        buffer.as_mut_ptr().cast(),
+                        buffer.len(),
+                    )
+                };
+                if n < 0 {
+                    return Err(changing("a symbolic link changed"));
+                }
+                let n = n as usize;
+                if n > 4096 {
+                    bail!("a symbolic link target is longer than 4,096 bytes");
+                }
+                buffer.truncate(n);
+                *target = buffer;
+            }
+            Kind::Gitlink { .. } | Kind::Other => {}
+        }
+    }
+
+    after_read();
+
+    // Re-check: the listing, HEAD, the index and every stamp must be unchanged.
+    let after = list(git, limits)?;
+    if after.head != before.head || after.stage != before.stage || after.paths != before.paths {
+        return Err(changing("HEAD, the index or the path list changed"));
+    }
+    for path in &blocked {
+        let still = matches!(
+            parent_of(&root_dir, path)
+                .map(|_| ())
+                .map_err(|e| e.raw_os_error()),
+            Err(Some(libc::ENOTDIR | libc::ELOOP))
+        );
+        if !still {
+            return Err(changing("a replaced parent directory changed"));
+        }
+    }
+    for (path, stamp_before, _) in &classified {
+        if let Some(expected) = stamp_before {
+            let now = parent_of(&root_dir, path)
+                .and_then(|(dir, name)| lstat_at(&dir, &name))
+                .map(|s| stamp(&s));
+            if now.ok() != Some(*expected) {
+                return Err(changing("a file changed during capture"));
+            }
+        }
+    }
+
+    let mut stats = Stats {
+        files: classified.len(),
+        kept_files: kept.len(),
+        kept_bytes,
+        ..Stats::default()
+    };
+    let entries: Vec<Entry> = classified
+        .into_iter()
+        .map(|(path, _, kind)| {
+            match &kind {
+                Kind::Regular { oversized, .. } => {
+                    stats.regular += 1;
+                    stats.oversized += usize::from(*oversized);
+                }
+                Kind::Symlink { .. } => stats.symlinks += 1,
+                Kind::Gitlink { .. } => stats.gitlinks += 1,
+                Kind::Other => stats.other += 1,
+            }
+            Entry { path, kind }
+        })
+        .collect();
+    stats.not_kept = stats.regular - stats.kept_files;
+    let mut entries = entries;
+    entries.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(Inventory {
+        entries,
+        kept,
+        head: before.head,
+        index_sha256: before.index_sha256,
+        stats,
+    })
+}
+
+/// The input fingerprint: profile, ignore rule and every entry's path, kind and
+/// content identity, framed like derived IDs. Independent of root, mtimes and order.
+pub fn fingerprint(
+    inventory: &Inventory,
+    profile: &super::model::Versioned,
+    limits: Limits,
+) -> String {
+    let mut hasher = Sha256::new();
+    let mut field = |bytes: &[u8]| {
+        hasher.update((bytes.len() as u64).to_be_bytes());
+        hasher.update(bytes);
+    };
+    field(b"atlas.architecture.inventory.v1");
+    field(profile.id.as_bytes());
+    field(profile.version.to_string().as_bytes());
+    field(b"ignore_rule:repository-local");
+    for limit in [
+        limits.max_files as u64,
+        limits.max_kept_file_bytes,
+        limits.max_kept_bytes,
+        limits.max_hashed_file_bytes,
+    ] {
+        field(limit.to_string().as_bytes());
+    }
+    for entry in &inventory.entries {
+        field(&entry.path);
+        match &entry.kind {
+            Kind::Regular {
+                digest, executable, ..
+            } => {
+                field(if *executable {
+                    b"executable"
+                } else {
+                    b"regular"
+                });
+                field(digest);
+            }
+            Kind::Symlink { target } => {
+                field(b"symlink");
+                field(target);
+            }
+            Kind::Gitlink { commit } => {
+                field(b"gitlink");
+                field(commit.as_deref().unwrap_or("").as_bytes());
+            }
+            Kind::Other => {
+                field(b"other");
+                field(b"");
+            }
+        }
+    }
+    format!("sha256:{:x}", hasher.finalize())
+}

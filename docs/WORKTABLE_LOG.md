@@ -554,3 +554,13 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Not done:** per-case fresh source reviews for four oracle batches.
   - **Session:** Opus 5.5, high then xhigh, with Ultracode off. No app launch,
     push or publication.
+
+- 2026-10-12 — SM04 implemented and integrated (merge `SM04_MERGE`).
+  - **Built:** inventory admission, the one-shot worker, and runtime job
+    ownership with staged promotion and a stdin lifeline.
+  - **Review:** one light fresh review found three majors (orphaned-worker
+    writes, crafted `../` index paths, symlinked parents). All were repaired,
+    and the confirmation pass was PASS.
+  - **Checks:** Rust 180; the new live suite of 7 tests; the runtime,
+    inspection-shutdown, workspace-inspection and graph suites.
+  - Opus 5.5 / xhigh. No app launch, push or publication.

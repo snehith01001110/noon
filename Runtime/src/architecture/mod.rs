@@ -6,10 +6,14 @@
 
 pub mod canonical;
 pub mod decode;
+pub mod files;
+pub mod inventory;
+pub mod jobs;
 pub mod lexical;
 pub mod model;
 pub mod text;
 pub mod validate;
+pub mod worker;
 
 use std::fmt;
 

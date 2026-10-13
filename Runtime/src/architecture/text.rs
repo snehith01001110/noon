@@ -128,6 +128,18 @@ pub fn is_uuid(value: &str) -> bool {
 
 /// Decodes a canonical unpadded base64url path and checks the raw path rules.
 /// `""` (the repository root) is returned only when `allow_root`.
+/// A safe repository-relative path: 1–4,096 bytes, no NUL, no leading `/`, and no
+/// empty, `.`, `..` or `.git` (ASCII case-insensitive) component.
+pub fn is_safe_relative(raw: &[u8]) -> bool {
+    !raw.is_empty()
+        && raw.len() <= MAX_PATH_BYTES
+        && !raw.contains(&0)
+        && raw.first() != Some(&b'/')
+        && !raw.split(|b| *b == b'/').any(|part| {
+            part.is_empty() || part == b"." || part == b".." || part.eq_ignore_ascii_case(b".git")
+        })
+}
+
 pub fn decode_path(encoded: &str, allow_root: bool) -> Result<Vec<u8>, ArchitectureError> {
     if encoded.is_empty() {
         return if allow_root {
@@ -143,15 +155,7 @@ pub fn decode_path(encoded: &str, allow_root: bool) -> Result<Vec<u8>, Architect
         )
     };
     let raw = URL_SAFE_NO_PAD.decode(encoded).map_err(|_| invalid())?;
-    if URL_SAFE_NO_PAD.encode(&raw) != encoded
-        || raw.is_empty()
-        || raw.len() > MAX_PATH_BYTES
-        || raw.contains(&0)
-        || raw.first() == Some(&b'/')
-        || raw.split(|b| *b == b'/').any(|part| {
-            part.is_empty() || part == b"." || part == b".." || part.eq_ignore_ascii_case(b".git")
-        })
-    {
+    if URL_SAFE_NO_PAD.encode(&raw) != encoded || !is_safe_relative(&raw) {
         return Err(invalid());
     }
     Ok(raw)

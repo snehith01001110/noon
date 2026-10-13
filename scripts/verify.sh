@@ -26,6 +26,7 @@ python3 scripts/test_workspace_adoption.py
 python3 scripts/test_workspace_incomplete.py
 python3 scripts/test_workspace_cleanup_preview.py
 python3 scripts/test_inspection_shutdown.py
+python3 scripts/test_architecture_worker.py
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py
 python3 scripts/test_graph.py

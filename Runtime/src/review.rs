@@ -10,7 +10,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
     io::{Read, Write},
-    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt, process::CommandExt},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
     path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
@@ -332,8 +332,8 @@ impl GitReader {
                 Stdio::null()
             })
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .process_group(0);
+            .stderr(Stdio::piped());
+        // CommandChild puts Git in its own process group (except in the analysis worker).
         let mut child = crate::inspection::CommandChild::spawn(&mut command)?;
         let writer = input.map(|bytes| {
             let mut stdin = child.take_stdin().unwrap();

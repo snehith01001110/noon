@@ -1,5 +1,5 @@
 mod activity;
-// Consumed by the analysis worker (SM04) and the publication methods (SM05).
+// Analysis worker (SM04); the publication store and methods arrive in SM05.
 #[cfg_attr(not(test), allow(dead_code))]
 mod architecture;
 mod code_map;
@@ -48,6 +48,7 @@ fn main() {
         Some("serve") => server::run(),
         Some("supervise") => supervisor::run(),
         Some("workspace-create") => workspace::create(),
+        Some("analyze") => architecture::worker::run(),
         Some("merge-output") => merge::collect_output(),
         Some("claude-event") => {
             let _ = provider::forward_hook();
