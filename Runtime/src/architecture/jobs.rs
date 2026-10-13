@@ -32,6 +32,8 @@ pub enum Outcome {
     Published {
         pending: String,
         publication: Arc<Publication>,
+        /// The full tier of the same run, when the worker completed it.
+        full: Option<(String, Arc<Publication>)>,
     },
     Changing,
     Failed {
@@ -397,15 +399,31 @@ impl Jobs {
                 Outcome::Published {
                     pending,
                     publication,
+                    full,
                 },
                 Ok(dir),
             ) => {
                 let name = files::file_name(completion.generation, publication.tier);
                 match files::promote(dir, &pending, &name) {
-                    Ok(()) => Outcome::Published {
-                        pending,
-                        publication,
-                    },
+                    Ok(()) => {
+                        // The structure tier stands on its own; a full tier that
+                        // cannot be promoted is dropped with a diagnostic.
+                        let full = full.and_then(|(pending, publication)| {
+                            let name = files::file_name(completion.generation, publication.tier);
+                            match files::promote(dir, &pending, &name) {
+                                Ok(()) => Some((pending, publication)),
+                                Err(error) => {
+                                    eprintln!("architecture full tier not promoted: {error}");
+                                    None
+                                }
+                            }
+                        });
+                        Outcome::Published {
+                            pending,
+                            publication,
+                            full,
+                        }
+                    }
                     Err(error) => Outcome::Failed {
                         reason: "worker_failed",
                         detail: error.to_string(),
@@ -423,11 +441,16 @@ impl Jobs {
             let _ = files::sweep_pending(dir);
         }
         match outcome {
-            Outcome::Published { publication, .. } => {
+            Outcome::Published {
+                publication, full, ..
+            } => {
                 project.state = Some(State::Idle);
                 project.reason = None;
                 project.attempts = 0;
                 project.retain(publication);
+                if let Some((_, full)) = full {
+                    project.retain(full);
+                }
                 if let Ok(dir) = &dir {
                     let _ = files::prune(dir, KEEP_GENERATIONS);
                 }
@@ -549,6 +572,7 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
     let project_id = input.project_id.clone();
     let generation = input.generation;
     let pending = files::pending_name(input.generation, &input.run_id);
+    let pending_full = files::pending_tier_name(input.generation, &input.run_id, Tier::Full);
     let output_dir = input.output_dir.clone();
     let identity = input.repository_identity.clone();
     std::thread::Builder::new()
@@ -574,7 +598,7 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
                     &status,
                     &diagnostic,
                     generation,
-                    &pending,
+                    (&pending, &pending_full),
                     &project_id,
                     &output_dir,
                     &identity,
@@ -603,7 +627,7 @@ fn verify(
     status: &[u8],
     diagnostic: &[u8],
     generation: u64,
-    pending: &str,
+    (pending, pending_full): (&str, &str),
     project_id: &str,
     output_dir: &Path,
     identity: &Repository,
@@ -616,23 +640,25 @@ fn verify(
         .split(|b| *b == b'\n')
         .filter(|l| !l.is_empty())
         .collect();
-    let [line] = lines.as_slice() else {
-        let detail = if lines.is_empty() {
-            format!(
-                "worker ended without a status line: {}",
-                String::from_utf8_lossy(diagnostic)
+    // The structure line, then the full tier's when the worker completed it.
+    let (line, full_line) = match lines.as_slice() {
+        [line] => (*line, None),
+        [line, full] => (*line, Some(*full)),
+        [] => {
+            return failed(
+                "worker_failed",
+                format!(
+                    "worker ended without a status line: {}",
+                    String::from_utf8_lossy(diagnostic)
+                ),
             )
-        } else {
-            "worker printed more than one status line".into()
-        };
-        return failed(
-            if lines.is_empty() {
-                "worker_failed"
-            } else {
-                "invalid_output"
-            },
-            detail,
-        );
+        }
+        _ => {
+            return failed(
+                "invalid_output",
+                "worker printed more than two status lines".into(),
+            )
+        }
     };
     let Ok(status) = serde_json::from_slice::<Status>(line) else {
         return failed("invalid_output", "malformed status line".into());
@@ -641,7 +667,7 @@ fn verify(
         return failed("invalid_output", "unexpected tier in status line".into());
     }
     match status.status.as_str() {
-        "repository_changing" => return Outcome::Changing,
+        "repository_changing" if full_line.is_none() => return Outcome::Changing,
         "ok" => {}
         _ => return failed("invalid_output", "unknown status".into()),
     }
@@ -674,6 +700,42 @@ fn verify(
             "publication does not match its status line".into(),
         );
     }
+    // A full tier must come from the same capture as the structure tier.
+    let full = match full_line {
+        None => None,
+        Some(line) => {
+            let Ok(full) = serde_json::from_slice::<Status>(line) else {
+                return failed("invalid_output", "malformed full status line".into());
+            };
+            let same_capture = full.tier == Tier::Full.as_str()
+                && full.status == "ok"
+                && full.output.as_deref() == Some(pending_full)
+                && full.head.as_ref() == Some(&head)
+                && full.index_sha256.as_ref() == Some(&index_sha256);
+            let Some(full_sha256) = full.sha256.filter(|_| same_capture) else {
+                return failed(
+                    "invalid_output",
+                    "full status line does not match the run".into(),
+                );
+            };
+            let (full_publication, full_checksum) = match files::read(&dir, pending_full) {
+                Ok(read) => read,
+                Err(error) => return failed("invalid_output", error.to_string()),
+            };
+            if full_checksum != full_sha256
+                || full_publication.generation != generation
+                || full_publication.project_id != project_id
+                || full_publication.tier != Tier::Full
+                || full_publication.input_fingerprint != publication.input_fingerprint
+            {
+                return failed(
+                    "invalid_output",
+                    "full publication does not match its status line".into(),
+                );
+            }
+            Some((pending_full.to_owned(), Arc::new(full_publication)))
+        }
+    };
     // The repository must still be what the worker captured.
     let deadline = Instant::now() + Duration::from_secs(10);
     let current = (|| -> Result<(String, String)> {
@@ -703,6 +765,7 @@ fn verify(
             Outcome::Published {
                 pending: output,
                 publication: Arc::new(publication),
+                full,
             }
         }
         Ok(_) => Outcome::Changing,

@@ -100,8 +100,12 @@ class ArchitectureWorkerTests(unittest.TestCase):
         reply = self.client.call('project.architecture.refresh', {'id': self.project})
         self.assertEqual(reply['generation'], 1)
         self.assertEqual(reply['job']['state'], 'running')
-        self.wait_for(lambda: '1.structure.json' in self.publications() and not self.workers(), message='publication 1')
+        self.wait_for(lambda: {'1.structure.json', '1.full.json'} <= set(self.publications()) and not self.workers(), message='publication 1')
         publication = self.read_publication('1.structure.json')
+        # The full tier (SM10.1) holds every structure record, from the same capture.
+        full = self.read_publication('1.full.json')
+        self.assertEqual((full['tier'], full['generation'], full['input_fingerprint']), ('full', 1, publication['input_fingerprint']))
+        self.assertEqual(sorted(e['id'] for e in full['entities']), sorted(e['id'] for e in publication['entities']))
         self.assertEqual((publication['schema'], publication['tier'], publication['generation']), ('atlas.architecture-publication', 'structure', 1))
         self.assertEqual(publication['project_id'], self.project)
         # The repository and its fallback source group (SM06.0) for the root README.
@@ -117,9 +121,10 @@ class ArchitectureWorkerTests(unittest.TestCase):
             self.assertIn((reply['generation'], reply['job']['state']), {(generation, 'running'), (generation - 1, 'queued')})
             self.wait_for(lambda: f'{generation}.structure.json' in self.publications() and not self.workers(), message=f'publication {generation}')
         # Pruning follows the runtime's verification of generation 3.
-        self.wait_for(lambda: self.publications() == ['2.structure.json', '3.structure.json'], message='pruned to two generations')
+        self.wait_for(lambda: self.publications() == ['2.full.json', '2.structure.json', '3.full.json', '3.structure.json'], message='pruned to two generations')
         # Unchanged repository bytes give the same identity.
-        self.assertEqual(self.read_publication('2.structure.json')['publication_id'], self.read_publication('3.structure.json')['publication_id'])
+        for tier in ('structure', 'full'):
+            self.assertEqual(self.read_publication(f'2.{tier}.json')['publication_id'], self.read_publication(f'3.{tier}.json')['publication_id'])
         self.assertTrue(self.client.call('project.architecture.refresh', {'id': 'not-a-project'}, error=True))
         self.assertTrue(self.client.call('project.architecture.refresh', {'id': self.project, 'extra': 1}, error=True))
 
@@ -155,7 +160,7 @@ class ArchitectureWorkerTests(unittest.TestCase):
         time.sleep(.7)
         (self.repo / 'README.md').write_text('edited during capture\n')
         # The first attempt reports the edit; its retry runs as generation 2.
-        self.wait_for(lambda: self.publications() == ['2.structure.json'], timeout=20, message='retried publication')
+        self.wait_for(lambda: self.publications() == ['2.full.json', '2.structure.json'], timeout=20, message='retried publication')
         self.assertEqual(self.read_publication('2.structure.json')['generation'], 2)
 
     @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
@@ -199,12 +204,30 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.client.process.wait()
         self.wait_for(lambda: not self.alive(worker), timeout=3, message='worker exit after runtime death')
         time.sleep(3)
-        self.assertFalse(any(name.endswith('.structure.json') for name in self.publications()))
+        self.assertFalse(any(name.endswith('.json') for name in self.publications()))
         self.client.close()
         self.client = runtime.Client(self.directory)
         self.client.call('hello')
         self.assertEqual(self.client.call('project.architecture.refresh', {'id': self.project})['generation'], 1)
-        self.wait_for(lambda: self.publications() == ['1.structure.json'], message='clean publication after restart')
+        self.wait_for(lambda: self.publications() == ['1.full.json', '1.structure.json'], message='clean publication after restart')
+
+    @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
+    def test_a_worker_dying_after_the_structure_tier_publishes_that_tier_only(self):
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: self.publications() == ['1.full.json', '1.structure.json'] and not self.workers(), message='both tiers')
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'structure-only'})
+        sessions = self.live_sessions()
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: '2.structure.json' in self.publications() and not self.workers(), message='structure tier 2')
+        self.assert_sessions_live(sessions, 'after-structure-only')
+        time.sleep(.2)
+        # The complete structure tier counts; no full tier, and no staging file, remains.
+        self.assertEqual(self.publications(), ['1.full.json', '1.structure.json', '2.structure.json'])
+        state = self.client.call('project.architecture.read', {'id': self.project})
+        self.assertEqual((state['structure']['generation'], state['full']['generation'], state['job']['state']), (2, 1, 'idle'))
+        for _, identity in sessions:
+            self.client.call('session.stop', {'id': identity})
+            self.wait_state(identity, {'stopped'})
 
     def test_repository_hooks_and_scripts_never_execute(self):
         markers = [self.root / name for name in ('hook-ran', 'postinstall-ran', 'build-rs-ran')]

@@ -276,6 +276,14 @@ pub(super) fn record_id(adapter: &str, local: String) -> String {
 /// Where a record's proof points: a file and an optional byte span within it.
 pub(super) type Cite<'c> = (&'c [u8], Option<(usize, usize)>);
 
+/// A relation's context, label and protocol.
+#[derive(Default)]
+pub(super) struct Placement {
+    pub context: Option<String>,
+    pub label: Option<String>,
+    pub protocol: Option<String>,
+}
+
 pub(super) struct Builder<'a> {
     pub(super) inventory: &'a Inventory,
     pub(super) out: Declarations,
@@ -292,7 +300,7 @@ pub(super) struct Builder<'a> {
 }
 
 impl<'a> Builder<'a> {
-    fn new(inventory: &'a Inventory, budget: Budget) -> Self {
+    pub(super) fn new(inventory: &'a Inventory, budget: Budget) -> Self {
         let digests = inventory
             .entries
             .iter()
@@ -470,65 +478,148 @@ impl<'a> Builder<'a> {
         cite: Option<Cite>,
         conditions: Vec<Condition>,
     ) -> bool {
+        let proof = cite.into_iter().map(|c| (c, None)).collect();
+        self.relation_with(
+            adapter,
+            family,
+            source,
+            target,
+            proof,
+            Placement::default(),
+            conditions,
+        )
+    }
+
+    /// Adds a relation with ordered proof steps (each a cite and an optional
+    /// claim), placed in a context with a label and protocol.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn relation_with(
+        &mut self,
+        adapter: &'static str,
+        family: Family,
+        source: &str,
+        target: &str,
+        proof: Vec<(Cite, Option<String>)>,
+        placement: Placement,
+        conditions: Vec<Condition>,
+    ) -> bool {
         if !self.entity_ids.contains(source) || !self.entity_ids.contains(target) {
             return false;
         }
-        let evidence = cite.map(|c| self.make_evidence(c));
+        let mut evidence: Vec<Evidence> = Vec::new();
+        let mut steps: Vec<ProofStep> = Vec::new();
+        for (cite, claim) in proof {
+            let e = self.make_evidence(cite);
+            if steps.iter().any(|s| s.evidence_id == e.id) || steps.len() >= 64 {
+                continue;
+            }
+            steps.push(ProofStep {
+                evidence_id: e.id.clone(),
+                claim: claim.map(|c| text(&c, 256, "declared")),
+            });
+            evidence.push(e);
+        }
         let mut r = Relation {
             id: String::new(),
             family,
             source: source.into(),
             target: target.into(),
             adapter: adapter.into(),
-            proof: evidence
-                .iter()
-                .map(|e| ProofStep {
-                    evidence_id: e.id.clone(),
-                    claim: None,
-                })
-                .collect(),
-            evidence_count: u64::from(evidence.is_some()),
-            context_id: None,
-            label: None,
-            protocol: None,
+            evidence_count: steps.len() as u64,
+            proof: steps,
+            context_id: placement.context,
+            label: placement.label,
+            protocol: placement.protocol,
             conditions,
         };
         r.id = canonical::relation_id(&r);
         if self.relation_ids.contains(&r.id) {
             return true;
         }
-        let new_evidence = evidence
-            .as_ref()
-            .is_some_and(|e| !self.evidence_ids.contains(&e.id));
+        let new_evidence: Vec<Evidence> = evidence
+            .into_iter()
+            .filter(|e| !self.evidence_ids.contains(&e.id))
+            .collect();
         let cost = canonical::relation(&r, true).bytes().len()
-            + if new_evidence {
-                evidence
-                    .as_ref()
-                    .map_or(0, |e| canonical::evidence(e).bytes().len())
-            } else {
-                0
-            };
+            + new_evidence
+                .iter()
+                .map(|e| canonical::evidence(e).bytes().len())
+                .sum::<usize>();
         if !self.fits(adapter, cost, false) {
             return false;
         }
-        if let Some(evidence) = evidence {
-            self.keep_evidence(evidence);
+        for e in new_evidence {
+            self.keep_evidence(e);
         }
         self.relation_ids.insert(r.id.clone());
         self.out.relations.push(r);
         true
     }
 
+    /// Appends a proof step to an accepted entity (at most 64 steps; the count
+    /// keeps every site).
+    pub(super) fn add_proof(&mut self, id: &str, cite: Cite, claim: Option<String>) {
+        if !self.entity_ids.contains(id) {
+            return;
+        }
+        let evidence = self.make_evidence(cite);
+        let Some(index) = self.out.entities.iter().rposition(|e| e.id == id) else {
+            return;
+        };
+        if self.out.entities[index]
+            .proof
+            .iter()
+            .any(|s| s.evidence_id == evidence.id)
+        {
+            return;
+        }
+        self.out.entities[index].evidence_count += 1;
+        if self.out.entities[index].proof.len() >= 64 {
+            return;
+        }
+        let claim = claim.map(|c| text(&c, 256, "declared"));
+        self.bytes += evidence.id.len() + claim.as_ref().map_or(0, String::len) + 32;
+        if !self.evidence_ids.contains(&evidence.id) {
+            self.bytes += canonical::evidence(&evidence).bytes().len();
+        }
+        let evidence_id = self.keep_evidence(evidence);
+        self.out.entities[index]
+            .proof
+            .push(ProofStep { evidence_id, claim });
+    }
+
+    /// Changes display fields of an accepted entity, charging the size change.
+    pub(super) fn update(&mut self, id: &str, change: impl FnOnce(&mut Entity)) {
+        if let Some(entity) = self.out.entities.iter_mut().rev().find(|e| e.id == id) {
+            let before = canonical::entity(entity, true).bytes().len();
+            change(entity);
+            let after = canonical::entity(entity, true).bytes().len();
+            self.bytes = (self.bytes + after).saturating_sub(before);
+        }
+    }
+
     /// Adds an occurrence of an accepted entity, once.
     pub(super) fn occurrence(&mut self, entity_id: &str, context_id: &str) {
-        if !self.entity_ids.contains(entity_id) {
+        self.occurrence_under(entity_id, context_id, None)
+    }
+
+    /// Adds an occurrence under `parent` (which must occur in the same context).
+    pub(super) fn occurrence_under(
+        &mut self,
+        entity_id: &str,
+        context_id: &str,
+        parent: Option<&str>,
+    ) {
+        if !self.entity_ids.contains(entity_id)
+            || parent.is_some_and(|p| !self.entity_ids.contains(p))
+        {
             return;
         }
         let mut o = Occurrence {
             id: String::new(),
             entity_id: entity_id.into(),
             context_id: context_id.into(),
-            parent_entity_id: None,
+            parent_entity_id: parent.map(str::to_owned),
         };
         o.id = canonical::occurrence_id(&o);
         if !self.occurrence_ids.insert(o.id.clone()) {

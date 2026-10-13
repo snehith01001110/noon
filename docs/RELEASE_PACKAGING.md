@@ -70,6 +70,21 @@ hardened runtime and **only** `com.apple.security.cs.allow-jit`, from
   ATLAS_LAYOUT_ELK=<app>/Contents/Resources/elk/elk.bundled.js swift test --package-path Core
   --filter LayoutHelperClientTests` against the extracted app. It must pass.
 
+Runtime crate notices (SM10.1 added the first deployment-file parser). The
+release's dependency notices must carry these, with their license texts:
+
+| Crate | Version | License | Why |
+| --- | --- | --- | --- |
+| `yaml-rust2` | 0.13.0 (pinned `=`, default features off) | MIT OR Apache-2.0 | Compose YAML events for the bounded tree in `Runtime/src/architecture/yaml.rs` |
+| `arraydeque` | 0.5.1 | MIT/Apache-2.0 | `yaml-rust2` dependency |
+| `hashlink` | 0.12.2 | MIT OR Apache-2.0 | `yaml-rust2` dependency |
+| `hashbrown` | 0.17.1 | MIT OR Apache-2.0 | `hashlink` dependency |
+| `foldhash` | 0.2.0 | Zlib | `hashbrown` dependency |
+
+The technology catalog (`Runtime/src/architecture/catalog.rs`, catalog version 1)
+is Atlas's own data: image repository names and product labels, no third-party
+content.
+
 Compilation/signature
 verification does not establish notarization or app UI acceptance.
 

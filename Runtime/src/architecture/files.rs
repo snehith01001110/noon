@@ -2,7 +2,8 @@
 //! body, a newline, then the canonical bytes. Written temp + fsync + rename +
 //! directory fsync relative to a directory descriptor.
 //!
-//! The worker writes only a per-run staging name, `.<generation>.<run_id>.pending`.
+//! The worker writes only per-run staging names, `.<generation>.<run_id>.pending`
+//! and, for the full tier, `.<generation>.<run_id>.full.pending`.
 //! The runtime renames a staged file to its final name after verifying it, and
 //! only for the run it currently owns. An orphaned or killed worker can therefore
 //! never produce or replace a final publication; leftovers are swept.
@@ -97,6 +98,15 @@ fn unlink(dir: &File, name: &str) -> Result<()> {
 
 pub fn pending_name(generation: u64, run_id: &str) -> String {
     format!(".{generation}.{run_id}.pending")
+}
+
+/// The staging name of one tier: the structure tier keeps [`pending_name`], the
+/// full tier is `.<generation>.<run_id>.full.pending`.
+pub fn pending_tier_name(generation: u64, run_id: &str, tier: Tier) -> String {
+    match tier {
+        Tier::Structure => pending_name(generation, run_id),
+        Tier::Full => format!(".{generation}.{run_id}.full.pending"),
+    }
 }
 
 /// The generation of a staging name.

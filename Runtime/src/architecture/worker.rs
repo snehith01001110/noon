@@ -107,6 +107,8 @@ fn hook(stage: &str) {
                 }
             }
             ("partial", "written") => std::process::abort(),
+            // Dies after the structure tier is complete, before the full tier.
+            ("structure-only", "structure") => std::process::abort(),
             ("malformed", "start") => {
                 println!("{{\"tier\":\"structure\",\"status\":");
                 std::process::exit(0);
@@ -193,8 +195,8 @@ pub fn run() -> Result<()> {
     hook("written");
     cache.trim()?;
     let s = inventory.stats;
-    let status = Status {
-        tier: Tier::Structure.as_str().into(),
+    let status = |tier: Tier, name: String, sha256: String| Status {
+        tier: tier.as_str().into(),
         status: "ok".into(),
         output: Some(name),
         sha256: Some(sha256),
@@ -212,12 +214,155 @@ pub fn run() -> Result<()> {
             other: s.other,
         }),
     };
-    let line = serde_json::to_string(&status)?;
-    if line.len() >= STATUS_LIMIT {
-        bail!("status line exceeds 16 KiB");
+    // Two lines share the 16 KiB status budget; each is far smaller.
+    let line = serde_json::to_string(&status(Tier::Structure, name, sha256))?;
+    if line.len() >= STATUS_LIMIT / 2 {
+        bail!("status line exceeds 8 KiB");
+    }
+    writeln!(stdout, "{line}")?;
+    stdout.flush()?;
+    hook("structure");
+    // The full tier: the structure tier plus deployment declarations (SM10.1).
+    let full = full_publication(&inventory, &publication)?;
+    super::validate::validate(&full)
+        .map_err(|error| anyhow::anyhow!("worker produced an invalid full publication: {error}"))?;
+    let name = files::pending_tier_name(input.generation, &input.run_id, Tier::Full);
+    let sha256 = files::write(&output, &name, &super::validate::encode_publication(&full))?;
+    let line = serde_json::to_string(&status(Tier::Full, name, sha256))?;
+    if line.len() >= STATUS_LIMIT / 2 {
+        bail!("status line exceeds 8 KiB");
     }
     writeln!(stdout, "{line}")?;
     Ok(())
+}
+
+/// The full tier (SM10.1+): every structure record plus deployment declarations.
+/// If they make the publication invalid, exceed a decode limit or the 48 MiB
+/// budget, it is published without them and says why.
+pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Result<Publication> {
+    let size = super::validate::encode_publication(structure).len();
+    let budget = super::packages::Budget {
+        entities: MAX_ENTITIES.saturating_sub(structure.entities.len()),
+        relations: MAX_RELATIONS.saturating_sub(structure.relations.len()),
+        bytes: PUBLICATION_BUDGET.saturating_sub(size + 1024 * 1024),
+    };
+    let full = extend(
+        structure,
+        super::compose::declarations(inventory, budget),
+        None,
+    );
+    let problem = super::validate::validate(&full)
+        .err()
+        .map(|e| e.to_string())
+        .or_else(|| super::validate::exceeds_limits(&full))
+        .or_else(|| {
+            let size = super::validate::encode_publication(&full).len();
+            (size > PUBLICATION_BUDGET).then(|| format!("the publication would be {size} bytes"))
+        });
+    Ok(match problem {
+        None => full,
+        Some(reason) => extend(structure, Default::default(), Some(reason)),
+    })
+}
+
+/// Canonical note order: (code, message, path, subject_id), absent first; deduplicated.
+fn sort_notes(notes: &mut Vec<Note>) {
+    notes.sort_by(|a, b| {
+        let key = |n: &Note| {
+            (
+                n.code.clone().into_bytes(),
+                n.message.clone().into_bytes(),
+                n.path.clone(),
+                n.subject_id.clone(),
+            )
+        };
+        key(a).cmp(&key(b))
+    });
+    notes.dedup();
+}
+
+/// The structure publication as the full tier, with `declarations` added.
+fn extend(
+    structure: &Publication,
+    declarations: super::packages::Declarations,
+    omitted: Option<String>,
+) -> Publication {
+    let adapter = super::compose::ADAPTER;
+    let mut p = structure.clone();
+    p.tier = Tier::Full;
+    let mut notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
+    if let Some(reason) = omitted {
+        notes.push(note(
+            "analysis_budget",
+            super::packages::text(
+                &format!("Deployment declarations are not shown: {reason}"),
+                512,
+                "Deployment declarations are not shown.",
+            ),
+        ));
+    }
+    let counts = declarations.counts.get(adapter).copied();
+    if counts.is_some() || !notes.is_empty() {
+        sort_notes(&mut notes);
+        let omitted_notes = notes.len().saturating_sub(MAX_NOTES) as u64;
+        notes.truncate(MAX_NOTES);
+        let (declared, related) = counts.unwrap_or((0, 0));
+        let mut record = Coverage {
+            id: String::new(),
+            entity_id: REPOSITORY_ID.into(),
+            adapter: adapter.into(),
+            status: if notes.is_empty() {
+                CoverageStatus::Supported
+            } else {
+                CoverageStatus::Partial
+            },
+            declarations: declared,
+            relations: related,
+            notes,
+            omitted_notes,
+        };
+        record.id = canonical::coverage_id(&record);
+        p.coverage.push(record);
+        p.adapters.push(Versioned {
+            id: adapter.into(),
+            version: super::compose::VERSION,
+        });
+    }
+    if declarations.entities.iter().any(|e| e.technology.is_some()) {
+        p.adapters.push(Versioned {
+            id: "catalog".into(),
+            version: super::catalog::VERSION,
+        });
+    }
+    let known: std::collections::BTreeSet<String> =
+        p.evidence.iter().map(|e| e.id.clone()).collect();
+    p.evidence.extend(
+        declarations
+            .evidence
+            .into_iter()
+            .filter(|e| !known.contains(&e.id)),
+    );
+    p.entities.extend(declarations.entities);
+    p.relations.extend(declarations.relations);
+    p.contexts.extend(declarations.contexts);
+    p.occurrences.extend(declarations.occurrences);
+    p.entities
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    p.relations
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    p.evidence
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    p.contexts
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    p.occurrences
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    p.coverage
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    p.adapters
+        .sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+    p.semantic_revision = canonical::semantic_revision(&p);
+    p.publication_id = canonical::publication_id(&p);
+    p
 }
 
 pub const REPOSITORY_ID: &str = "structure:cmVwb3NpdG9yeQ";
@@ -1756,6 +1901,279 @@ both-b = ["dep:gated"]
                 .any(|r| r.source == app.id && r.target == package.id),
             "two references to one directory are not ambiguous"
         );
+    }
+
+    /// A committed repository with `files`, and its full publication.
+    fn full_tier(files: &[(&str, &[u8])]) -> Publication {
+        let (_temp, root) = fixture();
+        for (path, body) in files {
+            let full = root.join(path);
+            fs::create_dir_all(full.parent().unwrap()).unwrap();
+            fs::write(full, body).unwrap();
+        }
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "compose"]);
+        let inventory = capture_with(&root, DEFAULT_LIMITS, &mut || {}).unwrap();
+        let structure = structure_publication(&input(&root), &inventory, DEFAULT_LIMITS).unwrap();
+        let full = full_publication(&inventory, &structure).unwrap();
+        validate::validate(&full).unwrap();
+        // Deterministic: the same capture gives the same bytes.
+        let again = full_publication(&inventory, &structure).unwrap();
+        assert_eq!(
+            validate::encode_publication(&full),
+            validate::encode_publication(&again)
+        );
+        assert_eq!(full.tier, Tier::Full);
+        full
+    }
+
+    fn context_named<'p>(
+        p: &'p Publication,
+        name: &str,
+    ) -> &'p crate::architecture::model::Context {
+        p.contexts
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap_or_else(|| {
+                panic!(
+                    "no context {name:?} in {:?}",
+                    p.contexts.iter().map(|c| &c.name).collect::<Vec<_>>()
+                )
+            })
+    }
+
+    fn homed<'p>(
+        p: &'p Publication,
+        context: &crate::architecture::model::Context,
+        name: &str,
+    ) -> &'p Entity {
+        p.entities
+            .iter()
+            .find(|e| e.context_id.as_deref() == Some(context.id.as_str()) && e.name == name)
+            .unwrap_or_else(|| panic!("no {name} in {}", context.name))
+    }
+
+    fn compose_notes(p: &Publication) -> Vec<&Note> {
+        p.coverage
+            .iter()
+            .filter(|c| c.adapter == "compose")
+            .flat_map(|c| &c.notes)
+            .collect()
+    }
+
+    #[test]
+    fn compose_merges_overrides_and_resolves_only_shared_networks() {
+        let base = b"services:\n  api:\n    image: ghcr.io/example/api:1\n    environment:\n      DATABASE_URL: postgres://app:${DB_PASSWORD:?missing}@db:5432/app\n      CACHE_HOST: cache\n      DB_PASSWORD: inline-secret-value\n      FALLBACK_HOST: ${FALLBACK:-db}\n    ports:\n      - \"9000:9000\"\n    networks: [back]\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: docker.io/library/postgres:16\n    networks: [back]\n  cache:\n    image: redis:7\n    networks: [front]\n  worker:\n    image: example/worker\n    profiles: [jobs]\n    network_mode: host\n    environment:\n      - QUEUE_URL=amqp://db:5672\n";
+        let over = b"services:\n  api:\n    environment:\n      CACHE_HOST: db\n    ports: !reset []\n  api2:\n    image: example/api2\n    ports:\n      - target: 8000\n        published: \"8080\"\n        protocol: udp\n    networks: [front, back]\n    environment:\n      - CACHE_URL=redis://cache:6379\n";
+        let p = full_tier(&[
+            ("compose.yml", base),
+            ("compose.override.yml", over),
+            (".env", b"DB_PASSWORD=env-file-secret\nDB_HOST=db\n"),
+        ]);
+        let bytes = String::from_utf8(validate::encode_publication(&p)).unwrap();
+        for secret in ["inline-secret-value", "env-file-secret"] {
+            assert!(!bytes.contains(secret), "{secret} leaked");
+        }
+        let default = context_named(&p, "compose.yml + compose.override.yml");
+        assert!(default.is_default && default.profiles.is_empty());
+        let jobs = context_named(&p, "compose.yml + compose.override.yml · profile jobs");
+        assert_eq!(jobs.profiles, ["jobs"]);
+        assert!(!jobs.is_default);
+        // The profile's service is only in the profile context.
+        assert!(p
+            .entities
+            .iter()
+            .all(|e| e.name != "worker" || e.context_id.as_deref() == Some(jobs.id.as_str())));
+        let db = homed(&p, default, "db");
+        assert_eq!(db.kind, EntityKind::Datastore);
+        assert_eq!(db.technology.as_ref().unwrap().basis.key, "postgres");
+        let api = homed(&p, default, "api");
+        assert_eq!(
+            (api.kind, api.reference.as_deref()),
+            (EntityKind::Application, Some("ghcr.io/example/api:1"))
+        );
+        let api2 = homed(&p, default, "api2");
+        // `!reset` cleared api's ports; the long syntax keeps its protocol.
+        let ingress: Vec<&str> = p
+            .entities
+            .iter()
+            .filter(|e| {
+                e.kind == EntityKind::Ingress
+                    && e.context_id.as_deref() == Some(default.id.as_str())
+            })
+            .map(|e| e.name.as_str())
+            .collect();
+        assert_eq!(ingress, ["8080:8000/udp"]);
+        let arrows = |family: Family| -> Vec<(String, String, Option<String>)> {
+            let name = |id: &str| p.entities.iter().find(|e| e.id == id).unwrap().name.clone();
+            let mut v: Vec<_> = p
+                .relations
+                .iter()
+                .filter(|r| {
+                    r.family == family && r.context_id.as_deref() == Some(default.id.as_str())
+                })
+                .map(|r| (name(&r.source), name(&r.target), r.label.clone()))
+                .collect();
+            v.sort();
+            v
+        };
+        // The override's CACHE_HOST names db (shared network back); cache is only on
+        // front, so api2 (front and back) reaches it but api never does; the
+        // interpolated default `db` is never substituted.
+        assert_eq!(
+            arrows(Family::ConfiguredEndpoint),
+            [
+                ("api".into(), "db".into(), Some("CACHE_HOST".into())),
+                ("api".into(), "db".into(), Some("DATABASE_URL".into())),
+                ("api2".into(), "cache".into(), Some("CACHE_URL".into())),
+            ]
+        );
+        assert_eq!(
+            arrows(Family::StartsAfter),
+            [("api".into(), "db".into(), Some("service_healthy".into()))]
+        );
+        let cache_host = p
+            .relations
+            .iter()
+            .find(|r| r.label.as_deref() == Some("CACHE_HOST"))
+            .unwrap();
+        assert_eq!(
+            cache_host.proof.len(),
+            2,
+            "the override and the replaced declaration"
+        );
+        let notes = compose_notes(&p);
+        assert!(notes.iter().any(|n| n.code == "unresolved_destination"
+            && n.message.contains("FALLBACK_HOST")
+            && n.subject_id.as_deref() == Some(api.id.as_str())));
+        // host networking is not resolved, in the profile context either.
+        assert!(!p
+            .relations
+            .iter()
+            .any(|r| r.label.as_deref() == Some("QUEUE_URL")));
+        let _ = api2;
+    }
+
+    #[test]
+    fn hostile_compose_files_withhold_only_their_own_claims() {
+        let mut bomb = String::from("x-a: &a [l, l, l, l, l, l, l, l, l]\n");
+        let mut previous = 'a';
+        for name in ['b', 'c', 'd', 'e', 'f', 'g', 'h', 'i'] {
+            bomb.push_str(&format!("x-{name}: &{name} [*{previous}, *{previous}, *{previous}, *{previous}, *{previous}, *{previous}, *{previous}, *{previous}, *{previous}]\n"));
+            previous = name;
+        }
+        bomb.push_str("services:\n  boom:\n    image: postgres\n");
+        let mut huge = b"services:\n  big:\n    image: redis\n".to_vec();
+        huge.extend(std::iter::repeat_n(b'#', 1024 * 1024 + 10));
+        let p = full_tier(&[
+            ("bomb/compose.yml", bomb.as_bytes()),
+            ("templated/compose.yml", b"services:\n  web:\n    image: {{ .Values.image }}\n    ports: [\"80:80\"]\n"),
+            ("huge/compose.yml", &huge),
+            ("partial/compose.yml", b"services:\n  odd: just-a-string\n  web:\n    image: postgres:16\n    ports:\n      - [1, 2]\n      - \"5432:5432\"\n    profiles: [\"bad profile\"]\n  ok:\n    image: redis\n"),
+            ("pair/docker-compose.yml", b"services:\n  db:\n    image: mysql:8\n"),
+            ("pair/docker-compose.override.yml", b"services: [\n"),
+            ("good/compose.yaml", b"services:\n  db:\n    image: mongo\n"),
+            ("deploy/compose.yaml", b"services:\n  db:\n    image: mongo\n"),
+        ]);
+        let names: Vec<&str> = p
+            .contexts
+            .iter()
+            .filter(|c| c.kind == ContextKind::Compose)
+            .map(|c| c.name.as_str())
+            .collect();
+        // Unreadable files and a pair with an unreadable override give no context.
+        assert!(
+            !names.iter().any(|n| n.starts_with("bomb/")
+                || n.starts_with("huge/")
+                || n.starts_with("pair/")),
+            "{names:?}"
+        );
+        // A template that still parses keeps its literal claims and withholds the image.
+        let templated = context_named(&p, "templated/compose.yml");
+        let web = homed(&p, templated, "web");
+        assert!(web.technology.is_none() && web.reference.is_none());
+        let partial = context_named(&p, "partial/compose.yml");
+        // The scalar service and the bad ports entry are withheld, the rest stays;
+        // a service with an invalid profile joins no context.
+        assert_eq!(homed(&p, partial, "odd").kind, EntityKind::Application);
+        assert!(p
+            .entities
+            .iter()
+            .all(|e| e.name != "web" || e.context_id.as_deref() != Some(partial.id.as_str())));
+        assert_eq!(
+            homed(&p, partial, "ok").technology.as_ref().unwrap().id,
+            "redis"
+        );
+        let notes = compose_notes(&p);
+        for expected in [
+            "bomb/compose.yml is not read: aliases",
+            "The image of service web in templated/compose.yml is not a literal",
+            "huge/compose.yml is not read",
+            "pair/docker-compose.override.yml is not read",
+            "A ports entry of service web",
+            "has a profile that is not a valid name",
+        ] {
+            assert!(
+                notes.iter().any(|n| n.message.contains(expected)),
+                "{expected}: {notes:#?}"
+            );
+        }
+        // Only the first default context in path order (the root's) is the default.
+        let defaults: Vec<&str> = p
+            .contexts
+            .iter()
+            .filter(|c| c.is_default)
+            .map(|c| c.name.as_str())
+            .collect();
+        assert_eq!(defaults, ["compose.yml"]);
+        assert!(context_named(&p, "good/compose.yaml").inputs.len() == 1);
+    }
+
+    #[test]
+    fn ambiguous_aliases_and_self_references_draw_no_arrow() {
+        let p = full_tier(&[(
+            "compose.yml",
+            b"services:\n  web:\n    image: example/web\n    container_name: frontend\n    environment:\n      CACHE_HOST: cache\n      SELF_URL: http://web:8080\n      OWN_HOST: frontend\n      API_URL: http://localhost:8000\n    networks: [back]\n  a:\n    image: redis\n    networks:\n      back:\n        aliases: [cache]\n  b:\n    image: redis\n    networks:\n      back:\n        aliases: [CACHE]\n",
+        )]);
+        assert!(!p
+            .relations
+            .iter()
+            .any(|r| r.family == Family::ConfiguredEndpoint));
+        let notes = compose_notes(&p);
+        assert!(notes
+            .iter()
+            .any(|n| n.code == "ambiguous_host" && n.message.contains("CACHE_HOST")));
+        assert!(
+            !notes.iter().any(|n| n.message.contains("SELF_URL")
+                || n.message.contains("OWN_HOST")
+                || n.message.contains("API_URL")),
+            "{notes:#?}"
+        );
+    }
+
+    #[test]
+    fn a_spent_budget_drops_arrows_before_services() {
+        let (_temp, root) = fixture();
+        fs::write(
+            root.join("compose.yml"),
+            "services:\n  api:\n    image: example/api\n    environment:\n      DB_URL: postgres://db/app\n    depends_on: [db]\n  db:\n    image: postgres\n",
+        )
+        .unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-qm", "compose"]);
+        let inventory = capture_with(&root, DEFAULT_LIMITS, &mut || {}).unwrap();
+        let budget = crate::architecture::packages::Budget {
+            entities: 2,
+            relations: 0,
+            bytes: 1 << 20,
+        };
+        let declared = crate::architecture::compose::declarations(&inventory, budget);
+        let names: Vec<&str> = declared.entities.iter().map(|e| e.name.as_str()).collect();
+        assert_eq!(names, ["api", "db"]);
+        assert!(declared.relations.is_empty());
+        assert!(declared.notes["compose"]
+            .iter()
+            .any(|n| n.code == "analysis_budget"));
     }
 
     #[test]

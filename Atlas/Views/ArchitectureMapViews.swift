@@ -417,6 +417,7 @@ struct ArchitectureInspector: View {
             Button("Open \(details.entity.name)") { map.enter(projectID: projectID, entityID: details.entity.id) }
         }
         section("What it is") {
+            ForEach(details.identity, id: \.self) { line in Text(line).font(.callout).textSelection(.enabled) }
             ForEach(details.ownedPaths, id: \.self) { path in Text(path).font(.system(size: 11, design: .monospaced)).textSelection(.enabled) }
             if details.ownedPaths.isEmpty { Text("Owns no files directly.").font(.caption).foregroundStyle(AtlasTheme.muted) }
         }

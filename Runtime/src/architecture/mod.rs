@@ -7,6 +7,8 @@
 pub mod cache;
 pub mod canonical;
 pub mod cargo;
+pub mod catalog;
+pub mod compose;
 pub mod decode;
 pub mod evidence;
 pub mod files;
@@ -21,6 +23,7 @@ pub mod swift;
 pub mod text;
 pub mod validate;
 pub mod worker;
+pub mod yaml;
 
 use std::fmt;
 
