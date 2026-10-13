@@ -23,6 +23,46 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 
 ## Now
 
+- **SM14.4 — the dependency lens: complete, integrated `MERGE_SM14_4` (October 13):**
+  - **`web_imports` adapter (full tier):** JavaScript/TypeScript `imports`
+    between file owners (packages, source groups, route components), from the
+    existing web resolution. Each relation's proof cites up to 16 statements
+    and counts all of them.
+  - **Corpus:** excalidraw 290, taxonomy 72, FastAPI frontend 46,
+    node-express-realworld 13.
+  - **The resolver's architecture mode:** opt-in, so the dependency graph is
+    unchanged.
+    - Solution-style tsconfig references, with a referenced project's default
+      scope limited to its own directory.
+    - Ignored editor `plugins`, several `*` per scope segment, and extension
+      search for dotted names.
+    - No machine-speed time budgets.
+  - **Inventory:** adapters get declarations (now every `tsconfig*`) first,
+    then sources, then the rest.
+  - **Oracle:**
+    - The new `excalidraw-imports` case.
+    - node-express-realworld: all 13 relations, cross-checked by an
+      independent enumeration.
+    - taxonomy: 8 key relations.
+    - express-fastify: 2 relations.
+  - **Checks:**
+    - Rust 272.
+    - Oracles at SM14.4: 21 pass, 1 skipped.
+    - The Swift validator accepts 42/42 dumps.
+    - Core 207, including the new dependency-lens test.
+    - The projection check, and the worker, protocol, determinism, refresh
+      and task-context suites.
+  - **Review:** a light review found one major (a referenced project's
+    default scope reached the whole repository, giving a false import). It was
+    fixed, along with three notes (unread `.env`, the imports-first fallback,
+    note order). The confirmation was PASS on a fresh release build.
+  - **Limits:**
+    - Test files excluded by package configs stay unresolved.
+    - `"*"` workspace ranges are not resolved.
+    - Imports between a focused system's own root files and its children are
+      not drawn.
+  - User acceptance is pending.
+  - Details: [handoff](SM14_4_IMPORTS_HANDOFF.md). Opus 5.5 / xhigh.
 - **SM14.3 — same-origin client calls: complete, integrated `13d87a9` (October 13):**
   - **FastAPI frontend → backend:** five `calls`, one per router, covering all
     23 generated operations. The private router's call keeps its
@@ -561,7 +601,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 - **Release review:** User requested a thorough pre-publication review after the UI revision. [Findings and recommendations](PUBLIC_RELEASE_REVIEW_OCT12.md) identify a confirmed read-timeout/session-shutdown defect, unresolved real-launch/map failures, prerequisite/provider-flow gaps and missing packaged notices/icon. Review only; proposed implementation is not complete. Fresh independent Sol6.1 / High source review is at `build/PublicReleaseReview/independent-review.md`; one existing timeout test passed.
 - **Phase:** October 12 user-requested thorough UI revision is reviewed and integrated at `b4e3b0e`; matching private Debug build/signature and affected checks passed. [UI revision handoff](UI_REVISION_OCT12.md) records design, tests, original failures, repairs and limits. Standing Sol / High override applies; parent selection is unverified. The persistent goal still reports paused from the prior session; no new goal was created.
 - **Checkout:** local `main`, including prior reviewed R1/R2/R3 and wheel zoom plus the new UI revision. Xcode `atlas → My Mac` / Cmd-R builds this checkout into `build/XcodePlay`. No push or production/Current launch or interruption.
-- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. **SM14.2** (`2260b94`, Express/Fastify registration) and **SM14.3** (`13d87a9`, same-origin client calls) are complete. Next is **SM14.4**: excalidraw oracle facts first, from source review, then the dependency lens from the existing web resolution.
+- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. **SM14.2** (`2260b94`, Express/Fastify registration), **SM14.3** (`13d87a9`, same-origin client calls) and **SM14.4** (`MERGE_SM14_4`, the dependency lens) are complete, so SM14 is done. Next is **SM15 — Swift and Rust depth**. The atlas oracle already holds its facts: the `launches` relation and the `scripted_build_unresolved` note. Write ripgrep's facts first, then the Swift/Rust dependency lens from the existing resolution.
 
 Two open user decisions:
 - In the default Compose view, the FastAPI frontend → backend calls are listed, not drawn. Should they be drawn there too?
@@ -653,7 +693,7 @@ Essential controls must remain usable and keyboard-accessible. Record accessibil
 **Latest assignment overrides the map-only startup below for the release agent:** follow the release assignment/result/next action in Now and R1–R5. Another agent owns indexing. The repaired inspection timeout does not need another implementation; map-plan acceptance beyond the recorded R2 checks remains separately tracked. Preserve concurrent source/docs and their ownership.
 
 1. Read this worktable and AGENTS.md; check branch/status and preserve unrelated edits. Start from current main, not the old A22 checkout. The scope interview is complete.
-2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM13 and SM14.1–SM14.3 are complete (Checkpoints A and B automated work; user acceptance pending); continue with SM14.4 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
+2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM14 are complete (Checkpoints A and B automated work, and SM14 of Checkpoint C; user acceptance pending); continue with SM15 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
 3. For each SM ticket: define the result and checks, implement, run affected checks and an applicable build, obtain the fresh Opus review at the plan's granularity, integrate locally and update this worktable. The plan's product questions are answered; confirm only before SM13's legacy removal.
 4. If a focused probe/tool repeats the same failure twice without a new finding, change approach or record the precise limit and continue independent review work. Do not build a new test framework or repeat unchanged full gates.
 5. Commit finished work locally, update Now/status/next action and append one short log entry. Do not push, publish, launch production or interrupt user sessions.

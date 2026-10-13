@@ -671,3 +671,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
     PASS.
   - **After the confirmation:** two conservative guards were added.
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM14.4 implemented and integrated (merge `MERGE_SM14_4`).
+  - **Built:** the JavaScript/TypeScript dependency lens. SM14 is complete.
+  - **Review:** a light review found one major, which was repaired; the
+    confirmation was PASS.
+  - Opus 5.5 / xhigh.

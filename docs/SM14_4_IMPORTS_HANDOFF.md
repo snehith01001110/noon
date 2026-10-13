@@ -154,4 +154,13 @@ the result was a false `imports` relation.
 - The FastAPI output is unchanged apart from its project ID.
 - The worker suite.
 
-CONFIRMATION_PENDING
+**Confirmation** (`02ddd26`, fresh release build, probes rerun): **PASS, no
+majors.**
+- **The original layout:** no relation; the import is counted as unresolved.
+  With `include`: no relation. With a base config and no `include`: no
+  relation.
+- **A same-directory referenced config with no `include`:** still resolves
+  the root script, which is correct TypeScript behaviour.
+- **The rest:** the dependency graph is unchanged. The `.env`, fallback and
+  note repairs are fine.
+- **Oracles on the release build:** 21 pass, 1 skipped.
