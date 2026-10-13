@@ -1,7 +1,11 @@
 //! Publication files: `<generation>.<tier>.json` holding a 64-hex SHA-256 of the
 //! body, a newline, then the canonical bytes. Written temp + fsync + rename +
-//! directory fsync relative to a directory descriptor, so a killed writer leaves
-//! only a `.tmp` file that the next worker sweeps.
+//! directory fsync relative to a directory descriptor.
+//!
+//! The worker writes only a per-run staging name, `.<generation>.<run_id>.pending`.
+//! The runtime renames a staged file to its final name after verifying it, and
+//! only for the run it currently owns. An orphaned or killed worker can therefore
+//! never produce or replace a final publication; leftovers are swept.
 
 use super::model::{Publication, Tier, MAX_BYTES};
 use anyhow::{bail, Context, Result};
@@ -91,6 +95,41 @@ fn unlink(dir: &File, name: &str) -> Result<()> {
     Ok(())
 }
 
+pub fn pending_name(generation: u64, run_id: &str) -> String {
+    format!(".{generation}.{run_id}.pending")
+}
+
+/// The generation of a staging name.
+fn pending_generation(name: &str) -> Option<u64> {
+    let stem = name.strip_prefix('.')?.strip_suffix(".pending")?;
+    let (generation, _) = stem.split_once('.')?;
+    generation.parse().ok()
+}
+
+/// Renames a verified staging file to its final name, durably.
+pub fn promote(dir: &File, pending: &str, name: &str) -> Result<()> {
+    let (from, to) = (CString::new(pending)?, CString::new(name)?);
+    if unsafe { libc::renameat(dir.as_raw_fd(), from.as_ptr(), dir.as_raw_fd(), to.as_ptr()) } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    dir.sync_all()?;
+    Ok(())
+}
+
+/// Removes every staging file. Call only when no run of this directory is current.
+pub fn sweep_pending(dir: &File) -> Result<usize> {
+    let mut removed = 0;
+    for name in entries(dir)? {
+        if pending_generation(&name).is_some() || (name.starts_with('.') && name.ends_with(".tmp"))
+        {
+            unlink(dir, &name)?;
+            removed += 1;
+        }
+    }
+    Ok(removed)
+}
+
 /// Removes temporary files left by a killed writer.
 pub fn sweep_temporaries(dir: &File) -> Result<usize> {
     let mut removed = 0;
@@ -103,10 +142,13 @@ pub fn sweep_temporaries(dir: &File) -> Result<usize> {
     Ok(removed)
 }
 
-/// Removes every publication file of `generation`, for a failed or discarded run.
+/// Removes every publication and staging file of `generation`, for a failed or
+/// discarded run.
 pub fn remove_generation(dir: &File, generation: u64) -> Result<()> {
     for name in entries(dir)? {
-        if parse_name(&name).is_some_and(|(g, _)| g == generation) {
+        if parse_name(&name).is_some_and(|(g, _)| g == generation)
+            || pending_generation(&name) == Some(generation)
+        {
             unlink(dir, &name)?;
         }
     }

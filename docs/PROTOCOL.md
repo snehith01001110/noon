@@ -733,7 +733,8 @@ case-insensitive) is refused.
 
 The one-shot worker (`atlas-runtime analyze`) reads one JSON line of at most 64
 KiB:
-`{project_id, generation, name, repository_identity, profile, output_dir, cache_dir, deadline_ms}`.
+`{project_id, generation, run_id, name, repository_identity, profile, output_dir, cache_dir, deadline_ms}`.
+- **`run_id`:** a UUID per run. It names the staging file.
 - **`name`:** the project's display name, which the repository entity uses.
 - **`repository_identity`:** the stored binding, which carries the root and the
   common directory. The worker validates it before running Git.
@@ -746,11 +747,17 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
 - **Listing:** `git -c core.excludesFile=/dev/null ls-files` (staged, plus
   untracked non-ignored, minus deleted), so only repository-local ignore rules
   apply.
+- **Unsafe paths:** a listed path with an empty, `.`, `..` or `.git` component,
+  or a leading `/`, fails the run before any filesystem access. A hand-written
+  index can name such paths.
 - **Admission:** at most 50,000 paths. Links are classified, never followed:
   symlinks keep their target bytes, and gitlinks and untracked nested
   repositories are not entered.
 - **Reading:** files are read once, through `openat(O_NOFOLLOW)` from the root
   descriptor.
+- **Replaced parents:** an entry whose parent directory was replaced by a
+  symlink or a file is a stable exclusion (kind `other`, never read). The
+  re-check confirms the same state.
 - **Hashing:** a file larger than 16 MiB is not read; its digest covers its size
   only.
 - **Handed to adapters:** files of at most 1 MiB, declarations first, up to
@@ -764,8 +771,12 @@ entry's path, kind and content identity. Mtimes and the root path are not
 included.
 
 **Output:**
-- **File:** each tier is written as `<output_dir>/<generation>.<tier>.json`: a
-  64-hex SHA-256 of the body, a newline, then the canonical bytes.
+- **File:** the worker writes each tier only under the staging name
+  `<output_dir>/.<generation>.<run_id>.pending`: a 64-hex SHA-256 of the body, a
+  newline, then the canonical bytes. The runtime renames it to
+  `<generation>.<tier>.json` after verifying it, and only while that run is
+  still current. An orphaned worker therefore cannot create or replace a
+  publication.
   - The write is a temp file `.<uuid>.tmp`, fsync, `renameat`, then a directory
     fsync.
   - The worker removes leftover `.tmp` files at start.
@@ -786,6 +797,9 @@ included.
 - **Spawning:** the worker is spawned like `workspace-create`: `current_exe`,
   its own process group, cleaned Git variables, and stderr kept up to 8 KiB.
   Dropping the job SIGKILLs the group.
+  - The worker's Git children stay in that group, so they die with it.
+  - The runtime holds the worker's stdin open as a lifeline. When stdin ends,
+    because the runtime died, the worker exits at once.
 - **Deadline:** the control loop enforces it; the profile default is 120 s.
   Shutdown kills every worker.
 - **Verification:** a reader thread verifies the output off the control loop:
@@ -805,6 +819,8 @@ included.
   - A report for a generation that is no longer running is discarded, along
     with its files.
   - The newest two generations are kept.
+  - Staging files that are not the current run's are removed: on a project's
+    first refresh after start, and after each completion.
 - **`project.architecture.refresh`** (`{id}` → `{generation, job}`) starts a
   run, or marks one queued behind the running run. It is served but **not
   advertised** until SM05 adds the publication store, `read` and the capability.

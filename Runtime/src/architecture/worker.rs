@@ -28,6 +28,8 @@ pub struct ProfileInput {
 pub struct Input {
     pub project_id: String,
     pub generation: u64,
+    /// A UUID for this run; it names the staging file the runtime promotes.
+    pub run_id: String,
     /// The project's display name, used for the repository entity.
     pub name: String,
     pub repository_identity: crate::repository_identity::Repository,
@@ -125,10 +127,25 @@ pub fn run() -> Result<()> {
         bail!("analysis input exceeds 64 KiB");
     }
     let input: Input = serde_json::from_slice(&line).context("invalid analysis input")?;
+    // The runtime holds stdin open for the life of the run. End of input means the
+    // runtime is gone, so stop at once; Git children share this process group.
+    crate::inspection::share_caller_group();
+    std::thread::Builder::new()
+        .name("atlas-analyze-lifeline".into())
+        .spawn(|| {
+            let mut byte = [0u8; 1];
+            loop {
+                match std::io::stdin().read(&mut byte) {
+                    Ok(0) | Err(_) => unsafe { libc::_exit(75) },
+                    Ok(_) => {}
+                }
+            }
+        })?;
     hook("start");
     let deadline = Instant::now() + Duration::from_millis(input.deadline_ms.clamp(1_000, 600_000));
     let limits = limits(&input.profile)?;
     if !super::text::is_uuid(&input.project_id)
+        || !super::text::is_uuid(&input.run_id)
         || !input.output_dir.is_absolute()
         || !input.cache_dir.is_absolute()
     {
@@ -164,7 +181,8 @@ pub fn run() -> Result<()> {
     let publication = structure_publication(&input, &inventory, limits)?;
     super::validate::validate(&publication)
         .map_err(|error| anyhow::anyhow!("worker produced an invalid publication: {error}"))?;
-    let name = files::file_name(input.generation, Tier::Structure);
+    // Only the runtime gives a publication its final name, after verifying it.
+    let name = files::pending_name(input.generation, &input.run_id);
     let sha256 = files::write(
         &output,
         &name,
@@ -390,6 +408,7 @@ mod tests {
         Input {
             project_id: "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44".into(),
             generation: 3,
+            run_id: "11111111-2222-4333-8444-555555555555".into(),
             name: "fixture".into(),
             repository_identity: crate::repository_identity::Repository::capture(root, &common)
                 .unwrap(),
@@ -588,6 +607,52 @@ mod tests {
             git(&staged, &["add", "new.txt"]);
         })));
         assert!(capture_with(&root, DEFAULT_LIMITS, &mut || {}).is_ok());
+    }
+
+    #[test]
+    fn a_parent_replaced_by_a_symlink_is_a_stable_exclusion() {
+        let (temp, root) = fixture();
+        fs::create_dir_all(root.join("docs")).unwrap();
+        fs::write(root.join("docs/a.txt"), "tracked\n").unwrap();
+        git(&root, &["add", "docs/a.txt"]);
+        git(&root, &["commit", "-qm", "docs"]);
+        fs::rename(root.join("docs"), temp.path().join("moved-docs")).unwrap();
+        std::os::unix::fs::symlink(temp.path().join("moved-docs"), root.join("docs")).unwrap();
+        let (first, inventory) = publish(&root);
+        let kind = |path: &str| {
+            inventory
+                .entries
+                .iter()
+                .find(|e| e.path == path.as_bytes())
+                .map(|e| e.kind.clone())
+        };
+        assert_eq!(
+            kind("docs/a.txt"),
+            Some(Kind::Other),
+            "never read through the link"
+        );
+        assert!(matches!(kind("docs"), Some(Kind::Symlink { .. })));
+        assert!(!inventory.kept.contains_key(b"docs/a.txt".as_slice()));
+        assert_eq!(publish(&root).0, first);
+    }
+
+    #[test]
+    fn unsafe_listed_paths_are_refused() {
+        for bad in [
+            &b"../outside"[..],
+            b"/abs",
+            b"a//b",
+            b"./a",
+            b"a/.GIT/x",
+            b"",
+        ] {
+            assert!(
+                !crate::architecture::text::is_safe_relative(bad),
+                "{}",
+                String::from_utf8_lossy(bad)
+            );
+        }
+        assert!(crate::architecture::text::is_safe_relative(b"a/.gitignore"));
     }
 
     #[test]

@@ -139,6 +139,20 @@ pub fn check_cancelled() -> Result<()> {
 
 /// The permit spans spawn, process reaping and pipe drain, including unwinding.
 /// Cancellation polls never signal a PID once this guard has reaped its child.
+/// Set only in the analysis worker, which is itself the leader of a process group the
+/// runtime kills as a whole: its Git children then stay in that group, so they die
+/// with it instead of outliving it in groups of their own.
+static SHARE_CALLER_GROUP: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+pub fn share_caller_group() {
+    SHARE_CALLER_GROUP.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn shares_caller_group() -> bool {
+    SHARE_CALLER_GROUP.load(std::sync::atomic::Ordering::SeqCst)
+}
+
 pub struct CommandChild {
     child: Child,
     reaped: bool,
@@ -153,7 +167,10 @@ impl CommandChild {
                 .map(|owner| owner.admit())
                 .transpose()
         })?;
-        let child = command.process_group(0).spawn()?;
+        if !shares_caller_group() {
+            command.process_group(0);
+        }
+        let child = command.spawn()?;
         Ok(Self {
             child,
             reaped: false,
@@ -187,7 +204,11 @@ impl CommandChild {
     pub fn terminate(&mut self) {
         if !self.reaped {
             unsafe {
-                libc::kill(-(self.child.id() as i32), libc::SIGKILL);
+                let pid = self.child.id() as i32;
+                libc::kill(
+                    if shares_caller_group() { pid } else { -pid },
+                    libc::SIGKILL,
+                );
             }
             let result = self.child.wait();
             if result.is_ok()

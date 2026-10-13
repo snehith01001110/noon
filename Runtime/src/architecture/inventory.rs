@@ -188,12 +188,20 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         let mode = fields.next().context("malformed ls-files mode")?.to_vec();
         let object =
             String::from_utf8(fields.next().context("malformed ls-files object")?.to_vec())?;
+        // A hand-written index can name any path; never open one outside the root.
+        if !super::text::is_safe_relative(path) {
+            bail!("The Git index lists an unsafe path; the repository was not analyzed");
+        }
         if !deleted.contains(path) {
             modes.entry(path.to_vec()).or_insert((mode, object));
             paths.insert(path.to_vec());
         }
     }
     for path in others.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        // A trailing `/` marks an untracked nested repository.
+        if !super::text::is_safe_relative(path.strip_suffix(b"/").unwrap_or(path)) {
+            bail!("Git listed an unsafe untracked path; the repository was not analyzed");
+        }
         paths.insert(path.to_vec());
     }
     if paths.len() > limits.max_files {
@@ -307,6 +315,8 @@ pub fn capture(
     // Pass 1: classify every path without reading content.
     let mut classified: Vec<(Vec<u8>, Option<Stamp>, Kind)> =
         Vec::with_capacity(before.paths.len());
+    // Entries under a parent that is a symlink or file, re-checked after reading.
+    let mut blocked: Vec<Vec<u8>> = Vec::new();
     for listed in &before.paths {
         if let Some(path) = listed.strip_suffix(b"/") {
             // `ls-files --others` lists an untracked nested repository as `dir/`.
@@ -325,16 +335,25 @@ pub fn capture(
                 continue;
             }
         }
-        let stat = match parent_of(&root_dir, listed).and_then(|(dir, name)| lstat_at(&dir, &name))
-        {
+        // A parent replaced by a symlink or a file is a stable state Git still
+        // lists (as `git status` shows): exclude the entry without reading it,
+        // and confirm the same state in the re-check.
+        let (dir, name) = match parent_of(&root_dir, listed) {
+            Ok(parent) => parent,
+            Err(error) if matches!(error.raw_os_error(), Some(libc::ENOTDIR | libc::ELOOP)) => {
+                blocked.push(listed.clone());
+                classified.push((listed.clone(), None, Kind::Other));
+                continue;
+            }
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
+                return Err(changing("a listed path vanished"));
+            }
+            Err(error) => return Err(error.into()),
+        };
+        let stat = match lstat_at(&dir, &name) {
             Ok(stat) => stat,
-            Err(error)
-                if matches!(
-                    error.raw_os_error(),
-                    Some(libc::ENOENT | libc::ENOTDIR | libc::ELOOP)
-                ) =>
-            {
-                return Err(changing("a listed path vanished or changed type"));
+            Err(error) if error.raw_os_error() == Some(libc::ENOENT) => {
+                return Err(changing("a listed path vanished"));
             }
             Err(error) => return Err(error.into()),
         };
@@ -466,6 +485,17 @@ pub fn capture(
     let after = list(git, limits)?;
     if after.head != before.head || after.stage != before.stage || after.paths != before.paths {
         return Err(changing("HEAD, the index or the path list changed"));
+    }
+    for path in &blocked {
+        let still = matches!(
+            parent_of(&root_dir, path)
+                .map(|_| ())
+                .map_err(|e| e.raw_os_error()),
+            Err(Some(libc::ENOTDIR | libc::ELOOP))
+        );
+        if !still {
+            return Err(changing("a replaced parent directory changed"));
+        }
     }
     for (path, stamp_before, _) in &classified {
         if let Some(expected) = stamp_before {

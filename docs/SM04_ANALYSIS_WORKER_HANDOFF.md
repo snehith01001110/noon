@@ -69,7 +69,7 @@ validation. It also sweeps, prunes and finds the latest generation.
 | `cargo test` | 178 passed |
 | `cargo clippy --all-targets -D warnings`, `cargo fmt --check` | Clean |
 | Architecture unit tests (6 new in `worker.rs`) | Pass |
-| `scripts/test_architecture_worker.py` (new, 5 tests) | 3 consecutive passing runs |
+| `scripts/test_architecture_worker.py` (new, 7 tests after the review) | 3 consecutive passing runs, before and after the repairs |
 | `scripts/test_runtime.py`, `scripts/test_inspection_shutdown.py` (affected by the server change) | Both OK; `test_inspection_shutdown.py` has 1 existing conditional skip |
 
 The new unit tests cover:
@@ -96,7 +96,41 @@ The live tests:
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `1d1aa66`, limited to blockers and majors at the user's
+request. It confirmed:
+- no inspection-lane use;
+- off-loop verification;
+- no partial files from failed runs;
+- unaffected sessions.
+
+It found no blockers and three majors, all repaired:
+1. **A worker could outlive a killed runtime and write, or replace, a final
+   publication.** Its stdin was closed after the input line. Its Git children ran
+   in groups of their own. A restarted runtime trusted any final file.
+   - The worker now writes only `.<generation>.<run_id>.pending`.
+   - The control loop promotes a staging file only for the current run, and
+     sweeps leftovers on first use and after each completion.
+   - The runtime holds stdin open as a lifeline, and the worker `_exit`s on end
+     of input.
+   - In the worker only, `CommandChild` keeps Git in the worker's group and
+     terminates it by PID. Every other caller behaves as before; `review.rs` now
+     leaves the group choice to `CommandChild`.
+2. **A crafted index naming `../outside` made the worker read outside the root.**
+   Listed paths are now checked with `is_safe_relative` (shared with the SM03
+   path codec) before any filesystem access, and an unsafe path fails the run.
+3. **A tracked directory replaced by a symlink made every run report
+   `repository_changing`.** That state is now a stable `other` exclusion, and the
+   re-check confirms it.
+
+New tests:
+- unit tests for the symlinked parent and the unsafe-path rule;
+- a live test with the reviewer's crafted `../` index, which yields no
+  publication;
+- a live test where SIGKILLing the runtime mid-capture makes the worker exit.
+  Nothing is published, and a restarted runtime publishes generation 1 with no
+  staging leftovers.
+
+The live suite (7 tests) passed three consecutive runs after the repairs.
 
 ## Limits and notes
 

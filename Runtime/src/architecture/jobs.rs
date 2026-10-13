@@ -27,7 +27,9 @@ const KEEP_GENERATIONS: usize = 2;
 /// How a run ended, as observed by its reader thread.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Outcome {
+    /// Verified under its staging name; the control loop promotes it if still current.
     Published {
+        pending: String,
         publication_id: String,
         sha256: String,
     },
@@ -45,9 +47,12 @@ pub struct Completion {
     pub outcome: Outcome,
 }
 
-/// A running worker. Dropping it kills the whole process group and reaps it.
+/// A running worker. Dropping it kills the whole process group (the worker and its
+/// Git children) and reaps it. The open stdin is the worker's lifeline: if the
+/// runtime dies, the worker sees end of input and exits.
 pub struct Job {
     child: Child,
+    lifeline: Option<std::process::ChildStdin>,
     pub generation: u64,
     since: Instant,
     deadline: Duration,
@@ -58,6 +63,7 @@ impl Drop for Job {
         unsafe {
             libc::kill(-(self.child.id() as i32), libc::SIGKILL);
         }
+        self.lifeline.take();
         let until = Instant::now() + Duration::from_secs(3);
         loop {
             if !matches!(self.child.try_wait(), Ok(None)) {
@@ -156,6 +162,9 @@ impl Jobs {
             let dir = files::private_directory(
                 &project_directory(&self.data, &target.project_id).join("publications"),
             )?;
+            // Nothing of this runtime runs for the project yet, so staging files are
+            // leftovers of a previous runtime; they are never promoted.
+            files::sweep_pending(&dir)?;
             let next_generation = files::latest_generation(&dir)?.unwrap_or(0) + 1;
             self.projects.insert(
                 target.project_id.clone(),
@@ -216,6 +225,7 @@ impl Jobs {
         let input = worker::Input {
             project_id: project.target.project_id.clone(),
             generation,
+            run_id: uuid::Uuid::new_v4().to_string(),
             name: project.target.name.clone(),
             repository_identity: project.target.identity.clone(),
             profile: ProfileInput {
@@ -261,7 +271,40 @@ impl Jobs {
             return;
         }
         project.job = None;
-        match completion.outcome {
+        // Only the current run's verified staging file becomes a publication.
+        let outcome = match (completion.outcome, &dir) {
+            (
+                Outcome::Published {
+                    pending,
+                    publication_id,
+                    sha256,
+                },
+                Ok(dir),
+            ) => {
+                let name = files::file_name(completion.generation, Tier::Structure);
+                match files::promote(dir, &pending, &name) {
+                    Ok(()) => Outcome::Published {
+                        pending,
+                        publication_id,
+                        sha256,
+                    },
+                    Err(error) => Outcome::Failed {
+                        reason: "worker_failed",
+                        detail: error.to_string(),
+                    },
+                }
+            }
+            (Outcome::Published { .. }, Err(error)) => Outcome::Failed {
+                reason: "worker_failed",
+                detail: error.to_string(),
+            },
+            (outcome, _) => outcome,
+        };
+        // No run of this project is current now, so any staging file is a leftover.
+        if let Ok(dir) = &dir {
+            let _ = files::sweep_pending(dir);
+        }
+        match outcome {
             Outcome::Published { publication_id, .. } => {
                 project.state = State::Idle;
                 project.reason = None;
@@ -350,12 +393,13 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
     crate::workspace::clean_git(&mut command);
     let mut child = command.spawn()?;
     let mut stdin = child.stdin.take().expect("piped stdin");
-    let written = writeln!(stdin, "{}", serde_json::to_string(input)?);
-    drop(stdin);
+    // The input line is written and stdin stays open as the worker's lifeline.
+    let written = writeln!(stdin, "{}", serde_json::to_string(input)?).and_then(|()| stdin.flush());
     let stdout = child.stdout.take().expect("piped stdout");
     let mut stderr = child.stderr.take().expect("piped stderr");
     let job = Job {
         child,
+        lifeline: Some(stdin),
         generation: input.generation,
         since: Instant::now(),
         deadline,
@@ -363,6 +407,7 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
     written?;
     let project_id = input.project_id.clone();
     let generation = input.generation;
+    let pending = files::pending_name(input.generation, &input.run_id);
     let output_dir = input.output_dir.clone();
     let identity = input.repository_identity.clone();
     std::thread::Builder::new()
@@ -388,6 +433,7 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
                     &status,
                     &diagnostic,
                     generation,
+                    &pending,
                     &project_id,
                     &output_dir,
                     &identity,
@@ -416,6 +462,7 @@ fn verify(
     status: &[u8],
     diagnostic: &[u8],
     generation: u64,
+    pending: &str,
     project_id: &str,
     output_dir: &Path,
     identity: &Repository,
@@ -465,7 +512,7 @@ fn verify(
     ) else {
         return failed("invalid_output", "incomplete status line".into());
     };
-    if output != files::file_name(generation, Tier::Structure) {
+    if output != pending {
         return failed("invalid_output", "status names an unexpected file".into());
     }
     let dir = match files::private_directory(output_dir) {
@@ -513,6 +560,7 @@ fn verify(
     match current {
         Ok((now_head, now_index)) if now_head == head && now_index == index_sha256 => {
             Outcome::Published {
+                pending: output,
                 publication_id: publication.publication_id,
                 sha256,
             }

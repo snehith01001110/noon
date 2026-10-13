@@ -6,7 +6,9 @@ import base64
 import hashlib
 import json
 import os
+import signal
 import stat
+import struct
 import subprocess
 import time
 import unittest
@@ -151,8 +153,8 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.wait_for(self.workers, timeout=5, message='worker start')
         time.sleep(.7)
         (self.repo / 'README.md').write_text('edited during capture\n')
-        self.wait_for(lambda: self.publications() and not self.workers(), timeout=20, message='retried publication')
-        self.assertEqual(self.publications(), ['2.structure.json'])
+        # The first attempt reports the edit; its retry runs as generation 2.
+        self.wait_for(lambda: self.publications() == ['2.structure.json'], timeout=20, message='retried publication')
         self.assertEqual(self.read_publication('2.structure.json')['generation'], 2)
 
     @unittest.skipUnless(DEBUG, 'failure hooks exist only in debug runtimes')
@@ -166,6 +168,42 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.wait_for(lambda: not self.alive(worker), timeout=5, message='worker killed')
         self.assertEqual(self.publications(), [])
         self.client = runtime.Client(self.directory)
+
+    def test_a_crafted_index_naming_paths_outside_the_root_is_refused(self):
+        outside = self.root / 'outside-secret.txt'
+        outside.write_text('secret\n')
+        blob = self.git('hash-object', '-w', str(outside))
+        readme = self.git('rev-parse', 'HEAD:README.md')
+
+        def entry(path, sha):
+            name = path.encode()
+            fixed = struct.pack('>10I', 0, 0, 0, 0, 0, 0, 0o100644, 0, 0, 0) + bytes.fromhex(sha) + struct.pack('>H', len(name))
+            raw = fixed + name
+            return raw + b'\0' * (8 - len(raw) % 8)
+        entries = sorted([('../outside-secret.txt', blob), ('README.md', readme)], key=lambda e: e[0].encode())
+        body = b'DIRC' + struct.pack('>II', 2, len(entries)) + b''.join(entry(p, s) for p, s in entries)
+        (self.repo / '.git' / 'index').write_bytes(body + hashlib.sha1(body).digest())
+        self.assertIn('../outside-secret.txt', self.git('ls-files'))
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_for(lambda: not self.workers(), message='worker exit')
+        time.sleep(.5)
+        self.assertEqual([n for n in self.publications() if not n.startswith('.')], [])
+
+    @unittest.skipUnless(DEBUG, 'the capture pause exists only in debug runtimes')
+    def test_a_dead_runtime_ends_its_worker_and_nothing_is_published(self):
+        self.restart({'ATLAS_ARCHITECTURE_CAPTURE_PAUSE_MS': '2500'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        [worker] = self.wait_for(self.workers, timeout=5, message='worker start')
+        os.kill(self.client.process.pid, signal.SIGKILL)
+        self.client.process.wait()
+        self.wait_for(lambda: not self.alive(worker), timeout=3, message='worker exit after runtime death')
+        time.sleep(3)
+        self.assertFalse(any(name.endswith('.structure.json') for name in self.publications()))
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        self.assertEqual(self.client.call('project.architecture.refresh', {'id': self.project})['generation'], 1)
+        self.wait_for(lambda: self.publications() == ['1.structure.json'], message='clean publication after restart')
 
     def test_repository_hooks_and_scripts_never_execute(self):
         markers = [self.root / name for name in ('hook-ran', 'postinstall-ran', 'build-rs-ran')]
