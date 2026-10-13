@@ -171,6 +171,10 @@
    "expect": "invalid_path"
   },
   {
+   "file": "valid-root-package.json",
+   "expect": "valid"
+  },
+  {
    "file": "text-control.json",
    "expect": "invalid_text"
   },

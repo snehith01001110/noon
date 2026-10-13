@@ -903,7 +903,8 @@ Entity fields:
   by raw bytes and unique.
   - They may be empty for kinds without source: `datastore`, `channel`,
     `external_endpoint`, `ingress`, `setting`, `interface`, `build_step`.
-  - The repository entity owns the root `""`.
+  - The repository entity owns the root `""`. A package declared at the root may
+    own it too; the owner rule prefers the package.
 - **Ownership:** the owner of a file is the entity whose matching owned path is
   longest in raw bytes. On equal length, any other kind beats `source_group`,
   which beats `repository`. Then the byte-smallest `id` wins. Ownership is total
@@ -1126,7 +1127,8 @@ encoding: no padding, no trailing nonzero bits, no `+` or `/`. Raw paths:
 - have no empty, `.` or `..` component;
 - have no component equal to `.git`, ASCII case-insensitive.
 
-The root `""` is allowed only in the repository's `owned_paths`. Paths sort and
+The root `""` is allowed only in the `owned_paths` of the repository and of
+`application` or `library` entities (a package declared at the repository root). Paths sort and
 compare as raw bytes, and ownership tests `file == p || file starts with p + "/"`
 on bytes.
 

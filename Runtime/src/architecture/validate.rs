@@ -37,6 +37,29 @@ pub fn validate(p: &Publication) -> Result<()> {
     hashes(p)
 }
 
+/// The first decode count limit a typed publication exceeds, if any. `validate`
+/// checks grammar and structure; these limits are enforced when decoding.
+pub fn exceeds_limits(p: &Publication) -> Option<String> {
+    let counts = [
+        ("entities", p.entities.len(), MAX_ENTITIES),
+        ("relations", p.relations.len(), MAX_RELATIONS),
+        ("evidence records", p.evidence.len(), MAX_EVIDENCE),
+        ("contexts", p.contexts.len(), MAX_CONTEXTS),
+        ("coverage records", p.coverage.len(), MAX_COVERAGE),
+        ("occurrences", p.occurrences.len(), MAX_OCCURRENCES),
+        ("adapters", p.adapters.len(), MAX_ADAPTERS),
+        (
+            "owned paths",
+            p.entities.iter().map(|e| e.owned_paths.len()).sum(),
+            MAX_TOTAL_OWNED_PATHS,
+        ),
+    ];
+    counts
+        .into_iter()
+        .find(|(_, count, limit)| count > limit)
+        .map(|(what, count, limit)| format!("{count} {what} exceed the limit of {limit}"))
+}
+
 /// Canonical bytes of a valid publication.
 pub fn encode_publication(p: &Publication) -> Vec<u8> {
     canonical::publication(p).bytes()
@@ -220,7 +243,14 @@ fn entity_grammar(e: &Entity) -> Result<()> {
     let at = format!("entity {}", clip(&e.id));
     check_text(&e.name, 1, 256, &format!("{at} name"))?;
     for path in &e.owned_paths {
-        decode_path(path, e.kind == EntityKind::Repository)?;
+        // The root is owned by the repository and by packages declared at the root.
+        decode_path(
+            path,
+            matches!(
+                e.kind,
+                EntityKind::Repository | EntityKind::Application | EntityKind::Library
+            ),
+        )?;
     }
     proof_grammar(&e.proof, e.evidence_count, &at)?;
     if let Some(context) = &e.context_id {
