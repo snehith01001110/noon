@@ -93,6 +93,11 @@ It found no blockers and two majors, both repaired:
    note. At SM06.1 the runner correctly fails the not-yet-implemented package
    case.
 
+**Confirmation** (the same reviewer, short): it confirmed the depth repair and
+the new runner checks. One remaining runner major was fixed: with
+`complete.contexts` unset (atlas), completeness had covered only the listed
+contexts. Unset now reaches the whole publication; only `false` restricts reach.
+
 Also corrected: the truncation note now says that overflow files go to an
 enclosing group or the repository.
 

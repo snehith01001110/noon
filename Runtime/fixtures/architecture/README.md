@@ -128,6 +128,8 @@ case's reach**:
   case covers those.
 - With `complete.contexts: false`, the reach is only the records homed in, and the
   relations carrying, the listed contexts.
+- With `complete.contexts` unset, the reach is the whole publication (minus any
+  `elsewhere` contexts), but the context list is not exhaustive.
 
 Anything not listed may hold additional, correct facts that the oracle does not
 enumerate.

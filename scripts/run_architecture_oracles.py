@@ -256,15 +256,18 @@ def completeness(oracle, publication, m, expected_entities, expected_relations):
     listed = {m.contexts.get(c['key']) for c in oracle.get('contexts', [])} - {None}
     elsewhere = {m.contexts.get(c['key']) for c in oracle.get('contexts', []) if c.get('elsewhere')} - {None}
     homes = {e['id']: e.get('context_id') for e in publication['entities']}
-    if complete.get('contexts'):
-        for ctx in publication['contexts']:
-            if ctx['id'] not in listed:
-                failures.append(f"unexpected context {ctx['kind']} {ctx['name']!r} (contexts are complete)")
-        entity_reach = lambda e: e.get('context_id') not in elsewhere
-        relation_reach = lambda r: r.get('context_id') not in elsewhere and homes.get(r['source']) not in elsewhere and homes.get(r['target']) not in elsewhere
-    else:
+    # `contexts: false` restricts reach to the listed contexts. `true` additionally
+    # makes the context list exhaustive. Unset reaches the whole publication.
+    if complete.get('contexts') is False:
         entity_reach = lambda e: e.get('context_id') in listed
         relation_reach = lambda r: r.get('context_id') in listed
+    else:
+        if complete.get('contexts') is True:
+            for ctx in publication['contexts']:
+                if ctx['id'] not in listed:
+                    failures.append(f"unexpected context {ctx['kind']} {ctx['name']!r} (contexts are complete)")
+        entity_reach = lambda e: e.get('context_id') not in elsewhere
+        relation_reach = lambda r: r.get('context_id') not in elsewhere and homes.get(r['source']) not in elsewhere and homes.get(r['target']) not in elsewhere
     for kind in complete.get('kinds', []):
         for e in publication['entities']:
             if e['kind'] == kind and entity_reach(e) and e['id'] not in expected_entities:
