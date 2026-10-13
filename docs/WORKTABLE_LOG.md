@@ -601,7 +601,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review and its confirmation; the confirmation was PASS.
   - **Corpus oracles:** 17 pass, 1 skipped.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM07 implemented and integrated (merge `MERGE_SM07`).
+- 2026-10-13 — SM07 implemented and integrated (merge `86e9341`).
   - **Built:** the projection model, outline and ownership index. PROTOCOL's
     context scope is amended so that no context means the whole repository.
   - **Review:** a light review, then two confirmation rounds; the final round was
