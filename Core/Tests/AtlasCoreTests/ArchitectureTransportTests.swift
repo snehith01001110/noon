@@ -136,8 +136,9 @@ func liveRuntimePublishesAndTheClientReassemblesAVerifiedPublication() async thr
         }
         let header = try #require(read.preferred)
         let publication = try await client.architecturePublication(projectID: project, header: header)
-        #expect(publication.entities.map(\.kind) == [.repository])
-        #expect(publication.entities.first?.name == "architecture bridge")
+        #expect(Set(publication.entities.map(\.kind)) == [.repository, .sourceGroup])
+        #expect(publication.entities.first { $0.kind == .repository }?.name == "architecture bridge")
+        #expect(publication.owner(of: Array("README.md".utf8))?.name == "Project files")
         try? await client.shutdown()
     } catch {
         try? await client.shutdown()

@@ -300,9 +300,24 @@ pub fn structure_publication(
             ),
         ));
     }
+    let paths: Vec<Vec<u8>> = inventory.entries.iter().map(|e| e.path.clone()).collect();
+    let groups = super::structure::source_groups(&input.project_id, REPOSITORY_ID, &paths)?;
+    notes.extend(groups.notes);
+    // Canonical note order: (code, message, path, subject_id), absent first; at most 64.
     notes.sort_by(|a, b| {
-        (a.code.as_bytes(), a.message.as_bytes()).cmp(&(b.code.as_bytes(), b.message.as_bytes()))
+        let key = |n: &Note| {
+            (
+                n.code.clone().into_bytes(),
+                n.message.clone().into_bytes(),
+                n.path.clone(),
+                n.subject_id.clone(),
+            )
+        };
+        key(a).cmp(&key(b))
     });
+    notes.dedup();
+    let omitted_notes = notes.len().saturating_sub(MAX_NOTES) as u64;
+    notes.truncate(MAX_NOTES);
     let status = if notes.len() > 1 {
         CoverageStatus::Partial
     } else {
@@ -313,10 +328,10 @@ pub fn structure_publication(
         entity_id: REPOSITORY_ID.into(),
         adapter: "structure".into(),
         status,
-        declarations: 0,
-        relations: 0,
+        declarations: groups.entities.len() as u64,
+        relations: groups.relations.len() as u64,
         notes,
-        omitted_notes: 0,
+        omitted_notes,
     };
     coverage.id = canonical::coverage_id(&coverage);
     let mut publication = Publication {
@@ -339,8 +354,17 @@ pub fn structure_publication(
                 version: 1,
             },
         ],
-        entities: vec![repository],
-        relations: Vec::new(),
+        entities: {
+            let mut entities = groups.entities;
+            entities.push(repository);
+            entities.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+            entities
+        },
+        relations: {
+            let mut relations = groups.relations;
+            relations.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));
+            relations
+        },
         evidence: Vec::new(),
         contexts: Vec::new(),
         coverage: vec![coverage],

@@ -90,7 +90,7 @@ class ArchitectureProtocolTests(unittest.TestCase):
         header = state['structure']
         self.assertEqual((header['tier'], header['generation'], header['project_id']), ('structure', 1, self.project))
         publication = self.assemble(header)
-        self.assertEqual([e['kind'] for e in publication['entities']], ['repository'])
+        self.assertEqual(sorted(e['kind'] for e in publication['entities']), ['repository', 'source_group'])
         self.assertEqual(self.call_error('project.architecture.records', {'id': self.project, 'publication_id': 'sha256:' + '0' * 64, 'collection': 'entities'}), 'stale_publication')
         self.assertEqual(self.call_error('project.architecture.records', {'id': self.project, 'publication_id': header['publication_id'], 'collection': 'entities', 'cursor': 'bogus'}), 'invalid_cursor')
         self.assertEqual(self.call_error('project.architecture.records', {'id': self.project, 'publication_id': header['publication_id'], 'collection': 'nope'}), 'invalid_value')

@@ -696,7 +696,16 @@ swap; cache cannot poison a publication.
 Four sub-tickets, each separately reviewable, each adding an adapter behind the
 SM03 contract and extending the structure publication.
 
-##### SM06.0 — Source structure fallback and ownership
+##### SM06.0 — Source structure fallback and ownership — **complete**
+
+Delivered October 12 ([handoff](SM06_0_SOURCE_GROUPS_HANDOFF.md)):
+- **Source groups:** `source_group` entities come from `graph_config::discover`
+  and carry their legacy area keys.
+- **Ownership:** reproduces discovery membership for every file.
+- **Grouping limits:** publish without groups, with a note.
+- **Oracle runner:** the new `scripts/run_architecture_oracles.py` checks facts by
+  ticket. All 17 runnable corpus and synthetic cases pass at SM06.0.
+
 
 **Result:** every repository, declared or not, publishes a `repository` entity
 with `source_group` children taken from the existing grouping discovery, each
