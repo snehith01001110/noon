@@ -9,8 +9,9 @@ records.
 SM15 is split:
 - **SM15.1 (this):** the launch, the unresolved embedding, and ripgrep's full
   tier.
-- **SM15.2:** the Swift/Rust dependency lens. It is waiting on a user
-  decision (see "Rust and Swift imports").
+- **SM15.2:** the Swift/Rust dependency lens. The user chose package-level
+  dependencies for v1 (October 13), so file-level imports are post-release
+  backlog.
 
 Model: Claude Opus 5.5 / xhigh (session metadata), matching the plan's Opus
 5.5 / high tag.
@@ -157,4 +158,10 @@ instead of once per target.
 
 After the repair: Rust 282, and oracles at SM15.1: 21 pass, 1 skipped.
 
-CONFIRMATION_PENDING
+**Confirmation round 2** (`b468756`, fresh release build): **PASS, no
+majors.**
+- **The false-launch forms now give no relation:** the `if`, `while` and
+  closure-`guard` clause forms, `var`, `case let`, and the initializer form.
+- **Lookups are followed under their own names:** a lookup in a later guard
+  clause, and two lookups in one guard.
+- **Long sibling lists stay linear:** 90,000 statements take 0.6 s.

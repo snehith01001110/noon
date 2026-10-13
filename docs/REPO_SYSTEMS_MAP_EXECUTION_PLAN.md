@@ -1107,6 +1107,12 @@ routes, computed paths and middleware-only files withhold only their claims.
 
 #### SM15 — Swift and Rust depth
 
+- **SM15.1 — the runtime launch, the unresolved embedding and ripgrep's full
+  tier: complete** October 13 ([handoff](SM15_1_LAUNCH_HANDOFF.md)).
+- **SM15.2 — the Swift/Rust dependency lens:** deferred until after release
+  (user decision, October 13). The existing resolution yields no imports on
+  real crates and apps; package-level `references` serve as the v1 lens.
+
 **Result:** Atlas shows the `Process` launch of `atlas-runtime` through
 `Bundle.url(forAuxiliaryExecutable:)` with a literal name, the explicit
 unresolved scripted embedding with its reason, and pipe/storage construction
