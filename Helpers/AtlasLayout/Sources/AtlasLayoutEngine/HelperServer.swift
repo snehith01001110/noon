@@ -75,6 +75,11 @@ public final class HelperServer: @unchecked Sendable {
         armWatchdog(request.id, deadline: deadline)
         if hook == .crash { exit(70) }
         if hook == .javaScriptHang { host.hang() }
+        if hook == .engineFailure {
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "layout-error", message: "test hook",
+                                                          maxResidentBytes: Self.peakResidentBytes()))
+            return
+        }
         let original: SceneLayoutInput, scene: ValidatedScene
         do {
             original = try SceneLayoutInput.decode(payload)
@@ -94,13 +99,17 @@ public final class HelperServer: @unchecked Sendable {
                                                           maxResidentBytes: Self.peakResidentBytes()), geometry: bytes)
         } catch let error as SceneLayoutError {
             // ELK's output failed SM01 validation: an engine problem, not an input problem.
-            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-geometry", message: error.description))
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-geometry", message: error.description,
+                                                          maxResidentBytes: Self.peakResidentBytes()))
         } catch let error as ELKGraph.ConversionError {
-            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-geometry", message: error.description))
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "invalid-geometry", message: error.description,
+                                                          maxResidentBytes: Self.peakResidentBytes()))
         } catch let error as ELKHost.HostError {
-            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: error.code, message: error.description))
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: error.code, message: error.description,
+                                                          maxResidentBytes: Self.peakResidentBytes()))
         } catch {
-            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "layout-error", message: String(describing: error)))
+            finish(request.id, LayoutHelperProtocol.Reply(id: request.id, status: .error, code: "layout-error", message: String(describing: error),
+                                                          maxResidentBytes: Self.peakResidentBytes()))
         }
     }
 

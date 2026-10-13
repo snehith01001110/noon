@@ -27,13 +27,13 @@ private func processExists(_ pid: pid_t) -> Bool { kill(pid, 0) == 0 || errno !=
 /// SIGKILLs `pid` only while it still runs the helper executable. Callers use deadlines far
 /// longer than the kill delay, so the helper cannot have exited (and its PID been reused)
 /// first; the path check guards against signalling any other process regardless.
-private func killHelper(_ pid: pid_t) {
+private func killHelper(_ pid: pid_t, signal: Int32 = SIGKILL) {
     var buffer = [CChar](repeating: 0, count: 4 * Int(MAXPATHLEN))
     guard proc_pidpath(pid, &buffer, UInt32(buffer.count)) > 0 else { Issue.record("helper \(pid) already gone"); return }
     let path = URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath().path
     let expected = URL(fileURLWithPath: environment["ATLAS_LAYOUT_HELPER"]!).resolvingSymlinksInPath().path
     guard path == expected else { Issue.record("PID \(pid) runs \(path), not the helper"); return }
-    kill(pid, SIGKILL)
+    kill(pid, signal)
 }
 
 private func permuted(_ input: SceneLayoutInput, seed: UInt64) -> SceneLayoutInput {
@@ -319,6 +319,16 @@ func idleDeathRestartsAndIdleHelpersExit() async throws {
     let client = LayoutHelperClient(configuration: configuration())
     defer { client.shutdown() }
     _ = try await client.layout(input)
+    // A reused helper that dies after taking a request but before any reply byte is retried
+    // once on a fresh helper: stop it, send the request (it sits in the pipe), then kill it.
+    let frozen = try #require(client.helperProcessID)
+    killHelper(frozen, signal: SIGSTOP)
+    let racing = Task { try await client.layout(input) }
+    try await Task.sleep(for: .milliseconds(400))
+    killHelper(frozen)
+    #expect(try await racing.value.viewKey.engineID == LayoutHelperProtocol.engineID)
+    #expect(client.helperProcessID != frozen)
+
     // A helper killed while idle is replaced on the next request instead of failing it.
     let pid = try #require(client.helperProcessID)
     killHelper(pid)
@@ -346,6 +356,15 @@ func idleDeathRestartsAndIdleHelpersExit() async throws {
     #expect(geometry.viewKey.engineID == LayoutHelperProtocol.engineID && recycled.helperProcessID == nil)
     #expect((recycled.lastReply?.maxResidentBytes ?? 0) > 1)
     _ = try await recycled.layout(input)
+
+    // Failed layouts report memory too, so they recycle as well.
+    var failing = configuration(hooks: true)
+    failing.recycleResidentBytes = 1
+    let failed = LayoutHelperClient(configuration: failing)
+    defer { failed.shutdown() }
+    do { _ = try await failed.layout(input, order: .canonical, hook: .engineFailure); Issue.record("hook must fail") }
+    catch let LayoutHelperError.helperFailed(code, _) { #expect(code == "layout-error") }
+    #expect((failed.lastReply?.maxResidentBytes ?? 0) > 1 && failed.helperProcessID == nil)
 }
 
 @Test(.enabled(if: helperAvailable, "Set ATLAS_LAYOUT_HELPER and ATLAS_LAYOUT_ELK"))

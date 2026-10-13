@@ -23,6 +23,8 @@ public enum LayoutHelperProtocol {
         case processHang = "process-hang"
         /// Exits mid-request without replying.
         case crash
+        /// Replies with an engine `layout-error` (memory figures included) without running ELK.
+        case engineFailure = "engine-failure"
     }
 
     /// Node, child, port and edge order fed to ELK. `asGiven` exists only to measure ELK's

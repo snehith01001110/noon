@@ -121,13 +121,13 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
         defer { scheduleIdleShutdown() }
         // A helper that died while idle (killed, crashed or idle-exited) is replaced, not reported.
         if let current = helper, current.hasExited() { helper = nil }
-        let reused = helper != nil
         if helper == nil { helper = try HelperProcess(configuration: configuration) }
         guard var process = helper else { throw LayoutHelperError.unavailable("not started") }
         // The helper's watchdog answers at `deadline` after it starts serving; the client
         // allows a margin for startup and the reply. Deadlines use the monotonic clock.
         let limit = DispatchTime.now() + .milliseconds(deadline + 1_000)
         let frame = request.headerLine() + Data([10]) + payload + Data([10])
+        process.beginExchange()
         do {
             do {
                 try process.write(frame, until: limit)
@@ -136,17 +136,21 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
                 discardHelper()
                 helper = try HelperProcess(configuration: configuration)
                 process = helper!
+                process.beginExchange()
                 try process.write(frame, until: limit)
             }
             var status: Data
             do {
                 status = try process.readLine(limit: LayoutHelperProtocol.maxHeaderBytes, until: limit)
-            } catch HelperProcess.Failure.exited where reused && !process.receivedOutput {
-                // A reused helper that died just before this request accepted the bytes and closed
-                // without answering. Layout has no side effects, so one fresh helper retries it.
+            } catch HelperProcess.Failure.exited where hook == nil && process.completedExchanges > 0 && !process.receivedOutputThisExchange {
+                // A helper reused from earlier requests died just before this one: it accepted the
+                // bytes and closed without a single byte of reply. Layout has no side effects, so
+                // one fresh helper retries it (a fresh helper's own failure is reported as-is).
+                // Requests carrying a test hook break the helper on purpose and are never retried.
                 discardHelper()
                 helper = try HelperProcess(configuration: configuration)
                 process = helper!
+                process.beginExchange()
                 try process.write(frame, until: limit)
                 status = try process.readLine(limit: LayoutHelperProtocol.maxHeaderBytes, until: limit)
             }
@@ -155,6 +159,7 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
             catch { throw LayoutHelperError.protocolViolation("unreadable status line") }
             guard reply.id == request.id else { throw LayoutHelperError.protocolViolation("reply for request \(reply.id), expected \(request.id)") }
             observed.withLock { observedReply = reply }
+            process.completedExchanges += 1
             // Recycle a helper whose JIT heap has grown large; the next request starts a fresh one.
             defer { if (reply.maxResidentBytes ?? 0) > configuration.recycleResidentBytes { discardHelper(closeInputFirst: true) } }
             guard reply.status == .ok else {
@@ -347,8 +352,12 @@ final class HelperProcess: @unchecked Sendable {
     }
 
     /// One newline-terminated line of at most `limit` bytes.
-    /// Whether any byte has ever arrived from the helper.
-    private(set) var receivedOutput = false
+    /// Exchanges that ended with a status line; a helper with none was spawned for this request.
+    var completedExchanges = 0
+    /// Whether any byte arrived from the helper since `beginExchange()`.
+    private(set) var receivedOutputThisExchange = false
+
+    func beginExchange() { receivedOutputThisExchange = !pending.isEmpty }
 
     func readLine(limit: Int, until deadline: DispatchTime) throws -> Data {
         var buffer = [UInt8](repeating: 0, count: 65_536)
@@ -361,7 +370,7 @@ final class HelperProcess: @unchecked Sendable {
             }
             guard pending.count <= limit else { throw Failure.oversized(limit) }
             let count = Darwin.read(output, &buffer, buffer.count)
-            if count > 0 { pending.append(contentsOf: buffer[0 ..< count]); receivedOutput = true; continue }
+            if count > 0 { pending.append(contentsOf: buffer[0 ..< count]); receivedOutputThisExchange = true; continue }
             if count == 0 { throw Failure.exited(exitDetail("closed its output")) }
             if errno == EINTR { continue }
             guard errno == EAGAIN else { throw Failure.io(String(cString: strerror(errno))) }

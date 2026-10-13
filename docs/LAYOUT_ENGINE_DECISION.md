@@ -29,8 +29,9 @@ Evidence: the [SM02 handoff](SM02_LAYOUT_HELPER_HANDOFF.md). Raw numbers are in
 - `bench-embedded.json`: the embedded production helper, fixtures.
 - `bench-nojit.json`: an otherwise identical helper without JIT.
 - `curve-jit.json` and `curve-nojit.json`: latency and peak RSS by size, from the
-  committed `atlas-layout-bench curve` mode, with copies signed exactly like
-  production, with and without the entitlement.
+  committed `atlas-layout-bench curve` mode. The copies had the same code and
+  signing as production, with and without the entitlement, but still carried the
+  toolchain rpaths the build phase strips.
 
 ## Profile `atlas-profile-1`
 
@@ -83,16 +84,20 @@ Embedded production helper (hardened runtime, `allow-jit`), Apple Silicon, macOS
 
 | Scene | Direction | Nodes/edges | p50 ms | p95 ms | p50 ms without JIT | p95 ms without JIT |
 | --- | --- | --- | --- | --- | --- | --- |
-| fastapi-overview | down | 6/5 | 3.1 | 8.3 | 17.2 | 19.7 |
-| fastapi-backend-focus | right | 8/9 | 3.3 | 6.6 | 21.9 | 25.1 |
-| synthetic-30-overview | right | 30/45 | 18.0 | 27.7 | 210.2 | 215.6 |
-| synthetic-30-overview | down | 30/45 | 15.8 | 20.8 | — | — |
-| synthetic-12-focus | right | 12/16 | 7.5 | 12.3 | 67.0 | 69.8 |
+| fastapi-overview | down | 6/5 | 3.1 | 8.3 | 19.1 | 22.8 |
+| fastapi-backend-focus | right | 8/9 | 3.3 | 6.6 | 23.1 | 25.9 |
+| synthetic-30-overview | right | 30/45 | 18.0 | 27.7 | 224.6 | 228.6 |
+| synthetic-30-overview | down | 30/45 | 15.8 | 20.8 | 226.9 | 231.6 |
+| synthetic-12-focus | right | 12/16 | 7.5 | 12.3 | 71.2 | 75.8 |
 
 - **Cold start:** spawn, bundle hash check, ELK load and first layout: p50 81 ms,
   max 81 ms (5 runs).
 - **Peak helper RSS:** 505 MiB with JIT for the fixtures (after the permutation
   runs), 65 MiB without.
+- **Source of the columns:** both columns come from current source. The no-JIT
+  copy is signed like production (hardened runtime, rpaths stripped) but without
+  the entitlement. The pre-review run had measured 215.6 ms p95 for the 30-system
+  scene.
 - **Latency and peak RSS by size.** Random labelled overview scenes from the
   committed `curve` mode. Each run uses a fresh helper, so cold start (about
   80–120 ms) is included. Medians are of 6 runs (3 seeds × 2 directions).
@@ -112,16 +117,20 @@ Repeated dense layouts in one helper grow its heap further: the review measured
 
 **JIT: adopted.**
 - The plan's rule was to adopt `com.apple.security.cs.allow-jit` if the 30-system
-  scene's p95 without it exceeds 250 ms. The sparse fixture measured 215.6 ms.
+  scene's p95 without it exceeds 250 ms.
+  - The sparse fixture measures 228.6 ms in `right` and 231.6 ms in `down`. An
+    independent review rerun once reached 252.9 ms in `down`.
+  - That is at the threshold, not clearly over it.
 - Realistic density, however, is 0.4–0.5 s at 30 systems without JIT, 2.6 s at
   50/150 and 15 s at 100/300. That is past the 5 s deadline, so map refreshes
   would mostly have fallen back to native. With JIT the fixture's p95 is about
   21–28 ms, and scenes up to 100/300 lay out in about 1 s.
-- **Cost: helper memory.** Peak RSS is about 0.35–0.42 GiB at 100/300 and
-  0.73–0.89 GiB at 200/600 per layout, up to 1.4 GiB if the heap is reused. It is
+- **Cost: helper memory.** Peak RSS per layout is 350–417 MiB (0.34–0.41 GiB) at
+  100/300 and 728–887 MiB (0.71–0.87 GiB) at 200/600. A reused heap grows to about
+  1.1–1.35 GiB (reviewer measurements). It is
   bounded three ways:
-  1. The client **recycles** the helper after any reply whose peak RSS exceeds
-     768 MiB.
+  1. The client **recycles** the helper after any reply, success or engine error,
+     whose peak RSS exceeds 768 MiB.
   2. An idle helper exits after 60 s.
   3. The helper restarts in about 80 ms.
 - The entitlement is on the helper only, which runs nothing but the hash-pinned
@@ -131,7 +140,9 @@ Repeated dense layouts in one helper grow its heap further: the review measured
   the 5 s deadline even with JIT. Scenes with ≥ 500 nodes get 15 s. Past that, the
   native engine lays the scene out.
 - **The tradeoff is the user's to override:** a transient helper heap of up to
-  about 0.9 GiB per dense layout, in exchange for 10–15× faster maps.
+  about 0.87 GiB per dense layout, in exchange for faster maps. The measured
+  speedup is about 3–6× at 30–100 nodes (cold start included), 5–12× warm on the
+  fixtures, and 9–15× on dense 50/150–100/300 scenes.
 
 ## Determinism
 

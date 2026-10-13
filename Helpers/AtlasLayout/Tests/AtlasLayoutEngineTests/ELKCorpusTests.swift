@@ -280,14 +280,61 @@ func mixedScene(_ seed: UInt64) -> SceneLayoutInput {
     }
 }
 
-@Test func labelledSelfLoopsInOverviewsStayBesideTheirLoop() throws {
+@Test func strandedSelfLoopLabelsMoveBesideTheirLoopOrAreRefused() throws {
     let host = try makeCorpusHost()
-    for direction in [SceneDirection.right, .down] {
-        let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .overview, direction: direction), nodes: [
-            SceneNode(id: "a", kind: .card, sizeBin: .m2), SceneNode(id: "b", kind: .card, sizeBin: .s), SceneNode(id: "c", kind: .card, sizeBin: .m4),
-        ], edges: [SceneEdge(id: "loop", source: "a", target: "a", labelBin: .l160), SceneEdge(id: "ab", source: "a", target: "b", labelBin: .l80),
-                   SceneEdge(id: "bc", source: "b", target: "c"), SceneEdge(id: "cc", source: "c", target: "c", labelBin: .l120)])
-        let geometry = try corpusLayout(host, input)
-        try SceneValidator.validate(geometry, for: input)
+    func segments(_ route: [GraphPoint]) -> [(GraphPoint, GraphPoint)] { Array(zip(route, route.dropFirst())) }
+    func gap(_ rect: SceneRect, _ route: [GraphPoint]) -> Double {
+        segments(route).map { a, b in
+            let dx = max(0, rect.minX - max(a.x, b.x), min(a.x, b.x) - rect.maxX)
+            let dy = max(0, rect.minY - max(a.y, b.y), min(a.y, b.y) - rect.maxY)
+            return (dx * dx + dy * dy).squareRoot()
+        }.min() ?? 0
     }
+    func number(_ value: Any?) -> Double { (value as! NSNumber).doubleValue }
+    // Scenes where ELK strands a self-loop label far from its loop (found by review).
+    let scenes = [corpusRandomScene(166, focus: false)] + [226, 227, 392, 393, 398, 399].map { corpusDenseScene(UInt64($0)) }
+    var relocated = 0, refused = 0
+    for input in scenes {
+        let scene = try SceneValidator.validate(input)
+        // ELK's own placement: which self-loop labels it stranded (> 48 pt from their loop).
+        let raw = try JSONSerialization.jsonObject(with: host.layout(ELKGraph.json(for: scene, ordering: .canonical(scene)),
+                                                                      deadline: Date().addingTimeInterval(30))) as! [String: Any]
+        var strandedEdges = Set<String>()
+        func walk(_ object: [String: Any]) {
+            for edge in object["edges"] as? [[String: Any]] ?? [] {
+                let index = Int((edge["id"] as! String).dropFirst())!
+                guard scene.input.edges[index].source == scene.input.edges[index].target,
+                      let label = (edge["labels"] as? [[String: Any]])?.first, let section = (edge["sections"] as? [[String: Any]])?.first else { continue }
+                var points = [section["startPoint"]] + (section["bendPoints"] as? [Any] ?? []) + [section["endPoint"]]
+                let route = points.map { point -> GraphPoint in let p = point as! [String: Any]; return GraphPoint(x: number(p["x"]), y: number(p["y"])) }
+                points.removeAll()
+                let rect = SceneRect(x: number(label["x"]), y: number(label["y"]), width: number(label["width"]), height: number(label["height"]))
+                if gap(rect, route) > 48 { strandedEdges.insert(scene.input.edges[index].id) }
+            }
+            for child in object["children"] as? [[String: Any]] ?? [] { walk(child) }
+        }
+        walk(raw)
+        guard !strandedEdges.isEmpty else { continue }
+        do {
+            let geometry = try corpusLayout(host, input)
+            for id in strandedEdges {
+                let edge = geometry.edges.first { $0.id == id }!, label = edge.label!
+                #expect(gap(label, edge.sections[0]) <= 48, "\(id)")
+                let crossing = geometry.edges.contains { $0.id != id && segments($0.sections[0]).contains { a, b in
+                    min(a.x, b.x) <= label.maxX && max(a.x, b.x) >= label.minX && min(a.y, b.y) <= label.maxY && max(a.y, b.y) >= label.minY
+                } }
+                #expect(!crossing, "relocated label of \(id) sits on another route")
+                #expect(!geometry.nodes.contains { $0.frame.intersects(label) || $0.ports.contains { $0.frame.intersects(label) } })
+                relocated += 1
+            }
+        } catch let error as ELKGraph.ConversionError {
+            #expect(error.description.contains("label sits") || error.description.contains("orthogonal") || error.description.contains("through"), "\(error)")
+            refused += 1
+        } catch let error as ELKHost.HostError {
+            #expect(error.code == "layout-error")
+            refused += 1
+        }
+    }
+    print("stranded self-loop labels relocated: \(relocated); scenes refused: \(refused)")
+    #expect(relocated > 0)
 }

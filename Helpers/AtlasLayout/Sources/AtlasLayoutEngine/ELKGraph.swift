@@ -375,25 +375,36 @@ public enum ELKGraph {
     }
 
     /// ELK can leave a self-loop's label hundreds of points from its loop. Such a label moves
-    /// beside the loop (above, below, right or left of its route) to the first spot clear of
-    /// cards, ports and other labels; if none is clear it stays put and the gate below refuses.
+    /// beside the loop: above, below, right or left of its route, at the centre and then shifted
+    /// along that side. It takes the first spot clear of cards, ports, other labels and every
+    /// other edge's route. If none is clear it stays put, and the gate below refuses the layout.
     private static func placeStrandedSelfLoopLabels(_ labels: inout [SceneRect?], routes: [[GraphPoint]], ports: [SceneRect],
                                                     scene: ValidatedScene, grid: LeafGrid) {
+        func crossesRoute(_ rect: SceneRect, except edge: Int) -> Bool {
+            routes.enumerated().contains { other, route in
+                other != edge && zip(route, route.dropFirst()).contains { a, b in
+                    let span = SceneRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+                    return span.minX <= rect.maxX && span.maxX >= rect.minX && span.minY <= rect.maxY && span.maxY >= rect.minY
+                }
+            }
+        }
         for (index, edge) in scene.input.edges.enumerated() where edge.source == edge.target {
             guard let label = labels[index], distance(label, routes[index]) > 48 else { continue }
             let xs = routes[index].map(\.x), ys = routes[index].map(\.y), gap = 4.0
             let box = SceneRect(x: xs.min()!, y: ys.min()!, width: xs.max()! - xs.min()!, height: ys.max()! - ys.min()!)
             let centreX = SceneOrder.quantize(box.minX + box.width / 2 - label.width / 2)
             let centreY = SceneOrder.quantize(box.minY + box.height / 2 - label.height / 2)
-            let candidates = [
-                SceneRect(x: centreX, y: box.minY - gap - label.height, width: label.width, height: label.height),
-                SceneRect(x: centreX, y: box.maxY + gap, width: label.width, height: label.height),
-                SceneRect(x: box.maxX + gap, y: centreY, width: label.width, height: label.height),
-                SceneRect(x: box.minX - gap - label.width, y: centreY, width: label.width, height: label.height),
-            ]
+            let shifts: [Double] = [0, -24, 24, -48, 48]
+            let candidates = shifts.flatMap { shift in [
+                SceneRect(x: centreX + shift, y: box.minY - gap - label.height, width: label.width, height: label.height),
+                SceneRect(x: centreX + shift, y: box.maxY + gap, width: label.width, height: label.height),
+                SceneRect(x: box.maxX + gap, y: centreY + shift, width: label.width, height: label.height),
+                SceneRect(x: box.minX - gap - label.width, y: centreY + shift, width: label.width, height: label.height),
+            ] }
             let others = labels.enumerated().compactMap { $0.offset == index ? nil : $0.element }
             if let free = candidates.first(where: { candidate in
-                grid.overlapsLeaf(candidate) == false && !ports.contains { $0.intersects(candidate) } && !others.contains { $0.intersects(candidate) }
+                !grid.overlapsLeaf(candidate) && !ports.contains { $0.intersects(candidate) } && !others.contains { $0.intersects(candidate) }
+                    && !crossesRoute(candidate, except: index) && distance(candidate, routes[index]) <= 48
             }) { labels[index] = free }
         }
     }

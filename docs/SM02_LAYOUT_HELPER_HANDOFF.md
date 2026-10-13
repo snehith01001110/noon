@@ -106,7 +106,7 @@ the new honest bin.
 
 These are the pre-review results for `dbc859c`. The "Review and repairs" section
 below supersedes them where they differ: JIT was adopted after review, and the
-current counts are 13 helper tests and 161 Core tests.
+current counts are 16 helper tests and 161 Core tests (160 passed, 1 pre-existing skip).
 
 Evidence is under `build/SM02/`.
 
@@ -127,7 +127,7 @@ Evidence is under `build/SM02/`.
 
 ### Full Core suite
 
-**157 passed**, exit 0, with `ATLAS_RUNTIME`, `ATLAS_LAYOUT_HELPER` and
+**157 tests: 156 passed and 1 pre-existing skip**, exit 0, with `ATLAS_RUNTIME`, `ATLAS_LAYOUT_HELPER` and
 `ATLAS_LAYOUT_ELK` set. The archive-gated `legacyRuntimeGroupingDoesNotImplyDeclaredRoleSupport`
 skip is pre-existing.
 
@@ -298,7 +298,7 @@ ELK messages):
   - 36-port groups in both directions;
   - `synthetic-12-focus` in `down` has only orthogonal segments, none through cards.
 - **Full Core suite**, with the helper signed exactly like production (hardened
-  runtime plus `allow-jit`): **161 passed**, exit 0, three consecutive runs
+  runtime plus `allow-jit`): **161 tests: 160 passed and 1 pre-existing skip**, exit 0, three consecutive runs
   (`core-repair-{1,2,3}.log`). New tests:
   - idle-death restart and idle shutdown;
   - the watchdog answers `deadline` within 3.4 s of a 3 s deadline;
@@ -394,8 +394,8 @@ Repairs:
 
 - **Helper suite:** **16 passed**, exit 0 (`helper-repair-test.log`; SM01-style
   focus 58/68 and mixed corpus as above).
-- **Full Core suite:** with the helper signed like production, **161 passed** three
-  times in a row (`core-repair2-{1,2,3}.log`). This includes the recycle check.
+- **Full Core suite:** with the helper signed like production, **161 tests (160 passed, 1
+  pre-existing skip)** three times in a row (`core-repair2-{1,2,3}.log`). This includes the recycle check.
 - **Other scripts:** `scripts/test_layout_helper_fd.sh` exit 0 (`closed-stdin.log`);
   `scripts/test_scene_canonical.sh` exit 0.
 - **Private Debug app rebuilt:**
