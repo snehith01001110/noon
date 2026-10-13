@@ -1007,18 +1007,20 @@ mod tests {
             .filter(|p| p.extension().is_some_and(|x| x == "json"))
             .collect();
         files.sort();
-        let mut out = String::new();
+        let (mut out, mut messages) = (String::new(), String::new());
         for file in files {
+            let name = file.file_name().unwrap().to_string_lossy().to_string();
             let code = match decode_publication(&std::fs::read(&file).unwrap()) {
-                Ok(_) => "valid",
-                Err(error) => error.code.as_str(),
+                Ok(_) => "valid".to_string(),
+                Err(error) => {
+                    messages.push_str(&format!("{name} {error}\n"));
+                    error.code.as_str().to_string()
+                }
             };
-            out.push_str(&format!(
-                "{} {code}\n",
-                file.file_name().unwrap().to_string_lossy()
-            ));
+            out.push_str(&format!("{name} {code}\n"));
         }
         std::fs::write(dir.join("rust-codes.txt"), out).unwrap();
+        std::fs::write(dir.join("rust-messages.txt"), messages).unwrap();
     }
 
     #[test]
@@ -1028,6 +1030,32 @@ mod tests {
         let pretty = serde_json::to_vec_pretty(&value).unwrap();
         let publication = decode_publication(&pretty).unwrap();
         assert_eq!(encode_publication(&publication), bytes);
+    }
+
+    #[test]
+    fn envelope_fields_do_not_change_identity() {
+        let base =
+            decode_publication(&std::fs::read(vectors().join("valid-base.json")).unwrap()).unwrap();
+        let other = decode_publication(
+            &std::fs::read(vectors().join("valid-other-envelope.json")).unwrap(),
+        )
+        .unwrap();
+        assert_ne!(
+            (&base.project_id, base.generation, &base.input_fingerprint),
+            (
+                &other.project_id,
+                other.generation,
+                &other.input_fingerprint
+            )
+        );
+        assert_eq!(
+            (&base.semantic_revision, &base.publication_id),
+            (&other.semantic_revision, &other.publication_id)
+        );
+        // The project UUID appears only in the envelope, never in records.
+        let records = canonical::publication(&base).bytes();
+        let text = String::from_utf8(records).unwrap();
+        assert_eq!(text.matches(base.project_id.as_str()).count(), 1);
     }
 
     #[test]

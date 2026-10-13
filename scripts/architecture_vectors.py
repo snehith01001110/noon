@@ -415,11 +415,65 @@ def vectors():
     out.append(mutate("incompatible-values", "incompatible_conditions", lambda p: find(p, "relations", family="registers")["conditions"].append(
         {"kind": "environment_equals", "subject": "FASTAPI_ENV", "value": "production", "negated": False})))
     out.append(mutate("structure-tier-routes", "tier_violation", lambda p: p.update(tier="structure")))
-    out.append(mutate("two-default-contexts", "invalid_value", set_field("contexts", {"name": "compose.deploy.yml"}, "is_default", True)))
+    out.append(mutate("two-default-contexts", "invalid_value", lambda p: find(p, "contexts", name="compose.deploy.yml").update(is_default=True, profiles=[])))
+
+    # Remaining rules, one vector each.
+    backend_id, db_id = "compose:c2VydmljZTpiYWNrZW5k", "compose:c2VydmljZTpkYg"
+    default_ctx, deploy_ctx = "compose:ZGVmYXVsdA", "compose:Y29tcG9zZS5kZXBsb3kueW1s"
+    out.append(mutate("project-id-uppercase", "invalid_identifier", lambda p: p.update(project_id=p["project_id"].upper())))
+    out.append(mutate("digest-uppercase", "invalid_value", lambda p: p.update(input_fingerprint="sha256:" + "A" * 64)))
+    out.append(mutate("profile-version-zero", "invalid_value", lambda p: p.update(profile={"id": "default", "version": 0})))
+    out.append(mutate("adapter-version-too-big", "invalid_value", lambda p: find(p, "adapters", id="catalog").update(version=65536)))
+    out.append(mutate("missing-atlas-adapter", "invalid_value", lambda p: p["adapters"].remove(find(p, "adapters", id="atlas"))))
+    out.append(mutate("technology-id-uppercase", "invalid_identifier", lambda p: find(p, "entities", name="db", context_id=default_ctx)["technology"].update(id="PostgreSQL")))
+    out.append(mutate("protocol-uppercase", "invalid_value", set_field("relations", {"family": "configured_endpoint"}, "protocol", "Postgres")))
+    out.append(mutate("profile-name-invalid", "invalid_value", set_field("contexts", {"name": "compose.deploy.yml"}, "profiles", ["-prod"])))
+    out.append(mutate("default-context-profiles", "invalid_value", set_field("contexts", {"name": "default"}, "profiles", ["dev"])))
+    out.append(mutate("feature-without-slash", "invalid_value", lambda p: find(p, "relations", family="registers")["conditions"].append(
+        {"kind": "feature_enabled", "subject": "unstable-index", "negated": False})))
+    out.append(mutate("build-scope-unknown", "invalid_value", lambda p: find(p, "relations", family="registers")["conditions"].append(
+        {"kind": "build_scope", "subject": "release", "negated": False})))
+    out.append(mutate("environment-name-invalid", "invalid_value", lambda p: find(p, "relations", family="registers")["conditions"][0].update(subject="1ENV")))
+    out.append(mutate("note-code-invalid", "invalid_value", lambda p: p["coverage"][0]["notes"][0].update(code="Unresolved")))
+    out.append(mutate("omitted-notes-early", "invalid_value", lambda p: p["coverage"][0].update(omitted_notes=1)))
+    out.append(mutate("unknown-tier", "invalid_value", lambda p: p.update(tier="partial")))
+    out.append(raw("unknown-condition-field", "unknown_field", lambda b: b.replace(b'"negated":false', b'"negated":false,"weight":1', 1)))
+    def huge_record(pub):
+        sites = [{"path": path(b"compose.yml"), "digest": sha(b"compose bytes"), "start": 3000 + 10 * i, "end": 3005 + 10 * i,
+                  "line_start": 100 + i, "line_end": 100 + i} for i in range(64)]
+        for e in sites:
+            e["id"] = evidence_id(e)
+        pub["evidence"] += sites
+        find(pub, "entities", **backend).update(proof=[{"evidence_id": e["id"], "claim": "c" * 250 + f"{i:03d}"[:3]} for i, e in enumerate(sites)],
+                                                evidence_count=64, owned_paths=[path(b"backend/" + (b"%03d" % i) + b"x" * 700) for i in range(256)])
+    out.append(mutate("record-over-256k", "too_large", huge_record))
+    out.append(mutate("dangling-context", "dangling_reference", set_field("entities", backend, "context_id", "compose:bm9uZQ")))
+    out.append(mutate("dangling-note-subject", "dangling_reference", lambda p: p["coverage"][0]["notes"][1].update(subject_id="relation:" + "1" * 64)))
+    out.append(mutate("dangling-instantiated-by", "dangling_reference", set_field("contexts", {"name": "compose.deploy.yml"}, "instantiated_by", "compose:bm9uZQ")))
+    out.append(mutate("dangling-occurrence-parent", "dangling_reference", lambda p: find(p, "occurrences", parent_entity_id=backend_id).update(parent_entity_id="compose:bm9uZQ")))
+    out.append(mutate("occurrence-parent-elsewhere", "context_mismatch", lambda p: p["occurrences"].append(
+        {"entity_id": "fastapi:YXBwLm1haW4uYXBw", "context_id": deploy_ctx, "parent_entity_id": backend_id})))
+    out.append(mutate("occurrence-parent-cycle", "containment_cycle", lambda p: find(p, "occurrences", entity_id=backend_id, context_id=default_ctx).update(
+        parent_entity_id="compose:aW5ncmVzczpiYWNrZW5kOjgwMDA")))
+    out.append(mutate("context-parent-cycle", "containment_cycle", lambda p: (find(p, "contexts", name="default").update(parent_id=deploy_ctx),
+                                                                              find(p, "contexts", name="compose.deploy.yml").update(parent_id=default_ctx))))
+    out.append(mutate("self-containment", "containment_cycle", lambda p: p["relations"].append(
+        {"family": "contains", "source": db_id, "target": db_id, "adapter": "compose", "proof": [], "evidence_count": 0, "conditions": []})))
+    out.append(mutate("repository-as-member", "ownership_containment", lambda p: p["relations"].append(
+        {"family": "contains", "source": "structure:ZGlyOmJhY2tlbmQ", "target": "structure:cmVwb3NpdG9yeQ", "adapter": "structure",
+         "proof": [], "evidence_count": 0, "conditions": []})))
+    out.append(mutate("source-group-not-covered", "ownership_containment", lambda p: (
+        [r for r in p["relations"] if r["family"] == "contains" and r["target"] == "structure:ZGlyOmJhY2tlbmQ"][0].update(source=backend_id, adapter="binding"),)))
+    out.append(mutate("repository-not-root", "repository_entity", set_field("entities", {"kind": "repository"}, "owned_paths", [path(b"backend")])))
+    out.append(mutate("valid-path-only-evidence", "valid", lambda p: None))
+    out.append(mutate("valid-raw-byte-path", "valid", lambda p: find(p, "entities", **backend)["owned_paths"].append(path(b"backend/\xff\xfe-raw"))))
 
     # Derived identifiers and hashes.
     out.append(mutate("relation-id-mismatch", "derived_id_mismatch", lambda p: find(p, "relations", family="registers").update(label="/api/v2"), recanon=False, rehash_only=True))
     out.append(mutate("evidence-id-mismatch", "derived_id_mismatch", set_field("evidence", {"line_start": 64}, "end", 1791), recanon=False, rehash_only=True))
+    out.append(mutate("coverage-id-mismatch", "derived_id_mismatch", lambda p: p["coverage"][0].update(id="coverage:" + "2" * 64), recanon=False, rehash_only=True))
+    out.append(mutate("occurrence-id-mismatch", "derived_id_mismatch", lambda p: p["occurrences"].sort(key=lambda o: o["id"]) or
+                      p["occurrences"][-1].update(id="occurrence:" + "f" * 64), recanon=False, rehash_only=True))
     out.append(mutate("semantic-revision-mismatch", "hash_mismatch", lambda p: p.update(semantic_revision=sha(b"x")), recanon=False))
     out.append(mutate("publication-id-mismatch", "hash_mismatch", lambda p: p.update(publication_id=sha(b"y")), recanon=False))
     # Envelope fields are outside both hashes: changing them keeps the publication valid.
