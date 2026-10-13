@@ -105,7 +105,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1"],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -260,8 +260,13 @@ impl Server {
                     provider: String,
                     #[serde(default)]
                     requested_scope: Option<crate::task_scope::Scope>,
+                    #[serde(default)]
+                    requested_context: Option<crate::task_context::Context>,
                 }
                 let p: Draft = serde_json::from_value(request.params.clone())?;
+                if let Some(context) = &p.requested_context {
+                    context.validate(&p.project_id)?;
+                }
                 self.db.require_visible_project(&p.project_id)?;
                 uuid::Uuid::parse_str(&p.id)?;
                 protocol::nonempty(&p.title, "task title", 4096)?;
@@ -282,10 +287,20 @@ impl Server {
                         || title != p.title
                         || provider != p.provider
                         || self.db.draft_scope(&p.id)? != p.requested_scope
+                        || self.db.draft_context(&p.id)? != p.requested_context
                     {
                         bail!("Task draft id already belongs to different instructions or scope");
                     }
                 } else {
+                    // A new capture must match the map it was taken from; a saved
+                    // draft keeps it as captured.
+                    if let Some(context) = &p.requested_context {
+                        let publication = self
+                            .architecture
+                            .publication(&p.project_id, &context.publication_id)
+                            .map_err(|_| anyhow::anyhow!("The map these systems were selected on is no longer current; select them again"))?;
+                        context.matches(&publication)?;
+                    }
                     tx.execute("INSERT INTO drafts(id,project_id,title,provider,created_at) VALUES(?1,?2,?3,?4,?5)", params![p.id,p.project_id,p.title,p.provider,protocol::now()])?;
                     if let Some(scope) = &p.requested_scope {
                         tx.execute(
@@ -293,6 +308,15 @@ impl Server {
                             params![
                                 format!("draft_scope:{}", p.id),
                                 serde_json::to_string(scope)?
+                            ],
+                        )?;
+                    }
+                    if let Some(context) = &p.requested_context {
+                        tx.execute(
+                            "INSERT INTO metadata(key,value) VALUES(?1,?2)",
+                            params![
+                                format!("draft_context:{}", p.id),
+                                serde_json::to_string(context)?
                             ],
                         )?;
                     }
@@ -307,6 +331,10 @@ impl Server {
                 tx.execute(
                     "DELETE FROM metadata WHERE key=?1",
                     [format!("draft_scope:{id}")],
+                )?;
+                tx.execute(
+                    "DELETE FROM metadata WHERE key=?1",
+                    [format!("draft_context:{id}")],
                 )?;
                 tx.commit()?;
                 Ok(json!({}))
@@ -497,6 +525,8 @@ impl Server {
             integration: Option<String>,
             #[serde(default)]
             requested_scope: Option<crate::task_scope::Scope>,
+            #[serde(default)]
+            requested_context: Option<crate::task_context::Context>,
         }
         let p: Start = serde_json::from_value(value)?;
         self.db.require_visible_project(&p.project_id)?;
@@ -504,11 +534,15 @@ impl Server {
         if let Some(scope) = &p.requested_scope {
             scope.validate(&p.project_id)?;
         }
+        if let Some(context) = &p.requested_context {
+            context.validate(&p.project_id)?;
+        }
         let effective_prompt = if p.integration.is_some() {
-            p.requested_scope
-                .as_ref()
-                .map(|scope| scope.prompt(&p.title))
-                .transpose()?
+            crate::task_context::effective_prompt(
+                &p.title,
+                p.requested_scope.as_ref(),
+                p.requested_context.as_ref(),
+            )?
         } else {
             None
         };
@@ -527,6 +561,7 @@ impl Server {
                 || existing.draft_id != p.draft_id
                 || existing.integration != p.integration
                 || existing.requested_scope != p.requested_scope
+                || existing.requested_context != p.requested_context
                 || existing.effective_prompt != effective_prompt
             {
                 bail!("session id already belongs to a different launch");
@@ -551,6 +586,7 @@ impl Server {
             if project != p.project_id
                 || title != p.title
                 || self.db.draft_scope(draft_id)? != p.requested_scope
+                || self.db.draft_context(draft_id)? != p.requested_context
             {
                 bail!("Task draft does not match this launch");
             }
@@ -560,6 +596,13 @@ impl Server {
             }) {
                 bail!("This draft already has a session; open it in Agents");
             }
+        } else if let Some(context) = &p.requested_context {
+            // Without a saved draft, a capture must match the map it was taken from.
+            let publication = self
+                .architecture
+                .publication(&p.project_id, &context.publication_id)
+                .map_err(|_| anyhow::anyhow!("The map these systems were selected on is no longer current; select them again"))?;
+            context.matches(&publication)?;
         }
         if p.args.len() > 128 || p.args.iter().any(|s| s.contains('\0') || s.len() > 8192) {
             bail!("invalid command arguments");
@@ -618,6 +661,7 @@ impl Server {
                 .map(|_| "connecting".into()),
             integration: p.integration,
             requested_scope: p.requested_scope,
+            requested_context: p.requested_context,
             effective_prompt,
         };
         // Durable intent precedes any filesystem or process side effect.

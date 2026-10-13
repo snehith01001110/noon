@@ -27,6 +27,7 @@ mod supervisor;
 mod swift_index;
 mod swift_modules;
 mod swift_semantic;
+mod task_context;
 mod task_scope;
 mod web_resolve;
 mod web_syntax;

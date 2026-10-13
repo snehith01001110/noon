@@ -64,6 +64,10 @@ struct LaunchSessionView: View {
                 Text(scope.summary).font(.caption).foregroundStyle(AtlasTheme.muted)
                 Text("Target areas are context; file access is unrestricted.").font(.caption).foregroundStyle(.secondary)
             }
+            if let context = draft.requestedContext {
+                Text(context.summary).font(.caption).foregroundStyle(AtlasTheme.muted)
+                Text("Selected systems are context; file access is unrestricted.").font(.caption).foregroundStyle(.secondary)
+            }
             if store.projectsNeedingConfirmation.contains(draft.projectID) { ProjectFolderConfirmation(projectID: draft.projectID) }
             Picker("Installed agent", selection: $provider) {
                 ForEach(store.providers) { descriptor in
@@ -93,8 +97,8 @@ struct LaunchSessionView: View {
                 Text("Atlas sends this task to Codex. Review and trust the Atlas hooks in /hooks, then send a message to begin observation. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
                     .font(.caption).foregroundStyle(.secondary)
             }
-            if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal), let scope = draft.requestedScope,
-               let prompt = try? scope.effectivePrompt(instructions: draft.title) {
+            if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),
+               let prompt = (try? ArchitectureTaskContext.effectivePrompt(instructions: draft.title, scope: draft.requestedScope, context: draft.requestedContext)) ?? nil {
                 DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
             }
             if let error = error ?? store.runtimeError { AtlasIssueView(detail: error) }

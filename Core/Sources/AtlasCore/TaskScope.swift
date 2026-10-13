@@ -47,13 +47,18 @@ public struct TaskScope: Codable, Equatable, Sendable {
 public struct TaskCreationContext: Equatable, Sendable {
     public let projectID: String?
     public let areaID: String?
-    public init(projectID: String?, areaID: String? = nil) { self.projectID = projectID; self.areaID = areaID }
+    /// A map entity selected when the task began (SM12): preselected as a system.
+    public let entityID: String?
+    public init(projectID: String?, areaID: String? = nil, entityID: String? = nil) {
+        self.projectID = projectID; self.areaID = areaID; self.entityID = entityID
+    }
     public static func resolve(selection: WorkspaceSelection, canvasScope: CanvasScope) -> Self {
         if case .area(let project, let area) = selection, area != "workspace-only" {
             return Self(projectID: project, areaID: area)
         }
         switch selection {
-        case .entity(let project, _), .mapEdge(let project, _): return Self(projectID: project)
+        case .entity(let project, let entity): return Self(projectID: project, entityID: entity)
+        case .mapEdge(let project, _): return Self(projectID: project)
         default: break
         }
         if case .project(let project) = canvasScope { return Self(projectID: project) }
