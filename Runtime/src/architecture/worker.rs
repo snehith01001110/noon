@@ -296,6 +296,13 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         bytes: web_budget.bytes.saturating_sub(spent_web),
     };
     let node = super::nodehttp::declarations(inventory, node_budget, &structure.entities);
+    let spent_node = spent(&node);
+    let client_budget = super::packages::Budget {
+        entities: node_budget.entities.saturating_sub(node.entities.len()),
+        relations: node_budget.relations.saturating_sub(node.relations.len()),
+        bytes: node_budget.bytes.saturating_sub(spent_node),
+    };
+    let client = super::webclient::declarations(inventory, client_budget, &known, &images, &python);
     let problem = |full: &Publication| {
         super::validate::validate(full)
             .err()
@@ -307,7 +314,11 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
                     .then(|| format!("the publication would be {size} bytes"))
             })
     };
-    let full = extend(structure, vec![deployment.clone(), python, web, node], None);
+    let full = extend(
+        structure,
+        vec![deployment.clone(), python, web, node, client],
+        None,
+    );
     let Some(reason) = problem(&full) else {
         return Ok(full);
     };
@@ -358,13 +369,14 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 6] = [
+    let versions: [(&'static str, u64); 7] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
         (super::python::BINDING, super::python::VERSION),
         (super::nextjs::ADAPTER, super::nextjs::VERSION),
         (super::nodehttp::EXPRESS, super::nodehttp::VERSION),
         (super::nodehttp::FASTIFY, super::nodehttp::VERSION),
+        (super::webclient::ADAPTER, super::webclient::VERSION),
     ];
     let mut known: std::collections::BTreeSet<String> =
         p.evidence.iter().map(|e| e.id.clone()).collect();

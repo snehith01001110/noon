@@ -21,7 +21,7 @@
 | --- | --- |
 | SM06.0 | `repository` `unrelated-get`. |
 | SM06.1 | `application` `inventory-sync`: runnable, because `[project.scripts]` declares an entry point (`pyproject.toml:2`, `:9-10`). |
-| SM14.3 | Coverage note `unresolved_destination` on `inventory-sync` for `cli.py:14`. |
+| (deferred) | Coverage note `unresolved_destination` on `inventory-sync` for `cli.py:14`. It is not in the oracle; see "Deferred expectation". |
 
 - **Relations:** none apart from `contains`. `calls`, `configured_endpoint`,
   `reads`, `writes`, `binds` and every deployment family are complete with
@@ -73,9 +73,13 @@ The schema cannot forbid a second `unresolved_destination` note on the same
 subject for `store.py:18`. SM14 tests should assert that the note's evidence is
 only `cli.py`.
 
-## Open question
+## Deferred expectation
 
-SM14's text names TypeScript and JavaScript only. The plan should say whether
-Python `requests` client calls are in SM14's scope. If they are not, this note
-moves to the ticket that adds Python client calls. The forbidden facts hold
-either way.
+SM14 covers TypeScript and JavaScript only, and no planned ticket adds Python
+HTTP-client calls. So the `unresolved_destination` note for `cli.py:14` is kept
+here, not in `expected.json`. Python client-call recognition is on the
+post-release backlog. A future ticket in the oracle would switch off this case's
+completeness checks, and `calls` being complete with none is the guard that
+matters most here.
+
+The forbidden facts hold either way.

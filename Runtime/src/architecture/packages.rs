@@ -27,7 +27,24 @@ pub struct Declarations {
     pub omitted_notes: BTreeMap<&'static str, u64>,
     /// Analyzed service images (SM10.2), for later adapters (SM11).
     pub images: Vec<super::compose::ServiceImage>,
+    /// Routes servers answer (SM14.3, from the FastAPI adapter), for client adapters.
+    pub routes: Vec<HttpRoute>,
+    /// The route table was cut short by its bounds, so a match may be partial.
+    pub routes_partial: bool,
     pub counts: BTreeMap<&'static str, (u64, u64)>,
+}
+
+/// An HTTP route a server answers (SM14.3): the server, the component that
+/// declares it, its method and full path pattern, the conditions under which it
+/// exists, and the declaring line.
+#[derive(Clone, Debug)]
+pub struct HttpRoute {
+    pub server: String,
+    pub component: String,
+    pub method: String,
+    pub path: String,
+    pub conditions: Vec<Condition>,
+    pub cite: (Vec<u8>, Option<(usize, usize)>),
 }
 
 /// Frameworks whose presence in `dependencies`, with a start or dev script, makes a

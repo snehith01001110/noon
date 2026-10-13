@@ -25,6 +25,25 @@ pub struct Copy {
     pub at: usize,
 }
 
+/// A stage's `ARG name[=default]`. A default is kept only when it is empty or a
+/// root-relative path (what a same-origin base URL can be); any other default is
+/// opaque, so no value that could be a secret is ever held.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Arg {
+    pub name: String,
+    pub default: ArgDefault,
+    pub at: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ArgDefault {
+    /// `ARG NAME`: unset unless a build argument sets it.
+    Unset,
+    /// `ARG NAME=` or `ARG NAME=/path`.
+    Relative(String),
+    Opaque,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Stage {
     pub name: Option<String>,
@@ -34,11 +53,16 @@ pub struct Stage {
     pub copies: Vec<Copy>,
     /// Offsets of `RUN` instructions (opaque).
     pub runs: Vec<usize>,
+    /// Their text (at most 4 KiB each), held only to see which variables a
+    /// command mentions; never analyzed or published.
+    pub run_texts: Vec<String>,
     /// The working directory at the end of the stage (U+0001 when unknown); a
     /// stage built on this one starts there.
     pub workdir: String,
     /// Names `ENV` sets in this stage (values are never kept).
     pub env: Vec<String>,
+    /// `ARG` declarations of this stage, in order (SM14.3).
+    pub args: Vec<Arg>,
     /// The stage's last `CMD` and `ENTRYPOINT` words, as written.
     pub command: Option<Vec<String>>,
     pub entrypoint: Option<Vec<String>>,
@@ -319,6 +343,8 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     runs: Vec::new(),
                     workdir: String::new(),
                     env: Vec::new(),
+                    args: Vec::new(),
+                    run_texts: Vec::new(),
                     command: None,
                     entrypoint: None,
                 });
@@ -368,7 +394,19 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     at,
                 });
             }
-            "RUN" => file.stages.last_mut().expect("checked above").runs.push(at),
+            "RUN" => {
+                let stage = file.stages.last_mut().expect("checked above");
+                stage.runs.push(at);
+                let mut text = rest.to_owned();
+                if text.len() > 4096 {
+                    let mut end = 4096;
+                    while !text.is_char_boundary(end) {
+                        end -= 1;
+                    }
+                    text.truncate(end);
+                }
+                stage.run_texts.push(text);
+            }
             "ENV" => {
                 let words = arguments(rest);
                 let names: Vec<String> = if words.first().is_some_and(|w| w.contains('=')) {
@@ -390,8 +428,34 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
             "ENTRYPOINT" => {
                 file.stages.last_mut().expect("checked above").entrypoint = Some(arguments(rest))
             }
-            "ARG" | "LABEL" | "EXPOSE" | "USER" | "VOLUME" | "SHELL" | "STOPSIGNAL"
-            | "HEALTHCHECK" | "ONBUILD" | "MAINTAINER" => {}
+            "ARG" => {
+                // Arguments before the first FROM are global; only a stage's own count.
+                if let Some(stage) = file.stages.last_mut() {
+                    for word in arguments(rest).into_iter().take(16) {
+                        let (name, default) = match word.split_once('=') {
+                            None => (word.clone(), ArgDefault::Unset),
+                            Some((name, value)) => {
+                                let value = value.trim_matches('"');
+                                let relative = value.is_empty()
+                                    || (value.starts_with('/')
+                                        && !value.starts_with("//")
+                                        && value.len() <= 256);
+                                let default = if relative && !value.contains('$') {
+                                    ArgDefault::Relative(value.to_owned())
+                                } else {
+                                    ArgDefault::Opaque
+                                };
+                                (name.to_owned(), default)
+                            }
+                        };
+                        if stage.args.len() < 256 && !name.is_empty() && !name.contains('$') {
+                            stage.args.push(Arg { name, default, at });
+                        }
+                    }
+                }
+            }
+            "LABEL" | "EXPOSE" | "USER" | "VOLUME" | "SHELL" | "STOPSIGNAL" | "HEALTHCHECK"
+            | "ONBUILD" | "MAINTAINER" => {}
             _ => file.unsupported.push(at),
         }
     }

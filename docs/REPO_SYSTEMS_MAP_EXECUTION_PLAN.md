@@ -1088,8 +1088,9 @@ source review:
   ([handoff](SM14_1_NEXTJS_HANDOFF.md)).
 - **SM14.2 — Express/Fastify registration: complete** October 13
   ([handoff](SM14_2_EXPRESS_FASTIFY_HANDOFF.md)).
-- **SM14.3 — generated clients, same-origin base URLs, excalidraw and the
-  dependency lens:** pending.
+- **SM14.3 — same-origin client calls: complete** October 13
+  ([handoff](SM14_3_CLIENT_CALLS_HANDOFF.md)).
+- **SM14.4 — the dependency lens and the excalidraw facts:** pending.
 
 **Result:** Next.js (app and pages routers), Express/Fastify route registration,
 generated OpenAPI clients with literal paths, same-origin base URLs, and the

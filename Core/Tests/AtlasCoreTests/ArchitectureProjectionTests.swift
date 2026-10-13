@@ -65,7 +65,11 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
     // Aggregation loses nothing: every lens relation is an edge member or counted as internal.
     let lens = Set(ArchitectureLens.interaction.families)
     let inScope = p.relations.filter { lens.contains($0.family) && ($0.contextID == nil || $0.contextID == request.contextID) }
-    #expect(scene.edges.flatMap(\.members).count + scene.internalRelations == inScope.count)
+    #expect(scene.edges.flatMap(\.members).count + scene.internalRelations + scene.externalRelations.count == inScope.count)
+    // SM14.3: the frontend package's calls start outside the Compose context, so
+    // the overview lists them instead of drawing them.
+    let calls = Set(p.relations.filter { $0.family == .calls }.map(\.id))
+    #expect(calls.count == 5 && calls.isSubset(of: Set(scene.externalRelations)))
     #expect(Set(scene.edges.flatMap(\.members)).count == scene.edges.flatMap(\.members).count)
     // The dependency lens shows ordering instead.
     let dependency = projection.scene(ArchitectureSceneRequest(contextID: request.contextID, lens: .dependency))

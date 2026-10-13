@@ -8,8 +8,9 @@ runtimes and disposable repositories (no app, no provider).
   layout input of each overview (per context and lens) and of each overview
   card's focus stay byte-identical, so the diagram does not move.
 - Data made by an older runtime keeps its projects, scopes, sessions, baselines
-  and workspaces through the upgrade and a cache wipe, and the map is
-  reproduced exactly."""
+  and workspaces through the upgrade and a cache wipe; the restored map is the
+  old one, a refresh reproduces its structure tier, and the cache wipe changes
+  nothing."""
 import hashlib
 import os
 from pathlib import Path
@@ -253,9 +254,12 @@ class ArchitectureDeterminismTests(unittest.TestCase):
         check_kept('upgrade')
         restored = self.client.call('project.architecture.read', {'id': project})
         self.assertEqual({t: restored[t]['publication_id'] for t in ('structure', 'full')}, maps, 'restored map')
-        self.assertEqual(self.ids(project), maps, 'the upgraded runtime reproduces the map')
+        # The structure tier is unchanged since then; the full tier's adapters may
+        # have grown (SM14), so it is compared with itself across the cache wipe.
+        upgraded = self.ids(project)
+        self.assertEqual(upgraded['structure'], maps['structure'], 'the upgraded runtime reproduces the structure tier')
         shutil.rmtree(copy / 'architecture-v1' / project / 'cache')
-        self.assertEqual(self.ids(project), maps, 'after a cache wipe')
+        self.assertEqual(self.ids(project), upgraded, 'after a cache wipe')
         check_kept('cache wipe')
         self.assertEqual(hashlib.sha256(database.read_bytes()).hexdigest(), preserved, 'the preserved copy changed')
         self.assertEqual(session['id'], before['sessions'][0]['id'])

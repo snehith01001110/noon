@@ -124,6 +124,9 @@ struct Build {
     target: Option<String>,
     sites: Vec<Site>,
     inline: bool,
+    /// Names `build.args` sets (values are never kept), or unknown.
+    args: BTreeSet<String>,
+    args_unknown: bool,
 }
 
 /// One Compose context: its inputs and the merged services.
@@ -682,6 +685,17 @@ impl<'b, 'a> Reader<'b, 'a> {
                             build.target = Some(target.to_owned());
                         }
                         build.inline |= value.get("dockerfile_inline").is_some();
+                        if let Some(args) = value.get("args") {
+                            match (args.map(), args.seq()) {
+                                (Some(map), _) => build
+                                    .args
+                                    .extend(map.iter().filter_map(|(k, _)| k.str().map(str::to_owned))),
+                                (_, Some(items)) => build.args.extend(items.iter().filter_map(|item| {
+                                    scalar(item).map(|w| w.split('=').next().unwrap_or(w).to_owned())
+                                })),
+                                _ => build.args_unknown = true,
+                            }
+                        }
                     }
                 }
                 "labels" => {
@@ -1448,6 +1462,26 @@ pub struct ServiceImage {
     pub env_unknown: bool,
     /// The service's command or entrypoint runs a Python process.
     pub runs_python: bool,
+    /// The stages of this build that have entities (SM14.3).
+    pub stages: Vec<BuiltStage>,
+}
+
+/// A stage of a service's build that has an entity: the repository paths it
+/// copies from the build context and its `ARG`s, for client adapters (SM14.3).
+#[derive(Clone, Debug)]
+pub struct BuiltStage {
+    pub entity: String,
+    /// Repository paths copied from the build context (no `--from`), with the
+    /// offset of their `COPY`.
+    pub sources: Vec<(Vec<u8>, usize)>,
+    pub args: Vec<(super::dockerfile::Arg, OwnedCite)>,
+    /// `RUN` offsets and texts (held to see which variables they mention).
+    pub runs: Vec<(usize, String)>,
+    /// `ENV` names of the stage and the stages it is based on.
+    pub env: BTreeSet<String>,
+    /// Names the service's `build.args` sets; or unknown.
+    pub build_args: BTreeSet<String>,
+    pub build_args_unknown: bool,
 }
 
 /// Commands that run Python code (by executable basename).
@@ -2031,6 +2065,51 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
             None => env_unknown = true,
         }
     }
+    let stages = entity_of
+        .iter()
+        .map(|(index, entity)| {
+            let stage = &parsed.stages[*index];
+            let sources = stage
+                .copies
+                .iter()
+                .filter(|c| c.from.is_none())
+                .flat_map(|c| c.sources.iter().map(move |s| (s, c.at)))
+                .filter_map(|(source, at)| Some((repo_path(&context, source)?, at)))
+                .collect();
+            let mut env: BTreeSet<String> = BTreeSet::new();
+            let mut current = Some(*index);
+            let mut hops = 0;
+            while let Some(i) = current {
+                env.extend(parsed.stages[i].env.iter().cloned());
+                hops += 1;
+                current = if hops < 64 {
+                    parsed.stage_before(&parsed.stages[i].base, i)
+                } else {
+                    None
+                };
+            }
+            let runs = stage
+                .runs
+                .iter()
+                .copied()
+                .zip(stage.run_texts.iter().cloned())
+                .collect();
+            let args = stage
+                .args
+                .iter()
+                .map(|a| (a.clone(), cite(reader, &path, a.at)))
+                .collect();
+            BuiltStage {
+                entity: entity.clone(),
+                sources,
+                args,
+                runs,
+                env,
+                build_args: build.args.clone(),
+                build_args_unknown: build.args_unknown,
+            }
+        })
+        .collect();
     reader.b.out.images.push(ServiceImage {
         context_id: scene.id.clone(),
         service_id: owner.clone(),
@@ -2043,6 +2122,7 @@ fn declare_image(reader: &mut Reader, scene: &Scene, service: &Service) {
         env_names,
         env_unknown,
         runs_python: runs_python(&[entrypoint, command].concat()),
+        stages,
     });
 }
 

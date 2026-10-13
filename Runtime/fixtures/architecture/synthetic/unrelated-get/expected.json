@@ -42,40 +42,7 @@
     }
   ],
   "relations": [],
-  "coverage": [
-    {
-      "subject": "inventory-sync",
-      "code": "unresolved_destination",
-      "ticket": "SM14.3",
-      "cite": [
-        {
-          "path": "inventory_sync/cli.py",
-          "lines": [
-            14,
-            14
-          ],
-          "text": "    response = requests.get(snapshot_url, timeout=10)"
-        },
-        {
-          "path": "inventory_sync/cli.py",
-          "lines": [
-            3,
-            3
-          ],
-          "text": "import requests"
-        },
-        {
-          "path": "inventory_sync/cli.py",
-          "lines": [
-            10,
-            10
-          ],
-          "text": "    snapshot_url = args[0]"
-        }
-      ],
-      "note": "`requests` is bound to the imported HTTP client module (line 3) and not shadowed in main, so this is an HTTP client call; its URL comes from argv, so the destination is unresolved. Owner of cli.py is the package."
-    }
-  ],
+  "coverage": [],
   "complete": {
     "contexts": true,
     "kinds": [
