@@ -148,6 +148,13 @@ The reviewer also noted three items below major, all fixed:
   any of the four override names.
 - Host lists (comma or whitespace) give no arrow.
 
+**Confirmation** (`2b6a8db`): **PASS, no blockers or majors.**
+- The alias bombs are rejected in under 2 ms, at about 7 MB peak.
+- In release, 99,000 keys parse in 37 ms, and `full_publication` over 25
+  hostile files takes 458 ms.
+- Citations after the `é` block land on the exact lines.
+- A fuzz of 300,000 snippets found no panic or out-of-bounds offset.
+
 After the repairs:
 - Rust 225; clippy clean.
 - Oracles: 17 pass, 1 skip.
