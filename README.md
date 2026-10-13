@@ -13,7 +13,7 @@ Open **atlas.xcodeproj**, choose **atlas → My Mac**, and Run. Xcode builds and
 - Installation discovery for Claude Code, Codex, Gemini CLI, OpenCode, and zsh, plus arbitrary executable/argument launches. Existing user environment and logins are reused.
 - Process supervision, bounded queues, shutdown escalation, parent-disconnect cleanup, and conservative crash recovery.
 - Real workspace changes and selectable diffs against each workspace’s starting commit, including committed, staged, unstaged, and untracked files.
-- An evidence-backed source diagram with grouping provenance, editable logical areas, static relationships, coverage details and session-linked changes.
+- An evidence-backed systems map that refreshes as files change: systems, connections and their proof, coverage details and session-linked changes. Named areas created by older versions stay visible but can no longer be edited.
 - Resizable, hideable and restorable workspace panes, focus controls, search and saved layout.
 - Explicit review, merge and retained recovery controls for committed workspace changes.
 - Claude task submission and conservative observed working/input/approval/response-finished states through a session-only local plugin; a version-scoped Codex activity adapter.

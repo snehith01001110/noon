@@ -579,16 +579,7 @@ struct RelationshipFilterMenu: View {
     }
 }
 
-/// Native symbols describe source grouping or an explicit annotation, never inferred architecture.
+/// Native symbols describe source grouping, never inferred architecture.
 extension GraphArea {
-    var mapSymbol: String {
-        switch declaredRole?.role {
-        case .application: "app"
-        case .service: "server.rack"
-        case .module: "square.stack.3d.up"
-        case .storage: "externaldrive"
-        case .externalDependency: "arrow.up.right.square"
-        case nil: kind == .logical ? "square.stack.3d.up" : "folder"
-        }
-    }
+    var mapSymbol: String { kind == .logical ? "square.stack.3d.up" : "folder" }
 }

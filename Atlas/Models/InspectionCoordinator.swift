@@ -339,10 +339,6 @@ final class InspectionCoordinator: ObservableObject {
         }
         queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected, force: true)
     }
-    func regroupGraph(projectID: String) {
-        guard projectIDs.contains(projectID) else { return }
-        queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected)
-    }
     func refreshReview(sessionID: String) {
         guard let session = sessions.first(where: { $0.id == sessionID }), session.state != .preparing else { return }
         queue.enqueue(.changes(sessionID), projectID: session.projectID, priority: .selected, force: true)
@@ -723,7 +719,6 @@ final class InspectionCoordinator: ObservableObject {
         for id in graphOrder where graphs.count > maximumCachedProjects || graphs.values.reduce(0, { $0 + $1.cost }) > graphByteLimit {
             graphs[id] = nil; memberships[id] = nil; attributions[id] = nil
             attributionRevision[id] = nil; staleAttributionProjects.remove(id)
-            workspace.removeGraphSnapshot(projectID: id)
         }
         let reviewOrder = reviews.snapshots.keys.sorted { left, right in
             let a = sessions.first { $0.id == left }.map(preference) ?? 3

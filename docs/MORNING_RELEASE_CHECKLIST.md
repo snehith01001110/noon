@@ -23,7 +23,7 @@ whether they work comfortably in actual use. Every row is awaiting your check.
 | UI1 | Remove a finished chat, then a project with only stopped/exited tasks. | Chat disappears with no Removed collection; inactive history does not block project removal. A real running task must still block removal. Fix incorrect blockers first. |
 | UI2 | Start from the bottom composer; check project selection and Cmd-Return. | Clear destination, successful launch and preserved draft if launch fails. Try Options for provider selection. Fix lost text, wrong destination or failed submission first. |
 | UI3 | Click padded/blank parts of project, area and chat rows; right-click a different project from the selected one. | Full rows respond; the menu acts on the right-clicked project. Open/remove actions are understandable; disabled actions explain the blocker. Record any confusing action for a small wording/menu fix. |
-| UI4 | Use mouse wheel to zoom; use trackpad scroll to pan across cards, pinch, and drag an area at 50% and 100% zoom. | Wheel zooms at the pointer without Command. Trackpad pans continuously over cards; drag follows the pointer; clicks still select. Remove one fixture project and inspect remaining spacing; use Arrange → Tidy projects for old gaps. |
+| UI4 | Use mouse wheel to zoom; use trackpad scroll to pan across cards, pinch, and drag on the map at 50% and 100% zoom. | Wheel zooms at the pointer without Command. Trackpad pans continuously over cards; dragging anywhere, cards included, pans the view and never moves a system; clicks still select. Remove one fixture project and check that the remaining projects re-pack without a gap. |
 | UI5 | Narrow the window, navigate controls by keyboard, and switch projects/panes during a real task. | Composer and essential controls remain reachable; focus and terminal input survive. Fix clipped controls or lost input before cosmetic spacing. |
 | UI6 | Open File → Workspace Cleanup for the disposable stopped task. | Eligible/refused state is clear; permanent deletion names the intended workspace; completion or failure is visible. Use the detailed safe cleanup steps below. |
 
@@ -73,8 +73,11 @@ and empty hook directory are configured; your global Git settings are unchanged.
 
 - Check the bottom composer and full-row/button click targets. Right-click a
   project and check that its actions fit the selected project.
-- Pan over cards with your trackpad, drag/rearrange groups, and remove a finished
-  fixture project to check that the remaining map compacts its empty space.
+- Pan over cards with your trackpad and by dragging (systems never move), and
+  remove a finished fixture project to check that the remaining projects re-pack
+  without a gap.
+- Edit a file in a fixture repository and check that its map refreshes by itself
+  within a few seconds.
 - Remove a finished chat: it should disappear without a Removed agents section.
   A project containing only stopped/exited tasks should be removable.
 - Run a read-only task in atlas-cleanup-demo, explicitly stop it, close external

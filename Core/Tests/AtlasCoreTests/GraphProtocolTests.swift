@@ -15,7 +15,6 @@ import Testing
         if let origin { input["origin"] = origin }
         let area = try JSONDecoder().decode(GraphArea.self, from: JSONSerialization.data(withJSONObject: input))
         #expect(area.groupingLabel == label)
-        #expect(area.declaredRole == nil)
         #expect(area.fileCount == 4)
         #expect(area.groupingDescription != nil)
         if origin == nil || origin == "future" || (kind == "directory" && origin == "user") {
@@ -24,36 +23,19 @@ import Testing
     }
 }
 
-@Test func declaredRolesRequireClosedVocabularyUserProvenanceAndNamedAreas() throws {
+/// SM13: declared roles left the app with the area editor. Areas carrying one,
+/// valid or not, still decode and keep their grouping; the role is never read.
+@Test func retiredDeclaredRolesAreNotRead() throws {
     let base: [String: Any] = ["id": "logical:p:00000000-0000-0000-0000-000000000001", "name": "Named", "kind": "logical", "origin": "user", "file_count": 0]
-    for role in GraphDeclaredRole.allCases {
-        var input = base
-        input["declared_role"] = ["role": role.rawValue, "provenance": "user"]
-        let area = try JSONDecoder().decode(GraphArea.self, from: JSONSerialization.data(withJSONObject: input))
-        #expect(area.declaredRole?.role == role)
-        #expect(area.declaredRole?.provenanceLabel == "Declared by you")
-        #expect(area.groupingLabel == "Named area")
-    }
-    let invalid: [[String: Any]] = [
-        ["role": "database", "provenance": "user"], ["role": "service", "provenance": "inferred"], ["role": "module"]
-    ]
-    for declaration in invalid {
+    let declarations: [Any] = [["role": "service", "provenance": "user"], ["role": "database", "provenance": "inferred"], ["role": "module"], NSNull()]
+    for declaration in declarations {
         var input = base; input["declared_role"] = declaration
-        let data = try JSONSerialization.data(withJSONObject: input)
-        #expect(throws: DecodingError.self) { try JSONDecoder().decode(GraphArea.self, from: data) }
+        let area = try JSONDecoder().decode(GraphArea.self, from: JSONSerialization.data(withJSONObject: input))
+        #expect(area.groupingLabel == "Named area" && area.id == base["id"] as? String)
     }
-    for (kind, origin, id) in [("directory", "source_layout", "dir:p:a"), ("logical", "python_module_family", "module-family:p:a")] {
-        var input = base; input["kind"] = kind; input["origin"] = origin; input["id"] = id
-        input["declared_role"] = ["role": "service", "provenance": "user"]
-        let data = try JSONSerialization.data(withJSONObject: input)
-        #expect(throws: DecodingError.self) { try JSONDecoder().decode(GraphArea.self, from: data) }
-    }
-    let legacy = try JSONDecoder().decode(GraphConfiguration.self, from: Data(#"{"revision":"0","areas":{},"memberships":{}}"#.utf8))
-    #expect(legacy.roles.isEmpty)
-    let orphan = Data(#"{"revision":"1","areas":{},"memberships":{},"roles":{"logical:p:x":"service"}}"#.utf8)
-    #expect(throws: DecodingError.self) { try JSONDecoder().decode(GraphConfiguration.self, from: orphan) }
-    let invalidNull = Data(#"{"revision":"1","areas":{},"memberships":{},"roles":null}"#.utf8)
-    #expect(throws: DecodingError.self) { try JSONDecoder().decode(GraphConfiguration.self, from: invalidNull) }
+    var directory = base; directory["kind"] = "directory"; directory["origin"] = "source_layout"; directory["id"] = "dir:p:a"
+    directory["declared_role"] = ["role": "service", "provenance": "user"]
+    #expect(try JSONDecoder().decode(GraphArea.self, from: JSONSerialization.data(withJSONObject: directory)).groupingLabel == "Source group")
 }
 
 @Test func automaticModuleFamiliesKeepDistinctIdentityAndExplainTheirGrouping() throws {
@@ -63,19 +45,6 @@ import Testing
     #expect(area.id.hasPrefix("module-family:"))
     #expect(area.parentPath == "src/app")
     #expect(area.groupingDescription == "Python modules grouped by their shared filename prefix.")
-}
-
-@Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_PREVIOUS_MERGE_FIX_RUNTIME"] != nil, "Set the verified archive for role capability negotiation"))
-func legacyRuntimeGroupingDoesNotImplyDeclaredRoleSupport() async throws {
-    guard let binary = ProcessInfo.processInfo.environment["ATLAS_PREVIOUS_MERGE_FIX_RUNTIME"] else { return }
-    let root = atlasFixtureDirectory.appendingPathComponent("atlas-role-legacy-\(UUID())")
-    defer { try? FileManager.default.removeItem(at: root) }
-    let client = try RuntimeClient(executable: URL(fileURLWithPath: binary), dataDirectory: root)
-    try await client.handshake()
-    #expect(await client.supportsGraphConfiguration())
-    #expect(await client.graphSchemaVersion() == 2)
-    #expect(await client.supportsGraphDeclaredRoles() == false)
-    try await client.shutdown()
 }
 
 @Test func graphPagesRejectUnknownSchemaAndPreserveOpaqueIdentities() throws {
@@ -124,8 +93,6 @@ func graphBridgeDecodesRustInventoryAndPaginatedMembership() async throws {
     do {
         try await client.handshake()
         #expect(await client.graphSchemaVersion() == 2)
-        #expect(await client.supportsGraphConfiguration())
-        #expect(await client.supportsGraphDeclaredRoles())
         #expect(await client.supportsGraphCoverage())
         let added = try await client.request("project.add", params: .object(["path": .string(repo.path)]))
         let id = try #require(added["id"].string)

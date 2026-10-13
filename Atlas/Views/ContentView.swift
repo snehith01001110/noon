@@ -13,7 +13,6 @@ struct ContentView: View {
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
     @State private var launchDraft: TaskDraft?
-    @State private var editingProjectID: String?
     @State private var railResizeStart: Double?
     @State private var detailResizeStart: Double?
     @FocusState private var focusedDivider: String?
@@ -105,9 +104,6 @@ struct ContentView: View {
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store) }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store) }
-        .sheet(isPresented: Binding(get: { editingProjectID != nil }, set: { if !$0 { editingProjectID = nil } })) {
-            if let id = editingProjectID { GraphAreaEditor(projectID: id) }
-        }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -145,7 +141,12 @@ struct ContentView: View {
                 .help("Show, resize, focus and restore workspace panes").accessibilityLabel("Layout")
             Menu {
                 Button("Add project…") { store.addProject() }
-                Button("Refresh maps") { for project in realProjects { store.inspections.refreshGraph(projectID: project.id.uuidString.lowercased()) } }
+                Button("Refresh maps") {
+                    for project in realProjects {
+                        let id = project.id.uuidString.lowercased()
+                        store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id)
+                    }
+                }
                 Button("Open documentation") { store.openDocumentation() }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions")
             Button { store.beginTask() } label: { Label("New task", systemImage: "plus") }

@@ -13,8 +13,11 @@ and existing accounts; current Codex activity is shown through terminal/process
 status.
 
 Chats disappear when removed, and finished task history no longer prevents
-project removal. The task composer, click targets, map panning, group dragging
-and map spacing have been revised; manual usability acceptance is still pending.
+project removal. The task composer, click targets and map panning have been
+revised. The systems map replaced the old area map: Atlas lays systems out
+automatically, refreshes the map as files change, and dragging pans the view.
+The area editor and declared roles are gone; arrangements saved by older versions
+stay on disk, unused. Manual usability acceptance is still pending.
 File → Workspace Cleanup provides confirmed permanent removal of eligible
 stopped, clean, merged workspace files while retaining source repositories,
 branches and history.

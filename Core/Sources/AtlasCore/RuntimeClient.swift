@@ -15,9 +15,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private var closed = false
     private var stderr = Data()
     private var graphVersion = 1
-    private var graphConfigurationAvailable = false
-    private var graphDeclaredRolesAvailable = false
     private var graphCoverageAvailable = false
+    private var compilerEvidenceAvailable = false
     private var activityAvailable = false
     private var integrationPreflightAvailable = false
     private var integrationMergeAvailable = false
@@ -245,8 +244,6 @@ public final class RuntimeClient: @unchecked Sendable {
         }
         let hello = try await request("hello")
         guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Atlas runtime") }
-        let configurationAvailable: Bool
-        if case .array(let capabilities) = hello["capabilities"] { configurationAvailable = capabilities.contains(.string("project_graph_configuration")) } else { configurationAvailable = false }
         let version: Int
         if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("project_graph_generations")) { version = 2 } else { version = 1 }
         await withCheckedContinuation { continuation in
@@ -258,9 +255,8 @@ public final class RuntimeClient: @unchecked Sendable {
                     return
                 }
                 graphVersion = version
-                graphConfigurationAvailable = configurationAvailable
-                graphDeclaredRolesAvailable = false
                 taskContextAvailable = false
+                compilerEvidenceAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -269,7 +265,9 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
-                    graphDeclaredRolesAvailable = configurationAvailable && version == 2 && capabilities.contains(.string("project_graph_declared_roles_v1"))
+                    // Compiler evidence is attached through the (otherwise deprecated)
+                    // graph configuration methods.
+                    compilerEvidenceAvailable = capabilities.contains(.string("project_graph_configuration"))
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
@@ -369,14 +367,10 @@ public final class RuntimeClient: @unchecked Sendable {
         try await request("session.integration.status", params: .object(["request_id": .string(requestID)]), timeout: 10)
             .decode(IntegrationAttempt.self)
     }
-    public func supportsGraphConfiguration() async -> Bool {
+    /// Whether a Swift compiler-evidence export can be attached (`swift_semantic`).
+    public func supportsCompilerEvidenceImport() async -> Bool {
         await withCheckedContinuation { continuation in
-            queue.async { [self] in continuation.resume(returning: graphConfigurationAvailable) }
-        }
-    }
-    public func supportsGraphDeclaredRoles() async -> Bool {
-        await withCheckedContinuation { continuation in
-            queue.async { [self] in continuation.resume(returning: graphDeclaredRolesAvailable) }
+            queue.async { [self] in continuation.resume(returning: compilerEvidenceAvailable) }
         }
     }
     public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot").decode(RuntimeSnapshot.self) }

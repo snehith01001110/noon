@@ -1,0 +1,265 @@
+#!/usr/bin/env python3
+"""SM13.2: determinism and upgrade safety for the systems map, through private
+runtimes and disposable repositories (no app, no provider).
+
+- Cold, warm, cache-wipe, restart, relocated and different-history runs of the
+  same content publish identical publications (`publication_id` per tier).
+- A comment-only edit changes proof, not meaning: the semantic revision and the
+  layout input of each overview (per context and lens) and of each overview
+  card's focus stay byte-identical, so the diagram does not move.
+- Data made by an older runtime keeps its projects, scopes, sessions, baselines
+  and workspaces through the upgrade and a cache wipe, and the map is
+  reproduced exactly."""
+import hashlib
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+import time
+import unittest
+import uuid
+
+import test_runtime as runtime
+
+ROOT = Path(__file__).resolve().parent.parent
+FILES = {
+    'compose.yml': (
+        'services:\n'
+        '  backend:\n'
+        '    build: ./backend\n'
+        '    ports: ["8000:8000"]\n'
+        '    environment:\n'
+        '      DATABASE_URL: postgresql://db/app\n'
+        '    depends_on: [db]\n'
+        '  db:\n'
+        '    image: postgres:16\n'
+        '  frontend:\n'
+        '    build: ./frontend\n'
+        '    ports: ["3000:80"]\n'),
+    'backend/Dockerfile': (
+        'FROM python:3.12-slim\n'
+        'WORKDIR /app\n'
+        'COPY . /app\n'
+        'CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0"]\n'),
+    'backend/pyproject.toml': '[project]\nname = "backend"\nversion = "0.1.0"\ndependencies = ["fastapi"]\n',
+    'backend/app/__init__.py': '',
+    'backend/app/main.py': (
+        'from fastapi import FastAPI\n'
+        'from app.api import router\n'
+        '\n'
+        'app = FastAPI()\n'
+        'app.include_router(router, prefix="/api")\n'),
+    'backend/app/api.py': (
+        'from fastapi import APIRouter\n'
+        '\n'
+        'router = APIRouter()\n'
+        '\n'
+        '\n'
+        '@router.get("/items")\n'
+        'def items():\n'
+        '    return []\n'),
+    'frontend/Dockerfile': (
+        'FROM node:20 AS build\n'
+        'WORKDIR /src\n'
+        'COPY . .\n'
+        'RUN npm ci && npm run build\n'
+        'FROM nginx:1.27\n'
+        'COPY --from=build /src/dist /usr/share/nginx/html\n'),
+    'frontend/package.json': '{"name": "frontend", "version": "1.0.0", "scripts": {"build": "tsc"}}\n',
+    'frontend/src/index.ts': 'export const ready = true;\n',
+}
+
+
+def git(repo, *args):
+    return subprocess.check_output(['/usr/bin/git', '-C', str(repo), *args], stderr=subprocess.STDOUT).decode().strip()
+
+
+def make_repo(path, steps):
+    """A repository whose history applies each `{path: text}` step as a commit."""
+    path.mkdir(parents=True)
+    git(path, 'init', '-q', '-b', 'main')
+    git(path, 'config', 'user.email', 'atlas-tests@example.invalid')
+    git(path, 'config', 'user.name', 'Atlas Tests')
+    for index, step in enumerate(steps):
+        for name, text in step.items():
+            target = path / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_text(text)
+        git(path, 'add', '-A')
+        git(path, 'commit', '-qm', f'step {index}')
+    return path
+
+
+def projection(publication, output):
+    """Writes every projected scene (payload and layout input) of a publication
+    with the SM07 projection harness."""
+    folder = output / 'in'
+    folder.mkdir(parents=True)
+    (folder / 'publication.json').write_bytes(publication)
+    subprocess.check_call([str(ProjectionHarness.binary()), str(folder), str(output / 'out')],
+                          env={k: v for k, v in os.environ.items() if k != 'SWIFT_DETERMINISTIC_HASHING'})
+    return {p.name: p.read_bytes() for p in sorted((output / 'out').iterdir())}
+
+
+class ProjectionHarness:
+    path = None
+    directory = None
+
+    @classmethod
+    def binary(cls):
+        if cls.path is None:
+            cls.directory = tempfile.TemporaryDirectory(prefix='atlas-sm13-projection-')
+            task = Path(cls.directory.name)
+            sources = sorted(str(p) for p in (ROOT / 'Core/Sources/AtlasCore').glob('*.swift'))
+            subprocess.check_call(['swiftc', '-swift-version', '6', '-parse-as-library', '-emit-library', '-emit-module',
+                                   '-module-name', 'AtlasCore', *sources, '-emit-module-path', str(task / 'AtlasCore.swiftmodule'),
+                                   '-o', str(task / 'libAtlasCore.dylib')], cwd=ROOT)
+            subprocess.check_call(['swiftc', '-swift-version', '6', '-parse-as-library', '-I', str(task), '-L', str(task),
+                                   '-lAtlasCore', '-Xlinker', '-rpath', '-Xlinker', str(task),
+                                   str(ROOT / 'scripts/test_architecture_projection.swift'), '-o', str(task / 'projection')], cwd=ROOT)
+            cls.path = task / 'projection'
+        return cls.path
+
+
+class ArchitectureDeterminismTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(prefix='atlas-sm13-determinism-')
+        self.root = Path(self.temp.name).resolve()
+        self.directory = self.root / 'state'
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+
+    def tearDown(self):
+        self.client.close()
+        self.temp.cleanup()
+
+    def add(self, repo):
+        return self.client.call('project.add', {'path': str(repo)})['id']
+
+    def publish(self, project):
+        """Refreshes and returns `{tier: header}` of the run it started (or joined)."""
+        target = self.client.call('project.architecture.refresh', {'id': project})['generation']
+        deadline = time.monotonic() + 120
+        while time.monotonic() < deadline:
+            state = self.client.call('project.architecture.read', {'id': project})
+            if state['job']['state'] == 'failed':
+                self.fail(f'analysis failed: {state["job"]}')
+            if state['job']['state'] == 'idle' and state.get('full', {}).get('generation', 0) >= target:
+                return {tier: state[tier] for tier in ('structure', 'full')}
+            time.sleep(.05)
+        self.fail(f'no publication for generation {target}: {state}')
+
+    def ids(self, project):
+        return {tier: header['publication_id'] for tier, header in self.publish(project).items()}
+
+    def body(self, project, header):
+        stored = self.directory / 'architecture-v1' / project / 'publications' / f"{header['generation']}.{header['tier']}.json"
+        return stored.read_bytes().split(b'\n', 1)[1]
+
+    def test_the_same_content_publishes_identical_maps(self):
+        history = [{name: text for name, text in FILES.items() if not name.startswith('frontend/')},
+                   {name: text for name, text in FILES.items() if name.startswith('frontend/')}]
+        repo = make_repo(self.root / 'repo', history)
+        project = self.add(repo)
+        cold = self.ids(project)
+        self.assertEqual(self.ids(project), cold, 'warm run')
+        shutil.rmtree(self.directory / 'architecture-v1' / project / 'cache')
+        self.assertEqual(self.ids(project), cold, 'after a cache wipe')
+        self.client.close()
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        self.assertEqual(self.ids(project), cold, 'after a restart')
+        # The project's name (its folder's name) names the repository entity, so
+        # relocation keeps the folder name.
+        relocated = self.root / 'elsewhere' / 'repo'
+        relocated.parent.mkdir()
+        subprocess.check_call(['/usr/bin/git', 'clone', '-q', str(repo), str(relocated)])
+        self.assertEqual(self.ids(self.add(relocated)), cold, 'relocated, as another project')
+        squashed = make_repo(self.root / 'history' / 'repo', [FILES])
+        self.assertNotEqual(git(squashed, 'rev-parse', 'HEAD'), git(repo, 'rev-parse', 'HEAD'))
+        self.assertEqual(self.ids(self.add(squashed)), cold, 'another history to the same content')
+
+    def test_a_comment_only_edit_moves_proof_not_the_diagram(self):
+        repo = make_repo(self.root / 'repo', [FILES])
+        project = self.add(repo)
+        before = self.publish(project)['full']
+        first = self.body(project, before)
+        for name in ('backend/app/main.py', 'backend/app/api.py', 'compose.yml'):
+            path = repo / name
+            path.write_text('# Explains the module; no behavior.\n' + path.read_text())
+        git(repo, 'commit', '-qam', 'comments')
+        after = self.publish(project)['full']
+        self.assertNotEqual(after['publication_id'], before['publication_id'], 'the edit moved no proof')
+        self.assertEqual(after['semantic_revision'], before['semantic_revision'])
+        scenes = projection(first, self.root / 'before')
+        moved = projection(self.body(project, after), self.root / 'after')
+        inputs = [name for name in scenes if name.endswith('.input.json')]
+        self.assertGreater(len(inputs), 3)
+        self.assertEqual(sorted(scenes), sorted(moved))
+        for name in inputs:
+            self.assertEqual(scenes[name], moved[name], f'{name}: the layout input changed')
+
+    def test_an_older_runtimes_data_survives_the_upgrade_and_a_cache_wipe(self):
+        archive = os.environ.get('ATLAS_PRE_SM13_RUNTIME') or str(ROOT / 'build/SM12/atlas-runtime-pre-sm12')
+        if not Path(archive).is_file():
+            self.skipTest('Set ATLAS_PRE_SM13_RUNTIME to a runtime built before SM13')
+        repo = make_repo(self.root / 'repo', [FILES])
+        self.client.close()
+        original = runtime.BINARY
+        old = self.root / 'old-state'
+        try:
+            runtime.BINARY = Path(archive)
+            self.client = runtime.Client(old)
+            self.client.call('hello')
+            project = self.add(repo)
+            graph = self.client.call('project.graph', {'id': project, 'schema_version': 2})
+            area = graph['areas'][0]
+            scope = {'project_id': project, 'areas': [{'id': area['id'], 'name': area['name']}]}
+            draft = {'id': str(uuid.uuid4()), 'project_id': project, 'title': 'Scoped draft', 'provider': 'Shell',
+                     'requested_scope': scope}
+            self.client.call('draft.save', draft)
+            session = self.client.call('session.start', {
+                'id': str(uuid.uuid4()), 'project_id': project, 'title': 'Old session', 'provider': 'Shell',
+                'program': '/bin/sh', 'args': ['-c', 'printf old > made-by-old.txt'], 'requested_scope': scope})
+            deadline = time.monotonic() + 15
+            while self.client.call('snapshot')['sessions'][0]['state'] not in ('exited', 'stopped', 'failed'):
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.05)
+            maps = self.ids(project)
+            before = self.client.call('snapshot')
+            self.client.close()
+        finally:
+            runtime.BINARY = original
+        database = old / 'atlas.sqlite3'
+        preserved = hashlib.sha256(database.read_bytes()).hexdigest()
+        copy = self.root / 'upgraded-state'
+        shutil.copytree(old, copy, symlinks=True)
+        self.directory = copy
+        self.client = runtime.Client(copy)
+        self.client.call('hello')
+
+        def check_kept(label):
+            now = self.client.call('snapshot')
+            for key in ('projects', 'drafts'):
+                self.assertEqual(sorted(now[key], key=lambda r: r['id']), sorted(before[key], key=lambda r: r['id']), f'{label}: {key}')
+            old_session, new_session = before['sessions'][0], now['sessions'][0]
+            for key in ('id', 'project_id', 'base_commit', 'branch', 'workspace', 'state', 'requested_scope', 'exit_code'):
+                self.assertEqual(new_session.get(key), old_session.get(key), f'{label}: session {key}')
+            workspace = Path(new_session['workspace'])
+            self.assertTrue(workspace.is_dir() and (workspace / 'compose.yml').is_file(), f'{label}: workspace')
+            self.assertEqual(git(workspace, 'rev-parse', 'HEAD'), old_session['base_commit'], f'{label}: baseline')
+
+        check_kept('upgrade')
+        restored = self.client.call('project.architecture.read', {'id': project})
+        self.assertEqual({t: restored[t]['publication_id'] for t in ('structure', 'full')}, maps, 'restored map')
+        self.assertEqual(self.ids(project), maps, 'the upgraded runtime reproduces the map')
+        shutil.rmtree(copy / 'architecture-v1' / project / 'cache')
+        self.assertEqual(self.ids(project), maps, 'after a cache wipe')
+        check_kept('cache wipe')
+        self.assertEqual(hashlib.sha256(database.read_bytes()).hexdigest(), preserved, 'the preserved copy changed')
+        self.assertEqual(session['id'], before['sessions'][0]['id'])
+
+
+if __name__ == '__main__':
+    unittest.main()
