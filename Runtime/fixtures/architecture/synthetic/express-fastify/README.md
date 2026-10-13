@@ -23,3 +23,12 @@ Written by hand for SM14.2; every fact cites `files.json`.
   - `plugins/health.mjs:health` through `fp(health)`, with no prefix.
 - **Not followed:** `app.register(import('./plugins/lazy.mjs'))`. A dynamic
   import gets `registration_unresolved`, and `lazy` is not a system.
+
+## SM14.4 — imports
+
+Two `imports` relations, and the family stays complete: `app.mjs:2-3` import
+the two plugins. The Express side has none: its `require('./routes/users')`
+calls name files without an extension, and the CommonJS subset never searches
+extensions (`commonjs_file_search_unsupported`), because the inventory cannot
+prove that no higher-priority candidate exists.
+

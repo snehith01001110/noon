@@ -28,6 +28,7 @@ pub mod text;
 pub mod validate;
 pub mod watch;
 pub mod webclient;
+pub mod webimports;
 pub mod worker;
 pub mod yaml;
 

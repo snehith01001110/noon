@@ -139,6 +139,10 @@ pub fn supported(raw: &[u8]) -> bool {
 
 pub struct Analyzer {
     deadline: Instant,
+    /// Time for one file's parse (100 ms by default).
+    file_time: Duration,
+    /// Resolution accepts solution-style configurations (architecture only).
+    project_references: bool,
     remaining: usize,
     candidates: usize,
     records_remaining: usize,
@@ -157,12 +161,27 @@ impl Analyzer {
     pub fn new(scan_deadline: Instant) -> Self {
         Self {
             deadline: scan_deadline.min(Instant::now() + Duration::from_secs(3)),
+            file_time: Duration::from_millis(100),
+            project_references: false,
             remaining: SOURCE_SCAN_BYTES,
             candidates: 0,
             records_remaining: RECORDS,
             parsed: BTreeMap::new(),
             diagnostics: BTreeMap::new(),
             observations: Default::default(),
+        }
+    }
+    /// The architecture map's analyzer (SM14.4). Its results depend on its input
+    /// only: `deadline` and `file_time` are safety limits the caller sets far
+    /// above normal use, not the 3-second scan and 100 ms file budgets; the byte,
+    /// record, node and resolution-work budgets are unchanged. Resolution accepts
+    /// solution-style configurations (`Resolver::with_project_references`).
+    pub fn for_architecture(deadline: Instant, file_time: Duration) -> Self {
+        Self {
+            deadline,
+            file_time,
+            project_references: true,
+            ..Self::new(deadline)
         }
     }
     fn diagnostic(&mut self, code: &str) {
@@ -248,7 +267,7 @@ impl Analyzer {
                 self.diagnostic_at(raw, "javascript_time_budget");
                 return Ok(None);
             };
-            let parsed = Arc::new(parse_language(raw, source, self.deadline)?);
+            let parsed = Arc::new(parse_language(raw, source, self.deadline, self.file_time)?);
             if parsed.cacheable {
                 let weight = source.len()
                     + parsed
@@ -322,6 +341,9 @@ impl Analyzer {
         let mut evidence_bytes = 0;
         let parsed_files = std::mem::take(&mut self.parsed);
         let mut resolver = crate::web_resolve::Resolver::new(files, &parsed_files, self.deadline);
+        if self.project_references {
+            resolver = resolver.with_project_references();
+        }
         for (source, parsed) in &parsed_files {
             for import in &parsed.imports {
                 if count >= RECORDS {
@@ -501,7 +523,7 @@ pub fn diagnostic(code: &str, count: usize) -> Diagnostic {
 
 #[cfg(test)]
 fn parse(source: &[u8], deadline: Instant) -> Result<Parsed> {
-    parse_language(b"file.js", source, deadline)
+    parse_language(b"file.js", source, deadline, Duration::from_millis(100))
 }
 fn dialect(raw: &[u8]) -> &'static str {
     if raw.rsplit(|b| *b == b'/').next() == Some(b"package.json") {
@@ -558,7 +580,12 @@ fn edge_kind(kind: &str) -> &'static str {
         _ => "import",
     }
 }
-fn parse_language(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
+fn parse_language(
+    raw: &[u8],
+    source: &[u8],
+    deadline: Instant,
+    file_time: Duration,
+) -> Result<Parsed> {
     let mut result = Parsed {
         cacheable: true,
         ..Parsed::default()
@@ -581,7 +608,7 @@ fn parse_language(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed
         _ => tree_sitter_javascript::LANGUAGE,
     };
     parser.set_language(&language.into())?;
-    let deadline = deadline.min(Instant::now() + Duration::from_millis(100));
+    let deadline = deadline.min(Instant::now() + file_time);
     let mut progress = |_: &tree_sitter::ParseState| {
         if Instant::now() >= deadline {
             ControlFlow::Break(())

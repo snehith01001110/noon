@@ -28,6 +28,9 @@ struct Profile {
     output_remapping: bool,
     proof: Vec<Vec<u8>>,
     scope: Vec<(Vec<u8>, Value)>,
+    /// The configuration's own project references (not inherited), when the
+    /// resolver accepts them.
+    references: Vec<Vec<u8>>,
 }
 #[derive(Clone)]
 pub struct Resolved {
@@ -46,6 +49,7 @@ pub struct Resolver<'a> {
     work: usize,
     resolved: BTreeMap<(Vec<u8>, String, String), Result<Resolved, Failure>>,
     resolved_bytes: usize,
+    project_references: bool,
 }
 impl<'a> Resolver<'a> {
     pub fn new(
@@ -61,7 +65,17 @@ impl<'a> Resolver<'a> {
             work: 0,
             resolved: BTreeMap::new(),
             resolved_bytes: 0,
+            project_references: false,
         }
+    }
+    /// Accepts solution-style configurations (architecture map, SM14.4): a
+    /// file outside the nearest configuration's scope belongs to the one
+    /// referenced project whose scope includes it, as TypeScript 3.9+ does for
+    /// solution-style `tsconfig.json` files. Editor-only language-service
+    /// `plugins` are ignored: they do not change module resolution.
+    pub fn with_project_references(mut self) -> Self {
+        self.project_references = true;
+        self
     }
     fn tick(&mut self) -> Result<(), Failure> {
         self.work += 1;
@@ -124,19 +138,44 @@ impl<'a> Resolver<'a> {
             }
             p = self.profile(&target, active)?;
         }
-        if value
-            .get("references")
-            .is_some_and(|v| !v.as_array().is_some_and(|a| a.is_empty()))
-        {
-            return Err("web_configuration_unsupported");
+        // References are a configuration's own; `extends` does not inherit them.
+        p.references.clear();
+        if let Some(references) = value.get("references") {
+            let list = references
+                .as_array()
+                .ok_or("web_configuration_unsupported")?;
+            if !list.is_empty() && !self.project_references || list.len() > 16 {
+                return Err("web_configuration_unsupported");
+            }
+            for reference in list {
+                let path = reference
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty() && !s.starts_with('/') && !unsafe_path(s))
+                    .ok_or("web_configuration_unsupported")?;
+                let mut target = relative(dir, path).ok_or("relative_import_outside_root")?;
+                if !target.ends_with(b".json") {
+                    target = join(&target, b"tsconfig.json");
+                }
+                p.references.push(target);
+            }
         }
         if let Some(options) = value.get("compilerOptions") {
             let options = options.as_object().ok_or("web_configuration_unsupported")?;
-            if ["rootDirs", "plugins", "customConditions"].iter().any(|k| {
-                options
-                    .get(*k)
-                    .is_some_and(|v| !v.as_array().is_some_and(|a| a.is_empty()))
-            }) || options.contains_key("moduleSuffixes")
+            let ignored = if self.project_references {
+                "plugins"
+            } else {
+                ""
+            };
+            if ["rootDirs", "plugins", "customConditions"]
+                .iter()
+                .filter(|k| **k != ignored)
+                .any(|k| {
+                    options
+                        .get(*k)
+                        .is_some_and(|v| !v.as_array().is_some_and(|a| a.is_empty()))
+                })
+                || options.contains_key("moduleSuffixes")
                 || options
                     .get("noResolve")
                     .is_some_and(|v| v != &Value::Bool(false))
@@ -238,6 +277,32 @@ impl<'a> Resolver<'a> {
         self.profiles.insert(path.to_vec(), Ok(p.clone()));
         Ok(p)
     }
+    /// The one referenced project whose scope includes `source`, with the
+    /// solution configuration added to its proof.
+    fn referenced(
+        &mut self,
+        solution: &Profile,
+        source: &[u8],
+    ) -> Result<Option<Profile>, Failure> {
+        let mut found: Option<Profile> = None;
+        for path in solution.references.clone() {
+            let project = self.profile(&path, &mut vec![])?;
+            if self.applicable(&project, source)? {
+                if found.is_some() {
+                    return Err("web_configuration_ambiguous");
+                }
+                found = Some(project);
+            }
+        }
+        Ok(found.map(|mut project| {
+            for path in &solution.proof {
+                if !project.proof.contains(path) {
+                    project.proof.push(path.clone());
+                }
+            }
+            project
+        }))
+    }
     fn applicable(&mut self, p: &Profile, source: &[u8]) -> Result<bool, Failure> {
         let mut files = None;
         let mut included = None;
@@ -257,7 +322,7 @@ impl<'a> Resolver<'a> {
                         matched |= if key == "files" {
                             full == source
                         } else {
-                            glob(full, source)?
+                            glob(full, source, self.project_references)?
                         };
                     }
                     match key {
@@ -310,7 +375,12 @@ impl<'a> Resolver<'a> {
         if self.files.contains_key(&path) {
             return self.file(path);
         }
-        if matches!(mode, "bundler" | "node" | "node10") && !last(&path).contains(&b'.') {
+        // TypeScript appends extensions to any name that is not an exact file
+        // (`./tag.controller` → `tag.controller.ts`); the default subset searches
+        // only names without a dot.
+        if matches!(mode, "bundler" | "node" | "node10")
+            && (self.project_references || !last(&path).contains(&b'.'))
+        {
             for ext in [".ts", ".tsx", ".d.ts", ".js", ".jsx"] {
                 let p = [path.as_slice(), ext.as_bytes()].concat();
                 if self.files.contains_key(&p) {
@@ -504,6 +574,8 @@ impl<'a> Resolver<'a> {
             };
             if self.applicable(&p, source)? {
                 Some(p)
+            } else if !p.references.is_empty() {
+                self.referenced(&p, source)?
             } else {
                 None
             }
@@ -880,6 +952,26 @@ fn matching<'a>(pattern: &str, s: &'a str) -> Option<&'a str> {
         (pattern == s).then_some("")
     }
 }
+/// Whether one path segment matches a pattern segment whose `*` each match any
+/// run of characters (one `*` behaves as in `matching`).
+fn wildcard(pattern: &str, s: &str) -> bool {
+    let mut parts = pattern.split('*');
+    let first = parts.next().unwrap_or("");
+    let Some(mut rest) = s.strip_prefix(first) else {
+        return false;
+    };
+    let parts: Vec<&str> = parts.collect();
+    let Some((last, middle)) = parts.split_last() else {
+        return rest.is_empty();
+    };
+    for part in middle {
+        match rest.find(part) {
+            Some(i) => rest = &rest[i + part.len()..],
+            None => return false,
+        }
+    }
+    rest.len() >= last.len() && rest.ends_with(last)
+}
 fn package_name(request: &str) -> Option<(&str, &str)> {
     if request.starts_with('.') || request.is_empty() {
         return None;
@@ -920,11 +1012,13 @@ fn workspace_glob(pattern: &str, path: &str) -> Result<bool, Failure> {
     if !pattern.contains('*') {
         return Ok(pattern == path);
     }
-    glob(pattern, path)
+    glob(pattern, path, false)
 }
 
 // A small documented glob subset: path segments with one *, and whole ** segments.
-fn glob(pattern: &str, path: &str) -> Result<bool, Failure> {
+// With `several`, a segment may hold several *, each matching any characters but
+// `/` (TypeScript `include`/`exclude` patterns such as `**/*.test.*`).
+fn glob(pattern: &str, path: &str, several: bool) -> Result<bool, Failure> {
     if pattern.len() > 4096 || path.len() > 4096 {
         return Err("web_configuration_unsupported");
     }
@@ -933,7 +1027,7 @@ fn glob(pattern: &str, path: &str) -> Result<bool, Failure> {
     if p.len() > 64 || s.len() > 128 {
         return Err("web_configuration_unsupported");
     }
-    if p.iter().any(|x| *x != "**" && x.matches('*').count() > 1) {
+    if !several && p.iter().any(|x| *x != "**" && x.matches('*').count() > 1) {
         return Err("web_configuration_unsupported");
     }
     if !pattern.contains('*') {
@@ -952,7 +1046,7 @@ fn glob(pattern: &str, path: &str) -> Result<bool, Failure> {
             }
         } else {
             for j in 1..=s.len() {
-                next[j] = previous[j - 1] && matching(segment, s[j - 1]).is_some()
+                next[j] = previous[j - 1] && wildcard(segment, s[j - 1])
             }
         }
         previous = next
@@ -963,6 +1057,20 @@ fn glob(pattern: &str, path: &str) -> Result<bool, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn several_stars_in_a_segment_match_only_when_allowed() {
+        assert!(glob("**/*.test.*", "src/a/b.test.ts", true).unwrap());
+        assert!(!glob("**/*.test.*", "src/a/b.ts", true).unwrap());
+        assert!(!glob("**/*.test.*", "src/a.test", true).unwrap());
+        assert!(glob("src/**/*", "src/x.ts", true).unwrap());
+        assert!(matches!(
+            glob("**/*.test.*", "a.test.ts", false),
+            Err("web_configuration_unsupported")
+        ));
+        assert!(
+            wildcard("*.spec.*", "a.spec.ts") && !wildcard("*a*a", "a") && wildcard("*a*a", "aa")
+        );
+    }
     #[test]
     fn inherited_profiles_cannot_exceed_cache_or_chain_limits_on_unwind() {
         let mut files = BTreeMap::new();

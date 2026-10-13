@@ -578,6 +578,76 @@
           "text": "export default function PricingPage() {"
         }
       ]
+    },
+    {
+      "key": "grp_lib",
+      "kind": "source_group",
+      "name": "lib",
+      "parent": "pkg",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "lib/db.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { PrismaClient } from \"@prisma/client\""
+        }
+      ],
+      "note": "Source groups are cited by a member file."
+    },
+    {
+      "key": "grp_components",
+      "kind": "source_group",
+      "name": "components",
+      "parent": "pkg",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "components/billing-form.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "\"use client\""
+        }
+      ]
+    },
+    {
+      "key": "grp_config",
+      "kind": "source_group",
+      "name": "config",
+      "parent": "pkg",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "config/site.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { SiteConfig } from \"types\""
+        }
+      ]
+    },
+    {
+      "key": "grp_root",
+      "kind": "source_group",
+      "name": "Project files",
+      "parent": "pkg",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "env.mjs",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { createEnv } from \"@t3-oss/env-nextjs\""
+        }
+      ],
+      "note": "The group of files at the repository root."
     }
   ],
   "relations": [
@@ -995,6 +1065,231 @@
           "text": "export default function PricingPage() {"
         }
       ]
+    },
+    {
+      "family": "imports",
+      "source": "route-posts",
+      "target": "grp_lib",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "app/api/posts/route.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import { authOptions } from \"@/lib/auth\""
+        },
+        {
+          "path": "app/api/posts/route.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "import { db } from \"@/lib/db\""
+        },
+        {
+          "path": "app/api/posts/route.ts",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "import { RequiresProPlanError } from \"@/lib/exceptions\""
+        }
+      ],
+      "note": "`@/*` maps to `./*` (tsconfig.json paths, baseUrl \".\"). The Next.js editor plugin does not change resolution."
+    },
+    {
+      "family": "imports",
+      "source": "route-webhook",
+      "target": "grp_lib",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "app/api/webhooks/stripe/route.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "import { db } from \"@/lib/db\""
+        },
+        {
+          "path": "app/api/webhooks/stripe/route.ts",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "import { stripe } from \"@/lib/stripe\""
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "route-webhook",
+      "target": "grp_root",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "app/api/webhooks/stripe/route.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import { env } from \"@/env.mjs\""
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "page-dashboard",
+      "target": "grp_lib",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import { authOptions } from \"@/lib/auth\""
+        },
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import { db } from \"@/lib/db\""
+        },
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "import { getCurrentUser } from \"@/lib/session\""
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "page-dashboard",
+      "target": "grp_components",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "import { EmptyPlaceholder } from \"@/components/empty-placeholder\""
+        },
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "import { DashboardHeader } from \"@/components/header\""
+        },
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "import { PostCreateButton } from \"@/components/post-create-button\""
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "page-login",
+      "target": "grp_components",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "app/(auth)/login/page.tsx",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "import { buttonVariants } from \"@/components/ui/button\""
+        },
+        {
+          "path": "app/(auth)/login/page.tsx",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "import { Icons } from \"@/components/icons\""
+        },
+        {
+          "path": "app/(auth)/login/page.tsx",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "import { UserAuthForm } from \"@/components/user-auth-form\""
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "grp_components",
+      "target": "grp_lib",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "components/billing-form.tsx",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "import { cn, formatDate } from \"@/lib/utils\""
+        },
+        {
+          "path": "components/callout.tsx",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { cn } from \"@/lib/utils\""
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "grp_lib",
+      "target": "grp_config",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "lib/auth.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "import { siteConfig } from \"@/config/site\""
+        },
+        {
+          "path": "lib/subscription.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import { freePlan, proPlan } from \"@/config/subscriptions\""
+        }
+      ]
     }
   ],
   "coverage": [
@@ -1032,7 +1327,6 @@
     "families": [
       "builds",
       "packages",
-      "imports",
       "references",
       "registers",
       "serves",

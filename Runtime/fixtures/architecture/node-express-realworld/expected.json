@@ -230,6 +230,75 @@
           "text": "const router = Router();"
         }
       ]
+    },
+    {
+      "key": "grp_src",
+      "kind": "source_group",
+      "name": "src",
+      "parent": "pkg",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/main.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import express from 'express';"
+        }
+      ],
+      "note": "Source groups are cited by a member file. The root package owns the root, so groups nest under it."
+    },
+    {
+      "key": "grp_app",
+      "kind": "source_group",
+      "name": "src/app",
+      "parent": "grp_src",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/auth/auth.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { expressjwt as jwt } from 'express-jwt';"
+        }
+      ]
+    },
+    {
+      "key": "grp_prisma",
+      "kind": "source_group",
+      "name": "src/prisma",
+      "parent": "grp_src",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/prisma/prisma-client.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { PrismaClient } from '@prisma/client';"
+        }
+      ]
+    },
+    {
+      "key": "grp_tests",
+      "kind": "source_group",
+      "name": "src/tests",
+      "parent": "grp_src",
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/tests/utils/profile.utils.test.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import profileMapper from '../../app/routes/profile/profile.utils';"
+        }
+      ]
     }
   ],
   "relations": [
@@ -377,6 +446,325 @@
           "text": "import authController from './auth/auth.controller';"
         }
       ]
+    },
+    {
+      "family": "imports",
+      "source": "express_app",
+      "target": "api_router",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/main.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import routes from './app/routes/routes';"
+        }
+      ],
+      "note": "routes.ts is owned by two components (default and api); the owner rule picks the byte-smallest ID, the api router."
+    },
+    {
+      "family": "imports",
+      "source": "express_app",
+      "target": "grp_app",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/main.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "import HttpException from './app/models/http-exception.model';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "api_router",
+      "target": "tag_router",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import tagsController from './tag/tag.controller';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "api_router",
+      "target": "article_router",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import articlesController from './article/article.controller';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "api_router",
+      "target": "auth_router",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "import authController from './auth/auth.controller';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "api_router",
+      "target": "profile_router",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/routes.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "import profileController from './profile/profile.controller';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "tag_router",
+      "target": "grp_app",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/tag/tag.controller.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import auth from '../auth/auth';"
+        },
+        {
+          "path": "src/app/routes/tag/tag.controller.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import getTags from './tag.service';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "article_router",
+      "target": "grp_app",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/article/article.controller.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import auth from '../auth/auth';"
+        },
+        {
+          "path": "src/app/routes/article/article.controller.ts",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "} from './article.service';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "auth_router",
+      "target": "grp_app",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/auth/auth.controller.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import auth from './auth';"
+        },
+        {
+          "path": "src/app/routes/auth/auth.controller.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import { createUser, getCurrentUser, login, updateUser } from './auth.service';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "profile_router",
+      "target": "grp_app",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/profile/profile.controller.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import auth from '../auth/auth';"
+        },
+        {
+          "path": "src/app/routes/profile/profile.controller.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import { followUser, getProfile, unfollowUser } from './profile.service';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "grp_app",
+      "target": "grp_prisma",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/app/routes/article/article.service.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import prisma from '../../../prisma/prisma-client';"
+        },
+        {
+          "path": "src/app/routes/auth/auth.service.ts",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "import prisma from '../../../prisma/prisma-client';"
+        },
+        {
+          "path": "src/app/routes/profile/profile.service.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import prisma from '../../../prisma/prisma-client';"
+        },
+        {
+          "path": "src/app/routes/tag/tag.service.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import prisma from '../../../prisma/prisma-client';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "grp_prisma",
+      "target": "grp_app",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/prisma/seed.ts",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "import { RegisteredUser } from '../app/routes/auth/registered-user.model';"
+        },
+        {
+          "path": "src/prisma/seed.ts",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "import { createUser } from '../app/routes/auth/auth.service';"
+        },
+        {
+          "path": "src/prisma/seed.ts",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "import { addComment, createArticle } from '../app/routes/article/article.service';"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "grp_tests",
+      "target": "grp_app",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/tests/services/article.service.test.ts",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "} from '../../app/routes/article/article.service';"
+        },
+        {
+          "path": "src/tests/services/auth.service.test.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import { createUser, getCurrentUser, login, updateUser } from '../../app/routes/auth/auth.service';"
+        },
+        {
+          "path": "src/tests/services/profile.service.test.ts",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "import { followUser, getProfile, unfollowUser } from '../../app/routes/profile/profile.service';"
+        },
+        {
+          "path": "src/tests/utils/profile.utils.test.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import profileMapper from '../../app/routes/profile/profile.utils';"
+        }
+      ],
+      "note": "Test files resolve under tsconfig.spec.json, the referenced project that includes them."
     }
   ],
   "coverage": [

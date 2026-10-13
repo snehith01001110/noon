@@ -186,3 +186,30 @@ Written from `src/main.ts`, `src/app/routes/routes.ts`, the four
     not routers, and are forbidden as components.
 - **Forbidden text:** `superSecret`, the committed JWT secret fallback.
 
+## SM14.4 — imports
+
+Every `imports` relation, so the family stays complete: 13 relations.
+- **Resolution:** `tsconfig.json` is solution-style (`files: []`,
+  `include: []`). Each file resolves under the one referenced project whose
+  scope includes it: `tsconfig.app.json` for `src/**/*.ts`, `tsconfig.spec.json`
+  for tests. Both inherit `moduleResolution: node`, and the extension search
+  finds dotted names such as `./tag/tag.controller`.
+- **Owners:** route components own their files.
+  - `routes.ts` is owned by two components (`default` and `api`). The owner
+    rule picks the byte-smallest ID, so `main.ts:4` imports the `api` router.
+  - Other files belong to the source groups `src/app`, `src/prisma` and
+    `src/tests`, cited by a member file.
+- **Cross-check:** an enumeration of the import statements, done without the
+  extractor, agrees. Its line-based scan misses two multi-line imports
+  (`article.controller.ts:15`, `article.service.test.ts:6`), which are cited
+  here from source.
+
+### Deferred expectation
+
+`src/tests/prisma-mock.ts:3` imports `../prisma/prisma-client` (tests →
+`src/prisma`). That file is in neither referenced project's scope: the app
+excludes `src/tests/**/*`, and the spec project includes only test-named files.
+TypeScript still compiles it, because test files import it, but the resolver
+does not follow the program. The import is left unresolved with a note, and is
+not in `expected.json`.
+
