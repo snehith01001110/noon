@@ -200,6 +200,7 @@ final class AtlasStore: ObservableObject {
                 self.mergeAvailable = await client.supportsIntegrationMerge()
                 self.taskContextAvailable = await client.supportsTaskContext()
                 self.runtimeReady = true
+                self.autoMapped.removeAll()
                 self.inspections.start(client: client)
                 self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
                     capabilities: await client.workspaceRecoveryCapabilities())
@@ -469,11 +470,15 @@ final class AtlasStore: ObservableObject {
         }
     }
     /// New architecture reads: publications go to the map; removed projects are
-    /// forgotten; a project read as never mapped is mapped once automatically.
+    /// forgotten. Each project is refreshed once per runtime connection (and again
+    /// after a re-add): that maps a new project, catches changes made while Atlas
+    /// was closed, and starts the runtime watching it (SM13.1).
     private func architectureChanged(_ states: [String: ArchitectureProjectState]) {
         architectureMap.update(publications: states.compactMapValues(\.publication))
-        architectureMap.retain(projectIDs: Set(projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() }))
-        for (id, state) in states where state.publication == nil && state.error == nil && state.read?.job.state == "idle" {
+        let current = Set(projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() })
+        architectureMap.retain(projectIDs: current)
+        autoMapped.formIntersection(current)
+        for (id, state) in states where current.contains(id) && state.error == nil && state.read?.job.state == "idle" {
             if autoMapped.insert(id).inserted { inspections.refreshArchitecture(projectID: id) }
         }
     }

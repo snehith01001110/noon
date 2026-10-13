@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""SM13.1: the map refreshes after repository changes without a request. A
+private runtime with a real Git fixture; debug intervals keep it fast."""
+import subprocess
+import time
+import unittest
+
+import test_runtime as runtime
+from test_architecture_worker import DEBUG, client_with
+
+
+@unittest.skipUnless(DEBUG, 'interval overrides exist only in debug runtimes')
+class ArchitectureRefreshTests(unittest.TestCase):
+    setUp = runtime.RuntimeTests.setUp
+    tearDown = runtime.RuntimeTests.tearDown
+    git = runtime.RuntimeTests.git
+    launch = runtime.RuntimeTests.launch
+    state = runtime.RuntimeTests.state
+    wait_state = runtime.RuntimeTests.wait_state
+
+    def restart(self, env):
+        self.client.close()
+        self.client = client_with(self.directory, env)
+        self.client.call('hello')
+
+    def generation(self):
+        state = self.client.call('project.architecture.read', {'id': self.project})
+        return state.get('full', {}).get('generation', 0), state['job']['state']
+
+    def wait_generation(self, target, timeout=20):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            generation, state = self.generation()
+            if generation >= target and state == 'idle':
+                return generation
+            time.sleep(.05)
+        self.fail(f'no generation {target}: {self.generation()}')
+
+    def test_edits_refresh_the_map_and_ignored_output_does_not(self):
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        (self.repo / '.gitignore').write_text('node_modules/\n')
+        (self.repo / 'src').mkdir()
+        (self.repo / 'src' / 'main.py').write_text('print(1)\n')
+        (self.repo / 'node_modules' / 'pkg').mkdir(parents=True)
+        (self.repo / 'node_modules' / 'pkg' / 'index.js').write_text('x')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'fixture')
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        # The status rides along with activity reads.
+        status = self.client.call('activity.read', {'limit': 1})['architecture'][self.project]
+        self.assertEqual((status['generation'], status['state']), (first, 'idle'))
+        # Output under a directory the last run found ignored never starts a run.
+        for i in range(20):
+            (self.repo / 'node_modules' / 'pkg' / f'f{i}.js').write_text('x')
+        time.sleep(2.5)
+        self.assertEqual(self.generation()[0], first)
+        # An edit refreshes the map without a request.
+        (self.repo / 'src' / 'main.py').write_text('print(2)\n')
+        second = self.wait_generation(first + 1)
+        # So does a new source directory, untracked.
+        (self.repo / 'services').mkdir()
+        (self.repo / 'services' / 'api.py').write_text('print(3)\n')
+        third = self.wait_generation(second + 1)
+        # And a commit (the index and HEAD change).
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'edit')
+        self.wait_generation(third + 1)
+
+    def test_ignored_files_never_start_runs_and_beside_them_source_does(self):
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        (self.repo / '.gitignore').write_text('*.log\n*.swp\n*.sqlite3-journal\n')
+        (self.repo / 'services').mkdir()
+        (self.repo / 'services' / 'api.py').write_text('print(1)\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'fixture')
+        # An editor swap file exists when the map is made.
+        (self.repo / 'services' / '.api.py.swp').write_text('swap')
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        # A dev server writing an ignored log and a transient SQLite journal.
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            with open(self.repo / 'app.log', 'a') as log:
+                log.write('line\n')
+            journal = self.repo / 'db.sqlite3-journal'
+            journal.write_text('j')
+            journal.unlink()
+            time.sleep(.05)
+        time.sleep(1)
+        self.assertEqual(self.generation()[0], first)
+        # Saving the file beside the swap file refreshes.
+        (self.repo / 'services' / 'api.py').write_text('print(2)\n')
+        self.wait_generation(first + 1)
+
+    def test_writes_inside_a_submodule_never_start_runs(self):
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        sub = self.repo / 'vendor' / 'sub'
+        sub.mkdir(parents=True)
+        for args in (['init', '-q', '-b', 'main'], ['config', 'user.email', 'a@b.invalid'], ['config', 'user.name', 'A']):
+            subprocess.check_call(['/usr/bin/git', '-C', str(sub), *args])
+        (sub / 'lib.c').write_text('int x;\n')
+        subprocess.check_call(['/usr/bin/git', '-C', str(sub), 'add', 'lib.c'])
+        subprocess.check_call(['/usr/bin/git', '-C', str(sub), 'commit', '-qm', 'sub'])
+        (self.repo / '.gitignore').write_text('*.log\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'gitlink')
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            with open(sub / 'server.log', 'a') as log:
+                log.write('line\n')
+            (sub / 'build.o').write_bytes(b'\0')
+            (self.repo / 'app.log').write_text('x')
+            time.sleep(.05)
+        time.sleep(1)
+        self.assertEqual(self.generation()[0], first)
+        (self.repo / 'README.md').write_text('outside the submodule\n')
+        self.wait_generation(first + 1)
+
+    def test_restart_needs_one_refresh_and_re_add_keeps_numbering(self):
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        # After a restart the map is restored but not watched or listed until a
+        # client refreshes it once (the app does, per connection).
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        deadline = time.monotonic() + 10
+        while 'full' not in self.client.call('project.architecture.read', {'id': self.project}):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
+        self.assertNotIn(self.project, self.client.call('activity.read', {'limit': 1})['architecture'])
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        second = self.wait_generation(first + 1)
+        (self.repo / 'README.md').write_text('edited after restart\n')
+        third = self.wait_generation(second + 1)
+        # Removal keeps the counter and the last map; a re-add (same identity,
+        # kept by a stopped session) shows it at once and continues numbering.
+        session, _ = self.launch()
+        self.wait_state(session['id'], {'exited', 'stopped', 'failed'})
+        # The session's own branch is not this checkout's: no run.
+        time.sleep(1.5)
+        self.assertEqual(self.generation(), (third, 'idle'))
+        self.client.call('project.remove', {'id': self.project})
+        self.assertNotIn(self.project, self.client.call('activity.read', {'limit': 1})['architecture'])
+        self.assertEqual(self.client.call('project.add', {'path': str(self.repo)})['id'], self.project)
+        kept = self.client.call('project.architecture.read', {'id': self.project})
+        self.assertEqual((kept['full']['generation'], kept['job']['state']), (third, 'idle'))
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_generation(third + 1)
+
+    def test_a_timed_out_project_is_not_restarted_by_hints(self):
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'hang', 'ATLAS_ARCHITECTURE_DEADLINE_MS': '1500',
+                      'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        deadline = time.monotonic() + 15
+        while self.client.call('project.architecture.read', {'id': self.project})['job']['state'] != 'failed':
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
+        failed = self.client.call('project.architecture.read', {'id': self.project})['job']['generation']
+        # Edits keep arriving; the failure pace (60 s from the end of the run)
+        # holds them instead of restarting the hung worker every 200 ms.
+        for i in range(30):
+            (self.repo / 'README.md').write_text(f'edit {i}\n')
+            time.sleep(.1)
+        job = self.client.call('project.architecture.read', {'id': self.project})['job']
+        self.assertEqual((job['generation'], job['state']), (failed, 'failed'))
+
+    def test_reconciliation_and_removal(self):
+        self.restart({'ATLAS_ARCHITECTURE_RECONCILE_MS': '1500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        # Without any change a reconciliation run still happens.
+        self.wait_generation(first + 1, timeout=10)
+        self.client.call('project.remove', {'id': self.project})
+        self.assertNotIn(self.project, self.client.call('activity.read', {'limit': 1})['architecture'])
+        (self.repo / 'README.md').write_text('after removal\n')
+        time.sleep(2.5)
+        self.assertNotIn(self.project, self.client.call('activity.read', {'limit': 1})['architecture'])
+
+
+if __name__ == '__main__':
+    unittest.main()

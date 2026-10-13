@@ -194,6 +194,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await activityRecoveryAdmissionFixture()
         try await integrationFixtures()
         try await architectureFixtures()
+        try await architectureStatusFixtures()
         if let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] {
             try await realEvidenceRecoveryFixture(binary)
             try await realRuntimeFixture(binary)
@@ -235,6 +236,41 @@ private actor FixtureActivityLoader: ActivityLoading {
         coordinator.update(projectIDs: ["b"], sessions: [])
         try check(coordinator.architecture["a"] == nil, "a removed project's architecture is dropped")
         print("PASS architecture reads cover every project (focused first), adopt validated snapshots and survive failed reads")
+    }
+
+    /// SM13.1: with statuses on activity pages, a read map is read again only when
+    /// its job status changes; without them, interval polling continues.
+    @MainActor static func architectureStatusFixtures() async throws {
+        let read: JSONValue = .object(["job": .object(["generation": .number(1), "state": .string("idle")])])
+        let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, architectureAvailable: true)
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        await loader.set(.architecture("a"), value: read)
+        workspace.update(projectIDs: ["a"], sessions: []); coordinator.update(projectIDs: ["a"], sessions: [])
+        workspace.focus(.project("a"))
+        let idle1 = ArchitectureJobStatus(generation: 1, state: "idle")
+        coordinator.adoptArchitectureStatuses(["a": idle1])
+        for _ in 0..<5 { try await settle(coordinator) }
+        try await idle(coordinator.queue)
+        func reads() async -> Int { await loader.stats().history.filter { $0 == .architecture("a") }.count }
+        let first = await reads()
+        try check(first >= 1 && coordinator.architecture["a"]?.read != nil, "the first status reads the map")
+        // Unchanged statuses and ticks do not read again.
+        for _ in 0..<5 { coordinator.adoptArchitectureStatuses(["a": idle1]); coordinator.tick() }
+        try await idle(coordinator.queue)
+        let unchanged = await reads()
+        try check(unchanged == first, "an unchanged status read the map again")
+        // A run starting and finishing each read once.
+        coordinator.adoptArchitectureStatuses(["a": ArchitectureJobStatus(generation: 2, state: "running")])
+        try await idle(coordinator.queue)
+        coordinator.adoptArchitectureStatuses(["a": ArchitectureJobStatus(generation: 2, state: "idle")])
+        try await idle(coordinator.queue)
+        let changed = await reads()
+        try check(changed == first + 2, "status changes did not each read the map")
+        // A page without statuses (older runtime) falls back to polling.
+        coordinator.adoptArchitectureStatuses(nil)
+        try check(coordinator.architectureStatuses == nil, "statuses not cleared without a status page")
+        print("PASS architecture maps are read on status changes only, with polling as the fallback")
     }
 
     @MainActor static func integrationFixtures() async throws {

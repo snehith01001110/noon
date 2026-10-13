@@ -127,6 +127,11 @@ struct Project {
     /// The last verified publication per tier; failures never replace these.
     structure: Option<Retained>,
     full: Option<Retained>,
+    /// Hints from the repository (SM13.1), once the project has been refreshed.
+    watch: Option<super::watch::Watch>,
+    /// When the project's last run ended (completed, failed or timed out); hint
+    /// pacing and reconciliation count from here.
+    finished: Option<Instant>,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -258,6 +263,12 @@ impl Jobs {
             files::sweep_pending(&dir)?;
             project.next_generation = Some(files::latest_generation(&dir)?.unwrap_or(0) + 1);
         }
+        if project.watch.is_none() {
+            project.watch = Some(super::watch::Watch::start(
+                target.identity.root(),
+                target.identity.common(),
+            ));
+        }
         project.target = Some(target);
         if project.job.is_some() || project.retry_at.is_some() || busy {
             if !project.wanted && project.job.is_none() && project.retry_at.is_none() {
@@ -337,6 +348,10 @@ impl Jobs {
         let generation = project.next_generation.unwrap_or(1);
         project.next_generation = Some(generation + 1);
         project.retry_at = None;
+        // Hints so far are covered by this run; later ones start another.
+        if let Some(watch) = &project.watch {
+            watch.run_started();
+        }
         let directory = project_directory(data, &target.project_id);
         let deadline = Self::deadline();
         let input = worker::Input {
@@ -361,6 +376,8 @@ impl Jobs {
                 Ok(())
             }
             Err(error) => {
+                // A run that could not start ends now, so pacing holds the retry.
+                project.finished = Some(Instant::now());
                 project.state = Some(State::Failed);
                 project.reason = Some("worker_failed");
                 Err(error)
@@ -393,6 +410,7 @@ impl Jobs {
             return;
         }
         project.job = None;
+        project.finished = Some(Instant::now());
         // Only the current run's verified staging file becomes a publication.
         let outcome = match (completion.outcome, &dir) {
             (
@@ -508,6 +526,7 @@ impl Jobs {
                 if job.since.elapsed() > job.deadline {
                     let generation = job.generation;
                     project.job = None; // kills the process group
+                    project.finished = Some(Instant::now());
                     project.state = Some(State::Failed);
                     project.reason = Some("timeout");
                     if let Ok(dir) = publications(&self.data, id) {
@@ -530,7 +549,72 @@ impl Jobs {
                 }
             }
         }
+        // Waiting projects take the worker before hint-driven runs.
         self.start_next();
+        // Refresh on change (SM13.1): settled hints, or reconciliation, both paced
+        // from the end of the project's last run. A refresh while the worker is
+        // busy queues behind the waiting projects.
+        let now = Instant::now();
+        let due: Vec<String> = self
+            .projects
+            .iter()
+            .filter(|(_, p)| {
+                p.target.is_some() && p.job.is_none() && !p.wanted && p.retry_at.is_none()
+            })
+            .filter_map(|(id, p)| {
+                let watch = p.watch.as_ref()?;
+                let since = p.finished.map(|f| now.duration_since(f));
+                // After a failed run, changes retry at the reconciliation pace.
+                let pace = if p.state == Some(State::Failed) {
+                    super::watch::RECONCILE_LOST
+                } else {
+                    super::watch::min_interval()
+                };
+                let hinted = watch.due() && since.is_none_or(|s| s >= pace);
+                let reconcile = since.is_some_and(|s| s >= watch.reconcile_interval());
+                (hinted || reconcile).then(|| id.clone())
+            })
+            .collect();
+        for id in due {
+            if let Some(target) = self.projects.get(&id).and_then(|p| p.target.clone()) {
+                let _ = self.refresh(target);
+            }
+        }
+        self.start_next();
+    }
+
+    /// A removed project stops: its worker is killed, its watch dropped and it no
+    /// longer reports a status. Its generation counter and retained publications
+    /// stay, so a re-add continues numbering and shows the last map at once.
+    pub fn remove(&mut self, project_id: &str) {
+        self.waiting.retain(|id| id != project_id);
+        if let Some(project) = self.projects.get_mut(project_id) {
+            project.job = None;
+            project.target = None;
+            project.wanted = false;
+            project.retry_at = None;
+            project.attempts = 0;
+            project.state = Some(State::Idle);
+            project.reason = None;
+            if let Some(watch) = project.watch.take() {
+                watch.retire();
+            }
+        }
+    }
+
+    /// Every refreshed project's job generation and state, for the app to notice
+    /// changes without polling each project (SM13.1). Removed and merely restored
+    /// projects are not listed.
+    pub fn statuses(&self) -> Value {
+        let mut out = serde_json::Map::new();
+        for (id, project) in self.projects.iter().filter(|(_, p)| p.target.is_some()) {
+            let job = &Self::describe(project)["job"];
+            out.insert(
+                id.clone(),
+                json!({"generation": job["generation"], "state": job["state"]}),
+            );
+        }
+        Value::Object(out)
     }
 
     /// Kills every worker. Called on runtime shutdown.
