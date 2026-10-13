@@ -201,7 +201,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         else { print("SKIP real runtime responsiveness: set ATLAS_RUNTIME") }
     }
 
-    /// SM05: the focused project's architecture read is scheduled, a validated
+    /// SM05/SM08: architecture reads are scheduled (the focused project first), a validated
     /// snapshot whose ID matches the header is adopted, and a failed read keeps it.
     @MainActor static func architectureFixtures() async throws {
         let vector = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
@@ -221,7 +221,10 @@ private actor FixtureActivityLoader: ActivityLoading {
         for _ in 0..<10 { try await settle(coordinator) }
         try await idle(coordinator.queue)
         let history = await loader.stats().history
-        try check(history.contains(.architecture("a")) && !history.contains(.architecture("b")), "only the focused project's architecture is read")
+        // SM08: every project's map is shown on the all-projects canvas, so each
+        // project is read; the focused project first, at selected priority.
+        try check(history.contains(.architecture("a")) && history.contains(.architecture("b")), "every project's architecture is read")
+        try check(history.firstIndex(of: .architecture("a"))! < history.firstIndex(of: .architecture("b"))!, "the focused project's architecture is read first")
         try check(coordinator.architecture["a"]?.read?.job.state == "idle", "architecture job state published")
         try check(coordinator.architecture["a"]?.publication?.publicationID == publication.publicationID, "validated snapshot adopted")
         await loader.fail(.architecture("a"))
@@ -231,7 +234,7 @@ private actor FixtureActivityLoader: ActivityLoading {
                   "a failed read keeps the last publication")
         coordinator.update(projectIDs: ["b"], sessions: [])
         try check(coordinator.architecture["a"] == nil, "a removed project's architecture is dropped")
-        print("PASS architecture reads follow the focused project, adopt validated snapshots and survive failed reads")
+        print("PASS architecture reads cover every project (focused first), adopt validated snapshots and survive failed reads")
     }
 
     @MainActor static func integrationFixtures() async throws {

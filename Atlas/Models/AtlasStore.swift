@@ -107,6 +107,12 @@ final class AtlasStore: ObservableObject {
     let terminalRegistry = TerminalRegistry()
     let sessionReviews = SessionReviewModel()
     let workspaceRecovery = WorkspaceRecoveryModel()
+    /// The systems map (SM08): navigation and laid-out scenes per project.
+    let architectureMap = ArchitectureMapController()
+    private var mapObservation: AnyCancellable?
+    private var architectureObservation: AnyCancellable?
+    /// Projects mapped automatically this session because they had no map yet.
+    private var autoMapped: Set<String> = []
     lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews)
     private var workspaceObservation: AnyCancellable?
     private var inspectionObservation: AnyCancellable?
@@ -150,6 +156,8 @@ final class AtlasStore: ObservableObject {
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        mapObservation = architectureMap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        architectureObservation = inspections.$architecture.sink { [weak self] states in self?.architectureChanged(states) }
         workspace.onPresentationChange = { [weak self] in
             self?.inspections.syncSelection()
             self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)
@@ -174,6 +182,7 @@ final class AtlasStore: ObservableObject {
                     navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
                     detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
                 workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
+                architectureMap.configure(dataDirectory: directory)
                 if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
                     selectedProjectID = projectID
                 }
@@ -433,6 +442,16 @@ final class AtlasStore: ObservableObject {
             onStarted?()
         }
     }
+    /// New architecture reads: publications go to the map; removed projects are
+    /// forgotten; a project read as never mapped is mapped once automatically.
+    private func architectureChanged(_ states: [String: ArchitectureProjectState]) {
+        architectureMap.update(publications: states.compactMapValues(\.publication))
+        architectureMap.retain(projectIDs: Set(projects.filter { !$0.isDemo }.map { $0.id.uuidString.lowercased() }))
+        for (id, state) in states where state.publication == nil && state.error == nil && state.read?.job.state == "idle" {
+            if autoMapped.insert(id).inserted { inspections.refreshArchitecture(projectID: id) }
+        }
+    }
+
     func removeProject(_ project: AtlasProject) {
         guard !project.isDemo else { return }
         perform { client in

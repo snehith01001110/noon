@@ -491,7 +491,7 @@ extension ArchitectureProjection {
         }
     }
 
-    func summary(_ r: ArchitectureRelation, from id: String) -> ArchitectureRelationSummary {
+    public func summary(_ r: ArchitectureRelation, from id: String) -> ArchitectureRelationSummary {
         let outgoing = r.source == id
         let other = outgoing ? r.target : r.source
         return ArchitectureRelationSummary(relationID: r.id, family: r.family, outgoing: outgoing, otherID: other,
@@ -500,7 +500,7 @@ extension ArchitectureProjection {
                                            conditions: r.conditions.map(Self.conditionText))
     }
 
-    func proofItems(_ steps: [ArchitectureProofStep]) -> [ArchitectureProofItem] {
+    public func proofItems(_ steps: [ArchitectureProofStep]) -> [ArchitectureProofItem] {
         let evidence = Dictionary(publication.evidence.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return steps.compactMap { step in
             guard let e = evidence[step.evidenceID] else { return nil }

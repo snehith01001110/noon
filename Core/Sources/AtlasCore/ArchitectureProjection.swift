@@ -218,7 +218,7 @@ public enum ArchitectureLabelMetrics {
 
 public struct ArchitectureProjection: Sendable {
     public let publication: ArchitecturePublication
-    let entities: [String: ArchitectureEntity]
+    public let entities: [String: ArchitectureEntity]
     /// `contains` target → source.
     let container: [String: String]
     /// Context → entity → occurrence parent.
@@ -303,6 +303,11 @@ public struct ArchitectureProjection: Sendable {
         }
         for key in Array(children.keys) { children[key]!.sort(by: SceneOrder.precedes) }
         return Scope(context: context, members: members, parent: parent, children: children)
+    }
+
+    /// Scene ancestors of an entity in a request's scope, nearest first.
+    public func ancestors(of entityID: String, request: ArchitectureSceneRequest) -> [String] {
+        scope(sceneContext(request)).ancestors(entityID)
     }
 
     /// The scene context: the given one; for a focus scene, otherwise the focused
