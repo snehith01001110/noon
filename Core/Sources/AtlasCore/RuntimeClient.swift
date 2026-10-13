@@ -21,6 +21,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var activityAvailable = false
     private var integrationPreflightAvailable = false
     private var integrationMergeAvailable = false
+    private var architectureMapAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -40,8 +41,17 @@ public final class RuntimeClient: @unchecked Sendable {
     private static let inspectionMethods: Set<String> = [
         "project.map", "project.graph", "project.graph.files", "project.graph.evidence",
         "session.changes", "session.diff", "session.integration.preflight",
+        "project.architecture.evidence",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
+    // In-memory architecture reads (SM05): the same local-only timeout and duplicate
+    // refusal as inspections, with their own bound of four instead of the two
+    // repository-inspection slots.
+    private static let architectureMethods: Set<String> = [
+        "project.architecture.refresh", "project.architecture.read",
+        "project.architecture.records", "project.architecture.children",
+    ]
+    private var architectureRequests: [String: InspectionRequest] = [:]
 
     public init(executable: URL, dataDirectory: URL) throws {
         process.executableURL = executable
@@ -94,6 +104,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if response.id == activityRequestID { activityRequestID = nil }
                 workspaceRequestSessions.removeValue(forKey: response.id)
                 inspectionRequests.removeValue(forKey: response.id)
+                architectureRequests.removeValue(forKey: response.id)
                 guard let continuation = pending.removeValue(forKey: response.id) else { continue }
                 if let error = response.error { continuation.resume(throwing: RuntimeFailure(error.message, code: error.code)) }
                 else if let result = response.result { continuation.resume(returning: result) }
@@ -109,6 +120,7 @@ public final class RuntimeClient: @unchecked Sendable {
         activityRequestID = nil
         workspaceRequestSessions.removeAll()
         inspectionRequests.removeAll()
+        architectureRequests.removeAll()
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
         cleanupPreviewAvailable = false
         cleanupAvailable = false
@@ -122,7 +134,8 @@ public final class RuntimeClient: @unchecked Sendable {
         let cleanupCommit = method == "session.workspace.cleanup.commit"
         let admittedWorkspace = workspaceOperation != nil || cleanupPreview || cleanupCommit
         let admittedInspection = Self.inspectionMethods.contains(method)
-        if admittedWorkspace || admittedInspection, (!timeout.isFinite || timeout <= 0) {
+        let admittedArchitecture = Self.architectureMethods.contains(method)
+        if admittedWorkspace || admittedInspection || admittedArchitecture, (!timeout.isFinite || timeout <= 0) {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
@@ -131,7 +144,7 @@ public final class RuntimeClient: @unchecked Sendable {
         guard bytes.count <= 65536 else { throw RuntimeFailure("Request exceeds 64 KiB") }
         let frame = bytes
         let inspection: InspectionRequest?
-        if admittedInspection {
+        if admittedInspection || admittedArchitecture {
             let encoder = JSONEncoder()
             encoder.outputFormatting = .sortedKeys
             inspection = InspectionRequest(method: method, params: try encoder.encode(params))
@@ -142,7 +155,15 @@ public final class RuntimeClient: @unchecked Sendable {
                 if method == "activity.read", activityRequestID != nil {
                     continuation.resume(throwing: RuntimeFailure("Previous activity read is still pending.")); return
                 }
-                if let inspection {
+                if admittedArchitecture, let inspection {
+                    guard !architectureRequests.values.contains(inspection) else {
+                        continuation.resume(throwing: RuntimeFailure("The same architecture map request is still pending.")); return
+                    }
+                    guard architectureRequests.count < 4 else {
+                        continuation.resume(throwing: RuntimeFailure("Four architecture map requests are still pending. Terminal controls remain available.")); return
+                    }
+                }
+                if admittedInspection, let inspection {
                     guard !inspectionRequests.values.contains(inspection) else {
                         continuation.resume(throwing: RuntimeFailure("Previous repository inspection is still pending. Wait for its response before refreshing.")); return
                     }
@@ -178,11 +199,13 @@ public final class RuntimeClient: @unchecked Sendable {
                 let expiredActivity = activityRequestID.map { pending[$0] == nil ? 1 : 0 } ?? 0
                 let expiredWorkspace = workspaceRequestSessions.keys.filter { pending[$0] == nil }.count
                 let expiredInspection = inspectionRequests.keys.filter { pending[$0] == nil }.count
-                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                let expiredArchitecture = architectureRequests.keys.filter { pending[$0] == nil }.count
+                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection + expiredArchitecture < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
                 pending[id] = continuation
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
-                if let inspection { inspectionRequests[id] = inspection }
+                if admittedInspection, let inspection { inspectionRequests[id] = inspection }
+                if admittedArchitecture, let inspection { architectureRequests[id] = inspection }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
                     catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
@@ -193,6 +216,8 @@ public final class RuntimeClient: @unchecked Sendable {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Activity read timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedInspection {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
+                    } else if admittedArchitecture {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Architecture map request '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedWorkspace {
                         let message = workspaceOperation == .inspect || cleanupPreview
                             ? "Workspace inspection timed out; waiting for its response. Terminal controls remain available."
@@ -246,6 +271,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
+                    architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
                 }
                 continuation.resume()
@@ -308,6 +334,11 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsIntegrationPreflight() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: integrationPreflightAvailable) }
+        }
+    }
+    public func supportsArchitectureMap() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: architectureMapAvailable) }
         }
     }
     public func supportsIntegrationMerge() async -> Bool {

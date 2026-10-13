@@ -54,7 +54,7 @@ pub fn parse_name(name: &str) -> Option<(u64, Tier)> {
     Some((generation.parse().ok()?, Tier::parse(tier)?))
 }
 
-fn entries(dir: &File) -> Result<Vec<String>> {
+pub(crate) fn entries(dir: &File) -> Result<Vec<String>> {
     // Read the listing through a duplicate so the caller's descriptor stays usable.
     let fd = unsafe { libc::dup(dir.as_raw_fd()) };
     if fd < 0 {
@@ -166,6 +166,20 @@ pub fn prune(dir: &File, keep: usize) -> Result<()> {
         remove_generation(dir, *old)?;
     }
     Ok(())
+}
+
+/// Final publication files of `tier`, as `(generation, name)` in generation order.
+pub fn finals(dir: &File, tier: Tier) -> Result<Vec<(u64, String)>> {
+    let mut found: Vec<(u64, String)> = entries(dir)?
+        .into_iter()
+        .filter_map(|name| {
+            parse_name(&name)
+                .filter(|(_, t)| *t == tier)
+                .map(|(g, _)| (g, name))
+        })
+        .collect();
+    found.sort();
+    Ok(found)
 }
 
 /// The newest generation present, if any.

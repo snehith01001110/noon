@@ -37,7 +37,11 @@ impl Response {
             Err(e) => (
                 None,
                 Some(RpcError {
-                    code: "operation_failed".into(),
+                    // Architecture methods report stable codes; everything else is generic.
+                    code: e
+                        .downcast_ref::<crate::architecture::store::MethodError>()
+                        .map_or("operation_failed", |m| m.code())
+                        .into(),
                     message: format!("{e:#}"),
                 }),
             ),

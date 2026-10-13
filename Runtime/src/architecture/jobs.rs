@@ -6,7 +6,7 @@
 //! inspection lane, and every run, including a retry, gets a new generation.
 
 use super::files;
-use super::model::Tier;
+use super::model::{Publication, Tier};
 use super::worker::{self, ProfileInput, Status};
 use crate::repository_identity::Repository;
 use anyhow::{bail, Result};
@@ -24,20 +24,21 @@ const MAX_ATTEMPTS: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(250);
 const KEEP_GENERATIONS: usize = 2;
 
-/// How a run ended, as observed by its reader thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// How a run ended, as observed by its reader thread, or a publication restored
+/// from disk at startup.
+#[derive(Debug, Clone)]
 pub enum Outcome {
     /// Verified under its staging name; the control loop promotes it if still current.
     Published {
         pending: String,
-        publication_id: String,
-        sha256: String,
+        publication: Arc<Publication>,
     },
     Changing,
     Failed {
         reason: &'static str,
         detail: String,
     },
+    Restored(Arc<Publication>),
 }
 
 #[derive(Debug, Clone)]
@@ -108,24 +109,57 @@ pub struct Target {
     pub identity: Repository,
 }
 
+#[derive(Default)]
 struct Project {
-    target: Target,
+    /// Known once the project has been refreshed in this runtime.
+    target: Option<Target>,
     job: Option<Job>,
-    next_generation: u64,
-    state: State,
+    /// Set from the newest file on disk at the first refresh.
+    next_generation: Option<u64>,
+    state: Option<State>,
     reason: Option<&'static str>,
     attempts: u32,
     retry_at: Option<Instant>,
-    queued: bool,
-    /// Generation and publication ID of the last verified publication.
-    published: Option<(u64, String)>,
+    /// A refresh arrived while a run was active or another project held the worker.
+    wanted: bool,
+    /// The last verified publication per tier; failures never replace these.
+    structure: Option<Retained>,
+    full: Option<Retained>,
+}
+
+/// A retained publication and its header, built once rather than on every `read`.
+struct Retained {
+    publication: Arc<Publication>,
+    header: Value,
+}
+
+impl Project {
+    fn retain(&mut self, publication: Arc<Publication>) {
+        let slot = match publication.tier {
+            Tier::Structure => &mut self.structure,
+            Tier::Full => &mut self.full,
+        };
+        if slot
+            .as_ref()
+            .is_none_or(|current| current.publication.generation < publication.generation)
+        {
+            let header = super::store::header(&publication);
+            *slot = Some(Retained {
+                publication,
+                header,
+            });
+        }
+    }
 }
 
 type Notify = Arc<dyn Fn(Completion) + Send + Sync>;
 
+/// Every project's analysis state. One worker runs at a time across all projects;
+/// waiting projects start in request order.
 pub struct Jobs {
     data: PathBuf,
     projects: BTreeMap<String, Project>,
+    waiting: std::collections::VecDeque<String>,
     notify: Notify,
 }
 
@@ -133,13 +167,63 @@ pub fn project_directory(data: &Path, project_id: &str) -> PathBuf {
     data.join("architecture-v1").join(project_id)
 }
 
+fn publications(data: &Path, project_id: &str) -> Result<std::fs::File> {
+    files::private_directory(&project_directory(data, project_id).join("publications"))
+}
+
 impl Jobs {
     pub fn new(data: &Path, notify: impl Fn(Completion) + Send + Sync + 'static) -> Self {
         Self {
             data: data.to_path_buf(),
             projects: BTreeMap::new(),
+            waiting: Default::default(),
             notify: Arc::new(notify),
         }
+    }
+
+    /// Loads each project's newest valid publication per tier off the control loop;
+    /// results arrive as `Outcome::Restored` completions.
+    pub fn restore(&self) {
+        let root = self.data.join("architecture-v1");
+        let notify = Arc::clone(&self.notify);
+        let _ = std::thread::Builder::new()
+            .name("atlas-architecture-restore".into())
+            .spawn(move || {
+                let Ok(projects) = std::fs::read_dir(&root) else {
+                    return;
+                };
+                for project in projects.flatten() {
+                    let project_id = project.file_name().to_string_lossy().into_owned();
+                    if !super::text::is_uuid(&project_id) {
+                        continue;
+                    }
+                    let Ok(dir) = files::private_directory(&project.path().join("publications"))
+                    else {
+                        continue;
+                    };
+                    for tier in [Tier::Structure, Tier::Full] {
+                        // Newest first; an unreadable file falls back to the one before it.
+                        for (generation, name) in files::finals(&dir, tier)
+                            .unwrap_or_default()
+                            .into_iter()
+                            .rev()
+                        {
+                            if let Ok((publication, _)) = files::read(&dir, &name) {
+                                if publication.project_id == project_id
+                                    && publication.generation == generation
+                                {
+                                    notify(Completion {
+                                        project_id: project_id.clone(),
+                                        generation,
+                                        outcome: Outcome::Restored(Arc::new(publication)),
+                                    });
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
     }
 
     fn deadline() -> Duration {
@@ -153,46 +237,72 @@ impl Jobs {
         DEFAULT_DEADLINE
     }
 
-    /// Starts a run, or marks one queued behind the running one.
+    fn busy(&self) -> bool {
+        self.projects.values().any(|p| p.job.is_some())
+    }
+
+    /// Starts a run if the worker is free, otherwise queues one (coalescing repeats).
     pub fn refresh(&mut self, target: Target) -> Result<Value> {
         if !super::text::is_uuid(&target.project_id) {
             bail!("invalid project ID");
         }
-        if !self.projects.contains_key(&target.project_id) {
-            let dir = files::private_directory(
-                &project_directory(&self.data, &target.project_id).join("publications"),
-            )?;
-            // Nothing of this runtime runs for the project yet, so staging files are
+        let id = target.project_id.clone();
+        let busy = self.busy();
+        let project = self.projects.entry(id.clone()).or_default();
+        if project.next_generation.is_none() {
+            let dir = publications(&self.data, &id)?;
+            // No run of this runtime exists for the project yet, so staging files are
             // leftovers of a previous runtime; they are never promoted.
             files::sweep_pending(&dir)?;
-            let next_generation = files::latest_generation(&dir)?.unwrap_or(0) + 1;
-            self.projects.insert(
-                target.project_id.clone(),
-                Project {
-                    target: target.clone(),
-                    job: None,
-                    next_generation,
-                    state: State::Idle,
-                    reason: None,
-                    attempts: 0,
-                    retry_at: None,
-                    queued: false,
-                    published: None,
-                },
-            );
+            project.next_generation = Some(files::latest_generation(&dir)?.unwrap_or(0) + 1);
         }
-        let project = self
-            .projects
-            .get_mut(&target.project_id)
-            .expect("inserted above");
-        project.target = target;
-        if project.job.is_some() || project.retry_at.is_some() {
-            project.queued = true;
+        project.target = Some(target);
+        if project.job.is_some() || project.retry_at.is_some() || busy {
+            if !project.wanted && project.job.is_none() && project.retry_at.is_none() {
+                self.waiting.push_back(id.clone());
+            }
+            project.wanted = true;
         } else {
             project.attempts = 0;
             Self::start(&self.data, &self.notify, project)?;
         }
-        Ok(Self::describe(project))
+        Ok(Self::describe(&self.projects[&id]))
+    }
+
+    /// `{structure?, full?, job}` with publication headers.
+    pub fn read(&self, project_id: &str) -> Value {
+        let empty = Project::default();
+        let project = self.projects.get(project_id).unwrap_or(&empty);
+        let mut reply = json!({"job": Self::describe(project)["job"]});
+        if let Some(retained) = &project.structure {
+            reply["structure"] = retained.header.clone();
+        }
+        if let Some(retained) = &project.full {
+            reply["full"] = retained.header.clone();
+        }
+        reply
+    }
+
+    /// A retained publication by ID.
+    pub fn publication(
+        &self,
+        project_id: &str,
+        publication_id: &str,
+    ) -> Result<Arc<Publication>, super::store::MethodError> {
+        let project = self.projects.get(project_id);
+        let retained: Vec<&Arc<Publication>> = project
+            .into_iter()
+            .flat_map(|p| p.structure.iter().chain(p.full.iter()))
+            .map(|r| &r.publication)
+            .collect();
+        if retained.is_empty() {
+            return Err(super::store::MethodError::NoPublication);
+        }
+        retained
+            .into_iter()
+            .find(|p| p.publication_id == publication_id)
+            .cloned()
+            .ok_or(super::store::MethodError::StalePublication)
     }
 
     fn describe(project: &Project) -> Value {
@@ -200,11 +310,12 @@ impl Jobs {
             .job
             .as_ref()
             .map(|job| job.generation)
-            .unwrap_or(project.next_generation.saturating_sub(1));
-        let state = if project.queued && project.state == State::Running {
-            State::Queued
-        } else {
-            project.state
+            .unwrap_or(project.next_generation.unwrap_or(1).saturating_sub(1));
+        let state = match (project.job.is_some(), project.wanted, project.state) {
+            (true, true, _) => State::Queued,
+            (true, false, _) => State::Running,
+            (false, true, _) => State::Queued,
+            (false, false, state) => state.unwrap_or(State::Idle),
         };
         let mut job = json!({"generation": generation, "state": state.as_str()});
         if let Some(reason) = project.reason {
@@ -217,17 +328,21 @@ impl Jobs {
     }
 
     fn start(data: &Path, notify: &Notify, project: &mut Project) -> Result<()> {
-        let generation = project.next_generation;
-        project.next_generation += 1;
+        let target = project
+            .target
+            .clone()
+            .expect("a started project has a target");
+        let generation = project.next_generation.unwrap_or(1);
+        project.next_generation = Some(generation + 1);
         project.retry_at = None;
-        let directory = project_directory(data, &project.target.project_id);
+        let directory = project_directory(data, &target.project_id);
         let deadline = Self::deadline();
         let input = worker::Input {
-            project_id: project.target.project_id.clone(),
+            project_id: target.project_id.clone(),
             generation,
             run_id: uuid::Uuid::new_v4().to_string(),
-            name: project.target.name.clone(),
-            repository_identity: project.target.identity.clone(),
+            name: target.name.clone(),
+            repository_identity: target.identity.clone(),
             profile: ProfileInput {
                 id: worker::DEFAULT_PROFILE.0.into(),
                 version: worker::DEFAULT_PROFILE.1,
@@ -239,21 +354,28 @@ impl Jobs {
         match spawn(&input, deadline, Arc::clone(notify)) {
             Ok(job) => {
                 project.job = Some(job);
-                project.state = State::Running;
+                project.state = Some(State::Running);
                 project.reason = None;
                 Ok(())
             }
             Err(error) => {
-                project.state = State::Failed;
+                project.state = Some(State::Failed);
                 project.reason = Some("worker_failed");
                 Err(error)
             }
         }
     }
 
-    /// Applies a reader thread's report. Reports for a generation that is no
-    /// longer running are stale: their files are removed and nothing else changes.
+    /// Applies a reader thread's report. A report for a generation that is no
+    /// longer running is stale: its files are removed and nothing else changes.
     pub fn complete(&mut self, completion: Completion) {
+        if let Outcome::Restored(publication) = completion.outcome {
+            self.projects
+                .entry(completion.project_id)
+                .or_default()
+                .retain(publication);
+            return;
+        }
         let Some(project) = self.projects.get_mut(&completion.project_id) else {
             return;
         };
@@ -261,9 +383,7 @@ impl Jobs {
             .job
             .as_ref()
             .is_some_and(|job| job.generation == completion.generation);
-        let dir = files::private_directory(
-            &project_directory(&self.data, &completion.project_id).join("publications"),
-        );
+        let dir = publications(&self.data, &completion.project_id);
         if !current {
             if let Ok(dir) = &dir {
                 let _ = files::remove_generation(dir, completion.generation);
@@ -276,17 +396,15 @@ impl Jobs {
             (
                 Outcome::Published {
                     pending,
-                    publication_id,
-                    sha256,
+                    publication,
                 },
                 Ok(dir),
             ) => {
-                let name = files::file_name(completion.generation, Tier::Structure);
+                let name = files::file_name(completion.generation, publication.tier);
                 match files::promote(dir, &pending, &name) {
                     Ok(()) => Outcome::Published {
                         pending,
-                        publication_id,
-                        sha256,
+                        publication,
                     },
                     Err(error) => Outcome::Failed {
                         reason: "worker_failed",
@@ -305,11 +423,11 @@ impl Jobs {
             let _ = files::sweep_pending(dir);
         }
         match outcome {
-            Outcome::Published { publication_id, .. } => {
-                project.state = State::Idle;
+            Outcome::Published { publication, .. } => {
+                project.state = Some(State::Idle);
                 project.reason = None;
                 project.attempts = 0;
-                project.published = Some((completion.generation, publication_id));
+                project.retain(publication);
                 if let Ok(dir) = &dir {
                     let _ = files::prune(dir, KEEP_GENERATIONS);
                 }
@@ -317,28 +435,42 @@ impl Jobs {
             Outcome::Changing => {
                 project.attempts += 1;
                 if project.attempts < MAX_ATTEMPTS {
-                    project.state = State::Retrying;
+                    project.state = Some(State::Retrying);
                     project.reason = Some("repository_changing");
                     project.retry_at = Some(Instant::now() + RETRY_DELAY);
                     return;
                 }
-                project.state = State::Failed;
+                project.state = Some(State::Failed);
                 project.reason = Some("repository_changing");
             }
-            Outcome::Failed { reason, .. } => {
-                project.state = State::Failed;
+            Outcome::Failed { reason, detail } => {
+                // The runtime's stderr is the app's bounded diagnostic stream.
+                eprintln!("architecture analysis failed ({reason}): {detail}");
+                project.state = Some(State::Failed);
                 project.reason = Some(reason);
             }
+            Outcome::Restored(_) => unreachable!("handled above"),
         }
-        self.start_queued(&completion.project_id);
+        if project.wanted {
+            project.wanted = false;
+            self.waiting.push_back(completion.project_id);
+        }
+        self.start_next();
     }
 
-    fn start_queued(&mut self, project_id: &str) {
-        let Some(project) = self.projects.get_mut(project_id) else {
-            return;
-        };
-        if project.queued && project.job.is_none() {
-            project.queued = false;
+    /// Starts the next waiting project if the worker is free.
+    fn start_next(&mut self) {
+        while !self.busy() {
+            let Some(id) = self.waiting.pop_front() else {
+                return;
+            };
+            let Some(project) = self.projects.get_mut(&id) else {
+                continue;
+            };
+            if project.retry_at.is_some() || project.target.is_none() {
+                continue;
+            }
+            project.wanted = false;
             project.attempts = 0;
             let _ = Self::start(&self.data, &self.notify, project);
         }
@@ -347,35 +479,44 @@ impl Jobs {
     /// Enforces deadlines and starts due retries. Call from the control loop.
     pub fn tick(&mut self) {
         let ids: Vec<String> = self.projects.keys().cloned().collect();
-        for id in ids {
-            let project = self.projects.get_mut(&id).expect("listed above");
+        for id in &ids {
+            let project = self.projects.get_mut(id).expect("listed above");
             if let Some(job) = &project.job {
                 if job.since.elapsed() > job.deadline {
                     let generation = job.generation;
                     project.job = None; // kills the process group
-                    project.state = State::Failed;
+                    project.state = Some(State::Failed);
                     project.reason = Some("timeout");
-                    if let Ok(dir) = files::private_directory(
-                        &project_directory(&self.data, &id).join("publications"),
-                    ) {
+                    if let Ok(dir) = publications(&self.data, id) {
                         let _ = files::remove_generation(&dir, generation);
                     }
-                    self.start_queued(&id);
-                    continue;
+                    if project.wanted {
+                        project.wanted = false;
+                        self.waiting.push_back(id.clone());
+                    }
                 }
             }
-            if project.retry_at.is_some_and(|at| Instant::now() >= at) {
-                let _ = Self::start(&self.data, &self.notify, project);
+        }
+        // A due retry takes the worker before waiting projects.
+        if !self.busy() {
+            for id in &ids {
+                let project = self.projects.get_mut(id).expect("listed above");
+                if project.retry_at.is_some_and(|at| Instant::now() >= at) {
+                    let _ = Self::start(&self.data, &self.notify, project);
+                    break;
+                }
             }
         }
+        self.start_next();
     }
 
     /// Kills every worker. Called on runtime shutdown.
     pub fn shutdown(&mut self) {
+        self.waiting.clear();
         for project in self.projects.values_mut() {
             project.job = None;
             project.retry_at = None;
-            project.queued = false;
+            project.wanted = false;
         }
     }
 }
@@ -561,8 +702,7 @@ fn verify(
         Ok((now_head, now_index)) if now_head == head && now_index == index_sha256 => {
             Outcome::Published {
                 pending: output,
-                publication_id: publication.publication_id,
-                sha256,
+                publication: Arc::new(publication),
             }
         }
         Ok(_) => Outcome::Changing,

@@ -154,6 +154,8 @@ pub fn run() -> Result<()> {
     input.repository_identity.validate_until(deadline)?;
     let output = files::private_directory(&input.output_dir)?;
     files::sweep_temporaries(&output)?;
+    // Adapters (SM06+) read and fill the extraction cache; it is trimmed after each run.
+    let cache = super::cache::Cache::open(&input.cache_dir, super::cache::DEFAULT_BUDGET)?;
     let git = inventory::reader(
         input.repository_identity.root(),
         input.repository_identity.common(),
@@ -189,6 +191,7 @@ pub fn run() -> Result<()> {
         &super::validate::encode_publication(&publication),
     )?;
     hook("written");
+    cache.trim()?;
     let s = inventory.stats;
     let status = Status {
         tier: Tier::Structure.as_str().into(),

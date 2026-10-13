@@ -665,8 +665,9 @@ This section fixes:
 Shared vectors in `Runtime/fixtures/architecture/vectors/` prove that both accept
 and reject the same documents with the same code.
 
-**Status:** the runtime does **not** yet advertise or serve `architecture_map_v1`.
-SM04 writes publications, and SM05 adds the methods and the capability.
+**Status:** since SM05 the runtime advertises `architecture_map_v1` and serves
+every method below. Until SM06, a structure publication holds only the
+repository entity and inventory coverage.
 
 **Versioning:**
 - Adding any enum value, field or method bumps `schema_version` or the
@@ -696,15 +697,35 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | `project.architecture.refresh` | `id` | `{generation, job}`. Idempotent: while a generation is queued, a refresh returns it. |
 | `project.architecture.read` | `id` | `{structure?, full?, job}`. Each present tier is a Publication header (every field except the record arrays). |
 | `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
-| `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children are the entities in the scene whose scene parent (see "Context scope" below) is `entity_id`. That parent is their `contains` container, or, for entities without one, their occurrence parent in the scene context. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`). This is for focus scenes. |
-| `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–50) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
+| `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children are the entities in the scene whose scene parent (see "Context scope" below) is `entity_id`. That parent is their `contains` container, or, for entities without one, their occurrence parent in the scene context. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`), all within one reply budget (896 KiB of records). A page ends before a child whose relations do not fit. Only a single child too large on its own is returned with as many relations as fit and `relations_truncated: true`. This is for focus scenes. |
+| `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–30) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
 
 **Default tier:** the default is `full` if its generation is at or above the
 structure tier's, and `structure` otherwise. `records`, `children` and `evidence`
 accept the `publication_id` of either retained tier.
 
 **Method errors:** `no_publication`, `stale_publication`, `invalid_cursor`,
-`unknown_entity`, `unknown_relation`, `unknown_context`.
+`unknown_entity`, `unknown_relation`, `unknown_context`. Each is the reply's
+`error.code`; other failures use `operation_failed`. A bad `limit` or
+`collection` is `invalid_value`.
+
+**Store and restart (SM05):**
+- The runtime keeps the last verified publication per tier in memory and on
+  disk. A failed or superseded run never replaces it.
+- At startup it restores each project's newest valid file per tier on a
+  background thread; until that finishes, `read` reports no publication.
+- **One worker at a time across all projects.** A refresh while a run is active,
+  or while another project holds the worker, queues one more run. Repeated
+  refreshes coalesce into it, and waiting projects start in request order.
+- **Extraction cache:** adapters (SM06+) use a per-project cache under
+  `architecture-v1/<project>/cache`, at most 64 MiB. Its keys bind the content
+  digest, path, adapter version and profile. Damaged entries are discarded.
+- **Client (Swift):**
+  - `refresh`, `read`, `records` and `children` get a local, non-fatal timeout,
+    duplicate refusal and their own bound of four in-flight requests.
+  - `evidence` uses the two-slot inspection reservation.
+  - The client reassembles a publication from `records` pages and validates it in
+    full, hashes included.
 
 **Job:** `{generation, state, tier_running?, reason?}`.
 - `state` is one of `idle`, `queued`, `running`, `retrying`, `failed`.
@@ -726,7 +747,10 @@ case-insensitive) is refused.
   - URL userinfo is removed;
   - sensitive query values are dropped;
   - PEM blocks are removed.
-- Files named `.env` or `.env.*` and `*.pem`/`*.key` show keys only.
+- Files named `.env` or `.env.*` show only `KEY=<redacted>` for each assignment.
+  Comments and every other line are dropped.
+- `*.pem`/`*.key` files show no excerpt text (`<redacted>`). In other files, PEM
+  blocks are redacted, including a block whose BEGIN lies before the excerpt.
 - Excerpts are never persisted.
 
 ### Worker files (SM04)
@@ -1045,6 +1069,7 @@ context:
 
 It contains:
 - unhomed entities that have no occurrence;
+- entities homed in the scene context that have no occurrence;
 - entities with an occurrence in the scene context.
 
 An entity whose occurrences are all in other contexts is outside the scene.

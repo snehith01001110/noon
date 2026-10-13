@@ -626,7 +626,22 @@ running worker is clean. `cargo test`, `cargo clippy -D warnings` pass.
 **Review focus:** process ownership and kill paths; no inspection-lane use; no
 host-dependent inputs; no partial publication.
 
-#### SM05 — Publication store, per-file cache, protocol and Swift client
+#### SM05 — Publication store, per-file cache, protocol and Swift client — **complete**
+
+Delivered October 12 ([handoff](SM05_PUBLICATION_STORE_HANDOFF.md)):
+- **Store:** the last verified publication per tier, restored at startup off the
+  control loop. One worker runs at a time across projects, and refreshes
+  coalesce.
+- **Methods:** `read`, `records` and `children`, all bounded under 1 MiB. Error
+  codes are stable.
+- **`evidence`:** runs on the inspection lane with redacted excerpts.
+- **Cache:** a per-project extraction cache.
+- **Swift client:** non-fatal methods with a bound of four, and validated
+  publication reassembly.
+- **App:** the coordinator holds the publication per project.
+- **Deviations:** see the handoff. Notably, watcher-driven dirtiness moves to
+  SM13.
+
 
 **Result:** every project can be refreshed and read through
 `project.architecture.*`; the runtime keeps the last complete publication per

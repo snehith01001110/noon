@@ -4,13 +4,16 @@
 //! vectors that this module and the Swift decoder must agree on. The analysis worker
 //! (SM04) and the publication store (SM05) consume it.
 
+pub mod cache;
 pub mod canonical;
 pub mod decode;
+pub mod evidence;
 pub mod files;
 pub mod inventory;
 pub mod jobs;
 pub mod lexical;
 pub mod model;
+pub mod store;
 pub mod text;
 pub mod validate;
 pub mod worker;

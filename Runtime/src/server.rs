@@ -105,7 +105,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1"],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1"],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -133,6 +133,65 @@ impl Server {
                         name,
                         identity,
                     })
+            }
+            "project.architecture.read" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Read {
+                    id: String,
+                }
+                let p: Read = serde_json::from_value(request.params.clone())?;
+                self.known_project(&p.id)?;
+                Ok(self.architecture.read(&p.id))
+            }
+            "project.architecture.records" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Records {
+                    id: String,
+                    publication_id: String,
+                    collection: String,
+                    #[serde(default)]
+                    cursor: Option<String>,
+                }
+                let p: Records = serde_json::from_value(request.params.clone())?;
+                self.known_project(&p.id)?;
+                let collection = crate::architecture::store::Collection::parse(&p.collection)
+                    .ok_or_else(|| {
+                        crate::architecture::store::MethodError::InvalidValue(
+                            "unknown collection".into(),
+                        )
+                    })?;
+                let publication = self.architecture.publication(&p.id, &p.publication_id)?;
+                Ok(crate::architecture::store::records(
+                    &publication,
+                    collection,
+                    p.cursor.as_deref(),
+                )?)
+            }
+            "project.architecture.children" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Children {
+                    id: String,
+                    publication_id: String,
+                    entity_id: String,
+                    #[serde(default)]
+                    context_id: Option<String>,
+                    #[serde(default)]
+                    cursor: Option<String>,
+                    limit: usize,
+                }
+                let p: Children = serde_json::from_value(request.params.clone())?;
+                self.known_project(&p.id)?;
+                let publication = self.architecture.publication(&p.id, &p.publication_id)?;
+                Ok(crate::architecture::store::children(
+                    &publication,
+                    &p.entity_id,
+                    p.context_id.as_deref(),
+                    p.cursor.as_deref(),
+                    p.limit,
+                )?)
             }
             "project.add" => {
                 #[derive(Deserialize)]
@@ -711,6 +770,12 @@ impl Server {
         self.runners.insert(id.to_owned(), runner);
         Ok(())
     }
+    fn known_project(&self, id: &str) -> Result<()> {
+        self.db
+            .0
+            .query_row("SELECT 1 FROM projects WHERE id=?1", [id], |_| Ok(()))
+            .map_err(|_| anyhow::anyhow!("Unknown project"))
+    }
     fn inspect(&mut self, request: &Request) -> Result<()> {
         if request.version != protocol::VERSION {
             bail!("unsupported protocol version");
@@ -904,6 +969,41 @@ impl Server {
                     Path::new(&common),
                     &configuration,
                 )
+            });
+        }
+        if request.method == "project.architecture.evidence" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct EvidenceRequest {
+                id: String,
+                publication_id: String,
+                #[serde(default)]
+                relation_id: Option<String>,
+                #[serde(default)]
+                entity_id: Option<String>,
+                #[serde(default)]
+                cursor: Option<String>,
+                limit: usize,
+            }
+            let p: EvidenceRequest = serde_json::from_value(request.params.clone())?;
+            self.known_project(&p.id)?;
+            let publication = self.architecture.publication(&p.id, &p.publication_id)?;
+            let (page, next) = crate::architecture::store::proof_page(
+                &publication,
+                p.relation_id.as_deref(),
+                p.entity_id.as_deref(),
+                p.cursor.as_deref(),
+                p.limit,
+            )?;
+            let steps: Vec<_> = page
+                .into_iter()
+                .map(|(evidence, claim)| (evidence.clone(), claim.map(str::to_owned)))
+                .collect();
+            // Decode the record only; the owned job validates before any file access.
+            let identity = crate::repository_identity::load_record(&self.db.0, &p.id)?;
+            let id = request.id.clone();
+            return self.queue_inspection(id, move || {
+                crate::architecture::evidence::items(&identity, steps, next)
             });
         }
         if request.method == "session.integration.preflight" {
@@ -1392,6 +1492,8 @@ pub fn run() -> Result<()> {
             }
         }),
     };
+    // Publications from earlier runs come back off the control loop.
+    server.architecture.restore();
     // Classify merges left unfinished by a previous runtime before accepting new ones.
     let pending = crate::merge::pending(&server.db.0)?;
     if !pending.is_empty() {
@@ -1427,6 +1529,7 @@ pub fn run() -> Result<()> {
                         | "session.diff"
                         | "session.integration.preflight"
                         | "project.map"
+                        | "project.architecture.evidence"
                         | "project.graph"
                         | "project.graph.files"
                         | "project.graph.evidence"
