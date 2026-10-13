@@ -242,6 +242,24 @@ pub fn run() -> Result<()> {
 /// If they make the publication invalid, exceed a decode limit or the 48 MiB
 /// budget, it is published with less (without the code level, then without
 /// deployments) and says why.
+/// Canonical bytes a set of declarations adds to a publication.
+fn spent(set: &super::packages::Declarations) -> usize {
+    set.entities
+        .iter()
+        .map(|e| canonical::entity(e, true).bytes().len())
+        .chain(
+            set.relations
+                .iter()
+                .map(|r| canonical::relation(r, true).bytes().len()),
+        )
+        .chain(
+            set.evidence
+                .iter()
+                .map(|e| canonical::evidence(e).bytes().len()),
+        )
+        .sum()
+}
+
 pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Result<Publication> {
     let size = super::validate::encode_publication(structure).len();
     let budget = super::packages::Budget {
@@ -251,27 +269,11 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     };
     let mut deployment = super::compose::declarations(inventory, budget);
     let images = std::mem::take(&mut deployment.images);
-    let spent: usize = deployment
-        .entities
-        .iter()
-        .map(|e| canonical::entity(e, true).bytes().len())
-        .chain(
-            deployment
-                .relations
-                .iter()
-                .map(|r| canonical::relation(r, true).bytes().len()),
-        )
-        .chain(
-            deployment
-                .evidence
-                .iter()
-                .map(|e| canonical::evidence(e).bytes().len()),
-        )
-        .sum();
+    let spent_deployment = spent(&deployment);
     let code_budget = super::packages::Budget {
         entities: budget.entities.saturating_sub(deployment.entities.len()),
         relations: budget.relations.saturating_sub(deployment.relations.len()),
-        bytes: budget.bytes.saturating_sub(spent),
+        bytes: budget.bytes.saturating_sub(spent_deployment),
     };
     let known: Vec<Entity> = structure
         .entities
@@ -279,7 +281,14 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         .chain(deployment.entities.iter())
         .cloned()
         .collect();
-    let code = super::python::declarations(inventory, code_budget, &known, &images);
+    let python = super::python::declarations(inventory, code_budget, &known, &images);
+    let spent_python = spent(&python);
+    let web_budget = super::packages::Budget {
+        entities: code_budget.entities.saturating_sub(python.entities.len()),
+        relations: code_budget.relations.saturating_sub(python.relations.len()),
+        bytes: code_budget.bytes.saturating_sub(spent_python),
+    };
+    let web = super::nextjs::declarations(inventory, web_budget, &structure.entities);
     let problem = |full: &Publication| {
         super::validate::validate(full)
             .err()
@@ -291,7 +300,7 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
                     .then(|| format!("the publication would be {size} bytes"))
             })
     };
-    let full = extend(structure, vec![deployment.clone(), code], None);
+    let full = extend(structure, vec![deployment.clone(), python, web], None);
     let Some(reason) = problem(&full) else {
         return Ok(full);
     };
@@ -342,10 +351,11 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 3] = [
+    let versions: [(&'static str, u64); 4] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
         (super::python::BINDING, super::python::VERSION),
+        (super::nextjs::ADAPTER, super::nextjs::VERSION),
     ];
     let mut known: std::collections::BTreeSet<String> =
         p.evidence.iter().map(|e| e.id.clone()).collect();

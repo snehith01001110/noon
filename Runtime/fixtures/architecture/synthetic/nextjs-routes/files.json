@@ -1,0 +1,126 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "c2l0ZS9hcHAvZ3VpZGUvcGFnZS50c3g",
+      "type": "file",
+      "content": "export default function Guide() {\n  return <main>Guide</main>\n}\n"
+    },
+    {
+      "path": "c2l0ZS9hcHAvcGFnZS50c3g",
+      "type": "file",
+      "content": "export default function Landing() {\n  return <main>Landing</main>\n}\n"
+    },
+    {
+      "path": "c2l0ZS9uZXh0LmNvbmZpZy5tanM",
+      "type": "file",
+      "content": "const nextConfig = {\n  basePath: process.env.SITE_BASE_PATH,\n}\n\nexport default nextConfig\n"
+    },
+    {
+      "path": "c2l0ZS9wYWNrYWdlLmpzb24",
+      "type": "file",
+      "content": "{\n  \"name\": \"site\",\n  \"private\": true,\n  \"scripts\": {\n    \"start\": \"next start\"\n  },\n  \"dependencies\": {\n    \"next\": \"14.2.0\"\n  }\n}\n"
+    },
+    {
+      "path": "dG9vbC9hcHAvc2V0dGluZ3MvcGFnZS50c3g",
+      "type": "file",
+      "content": "export default function Settings() {\n  return <main>Settings</main>\n}\n"
+    },
+    {
+      "path": "dG9vbC9wYWNrYWdlLmpzb24",
+      "type": "file",
+      "content": "{\n  \"name\": \"tool\",\n  \"version\": \"1.0.0\"\n}\n"
+    },
+    {
+      "path": "d2ViL25leHQuY29uZmlnLmpz",
+      "type": "file",
+      "content": "/** @type {import(\"next\").NextConfig} */\nmodule.exports = { reactStrictMode: true }\n"
+    },
+    {
+      "path": "d2ViL3BhY2thZ2UuanNvbg",
+      "type": "file",
+      "content": "{\n  \"name\": \"web\",\n  \"private\": true,\n  \"scripts\": {\n    \"dev\": \"next dev\",\n    \"start\": \"next start\"\n  },\n  \"dependencies\": {\n    \"next\": \"14.2.0\",\n    \"react\": \"18.3.1\"\n  }\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvKHNob3ApL3Byb2R1Y3RzL1tpZF0vcGFnZS50c3g",
+      "type": "file",
+      "content": "export default function Product({ params }: { params: { id: string } }) {\n  return <main>{params.id}</main>\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvQG1vZGFsLyguKXByb2R1Y3RzL1tpZF0vcGFnZS50c3g",
+      "type": "file",
+      "content": "export default function ProductModal() {\n  return <dialog open>Product</dialog>\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvQG1vZGFsL2RlZmF1bHQudHN4",
+      "type": "file",
+      "content": "export default function Empty() {\n  return null\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvX2xpYi9yb3V0ZS50cw",
+      "type": "file",
+      "content": "// A private folder: never a route, whatever the file is called.\nexport async function GET() {\n  return Response.json({ private: true })\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvYXBpL2hlYWx0aC9yb3V0ZS50cw",
+      "type": "file",
+      "content": "async function handler() {\n  return new Response(\"ok\")\n}\n\nexport { handler as GET, handler as HEAD }\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvYXBpL2l0ZW1zL3JvdXRlLnRz",
+      "type": "file",
+      "content": "export const GET = async () => Response.json([])\n\nexport async function POST(req: Request) {\n  return Response.json(await req.json(), { status: 201 })\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvYXBpL3Byb3h5L3JvdXRlLnRz",
+      "type": "file",
+      "content": "export * from \"../items/route\"\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvZGFzaGJvYXJkL0BzdGF0cy9wYWdlLnRzeA",
+      "type": "file",
+      "content": "export default function Stats() {\n  return <aside>Stats</aside>\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvZGFzaGJvYXJkL3BhZ2UudHN4",
+      "type": "file",
+      "content": "export default function Dashboard() {\n  return <main>Dashboard</main>\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvbGF5b3V0LnRzeA",
+      "type": "file",
+      "content": "export default function RootLayout({ children }: { children: React.ReactNode }) {\n  return <html><body>{children}</body></html>\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9hcHAvcGFnZS50c3g",
+      "type": "file",
+      "content": "export default function Home() {\n  return <main>Home</main>\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9wYWdlcy9fYXBwLnRzeA",
+      "type": "file",
+      "content": "export default function App({ Component, pageProps }: any) {\n  return <Component {...pageProps} />\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9wYWdlcy9fZG9jdW1lbnQudHN4",
+      "type": "file",
+      "content": "export { default } from \"next/document\"\n"
+    },
+    {
+      "path": "d2ViL3NyYy9wYWdlcy9hYm91dC50c3g",
+      "type": "file",
+      "content": "export default function About() {\n  return <main>About</main>\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9wYWdlcy9hcGkvbGVnYWN5LnRz",
+      "type": "file",
+      "content": "export default function handler(req: any, res: any) {\n  res.status(200).json({ legacy: true })\n}\n"
+    },
+    {
+      "path": "d2ViL3NyYy9wYWdlcy9ibG9nL2luZGV4LnRzeA",
+      "type": "file",
+      "content": "export default function Blog() {\n  return <main>Blog</main>\n}\n"
+    }
+  ]
+}

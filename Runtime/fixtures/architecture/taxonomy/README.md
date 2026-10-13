@@ -1,12 +1,12 @@
-# taxonomy: declarations
+# taxonomy
 
 - **Corpus:** `taxonomy`, shadcn-ui/taxonomy, a Next.js 13 app-router project
   with Prisma.
 - **Pinned commit:** `298a8857c7128a0d121e7f699dfd729f23b3966d`.
 - **License:** MIT (`LICENSE.md`, © 2022 shadcn).
-- **Scope:** `declarations` (the structure tier). Packages, workspaces and
-  scripts, for SM06.1. The repository entity (SM06.0) is listed without its
-  source groups.
+- **Scope:** `full`. Packages, workspaces and scripts (SM06.1), and Next.js
+  routes (SM14.1). The repository entity (SM06.0) is listed without its source
+  groups.
 
 Every fact was written from reading `package.json`, `.env.example`,
 `prisma/schema.prisma`, `lib/db.ts`, `.husky/*` and the `app/` and `pages/`
@@ -132,3 +132,36 @@ Rejected suspicions:
   field stays absent (no claim), as in node-express.
 - No citation on the repository entity: it has no proof by protocol, and the
   other cases do the same.
+
+## SM14.1 — Next.js routes
+
+Written from the `app/` and `pages/` file lists, each route file's exports,
+`middleware.ts` and `next.config.mjs` at the pinned commit.
+
+- **Routes:** 21 `component`s, children of the package, named by their URL
+  pattern. The package `registers` each one with that pattern as the label.
+  - **Route handlers** (`app/**/route.ts(x)`), with their exported methods:
+    `/api/og` (GET), `/api/posts` (GET, POST), `/api/posts/[postId]` (DELETE,
+    PATCH), `/api/users/[userId]` (PATCH), `/api/users/stripe` (GET) and
+    `/api/webhooks/stripe` (POST).
+  - **Pages** (`app/**/page.tsx`): `/`, `/login`, `/register`, `/dashboard`,
+    `/dashboard/billing`, `/dashboard/settings`, `/docs/[[...slug]]`,
+    `/guides`, `/guides/[...slug]`, `/editor/[postId]`, `/[...slug]`, `/blog`,
+    `/blog/[...slug]` and `/pricing`.
+  - **The pages-router API route** `/api/auth/[...nextauth]`
+    (`pages/api/auth/[...nextauth].ts`). It has a default export, so its
+    methods are not declared.
+- **Decisions:**
+  - Route groups such as `(marketing)` are not part of the path.
+  - Dynamic segments keep their bracket spelling.
+  - `app/api/auth/[...nextauth]/_route.ts` is not a route file (only
+    `route.*` is). That path comes only from the pages router.
+  - `layout`, `loading` and `not-found` files are not routes.
+  - Metadata files (`robots.ts`, `opengraph-image.jpg`) are not modeled.
+  - `next.config.mjs` wraps a literal config in `withContentlayer(...)`. It names
+    no `basePath`, `pageExtensions` or `i18n`, so paths take no prefix.
+- **Middleware:** `middleware.ts` redirects by its own logic, so its effects are
+  withheld. It gets a `middleware_unanalyzed` coverage note, and its matcher
+  patterns are forbidden as routes. The routes themselves stay.
+- **Prisma:** the datasource remains forbidden as a datastore. SM14 does not
+  model Prisma datasources as deployed stores.

@@ -2,13 +2,13 @@
   "schema": "atlas.architecture-oracle",
   "schema_version": 1,
   "case": "taxonomy",
-  "description": "shadcn-ui/taxonomy declarations: one Next.js application package with seven opaque package.json scripts, no workspace, no relations beyond containment.",
+  "description": "shadcn-ui/taxonomy: one Next.js application package with seven opaque scripts and no workspace (SM06.1); its app-router pages and route handlers and its pages-router API route are registered at their file-system paths (SM14.1).",
   "corpus": {
     "name": "taxonomy",
     "commit": "298a8857c7128a0d121e7f699dfd729f23b3966d",
     "license": "MIT"
   },
-  "scope": "declarations",
+  "scope": "full",
   "contexts": [],
   "entities": [
     {
@@ -184,10 +184,837 @@
           "text": "    \"postinstall\": \"prisma generate\""
         }
       ]
+    },
+    {
+      "key": "route-og",
+      "kind": "component",
+      "name": "/api/og",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js handler GET; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/api/og/route.tsx",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "export async function GET(req: Request) {"
+        }
+      ]
+    },
+    {
+      "key": "route-posts",
+      "kind": "component",
+      "name": "/api/posts",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js handler GET, POST; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/api/posts/route.ts",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export async function GET() {"
+        },
+        {
+          "path": "app/api/posts/route.ts",
+          "lines": [
+            41,
+            41
+          ],
+          "text": "export async function POST(req: Request) {"
+        }
+      ]
+    },
+    {
+      "key": "route-post",
+      "kind": "component",
+      "name": "/api/posts/[postId]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js handler DELETE, PATCH; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/api/posts/[postId]/route.ts",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export async function DELETE("
+        },
+        {
+          "path": "app/api/posts/[postId]/route.ts",
+          "lines": [
+            44,
+            44
+          ],
+          "text": "export async function PATCH("
+        }
+      ]
+    },
+    {
+      "key": "route-user",
+      "kind": "component",
+      "name": "/api/users/[userId]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js handler PATCH; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/api/users/[userId]/route.ts",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export async function PATCH("
+        }
+      ]
+    },
+    {
+      "key": "route-stripe",
+      "kind": "component",
+      "name": "/api/users/stripe",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js handler GET; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/api/users/stripe/route.ts",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "export async function GET(req: Request) {"
+        }
+      ]
+    },
+    {
+      "key": "route-webhook",
+      "kind": "component",
+      "name": "/api/webhooks/stripe",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js handler POST; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/api/webhooks/stripe/route.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "export async function POST(req: Request) {"
+        }
+      ]
+    },
+    {
+      "key": "route-nextauth",
+      "kind": "component",
+      "name": "/api/auth/[...nextauth]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js pages-router API route; methods not declared; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "pages/api/auth/[...nextauth].ts",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "export default NextAuth(authOptions)"
+        }
+      ]
+    },
+    {
+      "key": "page-login",
+      "kind": "component",
+      "name": "/login",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(auth)/login/page.tsx",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export default function LoginPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-register",
+      "kind": "component",
+      "name": "/register",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(auth)/register/page.tsx",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "export default function RegisterPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-billing",
+      "kind": "component",
+      "name": "/dashboard/billing",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/billing/page.tsx",
+          "lines": [
+            25,
+            25
+          ],
+          "text": "export default async function BillingPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-dashboard",
+      "kind": "component",
+      "name": "/dashboard",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "export default async function DashboardPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-settings",
+      "kind": "component",
+      "name": "/dashboard/settings",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/settings/page.tsx",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export default async function SettingsPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-docs",
+      "kind": "component",
+      "name": "/docs/[[...slug]]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(docs)/docs/[[...slug]]/page.tsx",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "export default async function DocPage({ params }: DocPageProps) {"
+        }
+      ]
+    },
+    {
+      "key": "page-guide",
+      "kind": "component",
+      "name": "/guides/[...slug]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(docs)/guides/[...slug]/page.tsx",
+          "lines": [
+            85,
+            85
+          ],
+          "text": "export default async function GuidePage({ params }: GuidePageProps) {"
+        }
+      ]
+    },
+    {
+      "key": "page-guides",
+      "kind": "component",
+      "name": "/guides",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(docs)/guides/page.tsx",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export default function GuidesPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-editor",
+      "kind": "component",
+      "name": "/editor/[postId]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(editor)/editor/[postId]/page.tsx",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "export default async function EditorPage({ params }: EditorPageProps) {"
+        }
+      ]
+    },
+    {
+      "key": "page-catchall",
+      "kind": "component",
+      "name": "/[...slug]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/[...slug]/page.tsx",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "export default async function PagePage({ params }: PageProps) {"
+        }
+      ]
+    },
+    {
+      "key": "page-post",
+      "kind": "component",
+      "name": "/blog/[...slug]",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/blog/[...slug]/page.tsx",
+          "lines": [
+            86,
+            86
+          ],
+          "text": "export default async function PostPage({ params }: PostPageProps) {"
+        }
+      ]
+    },
+    {
+      "key": "page-blog",
+      "kind": "component",
+      "name": "/blog",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/blog/page.tsx",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "export default async function BlogPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-index",
+      "kind": "component",
+      "name": "/",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/page.tsx",
+          "lines": [
+            35,
+            35
+          ],
+          "text": "export default async function IndexPage() {"
+        }
+      ]
+    },
+    {
+      "key": "page-pricing",
+      "kind": "component",
+      "name": "/pricing",
+      "parent": "pkg",
+      "ticket": "SM14.1",
+      "note": "Next.js page; route groups in parentheses do not appear in the path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/pricing/page.tsx",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "export default function PricingPage() {"
+        }
+      ]
     }
   ],
-  "relations": [],
-  "coverage": [],
+  "relations": [
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "route-og",
+      "label": "/api/og",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/api/og/route.tsx",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "export async function GET(req: Request) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "route-posts",
+      "label": "/api/posts",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/api/posts/route.ts",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export async function GET() {"
+        },
+        {
+          "path": "app/api/posts/route.ts",
+          "lines": [
+            41,
+            41
+          ],
+          "text": "export async function POST(req: Request) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "route-post",
+      "label": "/api/posts/[postId]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/api/posts/[postId]/route.ts",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export async function DELETE("
+        },
+        {
+          "path": "app/api/posts/[postId]/route.ts",
+          "lines": [
+            44,
+            44
+          ],
+          "text": "export async function PATCH("
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "route-user",
+      "label": "/api/users/[userId]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/api/users/[userId]/route.ts",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export async function PATCH("
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "route-stripe",
+      "label": "/api/users/stripe",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/api/users/stripe/route.ts",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "export async function GET(req: Request) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "route-webhook",
+      "label": "/api/webhooks/stripe",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/api/webhooks/stripe/route.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "export async function POST(req: Request) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "route-nextauth",
+      "label": "/api/auth/[...nextauth]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "pages/api/auth/[...nextauth].ts",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "export default NextAuth(authOptions)"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-login",
+      "label": "/login",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(auth)/login/page.tsx",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export default function LoginPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-register",
+      "label": "/register",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(auth)/register/page.tsx",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "export default function RegisterPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-billing",
+      "label": "/dashboard/billing",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/billing/page.tsx",
+          "lines": [
+            25,
+            25
+          ],
+          "text": "export default async function BillingPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-dashboard",
+      "label": "/dashboard",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/page.tsx",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "export default async function DashboardPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-settings",
+      "label": "/dashboard/settings",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(dashboard)/dashboard/settings/page.tsx",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export default async function SettingsPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-docs",
+      "label": "/docs/[[...slug]]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(docs)/docs/[[...slug]]/page.tsx",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "export default async function DocPage({ params }: DocPageProps) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-guide",
+      "label": "/guides/[...slug]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(docs)/guides/[...slug]/page.tsx",
+          "lines": [
+            85,
+            85
+          ],
+          "text": "export default async function GuidePage({ params }: GuidePageProps) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-guides",
+      "label": "/guides",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(docs)/guides/page.tsx",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "export default function GuidesPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-editor",
+      "label": "/editor/[postId]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(editor)/editor/[postId]/page.tsx",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "export default async function EditorPage({ params }: EditorPageProps) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-catchall",
+      "label": "/[...slug]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/[...slug]/page.tsx",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "export default async function PagePage({ params }: PageProps) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-post",
+      "label": "/blog/[...slug]",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/blog/[...slug]/page.tsx",
+          "lines": [
+            86,
+            86
+          ],
+          "text": "export default async function PostPage({ params }: PostPageProps) {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-blog",
+      "label": "/blog",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/blog/page.tsx",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "export default async function BlogPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-index",
+      "label": "/",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/page.tsx",
+          "lines": [
+            35,
+            35
+          ],
+          "text": "export default async function IndexPage() {"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "pkg",
+      "target": "page-pricing",
+      "label": "/pricing",
+      "conditions": [],
+      "ticket": "SM14.1",
+      "note": "File-system routing: the Next.js app registers the file at its path.",
+      "cite": [
+        {
+          "path": "app/(marketing)/pricing/page.tsx",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "export default function PricingPage() {"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "pkg",
+      "code": "middleware_unanalyzed",
+      "ticket": "SM14.1",
+      "note": "middleware.ts redirects by its own logic; its effect on routes is withheld, and the routes stay.",
+      "cite": [
+        {
+          "path": "middleware.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "export default withAuth("
+        }
+      ]
+    }
+  ],
   "complete": {
     "contexts": true,
     "kinds": [
@@ -226,7 +1053,7 @@
       {
         "kind": "datastore",
         "name": "db",
-        "reason": "A Prisma datasource block and a module named db are not a deployed datastore at declarations scope; any Prisma datastore waits for SM14's own oracle.",
+        "reason": "A Prisma datasource block and a module named db are not a deployed datastore; SM14 does not model Prisma datasources as deployed stores.",
         "cite": [
           {
             "path": "prisma/schema.prisma",
@@ -438,6 +1265,81 @@
               4
             ],
             "text": "npx pretty-quick --staged"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/dashboard/:path*",
+        "reason": "A middleware matcher pattern selects requests for the middleware; it is not a route.",
+        "cite": [
+          {
+            "path": "middleware.ts",
+            "lines": [
+              45,
+              45
+            ],
+            "text": "  matcher: [\"/dashboard/:path*\", \"/editor/:path*\", \"/login\", \"/register\"],"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/editor/:path*",
+        "reason": "A middleware matcher pattern selects requests for the middleware; it is not a route.",
+        "cite": [
+          {
+            "path": "middleware.ts",
+            "lines": [
+              45,
+              45
+            ],
+            "text": "  matcher: [\"/dashboard/:path*\", \"/editor/:path*\", \"/login\", \"/register\"],"
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/robots.txt",
+        "reason": "Metadata files (robots, sitemap, Open Graph images) are not modeled as routes in SM14.1.",
+        "cite": [
+          {
+            "path": "app/robots.ts",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "import { MetadataRoute } from \"next\""
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/opengraph-image",
+        "reason": "Metadata files (robots, sitemap, Open Graph images) are not modeled as routes in SM14.1.",
+        "cite": [
+          {
+            "path": "app/layout.tsx",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "import { Inter as FontSans } from \"next/font/google\""
+          }
+        ]
+      },
+      {
+        "kind": "component",
+        "name": "/dashboard/billing/loading",
+        "reason": "layout, loading and not-found files are not routes.",
+        "cite": [
+          {
+            "path": "app/(dashboard)/dashboard/billing/loading.tsx",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "import { CardSkeleton } from \"@/components/card-skeleton\""
           }
         ]
       }
