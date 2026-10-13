@@ -639,7 +639,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - Checkpoint A's automated work is complete; the user's acceptance is
     pending.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM12 implemented and integrated (merge `MERGE_SM12`).
+- 2026-10-13 — SM12 implemented and integrated (merge `07bb71a`).
   - **Built:** the architecture task context.
   - **Review:** a light review and its confirmation; the confirmation was
     PASS.
