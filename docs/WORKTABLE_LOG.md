@@ -555,7 +555,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Session:** Opus 5.5, high then xhigh, with Ultracode off. No app launch,
     push or publication.
 
-- 2026-10-12 — SM04 implemented and integrated (merge `SM04_MERGE`).
+- 2026-10-12 — SM04 implemented and integrated (merge `55680d9`).
   - **Built:** inventory admission, the one-shot worker, and runtime job
     ownership with staged promotion and a stdin lifeline.
   - **Review:** one light fresh review found three majors (orphaned-worker
