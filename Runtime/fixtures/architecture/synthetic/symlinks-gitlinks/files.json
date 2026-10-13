@@ -1,0 +1,36 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "LmdpdG1vZHVsZXM",
+      "type": "file",
+      "content": "[submodule \"vendor/sub\"]\n\tpath = vendor/sub\n\turl = https://example.invalid/sub.git\n"
+    },
+    {
+      "path": "UkVBRE1FLm1k",
+      "type": "file",
+      "content": "# symlinks-gitlinks fixture\n\nlib-link is a symlink to lib, inside this repository.\nexternal is a symlink to ../outside, outside this repository.\nvendor/sub is a gitlink (submodule) declared in .gitmodules.\n"
+    },
+    {
+      "path": "ZXh0ZXJuYWw",
+      "type": "symlink",
+      "target": "Li4vb3V0c2lkZQ"
+    },
+    {
+      "path": "bGliLWxpbms",
+      "type": "symlink",
+      "target": "bGli"
+    },
+    {
+      "path": "bGliL3V0aWwucHk",
+      "type": "file",
+      "content": "def greet(name):\n    return f\"hello {name}\"\n"
+    },
+    {
+      "path": "dmVuZG9yL3N1Yg",
+      "type": "gitlink",
+      "commit": "0123456789abcdef0123456789abcdef01234567"
+    }
+  ]
+}

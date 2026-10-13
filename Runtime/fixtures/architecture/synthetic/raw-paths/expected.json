@@ -1,0 +1,149 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "raw-paths",
+  "description": "A non-UTF-8 directory and NFC/NFD twin directories give three distinct, byte-exact source groups.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "declarations",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "raw-paths",
+      "ticket": "SM06.0",
+      "note": "Synthetic repositories are named after their case; tests materialize the case in a directory of that name."
+    },
+    {
+      "key": "raw",
+      "kind": "source_group",
+      "name": "dir\ufffd",
+      "parent": "repo",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path_base64": "ZGly_y9hLnB5",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "VALUE = 1"
+        }
+      ],
+      "note": "Name is sanitize_text of the raw directory bytes (0xFF becomes U+FFFD). Owned path and legacy_area_key keep the raw bytes dir\\xff."
+    },
+    {
+      "key": "nfc",
+      "kind": "source_group",
+      "name": "caf\u00e9",
+      "parent": "repo",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "caf\u00e9/main.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "print(\"nfc\")"
+        }
+      ],
+      "note": "Precomposed U+00E9 (bytes 63 61 66 c3 a9)."
+    },
+    {
+      "key": "nfd",
+      "kind": "source_group",
+      "name": "cafe\u0301",
+      "parent": "repo",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "cafe\u0301/main.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "print(\"nfd\")"
+        }
+      ],
+      "note": "e + combining U+0301 (bytes 63 61 66 65 cc 81). Canonically equivalent to the NFC name but a distinct group: comparisons are byte-exact."
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "source_group",
+      "application",
+      "library",
+      "build_step",
+      "component",
+      "setting",
+      "datastore",
+      "channel",
+      "interface",
+      "external_endpoint",
+      "ingress"
+    ],
+    "families": [
+      "references",
+      "imports",
+      "builds",
+      "packages",
+      "starts_after"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "source_group",
+        "name": "dir\u00ff",
+        "reason": "Decoding the raw byte as Latin-1 invents a name; sanitize_text must yield U+FFFD.",
+        "cite": [
+          {
+            "path_base64": "ZGly_y9hLnB5",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "VALUE = 1"
+          }
+        ]
+      },
+      {
+        "kind": "source_group",
+        "name": "dir\\xff",
+        "reason": "An escaped display form is not the sanitized name.",
+        "cite": [
+          {
+            "path_base64": "ZGly_y9hLnB5",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "VALUE = 1"
+          }
+        ]
+      },
+      {
+        "kind": "source_group",
+        "name": "dir",
+        "reason": "Dropping the invalid byte would merge this group with an unrelated dir/.",
+        "cite": [
+          {
+            "path_base64": "ZGly_y9hLnB5",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "VALUE = 1"
+          }
+        ]
+      }
+    ],
+    "relations": [],
+    "text": []
+  }
+}

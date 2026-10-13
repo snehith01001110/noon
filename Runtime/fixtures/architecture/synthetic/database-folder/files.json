@@ -1,0 +1,26 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "UkVBRE1FLm1k",
+      "type": "file",
+      "content": "# Ledger notes\n\nA small notebook library. Notes live in memory while the program runs.\n"
+    },
+    {
+      "path": "ZGF0YWJhc2UvbW9kZWxzLnB5",
+      "type": "file",
+      "content": "\"\"\"Plain record types kept in memory.\"\"\"\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Note:\n    title: str\n    body: str\n\n\nclass Database:\n    \"\"\"A list of notes.\"\"\"\n\n    def __init__(self):\n        self.rows = []\n\n    def insert(self, note):\n        self.rows.append(note)\n\n    def select(self, title):\n        return [row for row in self.rows if row.title == title]\n"
+    },
+    {
+      "path": "ZGF0YWJhc2Uvc2NoZW1hLnNxbA",
+      "type": "file",
+      "content": "-- Reference schema for a possible export format. Nothing executes it.\nCREATE TABLE notes (\n    title TEXT PRIMARY KEY,\n    body TEXT NOT NULL\n);\n"
+    },
+    {
+      "path": "ZGIuZ28",
+      "type": "file",
+      "content": "package ledger\n\n// db is an in-memory index of notes keyed by title.\nvar db = map[string]string{}\n\n// Save stores a note in memory.\nfunc Save(title, body string) {\n\tdb[title] = body\n}\n\n// Load returns the note body for a title.\nfunc Load(title string) string {\n\treturn db[title]\n}\n"
+    }
+  ]
+}

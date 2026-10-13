@@ -1,0 +1,2157 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "fastapi-default",
+  "description": "full-stack-fastapi-template default Compose context (compose.yml + compose.override.yml): six services, routes, configured endpoints, ordering, packaging/serving of the frontend build, FastAPI registration and settings binding.",
+  "corpus": {
+    "name": "full-stack-fastapi-template",
+    "commit": "7257e606cb94eada1dca40173e2b7f99dd549bc6",
+    "license": "MIT"
+  },
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "default",
+      "kind": "compose",
+      "name": "default",
+      "inputs": [
+        "compose.yml",
+        "compose.override.yml"
+      ],
+      "profiles": [],
+      "is_default": true,
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "services:"
+        },
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "services:"
+        },
+        {
+          "path": "development.md",
+          "lines": [
+            88,
+            88
+          ],
+          "text": "The `compose.override.yml` file adds local development settings, such as mounting the source code as a volume. Docker Compose also loads it automatically and applies it on top of `compose.yml`."
+        }
+      ]
+    },
+    {
+      "key": "deploy",
+      "kind": "compose",
+      "name": "compose.deploy.yml",
+      "inputs": [
+        "compose.deploy.yml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "compose.deploy.yml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "services:"
+        },
+        {
+          "path": "development.md",
+          "lines": [
+            90,
+            90
+          ],
+          "text": "The `compose.deploy.yml` file contains the deployment-specific settings, including HTTPS and automatic certificate handling. It is explicitly combined with `compose.yml` when deploying the application."
+        }
+      ],
+      "elsewhere": "fastapi-deploy"
+    },
+    {
+      "key": "bun",
+      "kind": "npm",
+      "name": "fastapi-full-stack-template",
+      "inputs": [
+        "package.json"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            4,
+            7
+          ],
+          "text": "  \"workspaces\": ["
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"fastapi-full-stack-template\","
+        }
+      ]
+    },
+    {
+      "key": "uv",
+      "kind": "python",
+      "name": "uv workspace",
+      "inputs": [
+        "pyproject.toml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "pyproject.toml",
+          "lines": [
+            12,
+            13
+          ],
+          "text": "[tool.uv.workspace]"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "full-stack-fastapi-template",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "LICENSE",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "MIT License"
+        }
+      ]
+    },
+    {
+      "key": "proxy",
+      "kind": "application",
+      "name": "proxy",
+      "context": "default",
+      "technology": "traefik",
+      "note": "Image traefik:v3.7 in both files; catalog basis image_repository traefik.",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            3,
+            4
+          ],
+          "text": "  proxy:"
+        },
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            3,
+            4
+          ],
+          "text": "  proxy:"
+        }
+      ]
+    },
+    {
+      "key": "db",
+      "kind": "datastore",
+      "name": "db",
+      "context": "default",
+      "technology": "postgresql",
+      "note": "Image postgres:18; catalog id postgresql, basis image_repository postgres. The only datastore: kind comes from the image, not the name.",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            20,
+            21
+          ],
+          "text": "  db:"
+        }
+      ]
+    },
+    {
+      "key": "adminer",
+      "kind": "application",
+      "name": "adminer",
+      "context": "default",
+      "technology": "adminer",
+      "note": "Image adminer; catalog basis image_repository adminer. A database UI, not a datastore.",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            34,
+            35
+          ],
+          "text": "  adminer:"
+        }
+      ]
+    },
+    {
+      "key": "backend",
+      "kind": "application",
+      "name": "backend",
+      "context": "default",
+      "note": "Image backend:latest is not in the catalog: no technology, reference only. Built from backend/Dockerfile.",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            49,
+            50
+          ],
+          "text": "  backend:"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            73,
+            75
+          ],
+          "text": "    build:"
+        }
+      ],
+      "technology": null
+    },
+    {
+      "key": "mailpit",
+      "kind": "application",
+      "name": "mailpit",
+      "context": "default",
+      "technology": "mailpit",
+      "note": "Override only. Image axllent/mailpit; catalog basis image_repository axllent/mailpit.",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            71,
+            72
+          ],
+          "text": "  mailpit:"
+        }
+      ]
+    },
+    {
+      "key": "playwright",
+      "kind": "application",
+      "name": "playwright",
+      "context": "default",
+      "note": "Override only. No image, only build: no technology, never classified by its name or its Dockerfile base image.",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            77,
+            80
+          ],
+          "text": "  playwright:"
+        }
+      ],
+      "technology": null
+    },
+    {
+      "key": "proxy_80",
+      "kind": "ingress",
+      "name": "80:80",
+      "context": "default",
+      "parent": "proxy",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "      - \"80:80\""
+        }
+      ]
+    },
+    {
+      "key": "proxy_8090",
+      "kind": "ingress",
+      "name": "8090:8080",
+      "context": "default",
+      "parent": "proxy",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      - \"8090:8080\""
+        }
+      ]
+    },
+    {
+      "key": "db_5432",
+      "kind": "ingress",
+      "name": "5432:5432",
+      "context": "default",
+      "parent": "db",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            28,
+            28
+          ],
+          "text": "      - \"5432:5432\""
+        }
+      ]
+    },
+    {
+      "key": "adminer_8080",
+      "kind": "ingress",
+      "name": "8080:8080",
+      "context": "default",
+      "parent": "adminer",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            32,
+            32
+          ],
+          "text": "      - \"8080:8080\""
+        }
+      ]
+    },
+    {
+      "key": "backend_8000",
+      "kind": "ingress",
+      "name": "8000:8000",
+      "context": "default",
+      "parent": "backend",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            36,
+            36
+          ],
+          "text": "      - \"8000:8000\""
+        }
+      ]
+    },
+    {
+      "key": "mailpit_8025",
+      "kind": "ingress",
+      "name": "8025:8025",
+      "context": "default",
+      "parent": "mailpit",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            74,
+            74
+          ],
+          "text": "      - \"8025:8025\""
+        }
+      ]
+    },
+    {
+      "key": "mailpit_1025",
+      "kind": "ingress",
+      "name": "1025:1025",
+      "context": "default",
+      "parent": "mailpit",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            75,
+            75
+          ],
+          "text": "      - \"1025:1025\""
+        }
+      ]
+    },
+    {
+      "key": "playwright_9323",
+      "kind": "ingress",
+      "name": "9323:9323",
+      "context": "default",
+      "parent": "playwright",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            100,
+            100
+          ],
+          "text": "      - 9323:9323"
+        }
+      ]
+    },
+    {
+      "key": "frontend_build",
+      "kind": "component",
+      "name": "frontend-build",
+      "context": "default",
+      "parent": "backend",
+      "note": "Dockerfile stage of the backend service's build in this context; homed with the instantiating service.",
+      "ticket": "SM10.2",
+      "cite": [
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "FROM oven/bun:1 AS frontend-build"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            73,
+            75
+          ],
+          "text": "    build:"
+        }
+      ]
+    },
+    {
+      "key": "pkg_app",
+      "kind": "application",
+      "name": "app",
+      "occurs_in": [
+        "uv"
+      ],
+      "note": "PEP 621 project; runnable: [tool.fastapi] entrypoint app.main:app and a fastapi dependency.",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "backend/pyproject.toml",
+          "lines": [
+            1,
+            2
+          ],
+          "text": "[project]"
+        },
+        {
+          "path": "backend/pyproject.toml",
+          "lines": [
+            81,
+            82
+          ],
+          "text": "[tool.fastapi]"
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend",
+      "kind": "application",
+      "name": "frontend",
+      "occurs_in": [
+        "bun"
+      ],
+      "note": "Workspace member; runnable: dev script vite with react/vite dependencies.",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"frontend\","
+        },
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    \"dev\": \"vite\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_emails",
+      "kind": "application",
+      "name": "emails",
+      "occurs_in": [
+        "bun"
+      ],
+      "note": "Workspace member via packages/*. Runnable by the shared rule: a dev script (email dev) plus react/react-dom in dependencies, with no main/module/exports.",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/react-email/package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"emails\","
+        },
+        {
+          "path": "package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"packages/*\""
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend_script_dev",
+      "kind": "build_step",
+      "name": "script dev",
+      "parent": "pkg_frontend",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    \"dev\": \"vite\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend_script_build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "pkg_frontend",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "    \"build\": \"tsc -p tsconfig.build.json && vite build\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend_script_lint",
+      "kind": "build_step",
+      "name": "script lint",
+      "parent": "pkg_frontend",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"lint\": \"biome check --write --unsafe --no-errors-on-unmatched --files-ignore-unknown=true ./\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend_script_preview",
+      "kind": "build_step",
+      "name": "script preview",
+      "parent": "pkg_frontend",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    \"preview\": \"vite preview\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend_script_generate_client",
+      "kind": "build_step",
+      "name": "script generate-client",
+      "parent": "pkg_frontend",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "    \"generate-client\": \"openapi-ts\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend_script_test",
+      "kind": "build_step",
+      "name": "script test",
+      "parent": "pkg_frontend",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "    \"test\": \"bunx playwright test\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_frontend_script_test_ui",
+      "kind": "build_step",
+      "name": "script test:ui",
+      "parent": "pkg_frontend",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "frontend/package.json",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "    \"test:ui\": \"bunx playwright test --ui\""
+        }
+      ]
+    },
+    {
+      "key": "pkg_emails_script_build",
+      "kind": "build_step",
+      "name": "script build",
+      "parent": "pkg_emails",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/react-email/package.json",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "    \"build\": \"email build\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_emails_script_dev",
+      "kind": "build_step",
+      "name": "script dev",
+      "parent": "pkg_emails",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/react-email/package.json",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "    \"dev\": \"email dev --port 3333\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_emails_script_lint",
+      "kind": "build_step",
+      "name": "script lint",
+      "parent": "pkg_emails",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/react-email/package.json",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "    \"lint\": \"biome check --write --unsafe --no-errors-on-unmatched --files-ignore-unknown=true ./\","
+        }
+      ]
+    },
+    {
+      "key": "pkg_emails_script_export",
+      "kind": "build_step",
+      "name": "script export",
+      "parent": "pkg_emails",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "packages/react-email/package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"export\": \"email export --outDir ../../backend/app/email-templates\""
+        }
+      ]
+    },
+    {
+      "key": "root_script_dev",
+      "kind": "build_step",
+      "name": "script dev",
+      "context": "bun",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "    \"dev\": \"bun run --filter frontend dev\","
+        }
+      ],
+      "note": "Root script of the aggregating bun workspace root, which is a context and not a package: homed in the bun context with no parent, as in excalidraw."
+    },
+    {
+      "key": "root_script_lint",
+      "kind": "build_step",
+      "name": "script lint",
+      "context": "bun",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "    \"lint\": \"bun run --filter frontend lint\","
+        }
+      ],
+      "note": "Root script of the aggregating bun workspace root, which is a context and not a package: homed in the bun context with no parent, as in excalidraw."
+    },
+    {
+      "key": "root_script_test",
+      "kind": "build_step",
+      "name": "script test",
+      "context": "bun",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "    \"test\": \"bun run --filter frontend test\","
+        }
+      ],
+      "note": "Root script of the aggregating bun workspace root, which is a context and not a package: homed in the bun context with no parent, as in excalidraw."
+    },
+    {
+      "key": "root_script_test_ui",
+      "kind": "build_step",
+      "name": "script test:ui",
+      "context": "bun",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "    \"test:ui\": \"bun run --filter frontend test:ui\","
+        }
+      ],
+      "note": "Root script of the aggregating bun workspace root, which is a context and not a package: homed in the bun context with no parent, as in excalidraw."
+    },
+    {
+      "key": "root_script_email_dev",
+      "kind": "build_step",
+      "name": "script email:dev",
+      "context": "bun",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "    \"email:dev\": \"bun run --filter emails dev\","
+        }
+      ],
+      "note": "Root script of the aggregating bun workspace root, which is a context and not a package: homed in the bun context with no parent, as in excalidraw."
+    },
+    {
+      "key": "root_script_email_export",
+      "kind": "build_step",
+      "name": "script email:export",
+      "context": "bun",
+      "unresolved": "scripted_build_unresolved",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "    \"email:export\": \"bun run --filter emails export\""
+        }
+      ],
+      "note": "Root script of the aggregating bun workspace root, which is a context and not a package: homed in the bun context with no parent, as in excalidraw."
+    },
+    {
+      "key": "fastapi_app",
+      "kind": "component",
+      "name": "app.main:app",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/main.py",
+          "lines": [
+            21,
+            25
+          ],
+          "text": "app = FastAPI("
+        },
+        {
+          "path": "backend/pyproject.toml",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "entrypoint = \"app.main:app\""
+        }
+      ]
+    },
+    {
+      "key": "api_router",
+      "kind": "component",
+      "name": "app.api.main:api_router",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/main.py",
+          "lines": [
+            6,
+            6
+          ],
+          "text": "api_router = APIRouter()"
+        }
+      ]
+    },
+    {
+      "key": "router_login",
+      "kind": "component",
+      "name": "app.api.routes.login:router",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/routes/login.py",
+          "lines": [
+            20,
+            20
+          ],
+          "text": "router = APIRouter(tags=[\"login\"])"
+        }
+      ]
+    },
+    {
+      "key": "router_users",
+      "kind": "component",
+      "name": "app.api.routes.users:router",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/routes/users.py",
+          "lines": [
+            29,
+            29
+          ],
+          "text": "router = APIRouter(prefix=\"/users\", tags=[\"users\"])"
+        }
+      ]
+    },
+    {
+      "key": "router_utils",
+      "kind": "component",
+      "name": "app.api.routes.utils:router",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/routes/utils.py",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "router = APIRouter(prefix=\"/utils\", tags=[\"utils\"])"
+        }
+      ]
+    },
+    {
+      "key": "router_items",
+      "kind": "component",
+      "name": "app.api.routes.items:router",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/routes/items.py",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "router = APIRouter(prefix=\"/items\", tags=[\"items\"])"
+        }
+      ]
+    },
+    {
+      "key": "router_private",
+      "kind": "component",
+      "name": "app.api.routes.private:router",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/routes/private.py",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "router = APIRouter(tags=[\"private\"], prefix=\"/private\")"
+        }
+      ]
+    },
+    {
+      "key": "engine",
+      "kind": "component",
+      "name": "app.core.db:engine",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/db.py",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "engine = create_engine(str(settings.DATABASE_URL), pool_pre_ping=True)"
+        }
+      ]
+    },
+    {
+      "key": "set_database_url",
+      "kind": "setting",
+      "name": "DATABASE_URL",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            31,
+            31
+          ],
+          "text": "    DATABASE_URL: PostgresDsn"
+        },
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "class Settings(BaseSettings):"
+        }
+      ]
+    },
+    {
+      "key": "set_smtp_host",
+      "kind": "setting",
+      "name": "SMTP_HOST",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            45,
+            45
+          ],
+          "text": "    SMTP_HOST: str | None = None"
+        },
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "class Settings(BaseSettings):"
+        }
+      ]
+    },
+    {
+      "key": "set_fastapi_env",
+      "kind": "setting",
+      "name": "FASTAPI_ENV",
+      "parent": "pkg_app",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            27,
+            27
+          ],
+          "text": "    FASTAPI_ENV: Literal[\"development\"] | None = None"
+        },
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            15,
+            15
+          ],
+          "text": "class Settings(BaseSettings):"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "routes",
+      "source": "proxy",
+      "target": "backend",
+      "context": "default",
+      "label": "Host(`${DOMAIN:-localhost}`)",
+      "conditions": [],
+      "ticket": "SM10.2",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            84,
+            85
+          ],
+          "text": "      - traefik.http.routers.backend-http.rule=Host(`${DOMAIN:-localhost}`)"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "      - traefik.enable=true"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "      - traefik.http.services.backend.loadbalancer.server.port=8000"
+        },
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            11,
+            15
+          ],
+          "text": "      - --providers.docker"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      - /var/run/docker.sock:/var/run/docker.sock:ro"
+        }
+      ]
+    },
+    {
+      "family": "routes",
+      "source": "proxy",
+      "target": "adminer",
+      "context": "default",
+      "label": "Host(`adminer.${DOMAIN:-localhost}`)",
+      "conditions": [],
+      "ticket": "SM10.2",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            44,
+            45
+          ],
+          "text": "      - traefik.http.routers.adminer-http.rule=Host(`adminer.${DOMAIN:-localhost}`)"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            42,
+            42
+          ],
+          "text": "      - traefik.enable=true"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            47,
+            47
+          ],
+          "text": "      - traefik.http.services.adminer.loadbalancer.server.port=8080"
+        },
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            11,
+            15
+          ],
+          "text": "      - --providers.docker"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      - /var/run/docker.sock:/var/run/docker.sock:ro"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "backend",
+      "target": "db",
+      "context": "default",
+      "label": "DATABASE_URL",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            64,
+            64
+          ],
+          "text": "      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "backend",
+      "target": "mailpit",
+      "context": "default",
+      "label": "SMTP_HOST",
+      "note": "The override's literal \"mailpit\" replaces the base file's symbolic ${SMTP_HOST} in the merged context.",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            67,
+            67
+          ],
+          "text": "      SMTP_HOST: \"mailpit\""
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "      SMTP_HOST: ${SMTP_HOST}"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "playwright",
+      "target": "backend",
+      "context": "default",
+      "label": "PLAYWRIGHT_BASE_URL",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            90,
+            90
+          ],
+          "text": "      - PLAYWRIGHT_BASE_URL=http://backend:8000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "playwright",
+      "target": "backend",
+      "context": "default",
+      "label": "VITE_API_URL",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            91,
+            91
+          ],
+          "text": "      - VITE_API_URL=http://backend:8000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "playwright",
+      "target": "mailpit",
+      "context": "default",
+      "label": "MAILPIT_HOST",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            92,
+            92
+          ],
+          "text": "      - MAILPIT_HOST=http://mailpit:8025"
+        }
+      ]
+    },
+    {
+      "family": "starts_after",
+      "source": "adminer",
+      "target": "db",
+      "context": "default",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            36,
+            37
+          ],
+          "text": "    depends_on:"
+        }
+      ]
+    },
+    {
+      "family": "starts_after",
+      "source": "backend",
+      "target": "db",
+      "context": "default",
+      "label": "service_healthy",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            51,
+            54
+          ],
+          "text": "    depends_on:"
+        }
+      ]
+    },
+    {
+      "family": "starts_after",
+      "source": "playwright",
+      "target": "backend",
+      "context": "default",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            84,
+            85
+          ],
+          "text": "    depends_on:"
+        }
+      ]
+    },
+    {
+      "family": "starts_after",
+      "source": "playwright",
+      "target": "mailpit",
+      "context": "default",
+      "conditions": [],
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            86,
+            86
+          ],
+          "text": "      - mailpit"
+        },
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "    depends_on:"
+        }
+      ]
+    },
+    {
+      "family": "packages",
+      "source": "backend",
+      "target": "frontend_build",
+      "context": "default",
+      "label": "/app/backend/app/frontend",
+      "conditions": [],
+      "ticket": "SM10.2",
+      "cite": [
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            54,
+            54
+          ],
+          "text": "COPY --from=frontend-build /app/backend/app/frontend /app/backend/app/frontend"
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "FROM oven/bun:1 AS frontend-build"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            73,
+            75
+          ],
+          "text": "    build:"
+        }
+      ]
+    },
+    {
+      "family": "serves",
+      "source": "fastapi_app",
+      "target": "frontend_build",
+      "context": "default",
+      "label": "/",
+      "note": "FRONTEND_DIR is backend/app/frontend (literal Path arithmetic from main.py), which COPY ./backend/app maps to /app/backend/app, and COPY --from=frontend-build fills at /app/backend/app/frontend.",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/main.py",
+          "lines": [
+            36,
+            36
+          ],
+          "text": "app.frontend(\"/\", directory=FRONTEND_DIR)"
+        },
+        {
+          "path": "backend/app/main.py",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "FRONTEND_DIR = Path(__file__).parent / \"frontend\""
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            52,
+            52
+          ],
+          "text": "COPY ./backend/app /app/backend/app"
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            54,
+            54
+          ],
+          "text": "COPY --from=frontend-build /app/backend/app/frontend /app/backend/app/frontend"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "fastapi_app",
+      "target": "api_router",
+      "label": "/api/v1",
+      "note": "prefix=settings.API_V1_STR resolves to the field default; no provider in the default context sets API_V1_STR.",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/main.py",
+          "lines": [
+            35,
+            35
+          ],
+          "text": "app.include_router(api_router, prefix=settings.API_V1_STR)"
+        },
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "    API_V1_STR: str = \"/api/v1\""
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "router_login",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/main.py",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "api_router.include_router(login.router)"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "router_users",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/main.py",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "api_router.include_router(users.router)"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "router_utils",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/main.py",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "api_router.include_router(utils.router)"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "router_items",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/main.py",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "api_router.include_router(items.router)"
+        }
+      ]
+    },
+    {
+      "family": "registers",
+      "source": "api_router",
+      "target": "router_private",
+      "conditions": [
+        {
+          "kind": "environment_equals",
+          "subject": "FASTAPI_ENV",
+          "value": "development",
+          "negated": false
+        }
+      ],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/api/main.py",
+          "lines": [
+            13,
+            14
+          ],
+          "text": "if settings.FASTAPI_ENV == \"development\":"
+        },
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            27,
+            27
+          ],
+          "text": "    FASTAPI_ENV: Literal[\"development\"] | None = None"
+        }
+      ]
+    },
+    {
+      "family": "binds",
+      "source": "set_database_url",
+      "target": "backend",
+      "context": "default",
+      "label": "DATABASE_URL",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            31,
+            31
+          ],
+          "text": "    DATABASE_URL: PostgresDsn"
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            64,
+            64
+          ],
+          "text": "      DATABASE_URL: postgresql://postgres:${POSTGRES_PASSWORD:?Variable not set}@db:5432/app"
+        }
+      ]
+    },
+    {
+      "family": "binds",
+      "source": "set_smtp_host",
+      "target": "backend",
+      "context": "default",
+      "label": "SMTP_HOST",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            45,
+            45
+          ],
+          "text": "    SMTP_HOST: str | None = None"
+        },
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            67,
+            67
+          ],
+          "text": "      SMTP_HOST: \"mailpit\""
+        },
+        {
+          "path": "compose.yml",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "      SMTP_HOST: ${SMTP_HOST}"
+        }
+      ]
+    },
+    {
+      "family": "binds",
+      "source": "set_fastapi_env",
+      "target": "backend",
+      "context": "default",
+      "label": "FASTAPI_ENV",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            27,
+            27
+          ],
+          "text": "    FASTAPI_ENV: Literal[\"development\"] | None = None"
+        },
+        {
+          "path": "compose.override.yml",
+          "lines": [
+            66,
+            66
+          ],
+          "text": "      FASTAPI_ENV: \"development\""
+        }
+      ]
+    },
+    {
+      "family": "binds",
+      "source": "engine",
+      "target": "set_database_url",
+      "label": "DATABASE_URL",
+      "note": "Linked to the setting identity only; the mode=before validator is an unanalyzed transformation.",
+      "conditions": [],
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/db.py",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "engine = create_engine(str(settings.DATABASE_URL), pool_pre_ping=True)"
+        },
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            31,
+            31
+          ],
+          "text": "    DATABASE_URL: PostgresDsn"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "set_database_url",
+      "code": "unanalyzed_transformation",
+      "ticket": "SM11",
+      "cite": [
+        {
+          "path": "backend/app/core/config.py",
+          "lines": [
+            33,
+            40
+          ],
+          "text": "    @field_validator(\"DATABASE_URL\", mode=\"before\")"
+        }
+      ],
+      "note": "The field validator rewrites the value before the engine reads it; no host is claimed through it."
+    },
+    {
+      "subject": "frontend_build",
+      "code": "scripted_build_unresolved",
+      "ticket": "SM10.2",
+      "cite": [
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "RUN bun run build"
+        },
+        {
+          "path": "backend/Dockerfile",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "RUN bun install"
+        }
+      ],
+      "note": "RUN bun run build (and RUN bun install) are opaque; what they write is never inferred."
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "datastore",
+      "channel",
+      "ingress",
+      "build_step"
+    ],
+    "families": [
+      "routes",
+      "configured_endpoint",
+      "starts_after",
+      "references",
+      "registers",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "launches"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "application",
+        "name": "frontend",
+        "context": "default",
+        "reason": "There is no frontend service: the frontend is built inside the backend image and served by the app.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              55,
+              56
+            ],
+            "text": "        - path: ./frontend"
+          }
+        ]
+      },
+      {
+        "kind": "ingress",
+        "name": "443:443",
+        "context": "default",
+        "reason": "compose.deploy.yml is a separate context and is never merged into the default context.",
+        "cite": [
+          {
+            "path": "compose.deploy.yml",
+            "lines": [
+              9,
+              9
+            ],
+            "text": "      - \"443:443\""
+          }
+        ]
+      },
+      {
+        "kind": "external_endpoint",
+        "name": "User",
+        "reason": "A published port is an ingress marker; no User actor is invented.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "      - \"80:80\""
+          }
+        ]
+      },
+      {
+        "name": "localhost",
+        "reason": "Tracked .env hosts (SMTP_HOST=localhost, localhost URLs) are never read as facts.",
+        "cite": [
+          {
+            "path": ".env",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "SMTP_HOST=localhost"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "routes",
+          "configured_endpoint",
+          "calls",
+          "reads",
+          "writes",
+          "publishes",
+          "receives",
+          "binds"
+        ],
+        "source": "adminer",
+        "target": "db",
+        "reason": "Adminer's only link to db is depends_on (ordering); its environment names no address.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              36,
+              37
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes",
+          "calls",
+          "reads",
+          "writes"
+        ],
+        "source": "backend",
+        "target": "db",
+        "reason": "depends_on with service_healthy is ordering only; the configured DATABASE_URL is the only arrow.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              51,
+              54
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes",
+          "calls",
+          "reads",
+          "writes"
+        ],
+        "source": "playwright",
+        "target": "backend",
+        "reason": "depends_on is ordering only; only the configured endpoints are arrows.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              84,
+              85
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes",
+          "calls",
+          "reads",
+          "writes"
+        ],
+        "source": "playwright",
+        "target": "mailpit",
+        "reason": "depends_on is ordering only; only the configured MAILPIT_HOST is an arrow.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              86,
+              86
+            ],
+            "text": "      - mailpit"
+          },
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              84,
+              84
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "db",
+        "target": "backend",
+        "reason": "starts_after runs dependent -> prerequisite; db is the prerequisite.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              51,
+              54
+            ],
+            "text": "    depends_on:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "engine",
+        "target": "db",
+        "reason": "The engine reads the setting after a mode=before validator; no engine -> db arrow may assume the host survives.",
+        "cite": [
+          {
+            "path": "backend/app/core/db.py",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "engine = create_engine(str(settings.DATABASE_URL), pool_pre_ping=True)"
+          },
+          {
+            "path": "backend/app/core/config.py",
+            "lines": [
+              33,
+              33
+            ],
+            "text": "    @field_validator(\"DATABASE_URL\", mode=\"before\")"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "set_database_url",
+        "target": "db",
+        "reason": "The setting binds to the backend service's environment entry, not to the destination host.",
+        "cite": [
+          {
+            "path": "backend/app/core/config.py",
+            "lines": [
+              31,
+              31
+            ],
+            "text": "    DATABASE_URL: PostgresDsn"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "fastapi_app",
+        "target": "db",
+        "reason": "No code-level edge reaches the datastore in Checkpoint A (no read/write claims).",
+        "cite": [
+          {
+            "path": "backend/app/api/deps.py",
+            "lines": [
+              22,
+              22
+            ],
+            "text": "    with Session(engine) as session:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "pkg_app",
+        "target": "db",
+        "reason": "No code-level edge reaches the datastore; the package is not the compose service.",
+        "cite": [
+          {
+            "path": "backend/app/core/db.py",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "engine = create_engine(str(settings.DATABASE_URL), pool_pre_ping=True)"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes"
+        ],
+        "source": "proxy",
+        "target": "db",
+        "reason": "exposedbydefault=false and db has no traefik.enable label.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "      - --providers.docker.exposedbydefault=false"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes"
+        ],
+        "source": "proxy",
+        "target": "mailpit",
+        "reason": "exposedbydefault=false and mailpit has no traefik.enable label.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "      - --providers.docker.exposedbydefault=false"
+          }
+        ]
+      },
+      {
+        "families": [
+          "routes"
+        ],
+        "source": "proxy",
+        "target": "playwright",
+        "reason": "exposedbydefault=false and playwright has no traefik.enable label.",
+        "cite": [
+          {
+            "path": "compose.override.yml",
+            "lines": [
+              13,
+              13
+            ],
+            "text": "      - --providers.docker.exposedbydefault=false"
+          }
+        ]
+      },
+      {
+        "families": [
+          "registers"
+        ],
+        "source": "fastapi_app",
+        "target": "router_private",
+        "reason": "The private router is registered on api_router, and only when FASTAPI_ENV == \"development\".",
+        "cite": [
+          {
+            "path": "backend/app/api/main.py",
+            "lines": [
+              13,
+              14
+            ],
+            "text": "if settings.FASTAPI_ENV == \"development\":"
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "changethis",
+        "reason": "Tracked .env secret value (SECRET_KEY, FIRST_SUPERUSER_PASSWORD, POSTGRES_PASSWORD).",
+        "cite": [
+          {
+            "path": ".env",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "SECRET_KEY=changethis"
+          },
+          {
+            "path": ".env",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "FIRST_SUPERUSER_PASSWORD=changethis"
+          },
+          {
+            "path": ".env",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "POSTGRES_PASSWORD=changethis"
+          }
+        ]
+      },
+      {
+        "value": "admin@example.com",
+        "reason": "Tracked .env value of FIRST_SUPERUSER; compose keeps ${FIRST_SUPERUSER:?...}.",
+        "cite": [
+          {
+            "path": ".env",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "FIRST_SUPERUSER=admin@example.com"
+          }
+        ]
+      },
+      {
+        "value": "info@example.com",
+        "reason": "Tracked .env value of EMAILS_FROM_EMAIL; compose keeps ${EMAILS_FROM_EMAIL}.",
+        "cite": [
+          {
+            "path": ".env",
+            "lines": [
+              12,
+              12
+            ],
+            "text": "EMAILS_FROM_EMAIL=info@example.com"
+          }
+        ]
+      },
+      {
+        "value": "localhost:5432",
+        "reason": "Tracked .env DATABASE_URL host; the compose value names db and stays symbolic.",
+        "cite": [
+          {
+            "path": ".env",
+            "lines": [
+              18,
+              18
+            ],
+            "text": "DATABASE_URL=postgresql://postgres:${POSTGRES_PASSWORD}@localhost:5432/app"
+          }
+        ]
+      },
+      {
+        "value": "http://localhost:8025",
+        "reason": "Tracked frontend/.env MAILPIT_HOST; the compose value names mailpit.",
+        "cite": [
+          {
+            "path": "frontend/.env",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "MAILPIT_HOST=http://localhost:8025"
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,251 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "infrastructure-only",
+  "description": "A repository with only a Compose file of public datastore images and no source code.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "default",
+      "kind": "compose",
+      "name": "default",
+      "inputs": [
+        "compose.yml"
+      ],
+      "profiles": [],
+      "is_default": true,
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "services:"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "infrastructure-only",
+      "ticket": "SM06.0",
+      "note": "Synthetic repositories are named after their case; tests materialize the case in a directory of that name."
+    },
+    {
+      "key": "root",
+      "kind": "source_group",
+      "name": "Project files",
+      "parent": "repo",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "services:"
+        }
+      ],
+      "note": "compose.yml is the only file and it is at the root, so the root-level group is the only source group."
+    },
+    {
+      "key": "db",
+      "kind": "datastore",
+      "name": "db",
+      "context": "default",
+      "technology": "postgresql",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            2,
+            3
+          ],
+          "text": "  db:"
+        }
+      ],
+      "note": "Datastore because the image repository is exactly postgres; technology basis image_repository postgres."
+    },
+    {
+      "key": "db_port",
+      "kind": "ingress",
+      "name": "5432:5432",
+      "context": "default",
+      "parent": "db",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "      - \"5432:5432\""
+        }
+      ]
+    },
+    {
+      "key": "cache",
+      "kind": "datastore",
+      "name": "cache",
+      "context": "default",
+      "technology": "redis",
+      "ticket": "SM10.1",
+      "cite": [
+        {
+          "path": "compose.yml",
+          "lines": [
+            9,
+            10
+          ],
+          "text": "  cache:"
+        }
+      ],
+      "note": "Datastore because the image repository is exactly redis (tag 7-alpine is not part of the key)."
+    }
+  ],
+  "relations": [],
+  "coverage": [],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "source_group",
+      "application",
+      "library",
+      "component",
+      "interface",
+      "setting",
+      "datastore",
+      "channel",
+      "external_endpoint",
+      "ingress",
+      "build_step"
+    ],
+    "families": [
+      "references",
+      "imports",
+      "builds",
+      "packages",
+      "registers",
+      "serves",
+      "routes",
+      "configured_endpoint",
+      "calls",
+      "reads",
+      "writes",
+      "publishes",
+      "receives",
+      "starts_after",
+      "launches",
+      "binds"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "datastore",
+        "name": "PostgreSQL",
+        "reason": "Entities are named by the service key; the catalog label is display technology only.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "    image: postgres:16"
+          }
+        ]
+      },
+      {
+        "name": "User",
+        "reason": "No invented actor in front of a published port; the ingress entity is the port entry.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "      - \"5432:5432\""
+          }
+        ]
+      },
+      {
+        "name": "app",
+        "reason": "POSTGRES_DB names a database inside the postgres image, not an application, datastore or any other entity; there is no source code at all.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              5,
+              5
+            ],
+            "text": "      POSTGRES_DB: app"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "families": [
+          "*"
+        ],
+        "source": "db",
+        "target": "cache",
+        "reason": "No declaration connects the two services; sharing a context is not a relation.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              9,
+              9
+            ],
+            "text": "  cache:"
+          }
+        ]
+      },
+      {
+        "families": [
+          "*"
+        ],
+        "source": "cache",
+        "target": "db",
+        "reason": "No declaration connects the two services; sharing a context is not a relation.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              9,
+              9
+            ],
+            "text": "  cache:"
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "fixture-inline-secret",
+        "reason": "Inline credential value in a sensitive key; must be redacted from every text field.",
+        "cite": [
+          {
+            "path": "compose.yml",
+            "lines": [
+              6,
+              6
+            ],
+            "text": "      POSTGRES_PASSWORD: fixture-inline-secret"
+          }
+        ]
+      }
+    ]
+  }
+}

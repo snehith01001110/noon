@@ -1,0 +1,522 @@
+{
+ "schema": "atlas.architecture-vectors",
+ "schema_version": 1,
+ "vectors": [
+  {
+   "file": "valid-base.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-nfc-nfd-conditions.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-zwj-name.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-soft-hyphen.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-redacted-url.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-host-rule.json",
+   "expect": "valid"
+  },
+  {
+   "file": "bom.json",
+   "expect": "malformed_json"
+  },
+  {
+   "file": "raw-nul.json",
+   "expect": "malformed_json"
+  },
+  {
+   "file": "invalid-utf8.json",
+   "expect": "malformed_json"
+  },
+  {
+   "file": "unpaired-surrogate.json",
+   "expect": "malformed_json"
+  },
+  {
+   "file": "trailing-garbage.json",
+   "expect": "malformed_json"
+  },
+  {
+   "file": "deep-nesting.json",
+   "expect": "malformed_json"
+  },
+  {
+   "file": "float-integer.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "exponent-integer.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "negative-zero.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "leading-zero.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "too-big-integer.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "null-optional.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "duplicate-key.json",
+   "expect": "duplicate_field"
+  },
+  {
+   "file": "duplicate-key-escaped.json",
+   "expect": "duplicate_field"
+  },
+  {
+   "file": "escape-plus-sign.json",
+   "expect": "malformed_json"
+  },
+  {
+   "file": "struct-as-array.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "schema-version-2.json",
+   "expect": "unsupported_schema"
+  },
+  {
+   "file": "schema-version-2-unknown-field.json",
+   "expect": "unsupported_schema"
+  },
+  {
+   "file": "schema-name.json",
+   "expect": "unsupported_schema"
+  },
+  {
+   "file": "unknown-field.json",
+   "expect": "unknown_field"
+  },
+  {
+   "file": "unknown-nested-field.json",
+   "expect": "unknown_field"
+  },
+  {
+   "file": "missing-array.json",
+   "expect": "missing_field"
+  },
+  {
+   "file": "unknown-kind.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "wrong-type.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "too-many-proof.json",
+   "expect": "too_many"
+  },
+  {
+   "file": "id-wrong-adapter.json",
+   "expect": "invalid_identifier"
+  },
+  {
+   "file": "id-bad-character.json",
+   "expect": "invalid_identifier"
+  },
+  {
+   "file": "id-reserved-adapter.json",
+   "expect": "invalid_identifier"
+  },
+  {
+   "file": "path-padding.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "path-plus.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "path-trailing-bits.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "path-length-mod-4.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "path-dotdot.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "path-absolute.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "path-git.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "root-elsewhere.json",
+   "expect": "invalid_path"
+  },
+  {
+   "file": "text-control.json",
+   "expect": "invalid_text"
+  },
+  {
+   "file": "text-bidi.json",
+   "expect": "invalid_text"
+  },
+  {
+   "file": "text-line-separator.json",
+   "expect": "invalid_text"
+  },
+  {
+   "file": "text-leading-space.json",
+   "expect": "invalid_text"
+  },
+  {
+   "file": "text-empty-label.json",
+   "expect": "invalid_text"
+  },
+  {
+   "file": "text-too-long.json",
+   "expect": "invalid_text"
+  },
+  {
+   "file": "credential-userinfo.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-username-only.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-query.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-fragment.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-field.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-json-quoted.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-single-quoted.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "credential-interpolation-suffix.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "valid-redacted-json.json",
+   "expect": "valid"
+  },
+  {
+   "file": "credential-interpolation-default.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "valid-interpolated-required.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-redacted-default.json",
+   "expect": "valid"
+  },
+  {
+   "file": "credential-condition.json",
+   "expect": "unredacted_credential"
+  },
+  {
+   "file": "legacy-logical.json",
+   "expect": "legacy_area"
+  },
+  {
+   "file": "legacy-on-application.json",
+   "expect": "legacy_area"
+  },
+  {
+   "file": "condition-value-missing.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "condition-value-forbidden.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "unresolved-on-application.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "evidence-empty-range.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "evidence-lines-reversed.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "evidence-count-below-proof.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "unsorted-records.json",
+   "expect": "not_canonical"
+  },
+  {
+   "file": "duplicate-record.json",
+   "expect": "duplicate_identifier"
+  },
+  {
+   "file": "unsorted-owned-paths.json",
+   "expect": "not_canonical"
+  },
+  {
+   "file": "repeated-proof.json",
+   "expect": "not_canonical"
+  },
+  {
+   "file": "repeated-input.json",
+   "expect": "not_canonical"
+  },
+  {
+   "file": "adapter-twice.json",
+   "expect": "mixed_versions"
+  },
+  {
+   "file": "dangling-target.json",
+   "expect": "dangling_reference"
+  },
+  {
+   "file": "dangling-evidence.json",
+   "expect": "dangling_reference"
+  },
+  {
+   "file": "undeclared-adapter.json",
+   "expect": "dangling_reference"
+  },
+  {
+   "file": "missing-proof.json",
+   "expect": "missing_evidence"
+  },
+  {
+   "file": "missing-entity-proof.json",
+   "expect": "missing_evidence"
+  },
+  {
+   "file": "missing-context.json",
+   "expect": "missing_context"
+  },
+  {
+   "file": "context-mismatch.json",
+   "expect": "context_mismatch"
+  },
+  {
+   "file": "occurrence-foreign-context.json",
+   "expect": "context_mismatch"
+  },
+  {
+   "file": "containment-cycle.json",
+   "expect": "containment_cycle"
+  },
+  {
+   "file": "two-containers.json",
+   "expect": "multiple_containers"
+  },
+  {
+   "file": "contains-with-context.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "repository-contains-application.json",
+   "expect": "ownership_containment"
+  },
+  {
+   "file": "two-repositories.json",
+   "expect": "repository_entity"
+  },
+  {
+   "file": "incompatible-negation.json",
+   "expect": "incompatible_conditions"
+  },
+  {
+   "file": "incompatible-values.json",
+   "expect": "incompatible_conditions"
+  },
+  {
+   "file": "structure-tier-routes.json",
+   "expect": "tier_violation"
+  },
+  {
+   "file": "two-default-contexts.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "project-id-uppercase.json",
+   "expect": "invalid_identifier"
+  },
+  {
+   "file": "digest-uppercase.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "profile-version-zero.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "adapter-version-too-big.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "missing-atlas-adapter.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "technology-id-uppercase.json",
+   "expect": "invalid_identifier"
+  },
+  {
+   "file": "protocol-uppercase.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "profile-name-invalid.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "default-context-profiles.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "feature-without-slash.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "build-scope-unknown.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "environment-name-invalid.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "note-code-invalid.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "omitted-notes-early.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "unknown-tier.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "unknown-condition-field.json",
+   "expect": "unknown_field"
+  },
+  {
+   "file": "record-over-256k.json",
+   "expect": "too_large"
+  },
+  {
+   "file": "dangling-context.json",
+   "expect": "dangling_reference"
+  },
+  {
+   "file": "dangling-note-subject.json",
+   "expect": "dangling_reference"
+  },
+  {
+   "file": "dangling-instantiated-by.json",
+   "expect": "dangling_reference"
+  },
+  {
+   "file": "dangling-occurrence-parent.json",
+   "expect": "dangling_reference"
+  },
+  {
+   "file": "occurrence-parent-elsewhere.json",
+   "expect": "context_mismatch"
+  },
+  {
+   "file": "occurrence-parent-cycle.json",
+   "expect": "containment_cycle"
+  },
+  {
+   "file": "context-parent-cycle.json",
+   "expect": "containment_cycle"
+  },
+  {
+   "file": "self-containment.json",
+   "expect": "containment_cycle"
+  },
+  {
+   "file": "repository-as-member.json",
+   "expect": "ownership_containment"
+  },
+  {
+   "file": "source-group-not-covered.json",
+   "expect": "ownership_containment"
+  },
+  {
+   "file": "repository-not-root.json",
+   "expect": "repository_entity"
+  },
+  {
+   "file": "valid-path-only-evidence.json",
+   "expect": "valid"
+  },
+  {
+   "file": "valid-raw-byte-path.json",
+   "expect": "valid"
+  },
+  {
+   "file": "relation-id-mismatch.json",
+   "expect": "derived_id_mismatch"
+  },
+  {
+   "file": "evidence-id-mismatch.json",
+   "expect": "derived_id_mismatch"
+  },
+  {
+   "file": "coverage-id-mismatch.json",
+   "expect": "derived_id_mismatch"
+  },
+  {
+   "file": "occurrence-id-mismatch.json",
+   "expect": "derived_id_mismatch"
+  },
+  {
+   "file": "semantic-revision-mismatch.json",
+   "expect": "hash_mismatch"
+  },
+  {
+   "file": "publication-id-mismatch.json",
+   "expect": "hash_mismatch"
+  },
+  {
+   "file": "valid-other-envelope.json",
+   "expect": "valid"
+  }
+ ]
+}

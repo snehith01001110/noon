@@ -1,0 +1,16 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "Y29tcG9zZS55bWw",
+      "type": "file",
+      "content": "services:\n  proxy:\n    image: nginx:1.27\n    ports:\n      - \"8080:80\"\n    depends_on:\n      - api\n  api:\n    image: ghcr.io/example/api:1.0\n    environment:\n      DATABASE_URL: postgresql://db:5432/app\n    depends_on:\n      db:\n        condition: service_healthy\n  db:\n    image: postgres:16\n"
+    },
+    {
+      "path": "ZG9ja2VyLWNvbXBvc2UucHJvZC55bWw",
+      "type": "file",
+      "content": "services:\n  api:\n    image: ghcr.io/example/api:1.0\n    environment:\n      DB_HOST: db\n    ports:\n      - \"${API_PORT:-8000}:8000\"\n"
+    }
+  ]
+}

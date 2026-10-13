@@ -1,0 +1,11 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "Y29tcG9zZS55bWw",
+      "type": "file",
+      "content": "services:\n  web:\n    image: example/web:1.4\n    ports:\n      - \"8080:8080\"\n    environment:\n      CACHE_HOST: cache\n      SEARCH_URL: http://search:9200\n    networks:\n      - backend\n  cache-a:\n    image: redis:7\n    networks:\n      backend:\n        aliases:\n          - cache\n  cache-b:\n    image: redis:7\n    networks:\n      backend:\n        aliases:\n          - cache\n  search:\n    image: example/search:2\n    networks:\n      - backend\n\nnetworks:\n  backend: {}\n"
+    }
+  ]
+}

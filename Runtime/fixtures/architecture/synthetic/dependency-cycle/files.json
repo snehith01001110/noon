@@ -1,0 +1,31 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "cGFja2FnZS5qc29u",
+      "type": "file",
+      "content": "{\n  \"name\": \"cycle-root\",\n  \"private\": true,\n  \"workspaces\": [\n    \"packages/*\"\n  ]\n}\n"
+    },
+    {
+      "path": "cGFja2FnZXMvYWxwaGEvaW5kZXguanM",
+      "type": "file",
+      "content": "module.exports = { alpha: () => require('@cycle/beta').beta };\n"
+    },
+    {
+      "path": "cGFja2FnZXMvYWxwaGEvcGFja2FnZS5qc29u",
+      "type": "file",
+      "content": "{\n  \"name\": \"@cycle/alpha\",\n  \"version\": \"1.0.0\",\n  \"main\": \"index.js\",\n  \"dependencies\": {\n    \"@cycle/beta\": \"workspace:*\"\n  }\n}\n"
+    },
+    {
+      "path": "cGFja2FnZXMvYmV0YS9pbmRleC5qcw",
+      "type": "file",
+      "content": "module.exports = { beta: () => require('@cycle/alpha').alpha };\n"
+    },
+    {
+      "path": "cGFja2FnZXMvYmV0YS9wYWNrYWdlLmpzb24",
+      "type": "file",
+      "content": "{\n  \"name\": \"@cycle/beta\",\n  \"version\": \"1.0.0\",\n  \"main\": \"index.js\",\n  \"dependencies\": {\n    \"@cycle/alpha\": \"workspace:^\"\n  }\n}\n"
+    }
+  ]
+}
