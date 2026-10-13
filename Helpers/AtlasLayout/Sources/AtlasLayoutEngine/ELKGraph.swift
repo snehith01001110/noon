@@ -377,7 +377,8 @@ public enum ELKGraph {
     /// ELK can leave a self-loop's label hundreds of points from its loop. Such a label moves
     /// beside the loop: above, below, right or left of its route, at the centre and then shifted
     /// along that side. It takes the first spot clear of cards, ports, other labels and every
-    /// other edge's route. If none is clear it stays put, and the gate below refuses the layout.
+    /// other edge's route, and either inside or outside (never across) every group outline. If
+    /// none is clear it stays put, and the gate below refuses the layout.
     private static func placeStrandedSelfLoopLabels(_ labels: inout [SceneRect?], routes: [[GraphPoint]], ports: [SceneRect],
                                                     scene: ValidatedScene, grid: LeafGrid) {
         func crossesRoute(_ rect: SceneRect, except edge: Int) -> Bool {
@@ -388,6 +389,8 @@ public enum ELKGraph {
                 }
             }
         }
+        let groupFrames = scene.input.nodes.indices.filter { scene.input.nodes[$0].kind == .group }.map { grid.frames[$0] }
+        func straddlesGroup(_ rect: SceneRect) -> Bool { groupFrames.contains { $0.intersects(rect) && !$0.contains(rect) } }
         for (index, edge) in scene.input.edges.enumerated() where edge.source == edge.target {
             guard let label = labels[index], distance(label, routes[index]) > 48 else { continue }
             let xs = routes[index].map(\.x), ys = routes[index].map(\.y), gap = 4.0
@@ -404,7 +407,7 @@ public enum ELKGraph {
             let others = labels.enumerated().compactMap { $0.offset == index ? nil : $0.element }
             if let free = candidates.first(where: { candidate in
                 !grid.overlapsLeaf(candidate) && !ports.contains { $0.intersects(candidate) } && !others.contains { $0.intersects(candidate) }
-                    && !crossesRoute(candidate, except: index) && distance(candidate, routes[index]) <= 48
+                    && !crossesRoute(candidate, except: index) && !straddlesGroup(candidate) && distance(candidate, routes[index]) <= 48
             }) { labels[index] = free }
         }
     }

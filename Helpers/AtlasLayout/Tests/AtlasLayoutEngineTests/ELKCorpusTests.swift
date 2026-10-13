@@ -292,7 +292,8 @@ func mixedScene(_ seed: UInt64) -> SceneLayoutInput {
     }
     func number(_ value: Any?) -> Double { (value as! NSNumber).doubleValue }
     // Scenes where ELK strands a self-loop label far from its loop (found by review).
-    let scenes = [corpusRandomScene(166, focus: false)] + [226, 227, 392, 393, 398, 399].map { corpusDenseScene(UInt64($0)) }
+    let scenes = [corpusRandomScene(166, focus: false), corpusRandomScene(171, focus: true)]
+        + [226, 227, 392, 393, 398, 399].map { corpusDenseScene(UInt64($0)) }
     var relocated = 0, refused = 0
     for input in scenes {
         let scene = try SceneValidator.validate(input)
@@ -324,7 +325,12 @@ func mixedScene(_ seed: UInt64) -> SceneLayoutInput {
                     min(a.x, b.x) <= label.maxX && max(a.x, b.x) >= label.minX && min(a.y, b.y) <= label.maxY && max(a.y, b.y) >= label.minY
                 } }
                 #expect(!crossing, "relocated label of \(id) sits on another route")
-                #expect(!geometry.nodes.contains { $0.frame.intersects(label) || $0.ports.contains { $0.frame.intersects(label) } })
+                // Clear of cards and ports, and never across a group outline.
+                for node in geometry.nodes {
+                    let isGroup = input.nodes.first { $0.id == node.id }!.kind == .group
+                    #expect(isGroup ? (!node.frame.intersects(label) || node.frame.contains(label)) : !node.frame.intersects(label), "\(id) vs \(node.id)")
+                    #expect(!node.ports.contains { $0.frame.intersects(label) })
+                }
                 relocated += 1
             }
         } catch let error as ELKGraph.ConversionError {

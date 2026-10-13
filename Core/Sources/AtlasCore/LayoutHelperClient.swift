@@ -143,9 +143,10 @@ public final class LayoutHelperClient: SceneLayoutEngine, @unchecked Sendable {
             do {
                 status = try process.readLine(limit: LayoutHelperProtocol.maxHeaderBytes, until: limit)
             } catch HelperProcess.Failure.exited where hook == nil && process.completedExchanges > 0 && !process.receivedOutputThisExchange {
-                // A helper reused from earlier requests died just before this one: it accepted the
-                // bytes and closed without a single byte of reply. Layout has no side effects, so
-                // one fresh helper retries it (a fresh helper's own failure is reported as-is).
+                // A helper reused from earlier requests closed without a single byte of reply: it
+                // died just before or while handling this request (including a crash this input
+                // caused). Layout has no side effects, so one fresh helper retries it; a fresh
+                // helper's own failure is reported as-is, so a repeatable crash still surfaces.
                 // Requests carrying a test hook break the helper on purpose and are never retried.
                 discardHelper()
                 helper = try HelperProcess(configuration: configuration)

@@ -331,7 +331,7 @@ Confirmed findings:
 - **Major:**
   - Deferred group ports failed with "no room" whenever ELK had already spread
     connected ports along the same side: 5.3% of the reviewer's focus scenes.
-  - JIT memory was understated: 1.1–1.4 GiB when one helper reruns dense scenes.
+  - JIT memory was understated: 1.1–1.35 GiB when one helper reruns dense scenes.
 - **Minor:**
   - Close-on-exec on the child pipe ends broke the helper when the host's fd 0 was
     closed (a regression from round one).
@@ -440,8 +440,8 @@ Repairs:
   - `bench-nojit.json` was re-measured from current source, with a copy signed
     like production minus the entitlement. The 30-system fixture's p95 is
     228.6 ms (`right`) and 231.6 ms (`down`).
-  - The speedup is now stated per size: 3–6× at 30–100 nodes, 5–12× warm on the
-    fixtures, 9–15× dense.
+  - The speedup is now stated per size: 3–6× at 30–100 nodes, about 6–14× warm on the
+    fixtures (p50; 3–11× at p95), 9–15× dense.
   - MiB to GiB conversions use 1024.
   - "N passed" now excludes the pre-existing skip, in the SM01 and SM02 handoffs,
     the worktable and the log.
@@ -461,3 +461,32 @@ Repairs:
   - 10 embedded client tests passed (`embedded-helper-tests.log`);
   - app SHA-256 `f7db577e…6a3e`; helper `4eae00a0…20ba`;
   - not launched.
+
+## Confirmation review and integration
+
+A fresh no-context reviewer checked `6730146` (and the docs commit `1e2eb3a`).
+Verdict: **PASS**, with no blocker, major or minor defects.
+- Mutation check: with the retry disabled, the retry test fails.
+- A 332-scene relocation sweep: 7 labels relocated, all clear of routes, labels,
+  cards and ports; 1 scene refused.
+
+Its four nits were fixed before integration:
+- The warm speedup is now "about 6–14× at p50 (3–11× at p95)".
+- The reused-heap figure is "1.1–1.35 GiB" throughout.
+- The retry comment now covers a crash on this input: retried once, then reported.
+- Relocated labels may no longer straddle a group outline. The stranded-label test
+  adds the reviewer's `corpusRandomScene(171, focus: true)` case: 4 relocated,
+  1 refused.
+
+Final checks on the integrated source:
+- Helper suite: 16 passed (`helper-final-test.log`).
+- Private Debug app rebuilt: exit 0; strict deep codesign exit 0; helper
+  entitlement exactly `allow-jit`. App SHA-256 `c0f508bc…cece5`, helper
+  `1846653f…debeb`.
+- **Full Core suite against the embedded helper and embedded runtime:** 161 tests,
+  160 passed and 1 pre-existing skip (`core-final-embedded.log`).
+- The app was not launched.
+
+Model: Claude Opus 5.5 / high (session metadata; the user reselected Opus 5.5
+mid-ticket). Matches the plan tag. All reviews ran in fresh no-context Opus
+subagents.

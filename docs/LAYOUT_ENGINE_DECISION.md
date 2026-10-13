@@ -113,7 +113,7 @@ Embedded production helper (hardened runtime, `allow-jit`), Apple Silicon, macOS
 | 200/600 | 5.3 s | 728–887 MiB | over 60 s (deadline) | — |
 
 Repeated dense layouts in one helper grow its heap further: the review measured
-1.1–1.4 GiB after repeated 100/300 and 200/600 scenes.
+1.1–1.35 GiB after repeated 100/300 and 200/600 scenes.
 
 **JIT: adopted.**
 - The plan's rule was to adopt `com.apple.security.cs.allow-jit` if the 30-system
@@ -141,8 +141,8 @@ Repeated dense layouts in one helper grow its heap further: the review measured
   native engine lays the scene out.
 - **The tradeoff is the user's to override:** a transient helper heap of up to
   about 0.87 GiB per dense layout, in exchange for faster maps. The measured
-  speedup is about 3–6× at 30–100 nodes (cold start included), 5–12× warm on the
-  fixtures, and 9–15× on dense 50/150–100/300 scenes.
+  speedup is about 3–6× at 30–100 nodes (cold start included), about 6–14× warm on the
+  fixtures at p50 (3–11× at p95), and 9–15× on dense 50/150–100/300 scenes.
 
 ## Determinism
 

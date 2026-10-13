@@ -364,7 +364,17 @@ produces valid geometry for the four scene fixtures. `swift test` passes.
 **Review focus:** bin tables are the only sizes; no `Dictionary` order leaks;
 validator bounds are enforced before allocation.
 
-#### SM02 — Layout helper: ELK in JavaScriptCore, embedding, measurements, decision
+#### SM02 — Layout helper: ELK in JavaScriptCore, embedding, measurements, decision — **complete**
+
+Delivered October 12 ([handoff](SM02_LAYOUT_HELPER_HANDOFF.md),
+[decision](LAYOUT_ENGINE_DECISION.md)):
+- **Engine:** ELK in the signed `atlas-layout` helper, with `allow-jit` on the
+  helper only. `FallbackSceneLayout` lays out natively per scene when ELK cannot.
+- **Directions:** overviews use `down`; layer spacing is 40.
+- **Coverage:** every overview tested, and about 81–85% of adversarial focus
+  scenes, lay out with ELK. The rest hit ELK 0.12 bugs and use the native engine.
+
+The original contract follows.
 
 **Result:** a signed `atlas-layout` helper lays out the SM01 fixtures
 deterministically, survives kill/restart without touching sessions, is embedded
