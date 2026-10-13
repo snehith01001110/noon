@@ -167,6 +167,26 @@ Producers and oracles share these naming rules:
   - **Virtual manifest:** a manifest with no `[package]` is only a context.
 - **Xcode target:** the target name. SwiftPM targets and products use their
   declared names.
+- **Xcode project:** an `xcode` context named by the `.xcodeproj` (without the
+  extension), with the `project.pbxproj` as its input.
+  - **Targets:** unhomed entities that occur in the project context.
+    - An application, tool, extension or XPC service is an `application`.
+    - A unit or UI test bundle is a `component`.
+    - Any other product type is a `library`.
+    - Aggregate and legacy targets are `build_step`s.
+  - **Ownership:** a target owns its synchronized folders.
+  - **Script phases:** a shell script phase is a `build_step` under its target.
+    It is named by the phase name, or `Run Script` when unnamed, with
+    `scripted_build_unresolved`. Its declared outputs are in `detail`.
+  - **References:**
+    - A target references the local Swift package whose product it uses. Xcode
+      omits `package` for local products, so the product name selects the one
+      local package that declares it.
+    - `PBXTargetDependency` gives target-to-target references.
+- **SwiftPM manifest:** only a literal `let package = Package(…)` is read.
+  - A computed name declares the package by its directory, with a
+    `manifest_unresolved` note on it.
+  - Computed targets, products or dependencies are withheld and also noted.
 - **Script (`build_step`):** `script <name>` for a `package.json` script, or the
   phase name for an Xcode run-script phase.
   `unresolved` is `scripted_build_unresolved`. `detail` is the redacted command.

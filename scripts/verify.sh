@@ -29,7 +29,7 @@ python3 scripts/test_inspection_shutdown.py
 python3 scripts/test_architecture_worker.py
 python3 scripts/test_architecture_protocol.py
 # Synthetic oracle cases always; corpus cases need --corpus (see docs/SM06_0_SOURCE_GROUPS_HANDOFF.md).
-python3 scripts/run_architecture_oracles.py --ticket SM06.2
+python3 scripts/run_architecture_oracles.py --ticket SM06.3
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py
 python3 scripts/test_graph.py

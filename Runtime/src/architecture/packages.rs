@@ -553,6 +553,33 @@ impl<'a> Builder<'a> {
         true
     }
 
+    /// A note about one declared record.
+    pub(super) fn note_about(
+        &mut self,
+        adapter: &'static str,
+        code: &str,
+        message: String,
+        path: Option<&[u8]>,
+        subject: &str,
+    ) {
+        self.note(adapter, code, message, path);
+        if let Some(note) = self.out.notes.get_mut(adapter).and_then(|n| n.last_mut()) {
+            note.subject_id = Some(subject.to_owned());
+        }
+    }
+
+    /// Sets an accepted entity's `detail` (1–256 bytes of display text).
+    pub(super) fn detail(&mut self, id: &str, detail: &str) {
+        let value = text(detail, 256, "");
+        if value.is_empty() {
+            return;
+        }
+        if let Some(entity) = self.out.entities.iter_mut().rev().find(|e| e.id == id) {
+            self.bytes += value.len() + 16;
+            entity.detail = Some(value);
+        }
+    }
+
     pub(super) fn note(
         &mut self,
         adapter: &'static str,
@@ -884,18 +911,28 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     let npm = Npm::read(&mut b);
     let python = Python::read(&mut b);
     let cargo = super::cargo::Cargo::read(&mut b);
+    let swiftpm = super::swift::SwiftPm::read(&mut b);
+    let xcode = super::swift::Xcode::read(&mut b);
     npm.packages(&mut b);
     python.packages(&mut b);
     cargo.packages(&mut b);
+    swiftpm.packages(&mut b);
+    xcode.targets(&mut b);
     cargo.binaries(&mut b);
+    swiftpm.targets(&mut b);
     npm.references(&mut b);
     python.references(&mut b);
     cargo.references(&mut b);
+    swiftpm.references(&mut b);
+    xcode.references(&mut b, &swiftpm);
     npm.scripts(&mut b);
+    xcode.phases(&mut b);
     for (adapter, present) in [
         ("npm", !npm.packages.is_empty()),
         ("python", !python.projects.is_empty()),
         ("cargo", cargo.present()),
+        ("swiftpm", swiftpm.present()),
+        ("xcode", xcode.present()),
     ] {
         if present || b.out.notes.contains_key(adapter) {
             let declared = b

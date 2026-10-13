@@ -147,10 +147,10 @@ fn member_scope(node: Node<'_>) -> (bool, bool) {
 pub fn supported(raw: &[u8]) -> bool {
     raw.ends_with(b".swift") || raw.ends_with(b".xcodeproj/project.pbxproj")
 }
-fn text<'a>(node: Node<'_>, source: &'a [u8]) -> &'a str {
+pub(crate) fn text<'a>(node: Node<'_>, source: &'a [u8]) -> &'a str {
     std::str::from_utf8(&source[node.byte_range()]).unwrap_or("")
 }
-fn children(node: Node<'_>) -> Vec<Node<'_>> {
+pub(crate) fn children(node: Node<'_>) -> Vec<Node<'_>> {
     let mut cursor = node.walk();
     node.named_children(&mut cursor).collect()
 }
@@ -161,7 +161,7 @@ fn location(node: Node<'_>) -> Location {
         column: p.column + 1,
     }
 }
-fn string(node: Node<'_>, source: &[u8]) -> Option<String> {
+pub(crate) fn string(node: Node<'_>, source: &[u8]) -> Option<String> {
     if node.kind() != "line_string_literal" {
         return None;
     }
@@ -171,7 +171,7 @@ fn string(node: Node<'_>, source: &[u8]) -> Option<String> {
     }
     Some(value.strip_prefix('"')?.strip_suffix('"')?.into())
 }
-fn args<'a>(node: Node<'a>, source: &[u8]) -> Option<BTreeMap<String, Node<'a>>> {
+pub(crate) fn args<'a>(node: Node<'a>, source: &[u8]) -> Option<BTreeMap<String, Node<'a>>> {
     let suffix = children(node)
         .into_iter()
         .find(|n| n.kind() == "call_suffix")?;

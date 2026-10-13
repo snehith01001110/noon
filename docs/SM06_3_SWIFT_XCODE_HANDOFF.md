@@ -1,0 +1,127 @@
+# SM06.3 — SwiftPM and Xcode declarations — October 13, 2026
+
+Result: the structure tier now declares SwiftPM packages and their targets, and
+Xcode projects with their targets, script phases and local package references.
+Every corpus and synthetic oracle case that this volume can hold passes at SM06.3.
+The Swift validator accepts every published corpus document.
+Ticket: [execution plan §SM06.3](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md).
+
+Model: Claude Opus 5.5 / xhigh, Ultracode off; matches the plan's Opus high+ tag.
+
+Branch `sm06-3-swift` is built on SM06.2 (`4ccd3ee`, under review at the time of
+writing). It is developed in the worktree `build/sm06-3-worktree`.
+
+## Source
+
+**`Runtime/src/architecture/swift.rs`:** two adapters. Nothing is executed or
+built.
+
+- **`swiftpm` reads `Package.swift` as a literal subset with the existing Swift
+  grammar** (a 1 s budget per file and 10 s in total).
+  - **The manifest:** `let package = Package(name:, products:, dependencies:,
+    targets:)`.
+  - **The package:** an unhomed entity that owns its directory.
+    - Kind: an `application` when all declared products are executables. With no
+      products, it is an application when every non-test target is executable.
+      Otherwise it is a `library`.
+  - **Targets:**
+    - Each target (`.target`, `.executableTarget`, `.testTarget`, `.systemLibrary`,
+      `.binaryTarget`, `.plugin` or `.macro`) is a `component` under its package.
+    - A target owns its literal `path` or SwiftPM's default
+      (`Sources|Tests|Plugins/<name>`) inside the package.
+    - Its citation is the target call.
+  - **References:** `.package(path:)` to a manifest in the repository.
+  - **Withheld parts:** anything outside the literal subset is withheld. The
+    package then gets a `manifest_unresolved` note on it that lists why. That
+    covers other top-level code, computed names, products, dependencies or
+    targets, invalid UTF-8 and parse errors. A computed name declares the
+    package by its directory.
+- **`xcode` reads `project.pbxproj` with the existing bounded OpenStep parser.**
+  - **The project:** an `xcode` context, named by the `.xcodeproj`.
+  - **Targets:** unhomed entities that occur in the project context.
+    - Kind, from the product type: application, tool, extension or XPC service →
+      `application`; unit or UI test bundle → `component`; otherwise `library`.
+    - Aggregate and legacy targets are `build_step` with
+      `scripted_build_unresolved`.
+    - A target owns its synchronized root folders, using the existing group walk.
+  - **Script phases:** each shell script phase is a `build_step` under its target
+    with `scripted_build_unresolved`. Its declared outputs are in `detail`, and
+    its citation is the phase object. Script text is never published.
+  - **References:**
+    - Local Swift package products. Xcode omits `package` for local products, so
+      the product name selects the one local package that declares it.
+    - `PBXTargetDependency` between targets.
+    - Each cites the object that declares it.
+
+**`swift_modules.rs`:**
+- `pbxproj()` parses a whole project and records the byte span of each object
+  for citations. The node limit is 400k and the token limit 1 MiB; a script
+  phase can exceed the graph parser's 4 KiB token limit.
+- `locations()` exposes the existing group walk.
+- The graph indexer's own limits and behavior are unchanged.
+
+**`swift_index.rs`:** the grammar helpers (`text`, `children`, `string`, `args`)
+are now `pub(crate)`.
+
+**`packages.rs`:**
+- Adds `note_about`, a note with `subject_id`, and `detail`.
+- Phase order: all packages and targets, then Cargo binaries and SwiftPM targets,
+  then every adapter's references, then npm scripts and Xcode script phases.
+
+**`worker.rs`:** `swiftpm` and `xcode` coverage records and adapter versions.
+
+**Fixture README:** the Xcode project, target and phase conventions, and the
+SwiftPM rule for unresolved manifests.
+
+**`scripts/run_architecture_oracles.py`:** `--dump DIR` writes each published
+document, for example for the Swift validator.
+
+## Checks
+
+| Check | Result |
+| --- | --- |
+| `cargo test` | 204 passed |
+| `cargo clippy -D warnings`, `cargo fmt --check` | Clean |
+| New tests | `swift_and_xcode_declarations_follow_the_oracle_conventions`, `hostile_swift_and_xcode_inputs_stay_fast_and_valid` (2.2 s debug) |
+| Oracle runner, `--ticket SM06.3 --corpus …` | 17 passed, 0 failed, 1 skipped (`raw-paths`: APFS) |
+| Oracle runner, synthetic only (`verify.sh` now runs `--ticket SM06.3`) | 10 passed, 8 skipped (corpus) |
+| Swift validator on all 17 published corpus documents (`--dump`, then `ATLAS_ARCH_DIFF_DIR=… swift test --filter architectureDifferentialCodesWhenRequested`) | All `valid` |
+| Live suites, `test_architecture_worker.py` and `test_architecture_protocol.py` | OK |
+
+**Conventions test.** It publishes and validates a fixture made from Atlas's own
+project and packages, plus a synthetic project and two extra manifests. It covers:
+- **Atlas's project:**
+  - both script phases, "Build and embed Atlas runtime" and the post-SM02
+    "Build and embed layout helper", as opaque steps under `atlas` with declared
+    outputs;
+  - `atlas` → AtlasCore and AtlasTerminal through product names;
+  - Terminal → Core and SwiftTerm.
+- **SwiftPM:** target ownership (`Core/Sources/AtlasCore`) and a byte-exact
+  target citation.
+- **Manifests:** a computed manifest (declared by its directory, with a note) and
+  an executable-only package.
+- **Synthetic project:** a test target as a `component` with a target
+  dependency, an explicit `package` field, synchronized-folder ownership and an
+  unnamed `Run Script` phase.
+
+**Hostile test.** It covers:
+- an invalid project (a note);
+- a cyclic group with a 600 KB script and a nameless target;
+- 5,000 targets;
+- a 5,000-deep parenthesized name;
+- an invalid UTF-8 manifest.
+
+## Limits
+
+- **SwiftPM:**
+  - `Package@swift-*.swift` variants are not read; only `Package.swift` is.
+  - Target-to-target dependencies inside a package are not relations (SM15
+    depth).
+- **Xcode:**
+  - Targets without synchronized folders own no paths. Classic per-file source
+    phases are not turned into ownership.
+  - A project that sets `projectDirPath` owns nothing and resolves no local
+    packages.
+  - Remote package references are not relations.
+- **Script phases:** they never publish their script text. Their output
+  bindings stay unresolved for SM15.
