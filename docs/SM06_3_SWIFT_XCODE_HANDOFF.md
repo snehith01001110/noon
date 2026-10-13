@@ -142,6 +142,19 @@ New test: `xcode_duplicates_and_product_scans_stay_valid_and_fast`. It covers:
 - a 1 MiB project with 9,000 references and about 140,000 product uses, which
   publishes in about 0.3 s in debug.
 
+**Confirmation** (the same reviewer, short, release build of `5da4811`): **PASS,
+no majors.**
+
+| Probe | Before | After |
+| --- | --- | --- |
+| `dup_target` | All declarations dropped | Valid, one occurrence |
+| `product_scan_1` | 42.9 s | 0.3 s |
+| `product_scan_3` | Timed out at 120 s | 0.4 s, valid |
+| `shared_phase_1` | 14.6 s | 1.6 s, valid |
+| `shared_phase_3` | Not run | 3.3 s, valid; entity budget noted |
+
+The realistic Xcode 16 probe gives the same facts as before.
+
 After the repairs:
 - `cargo test`: 207 passed; clippy and fmt clean.
 - The live suites pass.
