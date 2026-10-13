@@ -41,8 +41,36 @@ Verify the whole app with `codesign --verify --deep --strict --all-architectures
 Inspect the app and runtime signatures for Developer ID authority, matching team,
 hardened runtime and secure timestamps. Inspect entitlements in XML using
 `codesign -d --entitlements - --xml <app>`: `get-task-allow` must not be true.
-Check both Mach-O executables with `lipo -archs`, the bundle minimum OS/version,
-and the embedded runtime with disposable fixture data. Compilation/signature
+Check all three Mach-O executables (`Atlas`, `atlas-runtime` and `atlas-layout` in
+`Contents/MacOS`) with `lipo -archs`. Check the bundle minimum OS/version, and run
+the embedded runtime with disposable fixture data.
+
+The layout helper `atlas-layout` (systems map, [SM02 handoff](SM02_LAYOUT_HELPER_HANDOFF.md))
+is built by the second Run Script phase (`scripts/build-layout-helper.sh`). That phase
+strips build-machine rpaths and signs the helper with the selected identity, the
+hardened runtime and **only** `com.apple.security.cs.allow-jit`, from
+`Helpers/AtlasLayout/atlas-layout.entitlements` (see
+[the engine decision](LAYOUT_ENGINE_DECISION.md)). Verify the following:
+
+- `codesign -dvv Contents/MacOS/atlas-layout` shows the Developer ID Application
+  authority and the same team as the app, plus `flags=…runtime` and a secure
+  `Timestamp=` (notarization requires all three on every nested executable).
+- `codesign -d --entitlements - --xml Contents/MacOS/atlas-layout` lists exactly
+  `com.apple.security.cs.allow-jit` = true. The app and `atlas-runtime` must still
+  show no entitlements.
+- `otool -l Contents/MacOS/atlas-layout` lists only the `/usr/lib/swift` and
+  `@loader_path` rpaths.
+- `Contents/Resources/elk/` contains `elk.bundled.js` with SHA-256
+  `1222e44f953ce7746af23801e723708f8e6f436b8b377a6a5fc7552f34a307b3` (the helper
+  refuses any other file), plus `LICENSE.md` (EPL-2.0) and `NOTICE.md`.
+  `NOTICE.md` records the bundle's copyright lines, the source and the
+  secondary-license statement.
+- With fixture input only, run
+  `ATLAS_LAYOUT_HELPER=<app>/Contents/MacOS/atlas-layout
+  ATLAS_LAYOUT_ELK=<app>/Contents/Resources/elk/elk.bundled.js swift test --package-path Core
+  --filter LayoutHelperClientTests` against the extracted app. It must pass.
+
+Compilation/signature
 verification does not establish notarization or app UI acceptance.
 
 Use `ditto -c -k --sequesterRsrc --keepParent <app> <zip>` to package. Extract to a

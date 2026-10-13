@@ -27,7 +27,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - Delivered: AtlasCore `SceneLayoutInput`/`SceneGeometry` v1, the v1 bins, strict
     UTF-8 decoders, byte-order canonical JSON and digest, the input/geometry validator,
     the FastAPI/synthetic/hostile fixtures and the `NativeSceneLayout` reference engine.
-  - Checks: 22 scene tests; full Core run 151 passed; the cross-process
+  - Checks: 22 scene tests; full Core run 151 tests (150 passed, 1 pre-existing skip); the cross-process
     canonical-bytes check (added to `verify.sh`) passed; private native Debug build
     and strict codesign passed.
   - Review: fresh no-context Opus 5.5 / high workflow (48 agents) found no blockers.

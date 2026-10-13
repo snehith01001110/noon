@@ -101,7 +101,8 @@ Deliberate choices beyond the plan text:
 Evidence is under `build/SM01/`.
 
 - Before review: `swift test --package-path Core --filter SceneLayoutTests`, 15 tests, exit 0.
-- Full Core run, exit 0, 144 tests passed (129 existing + 15 new), log
+- Full Core run, exit 0: 144 tests, 143 passed plus 1 pre-existing archive-gated skip
+  (15 of them new), log
   `build/SM01/core-swift-test.log`:
   `ATLAS_TEST_TMPDIR=$PWD/build/test-fixtures ATLAS_RUNTIME=$PWD/Runtime/target/debug/atlas-runtime swift test --package-path Core`.
   The existing `legacyRuntimeGroupingDoesNotImplyDeclaredRoleSupport` skipped
@@ -179,7 +180,7 @@ critic added two minor findings. Every confirmed finding was repaired; none was 
 
 Six regression tests cover the repairs; the suite is now 21 tests. Repaired checks:
 - `swift test --filter SceneLayoutTests`: 21 passed.
-- Full Core run: **150 passed**, exit 0 (`build/SM01/core-swift-test-repair.log`),
+- Full Core run: **150 tests (149 passed, 1 pre-existing skip)**, exit 0 (`build/SM01/core-swift-test-repair.log`),
   with the same unrelated skip as before.
 - `scripts/test_scene_canonical.sh`: exit 0.
 - Native Debug rebuild exit 0 (`build/SM01/native-build-repair.log`); strict
@@ -228,7 +229,7 @@ with too many ports on one side. The capacity rule now rejects those scenes at i
 
 Final checks on the integrated source:
 - `SceneLayoutTests`: 22 passed.
-- Full Core run: **151 passed**, exit 0 (`build/SM01/core-swift-test-repair2.log`).
+- Full Core run: **151 tests (150 passed, 1 pre-existing skip)**, exit 0 (`build/SM01/core-swift-test-repair2.log`).
   The same unrelated archive-gated skip applies.
 - `scripts/test_scene_canonical.sh`: exit 0.
 - Native Debug build exit 0 (`build/SM01/native-build-repair2.log`); strict

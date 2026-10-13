@@ -529,5 +529,5 @@ Release follow-up: one real live-session/restart check passed against the exact 
 - 2026-10-12 — SM01 implemented after the user said to begin working. The model check matched: Opus 5.5 / high.
   - Scope: scene contract, bins, strict decoders, canonical JSON and digest, validator, fixtures, native reference engine, cross-process check.
   - Review: fresh Opus review workflow (48 agents), no blockers. All 16 findings were repaired. The repair review (14 agents) and the final delta review (PASS) produced further findings, all fixed.
-  - Checks: Core 151 passed; canonical script passed; private Debug build and codesign passed.
+  - Checks: Core 151 tests (150 passed, 1 pre-existing skip); canonical script passed; private Debug build and codesign passed.
   - Integration: merged to local main as `a7d1305`. No app launch, push or publication.
