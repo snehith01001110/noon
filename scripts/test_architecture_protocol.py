@@ -9,6 +9,7 @@ import copy
 import hashlib
 import json
 import os
+import shutil
 import subprocess
 import time
 import unittest
@@ -99,6 +100,17 @@ class ArchitectureProtocolTests(unittest.TestCase):
         self.assertEqual(restored['structure']['publication_id'], header['publication_id'])
         # A new run after restart continues the generation sequence.
         self.assertEqual(self.client.call('project.architecture.refresh', {'id': self.project})['generation'], 2)
+
+    def test_cold_warm_and_wiped_cache_runs_publish_the_same_identity(self):
+        identities = []
+        for wipe in (False, False, True):
+            if wipe:
+                shutil.rmtree(self.directory / 'architecture-v1' / self.project / 'cache', ignore_errors=True)
+            before = self.read().get('structure', {}).get('generation', 0)
+            self.client.call('project.architecture.refresh', {'id': self.project})
+            state = self.wait_read(lambda s: s.get('structure', {}).get('generation', 0) > before and s['job']['state'] == 'idle', message='publication')
+            identities.append(state['structure']['publication_id'])
+        self.assertEqual(len(set(identities)), 1, identities)
 
     def test_refresh_storms_coalesce(self):
         replies = [self.client.call('project.architecture.refresh', {'id': self.project}) for _ in range(20)]
