@@ -133,4 +133,31 @@ Repairs:
   - Restored projects aren't listed until refreshed.
   - A failed second `watch()` retires off the loop.
 
+**Confirmation round 1** (`ffa4927`) confirmed all five majors fixed and found
+one more major.
+
+- **The major:** `git check-ignore` fails a whole batch on any path inside a
+  submodule. Writes inside a submodule, its ignored output included, restarted
+  the map every few seconds.
+- **The repair:** paths below a nested repository (a parent directory holding
+  `.git`) are not changes and are never asked about, matching the inventory,
+  which never looks inside gitlinks.
+  - The roots are learned and silenced in the callback.
+  - A root counts again once its `.git` is gone.
+  - An index or HEAD change clears the learned roots.
+- **Minors fixed:**
+  - A worker that fails to start sets `finished`, so pacing holds the retry.
+  - A rules epoch drops classification answers computed across a rule change.
+  - A `.gitignore` inside an ignored or nested directory is no longer a rule
+    change.
+- **New tests:**
+  - The submodule case in the Rust classifier test.
+  - A live test: 3 s of writes inside a submodule beside an ignored top-level
+    log cause no run, and an edit outside refreshes.
+- **Checks rerun:**
+  - The live refresh suite (6 tests, three passes in a row).
+  - Rust 248, clippy, and the worker, protocol and task-context suites.
+  - This round changed only `watch.rs` and one `jobs.rs` error path, so the
+    earlier app, Core and runtime results still apply.
+
 CONFIRMATION_PENDING

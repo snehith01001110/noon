@@ -60,6 +60,12 @@ struct State {
     lost: bool,
     /// Directories ignored by repository-local rules that hold no tracked file.
     ignored_dirs: BTreeSet<Vec<u8>>,
+    /// Roots of nested repositories (submodules, untracked repositories). The
+    /// inventory never looks inside them, so nothing below one is a change.
+    nested_dirs: BTreeSet<Vec<u8>>,
+    /// Bumped whenever ignore rules or the tracked set may have changed; answers
+    /// computed before a bump are discarded.
+    epoch: u64,
     /// Exact path → ignored.
     cache: HashMap<Vec<u8>, bool>,
     pending: BTreeSet<Vec<u8>>,
@@ -81,6 +87,8 @@ impl State {
     fn forget_rules(&mut self) {
         self.cache.clear();
         self.ignored_dirs.clear();
+        self.nested_dirs.clear();
+        self.epoch += 1;
     }
 }
 
@@ -131,13 +139,46 @@ pub struct Watch {
     shared: Arc<Shared>,
 }
 
-fn under_ignored(ignored: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
-    !ignored.is_empty()
-        && (raw
+/// Whether one of `raw`'s parent directories is in `set`.
+fn below_any(set: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
+    !set.is_empty()
+        && raw
             .iter()
             .enumerate()
-            .any(|(i, b)| *b == b'/' && ignored.contains(&raw[..i]))
-            || ignored.contains(raw))
+            .any(|(i, b)| *b == b'/' && set.contains(&raw[..i]))
+}
+
+fn under_ignored(ignored: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
+    below_any(ignored, raw) || ignored.contains(raw)
+}
+
+/// The nested repository `raw` is inside (a parent directory holding `.git`),
+/// memoizing both answers per batch.
+fn nested_root(
+    root: &Path,
+    raw: &[u8],
+    nested: &mut BTreeSet<Vec<u8>>,
+    plain: &mut BTreeSet<Vec<u8>>,
+) -> bool {
+    for (i, b) in raw.iter().enumerate() {
+        if *b != b'/' {
+            continue;
+        }
+        let parent = &raw[..i];
+        if nested.contains(parent) {
+            return true;
+        }
+        if plain.contains(parent) {
+            continue;
+        }
+        let marker = root.join(std::ffi::OsStr::from_bytes(parent)).join(".git");
+        if std::fs::symlink_metadata(marker).is_ok() {
+            nested.insert(parent.to_vec());
+            return true;
+        }
+        plain.insert(parent.to_vec());
+    }
+    false
 }
 
 fn under(directory: &[u8], path: &[u8]) -> bool {
@@ -203,12 +244,18 @@ fn observe(shared: &Shared, places: &Places, result: notify::Result<Event>) {
         if raw.is_empty() || raw == b".git" || raw.starts_with(b".git/") {
             continue;
         }
+        if under_ignored(&state.ignored_dirs, raw) || below_any(&state.nested_dirs, raw) {
+            continue;
+        }
+        // A nested repository's root goes to the classifier, which checks its `.git`.
+        if state.nested_dirs.contains(raw) {
+            state.pending.insert(raw.to_vec());
+            queued = true;
+            continue;
+        }
         if file_name(raw) == b".gitignore" {
             state.forget_rules();
             state.mark();
-            continue;
-        }
-        if under_ignored(&state.ignored_dirs, raw) {
             continue;
         }
         match state.cache.get(raw) {
@@ -325,7 +372,7 @@ fn classifier(shared: Arc<Shared>, places: Places) {
         }
         // Coalesce a burst into one Git call.
         std::thread::sleep(DEBOUNCE);
-        let (batch, overflow) = {
+        let (batch, overflow, epoch, known) = {
             let mut state = shared.lock();
             if state.stopped {
                 return;
@@ -333,12 +380,64 @@ fn classifier(shared: Arc<Shared>, places: Places) {
             (
                 std::mem::take(&mut state.pending),
                 std::mem::take(&mut state.overflow),
+                state.epoch,
+                state.nested_dirs.clone(),
             )
         };
+        // Paths inside nested repositories are not changes and are never asked
+        // about (check-ignore refuses them). A known root whose `.git` is gone is
+        // forgotten.
+        let mut nested = known.clone();
+        let mut plain = BTreeSet::new();
+        let gone: Vec<Vec<u8>> = batch
+            .iter()
+            .filter(|p| known.contains(*p))
+            .filter(|p| {
+                std::fs::symlink_metadata(
+                    places
+                        .root
+                        .join(std::ffi::OsStr::from_bytes(p))
+                        .join(".git"),
+                )
+                .is_err()
+            })
+            .cloned()
+            .collect();
+        for root in &gone {
+            nested.remove(root);
+        }
+        let inside: Vec<bool> = batch
+            .iter()
+            .map(|p| nested_root(&places.root, p, &mut nested, &mut plain))
+            .collect();
+        // A nested root itself counts only once its `.git` is gone (above).
+        let batch: BTreeSet<Vec<u8>> = batch
+            .into_iter()
+            .zip(inside)
+            .filter(|(p, inside)| !inside && !nested.contains(p))
+            .map(|(p, _)| p)
+            .collect();
         let (asked, rest) = query(&batch);
-        let result = classify(&places, &asked);
+        let result = if asked.is_empty() {
+            Ok((BTreeSet::new(), vec![]))
+        } else {
+            classify(&places, &asked)
+        };
         let mut state = shared.lock();
         state.classifying = false;
+        for root in &gone {
+            state.nested_dirs.remove(root);
+        }
+        if state.epoch != epoch {
+            // The rules changed meanwhile (already counted as a change): drop
+            // these answers; the paths are asked again when next seen.
+            continue;
+        }
+        for root in nested {
+            if state.nested_dirs.len() < MAX_IGNORED_DIRS {
+                state.nested_dirs.insert(root);
+            }
+        }
         match result {
             Ok((ignored, learned)) => {
                 if state.cache.len() + batch.len() > MAX_CACHE {
@@ -605,10 +704,54 @@ mod tests {
             .contains(b"vendor".as_slice()));
         hint(&watch, &places, &at("vendor/build.tmp"));
         assert!(!changed(&watch), "an ignored file beside a tracked one");
+        // A `.gitignore` inside an ignored directory is not a rule change.
+        std::fs::create_dir_all(at("node_modules/pkg")).unwrap();
+        hint(&watch, &places, &at("node_modules/pkg/.gitignore"));
+        assert!(!changed(&watch));
+        assert!(!watch.shared.lock().ignored_dirs.is_empty());
         // A rule change forgets what was learned and counts as a change.
         hint(&watch, &places, &at("src/.gitignore"));
         assert!(changed(&watch));
         assert!(watch.shared.lock().ignored_dirs.is_empty());
+
+        // A submodule (an embedded repository added as a gitlink): nothing inside
+        // it is a change, even beside ignored output in the same batch, and
+        // check-ignore is never asked about it.
+        std::fs::create_dir_all(at("vendor2/sub/src")).unwrap();
+        git(&at("vendor2/sub"), &["init", "-q", "-b", "main"]);
+        std::fs::write(at("vendor2/sub/a.c"), "x").unwrap();
+        git(&at("vendor2/sub"), &["add", "a.c"]);
+        git(
+            &at("vendor2/sub"),
+            &[
+                "-c",
+                "user.email=a@b",
+                "-c",
+                "user.name=a",
+                "commit",
+                "-qm",
+                "x",
+            ],
+        );
+        git(&root, &["add", "vendor2/sub"]);
+        for path in ["vendor2/sub/server.log", "vendor2/sub/src/x.c", "app.log"] {
+            std::fs::write(at(path), "x").unwrap();
+            hint(&watch, &places, &at(path));
+        }
+        assert!(!changed(&watch));
+        assert!(watch
+            .shared
+            .lock()
+            .nested_dirs
+            .contains(b"vendor2/sub".as_slice()));
+        hint(&watch, &places, &at("vendor2/sub/src/y.c"));
+        hint(&watch, &places, &at("vendor2/sub"));
+        assert!(!changed(&watch), "the root of a present nested repository");
+        // Once the nested repository is gone, its root is a change again.
+        std::fs::remove_dir_all(at("vendor2/sub")).unwrap();
+        hint(&watch, &places, &at("vendor2/sub"));
+        assert!(changed(&watch));
+        assert!(watch.shared.lock().nested_dirs.is_empty());
 
         // The Git directory: this checkout's control files only.
         for path in [

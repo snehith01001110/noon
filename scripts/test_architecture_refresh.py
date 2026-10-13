@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """SM13.1: the map refreshes after repository changes without a request. A
 private runtime with a real Git fixture; debug intervals keep it fast."""
+import subprocess
 import time
 import unittest
 
@@ -90,6 +91,32 @@ class ArchitectureRefreshTests(unittest.TestCase):
         self.assertEqual(self.generation()[0], first)
         # Saving the file beside the swap file refreshes.
         (self.repo / 'services' / 'api.py').write_text('print(2)\n')
+        self.wait_generation(first + 1)
+
+    def test_writes_inside_a_submodule_never_start_runs(self):
+        self.restart({'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        sub = self.repo / 'vendor' / 'sub'
+        sub.mkdir(parents=True)
+        for args in (['init', '-q', '-b', 'main'], ['config', 'user.email', 'a@b.invalid'], ['config', 'user.name', 'A']):
+            subprocess.check_call(['/usr/bin/git', '-C', str(sub), *args])
+        (sub / 'lib.c').write_text('int x;\n')
+        subprocess.check_call(['/usr/bin/git', '-C', str(sub), 'add', 'lib.c'])
+        subprocess.check_call(['/usr/bin/git', '-C', str(sub), 'commit', '-qm', 'sub'])
+        (self.repo / '.gitignore').write_text('*.log\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'gitlink')
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        first = self.wait_generation(1)
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            with open(sub / 'server.log', 'a') as log:
+                log.write('line\n')
+            (sub / 'build.o').write_bytes(b'\0')
+            (self.repo / 'app.log').write_text('x')
+            time.sleep(.05)
+        time.sleep(1)
+        self.assertEqual(self.generation()[0], first)
+        (self.repo / 'README.md').write_text('outside the submodule\n')
         self.wait_generation(first + 1)
 
     def test_restart_needs_one_refresh_and_re_add_keeps_numbering(self):

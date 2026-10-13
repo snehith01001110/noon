@@ -376,6 +376,8 @@ impl Jobs {
                 Ok(())
             }
             Err(error) => {
+                // A run that could not start ends now, so pacing holds the retry.
+                project.finished = Some(Instant::now());
                 project.state = Some(State::Failed);
                 project.reason = Some("worker_failed");
                 Err(error)
