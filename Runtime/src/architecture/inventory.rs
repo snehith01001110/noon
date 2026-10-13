@@ -244,7 +244,7 @@ fn stamp(stat: &libc::stat) -> Stamp {
 
 /// Opens each parent directory component with `O_NOFOLLOW`, returning the parent
 /// directory and the final component. A replaced or symlinked parent fails.
-fn parent_of(root: &File, path: &[u8]) -> std::io::Result<(File, CString)> {
+pub(crate) fn parent_of(root: &File, path: &[u8]) -> std::io::Result<(File, CString)> {
     let mut parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
     let last = parts.pop().unwrap_or_default();
     let mut dir = root.try_clone()?;

@@ -168,6 +168,20 @@ pub fn prune(dir: &File, keep: usize) -> Result<()> {
     Ok(())
 }
 
+/// Final publication files of `tier`, as `(generation, name)` in generation order.
+pub fn finals(dir: &File, tier: Tier) -> Result<Vec<(u64, String)>> {
+    let mut found: Vec<(u64, String)> = entries(dir)?
+        .into_iter()
+        .filter_map(|name| {
+            parse_name(&name)
+                .filter(|(_, t)| *t == tier)
+                .map(|(g, _)| (g, name))
+        })
+        .collect();
+    found.sort();
+    Ok(found)
+}
+
 /// The newest generation present, if any.
 pub fn latest_generation(dir: &File) -> Result<Option<u64>> {
     Ok(entries(dir)?

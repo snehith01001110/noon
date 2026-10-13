@@ -6,11 +6,13 @@
 
 pub mod canonical;
 pub mod decode;
+pub mod evidence;
 pub mod files;
 pub mod inventory;
 pub mod jobs;
 pub mod lexical;
 pub mod model;
+pub mod store;
 pub mod text;
 pub mod validate;
 pub mod worker;
