@@ -596,7 +596,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
     PASS.
   - **Corpus oracles:** 17 pass, 1 skipped.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM06.3 implemented and integrated (merge `MERGE_SM063`).
+- 2026-10-13 — SM06.3 implemented and integrated (merge `b0a8fbe`).
   - **Built:** SwiftPM and Xcode declarations.
   - **Review:** a light review and its confirmation; the confirmation was PASS.
   - **Corpus oracles:** 17 pass, 1 skipped.
