@@ -11,8 +11,8 @@ Two October 12 plan reviews are delivered. The authoritative plan is
 [second review](docs/REPO_SYSTEMS_MAP_REVIEW_2.md) as Opus-sized tickets SM00–SM18
 with verified ground truth; the [first review](docs/REPO_SYSTEMS_MAP_CLAUDE_REVIEW.md)
 and [handoff](docs/CLAUDE_REPO_MAP_REVIEW_HANDOFF.md) are historical context. Do not
-repeat either review. SM00 is complete at `2d6b37a`. SM01 is complete and
-integrated at `a7d1305`. Continue with SM02 under the plan's **Claude Opus 5.5 / high** tags
+repeat either review. SM00 is complete at `2d6b37a`. SM01 (`a7d1305`) and SM02
+(`4a99614`) are complete. Continue with SM03 under the plan's **Claude Opus 5.5 / high** tags
 (implementation and fresh independent review; this supersedes the Sol tags for
 map work only) and the release-first rules below. The user has answered the
 plan's product questions; the map is redesigned in place, the legacy editor is

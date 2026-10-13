@@ -531,3 +531,13 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - Review: fresh Opus review workflow (48 agents), no blockers. All 16 findings were repaired. The repair review (14 agents) and the final delta review (PASS) produced further findings, all fixed.
   - Checks: Core 151 tests (150 passed, 1 pre-existing skip); canonical script passed; private Debug build and codesign passed.
   - Integration: merged to local main as `a7d1305`. No app launch, push or publication.
+
+- 2026-10-12 — SM02 implemented. Model check matched: Opus 5.5 / high.
+  - Built: the `atlas-layout` ELK/JavaScriptCore helper, the client, embedding,
+    the decision memo, the fallback engine and `allow-jit` on the helper only.
+  - Review: four fresh rounds. Round one used 52 agents and found ELK crashes on
+    focus scenes and diagonal routes. Repair reviews followed, then a final PASS.
+    All findings were fixed.
+  - Checks: helper 16; Core 161 tests (160 passed, 1 pre-existing skip) against
+    the embedded helper and runtime; codesign passed.
+  - Merged to local main as `4a99614`. No app launch, push or publication.
