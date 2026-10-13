@@ -116,6 +116,13 @@ After the repairs:
 - Cross-process check: 392 identical files. The controller test passes.
 - The Debug build succeeds, and codesign is OK.
 
+**Confirmation** (`b3badaf`): **PASS, no majors.**
+- The excalidraw, Atlas-vendor and untracked probes all attribute correctly.
+- Release timings now run 0.5–4.5 ms.
+- The reviewer checked that the generalized reparenting keeps coverage, one
+  container per group and no cycles. The regenerated fixtures validate and have
+  no package-skipping containment chains.
+
 The reviewer also noted, without asking for a repair, that port nodes don't draw
 their badge. It stays a limit.
 
@@ -134,4 +141,11 @@ feeds three things until SM13 removes the legacy area views:
 - An agent card groups the sessions sharing one anchor (a menu when there are
   several).
 - Port nodes in focus scenes don't draw their badge.
+- **Folder groups under targets:** source groups are reparented under packages
+  but not under SwiftPM or Cargo targets (`component`).
+  - Effect: in a package's focus, a file in a subfolder of a target's directory
+    lands on the folder card beside the target card. For example,
+    `Sources/SwiftTerm/Apple/` lands on the "SwiftTerm" folder, not the
+    "SwiftTerm" target. The overview is right.
+  - Follow-up: reparent groups under the deepest covering component too.
 - User acceptance of the overlay is pending, with SM08's map acceptance.

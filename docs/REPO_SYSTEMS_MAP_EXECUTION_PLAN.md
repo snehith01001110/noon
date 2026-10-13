@@ -892,7 +892,15 @@ readable text at 1:1, click targets, trackpad/mouse behavior, framing,
 deselection, Escape, input ownership, outline keyboard/VoiceOver access,
 1120×720 minimum window.
 
-#### SM09 — Agent overlay on the redesigned map
+#### SM09 — Agent overlay on the redesigned map — **complete**
+
+Delivered October 13 ([handoff](SM09_AGENT_OVERLAY_HANDOFF.md)):
+- **Badges:** ownership-based badges on drawn systems, plus out-of-view counts
+  on the project.
+- **Session cards:** anchored to the system owning the task's requested
+  context.
+- **Runtime fix:** nested package roots now reparent under their package.
+
 
 **Result:** running and finished sessions show on the map: per-entity "N changed
 files" badges from path ownership, observed read/edit counts where available,
