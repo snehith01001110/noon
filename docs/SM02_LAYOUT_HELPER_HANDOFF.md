@@ -409,3 +409,55 @@ Repairs:
   - FastAPI overview 595.5 × 628, p95 8.3 ms.
   - 30-system overview p95 27.7 ms (`right`), 20.8 ms (`down`).
   - Cold start p50 81 ms; peak RSS 505 MiB.
+
+## Third repair round
+
+A fresh delta review of `45b4143..e04b3f4` ran with 2 reviewers (code, evidence), 2
+verifiers per finding, 20 agents in total. Every finding was confirmed (7 minor
+or nit); there were no blockers or majors.
+
+Repairs:
+- **Reused-helper retry:**
+  - The retry used a lifetime flag, so it could never fire for a reused helper.
+  - It now uses per-exchange state (`receivedOutputThisExchange` and
+    `completedExchanges`). Requests carrying a test hook are never retried,
+    because they break the helper on purpose.
+  - Test: SIGSTOP the reused helper, start a layout, SIGKILL the helper, and
+    expect success on a new PID.
+  - Mutation check: with the retry disabled, the test fails with "closed its
+    output (signal 9)".
+- **Recycling after failures:** every `serve` reply, including engine errors, now
+  carries `max_rss_bytes`. A test-only `engine-failure` hook, gated like the other
+  hooks, proves a failed reply recycles the helper.
+- **Self-loop label relocation:**
+  - Candidate spots now also avoid every other edge's route and try shifted
+    positions; otherwise the scene is refused and falls back.
+  - `strandedSelfLoopLabelsMoveBesideTheirLoopOrAreRefused` uses the review's
+    stranded scenes and compares with raw ELK output.
+  - Result: 3 stranded labels relocated clear of cards, ports and routes; 1 scene
+    refused. The previous test never triggered relocation.
+- **Evidence:**
+  - `bench-nojit.json` was re-measured from current source, with a copy signed
+    like production minus the entitlement. The 30-system fixture's p95 is
+    228.6 ms (`right`) and 231.6 ms (`down`).
+  - The speedup is now stated per size: 3–6× at 30–100 nodes, 5–12× warm on the
+    fixtures, 9–15× dense.
+  - MiB to GiB conversions use 1024.
+  - "N passed" now excludes the pre-existing skip, in the SM01 and SM02 handoffs,
+    the worktable and the log.
+  - The curve copies are noted to have kept toolchain rpaths (same code).
+
+### Final checks (`build/SM02/`)
+
+- **Helper suite:** 16 passed (`helper-final-test.log`); corpora as before.
+- **Full Core suite:** three consecutive runs, each 161 tests: 160 passed and 1
+  pre-existing skip (`core-final-{1,2,3}.log`).
+- **Other scripts:** `scripts/test_layout_helper_fd.sh` and
+  `scripts/test_scene_canonical.sh` exit 0.
+- **Private Debug app rebuilt:**
+  - exit 0; strict deep codesign exit 0;
+  - helper entitlements exactly `allow-jit`; rpaths `/usr/lib/swift` and
+    `@loader_path` only;
+  - 10 embedded client tests passed (`embedded-helper-tests.log`);
+  - app SHA-256 `f7db577e…6a3e`; helper `4eae00a0…20ba`;
+  - not launched.
