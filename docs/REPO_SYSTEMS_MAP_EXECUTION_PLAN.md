@@ -1086,7 +1086,8 @@ Split in three reviewed slices, each starting from oracle facts written from
 source review:
 - **SM14.1 — Next.js routes: complete** October 13
   ([handoff](SM14_1_NEXTJS_HANDOFF.md)).
-- **SM14.2 — Express/Fastify registration:** pending.
+- **SM14.2 — Express/Fastify registration: complete** October 13
+  ([handoff](SM14_2_EXPRESS_FASTIFY_HANDOFF.md)).
 - **SM14.3 — generated clients, same-origin base URLs, excalidraw and the
   dependency lens:** pending.
 

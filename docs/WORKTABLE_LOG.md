@@ -660,3 +660,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review and its confirmation; the confirmation was
     PASS.
   - Opus 5.5 / xhigh.
+- 2026-10-13 — SM14.2 implemented and integrated (merge `MERGE_SM14_2`).
+  - **Built:** Express and Fastify registration.
+  - **Review:** a light review and its confirmation; the confirmation was
+    PASS.
+  - Opus 5.5 / xhigh.

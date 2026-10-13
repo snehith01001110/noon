@@ -66,6 +66,11 @@ Opus 5.5 / high tag.
   them (SM14.3) target the router with a path label.
 - **Test files are not excluded:** an `express()` in a test module is a
   component like any other.
+- **Shared modules:** endpoints in a module no Express or Fastify package owns
+  (a shared folder outside the packages) are not counted. Its router appears
+  with no routes. This under-reports and never claims anything false.
+- **No truncation note:** when the 64-level expression limit cuts an
+  expression short, no note says so.
 - **User acceptance** (the Express map in the app) is pending.
 
 ## Review
@@ -105,4 +110,9 @@ After the repairs (`f75a8d7`):
 - The Swift validator accepts 38/38 dumps.
 - The worker, protocol and determinism suites pass.
 
-CONFIRMATION_PENDING
+**Confirmation** (`f75a8d7`, fresh release and debug builds, every probe rerun):
+**PASS, no majors.**
+- Nesting of 60,000 callbacks and 300-module import chains survive, with the
+  "nested too deeply" note.
+- 3,000 packages with 24-link chains take 4.3 s against a 4.2 s control (42 s
+  before the repair).
