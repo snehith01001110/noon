@@ -427,3 +427,21 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     }
     #expect(checked >= 20)
 }
+
+/// SM15: the app's launch of its bundled runtime, from the runtime's own Atlas
+/// full tier, drawn in the interaction overview to the binary's package card.
+@Test func atlasOverviewDrawsTheRuntimeLaunch() throws {
+    let p = try publication("atlas.full")
+    let launch = try #require(p.relations.first { $0.family == .launches })
+    #expect(p.entities.first { $0.id == launch.target }?.name == "atlas-runtime")
+    #expect(launch.evidenceCount >= 6, "the lookup, the call, the initializer and the run, at least")
+    let projection = ArchitectureProjection(p)
+    let overview = projection.scene(ArchitectureSceneRequest())
+    _ = try SceneValidator.validate(overview.input)
+    let n = names(overview, projection)
+    let edges = overview.edges.map { "\(n[$0.sourceNode]!) \($0.family.rawValue) \(n[$0.targetNode]!)" }
+    #expect(edges.contains("atlas launches atlas-runtime"), "\(edges)")
+    // The phase that embeds the runtime stays unresolved, with its reason.
+    let phase = try #require(p.entities.first { $0.kind == .buildStep })
+    #expect(p.coverage.contains { $0.notes.contains { $0.code == "scripted_build_unresolved" && $0.subjectID == phase.id } })
+}

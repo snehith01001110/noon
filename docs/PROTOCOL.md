@@ -1480,6 +1480,45 @@ and static local resolution" above) in an architecture mode.
   Python, Swift, Rust, Go), then everything else. Large binaries cannot crowd
   out sources, up to the 25 MiB total.
 
+**Process launches (SM15, adapter `process_launch`, full tier).** A `launches`
+relation needs every link of one chain in Swift source:
+1. **The lookup:** a constant binding of a literal auxiliary-executable lookup,
+   `guard let x = Bundle.main.url(forAuxiliaryExecutable: "name")` or
+   `let x = …`. Interpolated or escaped literals do not count.
+2. **The launch:** later in the same statement list, with `x` never rebound
+   there, one of:
+   - `p.executableURL = x` and `p.run()` on a local `let p = Process()`;
+   - `T(label: x, …)`, where `T` is declared exactly once and has exactly one
+     initializer with the call's labels. That initializer sets `executableURL`
+     of a `Process()` (a stored property or a local) from that parameter and
+     runs it.
+
+   Uniqueness is checked against the text of every Swift file, extensions
+   included, so a declaration the parser could not read still counts.
+3. **The target:** exactly one declared Cargo binary named `name`. A binary's
+   name is the executable it produces.
+4. **The source:** exactly one target compiling the file: an Xcode target
+   through its Sources phase or a synchronized folder, or a SwiftPM target by
+   its folder.
+
+**What it records:**
+- **The proof** cites each link: the lookup, the call, the initializer, the
+  process, `executableURL`, `run()`, the target membership and the binary's
+  declaration.
+- **Syntax errors:** a file with one elsewhere is still read; the lookup's
+  statement list and the initializer's type declaration must be error-free.
+- **Withheld, with notes:** `launch_unresolved` (no chain followed),
+  `launch_target_unresolved` (no or several binaries), `launch_source_unresolved`
+  (no or several compiling targets).
+- **Bounds:** 32 MiB of Swift parsed; 200,000 nodes per file; 256 lookups;
+  4 million nodes walked following them; 32 textual type scans; 500,000 target
+  membership entries. Past the membership cap, no launch is claimed.
+
+**Script phases (the `xcode` adapter, since SM15):** every shell-script build
+phase carries a `scripted_build_unresolved` note with itself as the subject.
+The phase runs a script Atlas does not analyze, so what it builds or embeds at
+its declared outputs stays unresolved.
+
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
 - `notes` hold at most 64 entries and are unique. Each is

@@ -440,7 +440,7 @@ fn xcode_context(project: &[u8]) -> String {
     record_id("xcode", format!("project:{}", b64(project)))
 }
 
-fn xcode_target(project: &[u8], target: &str) -> String {
+pub(super) fn xcode_target(project: &[u8], target: &str) -> String {
     record_id(
         "xcode",
         format!(
@@ -640,6 +640,14 @@ impl Xcode {
                             b.detail(&id, &detail);
                         }
                         b.relation("xcode", Family::Contains, &owner, &id, None, Vec::new());
+                        // SM15: the embedding a script performs stays unresolved, with why.
+                        b.note_about(
+                            "xcode",
+                            "scripted_build_unresolved",
+                            "This phase runs a script Atlas does not analyze, so what it builds or embeds at its declared outputs is unresolved.".into(),
+                            Some(&project.path),
+                            &id,
+                        );
                     }
                 }
             }

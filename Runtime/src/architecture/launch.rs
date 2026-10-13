@@ -1,0 +1,1100 @@
+//! SM15: process launches from Swift (adapter `process_launch`, full tier).
+//!
+//! A `launches` relation needs every link of one chain in source:
+//! 1. a constant binding of a literal auxiliary-executable lookup,
+//!    `guard let x = Bundle.main.url(forAuxiliaryExecutable: "name")` or
+//!    `let x = …`;
+//! 2. later in the same statement list, with `x` never rebound there, either
+//!    - `p.executableURL = x` and `p.run()` on a local `let p = Process()`, or
+//!    - `T(label: x, …)`, where `T` is declared exactly once among the
+//!      repository's Swift sources and has exactly one initializer with that
+//!      label, which sets `executableURL` of a `Process()` (a stored property or
+//!      a local) from that parameter and runs it;
+//! 3. the launched executable: exactly one declared Cargo binary named `name`
+//!    (a binary's name is the executable it produces);
+//! 4. the launching code: exactly one target that compiles the file, an Xcode
+//!    target through its Sources phase or a synchronized folder, or a SwiftPM
+//!    target by its folder.
+//!
+//! Anything else gets a note and no claim. Names never decide a role: the
+//! literal is matched only against a declared executable's name.
+use super::inventory::Inventory;
+use super::model::*;
+use super::packages::{Budget, Builder, Cite, Declarations, Placement};
+use crate::swift_index::{args, children, string as literal, text as node_text};
+use std::collections::{BTreeMap, BTreeSet};
+use std::ops::ControlFlow;
+use std::time::{Duration, Instant};
+use tree_sitter::{Node, ParseOptions, Parser};
+
+pub const ADAPTER: &str = "process_launch";
+pub const VERSION: u64 = 1;
+/// Source bytes parsed, nodes per file and lookups followed.
+const MAX_PARSED: usize = 32 * 1024 * 1024;
+const MAX_NODES: usize = 200_000;
+const MAX_LOOKUPS: usize = 256;
+/// Nodes walked following lookups, types scanned in the text, and target
+/// membership entries, across the repository.
+const MAX_WORK: usize = 4_000_000;
+const MAX_TEXT_SCANS: usize = 32;
+const MAX_MEMBERSHIP: usize = 500_000;
+/// Safety limits far above normal use; the budgets above decide what is read.
+const DEADLINE: Duration = Duration::from_secs(30);
+const FILE_TIME: Duration = Duration::from_secs(5);
+
+type Span = (usize, usize);
+/// A cited line and what it shows.
+type Step = (Vec<u8>, Span, String);
+/// Each file's compiling targets, with the membership proof.
+type Compilers = BTreeMap<Vec<u8>, Vec<(String, Vec<Step>)>>;
+
+fn span(node: Node) -> Span {
+    (node.start_byte(), node.end_byte())
+}
+
+/// `a.b.c` as its names (`self` included), or `None` for anything else.
+fn dotted(node: Node, source: &[u8]) -> Option<Vec<String>> {
+    match node.kind() {
+        "simple_identifier" => Some(vec![node_text(node, source).to_owned()]),
+        "self_expression" => Some(vec!["self".into()]),
+        "navigation_expression" => {
+            let mut head = dotted(node.child_by_field_name("target")?, source)?;
+            let suffix = node.child_by_field_name("suffix")?;
+            let name = suffix.child_by_field_name("suffix")?;
+            if name.kind() != "simple_identifier" {
+                return None;
+            }
+            head.push(node_text(name, source).to_owned());
+            Some(head)
+        }
+        _ => None,
+    }
+}
+
+/// The callee of a call, without `try`/`await` around the call.
+fn call(node: Node) -> Option<Node> {
+    let mut node = node;
+    while matches!(node.kind(), "try_expression" | "await_expression") {
+        node = node
+            .child_by_field_name("expr")
+            .or_else(|| children(node).into_iter().last())?;
+    }
+    (node.kind() == "call_expression").then_some(node)
+}
+
+fn callee<'t>(call: Node<'t>) -> Option<Node<'t>> {
+    children(call)
+        .into_iter()
+        .find(|n| n.kind() != "call_suffix")
+}
+
+/// `Process()`: a new process with no arguments.
+fn new_process(node: Node, source: &[u8]) -> bool {
+    call(node).is_some_and(|c| {
+        callee(c)
+            .is_some_and(|f| f.kind() == "simple_identifier" && node_text(f, source) == "Process")
+            && args(c, source).is_some_and(|a| a.is_empty())
+    })
+}
+
+/// The name a `let` declaration binds, with its value.
+fn let_binding<'t>(node: Node<'t>, source: &[u8]) -> Option<(String, Node<'t>)> {
+    if node.kind() != "property_declaration" {
+        return None;
+    }
+    let mutability = children(node)
+        .into_iter()
+        .find(|n| n.kind() == "value_binding_pattern")?;
+    if node_text(mutability, source) != "let" {
+        return None;
+    }
+    let name = node
+        .child_by_field_name("name")?
+        .child_by_field_name("bound_identifier")?;
+    Some((
+        node_text(name, source).to_owned(),
+        node.child_by_field_name("value")?,
+    ))
+}
+
+/// The literal of `Bundle.main.url(forAuxiliaryExecutable: "name")`.
+fn auxiliary(node: Node, source: &[u8]) -> Option<String> {
+    let c = call(node)?;
+    if dotted(callee(c)?, source)? != ["Bundle", "main", "url"] {
+        return None;
+    }
+    let arguments = args(c, source)?;
+    let [(label, value)] = arguments.iter().collect::<Vec<_>>()[..] else {
+        return None;
+    };
+    (label == "forAuxiliaryExecutable")
+        .then(|| literal(*value, source))
+        .flatten()
+        .filter(|name| !name.is_empty())
+}
+
+/// Every node under `node`, depth first, within the node budget.
+fn walk<'t>(node: Node<'t>, budget: &mut usize, mut each: impl FnMut(Node<'t>)) -> bool {
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if *budget == 0 {
+            return false;
+        }
+        *budget -= 1;
+        each(n);
+        let mut cursor = n.walk();
+        let mut kids: Vec<Node> = n.children(&mut cursor).collect();
+        kids.reverse();
+        stack.extend(kids);
+    }
+    true
+}
+
+/// Whether `node` binds `name` anywhere below it (a `let`/`var`, an optional
+/// binding, a closure or function parameter, a `for` pattern).
+fn rebinds(node: Node, source: &[u8], name: &str, budget: &mut usize) -> bool {
+    let mut found = false;
+    let complete = walk(node, budget, |n| {
+        let bound = matches!(
+            n.kind(),
+            "simple_identifier" if n.parent().is_some_and(|p| {
+                p.child_by_field_name("bound_identifier") == Some(n)
+                    || matches!(p.kind(), "lambda_parameter" | "parameter")
+            })
+        );
+        if bound && node_text(n, source) == name {
+            found = true;
+        }
+    });
+    // An incomplete walk may have missed a binding.
+    found || !complete
+}
+
+/// An initializer that launches a process from one of its parameters.
+struct Launcher {
+    /// Labels of all parameters (`None` for `_`), to match the call's labels.
+    labels: Vec<Option<String>>,
+    /// The launching parameter's label.
+    label: String,
+    steps: Vec<Step>,
+}
+
+/// A literal lookup and how its value is used.
+struct Lookup {
+    file: Vec<u8>,
+    name: String,
+    lookup: Step,
+    /// `T(label: x, …)` calls: type, all labels, the label `x` is passed
+    /// under, and the call's line.
+    calls: Vec<(String, Vec<String>, String, Step)>,
+    /// Direct local launches: the `executableURL` and `run()` lines.
+    direct: Vec<Vec<Step>>,
+}
+
+#[derive(Default)]
+struct Facts {
+    /// Error-free type declarations (class, struct, actor, enum) and
+    /// extensions, by name.
+    declared: BTreeMap<String, usize>,
+    extended: BTreeMap<String, usize>,
+    /// Initializers by type name, whether or not they launch.
+    inits: BTreeMap<String, Vec<Vec<Option<String>>>>,
+    launchers: BTreeMap<String, Vec<Launcher>>,
+    lookups: Vec<Lookup>,
+    /// Files not read, by reason.
+    skipped: BTreeMap<&'static str, usize>,
+    /// Nodes walked following lookups.
+    work: usize,
+}
+
+/// How many times `name` is declared as a type, and extended, in the text:
+/// `class|struct|actor|enum|extension` followed by the whole word. Comments and
+/// strings count too, which can only withhold a claim.
+fn textual(sources: &[&[u8]], name: &str) -> (usize, usize) {
+    let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+    let (mut declared, mut extended) = (0, 0);
+    for source in sources {
+        let mut from = 0;
+        while let Some(i) = source[from..]
+            .windows(name.len())
+            .position(|w| w == name.as_bytes())
+        {
+            let at = from + i;
+            from = at + 1;
+            let after = source.get(at + name.len()).copied();
+            if at > 0 && word(source[at - 1]) || after.is_some_and(word) {
+                continue;
+            }
+            let before = source[..at].iter().rposition(|b| !b.is_ascii_whitespace());
+            let Some(end) = before.map(|e| e + 1) else {
+                continue;
+            };
+            if end == at {
+                continue;
+            }
+            let start = source[..end]
+                .iter()
+                .rposition(|b| !word(*b))
+                .map_or(0, |s| s + 1);
+            match &source[start..end] {
+                b"class" | b"struct" | b"actor" | b"enum" => declared += 1,
+                b"extension" => extended += 1,
+                _ => {}
+            }
+        }
+    }
+    (declared, extended)
+}
+
+fn line(source: &[u8], at: Span) -> Span {
+    let start = source[..at.0]
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |i| i + 1);
+    let end = source[at.0..]
+        .iter()
+        .position(|b| *b == b'\n')
+        .map_or(source.len(), |i| at.0 + i);
+    let start = start
+        + source[start..at.0]
+            .iter()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
+    (start, end.max(start + 1).min(source.len()))
+}
+
+fn step(path: &[u8], source: &[u8], node: Node, claim: String) -> Step {
+    (path.to_vec(), line(source, span(node)), claim)
+}
+
+/// The type a declaration names, and whether it is an extension.
+fn type_declaration(node: Node, source: &[u8]) -> Option<(String, bool)> {
+    if node.kind() != "class_declaration" {
+        return None;
+    }
+    let kind = node.child_by_field_name("declaration_kind")?;
+    let name = node.child_by_field_name("name")?;
+    let name = match name.kind() {
+        "type_identifier" => node_text(name, source).to_owned(),
+        "user_type" => node_text(children(name).into_iter().last()?, source).to_owned(),
+        _ => return None,
+    };
+    Some((name, node_text(kind, source) == "extension"))
+}
+
+/// An initializer's parameters: (label, internal name).
+fn parameters(init: Node, source: &[u8]) -> Vec<(Option<String>, String)> {
+    children(init)
+        .into_iter()
+        .filter(|n| n.kind() == "parameter")
+        .filter_map(|p| {
+            let names: Vec<String> = children(p)
+                .into_iter()
+                .take_while(|n| n.kind() == "simple_identifier")
+                .map(|n| node_text(n, source).to_owned())
+                .collect();
+            match names.as_slice() {
+                [one] => Some((Some(one.clone()), one.clone())),
+                [label, internal] => {
+                    Some(((label != "_").then(|| label.clone()), internal.clone()))
+                }
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+/// The parameter of `init` whose value a `Process()` runs, with the lines.
+fn launches_from(
+    path: &[u8],
+    source: &[u8],
+    init: Node,
+    processes: &BTreeMap<String, Span>,
+    budget: &mut usize,
+) -> Vec<(String, Vec<Step>)> {
+    let params = parameters(init, source);
+    let Some(body) = init.child_by_field_name("body") else {
+        return Vec::new();
+    };
+    let mut locals: BTreeMap<String, Node> = BTreeMap::new();
+    let mut assigned: Vec<(String, String, Node)> = Vec::new();
+    let mut runs: BTreeMap<String, Node> = BTreeMap::new();
+    let ok = walk(body, budget, |n| {
+        if let Some((name, value)) = let_binding(n, source) {
+            if new_process(value, source) {
+                locals.insert(name, n);
+            }
+        }
+        if n.kind() == "assignment" {
+            let target = n
+                .child_by_field_name("target")
+                .and_then(|t| children(t).into_iter().next())
+                .and_then(|t| dotted(t, source));
+            let result = n.child_by_field_name("result");
+            if let (Some(mut target), Some(result)) = (target, result) {
+                if target.first().map(String::as_str) == Some("self") {
+                    target.remove(0);
+                }
+                if let [receiver, field] = &target[..] {
+                    if field == "executableURL" && result.kind() == "simple_identifier" {
+                        assigned.push((receiver.clone(), node_text(result, source).to_owned(), n));
+                    }
+                }
+            }
+        }
+        if let Some(c) = call(n).filter(|_| n.kind() == "call_expression") {
+            if let Some(mut path) = callee(c).and_then(|f| dotted(f, source)) {
+                if path.first().map(String::as_str) == Some("self") {
+                    path.remove(0);
+                }
+                if let [receiver, method] = &path[..] {
+                    if matches!(method.as_str(), "run" | "launch")
+                        && args(c, source).is_some_and(|a| a.is_empty())
+                    {
+                        runs.entry(receiver.clone()).or_insert(n);
+                    }
+                }
+            }
+        }
+    });
+    if !ok {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for (receiver, value, at) in assigned {
+        let Some(run) = runs.get(&receiver) else {
+            continue;
+        };
+        let Some((label, _)) = params.iter().find(|(_, internal)| *internal == value) else {
+            continue;
+        };
+        let Some(label) = label.clone() else {
+            continue;
+        };
+        if rebinds(body, source, &value, &mut 50_000) {
+            continue;
+        }
+        let process = if let Some(local) = locals.get(&receiver) {
+            step(path, source, *local, format!("{receiver} is a new Process"))
+        } else if let Some(property) = processes.get(&receiver) {
+            (
+                path.to_vec(),
+                line(source, *property),
+                format!("{receiver} is a new Process"),
+            )
+        } else {
+            continue;
+        };
+        out.push((
+            label.clone(),
+            vec![
+                step(
+                    path,
+                    source,
+                    init,
+                    format!("init({label}:) receives the executable"),
+                ),
+                process,
+                step(path, source, at, format!("sets {receiver}.executableURL")),
+                step(path, source, *run, format!("runs {receiver}")),
+            ],
+        ));
+    }
+    out
+}
+
+/// Reads one Swift file's declarations, launchers and lookups.
+fn read(path: &[u8], source: &[u8], deadline: Instant, facts: &mut Facts) {
+    let Ok(_) = std::str::from_utf8(source) else {
+        *facts.skipped.entry("not UTF-8").or_default() += 1;
+        return;
+    };
+    let mut parser = Parser::new();
+    if parser
+        .set_language(&tree_sitter_swift::LANGUAGE.into())
+        .is_err()
+    {
+        return;
+    }
+    let file_deadline = deadline.min(Instant::now() + FILE_TIME);
+    let mut cancel = |_: &tree_sitter::ParseState| {
+        if Instant::now() >= file_deadline {
+            ControlFlow::Break(())
+        } else {
+            ControlFlow::Continue(())
+        }
+    };
+    let mut input = |offset: usize, _: tree_sitter::Point| &source[offset..];
+    let tree = parser.parse_with_options(
+        &mut input,
+        None,
+        Some(ParseOptions::new().progress_callback(&mut cancel)),
+    );
+    // A file with a syntax error is still read: only error-free declarations
+    // and statement lists are used, and type uniqueness is checked on the text.
+    let Some(tree) = tree else {
+        *facts.skipped.entry("not parsed in time").or_default() += 1;
+        return;
+    };
+    let mut budget = MAX_NODES;
+    let mut types: Vec<Node> = Vec::new();
+    let mut found: Vec<Node> = Vec::new();
+    let complete = walk(tree.root_node(), &mut budget, |n| {
+        if n.kind() == "class_declaration" {
+            types.push(n);
+        }
+        if n.kind() == "call_expression" {
+            found.push(n);
+        }
+    });
+    if !complete {
+        *facts.skipped.entry("over the node budget").or_default() += 1;
+        return;
+    }
+    for t in types {
+        let Some((name, extension)) = type_declaration(t, source) else {
+            continue;
+        };
+        if t.has_error() {
+            continue;
+        }
+        if extension {
+            *facts.extended.entry(name.clone()).or_default() += 1;
+        } else {
+            *facts.declared.entry(name.clone()).or_default() += 1;
+        }
+        let Some(body) = t.child_by_field_name("body") else {
+            continue;
+        };
+        let members = children(body);
+        let processes: BTreeMap<String, Span> = members
+            .iter()
+            .filter_map(|m| {
+                let_binding(*m, source)
+                    .filter(|(_, v)| new_process(*v, source))
+                    .map(|(n, _)| (n, span(*m)))
+            })
+            .collect();
+        for init in members.iter().filter(|m| m.kind() == "init_declaration") {
+            let labels: Vec<Option<String>> = parameters(*init, source)
+                .into_iter()
+                .map(|(l, _)| l)
+                .collect();
+            facts
+                .inits
+                .entry(name.clone())
+                .or_default()
+                .push(labels.clone());
+            for (label, steps) in launches_from(path, source, *init, &processes, &mut budget) {
+                facts
+                    .launchers
+                    .entry(name.clone())
+                    .or_default()
+                    .push(Launcher {
+                        labels: labels.clone(),
+                        label,
+                        steps,
+                    });
+            }
+        }
+    }
+    for c in found {
+        if facts.lookups.len() >= MAX_LOOKUPS {
+            break;
+        }
+        let Some(name) = auxiliary(c, source) else {
+            continue;
+        };
+        // The binding: `guard let x = <lookup>` or `let x = <lookup>`.
+        let Some(parent) = c.parent() else { continue };
+        let (bound, statement) = match parent.kind() {
+            "guard_statement" => {
+                let pattern = children(parent)
+                    .into_iter()
+                    .find(|n| n.kind() == "value_binding_pattern");
+                match (parent.child_by_field_name("bound_identifier"), pattern) {
+                    (Some(b), Some(p)) if node_text(p, source) == "let" => {
+                        (node_text(b, source).to_owned(), parent)
+                    }
+                    _ => continue,
+                }
+            }
+            "property_declaration" => match let_binding(parent, source) {
+                Some((b, v)) if v == c => (b, parent),
+                _ => continue,
+            },
+            _ => continue,
+        };
+        // The statements that follow the binding must all be read.
+        if statement.parent().is_none_or(|p| p.has_error()) {
+            continue;
+        }
+        let mut lookup = Lookup {
+            file: path.to_vec(),
+            name: name.clone(),
+            lookup: step(
+                path,
+                source,
+                c,
+                format!("looks up the auxiliary executable \"{name}\""),
+            ),
+            calls: Vec::new(),
+            direct: Vec::new(),
+        };
+        let later: Vec<Node> = {
+            let mut out = Vec::new();
+            let mut next = statement.next_named_sibling();
+            while let Some(n) = next {
+                out.push(n);
+                next = n.next_named_sibling();
+            }
+            out
+        };
+        let mut shadowed = false;
+        let mut locals: BTreeSet<String> = BTreeSet::new();
+        let mut assigned: Vec<(String, Node)> = Vec::new();
+        let mut runs: BTreeMap<String, Node> = BTreeMap::new();
+        let mut b = MAX_WORK.saturating_sub(facts.work);
+        let allowed = b;
+        for sibling in &later {
+            // An exhausted budget counts as a rebinding: the lookup is not followed.
+            if rebinds(*sibling, source, &bound, &mut b) {
+                shadowed = true;
+                break;
+            }
+            if let Some((local, value)) = let_binding(*sibling, source) {
+                if new_process(value, source) {
+                    locals.insert(local);
+                }
+            }
+            walk(*sibling, &mut b, |n| {
+                if let Some(c) = call(n).filter(|_| n.kind() == "call_expression") {
+                    let Some(f) = callee(c) else { return };
+                    if f.kind() == "simple_identifier" {
+                        if let Some(a) = args(c, source) {
+                            let passed: Vec<&String> = a
+                                .iter()
+                                .filter(|(_, v)| {
+                                    v.kind() == "simple_identifier"
+                                        && node_text(**v, source) == bound
+                                })
+                                .map(|(label, _)| label)
+                                .collect();
+                            if let [label] = passed[..] {
+                                let callee_name = node_text(f, source).to_owned();
+                                let claim = format!("passes it to {callee_name}({label}:)");
+                                lookup.calls.push((
+                                    callee_name,
+                                    a.keys().cloned().collect(),
+                                    label.clone(),
+                                    step(path, source, c, claim),
+                                ));
+                            }
+                        }
+                    } else if let Some([receiver, method]) = dotted(f, source).as_deref() {
+                        if matches!(method.as_str(), "run" | "launch") {
+                            runs.entry(receiver.clone()).or_insert(n);
+                        }
+                    }
+                }
+                if n.kind() == "assignment" {
+                    let target = n
+                        .child_by_field_name("target")
+                        .and_then(|t| children(t).into_iter().next())
+                        .and_then(|t| dotted(t, source));
+                    if let (Some([receiver, field]), Some(result)) =
+                        (target.as_deref(), n.child_by_field_name("result"))
+                    {
+                        if field == "executableURL" && node_text(result, source) == bound {
+                            assigned.push((receiver.clone(), n));
+                        }
+                    }
+                }
+            });
+        }
+        facts.work += allowed - b;
+        if b == 0 {
+            *facts
+                .skipped
+                .entry("lookups past the work budget")
+                .or_default() += 1;
+        }
+        if shadowed {
+            continue;
+        }
+        for (receiver, at) in assigned {
+            if let (true, Some(run)) = (locals.contains(&receiver), runs.get(&receiver)) {
+                lookup.direct.push(vec![
+                    step(path, source, at, format!("sets {receiver}.executableURL")),
+                    step(path, source, *run, format!("runs {receiver}")),
+                ]);
+            }
+        }
+        facts.lookups.push(lookup);
+    }
+}
+
+/// Kept files under the directory `dir`, by range.
+fn under<'i>(inventory: &'i Inventory, dir: &[u8]) -> impl Iterator<Item = &'i Vec<u8>> {
+    let prefix = [dir, b"/"].concat();
+    inventory
+        .kept
+        .range(prefix.clone()..)
+        .map(|(k, _)| k)
+        .take_while(move |k| k.starts_with(&prefix))
+}
+
+/// Which target compiles each file: Xcode Sources phases and synchronized
+/// folders, and SwiftPM target folders. Each entry carries its proof.
+fn compilers(inventory: &Inventory, known: &[Entity]) -> Option<Compilers> {
+    let mut out: Compilers = BTreeMap::new();
+    let ids: BTreeSet<&str> = known.iter().map(|e| e.id.as_str()).collect();
+    // Past the cap nothing is returned: a partial map could make a file look
+    // compiled by one target when it is compiled by two.
+    let mut entries = 0usize;
+    for (path, bytes) in &inventory.kept {
+        let parts: Vec<&[u8]> = path.rsplit(|c| *c == b'/').take(2).collect();
+        if parts.first() != Some(&&b"project.pbxproj"[..])
+            || !parts.get(1).is_some_and(|p| p.ends_with(b".xcodeproj"))
+        {
+            continue;
+        }
+        let Ok((plist, spans)) = crate::swift_modules::pbxproj(bytes) else {
+            continue;
+        };
+        let container = super::packages::parent_dir(path);
+        let root = super::packages::parent_dir(&container);
+        let locations = crate::swift_modules::locations(&plist, &root);
+        let objects = &plist["objects"];
+        let project = &objects[plist["rootObject"].as_str().unwrap_or("")];
+        let cite = |id: &str, claim: String| -> Option<Step> {
+            spans
+                .get(id)
+                .map(|s| (path.clone(), line(bytes, *s), claim))
+        };
+        let mut seen = BTreeSet::new();
+        for target_id in project["targets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|v| v.as_str())
+        {
+            if !seen.insert(target_id) {
+                continue;
+            }
+            let entity = super::swift::xcode_target(path, target_id);
+            if !ids.contains(entity.as_str()) {
+                continue;
+            }
+            let target = &objects[target_id];
+            for phase_id in target["buildPhases"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+            {
+                let phase = &objects[phase_id];
+                if phase["isa"] != "PBXSourcesBuildPhase" {
+                    continue;
+                }
+                for file_id in phase["files"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|v| v.as_str())
+                {
+                    let Some(reference) = objects[file_id]["fileRef"].as_str() else {
+                        continue;
+                    };
+                    let Some(Some(file)) = locations.get(reference) else {
+                        continue;
+                    };
+                    let steps = [
+                        cite(reference, "the file reference".into()),
+                        cite(file_id, "its build file".into()),
+                        cite(
+                            phase_id,
+                            format!(
+                                "compiled by {}",
+                                target["name"].as_str().unwrap_or("the target")
+                            ),
+                        ),
+                    ]
+                    .into_iter()
+                    .flatten()
+                    .collect();
+                    if entries >= MAX_MEMBERSHIP {
+                        return None;
+                    }
+                    entries += 1;
+                    out.entry(file.clone())
+                        .or_default()
+                        .push((entity.clone(), steps));
+                }
+            }
+            for group in target["fileSystemSynchronizedGroups"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|v| v.as_str())
+            {
+                let Some(Some(dir)) = locations.get(group) else {
+                    continue;
+                };
+                let steps: Vec<Step> = cite(group, "a synchronized folder of the target".into())
+                    .into_iter()
+                    .collect();
+                for file in under(inventory, dir) {
+                    if entries >= MAX_MEMBERSHIP {
+                        return None;
+                    }
+                    entries += 1;
+                    out.entry(file.clone())
+                        .or_default()
+                        .push((entity.clone(), steps.clone()));
+                }
+            }
+        }
+    }
+    for e in known
+        .iter()
+        .filter(|e| e.adapter == "swiftpm" && e.kind == EntityKind::Component)
+    {
+        for owned in &e.owned_paths {
+            let Ok(dir) = super::text::decode_path(owned, false) else {
+                continue;
+            };
+            for file in under(inventory, &dir) {
+                if entries >= MAX_MEMBERSHIP {
+                    return None;
+                }
+                entries += 1;
+                out.entry(file.clone())
+                    .or_default()
+                    .push((e.id.clone(), Vec::new()));
+            }
+        }
+    }
+    Some(out)
+}
+
+/// `launches` relations from Swift sources. `structure` is the structure-tier
+/// publication (declared executables and targets, with their evidence).
+pub fn declarations(
+    inventory: &Inventory,
+    budget: Budget,
+    structure: &Publication,
+) -> Declarations {
+    let mut b = Builder::new(inventory, budget);
+    let known = &structure.entities;
+    for e in known {
+        b.know(&e.id);
+    }
+    let swift: Vec<&Vec<u8>> = inventory
+        .kept
+        .keys()
+        .filter(|p| p.ends_with(b".swift") && !crate::swift_index::manifest(p))
+        .collect();
+    if swift.is_empty() {
+        return b.out;
+    }
+    let deadline = Instant::now() + DEADLINE;
+    let mut facts = Facts::default();
+    let mut parsed = 0usize;
+    for path in &swift {
+        let source = &inventory.kept[*path];
+        parsed += source.len();
+        if parsed > MAX_PARSED || Instant::now() >= deadline {
+            *facts.skipped.entry("over the parsing budget").or_default() += 1;
+            continue;
+        }
+        // Every file is read: a type must be declared once in all of them.
+        read(path, source, deadline, &mut facts);
+    }
+    if facts.lookups.is_empty() {
+        return b.out;
+    }
+    let executables: BTreeMap<&str, Vec<&Entity>> = known
+        .iter()
+        .filter(|e| {
+            e.adapter == "cargo"
+                && e.id.starts_with("cargo:bin:")
+                && e.kind == EntityKind::Application
+        })
+        .fold(BTreeMap::new(), |mut m, e| {
+            m.entry(e.name.as_str()).or_default().push(e);
+            m
+        });
+    let evidence: BTreeMap<&str, &Evidence> = structure
+        .evidence
+        .iter()
+        .map(|e| (e.id.as_str(), e))
+        .collect();
+    let Some(compilers) = compilers(inventory, known) else {
+        b.note(
+            ADAPTER,
+            "analysis_budget",
+            "Target membership is too large to read; launches are not claimed.".into(),
+            None,
+        );
+        return b.out;
+    };
+    let texts: Vec<&[u8]> = swift
+        .iter()
+        .map(|p| inventory.kept[*p].as_slice())
+        .collect();
+    let mut scans: BTreeMap<String, (usize, usize)> = BTreeMap::new();
+    let mut relations: BTreeMap<(String, String), Vec<Step>> = BTreeMap::new();
+    for lookup in &facts.lookups {
+        let mut chains: Vec<Vec<Step>> = lookup.direct.clone();
+        for (type_name, labels, passed, call_step) in &lookup.calls {
+            // Declared once, and every declaration and extension was read.
+            let parsed = (
+                facts.declared.get(type_name).copied().unwrap_or(0),
+                facts.extended.get(type_name).copied().unwrap_or(0),
+            );
+            if parsed.0 != 1 {
+                continue;
+            }
+            if !scans.contains_key(type_name) && scans.len() >= MAX_TEXT_SCANS {
+                continue;
+            }
+            let scanned = *scans
+                .entry(type_name.clone())
+                .or_insert_with(|| textual(&texts, type_name));
+            if scanned != parsed {
+                continue;
+            }
+            let inits = facts.inits.get(type_name).map(Vec::as_slice).unwrap_or(&[]);
+            let matching: Vec<&Vec<Option<String>>> = inits
+                .iter()
+                .filter(|l| {
+                    let named: BTreeSet<&str> = l.iter().flatten().map(String::as_str).collect();
+                    l.iter().all(Option::is_some)
+                        && named == labels.iter().map(String::as_str).collect()
+                })
+                .collect();
+            if matching.len() != 1 {
+                continue;
+            }
+            for launcher in facts.launchers.get(type_name).into_iter().flatten() {
+                if &launcher.label == passed && &launcher.labels == matching[0] {
+                    let mut chain = vec![call_step.clone()];
+                    chain.extend(launcher.steps.iter().cloned());
+                    chains.push(chain);
+                }
+            }
+        }
+        if chains.is_empty() {
+            b.note(
+                ADAPTER,
+                "launch_unresolved",
+                format!("The auxiliary executable \"{}\" is looked up, but no launch of it is followed in source.", text(&lookup.name)),
+                Some(&lookup.file),
+            );
+            continue;
+        }
+        let targets = executables
+            .get(lookup.name.as_str())
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let [target] = targets else {
+            b.note(
+                ADAPTER,
+                "launch_target_unresolved",
+                format!(
+                    "The launched executable \"{}\" is {} declared Cargo binary; the launch is not claimed.",
+                    text(&lookup.name),
+                    if targets.is_empty() { "no" } else { "more than one" }
+                ),
+                Some(&lookup.file),
+            );
+            continue;
+        };
+        let sources = compilers
+            .get(&lookup.file)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let distinct: BTreeSet<&str> = sources.iter().map(|(id, _)| id.as_str()).collect();
+        let [source] = distinct.into_iter().collect::<Vec<_>>()[..] else {
+            b.note(
+                ADAPTER,
+                "launch_source_unresolved",
+                "The file that launches it is compiled by no analyzed target, or by several; the launch is not claimed.".into(),
+                Some(&lookup.file),
+            );
+            continue;
+        };
+        let mut steps = vec![lookup.lookup.clone()];
+        for chain in chains.iter().take(4) {
+            steps.extend(chain.iter().cloned());
+        }
+        if let Some((_, membership)) = sources.iter().find(|(id, _)| id == source) {
+            steps.extend(membership.iter().cloned());
+        }
+        for step in target.proof.iter().take(2) {
+            if let Some(e) = evidence.get(step.evidence_id.as_str()) {
+                if let Ok(path) = super::text::decode_path(&e.path, false) {
+                    steps.push((
+                        path,
+                        (e.start as usize, e.end as usize),
+                        format!("declares the executable {}", target.name),
+                    ));
+                }
+            }
+        }
+        relations
+            .entry((source.to_owned(), target.id.clone()))
+            .or_default()
+            .extend(steps);
+    }
+    let mut count = 0;
+    for ((source, target), steps) in relations {
+        let mut seen = BTreeSet::new();
+        let proof: Vec<(Cite, Option<String>)> = steps
+            .iter()
+            .filter(|(path, at, _)| seen.insert((path.clone(), *at)))
+            .map(|(path, at, claim)| ((path.as_slice(), Some(*at)), Some(claim.clone())))
+            .collect();
+        if b.relation_with(
+            ADAPTER,
+            Family::Launches,
+            &source,
+            &target,
+            proof,
+            Placement::default(),
+            Vec::new(),
+        ) {
+            count += 1;
+        }
+    }
+    for (reason, files) in &facts.skipped {
+        b.note(
+            ADAPTER,
+            "analysis_budget",
+            format!("{files} Swift file(s) not read: {reason}."),
+            None,
+        );
+    }
+    b.out.counts.insert(ADAPTER, (0, count));
+    b.out
+}
+
+fn text(s: &str) -> String {
+    super::packages::text(s, 128, "executable")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn facts(files: &[(&str, &str)]) -> Facts {
+        let mut f = Facts::default();
+        for (path, source) in files {
+            read(
+                path.as_bytes(),
+                source.as_bytes(),
+                Instant::now() + Duration::from_secs(10),
+                &mut f,
+            );
+        }
+        f
+    }
+
+    const CLIENT: &str = r#"
+public final class Client {
+    private let process = Process()
+    public init(executable: URL, dataDirectory: URL) throws {
+        process.executableURL = executable
+        try process.run()
+    }
+}
+"#;
+
+    #[test]
+    fn a_lookup_passed_to_a_launching_initializer_is_followed() {
+        let app = r#"
+final class Store {
+    func start() {
+        Task {
+            guard let executable = Bundle.main.url(forAuxiliaryExecutable: "tool") else { return }
+            let client = try Client(executable: executable, dataDirectory: directory)
+        }
+    }
+}
+"#;
+        let f = facts(&[("App/Store.swift", app), ("Core/Client.swift", CLIENT)]);
+        assert_eq!(f.lookups.len(), 1);
+        let lookup = &f.lookups[0];
+        assert_eq!(lookup.name, "tool");
+        assert_eq!(lookup.calls.len(), 1);
+        assert_eq!(lookup.calls[0].0, "Client");
+        let launcher = &f.launchers["Client"][0];
+        assert_eq!(launcher.label, "executable");
+        assert_eq!(launcher.steps.len(), 4);
+    }
+
+    #[test]
+    fn rebinding_interpolation_and_unrun_processes_are_not_followed() {
+        let shadowed = r#"
+func start() {
+    guard let executable = Bundle.main.url(forAuxiliaryExecutable: "tool") else { return }
+    let executable2 = executable
+    if let executable = other { _ = try Client(executable: executable, dataDirectory: d) }
+}
+"#;
+        let f = facts(&[("a.swift", shadowed), ("c.swift", CLIENT)]);
+        assert!(f.lookups.is_empty() || f.lookups[0].calls.is_empty());
+        let interpolated =
+            r#"func s() { let x = Bundle.main.url(forAuxiliaryExecutable: "t\(n)") }"#;
+        assert!(facts(&[("b.swift", interpolated)]).lookups.is_empty());
+        let unrun = r#"
+public final class Client {
+    private let process = Process()
+    public init(executable: URL) { process.executableURL = executable }
+}
+"#;
+        assert!(facts(&[("c.swift", unrun)]).launchers.is_empty());
+    }
+
+    #[test]
+    fn types_are_counted_in_the_text() {
+        let a: &[u8] =
+            b"final class Client {}\nextension Client {}\nlet ClientX = 1 // class Clientele";
+        let b: &[u8] = b"struct  Client<T> {}";
+        assert_eq!(textual(&[a, b], "Client"), (2, 1));
+        assert_eq!(textual(&[a], "Clientele"), (1, 0));
+    }
+
+    #[test]
+    fn a_lookup_in_a_file_with_an_unrelated_syntax_error_is_followed() {
+        let app = r#"
+final class Store {
+    func start() {
+        guard let executable = Bundle.main.url(forAuxiliaryExecutable: "tool") else { return }
+        let client = try Client(executable: executable, dataDirectory: directory)
+    }
+    func other() {
+        if let attempt = try? await client.status() { publish(attempt) } else { fail() }
+    }
+}
+"#;
+        let f = facts(&[("App/Store.swift", app), ("Core/Client.swift", CLIENT)]);
+        assert_eq!(f.lookups.len(), 1);
+        assert_eq!(f.lookups[0].calls.len(), 1);
+    }
+
+    #[test]
+    fn a_direct_local_launch_is_followed() {
+        let app = r#"
+func start() throws {
+    let executable = Bundle.main.url(forAuxiliaryExecutable: "tool")
+    let p = Process()
+    p.executableURL = executable
+    try p.run()
+}
+"#;
+        let f = facts(&[("a.swift", app)]);
+        assert_eq!(f.lookups[0].direct.len(), 1);
+    }
+}

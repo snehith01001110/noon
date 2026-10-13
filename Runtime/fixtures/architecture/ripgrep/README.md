@@ -4,8 +4,10 @@
 - **Pinned commit:** `3fce3b5bb0236da2df6d99672afb8a719642eca7`
 - **License:** Unlicense OR MIT (`Cargo.toml:15`, `COPYING`, `UNLICENSE`,
   `LICENSE-MIT`). `crates/index/Cargo.toml:14` writes `Unlicense/MIT`.
-- **Scope:** `declarations`. Every fact is ticket SM06.2, except the repository
-  entity (SM06.0).
+- **Scope:** `full` since SM15 (it was `declarations`). Every fact is ticket
+  SM06.2, except the repository entity (SM06.0). The full tier adds no records
+  here, and the completeness below holds for it too: ripgrep gets no web,
+  Compose, Dockerfile or code-level records.
 
 Written from a reading of the twelve `Cargo.toml` files at the pinned commit
 (`git ls-tree` lists no other manifest: no `package.json`, `pyproject.toml`,
