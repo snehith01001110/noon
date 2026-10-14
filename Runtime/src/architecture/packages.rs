@@ -80,12 +80,15 @@ pub struct HttpRoute {
 
 /// SM24: a package that serves a page or deploys a Worker is an application: an
 /// `index.html` that loads a module script, or a wrangler configuration, beside
-/// its package.json. Names and descriptions still decide nothing.
-fn web_entry(inventory: &Inventory, dir: &[u8]) -> bool {
-    let module_page = inventory
-        .kept
-        .get(&join(dir, b"index.html"))
-        .is_some_and(|page| super::webimports::module_page(page));
+/// its package.json. A package that declares an entry point (`main`, `module`,
+/// `exports`) is a library whatever page sits beside it (a Vite library's demo
+/// `index.html`). Names and descriptions still decide nothing.
+fn web_entry(inventory: &Inventory, dir: &[u8], exports_entry: bool) -> bool {
+    let module_page = !exports_entry
+        && inventory
+            .kept
+            .get(&join(dir, b"index.html"))
+            .is_some_and(|page| super::webimports::module_page(page));
     module_page
         || [
             b"wrangler.json".as_slice(),
@@ -1300,7 +1303,8 @@ impl Npm {
     fn packages(&self, b: &mut Builder) {
         for package in self.packages.iter().filter(|p| !p.aggregator()) {
             let id = npm_package(&package.dir);
-            let entry = web_entry(b.inventory, &package.dir);
+            let exports_entry = ["main", "module", "exports"].iter().any(|k| package.has(k));
+            let entry = web_entry(b.inventory, &package.dir, exports_entry);
             let kind = if package.application() || entry {
                 EntityKind::Application
             } else {
@@ -1868,6 +1872,41 @@ mod tests {
             .relations
             .iter()
             .all(|r| ids.contains(r.source.as_str()) && ids.contains(r.target.as_str())));
+    }
+
+    #[test]
+    fn a_module_page_makes_an_application_unless_the_package_exports_an_entry() {
+        let page = b"<!doctype html><script type=\"module\" src=\"./main.js\"></script>".to_vec();
+        let kind = |manifest: &str| {
+            let out = declarations(
+                &inventory(vec![
+                    ("site/package.json".into(), manifest.as_bytes().to_vec()),
+                    ("site/index.html".into(), page.clone()),
+                    ("site/main.js".into(), b"export {};".to_vec()),
+                ]),
+                ROOMY,
+            );
+            out.entities
+                .iter()
+                .find(|e| e.name == "site")
+                .map(|e| e.kind)
+        };
+        assert_eq!(
+            kind(r#"{"name": "site", "private": true}"#),
+            Some(EntityKind::Application)
+        );
+        // A Vite library with a demo page stays a library.
+        for entry in [
+            r#""main": "./dist/a.js""#,
+            r#""module": "./dist/a.mjs""#,
+            r#""exports": "./dist/a.js""#,
+        ] {
+            assert_eq!(
+                kind(&format!(r#"{{"name": "site", {entry}}}"#)),
+                Some(EntityKind::Library),
+                "{entry}"
+            );
+        }
     }
 
     #[test]

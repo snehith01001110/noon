@@ -259,10 +259,16 @@ impl Analyzer {
             return Ok(None);
         }
         let mode = dialect(raw);
-        let key = if mode == "js" {
+        // The map's mode parses literal dynamic imports too: its own entries.
+        let map = if self.literal_dynamic_imports {
+            "map:".as_bytes()
+        } else {
+            b""
+        };
+        let key = if mode == "js" && map.is_empty() {
             parse_key(fingerprint)
         } else {
-            parse_key(&[mode.as_bytes(), fingerprint].concat())
+            parse_key(&[map, mode.as_bytes(), fingerprint].concat())
         };
         let cached = retained.or_else(|| {
             cache()
@@ -783,7 +789,12 @@ fn parse_language(
                             .flatten()
                             .and_then(|arguments| {
                                 let mut c = arguments.walk();
-                                let list: Vec<_> = arguments.named_children(&mut c).collect();
+                                // Comments (`/* webpackChunkName: … */`, `/* @vite-ignore */`)
+                                // aren't arguments.
+                                let list: Vec<_> = arguments
+                                    .named_children(&mut c)
+                                    .filter(|n| n.kind() != "comment")
+                                    .collect();
                                 let only = (list.len() == 1).then(|| list[0])?;
                                 let mut c = only.walk();
                                 let plain = only.kind() == "string"
@@ -1251,5 +1262,15 @@ mod literal_dynamic_tests {
             legacy.diagnostics.get("dynamic_imports_unsupported"),
             Some(&5)
         );
+    }
+
+    #[test]
+    fn comments_in_a_dynamic_import_are_not_arguments() {
+        let source = b"const a = import(/* webpackChunkName: \"a\" */ './a.js');\nconst b = import('./b.js' /* c */);\nconst c = import(/* @vite-ignore */ `./c.js`);\n";
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let map = parse_language(b"m.js", source, deadline, Duration::from_secs(1), true).unwrap();
+        let found: Vec<&str> = map.imports.iter().map(|i| i.specifier.as_str()).collect();
+        assert_eq!(found, ["./a.js", "./b.js", "./c.js"]);
+        assert_eq!(map.diagnostics.get("dynamic_imports_unsupported"), None);
     }
 }

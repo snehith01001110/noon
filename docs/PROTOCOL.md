@@ -1519,25 +1519,33 @@ a folder to the code it uses are type references.
 
 **Cloudflare Workers (SM24, adapter `cloudflare`, full tier).**
 - **The context:** each `wrangler.json`, `wrangler.jsonc` (comments and
-  trailing commas allowed) or `wrangler.toml` that was read is a `cloudflare`
-  context, named by its `name`.
+  trailing commas allowed, in either order) or `wrangler.toml` that was read,
+  and whose Worker is shown, is a `cloudflare` context, named by its `name`.
 - **The Worker:** an `application` homed in the context. It owns the folder
   of `main`, or `main` itself when it sits beside the configuration. A `main`
-  that isn't a listed file means no Worker, with a note.
+  that isn't a listed file means no Worker and no context, with a note.
 - **Durable Objects:** each `durable_objects.bindings[].class_name` is a
-  `component` under the Worker, owning the file in the Worker's folder that
-  exports the class (`export class Name`), with the binding as a second proof
-  step. A class found nowhere, or one bound from another Worker
-  (`script_name`), is a note.
+  `component` under the Worker, owning the script in the Worker's folder that
+  exports the class (a line opening with `export class Name` or `export
+  default class Name`, so a commented-out declaration doesn't count). The
+  binding's own `class_name` line is a second proof step. A class found
+  nowhere, or one bound from another Worker (`script_name`), is a note.
+  - **The bound:** the first 256 bindings per Worker are read, and the rest
+    are counted in an `analysis_budget` note. Exported classes are read once
+    per run, so lookups are linear.
+  - **A class in `main`:** its component owns the entry file, as Express
+    components own their module file (SM14.2).
 - **The detail:** "Cloudflare Worker", then the `vars` names (never their
   values), `workers.dev`, and `routes`.
-- **Calls:** no call to the Worker is drawn. A `calls_unresolved` note on the
-  Worker says a call needs the client's address for it as a literal in the
-  source.
-- **The npm package beside it:** a wrangler configuration, or an
-  `index.html` that loads a module script, beside a `package.json` makes that
-  npm package an `application` that owns its directory, even when it is
-  private with no `bin`, `main` or framework.
+- **Calls:** calls from client code to Workers are deferred: none is drawn,
+  even with a literal address. A `calls_unresolved` note on the Worker says
+  so.
+- **The npm package beside it:** a wrangler configuration beside a
+  `package.json` makes that npm package an `application` that owns its
+  directory, even when it is private with no `bin`, `main` or framework. So
+  does an `index.html` that loads a module script, unless the package
+  declares `main`, `module` or `exports` (a library with a demo page stays a
+  library).
 
 **Python imports (SM22, adapter `python_imports`, full tier).** The
 dependency lens's `imports` for Python, from the legacy graph's static
@@ -1586,7 +1594,9 @@ and static local resolution" above) in an architecture mode.
     and HTML module scripts. A JavaScript import of a stylesheet counts.
   - **Literal dynamic imports (SM24):** `import("./x.js")` with one string
     argument, or a template with no substitution, resolves like a static
-    import (query suffixes included). A computed target (a `${…}` template,
+    import (query suffixes included). Comments beside it (`/*
+    webpackChunkName: … */`, `/* @vite-ignore */`) aren't arguments. A
+    computed target (a `${…}` template,
     a variable, or a second options argument) is counted in a note. The
     legacy dependency graph still leaves every dynamic import out.
   - **Web pages (SM24):** an HTML file that loads a module script is a

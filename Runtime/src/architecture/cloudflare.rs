@@ -22,8 +22,18 @@ fn file_name(path: &[u8]) -> &[u8] {
     path.rsplit(|b| *b == b'/').next().unwrap_or(path)
 }
 
+/// Skips the string starting at `i` (a `"`), returning the index after it.
+fn string_end(bytes: &[u8], mut i: usize) -> usize {
+    i += 1;
+    while i < bytes.len() && bytes[i] != b'"' {
+        i += if bytes[i] == b'\\' { 2 } else { 1 };
+    }
+    i + 1
+}
+
 /// JSON with comments (`//`, `/* */`) and trailing commas, as plain JSON:
-/// comments become spaces, so byte offsets stay put.
+/// comments, then trailing commas, become spaces, so byte offsets stay put. Two
+/// passes, so a comment between a trailing comma and its `}` is no obstacle.
 fn without_comments(source: &[u8]) -> Option<Vec<u8>> {
     let mut bytes = source.to_vec();
     let mut i = 0;
@@ -51,6 +61,13 @@ fn without_comments(source: &[u8]) -> Option<Vec<u8>> {
                 }
                 i = end;
             }
+            _ => i += 1,
+        }
+    }
+    let mut i = 0;
+    while i < bytes.len() {
+        match bytes[i] {
+            b'"' => i = string_end(&bytes, i),
             b',' => {
                 let next = bytes[i + 1..].iter().find(|b| !b.is_ascii_whitespace());
                 if matches!(next, Some(b'}' | b']')) {
@@ -97,46 +114,96 @@ fn key_line(source: &[u8], key: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// The kept file under `folder` that exports `class`: `export class Name` or
-/// `export default class Name`.
-fn class_file<'i>(
-    inventory: &'i Inventory,
-    folder: &[u8],
-    class: &str,
-) -> Option<(&'i [u8], (usize, usize))> {
-    let needles = [
-        format!("export class {class}"),
-        format!("export default class {class}"),
-    ];
-    let prefix = if folder.is_empty() {
-        Vec::new()
-    } else {
-        [folder, b"/"].concat()
-    };
+/// The line holding a binding's own `class_name` value, for its citation.
+fn binding_line(source: &[u8], class: &str) -> Option<(usize, usize)> {
+    let value = format!("\"{class}\"");
+    let mut start = 0;
+    for line in source.split(|b| *b == b'\n') {
+        let end = start + line.len();
+        let text = std::str::from_utf8(line).unwrap_or("");
+        if let (Some(key), Some(at)) = (text.find("class_name"), text.find(&value)) {
+            if key < at {
+                let indent = text.len() - text.trim_start().len();
+                let stop = if line.ends_with(b"\r") { end - 1 } else { end };
+                return (stop > start + indent).then_some((start + indent, stop));
+            }
+        }
+        start = end + 1;
+    }
+    None
+}
+
+/// Durable Object bindings read per Worker.
+const MAX_OBJECTS: usize = 256;
+const SCRIPT_EXTENSIONS: [&[u8]; 8] = [
+    b".js", b".mjs", b".cjs", b".jsx", b".ts", b".mts", b".cts", b".tsx",
+];
+
+/// Exported classes by name: (file, the declaration's span), in path order.
+type Classes<'i> = std::collections::BTreeMap<&'i [u8], Vec<(&'i [u8], (usize, usize))>>;
+
+/// Every exported class of the kept scripts, read once: class name → (file,
+/// the declaration's span), in path order. Only declarations that open a line
+/// (`export class Name`, `export default class Name`) count, so commented-out
+/// ones don't.
+fn exported_classes(inventory: &Inventory) -> Classes<'_> {
+    let mut classes: Classes = Default::default();
     for (path, source) in &inventory.kept {
-        if !path.starts_with(&prefix)
-            || !(path.ends_with(b".js") || path.ends_with(b".ts") || path.ends_with(b".mjs"))
+        if !SCRIPT_EXTENSIONS.iter().any(|e| path.ends_with(e))
+            || path.split(|b| *b == b'/').any(|p| p == b"node_modules")
         {
             continue;
         }
-        for needle in &needles {
-            let needle = needle.as_bytes();
-            if let Some(at) = source.windows(needle.len()).position(|w| w == needle) {
-                // The whole token: the name must end there.
-                let after = source.get(at + needle.len()).copied();
-                if after.is_none_or(|b| !(b.is_ascii_alphanumeric() || b == b'_' || b == b'$')) {
-                    return Some((path.as_slice(), (at, at + needle.len())));
+        let mut start = 0;
+        for line in source.split(|b| *b == b'\n') {
+            let indent = line
+                .iter()
+                .take_while(|b| matches!(b, b' ' | b'\t'))
+                .count();
+            let rest = &line[indent..];
+            let after = rest
+                .strip_prefix(b"export default class ")
+                .or_else(|| rest.strip_prefix(b"export class "));
+            if let Some(after) = after {
+                let name_len = after
+                    .iter()
+                    .take_while(|b| b.is_ascii_alphanumeric() || **b == b'_' || **b == b'$')
+                    .count();
+                if name_len > 0 {
+                    let at = start + indent;
+                    let end = start + line.len() - after.len() + name_len;
+                    classes
+                        .entry(&after[..name_len])
+                        .or_default()
+                        .push((path.as_slice(), (at, end)));
                 }
             }
+            start += line.len() + 1;
         }
     }
-    None
+    classes
+}
+
+/// The first file under `folder` that exports `class`.
+fn class_file<'i>(
+    classes: &Classes<'i>,
+    folder: &[u8],
+    class: &str,
+) -> Option<(&'i [u8], (usize, usize))> {
+    classes
+        .get(class.as_bytes())?
+        .iter()
+        .copied()
+        .find(|(path, _)| {
+            folder.is_empty() || (path.starts_with(folder) && path.get(folder.len()) == Some(&b'/'))
+        })
 }
 
 pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     let mut b = Builder::new(inventory, budget);
     let mut declared = 0u64;
     let mut related = 0u64;
+    let mut classes = None;
     for (path, source) in &inventory.kept {
         if !matches!(
             file_name(path),
@@ -159,23 +226,6 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
             .as_str()
             .map(str::to_owned)
             .unwrap_or_else(|| String::from_utf8_lossy(path).into_owned());
-        let context = record_id(ADAPTER, format!("config:{}", b64(path)));
-        if !b.context(
-            ADAPTER,
-            Context {
-                id: context.clone(),
-                kind: ContextKind::Cloudflare,
-                name: text(&label, 256, "Worker"),
-                adapter: ADAPTER.into(),
-                inputs: vec![encode_path(path)],
-                is_default: false,
-                profiles: Vec::new(),
-                parent_id: None,
-                instantiated_by: None,
-            },
-        ) {
-            continue;
-        }
         let Some(main) = config["main"]
             .as_str()
             .and_then(|m| normalize(&join(&dir, m.as_bytes())))
@@ -194,6 +244,23 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
             );
             continue;
         };
+        let context = record_id(ADAPTER, format!("config:{}", b64(path)));
+        if !b.context(
+            ADAPTER,
+            Context {
+                id: context.clone(),
+                kind: ContextKind::Cloudflare,
+                name: text(&label, 256, "Worker"),
+                adapter: ADAPTER.into(),
+                inputs: vec![encode_path(path)],
+                is_default: false,
+                profiles: Vec::new(),
+                parent_id: None,
+                instantiated_by: None,
+            },
+        ) {
+            continue;
+        }
         // The Worker owns `main`'s folder, or `main` itself beside the configuration.
         let folder = parent_dir(&main);
         let owned = if folder == dir {
@@ -238,7 +305,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
         b.note_about(
             ADAPTER,
             "calls_unresolved",
-            "Calls from client code to this Worker aren't drawn: a call is drawn only when the client's address for the Worker is a literal in the source.".into(),
+            "Calls from client code to Workers aren't drawn yet, so this Worker's callers aren't shown.".into(),
             Some(path),
             &worker,
         );
@@ -246,7 +313,20 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
             .as_array()
             .cloned()
             .unwrap_or_default();
-        for binding in bindings {
+        if bindings.len() > MAX_OBJECTS {
+            b.note_about(
+                ADAPTER,
+                "analysis_budget",
+                format!(
+                    "This Worker declares {} Durable Object bindings; the first {MAX_OBJECTS} are read.",
+                    bindings.len()
+                ),
+                Some(path),
+                &worker,
+            );
+        }
+        let classes = classes.get_or_insert_with(|| exported_classes(inventory));
+        for binding in bindings.into_iter().take(MAX_OBJECTS) {
             let Some(class) = binding["class_name"].as_str() else {
                 continue;
             };
@@ -260,7 +340,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                 );
                 continue;
             }
-            let Some((file, span)) = class_file(inventory, &folder, class) else {
+            let Some((file, span)) = class_file(classes, &folder, class) else {
                 b.note_about(
                     ADAPTER,
                     "unsupported_construct",
@@ -294,7 +374,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                 b.detail(&id, "Durable Object");
                 b.add_proof(
                     &id,
-                    (path, key_line(source, "class_name")),
+                    (path, binding_line(source, class)),
                     Some("binding".into()),
                 );
                 if b.relation(ADAPTER, Family::Contains, &worker, &id, None, Vec::new()) {
@@ -364,6 +444,71 @@ mod tests {
         .unwrap();
         assert_eq!(toml["main"], "src/index.ts");
         assert_eq!(read(b"wrangler.json", b"[1]"), None, "not an object");
+        // A comment between a trailing comma and its bracket (Wrangler accepts it).
+        let commented = read(
+            b"wrangler.jsonc",
+            b"{\n  \"main\": \"w.js\",\n  \"routes\": [\"a/*\", // last\n  ],\n  // done\n}",
+        )
+        .expect("read");
+        assert_eq!(commented["routes"][0], "a/*");
+    }
+
+    #[test]
+    fn each_binding_cites_its_own_line_and_lookups_stay_linear() {
+        let mut config = String::from(
+            "{\n  \"main\": \"w/index.js\",\n  \"durable_objects\": { \"bindings\": [\n",
+        );
+        let classes = 3_000;
+        for i in 0..classes {
+            config.push_str(&format!(
+                "    {{ \"name\": \"B{i}\", \"class_name\": \"Room{i}\" }},\n"
+            ));
+        }
+        config.push_str("  ] }\n}\n");
+        let mut room = String::new();
+        for i in 0..classes {
+            room.push_str(&format!("export class Room{i} {{}}\n"));
+        }
+        // A commented-out declaration is not the class.
+        let index = "// export class Room1 {}\nexport default { fetch() {} };\n".to_owned();
+        let filler = "const x = 1;\n".repeat(200_000);
+        let files = [
+            ("wrangler.jsonc", config.as_str()),
+            ("w/index.js", index.as_str()),
+            ("w/rooms.js", room.as_str()),
+            ("w/big.js", filler.as_str()),
+        ];
+        let inventory = inventory(&files);
+        let started = std::time::Instant::now();
+        let out = declarations(&inventory, ROOMY);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        let objects: Vec<&Entity> = out
+            .entities
+            .iter()
+            .filter(|e| e.kind == EntityKind::Component)
+            .collect();
+        assert_eq!(objects.len(), MAX_OBJECTS);
+        assert!(out
+            .notes
+            .values()
+            .flatten()
+            .any(|n| n.code == "analysis_budget"));
+        let room1 = objects.iter().find(|e| e.name == "Room1").unwrap();
+        assert_eq!(room1.owned_paths, [encode_path(b"w/rooms.js")]);
+        // The binding proof cites Room1's own line, not the first class_name.
+        let binding = out
+            .evidence
+            .iter()
+            .find(|ev| {
+                room1.proof.iter().any(|p| p.evidence_id == ev.id)
+                    && ev.path == encode_path(b"wrangler.jsonc")
+            })
+            .expect("binding proof");
+        assert_eq!(binding.line_start, 5, "{binding:?}");
     }
 
     #[test]
