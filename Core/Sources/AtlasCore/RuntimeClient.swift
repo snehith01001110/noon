@@ -52,6 +52,10 @@ public final class RuntimeClient: @unchecked Sendable {
         "project.architecture.records", "project.architecture.children",
     ]
     private var architectureRequests: [String: InspectionRequest] = [:]
+    // Task launches: a slow `session.start` fails locally and keeps its wire slot
+    // until the reply; it never stops the runtime and every other session with it.
+    // Keyed by draft (or session) so a repeated click cannot start a second agent.
+    private var launchRequests: [String: String] = [:]
 
     public init(executable: URL, dataDirectory: URL) throws {
         process.executableURL = executable
@@ -105,6 +109,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 workspaceRequestSessions.removeValue(forKey: response.id)
                 inspectionRequests.removeValue(forKey: response.id)
                 architectureRequests.removeValue(forKey: response.id)
+                launchRequests.removeValue(forKey: response.id)
                 guard let continuation = pending.removeValue(forKey: response.id) else { continue }
                 if let error = response.error { continuation.resume(throwing: RuntimeFailure(error.message, code: error.code)) }
                 else if let result = response.result { continuation.resume(returning: result) }
@@ -121,6 +126,7 @@ public final class RuntimeClient: @unchecked Sendable {
         workspaceRequestSessions.removeAll()
         inspectionRequests.removeAll()
         architectureRequests.removeAll()
+        launchRequests.removeAll()
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
         cleanupPreviewAvailable = false
         cleanupAvailable = false
@@ -135,8 +141,9 @@ public final class RuntimeClient: @unchecked Sendable {
         let admittedWorkspace = workspaceOperation != nil || cleanupPreview || cleanupCommit
         let admittedInspection = Self.inspectionMethods.contains(method)
         let admittedArchitecture = Self.architectureMethods.contains(method)
-        if admittedWorkspace || admittedInspection || admittedArchitecture, (!timeout.isFinite || timeout <= 0) {
-            throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : "Inspection") request timeout must be finite and positive.")
+        let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
+        if admittedWorkspace || admittedInspection || admittedArchitecture || launchKey != nil, (!timeout.isFinite || timeout <= 0) {
+            throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
         var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
@@ -171,6 +178,14 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("Two repository inspections are still pending. Terminal controls remain available.")); return
                     }
                 }
+                if let launchKey {
+                    guard !launchRequests.values.contains(launchKey) else {
+                        continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Agents when ready.")); return
+                    }
+                    guard launchRequests.count < 2 else {
+                        continuation.resume(throwing: RuntimeFailure("Two tasks are still starting. Wait for them before starting another; terminal controls remain available.")); return
+                    }
+                }
                 var workspaceSession: String?
                 if admittedWorkspace {
                     let supported = cleanupCommit ? cleanupAvailable : cleanupPreview ? cleanupPreviewAvailable : workspaceOperation.map(workspaceCapabilities.supports) == true
@@ -200,12 +215,14 @@ public final class RuntimeClient: @unchecked Sendable {
                 let expiredWorkspace = workspaceRequestSessions.keys.filter { pending[$0] == nil }.count
                 let expiredInspection = inspectionRequests.keys.filter { pending[$0] == nil }.count
                 let expiredArchitecture = architectureRequests.keys.filter { pending[$0] == nil }.count
-                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection + expiredArchitecture < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                let expiredLaunch = launchRequests.keys.filter { pending[$0] == nil }.count
+                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection + expiredArchitecture + expiredLaunch < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
                 pending[id] = continuation
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
                 if admittedInspection, let inspection { inspectionRequests[id] = inspection }
                 if admittedArchitecture, let inspection { architectureRequests[id] = inspection }
+                if let launchKey { launchRequests[id] = launchKey }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
                     catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
@@ -216,6 +233,8 @@ public final class RuntimeClient: @unchecked Sendable {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Activity read timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedInspection {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
+                    } else if launchKey != nil {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Agents when ready; terminal controls remain available."))
                     } else if admittedArchitecture {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Architecture map request '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedWorkspace {

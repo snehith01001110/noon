@@ -1,0 +1,84 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+/// A fake runtime that holds `session.start` replies until `release`.
+private func withLaunchFixture(_ body: (RuntimeClient) async throws -> Void) async throws {
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let executable = directory.appendingPathComponent("launch-runtime")
+    let script = #"""
+    #!/usr/bin/env python3
+    import json, os, sys
+    held, starts, released = [], 0, False
+    def send(request):
+        print(json.dumps({'version': 1, 'id': request['id'], 'result': {'pid': os.getpid(), 'starts': starts}}), flush=True)
+    for line in sys.stdin:
+        request = json.loads(line)
+        method = request['method']
+        if method == 'session.start':
+            starts += 1
+            if not released:
+                held.append(request)
+                continue
+        if method == 'release':
+            released = True
+            for old in held:
+                send(old)
+            held.clear()
+        if method == 'exit':
+            break
+        send(request)
+        if method == 'shutdown':
+            break
+    """#
+    try Data((script + "\n").utf8).write(to: executable)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    let client = try RuntimeClient(executable: executable, dataDirectory: directory.appendingPathComponent("state"))
+    do {
+        try await body(client)
+        try? await client.shutdown()
+    } catch {
+        try? await client.shutdown()
+        throw error
+    }
+}
+
+private func start(_ draft: String) -> JSONValue {
+    .object(["id": .string(UUID().uuidString.lowercased()), "draft_id": .string(draft)])
+}
+
+@Test func aSlowLaunchFailsLocallyWithoutStoppingTheRuntimeOrStartingTwice() async throws {
+    try await withLaunchFixture { client in
+        let before = try await client.request("ping")
+        do { _ = try await client.request("session.start", params: start("first"), timeout: 0.05); Issue.record("Launch should time out") }
+        catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
+        // The same draft again, under a new session ID, is refused while the first is pending.
+        do { _ = try await client.request("session.start", params: start("first"), timeout: 0.05); Issue.record("A second launch of the same task was sent") }
+        catch { #expect(error.localizedDescription.contains("still starting")) }
+        do { _ = try await client.request("session.start", params: start("second"), timeout: 0.05); Issue.record("Launch should time out") }
+        catch { #expect(error.localizedDescription.contains("taking longer than expected")) }
+        do { _ = try await client.request("session.start", params: start("third"), timeout: 0.05); Issue.record("More than two launches were pending") }
+        catch { #expect(error.localizedDescription.contains("Two tasks are still starting")) }
+        // Other sessions' controls still reach the same runtime.
+        let during = try await client.request("session.input")
+        #expect(during["pid"] == before["pid"] && during["starts"] == .number(2))
+        _ = try await client.request("release")
+        let again = try await client.request("session.start", params: start("first"))
+        #expect(again["pid"] == before["pid"] && again["starts"] == .number(3))
+    }
+}
+
+@Test func launchesRejectInvalidDeadlinesAndAnExitStillDisconnects() async throws {
+    try await withLaunchFixture { client in
+        for timeout in [0, -1, Double.nan, Double.infinity] {
+            do { _ = try await client.request("session.start", params: start("x"), timeout: timeout); Issue.record("Invalid deadline admitted") }
+            catch { #expect(error.localizedDescription.contains("finite and positive")) }
+        }
+        do { _ = try await client.request("session.start", params: start("y"), timeout: 0.05); Issue.record("Launch should time out") }
+        catch { #expect(error.localizedDescription.contains("taking longer")) }
+        do { _ = try await client.request("exit"); Issue.record("Runtime exit should disconnect") }
+        catch { #expect(error.localizedDescription.contains("disconnected")) }
+    }
+}
