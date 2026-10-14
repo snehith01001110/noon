@@ -79,6 +79,13 @@ impl<'a> Obj<'a> {
         }
     }
 
+    fn opt_integer(&self, key: &str) -> Result<Option<u64>> {
+        match self.map.contains_key(key) {
+            true => self.integer(key).map(Some),
+            false => Ok(None),
+        }
+    }
+
     fn boolean(&self, key: &str) -> Result<bool> {
         match self.required(key)? {
             Value::Bool(b) => Ok(*b),
@@ -225,6 +232,8 @@ fn entity(value: &Value, at: String) -> Result<Entity> {
             "technology",
             "unresolved",
             "legacy_area_key",
+            "file_count",
+            "source_file_count",
         ],
         at,
     )?;
@@ -246,6 +255,8 @@ fn entity(value: &Value, at: String) -> Result<Entity> {
             .transpose()?,
         unresolved: o.opt_string("unresolved")?,
         legacy_area_key: o.opt_string("legacy_area_key")?,
+        file_count: o.opt_integer("file_count")?,
+        source_file_count: o.opt_integer("source_file_count")?,
     })
 }
 

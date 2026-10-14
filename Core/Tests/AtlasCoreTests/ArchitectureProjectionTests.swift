@@ -23,6 +23,9 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
         for lens in ArchitectureLens.allCases {
             let overview = projection.scene(ArchitectureSceneRequest(contextID: context, lens: lens))
             scenes.append(overview)
+            if let opening = projection.openingFocus(overview.request), !overview.cards.contains(where: { $0.entityID == opening }) {
+                scenes.append(projection.scene(ArchitectureSceneRequest(focus: opening, contextID: context, lens: lens)))
+            }
             for card in overview.cards {
                 scenes.append(projection.scene(ArchitectureSceneRequest(focus: card.entityID, contextID: context, lens: lens)))
             }
@@ -121,7 +124,8 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
 }
 
 @Test func everySceneOfTheCorpusPublicationsIsValidLayoutInput() throws {
-    for name in ["fastapi-default.full", "atlas.structure", "ripgrep.structure", "taxonomy.structure", "excalidraw.structure"] {
+    for name in ["fastapi-default.full", "atlas.structure", "ripgrep.structure", "taxonomy.structure", "excalidraw.structure",
+                 "solo-web.full", "solo-python.full"] {
         let projection = ArchitectureProjection(try publication(name))
         for scene in allScenes(projection) {
             do { _ = try SceneValidator.validate(scene.input) } catch {
@@ -473,4 +477,121 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(drawn.contains("frontend → productcatalogservice calls GetProduct, ListProducts"), "\(drawn)")
     #expect(drawn.contains("checkoutservice → shippingservice calls GetQuote, ShipOrder"))
     #expect(calls.flatMap(\.members).count == 5)
+}
+
+// SM19: a single-package repository opens on its inside, and previews rank by meaning.
+
+@Test func aLoneSystemOpensOnItsInside() throws {
+    let web = try publication("solo-web.full")
+    let projection = ArchitectureProjection(web)
+    let overview = ArchitectureSceneRequest.initialOverview(web)
+    #expect(projection.scene(overview).cards.map(\.title) == ["solo-web"], "one declared package, one card")
+    // The root package.json is tooling only and owns just itself, so the folders sit
+    // outside it: the view opens on the repository's inside, the package beside them.
+    let focus = try #require(projection.openingFocus(overview))
+    #expect(projection.entities[focus]?.kind == .repository)
+    let inside = projection.scene(ArchitectureSceneRequest(focus: focus, lens: .dependency))
+    #expect(Set(inside.cards.map(\.title)) == ["solo-web", "src/client", "src/shared", "worker", "test", "scripts", "Project files", ".github"])
+    #expect(inside.cards.first { $0.title == "solo-web" }?.previews.count == 4, "the package keeps its scripts")
+    let n = names(inside, projection)
+    let imports = Set(inside.edges.filter { $0.family == .imports }.map { "\(n[$0.sourceNode]!) → \(n[$0.targetNode]!)" })
+    #expect(imports.isSuperset(of: ["src/client → src/shared", "worker → src/shared", "test → src/shared", "test → src/client"]))
+    #expect(projection.openingFocus(ArchitectureSceneRequest(focus: focus)) == nil, "a focus scene opens as asked")
+    let outline = projection.outline(ArchitectureSceneRequest(focus: focus))
+    #expect(Set(outline.entityIDs) == Set(web.entities.map(\.id)), "the repository's inside lists everything")
+    // A package that gathers the folders opens on its own inside.
+    let python = try publication("solo-python.full")
+    let pythonFocus = try #require(ArchitectureProjection(python).openingFocus(.initialOverview(python)))
+    #expect(python.entities.first { $0.id == pythonFocus }?.kind == .application)
+    // Richer overviews open as they are.
+    for name in ["fastapi-default.full", "atlas.full", "atlas.structure", "online-boutique.full"] {
+        let p = try publication(name)
+        #expect(ArchitectureProjection(p).openingFocus(.initialOverview(p)) == nil, "\(name)")
+    }
+}
+
+@Test func previewsRankFoldersBySourceFilesAndPeripheralFoldersLast() throws {
+    let python = try publication("solo-python.full")
+    let projection = ArchitectureProjection(python)
+    let card = try #require(projection.scene(.initialOverview(python)).cards.first)
+    #expect(card.previews.map(\.name) == ["src/solo_python", "tests", "export", "upload"])
+    let hidden = card.hidden.compactMap { projection.entities[$0]?.name }
+    #expect(Set(hidden) == ["supabase/migrations", "deploy", "Project files", ".github", "assets", "docs"], "hidden keep canonical order")
+    #expect(card.hidden == card.hidden.sorted(by: SceneOrder.precedes))
+    // Inside the web repository: folders by source files, peripheral ones last.
+    let web = try publication("solo-web.full")
+    let webProjection = ArchitectureProjection(web)
+    let repository = try #require(web.entities.first { $0.kind == .repository })
+    let details = try #require(webProjection.details(entity: repository.id, request: .initialOverview(web)))
+    #expect(details.children.map(\.name) == ["src/client", "src/shared", "test", "scripts", "worker", "solo-web", "Project files", ".github"])
+    // The basis line counts files.
+    let source = try #require(python.entities.first { $0.name == "src/solo_python" })
+    #expect(projection.basis(source) == "Folder · 20 source files")
+    let migrations = try #require(python.entities.first { $0.name == "supabase/migrations" })
+    #expect(projection.basis(migrations) == "Folder · 5 files")
+    // Publications from before the counts keep the old rank and basis.
+    let atlas = try publication("atlas.structure")
+    let group = try #require(atlas.entities.first { $0.kind == .sourceGroup })
+    #expect(group.fileCount == nil && ArchitectureProjection(atlas).basis(group) == "Folder · source folders")
+}
+
+@Test func anInsideWithOneCardOpensThatCardsInside() throws {
+    // An Xcode target whose one synchronized folder holds every source folder.
+    func group(_ id: String, sources: UInt64) -> ArchitectureEntity {
+        var e = entity(id, .sourceGroup); e.fileCount = sources; e.sourceFileCount = sources; return e
+    }
+    let target = entity("test:app", .application)
+    let projection = synthetic([target, group("test:g.app", sources: 90), group("test:g.views", sources: 40), group("test:g.models", sources: 50),
+                                group("test:g.root", sources: 3)],
+                               [relation(.contains, "test:app", "test:g.app"), relation(.contains, "test:g.app", "test:g.views"),
+                                relation(.contains, "test:g.app", "test:g.models"), relation(.contains, "test:repo", "test:g.root")])
+    #expect(projection.openingFocus(ArchitectureSceneRequest()) == "test:g.app")
+    // A chain that ends in one card or none stays on the overview.
+    let thin = synthetic([target, group("test:g.app", sources: 9), group("test:g.only", sources: 9)],
+                         [relation(.contains, "test:app", "test:g.app"), relation(.contains, "test:g.app", "test:g.only")])
+    #expect(thin.openingFocus(ArchitectureSceneRequest()) == nil)
+}
+
+@Test func theRepositoryInsideKeepsFoldersWhosePackageIsInAnotherContext() throws {
+    // npm workspaces whose Compose file declares only a database: the first view is
+    // the Compose context, where the packages (npm context only) are out of scope.
+    func group(_ id: String, sources: UInt64) -> ArchitectureEntity {
+        var e = entity(id, .sourceGroup); e.fileCount = sources; e.sourceFileCount = sources; return e
+    }
+    let compose = ArchitectureContext(id: "test:compose", kind: .compose, name: "compose.yml", adapter: "test", inputs: [], isDefault: true,
+                                      profiles: [], parentID: nil, instantiatedBy: nil)
+    let npm = ArchitectureContext(id: "test:npm", kind: .npm, name: "npm", adapter: "test", inputs: [], isDefault: false,
+                                  profiles: [], parentID: nil, instantiatedBy: nil)
+    let projection = synthetic(
+        [entity("test:api", .application), entity("test:web", .application), entity("test:db", .datastore, home: "test:compose"),
+         group("test:g.api", sources: 30), group("test:g.api.routes", sources: 20), group("test:g.web", sources: 40),
+         group("test:g.docs", sources: 2), group("test:g.scripts", sources: 3)],
+        [relation(.contains, "test:api", "test:g.api"), relation(.contains, "test:g.api", "test:g.api.routes"),
+         relation(.contains, "test:web", "test:g.web"), relation(.contains, "test:repo", "test:g.docs"),
+         relation(.contains, "test:repo", "test:g.scripts")],
+        contexts: [compose, npm],
+        occurrences: [occurrence("test:api", in: "test:npm"), occurrence("test:web", in: "test:npm"), occurrence("test:db", in: "test:compose")])
+    let overview = ArchitectureSceneRequest.initialOverview(projection.publication)
+    #expect(overview.contextID == "test:compose")
+    #expect(projection.scene(overview).cards.map(\.entityID) == ["test:db"])
+    #expect(projection.openingFocus(overview) == "test:repo")
+    let inside = projection.scene(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose"))
+    #expect(Set(inside.cards.map(\.entityID)) == ["test:db", "test:g.api", "test:g.web", "test:g.docs", "test:g.scripts"])
+    #expect(inside.cards.first { $0.entityID == "test:g.api" }?.previews.map(\.entityID) == ["test:g.api.routes"])
+    _ = try SceneValidator.validate(inside.input)
+    let outline = Set(projection.outline(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose")).entityIDs)
+    #expect(outline.isSuperset(of: ["test:g.api", "test:g.api.routes", "test:g.web", "test:g.docs", "test:g.scripts", "test:db"]))
+}
+
+@Test func aChosenWorkspaceContextOpensOnItsPackage() throws {
+    // FastAPI's uv workspace holds the Python package `app`; the frontend's folders
+    // are in that scope too (their npm package isn't), but they aren't this
+    // context's loose code, so the view opens on `app`, not the repository.
+    let p = try publication("fastapi-default.full")
+    let projection = ArchitectureProjection(p)
+    let workspace = try #require(p.contexts.first { $0.kind == .python })
+    var navigation = ArchitectureMapNavigation(projection)
+    navigation.setContext(workspace.id, opening: projection)
+    let opened = try #require(navigation.current.focus.flatMap { projection.entities[$0] })
+    #expect(opened.kind == .application && opened.name == "app")
 }

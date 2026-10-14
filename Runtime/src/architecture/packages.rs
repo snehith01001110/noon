@@ -510,6 +510,8 @@ impl<'a> Builder<'a> {
             technology: None,
             unresolved: unresolved.map(str::to_owned),
             legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
         };
         let new_evidence = !self.evidence_ids.contains(&evidence.id);
         let cost = canonical::entity(&entity, true).bytes().len()

@@ -331,6 +331,53 @@ public struct ArchitectureProjection: Sendable {
         return overviewScene(request)
     }
 
+    /// SM19: the focus scene an overview with one card opens on instead (in the
+    /// whole-repository view or any context). That is the repository's inside when
+    /// folders outside the card hold more source files than the card's own folders
+    /// (a tooling-only root manifest owns just itself), otherwise the card's inside;
+    /// an inside holding one card opens that card's inside, and the scene needs two
+    /// or more cards. `nil` for a focus request or a richer overview.
+    public func openingFocus(_ request: ArchitectureSceneRequest) -> String? {
+        guard request.focus == nil else { return nil }
+        let scope = scope(sceneContext(request))
+        let cards = systems(scope)
+        guard cards.count == 1, let only = cards.first else { return nil }
+        let sources = { (ids: [String]) in ids.reduce(UInt64(0)) { $0 + (entities[$1]?.sourceFileCount ?? 0) } }
+        if let repository = repositoryID, repository != only, scope.members.contains(repository) {
+            // The repository's own folders: not those of a package another context
+            // holds, which the inside shows but which aren't this view's loose code.
+            let loose = scope.children[repository] ?? []
+            if sources(loose) > sources(scope.children[only] ?? []), sceneChildren(repository, scope).count >= 2 { return repository }
+        }
+        // An Xcode target whose one folder holds everything opens on that folder.
+        var focus = only, seen: Set<String> = [only]
+        var inside = sceneChildren(focus, scope)
+        while inside.count == 1, seen.insert(inside[0]).inserted {
+            focus = inside[0]
+            inside = sceneChildren(focus, scope)
+        }
+        return inside.count >= 2 ? focus : nil
+    }
+
+    var repositoryID: String? { publication.entities.first { $0.kind == .repository }?.id }
+
+    /// An entity's scene children, in canonical order. The repository's inside also
+    /// holds every member with no scene parent in the scope (its packages and
+    /// services beside its loose folders, and the folders of a package another
+    /// context holds), so nothing in scope is left out of it.
+    func insideMembers(_ id: String, _ scope: Scope) -> [String] {
+        guard entities[id]?.kind == .repository else { return scope.children[id] ?? [] }
+        let top = scope.members.filter { member in
+            member != id && scope.parent[member].map { !scope.members.contains($0) } ?? true
+        }
+        return Array(Set(scope.children[id] ?? []).union(top)).sorted(by: SceneOrder.precedes)
+    }
+
+    /// The cards a focus scene shows: its inside members except ingress (markers).
+    func sceneChildren(_ id: String, _ scope: Scope) -> [String] {
+        insideMembers(id, scope).filter { entities[$0]?.kind != .ingress }
+    }
+
     func isSystem(_ id: String) -> Bool {
         entities[id].map { Self.systemKinds.contains($0.kind) } ?? false
     }
@@ -406,7 +453,7 @@ public struct ArchitectureProjection: Sendable {
     func focusScene(_ focus: String, _ request: ArchitectureSceneRequest) -> ArchitectureScene {
         let context = sceneContext(request)
         let scope = scope(context)
-        var children = (scope.children[focus] ?? []).filter { entities[$0]?.kind != .ingress }
+        var children = sceneChildren(focus, scope)
         var omittedCards: [String] = []
         if children.count > ArchitectureScene.maxCards {
             omittedCards = Array(children.dropFirst(ArchitectureScene.maxCards))
@@ -419,10 +466,17 @@ public struct ArchitectureProjection: Sendable {
         var inside = [String: String]()
         inside[focus] = focus
         var below = [String: String](), outside = Set<String>()
+        // Inside the repository, a member with no scene parent in the scope sits
+        // directly under it (as `insideMembers` lists it).
+        let repositoryFocus = entities[focus]?.kind == .repository
+        func parent(_ id: String) -> String? {
+            guard repositoryFocus, id != focus else { return scope.parent[id] }
+            return scope.parent[id].flatMap { scope.members.contains($0) ? $0 : nil } ?? focus
+        }
         for id in scope.members where id != focus {
             var path = [id], current = id, seen: Set<String> = [id], result: String?
             while true {
-                guard let p = scope.parent[current], seen.insert(p).inserted else { break }
+                guard let p = parent(current), seen.insert(p).inserted else { break }
                 if p == focus { result = current; break }
                 if let known = below[p] { result = known; break }
                 if outside.contains(p) { break }
@@ -566,18 +620,11 @@ public struct ArchitectureProjection: Sendable {
 
     func makeCard(_ id: String, scope: Scope, boundary: Set<String>) -> ArchitectureCard {
         let entity = entities[id]!
-        let all = (scope.children[id] ?? []).compactMap { entities[$0] }
+        let all = insideMembers(id, scope).compactMap { entities[$0] }
         let markers = all.filter { $0.kind == .ingress }
             .sorted { a, b in ArchitectureBytes.equal(a.name, b.name) ? SceneOrder.precedes(a.id, b.id) : SceneOrder.precedes(a.name, b.name) }
             .map { ArchitectureMarker(entityID: $0.id, name: $0.name) }
-        // PROTOCOL preview rank: declared targets of the system, then boundary
-        // children, then by ID. A name is never a role.
-        let firsts = declared[id] ?? []
-        let ranked = all.filter { $0.kind != .ingress }.sorted { a, b in
-            let rank = { (e: ArchitectureEntity) in firsts.contains(e.id) ? 0 : boundary.contains(e.id) ? 1 : 2 }
-            let (ra, rb) = (rank(a), rank(b))
-            return ra != rb ? ra < rb : SceneOrder.precedes(a.id, b.id)
-        }
+        let ranked = rank(all.filter { $0.kind != .ingress }, of: id, boundary: boundary)
         let previews = ranked.prefix(4).map { ArchitecturePreviewRow(entityID: $0.id, name: $0.name, kind: $0.kind) }
         let hidden = ranked.dropFirst(4).map(\.id).sorted(by: SceneOrder.precedes)
         let bin: SceneSizeBin = switch (entity.kind, previews.isEmpty) {
@@ -589,11 +636,49 @@ public struct ArchitectureProjection: Sendable {
                                 previews: Array(previews), hidden: hidden, markers: markers, sizeBin: bin)
     }
 
+    /// PROTOCOL preview rank (SM19): declared targets of the system, then boundary
+    /// children, then by meaning: folders and components by their source files, then
+    /// files (most first), then build steps, then dot-folders, `assets`, `docs` and
+    /// the root's project files; then by ID. A name is never a role: names only
+    /// order previews.
+    func rank(_ children: [ArchitectureEntity], of id: String, boundary: Set<String>) -> [ArchitectureEntity] {
+        let firsts = declared[id] ?? []
+        let keyed = children.map { e -> (entity: ArchitectureEntity, tier: Int, sources: UInt64, files: UInt64) in
+            let tier = firsts.contains(e.id) ? 0 : boundary.contains(e.id) ? 1
+                : e.kind == .buildStep ? 3 : Self.isPeripheralGroup(e) ? 4 : 2
+            return (e, tier, e.sourceFileCount ?? 0, e.fileCount ?? 0)
+        }
+        return keyed.sorted { a, b in
+            if a.tier != b.tier { return a.tier < b.tier }
+            if a.sources != b.sources { return a.sources > b.sources }
+            if a.files != b.files { return a.files > b.files }
+            return SceneOrder.precedes(a.entity.id, b.entity.id)
+        }.map(\.entity)
+    }
+
+    /// A folder group that rarely says what a system does: the repository root's
+    /// own files, a dot-folder, `assets` or `docs`.
+    static func isPeripheralGroup(_ e: ArchitectureEntity) -> Bool {
+        guard e.kind == .sourceGroup, let key = e.legacyAreaKey, key.hasPrefix("dir:") else { return false }
+        let suffix = String(key.dropFirst(4))
+        if suffix == "Lg" { return true }  // "." : the root's project files
+        guard let raw = try? ArchitectureText.decodePath(suffix, allowRoot: false) else { return false }
+        let name = String(decoding: raw.split(separator: UInt8(ascii: "/")).last ?? [], as: UTF8.self)
+        return name.hasPrefix(".") || ["assets", "docs"].contains(name.lowercased())
+    }
+
     func basis(_ e: ArchitectureEntity) -> String {
         let kind = Self.kindLabel(e.kind)
         if let technology = e.technology { return "\(kind) · \(technology.label)" }
         if let detail = e.detail { return "\(kind) · \(detail)" }
+        if let files = e.fileCount, let sources = e.sourceFileCount, files > 0 {
+            return sources > 0 ? "\(kind) · \(Self.count(sources, "source file"))" : "\(kind) · \(Self.count(files, "file"))"
+        }
         return "\(kind) · \(Self.adapterLabel(e.adapter))"
+    }
+
+    static func count(_ n: UInt64, _ noun: String) -> String {
+        "\(n.formatted(.number.locale(Locale(identifier: "en_US")))) \(noun)\(n == 1 ? "" : "s")"
     }
 
     public static func kindLabel(_ kind: ArchitectureEntityKind) -> String {
@@ -749,7 +834,7 @@ public struct ArchitectureProjection: Sendable {
         var placed = Set<String>()
         func item(_ id: String, depth: Int) -> ArchitectureOutlineItem? {
             guard let entity = entities[id], placed.insert(id).inserted else { return nil }
-            let children = depth < 256 ? (scope.children[id] ?? []).compactMap { item($0, depth: depth + 1) } : []
+            let children = depth < 256 ? insideMembers(id, scope).compactMap { item($0, depth: depth + 1) } : []
             let relations = (byEntity[id] ?? []).sorted { SceneOrder.precedes($0.relationID + ($0.outgoing ? "1" : "0"), $1.relationID + ($1.outgoing ? "1" : "0")) }
             return ArchitectureOutlineItem(entityID: id, name: entity.name, kind: entity.kind, children: children, relations: relations)
         }

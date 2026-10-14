@@ -83,10 +83,11 @@ final class ArchitectureMapController: ObservableObject {
     func update(publications: [String: ArchitecturePublication]) {
         for (id, publication) in publications where publicationIDs[id] != publication.publicationID {
             publicationIDs[id] = publication.publicationID
-            projections[id] = ArchitectureProjection(publication)
+            let projection = ArchitectureProjection(publication)
+            projections[id] = projection
             ownership[id] = ArchitectureOwnershipIndex(publication)
             var path = navigation[id] ?? ArchitectureMapNavigation(overview: .initialOverview(publication))
-            path.reconcile(with: publication)
+            path.reconcile(with: projection)
             navigation[id] = path
             relayout(id)
         }
@@ -110,7 +111,10 @@ final class ArchitectureMapController: ObservableObject {
     func back(projectID: String) { navigate(projectID) { _ = $0.back() } }
     func home(projectID: String) { navigate(projectID) { $0.home() } }
     func setLens(projectID: String, _ lens: ArchitectureLens) { navigate(projectID) { $0.setLens(lens) } }
-    func setContext(projectID: String, _ contextID: String?) { navigate(projectID) { $0.setContext(contextID) } }
+    func setContext(projectID: String, _ contextID: String?) {
+        let projection = projections[projectID]
+        navigate(projectID) { $0.setContext(contextID, opening: projection) }
+    }
 
     private func navigate(_ projectID: String, _ change: (inout ArchitectureMapNavigation) -> Void) {
         guard var path = navigation[projectID] else { return }

@@ -110,6 +110,10 @@ public struct ArchitectureEntity: Equatable, Sendable {
     public let technology: ArchitectureTechnology?
     public let unresolved: String?
     public let legacyAreaKey: String?
+    /// Only on `source_group`, both or neither (SM19): the regular files under its
+    /// owned paths, and those that are source code or declarations.
+    public var fileCount: UInt64? = nil
+    public var sourceFileCount: UInt64? = nil
 }
 
 public struct ArchitectureCondition: Equatable, Sendable {
@@ -308,6 +312,8 @@ enum ArchitectureDecoder {
             return value
         }
 
+        func optionalInteger(_ key: String) throws -> UInt64? { optional(key) == nil ? nil : try integer(key) }
+
         func boolean(_ key: String) throws -> Bool {
             guard case .bool(let value) = try required(key) else { throw ArchitectureError(.invalidValue, "\(path(key)) is not a boolean") }
             return value
@@ -384,7 +390,7 @@ enum ArchitectureDecoder {
     static func entity(_ value: ArchitectureJSON, _ at: String) throws -> ArchitectureEntity {
         let o = try Object(value, allowed: [
             "id", "kind", "name", "adapter", "owned_paths", "proof", "evidence_count", "context_id", "detail", "reference",
-            "technology", "unresolved", "legacy_area_key",
+            "technology", "unresolved", "legacy_area_key", "file_count", "source_file_count",
         ], at: at)
         return ArchitectureEntity(
             id: try o.string("id"),
@@ -399,7 +405,9 @@ enum ArchitectureDecoder {
             reference: try o.optionalString("reference"),
             technology: try o.optional("technology").map { try technology($0, o.path("technology")) },
             unresolved: try o.optionalString("unresolved"),
-            legacyAreaKey: try o.optionalString("legacy_area_key"))
+            legacyAreaKey: try o.optionalString("legacy_area_key"),
+            fileCount: try o.optionalInteger("file_count"),
+            sourceFileCount: try o.optionalInteger("source_file_count"))
     }
 
     static func technology(_ value: ArchitectureJSON, _ at: String) throws -> ArchitectureTechnology {

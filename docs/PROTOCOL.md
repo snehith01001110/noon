@@ -972,7 +972,7 @@ family is `tier_violation`.
 
 ### Records
 
-**Entity** `{id, kind, name, adapter, owned_paths, proof, evidence_count, context_id?, detail?, reference?, technology?, unresolved?, legacy_area_key?}`
+**Entity** `{id, kind, name, adapter, owned_paths, proof, evidence_count, context_id?, detail?, reference?, technology?, unresolved?, legacy_area_key?, file_count?, source_file_count?}`
 
 `kind` is one of:
 
@@ -1041,6 +1041,18 @@ Entity fields:
   - The legacy area ID is rebuilt as `<prefix>:<project_id>:<suffix>`.
   - `logical:` keys come only from user configuration with random UUIDs. They are
     never produced: SM06.0 calls `discover` with an empty configuration.
+- **`file_count`, `source_file_count`** (SM19): only on `source_group`, both or
+  neither, with `source_file_count` ≤ `file_count`; anything else is
+  `invalid_value`. `file_count` is the number of the inventory's regular files a
+  group stands for: each file goes to its owner among the structure tier's
+  records (the ownership rule above) and counts for every `source_group` on
+  that owner's `contains` chain. A folder therefore counts its nested groups'
+  files, but not those of a package that claims a folder inside it, nor the
+  files directly in a package's own folder. `source_file_count` counts those
+  that are source files of an analyzed language or declaration files an adapter
+  reads. The full tier carries the structure tier's counts. They order
+  previews and give the basis line ("Folder · 46 source files"); the
+  `structure` adapter is version 2 from SM19.
 
 **Relation** `{id, family, source, target, adapter, proof, evidence_count, context_id?, label?, protocol?, conditions}`
 
@@ -1721,12 +1733,32 @@ scene's `external_relations` and in the outline.
   system is the repository.
   - An `ingress` under a system is not itself a system, so it is shown as a
     marker on that system's card (§3.1).
-- **Previews** rank a system's children as follows:
+- **Previews** rank a system's children as follows (SM19; the inspector's
+  "contains" list uses the same order):
   1. targets of a `registers`, `serves` or `builds` relation from the system;
   2. children with a relation that crosses the system's boundary;
-  3. then by `id`.
+  3. other children but build steps and peripheral folders;
+  4. build steps;
+  5. peripheral folders: the root's own files (`dir:Lg`) and folders whose last
+     path segment starts with `.` or is `assets` or `docs` (any case).
 
-  A name is never a role.
+  Within a rank, more `source_file_count` first, then more `file_count` (absent
+  counts are 0), then by `id`. Hidden children ("+N more") keep `id` order. A
+  name is never a role: it only orders previews.
+- **Opening view** (SM19): an overview with exactly one card opens on a focus
+  scene, with the overview one step back:
+  - the repository's, when the repository's own children hold more
+    `source_file_count` than the card's children (a tooling-only root
+    `package.json` owns just itself, so the folders sit outside it);
+  - otherwise the card's, and while that inside holds exactly one card, that
+    card's (an Xcode target whose one folder holds everything opens on the
+    folder);
+  - in either case only when that scene has two or more cards. The choice is
+    made again for each publication until the user navigates, and when a
+    context is chosen.
+- **The repository's inside:** its focus scene, outline and inspector hold its
+  children and every other member with no scene parent, so its packages and
+  services sit beside its loose folders.
 
 ### Identifiers, paths and text
 
@@ -1917,7 +1949,7 @@ record line above lists them.
    | Text rules | `invalid_text` |
    | Redaction, including an `environment_equals` on a sensitive subject (checked after its value) | `unredacted_credential` |
    | A `legacy_area_key` that is ill-formed or not on a `source_group` | `legacy_area` |
-   | Digest syntax; version ranges; `adapters` lacking `atlas`; `evidence_count` below the proof length; evidence ranges and lines; note-code, profile, protocol, environment-name, build-scope and `package/feature` grammars; `value` presence (checked first in a condition); `unresolved` on a disallowed kind; `contains` with context or conditions; a default context with profiles; `omitted_notes` with fewer than 64 notes | `invalid_value` |
+   | Digest syntax; version ranges; `adapters` lacking `atlas`; `evidence_count` below the proof length; evidence ranges and lines; note-code, profile, protocol, environment-name, build-scope and `package/feature` grammars; `value` presence (checked first in a condition); `unresolved` on a disallowed kind; file counts on another kind, one without the other, or more source files than files (checked after `legacy_area_key`); `contains` with context or conditions; a default context with profiles; `omitted_notes` with fewer than 64 notes | `invalid_value` |
    | A record over 256 KiB of canonical bytes, checked last for each record | `too_large` |
 
    - Envelope checks run in this order: `project_id`, `profile`, the three

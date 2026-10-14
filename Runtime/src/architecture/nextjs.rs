@@ -854,6 +854,8 @@ mod tests {
             technology: None,
             unresolved: None,
             legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
         }
     }
 

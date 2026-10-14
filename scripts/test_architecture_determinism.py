@@ -303,10 +303,10 @@ class ArchitectureDeterminismTests(unittest.TestCase):
         check_kept('upgrade')
         restored = self.client.call('project.architecture.read', {'id': project})
         self.assertEqual({t: restored[t]['publication_id'] for t in ('structure', 'full')}, maps, 'restored map')
-        # The structure tier is unchanged since then; the full tier's adapters may
-        # have grown (SM14), so it is compared with itself across the cache wipe.
+        # Both tiers have changed since then (the full tier's adapters grew at SM14,
+        # and source groups gained file counts at SM19), so each is compared with
+        # itself across the cache wipe.
         upgraded = self.ids(project)
-        self.assertEqual(upgraded['structure'], maps['structure'], 'the upgraded runtime reproduces the structure tier')
         shutil.rmtree(copy / 'architecture-v1' / project / 'cache')
         self.assertEqual(self.ids(project), upgraded, 'after a cache wipe')
         check_kept('cache wipe')
