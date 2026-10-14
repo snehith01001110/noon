@@ -215,6 +215,7 @@ private struct IntegrationCheckSection: View {
         .padding(10).background(AtlasTheme.raised.opacity(0.5)).clipShape(RoundedRectangle(cornerRadius: 6))
         .sheet(item: $confirming) { check in
             MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This task",
+                                   running: store.liveSessions.first { $0.id == sessionID }?.state.isActive == true,
                                    overlappingFiles: overlappingFiles) { skipHooks in
                 store.merge(check: check, skipHooks: skipHooks)
             }.atlasSheet()
@@ -306,6 +307,7 @@ private struct MergeConfirmationSheet: View {
     @Environment(\.dismiss) private var dismiss
     let check: IntegrationPreflight
     let title: String
+    let running: Bool
     let overlappingFiles: Int
     let confirm: (Bool) -> Void
     @State private var skipHooks = false
@@ -322,7 +324,8 @@ private struct MergeConfirmationSheet: View {
             }.font(.system(.caption, design: .monospaced))
             VStack(alignment: .leading, spacing: 6) {
                 Label("Creates a merge commit on \(target). Nothing is pushed.", systemImage: "arrow.triangle.merge")
-                Label("Only these commits merge; later agent commits are not included. The task keeps running and keeps its workspace.", systemImage: "info.circle")
+                Label(running ? "Only these commits merge; later agent commits are not included. The task keeps running and keeps its workspace."
+                      : "Only these commits merge. The task keeps its workspace.", systemImage: "info.circle")
                 ForEach(check.notes, id: \.self) { Label($0, systemImage: "info.circle") }
                 if overlappingFiles > 0 {
                     Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another task (potential overlap).", systemImage: "square.on.square")
@@ -336,7 +339,7 @@ private struct MergeConfirmationSheet: View {
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Merge") { confirm(skipHooks); dismiss() }.buttonStyle(.borderedProminent)
+                Button("Merge") { confirm(skipHooks); dismiss() }.buttonStyle(.borderedProminent).keyboardShortcut(.defaultAction)
             }
         }
         .padding(24).frame(width: 520)

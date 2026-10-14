@@ -76,6 +76,7 @@ struct ContentView: View {
             canGoBack: mapProjectForBack.flatMap { store.architectureMap.navigation[$0]?.canGoBack } == true,
             mapVisible: paneState.mapVisible(hasSelection: hasDetail),
             mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
+            canOpenSystem: canOpenSelectedSystem, openSystem: { store.mapOpenRequest += 1 },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
@@ -332,6 +333,13 @@ struct ContentView: View {
         return realProjects.count == 1 ? realProjects.first?.id : nil
     }
     /// The project whose map Back applies to, as the canvas decides it.
+    /// The selection is a drawn card with parts, so View → Open Selected System can open it.
+    private var canOpenSelectedSystem: Bool {
+        guard case .entity(let project, let entity) = store.workspace.state.selection,
+              let card = store.architectureMap.laidOut[project]?.scene.cards.first(where: { $0.entityID == entity }) else { return false }
+        return !card.previews.isEmpty || !card.hidden.isEmpty
+    }
+
     private var mapProjectForBack: String? {
         if case .project(let id) = store.workspace.state.canvasScope { return id }
         if let id = store.workspace.state.selection.mapProjectID { return id }

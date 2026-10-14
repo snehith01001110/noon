@@ -137,7 +137,8 @@ struct WorkspaceCanvasView: View {
                                    onDoubleClick: { point in doubleClick(point, blocks: blocks) },
                                    onActivate: { enterSelected() },
                                    onBack: { back() },
-                                   onFit: { fit() })
+                                   onFit: { fit() },
+                                   focusRequest: store.mapKeyFocusRequest)
                 }
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
@@ -224,6 +225,7 @@ struct WorkspaceCanvasView: View {
             .coordinateSpace(name: "atlasGraphCanvas")
             .clipped()
             .onChange(of: store.mapBackRequest) { _, _ in back() }
+            .onChange(of: store.mapOpenRequest) { _, _ in enterSelected() }
             .onChange(of: store.mapFitRequest) { _, _ in fit() }
             .onChange(of: store.mapNavigatedRequest) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
@@ -259,7 +261,10 @@ struct WorkspaceCanvasView: View {
                 fitInitially()
             }
             .onChange(of: store.workspace.state.selection) { _, current in
-                if case .entity(let project, let entity) = current, map.reveal(projectID: project, entityID: entity) { navigated() }
+                let quiet = map.quietSelection
+                map.quietSelection = nil
+                if case .entity(let project, let entity) = current, quiet != "\(project)|\(entity)",
+                   map.reveal(projectID: project, entityID: entity) { navigated() }
                 switch current {
                 case .entity, .mapEdge:
                     // A plain selection keeps the camera; one made by navigation fits the new scene.
@@ -367,7 +372,8 @@ struct WorkspaceCanvasView: View {
     /// Return on a selected card enters its focus scene.
     private func enterSelected() {
         guard let (project, entity) = selectedEntity,
-              map.laidOut[project]?.scene.cards.contains(where: { $0.entityID == entity }) == true else { return }
+              let card = map.laidOut[project]?.scene.cards.first(where: { $0.entityID == entity }),
+              !card.previews.isEmpty || !card.hidden.isEmpty else { return }
         enter(project, entity)
     }
 
@@ -498,10 +504,17 @@ private struct CanvasInputSurface: NSViewRepresentable {
     var onActivate: () -> Void
     var onBack: () -> Void
     var onFit: () -> Void
-    func makeNSView(context: Context) -> CanvasGestureView { let view = CanvasGestureView(); updateNSView(view, context: context); return view }
+    var focusRequest: Int
+    func makeNSView(context: Context) -> CanvasGestureView {
+        let view = CanvasGestureView(); view.focusRequest = focusRequest; updateNSView(view, context: context); return view
+    }
     func updateNSView(_ view: CanvasGestureView, context: Context) {
         view.onPan = onPan; view.onZoom = onZoom; view.onClick = onClick; view.onDoubleClick = onDoubleClick
         view.onActivate = onActivate; view.onBack = onBack; view.onFit = onFit
+        if view.focusRequest != focusRequest {
+            view.focusRequest = focusRequest
+            DispatchQueue.main.async { [weak view] in if let view { view.window?.makeFirstResponder(view) } }
+        }
     }
     static func dismantleNSView(_ view: CanvasGestureView, coordinator: ()) { view.removeEventMonitor() }
 }
@@ -514,6 +527,7 @@ private final class CanvasGestureView: NSView {
     var onActivate: (() -> Void)?
     var onBack: (() -> Void)?
     var onFit: (() -> Void)?
+    var focusRequest = 0
     private var last: NSPoint?
     private var dragged = false
     private var gestureMonitor: Any?

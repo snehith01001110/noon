@@ -86,7 +86,10 @@ struct ArchitectureCardView: View {
             .stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: card.kind == .externalEndpoint ? [5, 3] : [])))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if canEnter { enter() } }
-        .onTapGesture { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)) }
+        .onTapGesture {
+            store.workspace.select(.entity(projectID: projectID, entityID: card.entityID))
+            store.mapKeyFocusRequest += 1
+        }
         .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
             .onChanged { value in
                 pan(GraphPoint(x: value.translation.width - dragged.width, y: value.translation.height - dragged.height))
@@ -327,15 +330,42 @@ struct ArchitectureOutlinePanel: View {
             Divider()
             List(selection: Binding(get: { selectedRowID }, set: { id in
                 guard let id, let target = store.architectureMap.outlineTarget(id) else { return }
-                store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
+                let selection = WorkspaceSelection.entity(projectID: target.projectID, entityID: target.entityID)
+                // Moving through the list shows details only; Return or double-click opens.
+                if selection != store.workspace.state.selection { store.architectureMap.quietSelection = "\(target.projectID)|\(target.entityID)" }
+                store.workspace.select(selection)
             })) {
                 OutlineGroup(rows, children: \.children) { row in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).lineLimit(1).truncationMode(.middle)
                         Text(row.detail).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                     }.tag(row.id).accessibilityLabel("\(row.title), \(row.detail)")
+                    .accessibilityHint("Press Return to show it on the map.")
                 }
             }.listStyle(.sidebar)
+            .contextMenu(forSelectionType: String.self) { ids in
+                if let id = ids.first, store.architectureMap.outlineTarget(id) != nil {
+                    Button("Show on Map") { show(id) }
+                }
+            } primaryAction: { ids in
+                if let id = ids.first { show(id) }
+            }
+        }
+    }
+
+    /// Shows a row's system on the map: opens it when it is a card that has parts,
+    /// otherwise opens the nearest drawn system that contains it.
+    private func show(_ rowID: String) {
+        guard let target = store.architectureMap.outlineTarget(rowID) else { return }
+        let map = store.architectureMap
+        store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
+        if let card = map.laidOut[target.projectID]?.scene.cards.first(where: { $0.entityID == target.entityID }) {
+            if !card.previews.isEmpty || !card.hidden.isEmpty {
+                map.enter(projectID: target.projectID, entityID: target.entityID)
+                store.mapNavigatedRequest += 1
+            }
+        } else if map.reveal(projectID: target.projectID, entityID: target.entityID) {
+            store.mapNavigatedRequest += 1
         }
     }
 
