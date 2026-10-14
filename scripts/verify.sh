@@ -32,7 +32,7 @@ python3 scripts/test_architecture_protocol.py
 python3 scripts/test_architecture_refresh.py
 python3 scripts/test_architecture_determinism.py
 # Synthetic oracle cases always; corpus cases need --corpus (see docs/SM06_0_SOURCE_GROUPS_HANDOFF.md).
-python3 scripts/run_architecture_oracles.py --ticket SM22
+python3 scripts/run_architecture_oracles.py --ticket SM23
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py
 python3 scripts/test_task_context.py

@@ -1,0 +1,156 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL0NhY2hlLnN3aWZ0",
+      "type": "file",
+      "content": "struct Cache {\n    let size: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL0VuZ2luZVBhcnQxLnN3aWZ0",
+      "type": "file",
+      "content": "struct EnginePart1 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL0VuZ2luZVBhcnQyLnN3aWZ0",
+      "type": "file",
+      "content": "struct EnginePart2 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL0VuZ2luZVBhcnQzLnN3aWZ0",
+      "type": "file",
+      "content": "struct EnginePart3 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL0VuZ2luZVBhcnQ0LnN3aWZ0",
+      "type": "file",
+      "content": "struct EnginePart4 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL0VuZ2luZVBhcnQ1LnN3aWZ0",
+      "type": "file",
+      "content": "struct EnginePart5 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL1F1ZXVlLnN3aWZ0",
+      "type": "file",
+      "content": "struct Queue {\n    let depth: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL1J1bm5lci5zd2lmdA",
+      "type": "file",
+      "content": "final class Runner {\n    var store: Store?\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvRW5naW5lL1dvcmtlci5zd2lmdA",
+      "type": "file",
+      "content": "final class Worker {\n    let runner: Runner\n    init(runner: Runner) { self.runner = runner }\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvQ2xvY2suc3dpZnQ",
+      "type": "file",
+      "content": "struct Clock {\n    let start: Date\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvSXRlbS5zd2lmdA",
+      "type": "file",
+      "content": "struct Item {\n    let title: String\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvTW9kZWxQYXJ0MS5zd2lmdA",
+      "type": "file",
+      "content": "struct ModelPart1 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvTW9kZWxQYXJ0Mi5zd2lmdA",
+      "type": "file",
+      "content": "struct ModelPart2 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvTW9kZWxQYXJ0My5zd2lmdA",
+      "type": "file",
+      "content": "struct ModelPart3 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvTW9kZWxQYXJ0NC5zd2lmdA",
+      "type": "file",
+      "content": "struct ModelPart4 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvTW9kZWxQYXJ0NS5zd2lmdA",
+      "type": "file",
+      "content": "struct ModelPart5 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvU2V0dGluZ3Muc3dpZnQ",
+      "type": "file",
+      "content": "struct Settings {\n    let cache: Cache\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvTW9kZWwvU3RvcmUuc3dpZnQ",
+      "type": "file",
+      "content": "struct Store {\n    var items: [Item] = []\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvQ2FjaGUuc3dpZnQ",
+      "type": "file",
+      "content": "struct Cache {\n    let rows: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvSGVhZGVyLnN3aWZ0",
+      "type": "file",
+      "content": "struct Header {\n    let title: String\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvTGlzdFZpZXcuc3dpZnQ",
+      "type": "file",
+      "content": "struct ListView {\n    let store: Store\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvUm93LnN3aWZ0",
+      "type": "file",
+      "content": "struct Row {\n    let item: Item\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvVmlld3NQYXJ0MS5zd2lmdA",
+      "type": "file",
+      "content": "struct ViewsPart1 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvVmlld3NQYXJ0Mi5zd2lmdA",
+      "type": "file",
+      "content": "struct ViewsPart2 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvVmlld3NQYXJ0My5zd2lmdA",
+      "type": "file",
+      "content": "struct ViewsPart3 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvVmlld3NQYXJ0NC5zd2lmdA",
+      "type": "file",
+      "content": "struct ViewsPart4 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9BcHAvVmlld3MvVmlld3NQYXJ0NS5zd2lmdA",
+      "type": "file",
+      "content": "struct ViewsPart5 {\n    let id: Int\n}\n"
+    },
+    {
+      "path": "RGVtby9EZW1vLnhjb2RlcHJvai9wcm9qZWN0LnBieHByb2o",
+      "type": "file",
+      "content": "// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion = 77;\n\tobjects = {\n\n/* Begin PBXFileSystemSynchronizedRootGroup section */\n\t\tAA0000000000000000000002 /* App */ = {\n\t\t\tisa = PBXFileSystemSynchronizedRootGroup;\n\t\t\tpath = App;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXFileSystemSynchronizedRootGroup section */\n\n/* Begin PBXGroup section */\n\t\tAA0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXGroup section */\n\n/* Begin PBXNativeTarget section */\n\t\tAA0000000000000000000010 /* App */ = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tbuildPhases = (\n\t\t\t);\n\t\t\tdependencies = (\n\t\t\t);\n\t\t\tfileSystemSynchronizedGroups = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tname = App;\n\t\t\tpackageProductDependencies = (\n\t\t\t\tAA0000000000000000000031 /* Sparkline */,\n\t\t\t);\n\t\t\tproductName = App;\n\t\t\tproductType = \"com.apple.product-type.application\";\n\t\t};\n/* End PBXNativeTarget section */\n\n/* Begin PBXProject section */\n\t\tAA0000000000000000000020 /* Project object */ = {\n\t\t\tisa = PBXProject;\n\t\t\tmainGroup = AA0000000000000000000001;\n\t\t\tpackageReferences = (\n\t\t\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */,\n\t\t\t);\n\t\t\tprojectDirPath = \"\";\n\t\t\tprojectRoot = \"\";\n\t\t\ttargets = (\n\t\t\t\tAA0000000000000000000010 /* App */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */\n\n/* Begin XCRemoteSwiftPackageReference section */\n\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */ = {\n\t\t\tisa = XCRemoteSwiftPackageReference;\n\t\t\trepositoryURL = \"https://github.com/example/Sparkline\";\n\t\t\trequirement = {\n\t\t\t\tkind = upToNextMajorVersion;\n\t\t\t\tminimumVersion = 2.0.0;\n\t\t\t};\n\t\t};\n/* End XCRemoteSwiftPackageReference section */\n\n/* Begin XCSwiftPackageProductDependency section */\n\t\tAA0000000000000000000031 /* Sparkline */ = {\n\t\t\tisa = XCSwiftPackageProductDependency;\n\t\t\tpackage = AA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */;\n\t\t\tproductName = Sparkline;\n\t\t};\n/* End XCSwiftPackageProductDependency section */\n\t};\n\trootObject = AA0000000000000000000020 /* Project object */;\n}\n"
+    },
+    {
+      "path": "S2l0L1BhY2thZ2Uuc3dpZnQ",
+      "type": "file",
+      "content": "// swift-tools-version: 6.0\nimport PackageDescription\n\nlet package = Package(\n    name: \"Kit\",\n    products: [.library(name: \"Kit\", targets: [\"Kit\"])],\n    dependencies: [\n        .package(url: \"https://github.com/example/Charts.git\", from: \"1.2.0\"),\n    ],\n    targets: [\n        .target(name: \"Kit\", dependencies: [.product(name: \"Charts\", package: \"charts\")]),\n    ]\n)\n"
+    },
+    {
+      "path": "S2l0L1NvdXJjZXMvS2l0L0tpdC5zd2lmdA",
+      "type": "file",
+      "content": "public struct Kit {}\n"
+    }
+  ]
+}

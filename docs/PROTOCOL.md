@@ -364,10 +364,11 @@ roles: the systems map replaced the area editor. The runtime still serves
 `project_graph_configuration` and `project_graph_declared_roles_v1` for one more
 release, so older clients keep working. Stored configuration and declared roles
 stay in the database, and graph areas still carry `declared_role`, which current
-clients ignore. The app still uses these methods for the `swift_semantic` edit
-only: attaching or removing compiler evidence, from the map's coverage popover
-(ⓘ; the area inspector's coverage section before UI8). That use stays until
-compiler evidence moves elsewhere.
+clients ignore. The app used these methods for the `swift_semantic` edit only,
+attaching or removing compiler evidence from the map's coverage popover. SM23
+retired that control: the evidence fed only the legacy graph, which no view
+draws, and the map's Swift references (`swift_references`) are syntax-only.
+The runtime still accepts the edit, and stored exports stay untouched.
 
 `hello.capabilities` includes `project_graph_configuration`. Negotiate this before offering edits. Graph areas gain optional `parent_path` (folder context) and `origin` (`source_layout`, `directory_fallback`, `python_package`, `python_module_family`, `supabase_layout`, or `user`). Current graph generations use `grouping_settings: "source-groups-v3/python-packages-module-families/supabase-layout/sql/declared-roles-v1"`; `configuration_revision` is the authoritative decimal configuration revision, initially `"0"`. Historical v2 pages retain their original grouping. V1 pages reject a grouping revision that is no longer current. A captured older configuration cannot replace an already published newer one. A grouping-settings upgrade republishes membership and reaggregates retained extraction without invalidating the language parser caches.
 
@@ -1089,7 +1090,7 @@ Direction and roles are frozen:
 | `builds` | builder (target, stage, `build_step`) → built item | Declared construction; never a successful build |
 | `packages` | packager (image, bundle) → packaged item | Declared packaging |
 | `imports` | importing source → imported | A source-level import statement |
-| `references` | declaring manifest owner → referenced | A manifest or build declaration (Cargo path dependency, npm `workspace:`, SwiftPM path, Xcode local package) |
+| `references` | declaring manifest owner → referenced | A manifest or build declaration (Cargo path dependency, npm `workspace:`, SwiftPM path, Xcode local package, a remote Swift package's product, SM23), or inside one Swift module a resolved explicit type reference (`swift_references`, SM23) |
 | `registers` | registrar → registered | Resolved framework registration |
 | `serves` | server → served content or interface | Resolved serving, with path |
 | `routes` | router or `ingress` → destination | Proxy, ingress or Service-selector rule |
@@ -1484,6 +1485,36 @@ location; claims live in proof steps.
   - **`base_url_unresolved`:** no configuration or several; no serving
     server or several; another origin; unknown values.
   - **`call_unmatched`:** operations that match no single component.
+
+**Swift references inside a module (SM23, adapter `swift_references`, full
+tier).** Inside one Swift module there are no imports between files. What ties
+a folder to the code it uses are type references.
+- **What resolves:** the legacy graph's syntax resolution (`swift_index`).
+  That means explicit nominal type annotations, inheritance and extensions,
+  each resolved to a unique visible top-level declaration of a statically
+  observed SwiftPM or Xcode target, synchronized folders included.
+- **Architecture mode:**
+  - safety time limits (60 s, 5 s) instead of 3 s and 100 ms;
+  - resolution within the referencing file's own module only, so a
+    reference to another module's type is left to the manifests'
+    `references`, as for v1's package-level dependencies.
+- **Relations:** one `references` relation per owner pair. Its proof cites,
+  for up to 16 references, the reference ("uses type T") and the declaration
+  it resolves to ("declares T"). `evidence_count` counts every distinct site.
+- **Withheld, counted in plain-word notes:** shadowed and ambiguous names, SDK
+  and package types, references in modules with unread files, conditional
+  compilation, macros, member lookup, and unknown target membership. Unread
+  Swift files are reported as unavailable, which withholds their module's
+  resolution.
+- **Remote Swift packages** (adapters `swiftpm` and `xcode`): `.package(url:)`
+  and `XCRemoteSwiftPackageReference` become `external_endpoint` entities.
+  - The entity's name is the URL's last segment, its detail the version
+    requirement in words ("Swift package · up to next major from 2.6.0"), and
+    its `reference` the URL.
+  - A target that links a product (`packageProductDependencies`, or
+    `.product(name:, package:)` matching the package identity) has a
+    `references` labelled with the product. A SwiftPM package whose targets
+    name no product links it from the package.
 
 **Python imports (SM22, adapter `python_imports`, full tier).** The
 dependency lens's `imports` for Python, from the legacy graph's static

@@ -19,7 +19,7 @@ guessed.
 | Dockerfile, Traefik | Build stages, `COPY --from` packaging, Traefik routes from Docker labels | What `RUN` steps produce |
 | Python / FastAPI | Router registration with literal prefixes, serving through the image, settings bound to services, module-level imports between folders (the dependency lens, SM22) | HTTP client calls (`requests`, `httpx`): after release. Imports inside functions or conditions, dynamic imports, imports through a package whose `__init__.py` has such imports, projects packaged with `setup.py`, Poetry or another non-Hatch, non-setuptools backend |
 | TypeScript / JavaScript | npm workspaces, Next.js routes, Express and Fastify registration, generated OpenAPI client calls, the import (dependency) lens | Dynamic imports, most CommonJS forms, bare package imports across projects |
-| Swift / Rust | SwiftPM, Xcode targets and Cargo packages with their references, the app's launch of a bundled binary | File-level imports: package-level only in v1 |
+| Swift / Rust | SwiftPM, Xcode targets and Cargo packages with their references, remote Swift packages and the targets that use them, type references between the folders of one Swift module (SM23), the app's launch of a bundled binary | File-level links between modules or crates: package-level only in v1. Swift references through macros, conditional compilation or member lookup |
 | Go / Kubernetes | Skaffold, the literal Kustomize `resources` subset, raw manifests, workloads, ingress, endpoints through Service selectors, gRPC calls through the helper chain | Helm templates, Kustomize patches, overlays and components, Skaffold profiles, gRPC servers in other languages |
 | Anything else | Structure only | — |
 

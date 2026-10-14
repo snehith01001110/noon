@@ -218,7 +218,17 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         }
         statements.sort_by(|a, b| (&a.0, a.1.line, a.1.column).cmp(&(&b.0, b.1.line, b.1.column)));
         statements.dedup_by(|a, b| a.0 == b.0 && a.1.line == b.1.line && a.1.column == b.1.column);
-        let total = statements.len() as u64;
+        // Every site: each reference and each declaration it resolves to.
+        let sites: std::collections::BTreeSet<(&[u8], usize)> = statements
+            .iter()
+            .flat_map(|(path, at, _, declaring, declared)| {
+                [
+                    (path.as_slice(), at.line),
+                    (declaring.as_slice(), declared.line),
+                ]
+            })
+            .collect();
+        let total = sites.len() as u64;
         let mut cites: Vec<(Vec<u8>, Span, String)> = Vec::new();
         for (path, at, name, declaring, declared) in statements.iter().take(MAX_PROOF) {
             cites.push((
@@ -251,7 +261,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             Vec::new(),
         );
         if added {
-            // The proof cites at most 16 references; the count covers them all.
+            // The proof cites at most 16 references; the count covers every site.
             if let Some(r) = b
                 .out
                 .relations
@@ -289,4 +299,206 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         .count() as u64;
     b.out.counts.insert(ADAPTER, (0, relations));
     b.out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::architecture::inventory::Stats;
+
+    fn group(id: &str, kind: EntityKind, path: &str) -> Entity {
+        Entity {
+            id: id.into(),
+            kind,
+            name: path.into(),
+            adapter: "structure".into(),
+            owned_paths: vec![super::super::text::encode_path(path.as_bytes())],
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
+        }
+    }
+
+    fn inventory(files: &[(&str, &str)]) -> Inventory {
+        Inventory {
+            entries: files
+                .iter()
+                .map(|(path, text)| super::super::inventory::Entry {
+                    path: path.as_bytes().to_vec(),
+                    kind: Kind::Regular {
+                        digest: [0; 32],
+                        size: text.len() as u64,
+                        executable: false,
+                        oversized: false,
+                    },
+                })
+                .collect(),
+            kept: files
+                .iter()
+                .map(|(path, text)| (path.as_bytes().to_vec(), text.as_bytes().to_vec()))
+                .collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+            peripheral: Default::default(),
+            attributes_unread: false,
+        }
+    }
+
+    const ROOMY: Budget = Budget {
+        entities: 40_000,
+        relations: 80_000,
+        bytes: 32 * 1024 * 1024,
+    };
+
+    const APP: &[(&str, &str)] = &[
+            ("Demo/App/Engine/Cache.swift", "struct Cache {\n    let size: Int\n}\n"),
+            ("Demo/App/Engine/Queue.swift", "struct Queue {\n    let depth: Int\n}\n"),
+            ("Demo/App/Engine/Runner.swift", "final class Runner {\n    var store: Store?\n}\n"),
+            ("Demo/App/Engine/Worker.swift", "final class Worker {\n    let runner: Runner\n    init(runner: Runner) { self.runner = runner }\n}\n"),
+            ("Demo/App/Model/Clock.swift", "struct Clock {\n    let start: Date\n}\n"),
+            ("Demo/App/Model/Item.swift", "struct Item {\n    let title: String\n}\n"),
+            ("Demo/App/Model/Settings.swift", "struct Settings {\n    let cache: Cache\n}\n"),
+            ("Demo/App/Model/Store.swift", "struct Store {\n    var items: [Item] = []\n}\n"),
+            ("Demo/App/Views/Cache.swift", "struct Cache {\n    let rows: Int\n}\n"),
+            ("Demo/App/Views/Header.swift", "struct Header {\n    let title: String\n}\n"),
+            ("Demo/App/Views/ListView.swift", "struct ListView {\n    let store: Store\n}\n"),
+            ("Demo/App/Views/Row.swift", "struct Row {\n    let item: Item\n}\n"),
+            ("Demo/Demo.xcodeproj/project.pbxproj", "// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion = 77;\n\tobjects = {\n\n/* Begin PBXFileSystemSynchronizedRootGroup section */\n\t\tAA0000000000000000000002 /* App */ = {\n\t\t\tisa = PBXFileSystemSynchronizedRootGroup;\n\t\t\tpath = App;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXFileSystemSynchronizedRootGroup section */\n\n/* Begin PBXGroup section */\n\t\tAA0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXGroup section */\n\n/* Begin PBXNativeTarget section */\n\t\tAA0000000000000000000010 /* App */ = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tbuildPhases = (\n\t\t\t);\n\t\t\tdependencies = (\n\t\t\t);\n\t\t\tfileSystemSynchronizedGroups = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tname = App;\n\t\t\tpackageProductDependencies = (\n\t\t\t\tAA0000000000000000000031 /* Sparkline */,\n\t\t\t);\n\t\t\tproductName = App;\n\t\t\tproductType = \"com.apple.product-type.application\";\n\t\t};\n/* End PBXNativeTarget section */\n\n/* Begin PBXProject section */\n\t\tAA0000000000000000000020 /* Project object */ = {\n\t\t\tisa = PBXProject;\n\t\t\tmainGroup = AA0000000000000000000001;\n\t\t\tpackageReferences = (\n\t\t\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */,\n\t\t\t);\n\t\t\tprojectDirPath = \"\";\n\t\t\tprojectRoot = \"\";\n\t\t\ttargets = (\n\t\t\t\tAA0000000000000000000010 /* App */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */\n\n/* Begin XCRemoteSwiftPackageReference section */\n\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */ = {\n\t\t\tisa = XCRemoteSwiftPackageReference;\n\t\t\trepositoryURL = \"https://github.com/example/Sparkline\";\n\t\t\trequirement = {\n\t\t\t\tkind = upToNextMajorVersion;\n\t\t\t\tminimumVersion = 2.0.0;\n\t\t\t};\n\t\t};\n/* End XCRemoteSwiftPackageReference section */\n\n/* Begin XCSwiftPackageProductDependency section */\n\t\tAA0000000000000000000031 /* Sparkline */ = {\n\t\t\tisa = XCSwiftPackageProductDependency;\n\t\t\tpackage = AA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */;\n\t\t\tproductName = Sparkline;\n\t\t};\n/* End XCSwiftPackageProductDependency section */\n\t};\n\trootObject = AA0000000000000000000020 /* Project object */;\n}\n"),
+    ];
+
+    #[test]
+    fn folders_of_one_target_reference_each_other() {
+        let known = [
+            group("structure:root", EntityKind::Repository, ""),
+            group("xcode:app", EntityKind::Application, "Demo/App"),
+            group("structure:model", EntityKind::SourceGroup, "Demo/App/Model"),
+            group("structure:views", EntityKind::SourceGroup, "Demo/App/Views"),
+            group(
+                "structure:engine",
+                EntityKind::SourceGroup,
+                "Demo/App/Engine",
+            ),
+        ];
+        let out = declarations(&inventory(APP), ROOMY, &known);
+        let pairs: Vec<(&str, &str)> = out
+            .relations
+            .iter()
+            .map(|r| (r.source.as_str(), r.target.as_str()))
+            .collect();
+        // Model's Cache is ambiguous (Views and Engine), so Model links nothing.
+        assert_eq!(
+            pairs,
+            [
+                ("structure:engine", "structure:model"),
+                ("structure:views", "structure:model")
+            ]
+        );
+        let views = &out.relations[1];
+        let cited: Vec<(String, Option<&str>)> = views
+            .proof
+            .iter()
+            .map(|step| {
+                let e = out
+                    .evidence
+                    .iter()
+                    .find(|e| e.id == step.evidence_id)
+                    .unwrap();
+                let path = super::super::text::decode_path(&e.path, false).unwrap();
+                let text = APP
+                    .iter()
+                    .find(|(p, _)| p.as_bytes() == path.as_slice())
+                    .unwrap()
+                    .1;
+                (
+                    text[e.start as usize..e.end as usize].to_owned(),
+                    step.claim.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            cited,
+            [
+                ("let store: Store".to_owned(), Some("uses type Store")),
+                ("struct Store {".to_owned(), Some("declares Store")),
+                ("let item: Item".to_owned(), Some("uses type Item")),
+                ("struct Item {".to_owned(), Some("declares Item")),
+            ]
+        );
+        assert_eq!(
+            views.evidence_count, 4,
+            "two references and two declarations"
+        );
+        let codes: Vec<&str> = out
+            .notes
+            .values()
+            .flatten()
+            .map(|n| n.code.as_str())
+            .collect();
+        assert!(
+            codes.contains(&"swift_ambiguous_types") && codes.contains(&"swift_unresolved_types")
+        );
+    }
+
+    #[test]
+    fn references_between_modules_are_left_to_the_manifests() {
+        // Two SwiftPM targets, App depending on Core: a type App uses from Core is
+        // resolved by the legacy graph, but the map keeps to one module.
+        let files: &[(&str, &str)] = &[
+            (
+                "Package.swift",
+                "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"P\", targets: [.target(name: \"Core\"), .target(name: \"App\", dependencies: [\"Core\"])])\n",
+            ),
+            ("Sources/Core/Model.swift", "public struct Model {}\n"),
+            ("Sources/App/Use.swift", "import Core\nstruct Use {\n    let model: Model\n}\n"),
+        ];
+        let known = [
+            group("structure:root", EntityKind::Repository, ""),
+            group("swiftpm:core", EntityKind::Component, "Sources/Core"),
+            group("swiftpm:app", EntityKind::Component, "Sources/App"),
+        ];
+        let out = declarations(&inventory(files), ROOMY, &known);
+        assert!(out.relations.is_empty(), "{:?}", out.relations);
+        // The legacy graph's mode does link them, so the restriction is what
+        // leaves the reference out.
+        let mut legacy = crate::swift_index::Analyzer::new(Instant::now() + Duration::from_secs(3));
+        let listed: BTreeMap<Vec<u8>, &'static str> = files
+            .iter()
+            .map(|(p, _)| (p.as_bytes().to_vec(), "regular"))
+            .collect();
+        for (path, text) in files {
+            let _ = legacy.observe(
+                path.as_bytes(),
+                "regular",
+                Some(text.as_bytes()),
+                None,
+                Some(text.len()),
+            );
+        }
+        let membership: BTreeMap<Vec<u8>, String> = files
+            .iter()
+            .map(|(p, _)| {
+                let area = if p.starts_with("Sources/Core") {
+                    "core"
+                } else if p.starts_with("Sources/App") {
+                    "app"
+                } else {
+                    "root"
+                };
+                (p.as_bytes().to_vec(), area.to_owned())
+            })
+            .collect();
+        let analysis = legacy.finish("architecture", &listed, &membership);
+        assert!(analysis
+            .edges
+            .iter()
+            .any(|e| e.source_area_id == "app" && e.target_area_id == "core"));
+    }
 }

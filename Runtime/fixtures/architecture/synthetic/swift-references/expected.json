@@ -1,0 +1,302 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "swift-references",
+  "description": "A one-target Xcode app with a synchronized folder (objectVersion 77) whose Model, Views and Engine folders use each other's types, an ambiguous type name, SDK types, a remote Swift package, and a SwiftPM package with a url dependency.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "repo",
+      "ticket": "SM06.0",
+      "note": "The repository entity."
+    },
+    {
+      "key": "app",
+      "kind": "application",
+      "name": "App",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Demo/Demo.xcodeproj/project.pbxproj",
+          "lines": [
+            37,
+            37
+          ],
+          "text": "\t\t\tname = App;"
+        }
+      ]
+    },
+    {
+      "key": "g_model",
+      "kind": "source_group",
+      "name": "Model",
+      "parent": "app",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "Demo/App/Model/Store.swift",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "struct Store {"
+        }
+      ]
+    },
+    {
+      "key": "g_views",
+      "kind": "source_group",
+      "name": "Views",
+      "parent": "app",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "Demo/App/Views/ListView.swift",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "struct ListView {"
+        }
+      ]
+    },
+    {
+      "key": "g_engine",
+      "kind": "source_group",
+      "name": "Engine",
+      "parent": "app",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "Demo/App/Engine/Runner.swift",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "final class Runner {"
+        }
+      ]
+    },
+    {
+      "key": "sparkline",
+      "kind": "external_endpoint",
+      "name": "Sparkline",
+      "ticket": "SM23",
+      "note": "XCRemoteSwiftPackageReference; detail \"Swift package \u00b7 up to next major from 2.0.0\", reference the URL.",
+      "cite": [
+        {
+          "path": "Demo/Demo.xcodeproj/project.pbxproj",
+          "lines": [
+            64,
+            64
+          ],
+          "text": "\t\t\trepositoryURL = \"https://github.com/example/Sparkline\";"
+        }
+      ]
+    },
+    {
+      "key": "kit",
+      "kind": "library",
+      "name": "Kit",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Kit/Package.swift",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "    name: \"Kit\","
+        }
+      ]
+    },
+    {
+      "key": "kit_target",
+      "kind": "component",
+      "name": "Kit",
+      "parent": "kit",
+      "ticket": "SM06.3",
+      "cite": [
+        {
+          "path": "Kit/Package.swift",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "        .target(name: \"Kit\", dependencies: [.product(name: \"Charts\", package: \"charts\")]),"
+        }
+      ]
+    },
+    {
+      "key": "charts",
+      "kind": "external_endpoint",
+      "name": "Charts",
+      "ticket": "SM23",
+      "note": "SwiftPM identity \"charts\"; detail \"Swift package \u00b7 from 1.2.0\".",
+      "cite": [
+        {
+          "path": "Kit/Package.swift",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "        .package(url: \"https://github.com/example/Charts.git\", from: \"1.2.0\"),"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "references",
+      "source": "g_views",
+      "target": "g_model",
+      "conditions": [],
+      "ticket": "SM23",
+      "cite": [
+        {
+          "path": "Demo/App/Views/ListView.swift",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "    let store: Store"
+        },
+        {
+          "path": "Demo/App/Views/Row.swift",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "    let item: Item"
+        }
+      ],
+      "note": "Explicit type annotations resolved to the unique declarations in Model."
+    },
+    {
+      "family": "references",
+      "source": "g_engine",
+      "target": "g_model",
+      "conditions": [],
+      "ticket": "SM23",
+      "cite": [
+        {
+          "path": "Demo/App/Engine/Runner.swift",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "    var store: Store?"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "app",
+      "target": "sparkline",
+      "label": "Sparkline",
+      "conditions": [],
+      "ticket": "SM23",
+      "cite": [
+        {
+          "path": "Demo/Demo.xcodeproj/project.pbxproj",
+          "lines": [
+            76,
+            76
+          ],
+          "text": "\t\t\tproductName = Sparkline;"
+        }
+      ]
+    },
+    {
+      "family": "references",
+      "source": "kit_target",
+      "target": "charts",
+      "label": "Charts",
+      "conditions": [],
+      "ticket": "SM23",
+      "cite": [
+        {
+          "path": "Kit/Package.swift",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "        .target(name: \"Kit\", dependencies: [.product(name: \"Charts\", package: \"charts\")]),"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "repo",
+      "code": "swift_ambiguous_types",
+      "ticket": "SM23",
+      "note": "Cache is declared in both Views and Engine.",
+      "cite": [
+        {
+          "path": "Demo/App/Model/Settings.swift",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "    let cache: Cache"
+        }
+      ]
+    }
+  ],
+  "complete": {
+    "kinds": [
+      "external_endpoint"
+    ],
+    "families": [
+      "references"
+    ]
+  },
+  "forbidden": {
+    "entities": [],
+    "relations": [
+      {
+        "source": "g_model",
+        "target": "g_views",
+        "families": [
+          "references"
+        ],
+        "reason": "Cache is ambiguous (Views and Engine); no target is guessed.",
+        "cite": [
+          {
+            "path": "Demo/App/Model/Settings.swift",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "    let cache: Cache"
+          }
+        ]
+      },
+      {
+        "source": "g_model",
+        "target": "g_engine",
+        "families": [
+          "references"
+        ],
+        "reason": "Cache is ambiguous (Views and Engine); no target is guessed.",
+        "cite": [
+          {
+            "path": "Demo/App/Model/Settings.swift",
+            "lines": [
+              2,
+              2
+            ],
+            "text": "    let cache: Cache"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

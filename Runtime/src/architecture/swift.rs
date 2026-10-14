@@ -963,3 +963,47 @@ impl Xcode {
         }
     }
 }
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    #[test]
+    fn remote_packages_have_an_identity_a_name_and_a_requirement_in_words() {
+        assert_eq!(
+            package_identity("https://github.com/example/Charts.git"),
+            "charts"
+        );
+        assert_eq!(
+            package_identity("https://github.com/example/swift-collections/"),
+            "swift-collections"
+        );
+        assert_eq!(
+            remote_name("https://github.com/getsentry/sentry-cocoa"),
+            "sentry-cocoa"
+        );
+        let words = |v: serde_json::Value| requirement(&v);
+        assert_eq!(
+            words(serde_json::json!({"kind": "exactVersion", "version": "2.14.2"})),
+            "exactly 2.14.2"
+        );
+        assert_eq!(
+            words(serde_json::json!({"kind": "upToNextMajorVersion", "minimumVersion": "1.0.0"})),
+            "up to next major from 1.0.0"
+        );
+        assert_eq!(
+            words(
+                serde_json::json!({"kind": "versionRange", "minimumVersion": "1.0.0", "maximumVersion": "2.0.0"})
+            ),
+            "from 1.0.0 to before 2.0.0"
+        );
+        assert_eq!(
+            words(serde_json::json!({"kind": "branch", "branch": "main"})),
+            "branch main"
+        );
+        assert_eq!(
+            words(serde_json::json!({"kind": "somethingNew"})),
+            "version not read"
+        );
+    }
+}

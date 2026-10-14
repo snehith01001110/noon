@@ -64,8 +64,6 @@ struct GraphInspector: View {
                         Divider()
                         DisclosureGroup("Analysis coverage") {
                             GraphCoverageContent(graph: graph)
-                            Divider()
-                            CompilerEvidenceControl(projectID: projectID)
                         }
                     }
                 }.font(.system(size: 12)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
