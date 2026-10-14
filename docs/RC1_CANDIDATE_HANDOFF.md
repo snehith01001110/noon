@@ -36,7 +36,7 @@ notarization and the user's acceptance are still to come (see "Not done").
     (`build/RC1/verify-rest.log`).
   - **Before the stop, every suite passed:**
     - Rust 341, the vendored ISO crate 171, Clippy and fmt;
-    - the 39 Python suites, the SM27 oracles and the layout helper (18);
+    - the 33 Python test suites, the SM27 oracles and the layout helper (18);
     - Core 234, the notices check, the vectors and the oracle shapes.
 - **The layout helper's warning fix** (`f6f189f`, behavior-identical): the
   helper's 18 tests pass after it.
