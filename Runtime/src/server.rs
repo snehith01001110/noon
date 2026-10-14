@@ -105,7 +105,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -141,6 +141,36 @@ impl Server {
                         name,
                         identity,
                     })
+            }
+            // SM27: per-project map settings ("Read everything").
+            "project.architecture.settings" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Settings {
+                    id: String,
+                    #[serde(default)]
+                    read_everything: Option<bool>,
+                }
+                let p: Settings = serde_json::from_value(request.params.clone())?;
+                self.known_project(&p.id)?;
+                match p.read_everything {
+                    Some(enabled) => {
+                        let root: String = self.db.0.query_row(
+                            "SELECT path FROM projects WHERE id=?1",
+                            [&p.id],
+                            |r| r.get(0),
+                        )?;
+                        self.architecture.set_read_everything(
+                            &p.id,
+                            std::path::Path::new(&root),
+                            enabled,
+                        )
+                    }
+                    None => Ok(crate::architecture::jobs::settings_reply(
+                        self.architecture.data(),
+                        &p.id,
+                    )),
+                }
             }
             "project.architecture.read" => {
                 #[derive(Deserialize)]
@@ -219,6 +249,8 @@ impl Server {
                     "DELETE FROM metadata WHERE key=?1",
                     [format!("removed_project:{id}")],
                 )?;
+                // SM27: a re-added folder keeps its map settings.
+                crate::architecture::jobs::adopt_settings(self.architecture.data(), &id, &root);
                 Ok(json!({"id":id}))
             }
             "project.remove" => {

@@ -34,6 +34,8 @@ pub enum Outcome {
         publication: Arc<Publication>,
         /// The full tier of the same run, when the worker completed it.
         full: Option<(String, Arc<Publication>)>,
+        /// What the run took, from the full tier's status line (SM27).
+        cost: Option<worker::RunCost>,
     },
     Changing,
     Failed {
@@ -174,6 +176,102 @@ pub fn project_directory(data: &Path, project_id: &str) -> PathBuf {
     data.join("architecture-v1").join(project_id)
 }
 
+/// A project's map settings (SM27), stored with its map, so a restart and a
+/// removal and re-add keep them.
+const SETTINGS: &str = "settings.json";
+/// The last full map's run cost and profile (SM27).
+const LAST_RUN: &str = "last_run.json";
+
+/// The last full map's run, as `last_run.json` holds it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LastRun {
+    generation: u64,
+    profile: String,
+    milliseconds: u64,
+    peak_memory_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct Settings {
+    /// Read with the `everything` profile instead of the default.
+    #[serde(default)]
+    pub read_everything: bool,
+}
+
+fn read_project_file(data: &Path, project_id: &str, name: &str) -> Option<Value> {
+    let dir = project_directory(data, project_id);
+    // Only an existing directory: a read never creates one.
+    if !dir.is_dir() {
+        return None;
+    }
+    let dir = files::private_directory(&dir).ok()?;
+    serde_json::from_slice(&files::read_plain(&dir, name, 4096)?).ok()
+}
+
+fn write_project_file(data: &Path, project_id: &str, name: &str, value: &Value) -> Result<()> {
+    let dir = files::private_directory(&project_directory(data, project_id))?;
+    files::write_plain(&dir, name, serde_json::to_string(value)?.as_bytes())
+}
+
+/// SM27: settings are also kept by the repository's root path, so a project
+/// removed without history (its ID is then forgotten) and added again keeps them.
+fn repository_settings(data: &Path) -> PathBuf {
+    data.join("architecture-v1").join("repositories")
+}
+
+fn repository_key(root: &Path) -> String {
+    use std::os::unix::ffi::OsStrExt;
+    format!(
+        "{:x}.json",
+        <sha2::Sha256 as sha2::Digest>::digest(root.as_os_str().as_bytes())
+    )
+}
+
+/// Gives a newly added project its repository's remembered settings, unless it
+/// has its own.
+pub fn adopt_settings(data: &Path, project_id: &str, root: &Path) {
+    if !super::text::is_uuid(project_id)
+        || read_project_file(data, project_id, SETTINGS).is_some()
+        || !repository_settings(data).is_dir()
+    {
+        return;
+    }
+    let Ok(dir) = files::private_directory(&repository_settings(data)) else {
+        return;
+    };
+    let remembered = files::read_plain(&dir, &repository_key(root), 4096)
+        .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok());
+    if let Some(remembered) = remembered {
+        let _ = write_project_file(data, project_id, SETTINGS, &json!(remembered));
+    }
+}
+
+pub fn settings(data: &Path, project_id: &str) -> Settings {
+    read_project_file(data, project_id, SETTINGS)
+        .and_then(|v| serde_json::from_value(v).ok())
+        .unwrap_or_default()
+}
+
+/// The settings as the protocol reports them, with both profiles' limits so the
+/// app can say what "Read everything" changes.
+pub fn settings_reply(data: &Path, project_id: &str) -> Value {
+    let limits = |l: super::inventory::Limits| {
+        json!({
+            "max_files": l.max_files,
+            "max_kept_file_bytes": l.max_kept_file_bytes,
+            "max_kept_bytes": l.max_kept_bytes,
+        })
+    };
+    json!({
+        "read_everything": settings(data, project_id).read_everything,
+        "limits": {
+            "default": limits(super::inventory::DEFAULT_LIMITS),
+            "everything": limits(super::inventory::EVERYTHING_LIMITS),
+        },
+    })
+}
+
 fn publications(data: &Path, project_id: &str) -> Result<std::fs::File> {
     files::private_directory(&project_directory(data, project_id).join("publications"))
 }
@@ -233,7 +331,7 @@ impl Jobs {
             });
     }
 
-    fn deadline() -> Duration {
+    fn deadline(profile: Duration) -> Duration {
         #[cfg(debug_assertions)]
         if let Some(ms) = std::env::var("ATLAS_ARCHITECTURE_DEADLINE_MS")
             .ok()
@@ -241,7 +339,12 @@ impl Jobs {
         {
             return Duration::from_millis(ms.max(100));
         }
-        DEFAULT_DEADLINE
+        profile
+    }
+
+    /// The runtime's data directory.
+    pub fn data(&self) -> &Path {
+        &self.data
     }
 
     fn busy(&self) -> bool {
@@ -293,7 +396,51 @@ impl Jobs {
         if let Some(retained) = &project.full {
             reply["full"] = retained.header.clone();
         }
+        // SM27: the project's settings, and the last full map's run cost.
+        reply["settings"] = settings_reply(&self.data, project_id);
+        // Only a well-formed record: a damaged file is left out.
+        if let Some(last) = read_project_file(&self.data, project_id, LAST_RUN)
+            .and_then(|v| serde_json::from_value::<LastRun>(v).ok())
+        {
+            reply["last_run"] = json!(last);
+        }
         reply
+    }
+
+    /// Sets "Read everything" for a project (SM27). A change starts a run with the
+    /// new profile when the project has been refreshed in this runtime; otherwise
+    /// the next refresh uses it.
+    pub fn set_read_everything(
+        &mut self,
+        project_id: &str,
+        root: &Path,
+        enabled: bool,
+    ) -> Result<Value> {
+        if !super::text::is_uuid(project_id) {
+            bail!("invalid project ID");
+        }
+        let current = settings(&self.data, project_id);
+        if current.read_everything != enabled {
+            let next = Settings {
+                read_everything: enabled,
+            };
+            // The repository's copy first, then the project's: once the project's is
+            // saved, the call succeeds; a refresh that can't start shows in the job.
+            let remembered = files::private_directory(&repository_settings(&self.data))?;
+            files::write_plain(
+                &remembered,
+                &repository_key(root),
+                serde_json::to_string(&next)?.as_bytes(),
+            )?;
+            write_project_file(&self.data, project_id, SETTINGS, &json!(next))?;
+            let target = self.projects.get(project_id).and_then(|p| p.target.clone());
+            if let Some(target) = target {
+                if let Err(error) = self.refresh(target) {
+                    eprintln!("architecture refresh after a settings change failed: {error}");
+                }
+            }
+        }
+        Ok(settings_reply(&self.data, project_id))
     }
 
     /// A retained publication by ID.
@@ -353,7 +500,12 @@ impl Jobs {
             watch.run_started();
         }
         let directory = project_directory(data, &target.project_id);
-        let deadline = Self::deadline();
+        let (profile, deadline) = if settings(data, &target.project_id).read_everything {
+            (worker::EVERYTHING_PROFILE, worker::EVERYTHING_DEADLINE)
+        } else {
+            (worker::DEFAULT_PROFILE, DEFAULT_DEADLINE)
+        };
+        let deadline = Self::deadline(deadline);
         let input = worker::Input {
             project_id: target.project_id.clone(),
             generation,
@@ -361,8 +513,9 @@ impl Jobs {
             name: target.name.clone(),
             repository_identity: target.identity.clone(),
             profile: ProfileInput {
-                id: worker::DEFAULT_PROFILE.0.into(),
-                version: worker::DEFAULT_PROFILE.1,
+                id: profile.0.into(),
+                version: profile.1,
+                limits: None,
             },
             output_dir: directory.join("publications"),
             cache_dir: directory.join("cache"),
@@ -418,6 +571,7 @@ impl Jobs {
                     pending,
                     publication,
                     full,
+                    cost,
                 },
                 Ok(dir),
             ) => {
@@ -440,6 +594,7 @@ impl Jobs {
                             pending,
                             publication,
                             full,
+                            cost,
                         }
                     }
                     Err(error) => Outcome::Failed {
@@ -460,13 +615,28 @@ impl Jobs {
         }
         match outcome {
             Outcome::Published {
-                publication, full, ..
+                publication,
+                full,
+                cost,
+                ..
             } => {
                 project.state = Some(State::Idle);
                 project.reason = None;
                 project.attempts = 0;
                 project.retain(publication);
                 if let Some((_, full)) = full {
+                    // SM27: the cost of the run that produced this full map, with its
+                    // profile, for Map coverage.
+                    if let Some(cost) = cost {
+                        let last = json!({
+                            "generation": full.generation,
+                            "profile": full.profile.id,
+                            "milliseconds": cost.milliseconds,
+                            "peak_memory_bytes": cost.peak_memory_bytes,
+                        });
+                        let _ =
+                            write_project_file(&self.data, &completion.project_id, LAST_RUN, &last);
+                    }
                     project.retain(full);
                 }
                 if let Ok(dir) = &dir {
@@ -791,6 +961,7 @@ fn verify(
         );
     }
     // A full tier must come from the same capture as the structure tier.
+    let mut cost = None;
     let full = match full_line {
         None => None,
         Some(line) => {
@@ -802,6 +973,7 @@ fn verify(
                 && full.output.as_deref() == Some(pending_full)
                 && full.head.as_ref() == Some(&head)
                 && full.index_sha256.as_ref() == Some(&index_sha256);
+            cost = full.run;
             let Some(full_sha256) = full.sha256.filter(|_| same_capture) else {
                 return failed(
                     "invalid_output",
@@ -838,9 +1010,10 @@ fn verify(
         } else {
             String::from_utf8(head)?.trim().to_owned()
         };
-        // The inventory's own listing bound: a stage that no longer fits grew
-        // after the capture, so it cannot match.
-        let Some(stage) = git.bytes_within(
+        // The index as the inventory hashes it: the streamed `ls-files --stage`
+        // output, so its length is no limit (SM27).
+        let mut digest = <sha2::Sha256 as sha2::Digest>::new();
+        git.records(
             &[
                 "-c",
                 "core.excludesFile=/dev/null",
@@ -848,15 +1021,16 @@ fn verify(
                 "--stage",
                 "-z",
             ],
-            super::inventory::LISTING_LIMIT,
-        )?
-        else {
-            return Ok((head, String::new()));
-        };
-        Ok((
-            head,
-            format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&stage)),
-        ))
+            None,
+            64 * 1024,
+            10,
+            &mut |record| {
+                sha2::Digest::update(&mut digest, record);
+                sha2::Digest::update(&mut digest, [0u8]);
+                true
+            },
+        )?;
+        Ok((head, format!("{:x}", sha2::Digest::finalize(digest))))
     })();
     match current {
         Ok((now_head, now_index)) if now_head == head && now_index == index_sha256 => {
@@ -864,6 +1038,7 @@ fn verify(
                 pending: output,
                 publication: Arc::new(publication),
                 full,
+                cost,
             }
         }
         Ok(_) => Outcome::Changing,

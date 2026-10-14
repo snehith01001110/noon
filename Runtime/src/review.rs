@@ -30,6 +30,18 @@ pub struct GitReader {
     /// `GIT_ATTR_NOSYSTEM`: attributes from the repository only.
     repository_attributes: bool,
 }
+/// A streamed Git record longer than its limit (SM27).
+#[derive(Debug)]
+pub struct RecordTooLong;
+
+impl std::fmt::Display for RecordTooLong {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "A Git listing record is too long")
+    }
+}
+
+impl std::error::Error for RecordTooLong {}
+
 impl GitReader {
     pub fn until(root: &Path, deadline: Instant) -> Result<Self> {
         Self::with_config(root, deadline, false)
@@ -103,10 +115,143 @@ impl GitReader {
         }
         Ok(bytes)
     }
-    /// A listing up to `limit` bytes; `None` when Git printed more.
-    pub fn bytes_within(&self, args: &[&str], limit: usize) -> Result<Option<Vec<u8>>> {
-        let (bytes, truncated) = self.command(args, limit, false)?;
-        Ok((!truncated).then_some(bytes))
+    /// Streams Git's NUL-terminated output records to `each`, never holding the
+    /// whole output (SM27): the listing of a large repository is parsed as it
+    /// arrives. `each` returns false to stop, and Git is then terminated: the
+    /// result is `Ok(false)`. A record longer than `record_limit`, a failed
+    /// command, cancellation or the deadline (this reader's, or `seconds`) fail.
+    pub fn records<S: AsRef<OsStr>>(
+        &self,
+        args: &[S],
+        input: Option<Vec<u8>>,
+        record_limit: usize,
+        seconds: u64,
+        each: &mut dyn FnMut(&[u8]) -> bool,
+    ) -> Result<bool> {
+        let mut command = self.git_command(args, self.preserve_config);
+        command
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = crate::inspection::CommandChild::spawn(&mut command)?;
+        let writer = input.map(|bytes| {
+            let mut stdin = child.take_stdin().unwrap();
+            std::thread::spawn(move || stdin.write_all(&bytes))
+        });
+        let mut stdout = child.take_stdout().unwrap();
+        let mut stderr = child.take_stderr().unwrap();
+        // Bounded: at most 16 chunks of 64 KiB wait for the parser.
+        let (sender, chunks) = std::sync::mpsc::sync_channel::<std::io::Result<Vec<u8>>>(16);
+        let out = std::thread::spawn(move || {
+            let mut buffer = vec![0u8; 64 * 1024];
+            loop {
+                match stdout.read(&mut buffer) {
+                    Ok(0) => break,
+                    Ok(n) => {
+                        if sender.send(Ok(buffer[..n].to_vec())).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) => {
+                        let _ = sender.send(Err(error));
+                        break;
+                    }
+                }
+            }
+        });
+        let err = std::thread::spawn(move || drain(&mut stderr, 8192));
+        let deadline = self
+            .deadline
+            .min(Instant::now() + Duration::from_secs(seconds));
+        let mut pending: Vec<u8> = Vec::new();
+        let outcome: Result<bool> = loop {
+            if child.cancelled() {
+                break Err(anyhow::anyhow!(
+                    "Repository inspection cancelled during runtime shutdown"
+                ));
+            }
+            if Instant::now() >= deadline {
+                break Err(anyhow::anyhow!(
+                    "Git inspection timed out; refresh to try again"
+                ));
+            }
+            match chunks.recv_timeout(Duration::from_millis(20)) {
+                Ok(Ok(chunk)) => {
+                    pending.extend_from_slice(&chunk);
+                    let mut start = 0;
+                    let mut stopped = false;
+                    while let Some(end) = pending[start..].iter().position(|b| *b == 0) {
+                        if !each(&pending[start..start + end]) {
+                            stopped = true;
+                            break;
+                        }
+                        start += end + 1;
+                    }
+                    if stopped {
+                        break Ok(false);
+                    }
+                    pending.drain(..start);
+                    if pending.len() > record_limit {
+                        break Err(RecordTooLong.into());
+                    }
+                }
+                Ok(Err(error)) => break Err(error.into()),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => break Ok(true),
+            }
+        };
+        if !matches!(outcome, Ok(true)) {
+            // Stopped, failed or out of time: end Git, then let the readers finish.
+            child.terminate();
+            drop(chunks);
+            let _ = out.join();
+            let _ = err.join();
+            if let Some(writer) = writer {
+                let _ = writer.join();
+            }
+            return outcome;
+        }
+        let status = loop {
+            if child.cancelled() {
+                child.terminate();
+                bail!("Repository inspection cancelled during runtime shutdown");
+            }
+            match child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) if Instant::now() >= deadline => {
+                    child.terminate();
+                    bail!("Git inspection timed out; refresh to try again");
+                }
+                Ok(None) => std::thread::sleep(Duration::from_millis(5)),
+                Err(error) => {
+                    child.terminate();
+                    return Err(error.into());
+                }
+            }
+        };
+        let _ = out.join();
+        let diagnostic = err
+            .join()
+            .map_err(|_| anyhow::anyhow!("Git diagnostic reader failed"))??;
+        if let Some(writer) = writer {
+            writer
+                .join()
+                .map_err(|_| anyhow::anyhow!("Git input writer failed"))??;
+        }
+        if !status.success() {
+            bail!(
+                "Git inspection failed: {}",
+                String::from_utf8_lossy(&diagnostic.0)
+            );
+        }
+        if !pending.is_empty() {
+            bail!("Git listed an incomplete record");
+        }
+        Ok(true)
     }
     pub fn text(&self, args: &[&str]) -> Result<String> {
         Ok(String::from_utf8(self.bytes(args)?)?
@@ -294,14 +439,19 @@ impl GitReader {
     /// `.gitattributes` files and `info/attributes`, never the global or system
     /// file. `None` when the reply can't be read (over `limit`, or not one
     /// record per path and attribute); Git failing to run is an error.
-    pub fn linguist_marked(
-        &self,
-        paths: Vec<u8>,
-        limit: usize,
-    ) -> Result<Option<BTreeSet<Vec<u8>>>> {
+    /// Paths the repository's own attributes mark `linguist-vendored` or
+    /// `linguist-generated`, streamed (SM27). `None` when the reply can't be
+    /// read (a miscount, an unexpected attribute, a value over 1 MiB): the caller
+    /// then falls back to names. A failing or timed-out Git still fails.
+    pub fn linguist_marked(&self, paths: Vec<u8>) -> Result<Option<BTreeSet<Vec<u8>>>> {
         if paths.is_empty() {
             return Ok(Some(BTreeSet::new()));
         }
+        let asked = paths
+            .strip_suffix(&[0])
+            .context("Incomplete attribute paths")?
+            .split(|b| *b == 0)
+            .count();
         let reader = GitReader {
             root: self.root.clone(),
             overrides: self.overrides.clone(),
@@ -312,7 +462,11 @@ impl GitReader {
             literal_pathspecs: self.literal_pathspecs,
             repository_attributes: true,
         };
-        let (output, truncated) = reader.command_with_config(
+        let mut fields = 0usize;
+        let mut triple: Vec<Vec<u8>> = Vec::with_capacity(3);
+        let mut marked = BTreeSet::new();
+        let mut unexpected = false;
+        let outcome = reader.records(
             &[
                 "-c",
                 "core.attributesFile=/dev/null",
@@ -325,33 +479,31 @@ impl GitReader {
                 "linguist-vendored",
                 "linguist-generated",
             ],
-            limit,
-            false,
-            self.preserve_config,
-            Some(paths.clone()),
-        )?;
-        let asked = paths
-            .strip_suffix(&[0])
-            .context("Incomplete attribute paths")?
-            .split(|b| *b == 0)
-            .count();
-        let fields: Vec<&[u8]> = match output.strip_suffix(&[0]) {
-            Some(body) => body.split(|b| *b == 0).collect(),
-            None => Vec::new(),
-        };
-        if truncated || fields.len() != asked * 6 {
-            return Ok(None);
+            Some(paths),
+            1024 * 1024,
+            60,
+            &mut |field| {
+                fields += 1;
+                triple.push(field.to_vec());
+                if triple.len() == 3 {
+                    if triple[1] != b"linguist-vendored" && triple[1] != b"linguist-generated" {
+                        unexpected = true;
+                        return false;
+                    }
+                    if triple[2] == b"set" || triple[2] == b"true" {
+                        marked.insert(std::mem::take(&mut triple[0]));
+                    }
+                    triple.clear();
+                }
+                fields <= asked * 6
+            },
+        );
+        match outcome {
+            Ok(true) if !unexpected && fields == asked * 6 => Ok(Some(marked)),
+            Ok(_) => Ok(None),
+            Err(error) if error.is::<RecordTooLong>() => Ok(None),
+            Err(error) => Err(error),
         }
-        let mut marked = BTreeSet::new();
-        for record in fields.chunks_exact(3) {
-            if record[1] != b"linguist-vendored" && record[1] != b"linguist-generated" {
-                return Ok(None);
-            }
-            if record[2] == b"set" || record[2] == b"true" {
-                marked.insert(record[0].to_vec());
-            }
-        }
-        Ok(Some(marked))
     }
     pub fn status_bytes(&self, args: &[&str], limit: usize) -> Result<(bool, Vec<u8>, bool)> {
         let (code, (bytes, truncated)) =
@@ -377,14 +529,8 @@ impl GitReader {
         self.execute(args, limit, allow_one, preserve_config, input)
             .map(|(_, output)| output)
     }
-    fn execute<S: AsRef<OsStr>>(
-        &self,
-        args: &[S],
-        limit: usize,
-        allow_one: bool,
-        preserve_config: bool,
-        input: Option<Vec<u8>>,
-    ) -> Result<(i32, (Vec<u8>, bool))> {
+    /// Git with this reader's sanitized environment and overrides, for `args`.
+    fn git_command<S: AsRef<OsStr>>(&self, args: &[S], preserve_config: bool) -> Command {
         let mut command = Command::new("/usr/bin/git");
         // Inherited Git variables can redirect a read into another repository.
         for (key, _) in std::env::vars_os() {
@@ -436,7 +582,19 @@ impl GitReader {
             .args(&self.overrides)
             .arg("-C")
             .arg(&self.root)
-            .args(args)
+            .args(args);
+        command
+    }
+    fn execute<S: AsRef<OsStr>>(
+        &self,
+        args: &[S],
+        limit: usize,
+        allow_one: bool,
+        preserve_config: bool,
+        input: Option<Vec<u8>>,
+    ) -> Result<(i32, (Vec<u8>, bool))> {
+        let mut command = self.git_command(args, preserve_config);
+        command
             .stdin(if input.is_some() {
                 Stdio::piped()
             } else {

@@ -746,7 +746,8 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | Method | Parameters | Result |
 | --- | --- | --- |
 | `project.architecture.refresh` | `id` | `{generation, job}`. Idempotent: while a generation is queued, a refresh returns it. |
-| `project.architecture.read` | `id` | `{structure?, full?, job}`. Each present tier is a Publication header (every field except the record arrays). |
+| `project.architecture.read` | `id` | `{structure?, full?, job, settings, last_run?}`. Each present tier is a Publication header (every field except the record arrays). SM27: `settings` as below, and `last_run` `{generation, profile, milliseconds, peak_memory_bytes}`, the cost of the run behind the newest full tier. |
+| `project.architecture.settings` | `id`, optional `read_everything` (bool) | SM27, capability `architecture_settings_v1`. `{read_everything, limits: {default, everything}}`, each limit `{max_files, max_kept_file_bytes, max_kept_bytes}`. With `read_everything`, sets it first. A change starts a run with the other profile, if the project was refreshed in this runtime; otherwise the next refresh uses it. |
 | `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
 | `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children are the entities in the scene whose scene parent (see "Context scope" below) is `entity_id`. That parent is their `contains` container, or, for entities without one, their occurrence parent in the scene context. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`), all within one reply budget (896 KiB of records). A page ends before a child whose relations do not fit. Only a single child too large on its own is returned with as many relations as fit and `relations_truncated: true`. This is for focus scenes. |
 | `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–30) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
@@ -847,7 +848,22 @@ KiB:
 - **`name`:** the project's display name, which the repository entity uses.
 - **`repository_identity`:** the stored binding, which carries the root and the
   common directory. The worker validates it before running Git.
-- **`profile`:** `{id, version}`. Only `default` v1 exists.
+- **`profile`:** `{id, version, limits?}` (SM27). These exist:
+  - **`default` v2:** 50,000 files, 1 MiB per file, 256 MiB in all. v1 (25
+    MiB) is retired.
+  - **`everything` v1** ("Read everything"): 250,000 files, 8 MiB per file,
+    512 MiB in all.
+  - **`measure` v1:** explicit `limits`
+    `{max_files, max_kept_file_bytes, max_kept_bytes}`, for the measurement
+    script only. The runtime never sends it.
+
+  The figures are measured (MAP_SUPPORT_MATRIX). A file over 16 MiB is never
+  read, in every profile.
+- **The setting (SM27):** "Read everything" is per project, in
+  `<data>/architecture-v1/<project_id>/settings.json`. It is also kept by the
+  repository's root path (`architecture-v1/repositories/<sha256>.json`), so a
+  project removed without history and added again, with a new ID, keeps it.
+  The last run's cost is `last_run.json` beside it.
 
 The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
 `publications/` and `cache/`, both private (0700).
@@ -859,7 +875,15 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
 - **Unsafe paths:** a listed path with an empty, `.`, `..` or `.git` component,
   or a leading `/`, fails the run before any filesystem access. A hand-written
   index can name such paths.
-- **Admission:** at most 50,000 paths. Links are classified, never followed:
+- **Streaming (SM27):** each listing (`--deleted`, `--stage`, `--others`) is
+  parsed as Git prints it and stops as soon as it names more files than the
+  profile admits, so no listing is held whole and its length is no limit.
+  Deleted files don't count toward the limit while their paths total at most
+  64 MiB (about 900,000 deletions); past that the run reports
+  `too_many_files`. A record over 8 KiB fails the run. The index digest is the
+  SHA-256 of the full `--stage` output, computed as it streams.
+- **Admission:** at most the profile's file limit (50,000 by default). Links
+  are classified, never followed:
   symlinks keep their target bytes, and gitlinks and untracked nested
   repositories are not entered.
 - **Reading:** files are read once, through `openat(O_NOFOLLOW)` from the root
@@ -869,10 +893,11 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   re-check confirms the same state.
 - **Hashing:** a file larger than 16 MiB is not read; its digest covers its size
   only.
-- **Handed to adapters:** files of at most 1 MiB, up to 25 MiB in total,
+- **Handed to adapters:** files up to the profile's per-file limit, and up to
+  its total (by default 1 MiB and 256 MiB),
   chosen by size before any read: declarations first, then source code (SM14.4),
   then everything else.
-- **Re-check after reading:** HEAD, the `ls-files --stage` bytes, the path list
+- **Re-check after reading:** HEAD, the `ls-files --stage` digest, the path list
   and every file's `lstat` facts. A change means the repository changed during
   capture.
 
@@ -892,7 +917,10 @@ included.
   - The worker removes leftover `.tmp` files at start.
   - It validates its own publication before writing.
 - **Status line:** at most one per tier, structure first, under 16 KiB:
-  `{tier, status, output?, sha256?, head?, index_sha256?, stats?}`.
+  `{tier, status, output?, sha256?, head?, index_sha256?, stats?, run?}`.
+  The full tier's line carries `run` (SM27): `{milliseconds,
+  peak_memory_bytes}`, the worker's time since it started and the larger of
+  the worker's peak resident memory and its largest Git child's.
   - `status` is `ok` (with every field), or `repository_changing` or
     `too_many_files` (with no other field).
   - The structure tier holds the repository entity, inventory coverage notes
@@ -909,9 +937,9 @@ included.
       - The attributes are read with `git check-attr`. That uses the
         repository's `.gitattributes` files and `info/attributes`, with
         `core.attributesFile`, `attr.tree` and the system file disabled.
-      - A reply that can't be read (over 48 MiB, for example) leaves the
-        classification to names, folders and line length, with an
-        `attributes_unread` note.
+      - The reply is streamed (SM27). One that can't be read (a miscount, an
+        unexpected attribute, or a value over 1 MiB) leaves the classification
+        to names, folders and line length, with an `attributes_unread` note.
       - These files are counted under `unread_other` and are part of the input
         fingerprint.
       - Those known before reading (by name, folder or attribute) are also
@@ -919,8 +947,9 @@ included.
     - **`analysis_budget`:** its message is the status-line sentence the app
       shows after "Partial map:". It names one file over the per-file limit
       ("1 file over 1 MiB wasn't read (path).") and counts the files past the
-      total ("N files weren't read because the analysis reads at most 25 MiB
-      in all."). Both sentences appear when both causes apply.
+      total ("N files weren't read because the analysis reads at most 256 MiB
+      in all.", with the profile's figures). Both sentences appear when both
+      causes apply.
     - **`unread_mapped_file`:** up to 16 notes, each with its `path` and the
       cause.
     - **`analysis_limits`:** states the reading rule once.
@@ -942,7 +971,9 @@ included.
   - The worker's Git children stay in that group, so they die with it.
   - The runtime holds the worker's stdin open as a lifeline. When stdin ends,
     because the runtime died, the worker exits at once.
-- **Deadline:** the control loop enforces it; the profile default is 120 s.
+- **Deadline:** the control loop enforces it; it is 120 s for both profiles
+  (SM27: the slowest measured run, 250,000 files read in full, takes about
+  50 s).
   Shutdown kills every worker.
 - **Verification:** a reader thread verifies the output off the control loop:
   - one well-formed structure status line, optionally followed by one full-tier
@@ -1752,7 +1783,7 @@ and static local resolution" above) in an architecture mode.
 - **Inventory:** contents are kept in this order: declarations first (now also
   every `tsconfig*`/`jsconfig*` JSON), then source code (web sources and JSON,
   Python, Swift, Rust, Go), then everything else. Large binaries cannot crowd
-  out sources, up to the 25 MiB total.
+  out sources, up to the profile's total (256 MiB by default since SM27).
 
 **Kubernetes, Skaffold and Kustomize (SM16.1, adapter `kubernetes`, full tier,
 deployment declarations).**

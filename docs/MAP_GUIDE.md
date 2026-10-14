@@ -58,8 +58,8 @@ coverage with a reason.
 
 | Limit | What happens |
 | --- | --- |
-| More than 50,000 files | No map is built. Atlas says the repository is too large to map, and keeps any earlier map. |
-| More than 25 MiB of text, or files over 1 MiB | Atlas reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. |
+| More than 50,000 files | No map is built. Atlas says the repository is too large to map, and keeps any earlier map. Turning on **Read everything** in Map coverage (ⓘ) maps up to 250,000 files. |
+| More than 256 MiB of text, or files over 1 MiB | Atlas reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. **Read everything** raises this to 512 MiB, and to 8 MiB per file. |
 | Files over 16 MiB | Identified by size only, not read. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. |
 | A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |
@@ -68,15 +68,24 @@ Symbolic links are never followed, and only the repository's own ignore rules
 apply. Your global Git excludes don't hide files from the map.
 
 **How fast:** on an Apple Silicon Mac, maps of typical repositories appear in
-under a second. A 7,700-file monorepo takes about 3 seconds, and a
-31,000-file repository about 6. The map updates by itself a few seconds
-after files change, and Atlas stays responsive while it works.
+under a second. A 7,700-file monorepo is read completely in about 3 to 5
+seconds. A 31,000-file repository (Kubernetes) takes about 7 to 11 seconds,
+with one test file over 1 MiB left unread, so its map says "Partial map" and
+names it; Read everything reads it too. The map updates by itself a few
+seconds after files change, and Atlas stays responsive while it works.
+
+**Read everything:** a per-project choice in Map coverage (ⓘ). It reads up to
+250,000 files and 512 MiB of text. Large projects then take longer to map and
+use more memory: about 15 seconds for a 96,000-file kernel, and about 50
+seconds for 250,000 files. Map coverage shows what the last map took. The
+choice is kept when Atlas restarts, and when the folder is removed and added
+again.
 
 ## When a map is incomplete
 
 - **"Partial map":** some of your code wasn't read, either a file over 1 MiB
-  (named) or files past the 25 MiB Atlas reads in all. Coverage lists them
-  and gives the reading order.
+  (named) or files past the 256 MiB Atlas reads in all. Coverage lists them
+  and gives the reading order. Read everything reads more.
 - **"Structure ready. Mapping supported connections…":** the folder structure
   is shown while connections are still being worked out.
 - **"Source structure ready. Connections for this stack aren't mapped

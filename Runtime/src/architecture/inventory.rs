@@ -30,10 +30,20 @@ pub struct Limits {
     pub max_hashed_file_bytes: u64,
 }
 
+/// The default profile (v2, SM27): measured to map typical large repositories
+/// (cal.com, Kubernetes) completely, under about 10 s and 512 MiB.
 pub const DEFAULT_LIMITS: Limits = Limits {
     max_files: 50_000,
     max_kept_file_bytes: 1024 * 1024,
-    max_kept_bytes: 25 * 1024 * 1024,
+    max_kept_bytes: 256 * 1024 * 1024,
+    max_hashed_file_bytes: 16 * 1024 * 1024,
+};
+
+/// SM27's "Read everything" profile: the measured ceiling (MAP_SUPPORT_MATRIX).
+pub const EVERYTHING_LIMITS: Limits = Limits {
+    max_files: 250_000,
+    max_kept_file_bytes: 8 * 1024 * 1024,
+    max_kept_bytes: 512 * 1024 * 1024,
     max_hashed_file_bytes: 16 * 1024 * 1024,
 };
 
@@ -107,12 +117,7 @@ impl std::fmt::Display for Changing {
 
 impl std::error::Error for Changing {}
 
-/// Bytes of one Git listing the inventory accepts: 50,000 files with paths of
-/// about 280 bytes on average.
-pub(crate) const LISTING_LIMIT: usize = 16 * 1024 * 1024;
-
-/// The repository lists more files than the analysis profile admits, or a file
-/// listing longer than [`LISTING_LIMIT`].
+/// The repository lists more files than the analysis profile admits.
 #[derive(Debug)]
 pub struct TooManyFiles(pub usize);
 
@@ -215,10 +220,6 @@ pub fn is_bundled(path: &[u8]) -> bool {
 /// Lines averaging over this many bytes mark generated or minified code (SM21).
 pub const LONG_LINE_BYTES: u64 = 1_000;
 
-/// Bytes of `git check-attr` output the inventory accepts: two records per file
-/// for 50,000 files of about 280 bytes.
-const ATTRIBUTE_LIMIT: usize = 48 * 1024 * 1024;
-
 /// Whether a file's content can change the map: build and deployment files,
 /// source code other than plain JSON, and YAML (raw Kubernetes manifests), but
 /// no lockfile. Images, fonts, data and the like cannot.
@@ -250,7 +251,7 @@ pub fn reader(root: &Path, common: &Path, deadline: std::time::Instant) -> Resul
 /// repository-local ignore rules apply.
 struct Listing {
     head: String,
-    stage: Vec<u8>,
+    /// SHA-256 of the full `ls-files --stage -z` output: the index as listed.
     index_sha256: String,
     paths: BTreeSet<Vec<u8>>,
     /// Index mode and object for each tracked path (first stage wins).
@@ -259,6 +260,19 @@ struct Listing {
 
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
 
+/// The longest listing record accepted: a stage record's fields and a path.
+/// The longest listing record accepted: a stage record's fields and a path
+/// (the index's paths are refused past 4,096 bytes anyway).
+const RECORD_LIMIT: usize = 8 * 1024;
+/// Bytes of deleted paths held while listing: deletions alone never make a
+/// repository too large to map (SM27 review).
+const MAX_DELETED_BYTES: usize = 64 * 1024 * 1024;
+/// Time for one listing; the worker's deadline bounds them all.
+const LISTING_SECONDS: u64 = 60;
+
+/// The listings are streamed (SM27): records are parsed as Git prints them,
+/// and a listing stops as soon as it names more files than the profile admits,
+/// so no listing is held whole and its length is never a limit.
 fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     let (unborn, head, _) =
         git.status_bytes(&["rev-parse", "--verify", "--quiet", "HEAD"], 4096)?;
@@ -267,69 +281,117 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     } else {
         String::from_utf8(head)?.trim().to_owned()
     };
-    // Room for the file limit at realistic path lengths (a stage record is about
-    // 52 bytes plus its path); a longer listing can only mean too many files.
-    let listing = |args: &[&str]| -> Result<Vec<u8>> {
-        git.bytes_within(args, LISTING_LIMIT)?
-            .ok_or_else(|| TooManyFiles(limits.max_files).into())
-    };
-    let stage = listing(&[NO_EXCLUDES[0], NO_EXCLUDES[1], "ls-files", "--stage", "-z"])?;
-    let others = listing(&[
-        NO_EXCLUDES[0],
-        NO_EXCLUDES[1],
-        "ls-files",
-        "--others",
-        "--exclude-standard",
-        "-z",
-    ])?;
-    let deleted = listing(&[
-        NO_EXCLUDES[0],
-        NO_EXCLUDES[1],
-        "ls-files",
-        "--deleted",
-        "-z",
-    ])?;
-    let deleted: BTreeSet<&[u8]> = deleted
-        .split(|b| *b == 0)
-        .filter(|p| !p.is_empty())
-        .collect();
+    let too_many = || -> anyhow::Error { TooManyFiles(limits.max_files).into() };
+    let mut deleted: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut deleted_bytes = 0usize;
+    let complete = git.records(
+        &[
+            NO_EXCLUDES[0],
+            NO_EXCLUDES[1],
+            "ls-files",
+            "--deleted",
+            "-z",
+        ],
+        None,
+        RECORD_LIMIT,
+        LISTING_SECONDS,
+        &mut |path| {
+            if !path.is_empty() {
+                deleted_bytes += path.len();
+                deleted.insert(path.to_vec());
+            }
+            deleted_bytes <= MAX_DELETED_BYTES
+        },
+    )?;
+    if !complete {
+        return Err(too_many());
+    }
     let mut modes = BTreeMap::new();
     let mut paths = BTreeSet::new();
-    for record in stage.split(|b| *b == 0).filter(|r| !r.is_empty()) {
-        // "<mode> <object> <stage>\t<path>"
-        let tab = record
-            .iter()
-            .position(|b| *b == b'\t')
-            .context("malformed ls-files --stage record")?;
-        let (meta, path) = (&record[..tab], &record[tab + 1..]);
-        let mut fields = meta.split(|b| *b == b' ');
-        let mode = fields.next().context("malformed ls-files mode")?.to_vec();
-        let object =
-            String::from_utf8(fields.next().context("malformed ls-files object")?.to_vec())?;
-        // A hand-written index can name any path; never open one outside the root.
-        if !super::text::is_safe_relative(path) {
-            bail!("The Git index lists an unsafe path; the repository was not analyzed");
-        }
-        if !deleted.contains(path) {
-            modes.entry(path.to_vec()).or_insert((mode, object));
+    let mut digest = Sha256::new();
+    let mut problem: Option<anyhow::Error> = None;
+    let complete = git.records(
+        &[NO_EXCLUDES[0], NO_EXCLUDES[1], "ls-files", "--stage", "-z"],
+        None,
+        RECORD_LIMIT,
+        LISTING_SECONDS,
+        &mut |record| {
+            digest.update(record);
+            digest.update([0u8]);
+            if record.is_empty() {
+                return true;
+            }
+            // "<mode> <object> <stage>\t<path>"
+            let parsed = (|| -> Result<()> {
+                let tab = record
+                    .iter()
+                    .position(|b| *b == b'\t')
+                    .context("malformed ls-files --stage record")?;
+                let (meta, path) = (&record[..tab], &record[tab + 1..]);
+                let mut fields = meta.split(|b| *b == b' ');
+                let mode = fields.next().context("malformed ls-files mode")?.to_vec();
+                let object = String::from_utf8(
+                    fields.next().context("malformed ls-files object")?.to_vec(),
+                )?;
+                // A hand-written index can name any path; never open one outside the root.
+                if !super::text::is_safe_relative(path) {
+                    bail!("The Git index lists an unsafe path; the repository was not analyzed");
+                }
+                if !deleted.contains(path) {
+                    modes.entry(path.to_vec()).or_insert((mode, object));
+                    paths.insert(path.to_vec());
+                }
+                Ok(())
+            })();
+            if let Err(error) = parsed {
+                problem = Some(error);
+                return false;
+            }
+            paths.len() <= limits.max_files
+        },
+    )?;
+    if let Some(error) = problem {
+        return Err(error);
+    }
+    if !complete {
+        return Err(too_many());
+    }
+    let complete = git.records(
+        &[
+            NO_EXCLUDES[0],
+            NO_EXCLUDES[1],
+            "ls-files",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+        None,
+        RECORD_LIMIT,
+        LISTING_SECONDS,
+        &mut |path| {
+            if path.is_empty() {
+                return true;
+            }
+            // A trailing `/` marks an untracked nested repository.
+            if !super::text::is_safe_relative(path.strip_suffix(b"/").unwrap_or(path)) {
+                problem = Some(anyhow::anyhow!(
+                    "Git listed an unsafe untracked path; the repository was not analyzed"
+                ));
+                return false;
+            }
             paths.insert(path.to_vec());
-        }
+            paths.len() <= limits.max_files
+        },
+    )?;
+    if let Some(error) = problem {
+        return Err(error);
     }
-    for path in others.split(|b| *b == 0).filter(|p| !p.is_empty()) {
-        // A trailing `/` marks an untracked nested repository.
-        if !super::text::is_safe_relative(path.strip_suffix(b"/").unwrap_or(path)) {
-            bail!("Git listed an unsafe untracked path; the repository was not analyzed");
-        }
-        paths.insert(path.to_vec());
+    if !complete || paths.len() > limits.max_files {
+        return Err(too_many());
     }
-    if paths.len() > limits.max_files {
-        return Err(TooManyFiles(limits.max_files).into());
-    }
-    let index_sha256 = format!("{:x}", Sha256::digest(&stage));
     Ok(Listing {
         head,
-        stage,
-        index_sha256,
+        index_sha256: format!("{:x}", digest.finalize()),
         paths,
         modes,
     })
@@ -506,7 +568,7 @@ pub fn capture(
     // values over the limit, for example) leaves it to names, folders and line
     // length rather than failing the map. Git failing to run (a timeout) still
     // fails the capture, so the result never depends on timing.
-    let attributes_unread = match git.linguist_marked(ask, ATTRIBUTE_LIMIT)? {
+    let attributes_unread = match git.linguist_marked(ask)? {
         Some(marked) => {
             peripheral.extend(marked);
             false
@@ -642,7 +704,10 @@ pub fn capture(
 
     // Re-check: the listing, HEAD, the index and every stamp must be unchanged.
     let after = list(git, limits)?;
-    if after.head != before.head || after.stage != before.stage || after.paths != before.paths {
+    if after.head != before.head
+        || after.index_sha256 != before.index_sha256
+        || after.paths != before.paths
+    {
         return Err(changing("HEAD, the index or the path list changed"));
     }
     for path in &blocked {

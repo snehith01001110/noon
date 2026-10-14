@@ -114,6 +114,12 @@ agents fix it and run the code checks, and you recheck.
   package, labelled `/app/src`) and its Supabase project. Opening Supabase
   shows six functions beside Postgres, and the inspector lists Postgres's
   tables.
+- [ ] **Read everything** ([SM27](SM27_LIMITS_HANDOFF.md)): Map coverage (ⓘ)
+  shows the checkbox, what it changes, and the last map's time and memory.
+  Turning it on maps the project again. The choice is kept after quitting
+  Atlas, and after removing and re-adding the folder. A repository with more
+  than 50,000 files says how to turn it on, and its ⓘ button shows even
+  without a map.
 - [ ] **A site with a Worker** ([SM24](SM24_WEB_DEPTH_HANDOFF.md)):
   tigermonkey's overview shows the site and its Worker
   (`tigermonkey-multiplayer`). The Worker's inside shows `GameRoom`, and the

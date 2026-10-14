@@ -69,6 +69,8 @@ final class InspectionCoordinator: ObservableObject {
     @Published private(set) var integrationAvailable = false
     @Published private(set) var architecture: [String: ArchitectureProjectState] = [:]
     private(set) var architectureAvailable = false
+    /// The runtime takes "Read everything" per project (SM27).
+    @Published private(set) var architectureSettingsAvailable = false
     /// The last architecture statuses from an activity page (SM13.1). While present,
     /// a read map is read again only when its status changes; nil falls back to polling.
     private(set) var architectureStatuses: [String: ArchitectureJobStatus]?
@@ -160,6 +162,7 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsActivity() { self?.activityLoader = RuntimeActivityLoader(client: client) }
             if await client.supportsIntegrationPreflight() { self?.integrationAvailable = true }
             if await client.supportsArchitectureMap() { self?.architectureAvailable = true }
+            if await client.supportsArchitectureSettings() { self?.architectureSettingsAvailable = true }
             while !Task.isCancelled {
                 self?.tick()
                 await self?.pollActivity()
@@ -189,6 +192,17 @@ final class InspectionCoordinator: ObservableObject {
         guard architectureAvailable, let client, projectIDs.contains(projectID) else { return }
         Task { [weak self] in
             do { _ = try await client.refreshArchitecture(projectID: projectID) }
+            catch { self?.architecture[projectID, default: ArchitectureProjectState()].error = String(error.localizedDescription.prefix(2048)) }
+            self?.queue.enqueue(.architecture(projectID), projectID: projectID, priority: .selected, force: true)
+        }
+    }
+
+    /// Turns "Read everything" on or off for a project (SM27). The runtime starts a
+    /// run with the new profile; the map is read again when it finishes.
+    func setReadEverything(projectID: String, enabled: Bool) {
+        guard architectureSettingsAvailable, let client, projectIDs.contains(projectID) else { return }
+        Task { [weak self] in
+            do { _ = try await client.setArchitectureReadEverything(projectID: projectID, enabled: enabled) }
             catch { self?.architecture[projectID, default: ArchitectureProjectState()].error = String(error.localizedDescription.prefix(2048)) }
             self?.queue.enqueue(.architecture(projectID), projectID: projectID, priority: .selected, force: true)
         }

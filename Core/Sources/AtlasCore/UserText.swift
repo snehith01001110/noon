@@ -104,6 +104,24 @@ public enum ArchitectureCoverageText {
 }
 
 extension ArchitectureCoverageText {
+    static func size(_ bytes: Int) -> String {
+        ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
+    }
+
+    /// What "Read everything for this project" changes (SM27), in the runtime's own
+    /// figures; nil when a runtime doesn't report them.
+    public static func readEverythingDetail(_ settings: ArchitectureSettings) -> String? {
+        guard let usual = settings.defaultLimits, let all = settings.everythingLimits else { return nil }
+        return "Maps up to \(ArchitectureMapStatus.grouped(all.maxFiles)) files and reads up to \(size(all.maxBytes)) of text in files up to \(size(all.maxFileBytes)), instead of \(ArchitectureMapStatus.grouped(usual.maxFiles)) files and \(size(usual.maxBytes)) in files up to \(size(usual.maxFileBytes)). Large projects then take longer to map and use more memory."
+    }
+
+    /// The last full map's cost (SM27): "Last map: 4.2 s, 80 MB of memory".
+    public static func lastRun(_ cost: ArchitectureRunCost) -> String {
+        let seconds = String(format: "%.1f", Double(cost.milliseconds) / 1000)
+        let everything = cost.profile == "everything" ? ", reading everything" : ""
+        return "Last full map: \(seconds) s, \(size(cost.peakMemoryBytes)) of memory\(everything)"
+    }
+
     /// A deployment or build context's kind, as the map's context menu names it.
     public static func contextKind(_ kind: ArchitectureContextKind) -> String {
         switch kind {

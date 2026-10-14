@@ -246,6 +246,70 @@ pub fn write(dir: &File, name: &str, body: &[u8]) -> Result<String> {
     result.map(|()| checksum)
 }
 
+/// Writes a small plain file (a project's settings or last run, SM27) the same
+/// way: temp, fsync, rename, directory fsync, relative to `dir`.
+pub fn write_plain(dir: &File, name: &str, body: &[u8]) -> Result<()> {
+    let temporary = CString::new(format!(".{}.tmp", uuid::Uuid::new_v4()))?;
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            temporary.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_EXCL | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut file = unsafe { File::from_raw_fd(fd) };
+    let result = (|| -> Result<()> {
+        file.write_all(body)?;
+        file.sync_all()?;
+        let target = CString::new(name)?;
+        if unsafe {
+            libc::renameat(
+                dir.as_raw_fd(),
+                temporary.as_ptr(),
+                dir.as_raw_fd(),
+                target.as_ptr(),
+            )
+        } != 0
+        {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        dir.sync_all()?;
+        Ok(())
+    })();
+    if result.is_err() {
+        let _ = unlink(dir, temporary.to_str().unwrap_or_default());
+    }
+    result
+}
+
+/// Reads a small plain file relative to `dir`, without following a link or
+/// blocking on a FIFO; None when it is missing, not a regular file, or over
+/// `limit` bytes.
+pub fn read_plain(dir: &File, name: &str, limit: usize) -> Option<Vec<u8>> {
+    let target = CString::new(name).ok()?;
+    let fd = unsafe {
+        libc::openat(
+            dir.as_raw_fd(),
+            target.as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return None;
+    }
+    let file = unsafe { File::from_raw_fd(fd) };
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
+    let mut bytes = Vec::new();
+    file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+    (bytes.len() <= limit).then_some(bytes)
+}
+
 /// Reads `name`, checks its checksum line and fully validates the publication.
 pub fn read(dir: &File, name: &str) -> Result<(Publication, String)> {
     let c_name = CString::new(name)?;
