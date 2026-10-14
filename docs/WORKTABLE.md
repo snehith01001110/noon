@@ -11,7 +11,7 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 | Audience | Q1 B: public release; unfinished optional features can wait. |
 | Cleanup | Q2 B: safe manual cleanup of finished agent workspaces must ship. |
 | Providers | Q3 B: officially support Claude Code and Codex. Gemini CLI/OpenCode remain experimental terminal options. |
-| Agent versions | October 14: "we should always support the latest codex and claude version". Version checks are minimums, never exact lists: Codex 0.160.0 or later while its help keeps the options Atlas passes; Claude Code has no launch gate. Codex structured hooks stay pinned to the checked 0.160.0. Integrated `74e61ec`. |
+| Agent versions | October 14: "we should always support the latest codex and claude version", then "i want us to support the latest versions as they get released". Version checks are minimums, never exact lists. Codex: 0.160.0 or later while its help keeps the options Atlas passes, with hooks (structured activity) whenever `features list` reports them stable; hooks are trusted once, not per task. Claude Code has no launch gate. New Codex releases are checked with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`. Integrated `74e61ec` and `0accf56`. |
 | Hardware | Q4 A: Apple Silicon only. Intel is deferred. |
 | Deletion | Q5 B: permanent workspace deletion after explicit confirmation; no recovery copy. Refuse running agents, unmerged changes and unsaved files. |
 | Distribution | Q6 A: signed, notarized direct download. Mac App Store is deferred. |
@@ -128,6 +128,40 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
       plus the archive skip); Core AgentLaunch 5; real discovery with private
       data; the private Debug build. Logs: `build/LatestAgents/`.
     - **Review:** a light fresh review PASS; two wording notes were applied.
+  - **Codex hooks on every version, trusted once: integrated `0accf56`.**
+    - **The change:** Codex's structured activity now works from 0.160.0
+      onward whenever its hooks are stable, so installed 0.162.1 gets it.
+    - **Upstream source:** Codex's own source shows the hook payloads,
+      configuration, trust and runner unchanged from 0.160.0 to 0.162.1.
+    - **Trust once:** every task's hook definitions are now identical, with
+      the task's details in `ATLAS_CODEX_*` variables. Codex keys trust to
+      the definition's hash, so the user trusts Atlas's hooks once instead of
+      on every task.
+    - **Unreadable events:** the hook reads payloads as a stream, keeping
+      only what Atlas uses (a 2 MiB MCP result is ordinary). A change of form
+      sends a notice: Atlas then shows "Waiting for Codex status" until the
+      next prompt, never a stale "Working" or "Response finished".
+    - **New checks:** two scripts check each new Codex release:
+      `check_codex_hooks_upstream.py` and `check_codex_hooks_installed.py`.
+      The installed check uses a private `CODEX_HOME` and a stand-in model
+      on 127.0.0.1, and passes all eight steps on 0.162.1.
+    - **Tests:** Rust 307 + 1; the Codex suite 15, plus the archive skip;
+      identity 16 + 1; runtime 57; Core 226. Logs: `build/CodexHooksLatest/`.
+    - **Review:** a light fresh review found 2 majors (release-note claims;
+      a dropped event could leave a stale status). The confirmation found one
+      more (size alone was treated as unreadable). All were fixed, and the
+      final confirmation was PASS.
+  - **UI21, opened systems as a grid: integrated `e87188c`.**
+    - **The user's report:** opening a system showed its unconnected
+      children as one tall column.
+    - **The fix:** ELK layout profile 2 lays out a group's unconnected cards
+      as one grid block, near a 1.6 aspect ratio.
+    - **Checks:** helper 18, with two new tests; the mixed corpus guarded at
+      248/308 (before: 249); Core 226 with the release helper; the layout
+      and map harnesses; the Debug build.
+    - **Review:** PASS. Its 676-scene probe found no overlaps or bad routes,
+      and determinism held.
+    - [Handoff](UI21_FOCUS_GRID_HANDOFF.md).
   - **Next:** the release items: a final candidate, a full regression on it,
     and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
