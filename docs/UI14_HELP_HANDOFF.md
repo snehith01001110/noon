@@ -35,4 +35,23 @@ A clean private Debug build. The bundle holds exactly `ATLAS_HELP.md`,
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review checked every factual statement against the source.
+The code changes are sound, and the bundle and menu-bar changes are
+verified. It found four inaccurate statements, all corrected with its
+wording:
+
+1. **The Codex version limit was missing.** It now says Codex 0.160.0 or
+   0.162.0, and that other versions run only as a plain terminal from a
+   draft.
+2. **Skip hooks skips only** pre-merge-commit and commit-msg; the others
+   still run.
+3. **Cleanup's conditions and steps:** no untracked or ignored files (such as
+   build output or `node_modules`); enter the merged branch, then Check
+   Eligibility, confirm editors are closed, and confirm.
+4. **"Nothing reaches your project until you merge"** became: a task's
+   changes reach your branch only when merged; a workspace isn't a sandbox.
+
+**Minor, also fixed:** removal asks "unless the task has been merged from
+Atlas".
+
+CONFIRMATION_PENDING
