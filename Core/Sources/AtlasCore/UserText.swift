@@ -85,6 +85,8 @@ public enum ArchitectureCoverageText {
         case "process_launch": "Bundled programs"
         case "kubernetes": "Kubernetes"
         case "cloudflare": "Cloudflare Workers"
+        case "docker_image": "Standalone Dockerfiles"
+        case "supabase": "Supabase"
         case "go_grpc": "Go gRPC calls"
         case "atlas": "Atlas"
         default: adapter
@@ -118,6 +120,7 @@ extension ArchitectureCoverageText {
         case .dockerfile: "Dockerfile"
         case .traefik: "Traefik"
         case .cloudflare: "Cloudflare Workers"
+        case .supabase: "Supabase project"
         }
     }
 }

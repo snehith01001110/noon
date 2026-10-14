@@ -22,7 +22,7 @@ ENTITY_KINDS = {"repository", "source_group", "application", "library", "compone
 FAMILIES = {"contains", "builds", "packages", "imports", "references", "registers", "serves", "routes", "configured_endpoint",
             "calls", "reads", "writes", "publishes", "receives", "starts_after", "launches", "binds"}
 CONTEXT_KINDS = {"compose", "kubernetes", "kustomize", "skaffold", "cargo", "swiftpm", "xcode", "npm", "python", "go",
-                 "dockerfile", "traefik", "cloudflare"}
+                 "dockerfile", "traefik", "cloudflare", "supabase"}
 CONDITION_KINDS = {"environment_equals", "profile_active", "feature_enabled", "target_matches", "build_scope", "expression"}
 TICKET = re.compile(r"^SM(0[6-9]|1[0-9]|2[0-7])(\.[0-9])?$")
 CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")

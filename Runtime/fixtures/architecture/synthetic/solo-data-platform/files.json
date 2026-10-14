@@ -1,0 +1,111 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "LmRvY2tlcmlnbm9yZQ",
+      "type": "file",
+      "content": ".venv\n__pycache__\n"
+    },
+    {
+      "path": "RG9ja2VyZmlsZQ",
+      "type": "file",
+      "content": "FROM python:3.12-slim\nWORKDIR /app\nCOPY pyproject.toml README.md uv.lock ./\nCOPY src ./src\nRUN pip install --no-cache-dir .\nENTRYPOINT [\"solo-data\"]\nCMD [\"--help\"]\n"
+    },
+    {
+      "path": "UkVBRE1FLm1k",
+      "type": "file",
+      "content": "# solo-data\n\nA command-line data tool with Supabase functions.\n"
+    },
+    {
+      "path": "cHlwcm9qZWN0LnRvbWw",
+      "type": "file",
+      "content": "[project]\nname = \"solo-data\"\nversion = \"0.1.0\"\nrequires-python = \">=3.12\"\ndependencies = [\"typer>=0.12\"]\n\n[project.scripts]\nsolo-data = \"solo_data.cli:app\"\n\n[build-system]\nrequires = [\"hatchling\"]\nbuild-backend = \"hatchling.build\"\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fZGF0YS9fX2luaXRfXy5weQ",
+      "type": "file",
+      "content": ""
+    },
+    {
+      "path": "c3JjL3NvbG9fZGF0YS9hZGFwdGVycy9fX2luaXRfXy5weQ",
+      "type": "file",
+      "content": ""
+    },
+    {
+      "path": "c3JjL3NvbG9fZGF0YS9hZGFwdGVycy9mZWVkcy5weQ",
+      "type": "file",
+      "content": "def pull() -> list[str]:\n    return []\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fZGF0YS9jbGkucHk",
+      "type": "file",
+      "content": "import typer\n\nfrom solo_data.adapters import feeds\n\napp = typer.Typer()\n\n\n@app.command()\ndef sync() -> None:\n    feeds.pull()\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvY29uZmlnLnRvbWw",
+      "type": "file",
+      "content": "project_id = \"solo-platform\"\n\n[api]\nport = 54321\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL19zaGFyZWQvY29ycy50cw",
+      "type": "file",
+      "content": "export const cors = { \"Access-Control-Allow-Origin\": \"*\" };\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL2NyZWRlbnRpYWxzL2luZGV4LnRz",
+      "type": "file",
+      "content": "import { SignJWT } from \"npm:jose@6.1.0\";\n\nDeno.serve(async () => {\n  const token = await new SignJWT({}).setProtectedHeader({ alg: \"HS256\" }).sign(new Uint8Array(32));\n  return Response.json({ token });\n});\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL21lZGlhLXVwbG9hZC9pbmRleC50cw",
+      "type": "file",
+      "content": "import postgres from \"npm:postgres@3.4.7\";\n\nasync function scopedDatabaseUrl(): Promise<string | null> {\n  const configured = Deno.env.get(\"SUPABASE_DB_URL\");\n  if (!configured) return null;\n  const url = new URL(configured);\n  url.username = \"media_writer\";\n  return url.toString();\n}\n\nDeno.serve(async () => {\n  const sql = postgres((await scopedDatabaseUrl())!);\n  await sql`insert into ingest.venues (id, name) values (${crypto.randomUUID()}, ${\"upload\"})`;\n  return new Response(\"stored\");\n});\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL3Byb2dyZXNzL2luZGV4LnRz",
+      "type": "file",
+      "content": "import { createClient } from \"jsr:@supabase/supabase-js@2\";\n\nconst supabase = createClient(\n  Deno.env.get(\"SUPABASE_URL\")!,\n  Deno.env.get(\"SUPABASE_ANON_KEY\")!,\n);\n\nDeno.serve(async () => {\n  const { data } = await supabase.from(\"progress_snapshots\").select(\"*\");\n  await supabase.from(\"progress_snapshots\").insert({});\n  await supabase.storage.from(\"exports\").upload(\"latest.json\", JSON.stringify(data));\n  return Response.json(data);\n});\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL3Jldmlldy1saXN0L2luZGV4LnRz",
+      "type": "file",
+      "content": "import postgres from \"npm:postgres@3.4.7\";\n\nasync function openReviews(database) {\n  return await database`select id, venue_id from ingest.open_reviews order by id`;\n}\n\nconst client = postgres(Deno.env.get(\"SUPABASE_DB_URL\") ?? \"\");\nDeno.serve(async () => Response.json(await openReviews(client)));\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL3Jldmlldy1xdWV1ZS9pbmRleC50cw",
+      "type": "file",
+      "content": "import postgres from \"npm:postgres@3.4.7\";\nimport type { Sql } from \"npm:postgres@3.4.7\";\n\nfunction databaseClient(databaseUrl: string): Sql {\n  return postgres(databaseUrl, { max: 1, prepare: false });\n}\n\nDeno.serve(async (request) => {\n  const body = await request.json();\n  const sql = databaseClient(Deno.env.get(\"SUPABASE_DB_URL\")!);\n  await sql.begin(async (tx) => {\n    await tx`insert into ingest.reviews (id, venue_id) values (${body.id}, ${body.venue}) on conflict (id) do update set venue_id = excluded.venue_id`;\n    await tx`update ingest.venues set name = ${body.name} where id = ${body.venue}`;\n  });\n  return new Response(\"queued\");\n});\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL3ZlbnVlLWZlZWQvZmVlZC50cw",
+      "type": "file",
+      "content": "export function shape(rows: unknown[]) {\n  return { count: rows.length, rows };\n}\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL3ZlbnVlLWZlZWQvZmVlZF90ZXN0LnRz",
+      "type": "file",
+      "content": "import { shape } from \"./feed.ts\";\nDeno.test(\"shape\", () => { shape([]); });\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvZnVuY3Rpb25zL3ZlbnVlLWZlZWQvaW5kZXgudHM",
+      "type": "file",
+      "content": "import postgres from \"npm:postgres@3.4.7\";\nimport { shape } from \"./feed.ts\";\nimport { cors } from \"../_shared/cors.ts\";\n\nconst databaseUrl = Deno.env.get(\"SUPABASE_DB_URL\");\nif (!databaseUrl) throw new Error(\"SUPABASE_DB_URL is not set\");\nconst sql = postgres(databaseUrl, { prepare: false });\n\nDeno.serve(async (request) => {\n  const venue = new URL(request.url).searchParams.get(\"venue\");\n  const rows = await sql`\n    select v.id, v.name, e.id as event_id\n    from ingest.venues v\n    join ingest.venue_events e on e.venue_id = v.id\n    where v.id = ${venue}\n  `;\n  return Response.json(shape(rows), { headers: cors });\n});\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvbWlncmF0aW9ucy8yMDI1MDEwMTAwMDAwMF9jb3JlLnNxbA",
+      "type": "file",
+      "content": "create schema if not exists ingest;\n-- create table ingest.commented (id int);\ncreate table if not exists ingest.venues (\n  id uuid primary key,\n  name text not null\n);\ncreate table ingest.events (\n  id uuid primary key,\n  venue_id uuid references ingest.venues (id)\n);\ncreate table public.progress_snapshots (\n  id bigint generated always as identity,\n  taken_at timestamptz default now()\n);\ncreate table public.legacy_flags (id int);\ncreate temporary table scratch (x int);\n"
+    },
+    {
+      "path": "c3VwYWJhc2UvbWlncmF0aW9ucy8yMDI1MDIwMTAwMDAwMF9yZXZpZXdzLnNxbA",
+      "type": "file",
+      "content": "create table ingest.reviews (\n  id uuid primary key,\n  venue_id uuid not null\n);\nalter table ingest.events rename to venue_events;\ncreate or replace view ingest.open_reviews as\n  select * from ingest.reviews;\ndrop table if exists public.legacy_flags;\ncreate function ingest.touch() returns trigger as $$\nbegin\n  create table ingest.not_a_table (x int);\n  return new;\nend\n$$ language plpgsql;\n"
+    },
+    {
+      "path": "dXYubG9jaw",
+      "type": "file",
+      "content": "version = 1\nrequires-python = \">=3.12\"\n"
+    }
+  ]
+}

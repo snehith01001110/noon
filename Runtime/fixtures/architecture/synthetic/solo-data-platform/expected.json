@@ -1,0 +1,533 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "solo-data-platform",
+  "description": "A src-layout Python CLI with a Dockerfile and no Compose, plus a Supabase project with six edge functions and migrations; shaped like a personal data tool.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "docker_ctx",
+      "kind": "dockerfile",
+      "name": "Dockerfile",
+      "inputs": [
+        "Dockerfile"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "FROM python:3.12-slim"
+        }
+      ]
+    },
+    {
+      "key": "supa_ctx",
+      "kind": "supabase",
+      "name": "solo-platform",
+      "inputs": [
+        "supabase/config.toml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "supabase/config.toml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "project_id = \"solo-platform\""
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "repo",
+      "ticket": "SM06.0",
+      "note": "The repository entity."
+    },
+    {
+      "key": "pkg",
+      "kind": "application",
+      "name": "solo-data",
+      "ticket": "SM06.1",
+      "note": "The Python package: [project.scripts] makes it an application owning the root.",
+      "cite": [
+        {
+          "path": "pyproject.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"solo-data\""
+        },
+        {
+          "path": "pyproject.toml",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "solo-data = \"solo_data.cli:app\""
+        }
+      ]
+    },
+    {
+      "key": "image",
+      "kind": "application",
+      "name": "repo",
+      "context": "docker_ctx",
+      "occurs_in": [
+        "docker_ctx"
+      ],
+      "ticket": "SM25",
+      "note": "A Dockerfile no Compose service builds is an image in its own dockerfile context, named after its folder (the repository at the root).",
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "FROM python:3.12-slim"
+        }
+      ]
+    },
+    {
+      "key": "supa",
+      "kind": "application",
+      "name": "solo-platform",
+      "context": "supa_ctx",
+      "occurs_in": [
+        "supa_ctx"
+      ],
+      "ticket": "SM25",
+      "note": "The Supabase project, named by config.toml's project_id.",
+      "cite": [
+        {
+          "path": "supabase/config.toml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "project_id = \"solo-platform\""
+        }
+      ]
+    },
+    {
+      "key": "db",
+      "kind": "datastore",
+      "name": "Postgres",
+      "context": "supa_ctx",
+      "parent": "supa",
+      "ticket": "SM25",
+      "note": "The migrations declare the database: ingest.venues, ingest.venue_events (renamed), public.progress_snapshots and ingest.reviews; the dropped, temporary, commented and function-body tables are not tables.",
+      "cite": [
+        {
+          "path": "supabase/migrations/20250101000000_core.sql",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "create table if not exists ingest.venues ("
+        }
+      ]
+    },
+    {
+      "key": "fn_venue_feed",
+      "kind": "component",
+      "name": "venue-feed",
+      "context": "supa_ctx",
+      "parent": "supa",
+      "ticket": "SM25",
+      "note": "An edge function: a functions/<name>/ folder with an index script.",
+      "cite": [
+        {
+          "path": "supabase/functions/venue-feed/index.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import postgres from \"npm:postgres@3.4.7\";"
+        }
+      ]
+    },
+    {
+      "key": "fn_review_queue",
+      "kind": "component",
+      "name": "review-queue",
+      "context": "supa_ctx",
+      "parent": "supa",
+      "ticket": "SM25",
+      "note": "An edge function: a functions/<name>/ folder with an index script.",
+      "cite": [
+        {
+          "path": "supabase/functions/review-queue/index.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import postgres from \"npm:postgres@3.4.7\";"
+        }
+      ]
+    },
+    {
+      "key": "fn_review_list",
+      "kind": "component",
+      "name": "review-list",
+      "context": "supa_ctx",
+      "parent": "supa",
+      "ticket": "SM25",
+      "note": "An edge function: a functions/<name>/ folder with an index script.",
+      "cite": [
+        {
+          "path": "supabase/functions/review-list/index.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import postgres from \"npm:postgres@3.4.7\";"
+        }
+      ]
+    },
+    {
+      "key": "fn_progress",
+      "kind": "component",
+      "name": "progress",
+      "context": "supa_ctx",
+      "parent": "supa",
+      "ticket": "SM25",
+      "note": "An edge function: a functions/<name>/ folder with an index script.",
+      "cite": [
+        {
+          "path": "supabase/functions/progress/index.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { createClient } from \"jsr:@supabase/supabase-js@2\";"
+        }
+      ]
+    },
+    {
+      "key": "fn_credentials",
+      "kind": "component",
+      "name": "credentials",
+      "context": "supa_ctx",
+      "parent": "supa",
+      "ticket": "SM25",
+      "note": "An edge function: a functions/<name>/ folder with an index script.",
+      "cite": [
+        {
+          "path": "supabase/functions/credentials/index.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { SignJWT } from \"npm:jose@6.1.0\";"
+        }
+      ]
+    },
+    {
+      "key": "fn_media_upload",
+      "kind": "component",
+      "name": "media-upload",
+      "context": "supa_ctx",
+      "parent": "supa",
+      "ticket": "SM25",
+      "note": "An edge function: a functions/<name>/ folder with an index script.",
+      "cite": [
+        {
+          "path": "supabase/functions/media-upload/index.ts",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import postgres from \"npm:postgres@3.4.7\";"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "packages",
+      "source": "image",
+      "target": "pkg",
+      "context": "docker_ctx",
+      "label": "/app/src",
+      "conditions": [],
+      "ticket": "SM25",
+      "note": "The image copies the package's src folder (and its manifest); the folder labels the link.",
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "COPY src ./src"
+        },
+        {
+          "path": "Dockerfile",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "COPY pyproject.toml README.md uv.lock ./"
+        }
+      ]
+    },
+    {
+      "family": "reads",
+      "source": "fn_venue_feed",
+      "target": "db",
+      "context": "supa_ctx",
+      "label": "ingest.venue_events, ingest.venues",
+      "conditions": [],
+      "ticket": "SM25",
+      "note": "A postgres.js client on SUPABASE_DB_URL through a constant; a literal statement on migration tables.",
+      "cite": [
+        {
+          "path": "supabase/functions/venue-feed/index.ts",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "const databaseUrl = Deno.env.get(\"SUPABASE_DB_URL\");"
+        },
+        {
+          "path": "supabase/functions/venue-feed/index.ts",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "  const rows = await sql`"
+        }
+      ]
+    },
+    {
+      "family": "writes",
+      "source": "fn_review_queue",
+      "target": "db",
+      "context": "supa_ctx",
+      "label": "ingest.reviews, ingest.venues",
+      "conditions": [],
+      "ticket": "SM25",
+      "note": "Through a local helper and a sql.begin transaction; the upsert's `do update` is not a second table.",
+      "cite": [
+        {
+          "path": "supabase/functions/review-queue/index.ts",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "    await tx`insert into ingest.reviews (id, venue_id) values (${body.id}, ${body.venue}) on conflict (id) do update set venue_id = excluded.venue_id`;"
+        },
+        {
+          "path": "supabase/functions/review-queue/index.ts",
+          "lines": [
+            13,
+            13
+          ],
+          "text": "    await tx`update ingest.venues set name = ${body.name} where id = ${body.venue}`;"
+        }
+      ]
+    },
+    {
+      "family": "reads",
+      "source": "fn_review_list",
+      "target": "db",
+      "context": "supa_ctx",
+      "label": "ingest.open_reviews",
+      "conditions": [],
+      "ticket": "SM25",
+      "note": "A parameter every call site fills with the proven client; the view counts as part of the database.",
+      "cite": [
+        {
+          "path": "supabase/functions/review-list/index.ts",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "  return await database`select id, venue_id from ingest.open_reviews order by id`;"
+        },
+        {
+          "path": "supabase/functions/review-list/index.ts",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "Deno.serve(async () => Response.json(await openReviews(client)));"
+        }
+      ]
+    },
+    {
+      "family": "reads",
+      "source": "fn_progress",
+      "target": "db",
+      "context": "supa_ctx",
+      "label": "progress_snapshots",
+      "conditions": [],
+      "ticket": "SM25",
+      "note": "supabase-js on SUPABASE_URL: .from(...).select().",
+      "cite": [
+        {
+          "path": "supabase/functions/progress/index.ts",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "  const { data } = await supabase.from(\"progress_snapshots\").select(\"*\");"
+        }
+      ]
+    },
+    {
+      "family": "writes",
+      "source": "fn_progress",
+      "target": "db",
+      "context": "supa_ctx",
+      "label": "progress_snapshots",
+      "conditions": [],
+      "ticket": "SM25",
+      "note": "supabase-js .from(...).insert(); storage.from() is a bucket, not a table.",
+      "cite": [
+        {
+          "path": "supabase/functions/progress/index.ts",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "  await supabase.from(\"progress_snapshots\").insert({});"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "image",
+      "code": "scripted_build_unresolved",
+      "ticket": "SM25",
+      "note": "RUN is opaque.",
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "RUN pip install --no-cache-dir ."
+        }
+      ]
+    },
+    {
+      "subject": "fn_media_upload",
+      "code": "unresolved_reference",
+      "ticket": "SM25",
+      "note": "The URL is rebuilt with another user, so the client isn't proven to be the project's database; nothing is drawn.",
+      "cite": [
+        {
+          "path": "supabase/functions/media-upload/index.ts",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "  url.username = \"media_writer\";"
+        }
+      ]
+    }
+  ],
+  "complete": {
+    "kinds": [
+      "datastore"
+    ],
+    "families": [
+      "reads",
+      "writes",
+      "packages"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "component",
+        "name": "_shared",
+        "reason": "A folder starting with _ is shared code, not a function.",
+        "cite": [
+          {
+            "path": "supabase/functions/_shared/cors.ts",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "export const cors = { \"Access-Control-Allow-Origin\": \"*\" };"
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "source": "fn_credentials",
+        "target": "db",
+        "families": [
+          "reads",
+          "writes"
+        ],
+        "reason": "No database client.",
+        "cite": [
+          {
+            "path": "supabase/functions/credentials/index.ts",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "import { SignJWT } from \"npm:jose@6.1.0\";"
+          }
+        ]
+      },
+      {
+        "source": "fn_media_upload",
+        "target": "db",
+        "families": [
+          "reads",
+          "writes"
+        ],
+        "reason": "The client's URL is not SUPABASE_DB_URL itself.",
+        "cite": [
+          {
+            "path": "supabase/functions/media-upload/index.ts",
+            "lines": [
+              8,
+              8
+            ],
+            "text": "  return url.toString();"
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "media_writer",
+        "reason": "Code values never reach the map.",
+        "cite": [
+          {
+            "path": "supabase/functions/media-upload/index.ts",
+            "lines": [
+              7,
+              7
+            ],
+            "text": "  url.username = \"media_writer\";"
+          }
+        ]
+      }
+    ]
+  }
+}

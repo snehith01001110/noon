@@ -46,7 +46,8 @@ coverage with a reason.
 | Stack | Mapped | Not mapped yet |
 | --- | --- | --- |
 | Docker Compose | Services and their technology, published ports, configured addresses between services, start order | Values from `.env` or `env_file`; services across separate Compose files |
-| Dockerfile, Traefik | Build stages, files copied between stages and images, Traefik routes | What `RUN` steps produce |
+| Dockerfile, Traefik | Build stages, files copied between stages and images, Traefik routes, a Dockerfile of its own as an image that packages the code it copies | What `RUN` steps produce; development-environment Dockerfiles |
+| Supabase | Edge functions, the Postgres database the migrations declare and its tables, which functions read or write which tables | Queries whose table is computed or whose database connection isn't the project's own; GitHub Actions and Cloud Run |
 | Python, FastAPI | Routers and their prefixes, how the app is served, settings used by each service, imports between folders | Outgoing HTTP calls (`requests`, `httpx`); imports inside functions or conditions; projects packaged with Poetry, `setup.py` or another backend than Hatch or setuptools |
 | TypeScript, JavaScript | Workspaces, Next.js routes, Express and Fastify routes, generated API-client calls, imports (lazy `import("./file.js")` too), web pages, Cloudflare Workers | Dynamic imports with a computed target, most CommonJS, imports of other projects' packages |
 | Swift, Rust | Swift packages, Xcode targets and Cargo packages with their dependencies, the outside Swift packages an app uses, how a Swift app's folders use each other's types, an app launching a bundled program | Links between files of different packages; Swift code behind macros or conditional compilation |

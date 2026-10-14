@@ -68,7 +68,7 @@ public enum ArchitectureConditionKind: String, Sendable {
 }
 
 public enum ArchitectureContextKind: String, Sendable {
-    case compose, kubernetes, kustomize, skaffold, cargo, swiftpm, xcode, npm, python, go, dockerfile, traefik, cloudflare
+    case compose, kubernetes, kustomize, skaffold, cargo, swiftpm, xcode, npm, python, go, dockerfile, traefik, cloudflare, supabase
 }
 
 public enum ArchitectureCoverageStatus: String, Sendable { case supported, partial, unsupported, excluded }

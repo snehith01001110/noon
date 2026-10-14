@@ -310,6 +310,30 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     };
     let cloudflare = super::cloudflare::declarations(inventory, cloudflare_budget);
     merge(&mut deployment, cloudflare);
+    // SM25: Dockerfiles that no Compose service or Skaffold artifact builds.
+    let docker_budget = super::packages::Budget {
+        entities: budget.entities.saturating_sub(deployment.entities.len()),
+        relations: budget.relations.saturating_sub(deployment.relations.len()),
+        bytes: budget.bytes.saturating_sub(spent(&deployment)),
+    };
+    let built = std::mem::take(&mut deployment.built_dockerfiles);
+    let image_dirs = std::mem::take(&mut deployment.image_dirs);
+    let docker = super::dockerimage::declarations(
+        inventory,
+        docker_budget,
+        &built,
+        &image_dirs,
+        &structure.entities,
+    );
+    merge(&mut deployment, docker);
+    // SM25: Supabase projects (functions, the Postgres they use).
+    let supabase_budget = super::packages::Budget {
+        entities: budget.entities.saturating_sub(deployment.entities.len()),
+        relations: budget.relations.saturating_sub(deployment.relations.len()),
+        bytes: budget.bytes.saturating_sub(spent(&deployment)),
+    };
+    let supabase = super::supabase::declarations(inventory, supabase_budget);
+    merge(&mut deployment, supabase);
     let spent_deployment = spent(&deployment);
     let code_budget = super::packages::Budget {
         entities: budget.entities.saturating_sub(deployment.entities.len()),
@@ -477,6 +501,8 @@ fn merge(into: &mut super::packages::Declarations, from: super::packages::Declar
         *into.omitted_notes.entry(adapter).or_default() += n;
     }
     into.counts.extend(from.counts);
+    into.built_dockerfiles.extend(from.built_dockerfiles);
+    into.image_dirs.extend(from.image_dirs);
 }
 
 /// Canonical note order: (code, message, path, subject_id), absent first; deduplicated.
@@ -505,10 +531,12 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 14] = [
+    let versions: [(&'static str, u64); 16] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
         (super::cloudflare::ADAPTER, super::cloudflare::VERSION),
+        (super::dockerimage::ADAPTER, super::dockerimage::VERSION),
+        (super::supabase::ADAPTER, super::supabase::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
         (super::python::BINDING, super::python::VERSION),
         (super::nextjs::ADAPTER, super::nextjs::VERSION),

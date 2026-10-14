@@ -973,6 +973,9 @@ pub fn declarations(inventory: &super::inventory::Inventory, budget: Budget) -> 
         }
     }
     emit(&mut reader, &projects);
+    // SM25: every Dockerfile a service builds, read or not; the rest are standalone.
+    let built: BTreeSet<Vec<u8>> = reader.dockerfiles.keys().cloned().collect();
+    b.out.built_dockerfiles = built;
     let declared = b.out.entities.len() as u64;
     let related = b.out.relations.len() as u64;
     if !projects.is_empty() || b.out.notes.contains_key(ADAPTER) {
@@ -1338,7 +1341,7 @@ fn resolve_endpoints(reader: &mut Reader, scene: &Scene) {
 
 /// `relative` joined onto the repository directory `base`, with `.` and `..`
 /// resolved; None when it leaves the repository or interpolates.
-fn repo_path(base: &[u8], relative: &str) -> Option<Vec<u8>> {
+pub(super) fn repo_path(base: &[u8], relative: &str) -> Option<Vec<u8>> {
     if relative.contains('$') || relative.starts_with('/') || relative.contains("://") {
         return None;
     }
