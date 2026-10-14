@@ -100,7 +100,7 @@ impl std::error::Error for Changing {}
 
 /// Bytes of one Git listing the inventory accepts: 50,000 files with paths of
 /// about 280 bytes on average.
-const LISTING_LIMIT: usize = 16 * 1024 * 1024;
+pub(crate) const LISTING_LIMIT: usize = 16 * 1024 * 1024;
 
 /// The repository lists more files than the analysis profile admits, or a file
 /// listing longer than [`LISTING_LIMIT`].

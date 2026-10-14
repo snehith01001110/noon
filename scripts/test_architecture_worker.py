@@ -193,7 +193,10 @@ class ArchitectureWorkerTests(unittest.TestCase):
                                  and j['generation'] >= target and j, timeout=120, message='the run to end')
 
         add(range(40))  # 40,000 paths of about 130 bytes: past the old 4 MiB listing cap
-        self.assertEqual(run()['state'], 'idle', 'a large repository under the file limit is mapped')
+        self.assertEqual(run()['state'], 'idle', 'untracked: a large repository under the file limit is mapped')
+        # Tracked, they are also listed again by the runtime's check after the run.
+        self.git('add', '-A')
+        self.assertEqual(run()['state'], 'idle', 'tracked: a large repository under the file limit is mapped')
         published = self.publications()
         add(range(40, 51))
         job = run()

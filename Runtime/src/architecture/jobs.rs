@@ -838,13 +838,21 @@ fn verify(
         } else {
             String::from_utf8(head)?.trim().to_owned()
         };
-        let stage = git.bytes(&[
-            "-c",
-            "core.excludesFile=/dev/null",
-            "ls-files",
-            "--stage",
-            "-z",
-        ])?;
+        // The inventory's own listing bound: a stage that no longer fits grew
+        // after the capture, so it cannot match.
+        let Some(stage) = git.bytes_within(
+            &[
+                "-c",
+                "core.excludesFile=/dev/null",
+                "ls-files",
+                "--stage",
+                "-z",
+            ],
+            super::inventory::LISTING_LIMIT,
+        )?
+        else {
+            return Ok((head, String::new()));
+        };
         Ok((
             head,
             format!("{:x}", <sha2::Sha256 as sha2::Digest>::digest(&stage)),

@@ -141,4 +141,18 @@ with its minor findings.
 - The private Debug build succeeds, and codesign verifies.
 - **Re-measured:** `build/SM17/measure3`. The matrix uses these numbers.
 
+**Confirmation round 1** (`55c4b75`): Major 2 and the minor repairs are
+confirmed, and untracked long-path listings now map. One part of Major 1
+remained:
+- **The problem:** the runtime's check after the run (`jobs.rs` `verify`)
+  still listed tracked files with the 4 MiB cap. 40,000 tracked long paths
+  were captured and then failed as `worker_failed`.
+- **Now:** that check uses the inventory's `LISTING_LIMIT`. A stage that no
+  longer fits has grown since the capture, so the run counts as changing.
+- **Test:** the live case now also stages the 40,000 files and expects a map.
+  Evidence and watcher listings are limited to specific paths and are
+  unaffected.
+
+**After:** Rust 303; the worker, protocol, determinism and refresh suites.
+
 CONFIRMATION_PENDING
