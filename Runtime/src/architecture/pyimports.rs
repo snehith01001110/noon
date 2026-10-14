@@ -54,10 +54,10 @@ fn plain(code: &str) -> Option<&'static str> {
         "python_dynamic_imports_unsupported" => "dynamic imports (importlib, __import__) aren't followed.",
         // Counted per Python file.
         "python_configuration_unavailable" => {
-            "Python files are in a project whose packaging the map doesn't read (setup.py, setup.cfg, Poetry, or a build backend other than Hatch or setuptools), so their imports aren't followed."
+            "Python files are in a project whose packaging the map doesn't read (setup.py, setup.cfg, Poetry, a build backend other than Hatch or setuptools, or a pyproject.toml that couldn't be read), so their imports aren't followed."
         }
         "python_custom_paths_unsupported" => {
-            "Python files change Python's import paths (sys.path, __path__ and the like), so their imports aren't followed."
+            "Python files work with Python's import machinery (sys.path, sys.modules, __path__ and the like), so their imports aren't followed."
         }
         "python_parse_errors" | "python_invalid_utf8" | "python_encoding_unsupported" | "python_legacy_syntax_unsupported" => {
             "Python files couldn't be parsed (syntax errors, Python 2 or an unsupported encoding)."
@@ -317,6 +317,7 @@ mod tests {
             index_sha256: String::new(),
             stats: Stats::default(),
             peripheral: Default::default(),
+            attributes_unread: false,
         }
     }
 
