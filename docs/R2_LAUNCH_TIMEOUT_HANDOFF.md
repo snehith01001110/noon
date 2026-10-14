@@ -122,4 +122,4 @@ Its third note goes to the backlog: after a long stall, about 32 replies come
 back to back through the runtime's 16-slot reply channel, which shuts down
 when full. Not reproduced; watch for it if a disconnect follows a stall.
 
-**Integrated:** merge `MERGE_R2L`.
+**Integrated:** merge `b9f6fc9`.
