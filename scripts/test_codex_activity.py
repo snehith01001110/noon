@@ -271,7 +271,7 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertEqual(self.state(session['id'])['integration'], 'codex_terminal')
         self.assertEqual(self.state(session['id'])['effective_prompt'], argv[-1])
 
-    def test_terminal_contract_refuses_unknown_versions_and_custom_arguments(self):
+    def test_terminal_contract_refuses_older_versions_and_custom_arguments(self):
         fake = self.fake_provider('0.162.0')
         original = dict(id=str(uuid.uuid4()), project_id=self.project, title='fixture',
                         provider='Codex', program=str(fake), args=[], integration='codex_terminal')
@@ -280,28 +280,44 @@ exec python3 BODY \"$0\" \"$@\"
             self.assertIn('supported matching provider', self.client.call('session.start', args, error=True))
         fake.write_text(fake.read_text().replace('--no-daemon --config [PROMPT]', '--config [PROMPT]'))
         self.assertIn('supported matching provider', self.client.call('session.start', original, error=True))
-        self.fake_provider('0.163.0')
-        self.assertIn('supported matching provider', self.client.call('session.start', original, error=True))
+        for version in ['0.159.0', '0.163']:
+            self.fake_provider(version)
+            self.assertIn('supported matching provider', self.client.call('session.start', original, error=True))
         self.assertEqual(self.client.call('snapshot')['sessions'], [])
         self.assertFalse(fake.with_suffix('.argv').exists())
+        # A newer Codex that keeps the options takes the task.
+        self.fake_provider('0.163.4', False)
+        session = self.client.call('session.start', original)
+        self.wait_state(session['id'], {'running'})
+        deadline = time.monotonic()+5
+        while not fake.with_suffix('.argv').exists() and time.monotonic()<deadline: time.sleep(.02)
+        self.assertEqual(json.loads(fake.with_suffix('.argv').read_text()), ['--no-daemon', '--', 'fixture'])
+        self.client.call('session.stop', {'id':session['id']})
+        self.wait_state(session['id'], {'stopped','exited'})
 
     def test_current_discovery_advertises_prompt_but_not_structured_observation(self):
         import os
-        fake = self.fake_provider('0.162.0', False)
-        (self.root/'codex').symlink_to(fake)
-        self.client.close()
-        previous_path = os.environ['PATH']
-        try:
-            os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
-            self.client = Client(self.directory)
-        finally:
-            os.environ['PATH'] = previous_path
-        provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
-        self.assertEqual(provider['program'], str(self.root/'codex'))
-        self.assertTrue({'initial_prompt','codex_terminal_v1','terminal'}.issubset(provider['capabilities']))
-        self.assertFalse(provider['structured_attention'])
-        self.assertNotIn('codex_hooks_v1', provider['capabilities'])
-        self.assertNotIn('observed_attention', provider['capabilities'])
+        (self.root/'codex').symlink_to(self.root/'fake-codex')
+        for version, accepted in [('0.162.0', True), ('0.163.4', True), ('0.159.0', False)]:
+            self.fake_provider(version, False)
+            self.client.close()
+            previous_path = os.environ['PATH']
+            try:
+                os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
+                self.client = Client(self.directory)
+            finally:
+                os.environ['PATH'] = previous_path
+            provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
+            self.assertEqual(provider['program'], str(self.root/'codex'))
+            self.assertEqual({'initial_prompt','codex_terminal_v1'}.issubset(provider['capabilities']), accepted, version)
+            self.assertIn('terminal', provider['capabilities'])
+            self.assertFalse(provider['structured_attention'])
+            self.assertNotIn('codex_hooks_v1', provider['capabilities'])
+            self.assertNotIn('observed_attention', provider['capabilities'])
+            if accepted:
+                self.assertIsNone(provider['problem'])
+            else:
+                self.assertEqual(provider['problem'], 'Codex 0.159.0 is older than Atlas supports. Update Codex to 0.160.0 or later, then click Rescan.')
 
     def test_discovery_advertises_only_the_verified_metadata_and_trust_capabilities(self):
         import os
@@ -319,7 +335,13 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertTrue(provider['structured_attention'])
         self.assertTrue({'codex_hooks_v1','observed_tools','hook_trust_required'}.issubset(provider['capabilities']))
         self.assertFalse(any('file' in cap for cap in provider['capabilities']))
+        # Hooks stay pinned to the checked version; a newer one gets the prompt only.
         self.fake_provider('0.161.0')
+        provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
+        self.assertFalse(provider['structured_attention'])
+        self.assertNotIn('codex_hooks_v1', provider['capabilities'])
+        self.assertTrue({'initial_prompt','codex_terminal_v1','terminal'}.issubset(provider['capabilities']))
+        self.fake_provider('0.159.0')
         provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
         self.assertFalse(provider['structured_attention'])
         self.assertNotIn('initial_prompt', provider['capabilities'])

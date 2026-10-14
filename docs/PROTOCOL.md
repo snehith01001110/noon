@@ -190,12 +190,15 @@ valid historical identity for every `merging` row.
 ## Shell semantics
 
 `integration: "codex_terminal"` is prompt submission without observation. It
-requires Codex/default arguments and the pinned 0.160.0/0.162.0 version/help
-contract. The supervisor passes `--no-daemon -- <literal title/effective prompt>`
+requires Codex/default arguments, a `codex-cli X.Y.Z` version of 0.160.0 or
+later (an optional prerelease suffix is allowed), and help that still lists
+`--no-daemon` and `[PROMPT]`. Newer versions are accepted so that Codex updates
+keep working; the help check fails closed when an update drops those options. The supervisor passes `--no-daemon -- <literal title/effective prompt>`
 without hook or permission options; `agent_state` remains null and attention
 follows ordinary terminal/process behavior. Discovery advertises
 `codex_terminal_v1` and `initial_prompt` separately from structured observation.
-Unknown versions cannot request this mode. Generic/custom launches stay manual.
+Older or unreadable versions, and versions whose help lacks the options,
+cannot request this mode; discovery's `problem` says which. Generic/custom launches stay manual.
 
 `program` and `args` are passed directly to the executable. Shell metacharacters in an argument stay literal. To intentionally execute a shell expression, explicitly choose `/bin/sh` and `args: ["-c", "..."]`. For generic launches, a task title remains metadata. With `integration: "claude_hooks"`, the provider must be Claude Code and `args` must be empty; Atlas passes the title as one literal initial prompt argument and adds its session-only observer plugin. It never changes permission mode or supplies automatic approvals. With `integration: "codex_hooks"`, the provider must be Codex, default arguments are required, and the pinned CLI capability probe must pass. Atlas passes the literal title after `--`, adds invocation-only hook definitions and `--no-daemon` to retain direct PTY ownership. Unsupported versions keep generic terminal launches; they cannot request this integration.
 

@@ -1538,20 +1538,15 @@ fn providers() -> Vec<Value> {
         let path=paths.iter().map(|p|p.join(bin)).find(|p|executable(p));
         let mut problem = path.as_deref().and_then(|p| interpreter_problem(name, p));
         let codex = *name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::supported(p));
-        let codex_terminal = codex || (*name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::terminal_supported_checked(p, || true)));
+        let terminal = (*name == "Codex" && !codex).then(|| path.as_deref().map(crate::codex::terminal_check)).flatten();
+        let codex_terminal = codex || terminal.as_ref().is_some_and(|check| check.is_ok());
         let observed = (*name == "Claude Code" && path.is_some()) || codex;
         let mut capabilities = vec!["terminal","input","resize","interrupt"];
         if observed { capabilities.extend(["initial_prompt","observed_attention"]); }
         if codex_terminal { capabilities.push("codex_terminal_v1"); if !observed { capabilities.push("initial_prompt"); } }
         if codex { capabilities.extend(["codex_hooks_v1","observed_tools","hook_trust_required"]); }
-        if *name == "Codex" && problem.is_none() && !codex_terminal {
-            if let Some(program) = &path {
-                // Atlas accepts only the Codex versions it has checked.
-                let version = crate::codex::probe(program, &["--version"], Instant::now() + Duration::from_millis(450))
-                    .map(|v| v.trim().trim_start_matches("codex-cli ").to_owned())
-                    .filter(|v| !v.is_empty() && v.len() < 64);
-                problem = Some(format!("Codex {} isn’t a version Atlas has been checked with (0.160.0 or 0.162.0). A newer Codex needs an Atlas update; until then, save a draft to run it as a plain terminal.", version.as_deref().unwrap_or("on this Mac")));
-            }
+        if let (None, Some(Err(refusal))) = (&problem, &terminal) {
+            problem = Some(refusal.message());
         }
         json!({"name":name,"program":path,"capabilities":capabilities,"structured_attention":observed && problem.is_none(),"resume":false,"problem":problem})
     }).collect()
