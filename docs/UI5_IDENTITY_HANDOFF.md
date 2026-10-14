@@ -17,7 +17,8 @@ of the repository's internal handoffs.
   notices.
 - **Help menu:**
   - Atlas Help (⌘?) opens the bundled user guide;
-  - What the Map Understands opens the support matrix;
+  - What the Map Understands opens the user-facing map guide
+    (`docs/MAP_GUIDE.md`);
   - Third-Party Notices.
 
   The toolbar's "Open documentation" is now "Atlas Help".
@@ -54,4 +55,49 @@ of the repository's internal handoffs.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `1e6b147` found the code and project file sound
+(`plutil` OK; the shipped crate set matches `cargo tree -e normal` exactly)
+and 3 majors, all repaired:
+
+1. **Nested license texts were missing:**
+   - tree-sitter's `src/unicode/LICENSE` (ICU, for UTF-8/16 macros compiled
+     from `lib.c`);
+   - regex-syntax's `src/unicode_tables/LICENSE-UNICODE`.
+
+   - **Now:** both are included through an explicit `NESTED` map. `--check`
+     fails on any shipped crate's nested license, copying or notice file that
+     is neither included nor in `NOT_SHIPPED` (SQLCipher's, which is not
+     built).
+   - The MIT fallback asserts that MIT is offered.
+2. **The provider paragraph overclaimed.**
+   - **Now:** "checked" (installed versions plus fixtures; no authenticated
+     task yet).
+   - Any Claude Code version gets the same launch and observation, untested
+     beyond 2.1.296.
+   - Codex 0.160.0 uses hooks.
+   - Plain terminal applies to other Codex versions, custom commands and
+     other agents.
+   - The setup sentence is out of the list.
+3. **The bundled map document was the engineering report.**
+   - **Now:** a new user-facing `docs/MAP_GUIDE.md` is bundled. It covers
+     reading the map (cards, solid code-proven and dashed configured arrows,
+     lenses, opening, Back, panning, outline, Find, inspector evidence,
+     coverage), what it understands, its limits, speed in plain terms, and
+     what each incomplete state means.
+   - `MAP_SUPPORT_MATRIX.md` stays as the engineering record.
+
+**Minor findings, also fixed:**
+- `AtlasAbout` is `@MainActor`: there are no new warnings.
+- The About text names Help → Third-Party Notices.
+- The packaging guide requires a new, empty derived-data folder and an `ls`
+  check of the resources.
+- The dead view's "Open project documentation" label now says "Atlas Help".
+
+**After:**
+- A clean build into a new derived-data folder.
+- Resources: exactly `AppIcon.icns`, `Assets.car`, `MAP_GUIDE.md`,
+  `RELEASE_USER_GUIDE.md`, `THIRD_PARTY_NOTICES.md`, `elk/` and SwiftTerm's
+  bundle.
+- Codesign is OK, and `--check` passes.
+
+CONFIRMATION_PENDING

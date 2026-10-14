@@ -22,6 +22,15 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / 'THIRD_PARTY_NOTICES.md'
 LICENSE_PREFIXES = ('license', 'licence', 'copying', 'notice', 'unlicense')
+# License files below a crate's top level that apply to code compiled into the
+# runtime, and those that do not (checked, so a new one is never missed).
+NESTED = {
+    'tree-sitter': ['src/unicode/LICENSE'],  # ICU's UTF-8/16 macros, compiled from lib.c
+    'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],  # the Unicode tables
+}
+NOT_SHIPPED = {
+    'libsqlite3-sys': ['sqlcipher/LICENSE'],  # SQLCipher is not built with the `bundled` feature
+}
 MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
 in the Software without restriction, including without limitation the rights
@@ -61,6 +70,14 @@ def rust_components():
         directory = Path(package['manifest_path']).parent
         files = sorted(f for f in directory.iterdir()
                        if f.is_file() and f.name.lower().startswith(LICENSE_PREFIXES))
+        nested = [directory / p for p in NESTED.get(package['name'], [])]
+        unknown = sorted(str(f.relative_to(directory)) for f in directory.rglob('*')
+                         if f.is_file() and f.parent != directory and 'node_modules' not in f.parts
+                         and f.name.lower().startswith(LICENSE_PREFIXES)
+                         and str(f.relative_to(directory)) not in NESTED.get(package['name'], []) + NOT_SHIPPED.get(package['name'], []))
+        if unknown:
+            sys.exit(f"{package['name']} {package['version']} has nested license files {unknown}: add them to NESTED or NOT_SHIPPED")
+        files += nested
         components.append({'name': package['name'], 'version': package['version'],
                            'license': package.get('license') or 'see its license file',
                            'source': package.get('repository') or '', 'files': files,
@@ -102,6 +119,8 @@ def render():
                   'them under the MIT license (one of the options where several are offered),',
                   'whose text follows with the copyright holders their manifests name.']
         for c in missing:
+            if 'MIT' not in c['license']:
+                sys.exit(f"{c['name']} {c['version']} ({c['license']}) has no license file and does not offer MIT")
             lines += ['', f"### {c['name']} {c['version']} ({c['license']})", '', '```text',
                       f"MIT License\n\nCopyright (c) {c['authors']}\n\n{MIT}", '```']
     lines += ['', '## License and notice texts']

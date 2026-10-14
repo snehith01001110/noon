@@ -62,7 +62,7 @@
 		F00000000000000000000028 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PromptEditor.swift; sourceTree = "<group>"; };
 		F00000000000000000000029 = {isa = PBXFileReference; lastKnownFileType = folder; name = elk; path = Resources/elk; sourceTree = "<group>"; };
 		F00000000000000000000030 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = RELEASE_USER_GUIDE.md; path = docs/RELEASE_USER_GUIDE.md; sourceTree = "<group>"; };
-		F00000000000000000000031 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = MAP_SUPPORT_MATRIX.md; path = docs/MAP_SUPPORT_MATRIX.md; sourceTree = "<group>"; };
+		F00000000000000000000031 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; name = MAP_GUIDE.md; path = docs/MAP_GUIDE.md; sourceTree = "<group>"; };
 		F00000000000000000000032 = {isa = PBXFileReference; lastKnownFileType = net.daringfireball.markdown; path = THIRD_PARTY_NOTICES.md; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 

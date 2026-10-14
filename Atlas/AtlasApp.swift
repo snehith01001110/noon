@@ -41,7 +41,7 @@ struct AtlasApp: App {
             CommandGroup(replacing: .help) {
                 Button("Atlas Help") { store.openDocumentation() }
                     .keyboardShortcut("?", modifiers: .command)
-                Button("What the Map Understands") { AtlasStore.openBundled("MAP_SUPPORT_MATRIX") }
+                Button("What the Map Understands") { AtlasStore.openBundled("MAP_GUIDE") }
                 Divider()
                 Button("Third-Party Notices") { AtlasStore.openBundled("THIRD_PARTY_NOTICES") }
             }
@@ -177,12 +177,13 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
 }
 
 /// The standard About panel, with short credits for what Atlas builds on.
+@MainActor
 enum AtlasAbout {
     static func show() {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         let credits = NSAttributedString(
-            string: "Runs the coding agents you install — Claude Code and Codex — in isolated workspaces, with a live map of your projects.\n\nBuilt with SwiftTerm (MIT), ELK (Eclipse Public License 2.0) and open-source Rust crates. Their notices are in Atlas Help.",
+            string: "Runs the coding agents you install — Claude Code and Codex — in isolated workspaces, with a live map of your projects.\n\nBuilt with SwiftTerm (MIT), ELK (Eclipse Public License 2.0) and open-source Rust crates. Their notices are under Help → Third-Party Notices.",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
