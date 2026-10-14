@@ -40,7 +40,7 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
              ("codex_hooks", "tool_started"), ("codex_hooks", "tool_finished"), ("codex_hooks", "tool_failed"), ("codex_hooks", "approval_requested"):
             valid = Self.safeIdentifier(value, limit: 128)
         case ("claude_hooks", "observer_gap"): valid = value == "tracking_limit"
-        case ("codex_hooks", "observer_gap"): valid = ["tracking_limit", "correlation_conflict"].contains(value)
+        case ("codex_hooks", "observer_gap"): valid = ["tracking_limit", "correlation_conflict", "unreadable_event"].contains(value)
         case ("claude_hooks", "attention_notification"): valid = value == "permission_prompt"
         case ("claude_hooks", "read"), ("claude_hooks", "search"), ("claude_hooks", "edit"): valid = true
         case ("git_status", "file_state"):

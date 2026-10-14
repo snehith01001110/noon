@@ -182,11 +182,17 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertNotIn('SECRET_', json.dumps(events))
         self.assertEqual(len([e for e in observed if e.get('call_id')=='shell']), 1)
         self.assertEqual([e['kind'] for e in observed if e.get('call_id')=='path-1'], ['tool_failed'])
-        for fields in [dict(session_id='foreign'), dict(turn_id='other-turn'), dict(agent_id=123), dict(tool_use_id=False)]:
+        for fields in [dict(session_id='foreign'), dict(turn_id='other-turn')]:
             self.emit(session, 'PermissionRequest', tool_name='Bash', **fields)
         self.assertEqual(self.state(session['id'])['agent_state'], 'working')
         self.emit(session, 'SessionStart', source='compact')
         self.assertEqual(self.state(session['id'])['agent_state'], 'working')
+        # Malformed correlations never create an approval; they leave the status unknown.
+        for fields in [dict(agent_id=123), dict(tool_use_id=False)]:
+            self.emit(session, 'PermissionRequest', tool_name='Bash', **fields)
+        self.assertEqual(self.state(session['id'])['agent_state'], 'connecting')
+        self.assertFalse(any(e['kind']=='approval_requested' for e in self.events() if e.get('session_id')==session['id']))
+        self.assertEqual([e['value'] for e in self.events() if e['kind']=='observer_gap'], ['unreadable_event'])
 
     def test_live_shell_retains_unsent_input_pid_identity_and_marker_across_inspection(self):
         shell, _ = self.launch('marker=second-live-shell; printf "SECOND_PID:%s\\n" "$$"; while IFS= read -r line; do printf "SECOND:%s:%s:%s\\n" "$$" "$marker" "$line"; done')
@@ -246,6 +252,22 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertEqual(second_env['ATLAS_CODEX_OWNER'], two['id'])
         self.assertNotEqual(first_env['ATLAS_CODEX_EVENTS'], second_env['ATLAS_CODEX_EVENTS'])
         self.assertEqual(Path(second_env['ATLAS_CODEX_WORKSPACE']), Path(two['workspace']).resolve())
+
+    def test_an_unreadable_stop_does_not_leave_the_task_working(self):
+        session, _ = self.start_codex()
+        # A newer Codex's Stop that this Atlas can't read (here, a numeric turn id).
+        self.emit(session, 'Stop', turn_id=123)
+        state = self.wait_agent(session, 'connecting')
+        self.assertTrue(state['attention'])
+        gaps = [e for e in self.events() if e['kind']=='observer_gap']
+        self.assertEqual([e['value'] for e in gaps], ['unreadable_event'])
+        # The rest of that turn isn't followed; the next prompt resumes observation.
+        self.emit(session, 'PreToolUse', tool_name='Bash', tool_use_id='late')
+        self.assertEqual(self.state(session['id'])['agent_state'], 'connecting')
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-two')
+        self.assertFalse(self.wait_agent(session, 'working')['attention'])
+        self.emit(session, 'Stop', turn_id='turn-two')
+        self.wait_agent(session, 'review')
 
     def test_capability_fallback_rejects_observation_but_keeps_terminal_available(self):
         for version, hooks in [('0.159.0', True), ('0.160.0', False), ('0.162.1', False)]:
@@ -398,11 +420,16 @@ exec python3 BODY \"$0\" \"$@\"
             self.assertNotIn('SECRET_', json.dumps(packet))
             run(json.dumps(dict(event,cwd=str(self.root))).encode())
             self.assertFalse(json.loads(listener.recv(2048))['root_start'])
-            for raw in [b'{malformed', b'x'*(1024*1024+1), json.dumps(dict(event,turn_id=123)).encode(),
-                        json.dumps(dict(event,hook_event_name='Unknown')).encode(),
-                        json.dumps(dict(event,session_id='x'*129)).encode()]:
+            # A payload Atlas can't read becomes a minimal notice, never a guessed event.
+            for raw, thread in [(b'{malformed', ''), (b'x'*(1024*1024+1), ''), (json.dumps(dict(event,turn_id=123)).encode(), 'thread'),
+                                (json.dumps(dict(event,hook_event_name='Unknown')).encode(), 'thread'),
+                                (json.dumps(dict(event,agent_id=7)).encode(), 'thread'),
+                                (json.dumps(dict(event,session_id='x'*129)).encode(), '')]:
                 run(raw)
-                with self.assertRaises(socket.timeout): listener.recv(2048)
+                notice = json.loads(listener.recv(2048))
+                self.assertEqual(notice, dict(owner='atlas-owner', thread=thread, event='', tool='', actor='', call=None, turn=None,
+                                              root_start=False, failed=False, unreadable=True))
+                self.assertNotIn('SECRET_', json.dumps(notice))
             # Current hooks carry no task details: they come from the environment.
             import os
             task = dict(ATLAS_CODEX_EVENTS=str(endpoint), ATLAS_CODEX_OWNER='env-owner', ATLAS_CODEX_WORKSPACE=str(self.repo))
@@ -418,6 +445,7 @@ exec python3 BODY \"$0\" \"$@\"
             self.assertNotIn('SECRET_', json.dumps(packet))
             run_env(json.dumps(dict(event,cwd=str(self.root))).encode())
             self.assertFalse(json.loads(listener.recv(2048))['root_start'])
+            self.assertNotIn('unreadable', json.dumps(packet))
             for missing in ['ATLAS_CODEX_EVENTS','ATLAS_CODEX_OWNER','ATLAS_CODEX_WORKSPACE']:
                 for value in [None, '']:
                     run_env(json.dumps(event).encode(), **{missing:value})

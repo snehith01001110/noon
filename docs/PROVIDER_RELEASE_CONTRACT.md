@@ -39,8 +39,13 @@ Claude Code has no version gate; its PostToolBatch hook starts at 2.1.289.
   the task's socket, and that a task through Atlas's runtime is observed from
   ready to review. On 0.162.1 all eight checks pass.
 
-Until a change is reviewed, a payload Atlas can't read is dropped, never
-guessed: Atlas shows less activity, and the terminal keeps working. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
+Until a change is reviewed, a payload whose form Atlas can't read (an unknown
+event, an unexpected field type, more than 1 MiB) becomes a minimal notice from
+the hook. Atlas then stops claiming that turn's status, shows "Waiting for Codex
+status" with attention, records one incomplete-activity note, and resumes with
+the next prompt; the terminal keeps working. A change that keeps the same form
+but changes what an event means can't be detected this way, which is what the
+two checks above are for. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
 requires review/trust of non-managed hooks; Atlas does not bypass that policy.
 
 On the final release candidate, the user runs one authenticated task per provider

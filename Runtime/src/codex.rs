@@ -269,9 +269,43 @@ struct Packet {
     turn: Option<String>,
     root_start: bool,
     failed: bool,
+    /// An event the hook received but couldn't read, perhaps a newer Codex's payload.
+    /// Left out when false, so ordinary packets match earlier Atlas versions' format.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unreadable: bool,
 }
 impl Packet {
+    /// Carries only the owner and, when readable, the thread.
+    fn unreadable(owner: &str, thread: &str) -> Self {
+        Packet {
+            owner: owner.into(),
+            thread: if safe_id(thread, 128) {
+                thread.into()
+            } else {
+                String::new()
+            },
+            event: String::new(),
+            tool: String::new(),
+            actor: String::new(),
+            call: None,
+            turn: None,
+            root_start: false,
+            failed: false,
+            unreadable: true,
+        }
+    }
     fn valid(&self) -> bool {
+        if self.unreadable {
+            return safe_id(&self.owner, 128)
+                && (self.thread.is_empty() || safe_id(&self.thread, 128))
+                && self.event.is_empty()
+                && self.tool.is_empty()
+                && self.actor.is_empty()
+                && self.call.is_none()
+                && self.turn.is_none()
+                && !self.root_start
+                && !self.failed;
+        }
         safe_id(&self.owner, 128)
             && safe_id(&self.thread, 128)
             && EVENTS.contains(&self.event.as_str())
@@ -386,8 +420,42 @@ impl Observer {
         }
         result
     }
+    /// Codex sent this task an event the hook couldn't read, so the task's state is no
+    /// longer known: a lost Stop would otherwise leave "Working", a lost tool return
+    /// "Needs approval", a lost prompt "Response finished". Atlas stops claiming any of
+    /// them, waits for Codex's next prompt, and reports the gap once a turn.
+    fn lost_event(&mut self, thread: &str) -> Vec<Update> {
+        // Past the lifetime turn bound, observation has stopped for good.
+        let retired = self.closed && self.seen_turns.len() == TRACKING_LIMIT;
+        if retired || !(thread.is_empty() || self.thread.as_deref() == Some(thread)) {
+            return vec![];
+        }
+        self.closed = true;
+        self.active.clear();
+        self.uncorrelated.clear();
+        self.pending.clear();
+        let mut out = Vec::new();
+        if self.state != "connecting" {
+            self.state = "connecting".into();
+            out.push(Update::State(self.state.clone()));
+        }
+        if !self.gap_reported {
+            self.gap_reported = true;
+            out.push(Update::Activity(ClaudeActivity {
+                kind: "observer_gap".into(),
+                value: "unreadable_event".into(),
+                file_id: None,
+                actor_id: None,
+                call_id: None,
+            }));
+        }
+        out
+    }
     fn accept(&mut self, p: Packet) -> Vec<Update> {
         if !p.valid() || p.owner != self.owner {
+            return vec![];
+        }
+        if self.thread.is_none() && p.unreadable {
             return vec![];
         }
         if self.thread.is_none() {
@@ -400,6 +468,9 @@ impl Observer {
                 return vec![];
             }
             self.thread = Some(p.thread.clone());
+        }
+        if p.unreadable {
+            return self.lost_event(&p.thread);
         }
         if self.thread.as_ref() != Some(&p.thread) {
             return vec![];
@@ -604,9 +675,6 @@ pub fn forward_hook() -> Result<()> {
     std::io::stdin()
         .take(1024 * 1024 + 1)
         .read_to_end(&mut bytes)?;
-    if bytes.len() > 1024 * 1024 {
-        return Ok(());
-    }
     // Tasks started by an earlier Atlas pass the endpoint, owner and workspace
     // as arguments; current ones pass them in the environment.
     let task = if args.len() == 5 {
@@ -622,12 +690,34 @@ pub fn forward_hook() -> Result<()> {
     let Some((endpoint, owner, workspace)) = task else {
         return Ok(());
     };
-    let value: Value = serde_json::from_slice(&bytes)?;
+    let packet = if bytes.len() > 1024 * 1024 {
+        Packet::unreadable(&owner, "")
+    } else {
+        match serde_json::from_slice::<Value>(&bytes) {
+            Ok(value) => read_event(&value, &owner, &workspace),
+            Err(_) => Packet::unreadable(&owner, ""),
+        }
+    };
+    let mut bytes = serde_json::to_vec(&packet)?;
+    if bytes.len() > PACKET_BYTES {
+        bytes = serde_json::to_vec(&Packet::unreadable(&owner, &packet.thread))?;
+    }
+    let socket = UnixDatagram::unbound()?;
+    socket.set_write_timeout(Some(Duration::from_millis(50)))?;
+    let _ = socket.send_to(&bytes, &endpoint);
+    Ok(())
+}
+
+/// The packet for one hook payload, or an unreadable notice when any field Atlas reads
+/// has an unexpected form, so the observer never keeps a state it can't follow.
+fn read_event(value: &Value, owner: &str, workspace: &str) -> Packet {
+    let thread = value["session_id"].as_str().unwrap_or("");
+    let lost = || Packet::unreadable(owner, thread);
     let event = value["hook_event_name"].as_str().unwrap_or("");
     let actor = match value.get("agent_id") {
         None | Some(Value::Null) => "",
         Some(Value::String(s)) => s,
-        _ => return Ok(()),
+        _ => return lost(),
     };
     let optional = |name: &str| match value.get(name) {
         None | Some(Value::Null) => Some(None),
@@ -635,21 +725,21 @@ pub fn forward_hook() -> Result<()> {
         _ => None,
     };
     let Some(call) = optional("tool_use_id") else {
-        return Ok(());
+        return lost();
     };
     let Some(turn) = optional("turn_id") else {
-        return Ok(());
+        return lost();
     };
     let root_start = actor.is_empty()
         && value["cwd"]
             .as_str()
             .and_then(|s| Path::new(s).canonicalize().ok())
-            .zip(Path::new(&workspace).canonicalize().ok())
+            .zip(Path::new(workspace).canonicalize().ok())
             .is_some_and(|(cwd, root)| cwd == root)
         && (event == "UserPromptSubmit" || event == "SessionStart" && value["source"] == "startup");
     let packet = Packet {
-        owner,
-        thread: value["session_id"].as_str().unwrap_or("").into(),
+        owner: owner.into(),
+        thread: thread.into(),
         event: event.into(),
         tool: value["tool_name"].as_str().unwrap_or("").into(),
         actor: actor.into(),
@@ -659,18 +749,13 @@ pub fn forward_hook() -> Result<()> {
         failed: event == "PostToolUse"
             && (value["tool_response"]["isError"] == true
                 || value["tool_response"]["is_error"] == true),
+        unreadable: false,
     };
-    if !packet.valid() {
-        return Ok(());
+    if packet.valid() {
+        packet
+    } else {
+        lost()
     }
-    let bytes = serde_json::to_vec(&packet)?;
-    if bytes.len() > PACKET_BYTES {
-        return Ok(());
-    }
-    let socket = UnixDatagram::unbound()?;
-    socket.set_write_timeout(Some(Duration::from_millis(50)))?;
-    let _ = socket.send_to(&bytes, &endpoint);
-    Ok(())
 }
 
 #[cfg(test)]
@@ -694,6 +779,7 @@ mod tests {
             turn: Some("turn-one".into()),
             root_start: actor.is_empty(),
             failed: false,
+            unreadable: false,
         }
     }
     fn observer() -> (tempfile::TempDir, Observer) {
@@ -714,6 +800,47 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn unreadable_events_stop_claiming_a_state_until_the_next_prompt() {
+        let lost = |thread: &str| Packet::unreadable("atlas-owner", thread);
+        // Before a thread is bound, and from another owner or thread, nothing changes.
+        let (_workspace, mut o) = observer();
+        assert!(o.accept(lost("provider-thread")).is_empty());
+        let (_workspace, mut o) = working();
+        let mut foreign = lost("provider-thread");
+        foreign.owner = "other-owner".into();
+        assert!(o.accept(foreign).is_empty());
+        assert!(o.accept(lost("other-thread")).is_empty());
+        assert!(!o
+            .accept(packet("PermissionRequest", "", Some("call")))
+            .is_empty());
+        assert_eq!(o.state, "approval");
+        // A lost tool return no longer leaves "Needs approval" standing.
+        let updates = o.accept(lost(""));
+        assert!(matches!(&updates[0], Update::State(state) if state == "connecting"));
+        assert_eq!(activities(&updates), ["observer_gap"]);
+        assert!(o.accept(lost("provider-thread")).is_empty());
+        // The rest of that turn is not followed; the next prompt resumes.
+        assert!(o.accept(packet("PostToolUse", "", Some("call"))).is_empty());
+        assert!(o.accept(packet("Stop", "", None)).is_empty());
+        let mut next = packet("UserPromptSubmit", "", None);
+        next.turn = Some("turn-two".into());
+        assert!(matches!(&o.accept(next)[..], [Update::State(state)] if state == "working"));
+        // A lost prompt after a finished turn no longer leaves "Response finished".
+        let mut stop = packet("Stop", "", None);
+        stop.turn = Some("turn-two".into());
+        o.accept(stop);
+        assert_eq!(o.state, "review");
+        let updates = o.accept(lost("provider-thread"));
+        assert!(matches!(&updates[0], Update::State(state) if state == "connecting"));
+        // The notice is valid only in its minimal form.
+        let mut forged = lost("provider-thread");
+        forged.event = "Stop".into();
+        assert!(!forged.valid());
+        let ordinary = serde_json::to_string(&packet("Stop", "", None)).unwrap();
+        assert!(!ordinary.contains("unreadable"));
     }
 
     #[test]

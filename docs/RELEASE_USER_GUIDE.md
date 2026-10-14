@@ -9,8 +9,7 @@ Use only the eventual accepted download, not a preliminary development ZIP.
 The first release brings local project navigation, isolated coding-agent tasks,
 interactive terminals, change review, explicit Git merges and a project map to
 Apple Silicon Macs. Claude Code and Codex use your separately installed tools
-and existing accounts; current Codex activity is shown through terminal/process
-status.
+and existing accounts; Atlas follows both through their hooks.
 
 Tasks disappear when removed, and finished task history no longer prevents
 project removal. The task composer, click targets and map panning have been
@@ -77,9 +76,10 @@ has not been run yet.
 Atlas works with the latest Claude Code and Codex as you update them.
 - **Claude Code** (checked with 2.1.296 and 2.1.299): Atlas sends your
   instructions and shows what the agent reads, edits and asks.
-- **Codex 0.160.0 and later** (checked with 0.160.0, 0.162.0 and 0.162.1):
-  Atlas sends your instructions and shows the agent's tool use and when it
-  needs you, through Codex hooks. You trust Atlas's hooks once, when Codex
+- **Codex 0.160.0 and later:** Atlas sends your instructions and shows the
+  agent's tool use and when it needs you, through Codex hooks. The hooks were
+  checked end to end with 0.162.1, with a stand-in model; earlier versions were
+  checked for launch and hook loading. You trust Atlas's hooks once, when Codex
   says "Hooks need review"; later tasks don't ask again. You answer approvals
   in its terminal. If a Codex version's hooks aren't available, Atlas shows
   whether it is running; if a future Codex drops the options Atlas starts it
@@ -99,8 +99,11 @@ retention must still be accepted by the user on the final candidate.
 
 Atlas manages local projects, isolated agent workspaces and interactive terminals.
 You can review changes, explicitly merge reviewed work and browse the project map.
-Claude's supported hooks provide conservative activity observations; current
-Codex uses managed terminal/process status. A finished response does not establish
+Claude's and Codex's supported hooks provide conservative activity observations;
+when a Codex version's hooks aren't available, Atlas shows process status. If a
+Codex update sends an event this version of Atlas can't read, Atlas shows
+"Waiting for Codex status" until the next prompt instead of a status it can no
+longer follow. A finished response does not establish
 that tests passed. Map connections represent bounded static source evidence.
 
 Removing a task hides it while keeping its history and workspace files.
