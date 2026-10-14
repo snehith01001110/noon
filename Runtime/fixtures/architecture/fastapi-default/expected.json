@@ -1057,6 +1057,91 @@
           "text": "class Settings(BaseSettings):"
         }
       ]
+    },
+    {
+      "key": "g_backend",
+      "kind": "source_group",
+      "name": "backend",
+      "parent": "pkg_app",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "backend/app/main.py",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "from app.api.main import api_router"
+        }
+      ]
+    },
+    {
+      "key": "g_backend_app",
+      "kind": "source_group",
+      "name": "backend/app",
+      "parent": "g_backend",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "backend/app/main.py",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "from app.api.main import api_router"
+        }
+      ]
+    },
+    {
+      "key": "g_app_api",
+      "kind": "source_group",
+      "name": "api",
+      "parent": "g_backend_app",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "backend/app/api/deps.py",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "from app.core import security"
+        }
+      ]
+    },
+    {
+      "key": "g_app_routes",
+      "kind": "source_group",
+      "name": "routes",
+      "parent": "g_app_api",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "backend/app/api/routes/items.py",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "from app.api.deps import CurrentUser, SessionDep"
+        }
+      ]
+    },
+    {
+      "key": "g_app_core",
+      "kind": "source_group",
+      "name": "core",
+      "parent": "g_backend_app",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "backend/app/core/db.py",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "from app import crud"
+        }
+      ]
     }
   ],
   "relations": [
@@ -1997,6 +2082,76 @@
             14
           ],
           "text": "ARG VITE_API_URL="
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "g_app_routes",
+      "target": "g_app_api",
+      "conditions": [],
+      "ticket": "SM22",
+      "cite": [
+        {
+          "path": "backend/app/api/routes/items.py",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "from app.api.deps import CurrentUser, SessionDep"
+        }
+      ],
+      "note": "The routers import the shared dependencies in app/api/deps.py."
+    },
+    {
+      "family": "imports",
+      "source": "g_app_api",
+      "target": "g_app_routes",
+      "conditions": [],
+      "ticket": "SM22",
+      "cite": [
+        {
+          "path": "backend/app/api/main.py",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "from app.api.routes import items, login, private, users, utils"
+        }
+      ],
+      "note": "The API router module imports the route modules (the registrations are the fastapi adapter's, unchanged)."
+    },
+    {
+      "family": "imports",
+      "source": "g_app_api",
+      "target": "g_app_core",
+      "conditions": [],
+      "ticket": "SM22",
+      "cite": [
+        {
+          "path": "backend/app/api/deps.py",
+          "lines": [
+            11,
+            11
+          ],
+          "text": "from app.core import security"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "g_backend_app",
+      "target": "g_app_api",
+      "conditions": [],
+      "ticket": "SM22",
+      "cite": [
+        {
+          "path": "backend/app/main.py",
+          "lines": [
+            8,
+            8
+          ],
+          "text": "from app.api.main import api_router"
         }
       ]
     }

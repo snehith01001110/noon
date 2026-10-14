@@ -68,9 +68,48 @@ Logs: `build/SM22/final.log`.
   - Core 234 with the runtime and helper;
   - the projection cross-process check.
 
+## Review
+
+A light fresh review (`build/SM22/review.md`) found two majors, both repaired:
+- **False reasons and wrong units in the coverage notes.**
+  - **The defect:**
+    - a Poetry project was blamed on `setup.py`, and its count was files,
+      not imports;
+    - a star import in an `__init__.py` was described as "changed import
+      paths";
+    - the 200,000-node budget was reported as the time limit.
+  - **The repair:** each code now has its own sentence, naming its cause and
+    its unit (imports, Python files or `pyproject.toml` files). The
+    configuration sentence includes Poetry and other build backends. The docs'
+    withheld lists say the same. A new unit test checks the Poetry and
+    star-import notes.
+- **Map coverage showed the raw `python_imports`.**
+  - **The repair:** it now reads "Python imports", with a UserText test line.
+
+**Also applied:**
+- the reviewer's suggestion to pin the FastAPI backend in the oracle:
+  `fastapi-default` has four SM22 `imports` facts (`routes → api`,
+  `api → routes`, `api → core`, `backend/app → api`), with their folder
+  groups, cited at the pinned commit;
+- the reviewer confirmed all 20 FastAPI relations from the source, with
+  registrations unchanged.
+
+**Checks after the repairs:**
+- Rust 313 + 1, Clippy and fmt clean;
+- the corpus oracles at SM22, 24 pass and 1 skipped, with citations checked;
+- Core's UserText and architecture tests (64).
+
+**Left as observed, not changed:**
+- one `try:` or star import in a top-level `__init__.py` withholds imports
+  through that package. That is the resolver's existing rule, and narrowing it
+  would be a scope change;
+- the rare subproject-root resolution;
+- spans from the line start;
+- the "imports ." claim;
+- each import adapter's own 60 s window.
+
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance:** the UI is the user's to accept (pending): paloma-data's
   arrows.
 - **Rust and Go:** the same pattern (`rust_index`, `go_index`) waits for the

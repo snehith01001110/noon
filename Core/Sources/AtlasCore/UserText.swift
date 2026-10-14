@@ -80,6 +80,7 @@ public enum ArchitectureCoverageText {
         case "fastify": "Fastify routes"
         case "openapi_client": "API client calls"
         case "web_imports": "JavaScript and TypeScript imports"
+        case "python_imports": "Python imports"
         case "process_launch": "Bundled programs"
         case "kubernetes": "Kubernetes"
         case "go_grpc": "Go gRPC calls"

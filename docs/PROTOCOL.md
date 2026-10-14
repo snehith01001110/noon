@@ -1496,10 +1496,14 @@ resolution (`python_index`).
   - imports inside functions, classes, conditions or `try` blocks;
   - dynamic loaders (`importlib`, `__import__`);
   - built-in and installed packages;
-  - packages that change their import paths, or whose initializer wasn't read;
-  - projects configured by `setup.py` or `setup.cfg`.
+  - imports through a package whose `__init__.py` the resolver can't follow:
+    one with a star, conditional, dynamic or nested import, a changed import
+    path, or one that wasn't read;
+  - projects whose packaging isn't read: `setup.py`, `setup.cfg`, Poetry, or a
+    build backend other than Hatch or setuptools.
 
-  Each is counted by code in a note, in plain words.
+  Each is counted by code in a note, in plain words that name the unit
+  (imports, Python files or `pyproject.toml` files).
 - **Owners and relations:** as for web imports, below. Each file belongs to its
   owner by the ownership rule, and there is one `imports` relation per owner
   pair, with no conditions. Its proof cites up to 16 statements, each the line

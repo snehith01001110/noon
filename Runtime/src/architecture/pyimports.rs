@@ -23,10 +23,11 @@ const MAX_NOTES: usize = 32;
 const DEADLINE: Duration = Duration::from_secs(60);
 const FILE_TIME: Duration = Duration::from_secs(5);
 
-/// The map's words for the resolver's notes (Map coverage is read by users);
-/// other codes keep the resolver's own sentence.
+/// The map's words for the resolver's notes (Map coverage is read by users),
+/// each naming what its count counts; other codes keep the resolver's sentence.
 fn plain(code: &str) -> Option<&'static str> {
     Some(match code {
+        // Counted per import statement.
         "python_unresolved_imports" => {
             "imports don't resolve to a module in this repository (installed or namespace packages, for example)."
         }
@@ -36,21 +37,37 @@ fn plain(code: &str) -> Option<&'static str> {
         }
         "python_ambiguous_imports" => "imports could mean more than one module here, so none is chosen.",
         "python_relative_scope_unresolved" => "relative imports have no unique package, or leave their package.",
-        "python_from_bindings_unresolved" | "python_star_bindings_unresolved" => {
+        "python_module_name_unsupported" => "imports have a module name the map can't read.",
+        "python_from_bindings_unresolved" => {
             "from-imports name a package: the map links the package, not each name imported from it."
+        }
+        "python_star_bindings_unresolved" => {
+            "star imports (from … import *) link their module, not the names they bring in."
         }
         "python_nested_imports_unsupported" => {
             "imports inside functions, classes, conditions or try blocks aren't drawn, because they may not run."
         }
-        "python_dynamic_imports_unsupported" => "dynamic imports (importlib, __import__) aren't followed.",
-        "python_custom_paths_unsupported" | "python_package_scope_unavailable" => {
-            "imports go through packages that change Python's import paths, or whose initializer wasn't read, so they aren't followed."
+        "python_package_scope_unavailable" => {
+            "imports go through a package whose __init__.py the map can't follow (a star, conditional, dynamic or nested import, a changed import path, or a file that wasn't read), so they aren't followed."
         }
-        "python_configuration_unsupported" | "python_configuration_unavailable" => {
-            "imports are in a project whose setup.py or setup.cfg isn't read, so they aren't followed."
+        // Counted per call.
+        "python_dynamic_imports_unsupported" => "dynamic imports (importlib, __import__) aren't followed.",
+        // Counted per Python file.
+        "python_configuration_unavailable" => {
+            "Python files are in a project whose packaging the map doesn't read (setup.py, setup.cfg, Poetry, or a build backend other than Hatch or setuptools), so their imports aren't followed."
+        }
+        "python_custom_paths_unsupported" => {
+            "Python files change Python's import paths (sys.path, __path__ and the like), so their imports aren't followed."
         }
         "python_parse_errors" | "python_invalid_utf8" | "python_encoding_unsupported" | "python_legacy_syntax_unsupported" => {
             "Python files couldn't be parsed (syntax errors, Python 2 or an unsupported encoding)."
+        }
+        "python_time_budget" => {
+            "Python files or imports weren't followed: a file was too large to parse (200,000 syntax nodes, or 5 s), or the analysis reached its 60 s safety limit."
+        }
+        // Counted per pyproject.toml.
+        "python_configuration_unsupported" => {
+            "pyproject.toml files declare packaging the map doesn't read (Poetry, a build backend other than Hatch or setuptools, or computed package settings)."
         }
         _ => return None,
     })
@@ -234,12 +251,8 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         .filter(|d| d.count > 0 && d.code != "python_analysis_unavailable")
         .take(MAX_NOTES)
     {
-        // This analyzer's time limits are safety limits, not the map's budgets.
-        let message = if diagnostic.code == "python_time_budget" {
-            "Python parsing reached its safety time limit (60 s per scan, 5 s per file).".to_owned()
-        } else {
-            plain(&diagnostic.code).map_or_else(|| diagnostic.message.clone(), str::to_owned)
-        };
+        let message =
+            plain(&diagnostic.code).map_or_else(|| diagnostic.message.clone(), str::to_owned);
         b.note(
             ADAPTER,
             &diagnostic.code,
@@ -381,6 +394,53 @@ mod tests {
             nested.message
         );
         assert!(notes.iter().any(|n| n.code == "python_builtin_imports"));
+    }
+
+    #[test]
+    fn notes_name_their_cause_and_unit() {
+        // Poetry packaging isn't read: no relation, and the note counts files.
+        let files = [
+            ("pyproject.toml", "[tool.poetry]\nname = \"x\"\n\n[build-system]\nbuild-backend = \"poetry.core.masonry.api\"\n"),
+            ("x/__init__.py", ""),
+            ("x/a.py", "from x import b\n"),
+            ("x/b.py", ""),
+        ];
+        let known = [group("structure:root", ""), group("structure:x", "x")];
+        let out = declarations(&inventory(&files), ROOMY, &known);
+        assert!(out.relations.is_empty());
+        let notes: Vec<&Note> = out.notes.values().flatten().collect();
+        let unavailable = notes
+            .iter()
+            .find(|n| n.code == "python_configuration_unavailable")
+            .unwrap();
+        assert!(
+            unavailable
+                .message
+                .starts_with("3 × Python files are in a project whose packaging"),
+            "{}",
+            unavailable.message
+        );
+        assert!(unavailable.message.contains("Poetry"));
+        // A star import in a package initializer withholds imports through it.
+        let files = [
+            ("p/__init__.py", "from .a import *\n"),
+            ("p/a.py", ""),
+            ("q/use.py", "from p.a import thing\n"),
+        ];
+        let known = [
+            group("structure:root", ""),
+            group("structure:p", "p"),
+            group("structure:q", "q"),
+        ];
+        let out = declarations(&inventory(&files), ROOMY, &known);
+        assert!(out.relations.is_empty());
+        let scope = out
+            .notes
+            .values()
+            .flatten()
+            .find(|n| n.code == "python_package_scope_unavailable")
+            .unwrap();
+        assert!(scope.message.contains("__init__.py"), "{}", scope.message);
     }
 
     #[test]
