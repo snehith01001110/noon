@@ -56,8 +56,11 @@ npm, nvm, Volta and bun folders.
   conversation can't be continued, but its workspace and changes are kept.
 - **What Atlas shows about an agent:**
   - Claude Code: what it reads, edits and asks.
-  - Codex: whether it is running.
-  - Codex 0.160.0, with its hooks: also its tools and when it needs you.
+  - Codex: its tools and when it needs you, through Codex hooks. The first
+    time, Codex says "Hooks need review": trust Atlas's hooks (they run
+    `atlas-runtime codex-event`). Codex asks again only if Atlas moves to
+    another folder. If you skip it, or a Codex version's hooks aren't
+    available, Atlas shows whether Codex is running.
   - A finished response doesn't mean the tests passed.
 
 ## Reviewing and merging

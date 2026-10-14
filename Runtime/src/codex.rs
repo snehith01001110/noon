@@ -1,10 +1,8 @@
-//! Codex 0.160.0 structured metadata, and the terminal launch contract for
-//! 0.160.0 and later.
-//! No transcript, shell or patch inference.
+//! Codex structured metadata through hooks, and the terminal launch contract,
+//! for 0.160.0 and later. No transcript, shell or patch inference.
 use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet, VecDeque},
     io::Read,
@@ -15,6 +13,14 @@ use std::{
 };
 
 const PACKET_BYTES: usize = 2048;
+/// A task's hook endpoint, owner and workspace reach the hook through these
+/// variables, which Codex passes to hooks from its own process environment
+/// (`--no-daemon` keeps the session in the process Atlas starts). Keeping them
+/// out of the command keeps every task's hook definitions identical, so
+/// Codex's trust in Atlas's hooks lasts beyond one task.
+const EVENTS_ENV: &str = "ATLAS_CODEX_EVENTS";
+const OWNER_ENV: &str = "ATLAS_CODEX_OWNER";
+const WORKSPACE_ENV: &str = "ATLAS_CODEX_WORKSPACE";
 const TRACKING_LIMIT: usize = 256;
 const EVENTS: [&str; 7] = [
     "SessionStart",
@@ -26,9 +32,12 @@ const EVENTS: [&str; 7] = [
     "Interrupt",
 ];
 
-// The structured hook contract is pinned to the version whose hook payloads were
-// checked; newer versions take the terminal contract below. These probes never
-// start an agent or change its configuration.
+// The structured hook contract needs a Codex of 0.160.0 or later whose help
+// still offers the options Atlas passes and whose hooks feature is stable, so
+// a Codex update keeps it. Hook payloads were checked against 0.160.0 and
+// 0.162.1's source (see `scripts/check_codex_hooks_upstream.py`); anything the
+// helper can't read is dropped, never guessed. These probes never start an
+// agent or change its configuration.
 pub fn supported(program: &Path) -> bool {
     supported_checked(program, || true)
 }
@@ -36,10 +45,10 @@ pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_millis(450);
     supported_with_probes(program, validate, deadline, probe)
 }
-/// The oldest Codex whose terminal launch Atlas has checked. Newer versions are
+/// The oldest Codex whose launch Atlas has checked. Newer versions are
 /// accepted while their help still offers the options Atlas passes, so a Codex
 /// update keeps working; one that drops them falls back to a plain terminal.
-const TERMINAL_MINIMUM: (u64, u64, u64) = (0, 160, 0);
+const MINIMUM: (u64, u64, u64) = (0, 160, 0);
 
 /// Why a Codex can't take a task through the terminal contract.
 #[derive(Debug, PartialEq)]
@@ -119,7 +128,7 @@ fn terminal_with_probes(
     let (version, text) = run_probe(program, &["--version"], deadline)
         .and_then(|output| cli_version(&output))
         .ok_or(TerminalRefusal::UnknownVersion)?;
-    if version < TERMINAL_MINIMUM {
+    if version < MINIMUM {
         return Err(TerminalRefusal::Older(text));
     }
     if !validate() {
@@ -145,7 +154,8 @@ fn supported_with_probes(
 ) -> bool {
     validate()
         && run_probe(program, &["--version"], deadline)
-            .is_some_and(|s| s.trim() == "codex-cli 0.160.0")
+            .and_then(|output| cli_version(&output))
+            .is_some_and(|(version, _)| version >= MINIMUM)
         && validate()
         && run_probe(program, &["--help"], deadline).is_some_and(|s| {
             s.contains("--no-daemon") && s.contains("--config") && s.contains("[PROMPT]")
@@ -258,9 +268,43 @@ struct Packet {
     turn: Option<String>,
     root_start: bool,
     failed: bool,
+    /// An event the hook received but couldn't read, perhaps a newer Codex's payload.
+    /// Left out when false, so ordinary packets match earlier Atlas versions' format.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unreadable: bool,
 }
 impl Packet {
+    /// Carries only the owner and, when readable, the thread.
+    fn unreadable(owner: &str, thread: &str) -> Self {
+        Packet {
+            owner: owner.into(),
+            thread: if safe_id(thread, 128) {
+                thread.into()
+            } else {
+                String::new()
+            },
+            event: String::new(),
+            tool: String::new(),
+            actor: String::new(),
+            call: None,
+            turn: None,
+            root_start: false,
+            failed: false,
+            unreadable: true,
+        }
+    }
     fn valid(&self) -> bool {
+        if self.unreadable {
+            return safe_id(&self.owner, 128)
+                && (self.thread.is_empty() || safe_id(&self.thread, 128))
+                && self.event.is_empty()
+                && self.tool.is_empty()
+                && self.actor.is_empty()
+                && self.call.is_none()
+                && self.turn.is_none()
+                && !self.root_start
+                && !self.failed;
+        }
         safe_id(&self.owner, 128)
             && safe_id(&self.thread, 128)
             && EVENTS.contains(&self.event.as_str())
@@ -333,13 +377,7 @@ impl Observer {
     pub fn args(&self, prompt: &str) -> Result<Vec<String>> {
         let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
         let executable = std::env::current_exe()?;
-        let command = format!(
-            "{} codex-event {} {} {}",
-            quote(&executable.to_string_lossy()),
-            quote(&self.directory.path().join("events.sock").to_string_lossy()),
-            quote(&self.owner),
-            quote(&self.workspace.to_string_lossy())
-        );
+        let command = format!("{} codex-event", quote(&executable.to_string_lossy()));
         let command = toml::Value::String(command).to_string();
         let mut args = vec!["--no-daemon".into()];
         for event in EVENTS {
@@ -349,6 +387,21 @@ impl Observer {
         }
         args.extend(["--".into(), prompt.into()]);
         Ok(args)
+    }
+    /// The variables the hook reads; see `EVENTS_ENV`.
+    pub fn environment(&self) -> [(&'static str, String); 3] {
+        [
+            (
+                EVENTS_ENV,
+                self.directory
+                    .path()
+                    .join("events.sock")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            (OWNER_ENV, self.owner.clone()),
+            (WORKSPACE_ENV, self.workspace.to_string_lossy().into_owned()),
+        ]
     }
     pub fn poll(&mut self) -> Vec<Update> {
         let mut result = Vec::new();
@@ -366,8 +419,42 @@ impl Observer {
         }
         result
     }
+    /// Codex sent this task an event the hook couldn't read, so the task's state is no
+    /// longer known: a lost Stop would otherwise leave "Working", a lost tool return
+    /// "Needs approval", a lost prompt "Response finished". Atlas stops claiming any of
+    /// them, waits for Codex's next prompt, and reports the gap once a turn.
+    fn lost_event(&mut self, thread: &str) -> Vec<Update> {
+        // Past the lifetime turn bound, observation has stopped for good.
+        let retired = self.closed && self.seen_turns.len() == TRACKING_LIMIT;
+        if retired || !(thread.is_empty() || self.thread.as_deref() == Some(thread)) {
+            return vec![];
+        }
+        self.closed = true;
+        self.active.clear();
+        self.uncorrelated.clear();
+        self.pending.clear();
+        let mut out = Vec::new();
+        if self.state != "connecting" {
+            self.state = "connecting".into();
+            out.push(Update::State(self.state.clone()));
+        }
+        if !self.gap_reported {
+            self.gap_reported = true;
+            out.push(Update::Activity(ClaudeActivity {
+                kind: "observer_gap".into(),
+                value: "unreadable_event".into(),
+                file_id: None,
+                actor_id: None,
+                call_id: None,
+            }));
+        }
+        out
+    }
     fn accept(&mut self, p: Packet) -> Vec<Update> {
         if !p.valid() || p.owner != self.owner {
+            return vec![];
+        }
+        if self.thread.is_none() && p.unreadable {
             return vec![];
         }
         if self.thread.is_none() {
@@ -380,6 +467,9 @@ impl Observer {
                 return vec![];
             }
             self.thread = Some(p.thread.clone());
+        }
+        if p.unreadable {
+            return self.lost_event(&p.thread);
         }
         if self.thread.as_ref() != Some(&p.thread) {
             return vec![];
@@ -577,70 +667,327 @@ impl Observer {
 
 pub fn forward_hook() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() != 5 {
+    if args.len() != 2 && args.len() != 5 {
         bail!("invalid hook arguments");
     }
-    let mut bytes = Vec::new();
-    std::io::stdin()
-        .take(1024 * 1024 + 1)
-        .read_to_end(&mut bytes)?;
-    if bytes.len() > 1024 * 1024 {
-        return Ok(());
-    }
-    let value: Value = serde_json::from_slice(&bytes)?;
-    let event = value["hook_event_name"].as_str().unwrap_or("");
-    let actor = match value.get("agent_id") {
-        None | Some(Value::Null) => "",
-        Some(Value::String(s)) => s,
-        _ => return Ok(()),
+    // Tasks started by an earlier Atlas pass the endpoint, owner and workspace
+    // as arguments; current ones pass them in the environment.
+    let task = if args.len() == 5 {
+        Some((args[2].clone(), args[3].clone(), args[4].clone()))
+    } else {
+        let read = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+        read(EVENTS_ENV)
+            .zip(read(OWNER_ENV))
+            .zip(read(WORKSPACE_ENV))
+            .map(|((events, owner), workspace)| (events, owner, workspace))
     };
-    let optional = |name: &str| match value.get(name) {
-        None | Some(Value::Null) => Some(None),
-        Some(Value::String(s)) => Some(Some(s.clone())),
-        _ => None,
-    };
-    let Some(call) = optional("tool_use_id") else {
+    // Without them this isn't an Atlas task; there is nothing to report.
+    let Some((endpoint, owner, workspace)) = task else {
+        let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
         return Ok(());
     };
-    let Some(turn) = optional("turn_id") else {
+    let Some(packet) = read_hook(std::io::stdin().lock(), PAYLOAD_LIMIT, &owner, &workspace) else {
         return Ok(());
     };
-    let root_start = actor.is_empty()
-        && value["cwd"]
-            .as_str()
-            .and_then(|s| Path::new(s).canonicalize().ok())
-            .zip(Path::new(&args[4]).canonicalize().ok())
-            .is_some_and(|(cwd, root)| cwd == root)
-        && (event == "UserPromptSubmit" || event == "SessionStart" && value["source"] == "startup");
-    let packet = Packet {
-        owner: args[3].clone(),
-        thread: value["session_id"].as_str().unwrap_or("").into(),
-        event: event.into(),
-        tool: value["tool_name"].as_str().unwrap_or("").into(),
-        actor: actor.into(),
-        call,
-        turn,
-        root_start,
-        failed: event == "PostToolUse"
-            && (value["tool_response"]["isError"] == true
-                || value["tool_response"]["is_error"] == true),
-    };
-    if !packet.valid() {
-        return Ok(());
-    }
     let bytes = serde_json::to_vec(&packet)?;
     if bytes.len() > PACKET_BYTES {
         return Ok(());
     }
     let socket = UnixDatagram::unbound()?;
     socket.set_write_timeout(Some(Duration::from_millis(50)))?;
-    let _ = socket.send_to(&bytes, &args[2]);
+    let _ = socket.send_to(&bytes, &endpoint);
     Ok(())
+}
+
+/// A hook payload is read as a stream up to this size; larger ones are dropped.
+const PAYLOAD_LIMIT: u64 = 64 * 1024 * 1024;
+
+/// A field Atlas reads: absent or null, a string, or anything else. Anything else is
+/// skipped without being kept, whatever its size.
+#[derive(Default)]
+enum Field {
+    #[default]
+    Missing,
+    Text(String),
+    Other,
+}
+impl<'de> Deserialize<'de> for Field {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Field;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_str<E>(self, v: &str) -> Result<Field, E> {
+                Ok(Field::Text(v.to_owned()))
+            }
+            fn visit_string<E>(self, v: String) -> Result<Field, E> {
+                Ok(Field::Text(v))
+            }
+            fn visit_unit<E>(self) -> Result<Field, E> {
+                Ok(Field::Missing)
+            }
+            fn visit_none<E>(self) -> Result<Field, E> {
+                Ok(Field::Missing)
+            }
+            fn visit_some<D: serde::Deserializer<'de>>(self, d: D) -> Result<Field, D::Error> {
+                Field::deserialize(d)
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<Field, E> {
+                Ok(Field::Other)
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Field, E> {
+                Ok(Field::Other)
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Field, E> {
+                Ok(Field::Other)
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Field, E> {
+                Ok(Field::Other)
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Field, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(Field::Other)
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<Field, A::Error> {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(Field::Other)
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+/// `tool_response`: only an explicit boolean `isError`/`is_error` in an object is read;
+/// the output itself, of any form or size, is skipped.
+#[derive(Default)]
+struct ResponseFlags {
+    error: bool,
+}
+impl<'de> Deserialize<'de> for ResponseFlags {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = ResponseFlags;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<ResponseFlags, A::Error> {
+                let mut error = false;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "isError" || key == "is_error" {
+                        error |= matches!(map.next_value::<Flag>()?, Flag(true));
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                Ok(ResponseFlags { error })
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<ResponseFlags, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(ResponseFlags::default())
+            }
+            fn visit_str<E>(self, _: &str) -> Result<ResponseFlags, E> {
+                Ok(ResponseFlags::default())
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<ResponseFlags, E> {
+                Ok(ResponseFlags::default())
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<ResponseFlags, E> {
+                Ok(ResponseFlags::default())
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<ResponseFlags, E> {
+                Ok(ResponseFlags::default())
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<ResponseFlags, E> {
+                Ok(ResponseFlags::default())
+            }
+            fn visit_unit<E>(self) -> Result<ResponseFlags, E> {
+                Ok(ResponseFlags::default())
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+/// True only for the JSON value `true`; anything else is skipped.
+struct Flag(bool);
+impl<'de> Deserialize<'de> for Flag {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = Flag;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_bool<E>(self, v: bool) -> Result<Flag, E> {
+                Ok(Flag(v))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_unit<E>(self) -> Result<Flag, E> {
+                Ok(Flag(false))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(self, mut seq: A) -> Result<Flag, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(Flag(false))
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(self, mut map: A) -> Result<Flag, A::Error> {
+                while map
+                    .next_entry::<serde::de::IgnoredAny, serde::de::IgnoredAny>()?
+                    .is_some()
+                {}
+                Ok(Flag(false))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
+}
+
+/// The fields of a hook payload Atlas reads; every other field is skipped unkept.
+#[derive(Deserialize)]
+struct Payload {
+    #[serde(default)]
+    hook_event_name: Field,
+    #[serde(default)]
+    session_id: Field,
+    #[serde(default)]
+    agent_id: Field,
+    #[serde(default)]
+    tool_use_id: Field,
+    #[serde(default)]
+    turn_id: Field,
+    #[serde(default)]
+    cwd: Field,
+    #[serde(default)]
+    source: Field,
+    #[serde(default)]
+    tool_name: Field,
+    #[serde(default)]
+    tool_response: ResponseFlags,
+}
+
+/// Counts what has been read, to tell a payload over the limit from a malformed one.
+struct Counted<R> {
+    inner: R,
+    count: u64,
+}
+impl<R: Read> Read for Counted<R> {
+    fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+        let n = self.inner.read(buf)?;
+        self.count += n as u64;
+        Ok(n)
+    }
+}
+
+/// The packet for one hook payload. A payload whose form Atlas can't read (not JSON,
+/// an unknown event, a field Atlas needs missing or of another type) becomes an
+/// unreadable notice, so the observer never keeps a state it can no longer follow.
+/// Size alone is never a change of form: large fields Atlas doesn't read are skipped,
+/// and a payload over `limit` is dropped. Values outside Atlas's bounds (overlong or
+/// unusual IDs and tool names) are dropped too, as they always were.
+fn read_hook(input: impl Read, limit: u64, owner: &str, workspace: &str) -> Option<Packet> {
+    let mut reader = Counted {
+        inner: std::io::BufReader::with_capacity(64 * 1024, input.take(limit + 1)),
+        count: 0,
+    };
+    let parsed = {
+        let mut deserializer = serde_json::Deserializer::from_reader(&mut reader);
+        Payload::deserialize(&mut deserializer)
+            .and_then(|payload| deserializer.end().map(|_| payload))
+    };
+    if reader.count > limit {
+        return None;
+    }
+    let Ok(payload) = parsed else {
+        return Some(Packet::unreadable(owner, ""));
+    };
+    let thread = match &payload.session_id {
+        Field::Text(thread) => thread.as_str(),
+        _ => return Some(Packet::unreadable(owner, "")),
+    };
+    let lost = || Some(Packet::unreadable(owner, thread));
+    let event = match &payload.hook_event_name {
+        Field::Text(event) if EVENTS.contains(&event.as_str()) => event.as_str(),
+        _ => return lost(),
+    };
+    let optional = |field: &Field| match field {
+        Field::Missing => Some(None),
+        Field::Text(text) => Some(Some(text.clone())),
+        Field::Other => None,
+    };
+    let (Some(actor), Some(call), Some(turn)) = (
+        optional(&payload.agent_id),
+        optional(&payload.tool_use_id),
+        optional(&payload.turn_id),
+    ) else {
+        return lost();
+    };
+    let tool_event = matches!(event, "PreToolUse" | "PermissionRequest" | "PostToolUse");
+    let tool = match &payload.tool_name {
+        Field::Text(tool) if tool_event => tool.clone(),
+        _ if tool_event => return lost(),
+        _ => String::new(),
+    };
+    if event != "SessionStart" && turn.is_none() {
+        return lost();
+    }
+    let actor = actor.unwrap_or_default();
+    let text = |field: &Field| match field {
+        Field::Text(text) => Some(text.clone()),
+        _ => None,
+    };
+    let root_start = actor.is_empty()
+        && text(&payload.cwd)
+            .and_then(|s| Path::new(&s).canonicalize().ok())
+            .zip(Path::new(workspace).canonicalize().ok())
+            .is_some_and(|(cwd, root)| cwd == root)
+        && (event == "UserPromptSubmit"
+            || event == "SessionStart" && text(&payload.source).as_deref() == Some("startup"));
+    let packet = Packet {
+        owner: owner.into(),
+        thread: thread.into(),
+        event: event.into(),
+        tool,
+        actor,
+        call,
+        turn,
+        root_start,
+        failed: event == "PostToolUse" && payload.tool_response.error,
+        unreadable: false,
+    };
+    packet.valid().then_some(packet)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::Value;
     use std::os::unix::fs::PermissionsExt;
 
     fn packet(event: &str, actor: &str, call: Option<&str>) -> Packet {
@@ -659,6 +1006,7 @@ mod tests {
             turn: Some("turn-one".into()),
             root_start: actor.is_empty(),
             failed: false,
+            unreadable: false,
         }
     }
     fn observer() -> (tempfile::TempDir, Observer) {
@@ -679,6 +1027,125 @@ mod tests {
                 _ => None,
             })
             .collect()
+    }
+
+    #[test]
+    fn hook_payloads_are_read_as_a_stream_and_size_is_never_a_change_of_form() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().to_string_lossy().into_owned();
+        let read =
+            |payload: &str, limit: u64| read_hook(payload.as_bytes(), limit, "atlas-owner", &root);
+        let event = |fields: serde_json::Value| {
+            let mut base = serde_json::json!({"session_id":"thread","turn_id":"turn","hook_event_name":"PostToolUse",
+                                              "tool_name":"mcp__browser__screenshot","tool_use_id":"call","cwd":root});
+            base.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            base.to_string()
+        };
+        // A 2 MiB tool result, as an MCP screenshot gives, is an ordinary event.
+        let image = "A".repeat(2 * 1024 * 1024);
+        let big = event(
+            serde_json::json!({"tool_response":{"content":[{"type":"image","data":image}],"isError":true},
+                                           "tool_input":{"nested":[1,{"x":image.clone()}]}}),
+        );
+        let packet = read(&big, PAYLOAD_LIMIT).unwrap();
+        assert!(!packet.unreadable && packet.failed && packet.tool == "mcp__browser__screenshot");
+        // Only a boolean `true` marks a failure; any other response form is skipped.
+        for response in [
+            r#""isError: true""#,
+            r#"{"isError":"true"}"#,
+            "[true]",
+            "null",
+            "7",
+        ] {
+            let text = event(serde_json::json!({})).replacen(
+                '{',
+                &format!("{{\"tool_response\":{response},"),
+                1,
+            );
+            let packet = read(&text, PAYLOAD_LIMIT).unwrap();
+            assert!(!packet.unreadable && !packet.failed, "{response}");
+        }
+        // Over the limit: dropped, not a notice.
+        assert!(read(&big, 1024 * 1024).is_none());
+        // A change of form is a notice; the thread is kept when it is readable.
+        for (payload, thread) in [
+            ("{malformed".to_owned(), ""),
+            (
+                event(serde_json::json!({"hook_event_name":"Unknown"})),
+                "thread",
+            ),
+            (event(serde_json::json!({"turn_id":123})), "thread"),
+            (event(serde_json::json!({"agent_id":{"id":"x"}})), "thread"),
+            (event(serde_json::json!({"tool_name":null})), "thread"),
+            (event(serde_json::json!({"session_id":7})), ""),
+            (
+                r#"{"hook_event_name":"Stop","session_id":"thread"}"#.to_owned(),
+                "thread",
+            ),
+        ] {
+            let notice = read(&payload, PAYLOAD_LIMIT).unwrap();
+            assert!(
+                notice.unreadable && notice.valid() && notice.thread == thread,
+                "{payload}"
+            );
+        }
+        // Values outside Atlas's bounds are dropped, as before.
+        for fields in [
+            serde_json::json!({"session_id":"x".repeat(129)}),
+            serde_json::json!({"tool_name":"has space"}),
+        ] {
+            assert!(read(&event(fields), PAYLOAD_LIMIT).is_none());
+        }
+        // SessionStart needs no turn, and the root start is recognised.
+        let start = format!(
+            r#"{{"hook_event_name":"SessionStart","session_id":"thread","source":"startup","cwd":{}}}"#,
+            serde_json::Value::String(root.clone())
+        );
+        let packet = read(&start, PAYLOAD_LIMIT).unwrap();
+        assert!(!packet.unreadable && packet.root_start && packet.turn.is_none());
+    }
+
+    #[test]
+    fn unreadable_events_stop_claiming_a_state_until_the_next_prompt() {
+        let lost = |thread: &str| Packet::unreadable("atlas-owner", thread);
+        // Before a thread is bound, and from another owner or thread, nothing changes.
+        let (_workspace, mut o) = observer();
+        assert!(o.accept(lost("provider-thread")).is_empty());
+        let (_workspace, mut o) = working();
+        let mut foreign = lost("provider-thread");
+        foreign.owner = "other-owner".into();
+        assert!(o.accept(foreign).is_empty());
+        assert!(o.accept(lost("other-thread")).is_empty());
+        assert!(!o
+            .accept(packet("PermissionRequest", "", Some("call")))
+            .is_empty());
+        assert_eq!(o.state, "approval");
+        // A lost tool return no longer leaves "Needs approval" standing.
+        let updates = o.accept(lost(""));
+        assert!(matches!(&updates[0], Update::State(state) if state == "connecting"));
+        assert_eq!(activities(&updates), ["observer_gap"]);
+        assert!(o.accept(lost("provider-thread")).is_empty());
+        // The rest of that turn is not followed; the next prompt resumes.
+        assert!(o.accept(packet("PostToolUse", "", Some("call"))).is_empty());
+        assert!(o.accept(packet("Stop", "", None)).is_empty());
+        let mut next = packet("UserPromptSubmit", "", None);
+        next.turn = Some("turn-two".into());
+        assert!(matches!(&o.accept(next)[..], [Update::State(state)] if state == "working"));
+        // A lost prompt after a finished turn no longer leaves "Response finished".
+        let mut stop = packet("Stop", "", None);
+        stop.turn = Some("turn-two".into());
+        o.accept(stop);
+        assert_eq!(o.state, "review");
+        let updates = o.accept(lost("provider-thread"));
+        assert!(matches!(&updates[0], Update::State(state) if state == "connecting"));
+        // The notice is valid only in its minimal form.
+        let mut forged = lost("provider-thread");
+        forged.event = "Stop".into();
+        assert!(!forged.valid());
+        let ordinary = serde_json::to_string(&packet("Stop", "", None)).unwrap();
+        assert!(!ordinary.contains("unreadable"));
     }
 
     #[test]
@@ -806,8 +1273,22 @@ mod tests {
                 .unwrap();
             assert_eq!(entry["type"].as_str(), Some("command"));
             assert_eq!(entry["timeout"].as_integer(), Some(2));
-            assert!(entry["command"].as_str().unwrap().contains(" codex-event "));
+            assert!(entry["command"]
+                .as_str()
+                .unwrap()
+                .ends_with("' codex-event"));
         }
+        // Every task's hooks are identical, so Codex's trust in them persists;
+        // the task's details are in the environment.
+        let (_other_workspace, other) = observer();
+        assert_eq!(other.args(prompt).unwrap(), args);
+        let environment = o.environment();
+        assert_eq!(
+            environment.clone().map(|(name, _)| name),
+            [EVENTS_ENV, OWNER_ENV, WORKSPACE_ENV]
+        );
+        assert_ne!(environment, other.environment());
+        assert!(environment[0].1.ends_with("/events.sock"));
         assert!(!args.iter().any(|s| s.contains("bypass")
             || s.contains("approval_policy")
             || s.contains("sandbox_mode")));
@@ -824,7 +1305,11 @@ mod tests {
         let known = "case \"$1\" in --version) echo 'codex-cli 0.160.0';; --help) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
         write(known);
         assert!(supported(&fake));
-        write(&known.replace("0.160.0", "0.161.0"));
+        write(&known.replace("0.160.0", "0.162.1"));
+        assert!(supported(&fake));
+        write(&known.replace("0.160.0", "0.159.0"));
+        assert!(!supported(&fake));
+        write(&known.replace("--config ", ""));
         assert!(!supported(&fake));
         write(&known.replace("stable true", "stable false"));
         assert!(!supported(&fake));

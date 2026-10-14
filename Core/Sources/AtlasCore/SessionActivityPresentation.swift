@@ -92,7 +92,16 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         case "read": return "Claude read a file"
         case "edit": return "Claude edited a file"
         case "search": return "Claude searched"
-        case "observer_gap": return "\(name) observation gap: \(event.value)"
+        case "observer_gap":
+            let reason = switch event.value {
+            case "tracking_limit": "more activity than Atlas can track"
+            case "correlation_conflict": "an approval Atlas couldn’t match to its tool"
+            case "unreadable_event": "an event this version of Atlas can’t read; status resumes with the next prompt"
+            case "queue_pressure": "too much activity at once"
+            case "packet_limit": "an event too large to read"
+            default: event.value
+            }
+            return "\(name) activity incomplete: \(reason)"
         default: return "\(name): \(event.value)"
         }
     }

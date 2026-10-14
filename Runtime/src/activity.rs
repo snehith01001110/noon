@@ -119,7 +119,7 @@ fn validate(event: &Observation) -> Result<()> {
         ("claude_hooks", "observer_gap") => event.value == "tracking_limit",
         ("codex_hooks", "observer_gap") => matches!(
             event.value.as_str(),
-            "tracking_limit" | "correlation_conflict"
+            "tracking_limit" | "correlation_conflict" | "unreadable_event"
         ),
         ("claude_hooks", "attention_notification") => event.value == "permission_prompt",
         // Only Claude has a verified structured file-attribution contract.

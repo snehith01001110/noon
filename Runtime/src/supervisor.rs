@@ -317,6 +317,11 @@ fn run_owned() -> Result<()> {
     ) {
         command.args(["--no-daemon", "--", prompt]);
     }
+    if let Some(Observer::Codex(observer)) = &observer {
+        for (name, value) in observer.environment() {
+            command.env(name, value);
+        }
+    }
     command.cwd(&session.workspace);
     command.env("TERM", "xterm-256color");
     command.env("ATLAS_SESSION_ID", &session.id);

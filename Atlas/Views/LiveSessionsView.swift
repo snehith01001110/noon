@@ -74,7 +74,7 @@ struct LaunchSessionView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if usesCodexObservation {
-                Text("Atlas sends this task to Codex. In its terminal, type /hooks to review and trust Atlas’s hooks, then send a message so Atlas can start observing. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
+                Text("Atlas sends this task to Codex. The first time, Codex says “Hooks need review”: trust Atlas’s hooks (they run atlas-runtime codex-event), and later tasks won’t ask again. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),

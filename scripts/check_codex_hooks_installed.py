@@ -1,0 +1,274 @@
+#!/usr/bin/env python3
+"""Whether the installed Codex works with Atlas's hooks, end to end.
+
+Run this after a Codex update, with `check_codex_hooks_upstream.py`. It needs
+no account and changes no settings: Codex runs with a private CODEX_HOME whose
+model provider is a stand-in server on 127.0.0.1, in a throwaway repository.
+(Codex itself may still fetch its plugin catalog.)
+
+1. Codex lists Atlas's seven hook definitions with no warnings or errors.
+2. Trust given once, as the user would at "Hooks need review", covers a task
+   started afterwards: the definitions are identical for every task.
+3. In a turn that asks to approve a shell command, Atlas's hook delivers
+   session start, the prompt, the tool's start, the approval request, its
+   return and the finished turn to the task's socket, from the environment.
+4. A task started through Atlas's runtime (`integration: codex_hooks`) is
+   observed: ready, working, the tool's start and return, and review.
+
+    check_codex_hooks_installed.py [--codex PATH]
+
+Uses Runtime/target/debug/atlas-runtime, or ATLAS_RUNTIME. Exit 0 when every
+step passes, 1 otherwise."""
+import argparse
+import http.server
+import json
+import os
+from pathlib import Path
+import queue
+import shutil
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_runtime import BINARY, Client  # noqa: E402
+
+EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest', 'PostToolUse', 'Stop', 'Interrupt']
+
+
+class StandInModel(http.server.BaseHTTPRequestHandler):
+    """Asks for one shell command, then answers; never reads the request."""
+    requests = 0
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(404)
+        self.end_headers()
+
+    def do_POST(self):
+        self.rfile.read(int(self.headers.get('content-length') or 0))
+        StandInModel.requests += 1
+        number = StandInModel.requests
+        item = ({'type': 'function_call', 'call_id': 'atlas-check-call', 'name': 'exec_command',
+                 'arguments': json.dumps({'cmd': 'echo atlas-hooks-check'})} if number == 1 else
+                {'type': 'message', 'role': 'assistant', 'id': 'atlas-check-message',
+                 'content': [{'type': 'output_text', 'text': 'done'}]})
+        usage = {'input_tokens': 0, 'input_tokens_details': None, 'output_tokens': 0,
+                 'output_tokens_details': None, 'total_tokens': 0}
+        events = [{'type': 'response.created', 'response': {'id': f'r{number}'}},
+                  {'type': 'response.output_item.done', 'item': item},
+                  {'type': 'response.completed', 'response': {'id': f'r{number}', 'usage': usage}}]
+        body = ''.join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events).encode()
+        self.send_response(200)
+        self.send_header('content-type', 'text/event-stream')
+        self.send_header('content-length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+def hook_arguments():
+    """The definitions Atlas passes (Runtime/src/codex.rs, Observer::args)."""
+    command = json.dumps(f"'{BINARY}' codex-event")
+    arguments = []
+    for event in EVENTS:
+        arguments += ['-c', f'hooks.{event}=[{{matcher="",hooks=[{{type="command",command={command},timeout=2}}]}}]']
+    return arguments
+
+
+class AppServer:
+    """Codex's app server over stdio. A reader thread approves each command
+    Codex asks about, so a turn runs while the caller waits elsewhere."""
+    def __init__(self, codex, home, cwd, environment):
+        self.process = subprocess.Popen([codex, *hook_arguments(), 'app-server'], cwd=cwd,
+                                        env=dict(environment, CODEX_HOME=str(home)), stdin=subprocess.PIPE,
+                                        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        self.next = 0
+        self.approvals = 0
+        self.lock = threading.Lock()
+        self.replies = queue.Queue()
+        threading.Thread(target=self.read, daemon=True).start()
+        self.call('initialize', {'clientInfo': {'name': 'atlas-hooks-check', 'title': None, 'version': '0'}})
+        self.send({'method': 'initialized'})
+
+    def read(self):
+        for line in self.process.stdout:
+            message = json.loads(line)
+            if 'method' in message and 'id' in message:
+                self.approvals += 1
+                self.send({'id': message['id'], 'result': {'decision': 'accept'}})
+            elif 'id' in message:
+                self.replies.put(message)
+        self.replies.put(None)
+
+    def send(self, message):
+        with self.lock:
+            self.process.stdin.write(json.dumps(message) + '\n')
+            self.process.stdin.flush()
+
+    def call(self, method, params):
+        self.next += 1
+        self.send({'id': self.next, 'method': method, 'params': params})
+        while True:
+            try:
+                message = self.replies.get(timeout=30)
+            except queue.Empty:
+                raise RuntimeError(f'{method}: no reply from Codex')
+            if message is None:
+                raise RuntimeError(f'{method}: Codex closed the connection')
+            if message.get('id') == self.next:
+                if 'error' in message:
+                    raise RuntimeError(f'{method}: {message["error"]}')
+                return message['result']
+
+    def atlas_hooks(self, cwd):
+        listing = self.call('hooks/list', {'cwds': [str(cwd)]})['data'][0]
+        hooks = [hook for hook in listing['hooks'] if 'codex-event' in json.dumps(hook)]
+        return listing, hooks
+
+    def close(self):
+        self.process.stdin.close()
+        self.process.terminate()
+        self.process.wait(timeout=10)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument('--codex', default=shutil.which('codex'), help='the Codex to check (default: codex on PATH)')
+    options = parser.parse_args()
+    if not options.codex or not BINARY.exists():
+        print('Needs an installed Codex and a built runtime (cargo build --manifest-path Runtime/Cargo.toml).', file=sys.stderr)
+        return 1
+    version = subprocess.run([options.codex, '--version'], capture_output=True, text=True).stdout.strip()
+    print(f'{version}, runtime {BINARY}')
+    root = Path(tempfile.mkdtemp(prefix='atlas-hooks-check-', dir='/tmp')).resolve()
+    model = http.server.ThreadingHTTPServer(('127.0.0.1', 0), StandInModel)
+    threading.Thread(target=model.serve_forever, daemon=True).start()
+    failures = []
+
+    def check(passed, label, detail=''):
+        print(('PASS ' if passed else 'FAIL ') + label + (f': {detail}' if detail and not passed else ''))
+        if not passed:
+            failures.append(label)
+
+    try:
+        repo = root / 'repo'
+        repo.mkdir()
+        for arguments in [['init', '-q', '-b', 'main'], ['config', 'user.email', 'atlas-check@example.invalid'],
+                          ['config', 'user.name', 'Atlas Check']]:
+            subprocess.run(['/usr/bin/git', '-C', str(repo), *arguments], check=True)
+        (repo / 'README.md').write_text('fixture\n')
+        subprocess.run(['/usr/bin/git', '-C', str(repo), 'add', 'README.md'], check=True)
+        subprocess.run(['/usr/bin/git', '-C', str(repo), 'commit', '-qm', 'fixture'], check=True)
+        state = root / 'state'
+        state.mkdir()
+        session = str(uuid.uuid4())
+        workspace = state / 'workspaces' / session
+        home = root / 'codex-home'
+        home.mkdir()
+        # The stand-in model, and the task's workspace trusted as a folder so
+        # Codex doesn't ask about it.
+        (home / 'config.toml').write_text(f'''model = "atlas-check"
+model_provider = "atlas-check"
+[model_providers.atlas-check]
+name = "atlas-check"
+base_url = "http://127.0.0.1:{model.server_address[1]}/v1"
+wire_api = "responses"
+request_max_retries = 0
+stream_max_retries = 0
+supports_websockets = false
+requires_openai_auth = false
+[projects."{workspace}"]
+trust_level = "trusted"
+''')
+        environment = {k: v for k, v in os.environ.items()
+                       if k not in {'OPENAI_API_KEY', 'CODEX_API_KEY'} and not k.startswith('ATLAS_CODEX_')}
+
+        server = AppServer(options.codex, home, repo, environment)
+        listing, hooks = server.atlas_hooks(repo)
+        check(sorted(h['eventName'] for h in hooks) == sorted(e[0].lower() + e[1:] for e in EVENTS)
+              and not listing.get('warnings') and not listing.get('errors'),
+              'Codex lists Atlas’s seven hooks with no warnings or errors',
+              json.dumps({'hooks': len(hooks), 'warnings': listing.get('warnings'), 'errors': listing.get('errors')}))
+        server.call('config/batchWrite', {'edits': [{'keyPath': 'hooks.state', 'mergeStrategy': 'upsert',
+                                                     'value': {h['key']: {'trusted_hash': h['currentHash']} for h in hooks}}],
+                                          'filePath': None, 'expectedVersion': None, 'reloadUserConfig': True})
+        server.close()
+        endpoint = root / 'later.sock'
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+        listener.bind(str(endpoint))
+        listener.settimeout(.2)
+        later = AppServer(options.codex, home, repo, dict(environment, ATLAS_CODEX_EVENTS=str(endpoint),
+                                                          ATLAS_CODEX_OWNER='later-task', ATLAS_CODEX_WORKSPACE=str(repo)))
+        _, trusted = later.atlas_hooks(repo)
+        check(len(trusted) == len(EVENTS) and all(h['trustStatus'] == 'trusted' for h in trusted),
+              'trust given once covers a later task', json.dumps([h['trustStatus'] for h in trusted]))
+        thread = later.call('thread/start', {'cwd': str(repo)})['thread']['id']
+        later.call('turn/start', {'threadId': thread, 'approvalPolicy': 'untrusted',
+                                  'input': [{'type': 'text', 'text': 'atlas hooks check', 'text_elements': []}]})
+        packets, deadline = [], time.monotonic() + 15
+        while time.monotonic() < deadline and not any(p['event'] == 'Stop' for p in packets):
+            try:
+                packets.append(json.loads(listener.recv(4096)))
+            except socket.timeout:
+                pass
+        later.close()
+        listener.close()
+        delivered = [(p['event'], p['tool']) for p in packets if p['owner'] == 'later-task']
+        print(f'  delivered: {delivered}')
+        check(delivered == [('SessionStart', ''), ('UserPromptSubmit', ''), ('PreToolUse', 'Bash'),
+                            ('PermissionRequest', 'Bash'), ('PostToolUse', 'Bash'), ('Stop', '')]
+              and later.approvals == 1 and packets[0]['root_start'] and packets[1]['root_start'],
+              'every hook Atlas reads reaches the task’s socket, including the approval request')
+        StandInModel.requests = 0
+
+        os.environ.update(CODEX_HOME=str(home))
+        for name in ['OPENAI_API_KEY', 'CODEX_API_KEY']:
+            os.environ.pop(name, None)
+        client = Client(state)
+        try:
+            client.call('hello')
+            project = client.call('project.add', {'path': str(repo)})['id']
+            provider = next(p for p in client.call('providers') if p['name'] == 'Codex')
+            check('codex_hooks_v1' in provider['capabilities'] and provider['problem'] is None,
+                  'Atlas offers this Codex its hooks', json.dumps(provider))
+            client.call('session.start', dict(id=session, project_id=project, title='atlas hooks check',
+                                              provider='Codex', program=options.codex, args=[], integration='codex_hooks'))
+            states, deadline = [], time.monotonic() + 45
+            while time.monotonic() < deadline:
+                current = next(s for s in client.call('snapshot')['sessions'] if s['id'] == session)
+                agent = current.get('agent_state')
+                if not states or states[-1] != agent:
+                    states.append(agent)
+                if agent == 'review' or current['state'] in ('exited', 'stopped'):
+                    break
+                time.sleep(.1)
+            events = [(e['kind'], e['value']) for e in client.call('activity.read')['events']
+                      if e.get('session_id') == session and e.get('source') == 'codex_hooks']
+            print(f'  observed: {events}')
+            check(states[-1:] == ['review'], 'the task reaches “review” from Codex’s own hooks', json.dumps(states))
+            expected = [('provider_state', 'ready'), ('provider_state', 'working'), ('tool_started', 'Bash'),
+                        ('tool_finished', 'Bash'), ('provider_state', 'review')]
+            remaining = iter(events)
+            check(all(any(step == event for event in remaining) for step in expected),
+                  'ready, working, the tool and the finished turn are observed in order')
+            client.call('session.stop', {'id': session})
+        finally:
+            client.close()
+        check(StandInModel.requests >= 2, 'every model request went to the stand-in server', str(StandInModel.requests))
+    except Exception as error:
+        check(False, 'the check ran', f'{type(error).__name__}: {error}')
+    finally:
+        model.shutdown()
+        shutil.rmtree(root, ignore_errors=True)
+    print('All checks passed.' if not failures else f'{len(failures)} check(s) failed.')
+    return 0 if not failures else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())
