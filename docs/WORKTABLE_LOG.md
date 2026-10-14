@@ -767,3 +767,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - ad-hoc Release artifact checked; embedded suites pass;
   - the independent release review is running.
   - Developer ID signing, notarization and acceptance wait for the user.
+- 2026-10-14 — RC1 independent release review PASS (no blockers or majors):
+  - its evidence gaps were closed by reruns;
+  - the docs were corrected;
+  - the cleanup suite was added to verify.sh.
+  - Waiting on the user: the Developer ID build, the notarization profile name, acceptance and publication.

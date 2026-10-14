@@ -349,19 +349,26 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - [Handoff](SM27_LIMITS_HANDOFF.md).
   - **Stage 8 (SM19–SM27) is done.** The user's acceptance of the map
     changes is pending, in the UI checklist.
-  - **Release candidate 1 (SM18, R4–R5): built from `f6f189f`.**
-    [Evidence](RC1_CANDIDATE_HANDOFF.md).
+  - **Release candidate 1 (SM18, R4–R5): built from `f6f189f`; independent
+    release review PASS.** [Evidence](RC1_CANDIDATE_HANDOFF.md).
     - **Regression:** the full `verify.sh` passed once a stale FastAPI
-      projection fixture (since SM22) was regenerated.
-    - **Artifact:** an ad-hoc-signed Release app and ZIP (`build/RC1`). Its
-      architectures, minimum OS, entitlements, resources, ELK hash and helper
-      rpaths are checked, and the embedded helper and runtime suites pass.
-    - **The independent release review** is running.
-    - **Needs the user:**
-      - being at the Mac for the Developer ID build (Keychain);
-      - the notarization profile name;
-      - their UI, provider and install acceptance;
-      - an explicit publication instruction.
+      projection fixture (since SM22) was regenerated. The reviewer reran the
+      last four steps, the permanent-cleanup suite (8/8, now in `verify.sh`)
+      and upgrades from three older runtimes' data, and all pass.
+    - **Artifact:** an ad-hoc-signed Release app and ZIP (`build/RC1`), fully
+      inspected. The embedded helper and runtime suites pass.
+    - **Docs:** the release guide and status are corrected (MiB, signing
+      status, Git use, the Git metadata Atlas leaves). Packaging uses
+      `ditto --norsrc`.
+    - **Waiting on the user (asked):**
+      - **the Developer ID build:** the user must be at the Mac (Keychain).
+        Then re-run the artifact inspection and embedded checks on the signed
+        app, or re-sign the tested RC1 inside-out with `--timestamp`;
+      - **notarization:** the `notarytool` Keychain profile name;
+      - **acceptance:** the UI checklist (Stage 8 and Read everything
+        included), real Claude Code and Codex tasks, and install and upgrade.
+        Note: Help items open the bundled `.md` in the default app;
+      - **publication:** only on an explicit instruction.
     - then SM26–SM27, then the release items: a final candidate, a full
       regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
