@@ -762,3 +762,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - review: 1 major, fixed; confirmation PASS.
   - Stage 8 done.
   - Next: the release candidate. Opus 5.5 / xhigh.
+- 2026-10-14 — RC1 built from `f6f189f`:
+  - `verify.sh` passed, after regenerating a stale fixture;
+  - ad-hoc Release artifact checked; embedded suites pass;
+  - the independent release review is running.
+  - Developer ID signing, notarization and acceptance wait for the user.

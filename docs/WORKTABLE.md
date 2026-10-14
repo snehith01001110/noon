@@ -349,14 +349,19 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - [Handoff](SM27_LIMITS_HANDOFF.md).
   - **Stage 8 (SM19–SM27) is done.** The user's acceptance of the map
     changes is pending, in the UI checklist.
-  - **Next: the release candidate (SM18, R4–R5).**
-    - **Without the user:** freeze main, run the full `verify.sh` on it, make
-      an ad-hoc-signed Release build and check it, and get an independent
-      release review.
+  - **Release candidate 1 (SM18, R4–R5): built from `f6f189f`.**
+    [Evidence](RC1_CANDIDATE_HANDOFF.md).
+    - **Regression:** the full `verify.sh` passed once a stale FastAPI
+      projection fixture (since SM22) was regenerated.
+    - **Artifact:** an ad-hoc-signed Release app and ZIP (`build/RC1`). Its
+      architectures, minimum OS, entitlements, resources, ELK hash and helper
+      rpaths are checked, and the embedded helper and runtime suites pass.
+    - **The independent release review** is running.
     - **Needs the user:**
       - being at the Mac for the Developer ID build (Keychain);
       - the notarization profile name;
-      - their UI, provider and install acceptance.
+      - their UI, provider and install acceptance;
+      - an explicit publication instruction.
     - then SM26–SM27, then the release items: a final candidate, a full
       regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
