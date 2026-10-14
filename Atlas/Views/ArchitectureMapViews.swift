@@ -66,7 +66,7 @@ struct ArchitectureCardView: View {
             if !card.previews.isEmpty {
                 Divider().padding(.vertical, 2)
                 ForEach(card.previews, id: \.entityID) { row in
-                    Button { store.workspace.select(.entity(projectID: projectID, entityID: row.entityID)) } label: {
+                    Button { store.workspace.select(.entity(projectID: projectID, entityID: row.entityID)); store.mapKeyFocusRequest += 1 } label: {
                         Label(row.name, systemImage: row.kind.symbol).font(.system(size: SceneTypography.previewPointSize)).lineLimit(1)
                             .truncationMode(.middle).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel("\(row.name), \(row.kind.rawValue.replacingOccurrences(of: "_", with: " "))")
@@ -98,7 +98,7 @@ struct ArchitectureCardView: View {
             .onEnded { _ in dragged = .zero })
         .contextMenu {
             if canEnter { Button("Open \(card.title)") { enter() } }
-            Button("Show Details") { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)) }
+            Button("Show Details") { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)); store.mapKeyFocusRequest += 1 }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(card.title), \(card.basis)\(card.hidden.isEmpty ? "" : ", \(card.previews.count + card.hidden.count) parts")")
@@ -318,6 +318,9 @@ struct ArchitectureOutlinePanel: View {
     @EnvironmentObject private var store: AtlasStore
     let projectIDs: [String]
     let close: () -> Void
+    /// The row the user moved to: a connection row selects its other end, so the
+    /// row itself is remembered to keep the list's highlight and position.
+    @State private var outlineRow: String?
 
     private var rows: [ArchitectureOutlineRow] {
         projectIDs.compactMap { project in
@@ -337,9 +340,11 @@ struct ArchitectureOutlinePanel: View {
             Divider()
             List(selection: Binding(get: { selectedRowID }, set: { id in
                 guard let id, let target = store.architectureMap.outlineTarget(id) else { return }
+                outlineRow = id
                 let selection = WorkspaceSelection.entity(projectID: target.projectID, entityID: target.entityID)
                 // Moving through the list shows details only; Return or double-click opens.
-                if selection != store.workspace.state.selection { store.architectureMap.quietSelection = "\(target.projectID)|\(target.entityID)" }
+                guard selection != store.workspace.state.selection else { return }
+                store.architectureMap.quietSelection = "\(target.projectID)|\(target.entityID)"
                 store.workspace.select(selection)
             })) {
                 OutlineGroup(rows, children: \.children) { row in
@@ -378,6 +383,8 @@ struct ArchitectureOutlinePanel: View {
 
     private var selectedRowID: String? {
         guard case .entity(let project, let entity) = store.workspace.state.selection else { return nil }
+        if let outlineRow, let target = store.architectureMap.outlineTarget(outlineRow),
+           target.projectID == project, target.entityID == entity { return outlineRow }
         return "\(project)|e|\(entity)"
     }
 }

@@ -163,6 +163,7 @@ struct WorkspaceCanvasView: View {
                                 if rect.intersects(world) {
                                     ArchitecturePortView(port: port, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false) {
                                         store.workspace.select(.entity(projectID: block.projectID, entityID: port.entityID))
+                                        store.mapKeyFocusRequest += 1
                                     } pan: { delta in setViewport(viewport.panned(by: delta)) }
                                     .frame(width: rect.size.width, height: rect.size.height)
                                     .scaleEffect(viewport.scale, anchor: .topLeading)
@@ -266,11 +267,15 @@ struct WorkspaceCanvasView: View {
                 if fitPending { autoFitScopes.insert(scope) }
                 fitInitially()
             }
-            .onChange(of: store.workspace.state.selection) { _, current in
+            // Every selection, even one repeating the current value (a preview row, Find or the
+            // navigator picking what the outline selected quietly), brings it into view.
+            .onChange(of: store.workspace.selectionRevision) { _, _ in
                 let quiet = map.quietSelection
                 map.quietSelection = nil
-                if case .entity(let project, let entity) = current, quiet != "\(project)|\(entity)",
+                if case .entity(let project, let entity) = store.workspace.state.selection, quiet != "\(project)|\(entity)",
                    map.reveal(projectID: project, entityID: entity) { navigated() }
+            }
+            .onChange(of: store.workspace.state.selection) { _, current in
                 switch current {
                 case .entity, .mapEdge:
                     // A plain selection keeps the camera; one made by navigation fits the new scene.
@@ -384,6 +389,7 @@ struct WorkspaceCanvasView: View {
     }
 
     private func enter(_ project: String, _ entity: String) {
+        store.mapKeyFocusRequest += 1
         navigated()
         map.enter(projectID: project, entityID: entity)
         store.workspace.select(.entity(projectID: project, entityID: entity))

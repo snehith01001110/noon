@@ -52,4 +52,29 @@ use. Its four majors and one minor are fixed here.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `c699f98` found 3 majors. They were repaired on
+the stack's tip (above UI16).
+
+1. **Connection rows couldn't hold the outline's highlight.** A "→ db" row
+   selects db, so the list jumped to db's own row, and the next arrow press
+   continued from there.
+   - **Now:** the panel remembers the row the user moved to (`outlineRow`)
+     and keeps it highlighted while its target is the selection. Echoes that
+     repeat the current selection return early.
+2. **A quietly selected item couldn't be revealed by selecting it again.**
+   Reveal ran only when the selection value changed, so a preview row, Find
+   or the navigator picking the same item did nothing.
+   - **Now:** `WorkspaceModel.selectionRevision` counts every `select` call,
+     and the canvas reveals on that.
+3. **Only a click on a card's body gave the map keyboard input.**
+   - **Now:** also the canvas's `enter` (chevron, "+N more", double-click,
+     Open), preview rows, ports and Show Details.
+
+**Also:** `quietSelection` now sits above `reveal`'s doc comment.
+
+**After:**
+- The private Debug build succeeds.
+- The graph-shell, layout-workspace, inspection-coordinator,
+  session-inspector and map-controller harnesses pass.
+
+CONFIRMATION_PENDING
