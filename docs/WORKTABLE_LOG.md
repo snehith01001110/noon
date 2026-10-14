@@ -726,3 +726,9 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - A fresh end-to-end UI audit found 15 defects; all were fixed.
   - Each change had a light review and confirmations. `verify.sh` passed.
   - Opus 5.5 / xhigh.
+- 2026-10-14 — UI15–UI16 integrated (merge `d4b4289`).
+  - A second audit (keyboard and VoiceOver use, edge states) found 10
+    defects; all were fixed.
+  - Reviews found 3 + 3 majors plus one follow-up; all were repaired and
+    confirmed.
+  - The ad-hoc Release configuration build check passed.

@@ -113,6 +113,19 @@ four reviewed changes, all integrated at `9e99e27`:
 | UI13 | No retired inspector link; a header that fits narrow canvases, with accessible compact lens icons; refits after lens and inspector navigation; Back with nothing selected; map inspector close controls | [UI13](UI13_MAP_POLISH_HANDOFF.md) |
 | UI14 | A user-only Atlas Help, checked line by line against the code; the menu-bar actions open the window first | [UI14](UI14_HELP_HANDOFF.md) |
 
+A second audit, on keyboard and VoiceOver use, edge states and dead code,
+found 10 more defects (4 major). They were fixed in two reviewed changes,
+integrated at `d4b4289`:
+
+| # | Change | Handoff |
+| --- | --- | --- |
+| UI15 | Keyboard and VoiceOver: the map outline no longer changes the map while you move through it, and Return opens; a click on the map takes the keyboard; View → Open Selected System; Tab leaves the instructions box; Return confirms a merge | [UI15](UI15_KEYBOARD_HANDOFF.md) |
+| UI16 | Workspace Cleanup explains each result with a safe next step (never forcing), and its list shows projects; long titles limited; a missing project folder is named; busy task menus disabled; All Projects headers sit above their scenes | [UI16](UI16_CLEANUP_STATES_HANDOFF.md) |
+
+**Known limit:** Workspace Cleanup refuses every workspace of a project that
+tracks symbolic links, such as the FastAPI template and ripgrep. That is the
+runtime's conservative R1 rule.
+
 **Not planned for v1:** a light theme, Dynamic Type across the whole app
 beyond the terminal and diff text-size controls, a settings window, and
 telemetry.

@@ -85,6 +85,19 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     Each change had a light fresh review and confirmations. `verify.sh`
     passed on the batch; the last commit (compact lens accessibility) was
     built and confirmed separately.
+  - **Second UI audit: integrated `d4b4289`.** It covered keyboard and
+    VoiceOver use, edge states and dead code, and found 10 defects. They were
+    fixed in UI15 (the outline, map focus, Open Selected System, Tab, merge
+    Return) and UI16 (cleanup advice that never suggests forcing, the cleanup
+    list, long titles, missing folders, busy menus, packed headers).
+    - **Checks:** each change had a light fresh review, with repairs
+      confirmed PASS. Core 225; the five affected Swift harnesses; the Debug
+      build.
+    - **Release configuration check:** an ad-hoc signed Release build
+      (`build/ReleaseCheck`) succeeds:
+      - arm64 only, minimum macOS 27.0, no entitlements;
+      - only the curated resources;
+      - no warnings from Atlas's own code.
   - **User-owned (pending):** the visual checks listed in each handoff.
     Screenshots and app automation are denied here.
   - **Next:** the release items: a final candidate, a full regression on it,

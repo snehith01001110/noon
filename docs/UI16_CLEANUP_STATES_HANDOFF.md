@@ -122,4 +122,4 @@ never help.
 **Confirmation round 2** (`493952b`): **PASS**. Its wording nit was applied
 ("…can’t clean up this workspace.").
 
-**Integrated:** merge `MERGE_UI15_16`.
+**Integrated:** merge `d4b4289`.

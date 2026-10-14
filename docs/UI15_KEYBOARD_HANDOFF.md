@@ -83,4 +83,4 @@ fit is right in either handler order.
 Its minor is left as is: clicking the already-selected outline row no longer
 re-shows a hidden inspector.
 
-**Integrated:** merge `MERGE_UI15_16`.
+**Integrated:** merge `d4b4289`.
