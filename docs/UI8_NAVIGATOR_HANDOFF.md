@@ -29,6 +29,8 @@ selects that system, so its inspector opens, exactly as Find does.
 - Expand a project: its systems are listed.
 - Select one: the canvas focuses it and the inspector shows it.
 - A project still mapping shows its status.
+- Attach and remove a Swift compiler export from the map's ⓘ popover. The
+  file panel may close the popover; confirm the result is applied.
 
 ## Review
 
@@ -53,4 +55,9 @@ tip.
 
 **After:** the private Debug build succeeds; Core 222.
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**. The probe was re-run over both lenses, every
+overview card's focus scene and one level of child focus, on five dumps: no
+pick of an overview system stays off the canvas (51, 459, 267, 51 and 754
+pairs now return to the overview).
+
+**Integrated:** merge `MERGE_UI_STACK`.
