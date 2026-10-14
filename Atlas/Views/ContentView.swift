@@ -409,14 +409,15 @@ struct ContentView: View {
                         .accessibilityAddTraits(store.workspace.state.canvasScope == .allProjects ? .isSelected : [])
                     ForEach(realProjects) { project in
                         let id = project.id.uuidString.lowercased()
-                        let graph = store.inspections.graphs[id]
+                        let mapState = store.inspections.architecture[id]
+                        let mapStatus = ArchitectureMapStatus.from(read: mapState?.read, publication: mapState?.publication, error: mapState?.error)
                         VStack(alignment: .leading, spacing: 5) {
                             HStack(spacing: 0) {
                                 Button { if expandedNavigator.contains(id) { expandedNavigator.remove(id) } else { expandedNavigator.insert(id) } } label: {
                                     Image(systemName: expandedNavigator.contains(id) ? "chevron.down" : "chevron.right")
                                         .font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 30)
                                         .padding(.leading, 7).padding(.vertical, 4).contentShape(Rectangle())
-                                }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") areas in \(project.name)")
+                                }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") systems in \(project.name)")
                                 Button { store.workspace.focus(.project(id)) } label: {
                                     Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
                                         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
@@ -430,25 +431,26 @@ struct ContentView: View {
                             if store.projectsNeedingConfirmation.contains(project.id) {
                                 ProjectFolderConfirmation(projectID: project.id).padding(.horizontal, 8)
                             }
-                            if let error = graph?.error { Text(error).font(.caption).foregroundStyle(AtlasTheme.amber).lineLimit(3).padding(.leading, 24) }
-                            else if graph?.snapshot == nil { Text("Loading map…").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.leading, 24) }
-                            if expandedNavigator.contains(id), let snapshot = graph?.snapshot {
-                                ForEach(snapshot.areas.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }) { area in
-                                    let selected = store.workspace.state.selection == .area(projectID: id, areaID: area.id)
+                            if mapState?.publication == nil, let message = mapStatus.message {
+                                Text(message).font(.caption).foregroundStyle(mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
+                                    .lineLimit(3).padding(.leading, 24)
+                            }
+                            if expandedNavigator.contains(id) {
+                                ForEach(store.architectureMap.overviewSystems(id), id: \.entityID) { card in
+                                    let selected = store.workspace.state.selection == .entity(projectID: id, entityID: card.entityID)
                                     Button {
                                         collapsed.remove(id); store.workspace.focus(.project(id))
-                                        store.workspace.select(.area(projectID: id, areaID: area.id))
+                                        store.workspace.select(.entity(projectID: id, entityID: card.entityID))
                                     } label: {
                                         HStack(spacing: 7) {
-                                            Image(systemName: area.kind == .logical ? "square.stack.3d.up" : "folder").foregroundStyle(AtlasTheme.muted)
-                                            Text(area.name).lineLimit(1).truncationMode(.middle)
+                                            Image(systemName: card.kind.symbol).foregroundStyle(AtlasTheme.muted).frame(width: 14)
+                                            Text(card.title).lineLimit(1).truncationMode(.middle)
                                             Spacer(minLength: 2)
-                                            Text("\(area.fileCount)").font(.system(size: 10, design: .monospaced)).foregroundStyle(AtlasTheme.muted)
                                         }.padding(.vertical, 6).padding(.leading, 26).padding(.trailing, 8)
                                             .frame(maxWidth: .infinity, alignment: .leading)
                                             .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
-                                    }.buttonStyle(.plain).accessibilityLabel("\(area.name), \(project.name), \(area.fileCount) \(area.fileCount == 1 ? "file" : "files")")
-                                        .accessibilityAddTraits(selected ? .isSelected : []).help(area.parentPath.map { area.name.hasPrefix($0 + "/") ? area.name : $0 + "/" + area.name } ?? area.name)
+                                    }.buttonStyle(.plain).accessibilityLabel("\(card.title), \(project.name)")
+                                        .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
                                 }
                             }
                             if store.inspections.attributions[id]?.unmatchedFilesBySession.values.contains(where: { !$0.isEmpty }) == true {

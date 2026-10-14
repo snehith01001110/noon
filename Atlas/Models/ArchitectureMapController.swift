@@ -62,6 +62,19 @@ final class ArchitectureMapController: ObservableObject {
     }
 
     func projection(_ projectID: String) -> ArchitectureProjection? { projections[projectID] }
+
+    /// The systems of a project's overview, for the navigator (UI8), in the
+    /// overview's context and lens; computed once per publication and view.
+    private var overviewCache: [String: (key: String, cards: [ArchitectureCard])] = [:]
+    func overviewSystems(_ projectID: String) -> [ArchitectureCard] {
+        guard let projection = projections[projectID], let publication = publicationIDs[projectID] else { return [] }
+        let home = navigation[projectID]?.stack.first ?? ArchitectureSceneRequest()
+        let key = "\(publication)|\(home.contextID ?? "")|\(home.lens)"
+        if let cached = overviewCache[projectID], cached.key == key { return cached.cards }
+        let cards = projection.scene(ArchitectureSceneRequest(contextID: home.contextID, lens: home.lens)).cards
+        overviewCache[projectID] = (key, cards)
+        return cards
+    }
     func request(_ projectID: String) -> ArchitectureSceneRequest? { navigation[projectID]?.current }
 
     /// New publications (by project): rebuilds changed projections, reconciles each
