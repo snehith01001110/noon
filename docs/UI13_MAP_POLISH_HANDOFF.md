@@ -85,4 +85,4 @@ right arrows", "Box").
 "Interactions" and "Dependencies", and the compact choice doesn't follow
 panning.
 
-**Integrated:** merge `MERGE_UI_AUDIT`.
+**Integrated:** merge `9e99e27`.

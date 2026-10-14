@@ -80,4 +80,4 @@ Its two wording notes were applied afterwards:
 - "Try again" (no button is named, since it differs by pane);
 - "…Atlas lost its connection to its task service…".
 
-**Integrated:** merge `MERGE_UI_AUDIT`.
+**Integrated:** merge `9e99e27`.

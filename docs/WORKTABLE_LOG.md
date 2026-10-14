@@ -722,3 +722,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - Codex 0.162.1 is refused by the exact-version gate; this awaits the
     user's decision.
   - Opus 5.5 / xhigh.
+- 2026-10-14 — UI audit round (UI11–UI14) integrated (merge `9e99e27`).
+  - A fresh end-to-end UI audit found 15 defects; all were fixed.
+  - Each change had a light review and confirmations. `verify.sh` passed.
+  - Opus 5.5 / xhigh.

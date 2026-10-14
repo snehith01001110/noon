@@ -101,6 +101,18 @@ friction first.
 | UI9 | **Remove dead UI code** | Unreferenced views and demo state are deleted, so stale copy cannot come back. | Implemented ([handoff](UI9_DEAD_CODE_HANDOFF.md)); **Done**, `572bb21` |
 | UI10 | **First run** | With no projects, the main area shows three steps: add a project, check tools (from UI2), start a task. | Implemented ([handoff](UI10_FIRST_RUN_HANDOFF.md)); **Done**, `572bb21` |
 
+### Audit round (October 14)
+
+A fresh end-to-end UI audit found 15 remaining defects. They were fixed in
+four reviewed changes, all integrated at `9e99e27`:
+
+| # | Change | Handoff |
+| --- | --- | --- |
+| UI11 | Task safety: confirm before removing unmerged or stopping tasks; commit guidance for running and stopped tasks; the composer clears after More Options…; honest Custom executable | [UI11](UI11_WORKFLOW_HANDOFF.md) |
+| UI12 | Themed confirmations; plain first-run, timeout and pane errors; readable kind and state names; consistent casing | [UI12](UI12_POLISH_HANDOFF.md) |
+| UI13 | No retired inspector link; a header that fits narrow canvases, with accessible compact lens icons; refits after lens and inspector navigation; Back with nothing selected; map inspector close controls | [UI13](UI13_MAP_POLISH_HANDOFF.md) |
+| UI14 | A user-only Atlas Help, checked line by line against the code; the menu-bar actions open the window first | [UI14](UI14_HELP_HANDOFF.md) |
+
 **Not planned for v1:** a light theme, Dynamic Type across the whole app
 beyond the terminal and diff text-size controls, a settings window, and
 telemetry.

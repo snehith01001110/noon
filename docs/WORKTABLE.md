@@ -75,6 +75,16 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
         then passed.
       - The private Debug build succeeds.
     - [UI plan](UI_PLAN.md) and the per-ticket handoffs.
+  - **UI audit round: integrated `9e99e27`.** A fresh end-to-end audit found 15
+    defects, fixed in UI11–UI14 (see [UI_PLAN.md](UI_PLAN.md)):
+    - task-loss confirmations and commit guidance;
+    - plain errors and names;
+    - map header and navigation;
+    - a user-only Atlas Help.
+
+    Each change had a light fresh review and confirmations. `verify.sh`
+    passed on the batch; the last commit (compact lens accessibility) was
+    built and confirmed separately.
   - **User-owned (pending):** the visual checks listed in each handoff.
     Screenshots and app automation are denied here.
   - **Next:** the release items: a final candidate, a full regression on it,
@@ -906,6 +916,10 @@ The user previously authorized the overnight continuation scaffold. On explicit 
 > Prepare Atlas's agreed public v1 for release: implement and independently review safe confirmed permanent cleanup, finish existing backend blockers, support Claude Code and Codex on Apple Silicon/current macOS, build and verify the signed/notarized direct-download candidate, pass the final backend/migration checks and obtain the user's manual UI acceptance. Preserve source/session/workspace identity and data safety; no automated UI testing, unrequested feature expansion, production interruption or publication without explicit instruction. Follow R1–R5 in docs/WORKTABLE.md and report concrete progress/blockers. Future macOS support is ongoing maintenance, not a claim of pre-verification.
 
 ## Waiting on the user
+
+**Support contact (October 14):** Atlas Help tells users to report problems
+to whoever gave them Atlas (the friends-first rollout). A public support
+address or link is the user's to provide before a wider release.
 
 **Codex 0.162.1 (October 14):** this Mac's Codex was updated to 0.162.1.
 Atlas's terminal contract accepts only exactly 0.160.0 and 0.162.0, so Codex
