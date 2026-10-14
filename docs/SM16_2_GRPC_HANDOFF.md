@@ -62,7 +62,7 @@ Model: Claude Opus 5.5 / xhigh (session metadata), matching the plan's Opus
 
 ## Checks
 
-- Rust 297 (after the repairs), including the helper-summary test (near misses not summarized).
+- Rust 299 (after the repairs), including the helper-summary test (near misses not summarized).
 - Oracles at SM16.2: 23 pass, 1 skipped. Citations: 24 cases OK.
 - The Swift validator accepts 46/46 dumps. The FastAPI and Atlas outputs are
   unchanged.
@@ -136,5 +136,42 @@ It reproduced 4 majors, each a false `calls`:
   selector steps.
 - Core 209, on the refreshed fixture.
 - The projection check, and the worker suite.
+
+**Confirmation round 1** (`6c78273`, fresh release build): all four original
+majors are fixed. Every repro is withheld for its intended reason. Two new
+issues, now repaired:
+
+- **A, the local-client check:** it re-walked the whole function for every
+  `cl := …` (quadratic and uncharged; 10,000 declarations timed out at
+  120 s).
+  - **Now:** each function or function literal gets one cached table of
+    bindings and method uses, charged to the package node budget.
+  - 10,000 declarations take about 0.5 s in a debug test.
+  - There is also a deadline check after parsing.
+- **B, nested struct values:** replacing a nested struct value
+  (`s.c = clients{}`, `s.c = o.c`) did not count as writing its fields.
+  - **Now:** fields record their declared types, embedded fields included.
+    Writing a field that holds a package struct (by value or pointer) writes
+    every field inside it, transitively.
+  - The same applies to taking its address, to keyed literals, and to
+    replacing a struct-typed variable (`z = o`, `t = &server{}`, a
+    redeclaring `:=`).
+
+**Tests:**
+- `replacing_a_struct_value_writes_every_field_it_holds`: a zero value, a
+  copy, a replaced variable, a new value, an embedded struct; plus the
+  control that a nested field written once still resolves.
+- `many_local_clients_are_read_in_linear_time`.
+
+**Kept:** a decoder writing the same struct by reflection from another
+package (`json.Unmarshal`) is not seen. It matters only when the same field
+is also set with `mustMapEnv`.
+
+**After the repairs:**
+- Rust 299.
+- Oracles at SM16.2: 23 pass, 1 skipped.
+- The Swift validator accepts 46/46 dumps.
+- Online Boutique unchanged.
+- The worker suite.
 
 CONFIRMATION_PENDING

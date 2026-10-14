@@ -571,7 +571,9 @@ fn analyze(
         }
     }
     let mut package_name: Option<String> = None;
-    let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    // Each package struct's fields, with the field's type name when it may be a
+    // package struct (by value or pointer; resolved after all types are known).
+    let mut raw_fields: BTreeMap<String, Vec<(String, String)>> = BTreeMap::new();
     let mut helpers: BTreeMap<String, Helper> = BTreeMap::new();
     let mut helper_bodies: Vec<(Vec<u8>, usize, usize)> = Vec::new();
     for (path, tree, _) in &trees {
@@ -601,13 +603,27 @@ fn analyze(
                         let mut list = Vec::new();
                         let mut b = 50_000;
                         each(t, &mut b, |n| {
-                            if n.kind() == "field_identifier"
-                                && n.parent().is_some_and(|p| p.kind() == "field_declaration")
-                            {
-                                list.push(node_text(n, source).to_owned());
+                            if n.kind() != "field_declaration" {
+                                return;
+                            }
+                            let ty = n
+                                .child_by_field_name("type")
+                                .map(|t| node_text(t, source).trim_start_matches('*').to_owned())
+                                .unwrap_or_default();
+                            let names: Vec<String> = named(n)
+                                .into_iter()
+                                .filter(|c| c.kind() == "field_identifier")
+                                .map(|c| node_text(c, source).to_owned())
+                                .collect();
+                            if names.is_empty() {
+                                // An embedded field is named by its type.
+                                let embedded = ty.rsplit('.').next().unwrap_or(&ty).to_owned();
+                                list.push((embedded, ty));
+                            } else {
+                                list.extend(names.into_iter().map(|f| (f, ty.clone())));
                             }
                         });
-                        fields.insert(node_text(name, source).to_owned(), list);
+                        raw_fields.insert(node_text(name, source).to_owned(), list);
                     }
                 }
                 "import_declaration" => {
@@ -630,6 +646,71 @@ fn analyze(
                 _ => {}
             }
         }
+    }
+    // Fields, with the package struct each holds (by value or pointer).
+    let fields: BTreeMap<String, Vec<(String, Option<String>)>> = raw_fields
+        .iter()
+        .map(|(s, list)| {
+            let typed = list
+                .iter()
+                .map(|(f, t)| (f.clone(), raw_fields.contains_key(t).then(|| t.clone())))
+                .collect();
+            (s.clone(), typed)
+        })
+        .collect();
+    // Replacing a value of struct `t` writes every field it holds, transitively.
+    let inner = |t: &str| -> Vec<String> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![t.to_owned()];
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t.clone()) || seen.len() > 64 {
+                continue;
+            }
+            for (f, nested) in fields.get(&t).into_iter().flatten() {
+                out.push(f.clone());
+                if let Some(n) = nested {
+                    stack.push(n.clone());
+                }
+            }
+        }
+        out
+    };
+    // Every field whose own value a write of field `f` replaces.
+    let cascade = |f: &str| -> Vec<String> {
+        fields
+            .values()
+            .flatten()
+            .filter(|(name, nested)| name == f && nested.is_some())
+            .flat_map(|(_, nested)| inner(nested.as_deref().unwrap_or("")))
+            .collect()
+    };
+    // Identifiers declared with a package struct type (by name, package-wide).
+    let mut typed_names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for (path, tree, _) in &trees {
+        let source = &inventory.kept[path];
+        let mut b = MAX_NODES;
+        each(tree.root_node(), &mut b, |n| {
+            if !matches!(n.kind(), "var_spec" | "parameter_declaration") {
+                return;
+            }
+            let ty = n
+                .child_by_field_name("type")
+                .map(|t| node_text(t, source).trim_start_matches('*').to_owned())
+                .unwrap_or_default();
+            if !fields.contains_key(&ty) {
+                return;
+            }
+            for c in named(n).into_iter().filter(|c| c.kind() == "identifier") {
+                typed_names
+                    .entry(node_text(c, source).to_owned())
+                    .or_default()
+                    .insert(ty.clone());
+            }
+        });
+    }
+    if Instant::now() >= deadline {
+        withhold(&mut out, "the analysis ran out of time");
     }
     let in_helper = |path: &[u8], at: usize| {
         helper_bodies
@@ -719,9 +800,49 @@ fn analyze(
                         withhold(&mut out, "it writes through a pointer");
                         continue;
                     }
+                    if bare(*l).kind() == "identifier" {
+                        // Replacing a struct-typed variable (an assignment, a range
+                        // target, or a redeclaring `:=`) writes all its fields.
+                        let name = node_text(bare(*l), source);
+                        let redeclares = n.kind() != "short_var_declaration" || left.len() > 1;
+                        let mut types: BTreeSet<String> = if redeclares {
+                            typed_names.get(name).cloned().unwrap_or_default()
+                        } else {
+                            BTreeSet::new()
+                        };
+                        if n.kind() == "assignment_statement" {
+                            if let Some(r) = right.get(i) {
+                                let t = node_text(*r, source);
+                                let ty = t
+                                    .strip_prefix("new(")
+                                    .and_then(|x| x.strip_suffix(')'))
+                                    .or_else(|| t.trim_start_matches('&').split('{').next())
+                                    .map(str::trim)
+                                    .unwrap_or("");
+                                if fields.contains_key(ty) {
+                                    types.insert(ty.to_owned());
+                                }
+                            }
+                        }
+                        for t in types {
+                            for f in inner(&t) {
+                                out.writes.entry(f).or_default().push((
+                                    Write::Other,
+                                    step(*n, "a struct value is replaced".into()),
+                                ));
+                            }
+                        }
+                        continue;
+                    }
                     let Some(field) = field_name(*l, source) else {
                         continue;
                     };
+                    for f in cascade(&field) {
+                        out.writes.entry(f).or_default().push((
+                            Write::Other,
+                            step(*n, "a struct field holding it is replaced".into()),
+                        ));
+                    }
                     let write = match right.as_slice() {
                         [r] if i == 0 && n.kind() != "range_clause" => {
                             let callee = r
@@ -762,7 +883,7 @@ fn analyze(
                     .child_by_field_name("type")
                     .map(|t| node_text(t, source).to_owned())
                     .unwrap_or_default();
-                if let Some(all) = fields.get(&ty) {
+                if fields.contains_key(&ty) {
                     let elements = n.child_by_field_name("body").map(named).unwrap_or_default();
                     let keyed = elements.iter().all(|e| e.kind() == "keyed_element");
                     let written: Vec<String> = if keyed {
@@ -771,9 +892,14 @@ fn analyze(
                             .filter_map(|e| {
                                 named(*e).first().map(|k| node_text(*k, source).to_owned())
                             })
+                            .flat_map(|f| {
+                                let mut all = cascade(&f);
+                                all.push(f);
+                                all
+                            })
                             .collect()
                     } else {
-                        all.clone()
+                        inner(&ty)
                     };
                     for field in written {
                         out.writes
@@ -786,14 +912,17 @@ fn analyze(
             // `&x.F` anywhere else may be written through.
             if n.kind() == "unary_expression" && !consumed.contains(&n.start_byte()) {
                 if let Some(field) = address_of(*n, source).and_then(|o| field_name(o, source)) {
-                    out.writes
-                        .entry(field)
-                        .or_default()
-                        .push((Write::Other, step(*n, "its address is taken".into())));
+                    for f in cascade(&field).into_iter().chain([field]) {
+                        out.writes
+                            .entry(f)
+                            .or_default()
+                            .push((Write::Other, step(*n, "its address is taken".into())));
+                    }
                 }
             }
         }
         // Registrations and clients.
+        let mut scopes: BTreeMap<(usize, usize), ScopeInfo> = BTreeMap::new();
         for n in &nodes {
             if n.kind() != "call_expression" {
                 continue;
@@ -896,45 +1025,58 @@ fn analyze(
                 scope = sp.parent();
             }
             let Some(scope) = scope else { continue };
-            let mut bindings = 0;
-            let mut uses: Vec<Node> = Vec::new();
-            let mut b2 = 200_000;
-            each(scope, &mut b2, |m| {
-                bindings += left_of(m)
-                    .iter()
-                    .filter(|x| {
-                        bare(**x).kind() == "identifier" && node_text(bare(**x), source) == local
-                    })
-                    .count();
-                if m.kind() == "parameter_declaration"
-                    && named(m)
-                        .iter()
-                        .any(|x| x.kind() == "identifier" && node_text(*x, source) == local)
-                {
-                    bindings += 1;
-                }
-                if address_of(m, source)
-                    .is_some_and(|o| o.kind() == "identifier" && node_text(o, source) == local)
-                {
-                    bindings += 1;
-                }
-                if m.kind() == "call_expression" {
-                    if let Some(f) = m
-                        .child_by_field_name("function")
-                        .filter(|f| f.kind() == "selector_expression")
-                    {
-                        if f.child_by_field_name("operand").is_some_and(|o| {
-                            o.kind() == "identifier" && node_text(o, source) == local
-                        }) {
-                            uses.push(m);
+            // Each scope's bindings and method uses, computed once and charged.
+            let key = (scope.start_byte(), scope.end_byte());
+            if let std::collections::btree_map::Entry::Vacant(slot) = scopes.entry(key) {
+                let mut info = ScopeInfo::default();
+                let complete = each(scope, &mut budget, |m| {
+                    for x in left_of(m) {
+                        if bare(x).kind() == "identifier" {
+                            *info
+                                .bindings
+                                .entry(node_text(bare(x), source).to_owned())
+                                .or_default() += 1;
                         }
                     }
+                    if m.kind() == "parameter_declaration" {
+                        for x in named(m).into_iter().filter(|x| x.kind() == "identifier") {
+                            *info
+                                .bindings
+                                .entry(node_text(x, source).to_owned())
+                                .or_default() += 1;
+                        }
+                    }
+                    if let Some(o) = address_of(m, source).filter(|o| o.kind() == "identifier") {
+                        *info
+                            .bindings
+                            .entry(node_text(o, source).to_owned())
+                            .or_default() += 1;
+                    }
+                    if m.kind() == "call_expression" {
+                        let operand = m
+                            .child_by_field_name("function")
+                            .filter(|f| f.kind() == "selector_expression")
+                            .and_then(|f| f.child_by_field_name("operand"))
+                            .filter(|o| o.kind() == "identifier");
+                        if let Some(o) = operand {
+                            info.uses
+                                .entry(node_text(o, source).to_owned())
+                                .or_default()
+                                .push(m);
+                        }
+                    }
+                });
+                if !complete {
+                    withhold(&mut out, "the package is too large to read");
+                    return Some(out);
                 }
-            });
-            if b2 == 0 || bindings != 1 {
+                slot.insert(info);
+            }
+            let info = &scopes[&key];
+            if info.bindings.get(&local) != Some(&1) {
                 continue;
             }
-            for u in uses {
+            for u in info.uses.get(&local).cloned().unwrap_or_default() {
                 let method = u
                     .child_by_field_name("function")
                     .and_then(|f| f.child_by_field_name("field"))
@@ -955,6 +1097,13 @@ fn analyze(
         }
     }
     Some(out)
+}
+
+/// A function's identifier bindings and the calls made on each identifier.
+#[derive(Default)]
+struct ScopeInfo<'t> {
+    bindings: BTreeMap<String, usize>,
+    uses: BTreeMap<String, Vec<Node<'t>>>,
 }
 
 /// The one resolved write of a field.
@@ -1304,6 +1453,85 @@ mod tests {
                 .withheld
                 .is_none(),
             "tests and subpackages are other packages"
+        );
+    }
+
+    /// Analyzes one `main.go` (with `go.mod`) and says whether `adConn` resolves.
+    fn nested(main: &str) -> bool {
+        let kept: Vec<(&str, String)> = vec![
+            ("web/go.mod", "module example.com/web\n".into()),
+            ("web/main.go", main.into()),
+        ];
+        let inventory = Inventory {
+            entries: kept
+                .iter()
+                .map(|(p, t)| Entry {
+                    path: p.as_bytes().to_vec(),
+                    kind: Kind::Regular {
+                        digest: [1; 32],
+                        size: t.len() as u64,
+                        executable: false,
+                        oversized: false,
+                    },
+                })
+                .collect(),
+            kept: kept
+                .into_iter()
+                .map(|(p, t)| (p.as_bytes().to_vec(), t.into_bytes()))
+                .collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+        };
+        let p = analyze(
+            &inventory,
+            b"web",
+            Instant::now() + Duration::from_secs(10),
+            &mut usize::MAX.clone(),
+        )
+        .unwrap();
+        p.withheld.is_none() && matches!(resolved(&p, "adConn"), Some((Write::Conn(_), _)))
+    }
+
+    const NESTED: &str = "package main\ntype clients struct {\n\tadAddr string\n\tadConn *grpc.ClientConn\n}\ntype server struct {\n\tc clients\n}\nfunc main() {\n\ts := new(server)\n\tmustMapEnv(&s.c.adAddr, \"AD_ADDR\")\n\tmustConnGRPC(ctx, &s.c.adConn, s.c.adAddr)\n}\nfunc mustMapEnv(target *string, key string) { *target = os.Getenv(key) }\nfunc mustConnGRPC(ctx context.Context, conn **grpc.ClientConn, addr string) {\n\tvar err error\n\t*conn, err = grpc.NewClient(addr)\n}\n";
+
+    #[test]
+    fn replacing_a_struct_value_writes_every_field_it_holds() {
+        assert!(nested(NESTED), "a nested field written once resolves");
+        let cases = [
+            ("a zero value", "func r(s *server) { s.c = clients{} }\n"),
+            ("a copy", "func r(s, o *server) { s.c = o.c }\n"),
+            (
+                "a replaced variable",
+                "func r(z server, o server) { z = o }\n",
+            ),
+            (
+                "a new value",
+                "func r(s *server) { var t *server\n t = &server{} }\n",
+            ),
+            (
+                "an embedded struct",
+                "type outer struct { clients }\nfunc r(o *outer) { o.clients = clients{} }\n",
+            ),
+        ];
+        for (what, extra) in cases {
+            assert!(!nested(&format!("{NESTED}{extra}")), "{what}");
+        }
+    }
+
+    #[test]
+    fn many_local_clients_are_read_in_linear_time() {
+        let mut extra = String::from("func (s *server) many() {\n");
+        for i in 0..10_000 {
+            extra.push_str(&format!("\tc{i} := pb.NewAdClient(s.adConn)\n"));
+        }
+        extra.push_str("}\n");
+        let started = Instant::now();
+        let _ = package(&extra, &[]);
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
         );
     }
 

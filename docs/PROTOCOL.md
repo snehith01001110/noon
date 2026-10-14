@@ -1560,6 +1560,10 @@ tree-sitter-go.
     - a keyed field of a package struct literal, or every field for a
       positional literal;
     - `&x.F` anywhere except as a recognized helper's argument.
+    - **Nested structs:** writing a field that holds a package struct (by
+      value or pointer, embedded fields included) also writes every field
+      inside it, transitively. So does replacing a variable of a package
+      struct type.
   - **The whole package is withheld** when:
     - it writes through a pointer outside a summarized helper;
     - it imports `reflect` or `unsafe`;
