@@ -59,6 +59,9 @@ final class InspectionCoordinator: ObservableObject {
     /// popover. With demand set, they're read only for projects a view asks for (counted
     /// per view); nil reads every project, as before.
     private var graphDemand: [String: Int]?
+    /// Whether a window shows Atlas. While none does (closed, minimized or covered),
+    /// the background reads pause; activity, recovery and map status reads continue.
+    var isPresented: () -> Bool = { true }
     @Published private(set) var activity = ActivityTimeline()
     @Published private(set) var activityTargets: [Int64: ActivityTarget] = [:]
     @Published private(set) var activityError: String?
@@ -420,7 +423,8 @@ final class InspectionCoordinator: ObservableObject {
         if let id = selectedSessionID, eligibleSessionIDs.contains(id), let session = sessions.first(where: { $0.id == id }) {
             schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
-        if let file = selectedDiff, let session = sessions.first(where: { $0.id == file.sessionID }),
+        let presented = isPresented()
+        if let file = selectedDiff, presented, workspace.detailsVisible, let session = sessions.first(where: { $0.id == file.sessionID }),
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
@@ -433,7 +437,7 @@ final class InspectionCoordinator: ObservableObject {
                 schedule(.architecture(id), projectID: id, priority: .selected, interval: active ? 1.5 : 30, now: now)
             }
         }
-        guard !projectIDs.isEmpty else { return }
+        guard presented, !projectIDs.isEmpty else { return }
         for offset in 0..<projectIDs.count {
             let index = (projectCursor + offset) % projectIDs.count
             let id = projectIDs[index]
@@ -504,7 +508,7 @@ final class InspectionCoordinator: ObservableObject {
         }
     }
 
-    private func receive(_ key: InspectionKey, result: Result<JSONValue, any Error>) {
+    private func receive(_ key: InspectionKey, result: Result<InspectionReply, any Error>) {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
@@ -512,8 +516,8 @@ final class InspectionCoordinator: ObservableObject {
         default: recency[key] = serial
         }
         do {
-            let json = try result.get()
-            let cost = try JSONEncoder().encode(json).count * 3
+            let reply = try result.get()
+            let json = reply.json, cost = reply.cost
             switch key {
             case .graph(let id):
                 let graph = try json.decode(ProjectGraphSnapshot.self)
@@ -543,14 +547,14 @@ final class InspectionCoordinator: ObservableObject {
                 }
             case .changes(let id):
                 finalRefreshIDs.remove(id)
-                let value = try json.decode(WorkspaceChanges.self)
+                let value = try reply.changes?.get() ?? json.decode(WorkspaceChanges.self)
                 guard cost + reviews.snapshot(sessionID: id).diffCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Workspace review exceeds the application cache budget.") }
                 try reviews.publishChanges(value, sessionID: id, cost: cost)
                 if selectedSessionID == id, !value.files.contains(where: { $0.id == workspace.state.selectedFileBySessionID[id] }) {
                     workspace.setSelectedFile(value.files.first?.id, sessionID: id)
                 }
             case .diff(let id, let fileID):
-                let value = try json.decode(FileDiff.self)
+                let value = try reply.diff?.get() ?? json.decode(FileDiff.self)
                 guard cost + reviews.snapshot(sessionID: id).changesCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Diff exceeds the application cache budget.") }
                 try reviews.publishDiff(value, sessionID: id, fileID: fileID, cost: cost)
             case .integration(let id):

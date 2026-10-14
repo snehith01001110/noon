@@ -134,6 +134,8 @@ final class AtlasStore: ObservableObject {
     private let draftsKey = "atlas.drafts.v1"
 
     init() {
+        // A window that can become main and is on screen (not the menu bar extra).
+        inspections.isPresented = { NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } }
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -666,14 +668,15 @@ final class AtlasStore: ObservableObject {
         }
         perform { client in
             // Recheck the authoritative identity; navigation never invokes this path.
-            var snapshot: RuntimeSnapshot = try await client.request("snapshot").decode(RuntimeSnapshot.self)
+            // `snapshot()` decodes off the main actor (a large history is several ms).
+            var snapshot = try await client.snapshot()
             if let current = snapshot.sessions.first(where: { $0.id == session.id }), current.state.isActive {
                 if current.state != .stopping {
                     _ = try await client.request("session.stop", params: .object(["id": .string(session.id)]))
                 }
                 for _ in 0..<100 {
                     try await Task.sleep(for: .milliseconds(100))
-                    snapshot = try await client.request("snapshot").decode(RuntimeSnapshot.self)
+                    snapshot = try await client.snapshot()
                     if snapshot.sessions.first(where: { $0.id == session.id })?.state.isActive != true { break }
                 }
             }
