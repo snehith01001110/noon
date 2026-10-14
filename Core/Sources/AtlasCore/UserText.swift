@@ -15,7 +15,7 @@ public struct AtlasIssue: Sendable {
     public var message: String {
         // The Git reader's deadline: changes, diffs, merge checks, cleanup and the map.
         if detail.contains("Git inspection timed out") {
-            return "Reading the repository took too long. Refresh to try again; your files and tasks are unchanged."
+            return "Reading the repository took too long. Try again; your files and tasks are unchanged."
         }
         // A request sent and still to be applied, in order; or a repeated poll.
         if detail.contains("the runtime will still apply it") || detail.contains("still waiting for the runtime") {

@@ -55,8 +55,8 @@ tip.
    - "Repository inspection … timed out" (also map evidence and merge checks)
      said "Reading this task’s changes… Atlas will show them when it can".
 
-   - **Now:** both read neutrally: "Reading the repository took too long.
-     Refresh to try again…" and "…is taking longer than expected. Try again in
+   - **Now:** both read neutrally: "Reading the repository took too long. Try
+     again…" and "…is taking longer than expected. Try again in
      a moment…".
    - "not a git repository" is matched only in its add-a-folder form ("… (or
      any of the parent directories)"), so a broken task workspace doesn't
@@ -67,11 +67,17 @@ tip.
      identities agree) reads "Verified".
 
 **Also:** the map's status line for a lost connection is a short sentence
-that fits its two lines ("Couldn’t refresh the map: Atlas lost its task
-service. Showing the last map.").
+that fits its two lines ("Couldn’t refresh the map: Atlas lost its connection
+to its task service. Showing the last map.").
 
 **Tests:** the runtime's real strings are tested.
 
 **After:** Core 223; the private Debug build succeeds.
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**.
+
+Its two wording notes were applied afterwards:
+- "Try again" (no button is named, since it differs by pane);
+- "…Atlas lost its connection to its task service…".
+
+**Integrated:** merge `MERGE_UI_AUDIT`.
