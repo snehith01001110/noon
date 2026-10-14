@@ -86,6 +86,8 @@ struct AtlasWorkspaceActions {
     let mapVisible: Bool
     let mapBack: () -> Void
     let fitMap: () -> Void
+    let canOpenSystem: Bool
+    let openSystem: () -> Void
     let changeTextSize: (Double) -> Void
     let resetTextSize: () -> Void
 }
@@ -119,6 +121,8 @@ struct AtlasWorkspaceCommands: Commands {
             Divider()
             Button("Back") { actions?.mapBack() }
                 .keyboardShortcut("[", modifiers: .command).disabled(actions?.canGoBack != true || actions?.mapVisible != true)
+            // No shortcut: ⌘↓ and Return belong to text fields; Return opens on the focused map.
+            Button("Open Selected System") { actions?.openSystem() }.disabled(actions?.canOpenSystem != true || actions?.mapVisible != true)
             Button("Fit Map") { actions?.fitMap() }.disabled(actions?.mapVisible != true)
             Divider()
             // ⌘= here; ⌘+ (⌘⇧= or the keypad) through the delegate's key monitor.

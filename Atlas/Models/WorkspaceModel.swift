@@ -4,6 +4,9 @@ import SwiftUI
 @MainActor
 final class WorkspaceModel: ObservableObject {
     @Published private(set) var state = WorkspaceState()
+    /// Counts every `select` call, including one that repeats the current selection,
+    /// so the map can reveal a selection made again from elsewhere.
+    @Published private(set) var selectionRevision = 0
     @Published private(set) var sessions: [SessionRecord] = []
     @Published private(set) var layoutError: String?
     @Published private(set) var panes = WorkspacePaneState()
@@ -100,6 +103,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func select(_ selection: WorkspaceSelection) {
         state.selection = selection
+        selectionRevision &+= 1
         switch selection {
         case .area(let project, let area): lastSelectedArea = GraphNodeID(projectID: project, areaID: area)
         case .dependency(let project, _):

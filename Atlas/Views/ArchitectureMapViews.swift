@@ -66,7 +66,7 @@ struct ArchitectureCardView: View {
             if !card.previews.isEmpty {
                 Divider().padding(.vertical, 2)
                 ForEach(card.previews, id: \.entityID) { row in
-                    Button { store.workspace.select(.entity(projectID: projectID, entityID: row.entityID)) } label: {
+                    Button { store.workspace.select(.entity(projectID: projectID, entityID: row.entityID)); store.mapKeyFocusRequest += 1 } label: {
                         Label(row.name, systemImage: row.kind.symbol).font(.system(size: SceneTypography.previewPointSize)).lineLimit(1)
                             .truncationMode(.middle).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel("\(row.name), \(row.kind.rawValue.replacingOccurrences(of: "_", with: " "))")
@@ -86,7 +86,10 @@ struct ArchitectureCardView: View {
             .stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: card.kind == .externalEndpoint ? [5, 3] : [])))
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if canEnter { enter() } }
-        .onTapGesture { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)) }
+        .onTapGesture {
+            store.workspace.select(.entity(projectID: projectID, entityID: card.entityID))
+            store.mapKeyFocusRequest += 1
+        }
         .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
             .onChanged { value in
                 pan(GraphPoint(x: value.translation.width - dragged.width, y: value.translation.height - dragged.height))
@@ -95,7 +98,7 @@ struct ArchitectureCardView: View {
             .onEnded { _ in dragged = .zero })
         .contextMenu {
             if canEnter { Button("Open \(card.title)") { enter() } }
-            Button("Show Details") { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)) }
+            Button("Show Details") { store.workspace.select(.entity(projectID: projectID, entityID: card.entityID)); store.mapKeyFocusRequest += 1 }
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("\(card.title), \(card.basis)\(card.hidden.isEmpty ? "" : ", \(card.previews.count + card.hidden.count) parts")")
@@ -166,6 +169,9 @@ struct ArchitectureMapHeader: View {
     var outside: ArchitectureNodeBadge? = nil
     /// A narrow header: the lens control shows icons only.
     var compact = false
+    /// Informational notes on the status line; hidden when projects are packed too
+    /// tightly for them. Failures, Retry and a partial map always show.
+    var showsStatus = true
     let showCoverage: () -> Void
     let fitScene: () -> Void
 
@@ -201,12 +207,18 @@ struct ArchitectureMapHeader: View {
                 }
             }
             let layoutError = map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" })
-            if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
-                HStack(spacing: 6) {
-                    if [.loading, .updating, .mappingConnections].contains(status) { ProgressView().controlSize(.mini) }
-                    Text(message).font(.caption).foregroundStyle(status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(2)
-                    if status.offersRetry {
-                        Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+            let path = store.projects.first { $0.id.uuidString.lowercased() == projectID }?.path
+            // Failures (with their Retry) and a partial map always show; other notes need room.
+            if showsStatus || status.offersRetry || status == .partial {
+                if let path, ArchitectureMapStatus.folderMissing(status, path: path) {
+                    Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber).lineLimit(2).help(path)
+                } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
+                    HStack(spacing: 6) {
+                        if [.loading, .updating, .mappingConnections].contains(status) { ProgressView().controlSize(.mini) }
+                        Text(message).font(.caption).foregroundStyle(status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(2)
+                        if status.offersRetry {
+                            Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+                        }
                     }
                 }
             }
@@ -308,6 +320,9 @@ struct ArchitectureOutlinePanel: View {
     @EnvironmentObject private var store: AtlasStore
     let projectIDs: [String]
     let close: () -> Void
+    /// The row the user moved to: a connection row selects its other end, so the
+    /// row itself is remembered to keep the list's highlight and position.
+    @State private var outlineRow: String?
 
     private var rows: [ArchitectureOutlineRow] {
         projectIDs.compactMap { project in
@@ -327,20 +342,51 @@ struct ArchitectureOutlinePanel: View {
             Divider()
             List(selection: Binding(get: { selectedRowID }, set: { id in
                 guard let id, let target = store.architectureMap.outlineTarget(id) else { return }
-                store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
+                outlineRow = id
+                let selection = WorkspaceSelection.entity(projectID: target.projectID, entityID: target.entityID)
+                // Moving through the list shows details only; Return or double-click opens.
+                guard selection != store.workspace.state.selection else { return }
+                store.architectureMap.quietSelection = "\(target.projectID)|\(target.entityID)"
+                store.workspace.select(selection)
             })) {
                 OutlineGroup(rows, children: \.children) { row in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).lineLimit(1).truncationMode(.middle)
                         Text(row.detail).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                     }.tag(row.id).accessibilityLabel("\(row.title), \(row.detail)")
+                    .accessibilityHint("Press Return to show it on the map.")
                 }
             }.listStyle(.sidebar)
+            .contextMenu(forSelectionType: String.self) { ids in
+                if let id = ids.first, store.architectureMap.outlineTarget(id) != nil {
+                    Button("Show on Map") { show(id) }
+                }
+            } primaryAction: { ids in
+                if let id = ids.first { show(id) }
+            }
+        }
+    }
+
+    /// Shows a row's system on the map: opens it when it is a card that has parts,
+    /// otherwise opens the nearest drawn system that contains it.
+    private func show(_ rowID: String) {
+        guard let target = store.architectureMap.outlineTarget(rowID) else { return }
+        let map = store.architectureMap
+        store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
+        if let card = map.laidOut[target.projectID]?.scene.cards.first(where: { $0.entityID == target.entityID }) {
+            if !card.previews.isEmpty || !card.hidden.isEmpty {
+                map.enter(projectID: target.projectID, entityID: target.entityID)
+                store.mapNavigatedRequest += 1
+            }
+        } else if map.reveal(projectID: target.projectID, entityID: target.entityID) {
+            store.mapNavigatedRequest += 1
         }
     }
 
     private var selectedRowID: String? {
         guard case .entity(let project, let entity) = store.workspace.state.selection else { return nil }
+        if let outlineRow, let target = store.architectureMap.outlineTarget(outlineRow),
+           target.projectID == project, target.entityID == entity { return outlineRow }
         return "\(project)|e|\(entity)"
     }
 }

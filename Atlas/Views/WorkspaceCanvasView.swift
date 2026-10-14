@@ -137,7 +137,8 @@ struct WorkspaceCanvasView: View {
                                    onDoubleClick: { point in doubleClick(point, blocks: blocks) },
                                    onActivate: { enterSelected() },
                                    onBack: { back() },
-                                   onFit: { fit() })
+                                   onFit: { fit() },
+                                   focusRequest: store.mapKeyFocusRequest)
                 }
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
@@ -162,6 +163,7 @@ struct WorkspaceCanvasView: View {
                                 if rect.intersects(world) {
                                     ArchitecturePortView(port: port, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false) {
                                         store.workspace.select(.entity(projectID: block.projectID, entityID: port.entityID))
+                                        store.mapKeyFocusRequest += 1
                                     } pan: { delta in setViewport(viewport.panned(by: delta)) }
                                     .frame(width: rect.size.width, height: rect.size.height)
                                     .scaleEffect(viewport.scale, anchor: .topLeading)
@@ -171,21 +173,27 @@ struct WorkspaceCanvasView: View {
                         }
                     }
                     let origin = viewport.viewPoint(from: block.frame.origin)
-                    if origin.x < geometry.size.width, origin.y < geometry.size.height,
-                       origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, origin.y + 44 > 0 {
+                    // The header sits just above its scene, in the space between projects, so at
+                    // low zoom it never covers the first row of cards.
+                    let sceneTop = origin.y + ArchitectureMapPacking.header * viewport.scale
+                    if origin.x < geometry.size.width, sceneTop - 60 < geometry.size.height,
+                       origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, sceneTop > 0 {
                         // As wide as the block, within the canvas's remaining width; narrow headers
                         // use a compact lens control so the project name and ⓘ stay visible.
                         let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
                                               // From the canvas, not the pan offset, so dragging doesn't flip it.
                                               compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 480,
+                                              // Between projects there is room for the status line only from about 0.4×.
+                                              showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
                                               showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() })
                             .frame(width: headerWidth, alignment: .leading)
-                            .offset(x: max(8, origin.x), y: origin.y)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
                                 ArchitectureCoverageView(projectID: block.projectID)
                             }
+                            .frame(width: headerWidth, height: 160, alignment: .bottomLeading)
+                            .offset(x: max(8, origin.x), y: sceneTop - 160)
                     }
                 }
                 ForEach(agentCards, id: \.id) { card in
@@ -224,6 +232,7 @@ struct WorkspaceCanvasView: View {
             .coordinateSpace(name: "atlasGraphCanvas")
             .clipped()
             .onChange(of: store.mapBackRequest) { _, _ in back() }
+            .onChange(of: store.mapOpenRequest) { _, _ in enterSelected() }
             .onChange(of: store.mapFitRequest) { _, _ in fit() }
             .onChange(of: store.mapNavigatedRequest) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
@@ -258,8 +267,15 @@ struct WorkspaceCanvasView: View {
                 if fitPending { autoFitScopes.insert(scope) }
                 fitInitially()
             }
+            // Every selection, even one repeating the current value (a preview row, Find or the
+            // navigator picking what the outline selected quietly), brings it into view.
+            .onChange(of: store.workspace.selectionRevision) { _, _ in
+                let quiet = map.quietSelection
+                map.quietSelection = nil
+                if case .entity(let project, let entity) = store.workspace.state.selection, quiet != "\(project)|\(entity)",
+                   map.reveal(projectID: project, entityID: entity) { navigated() }
+            }
             .onChange(of: store.workspace.state.selection) { _, current in
-                if case .entity(let project, let entity) = current, map.reveal(projectID: project, entityID: entity) { navigated() }
                 switch current {
                 case .entity, .mapEdge:
                     // A plain selection keeps the camera; one made by navigation fits the new scene.
@@ -367,11 +383,13 @@ struct WorkspaceCanvasView: View {
     /// Return on a selected card enters its focus scene.
     private func enterSelected() {
         guard let (project, entity) = selectedEntity,
-              map.laidOut[project]?.scene.cards.contains(where: { $0.entityID == entity }) == true else { return }
+              let card = map.laidOut[project]?.scene.cards.first(where: { $0.entityID == entity }),
+              !card.previews.isEmpty || !card.hidden.isEmpty else { return }
         enter(project, entity)
     }
 
     private func enter(_ project: String, _ entity: String) {
+        store.mapKeyFocusRequest += 1
         navigated()
         map.enter(projectID: project, entityID: entity)
         store.workspace.select(.entity(projectID: project, entityID: entity))
@@ -498,10 +516,17 @@ private struct CanvasInputSurface: NSViewRepresentable {
     var onActivate: () -> Void
     var onBack: () -> Void
     var onFit: () -> Void
-    func makeNSView(context: Context) -> CanvasGestureView { let view = CanvasGestureView(); updateNSView(view, context: context); return view }
+    var focusRequest: Int
+    func makeNSView(context: Context) -> CanvasGestureView {
+        let view = CanvasGestureView(); view.focusRequest = focusRequest; updateNSView(view, context: context); return view
+    }
     func updateNSView(_ view: CanvasGestureView, context: Context) {
         view.onPan = onPan; view.onZoom = onZoom; view.onClick = onClick; view.onDoubleClick = onDoubleClick
         view.onActivate = onActivate; view.onBack = onBack; view.onFit = onFit
+        if view.focusRequest != focusRequest {
+            view.focusRequest = focusRequest
+            DispatchQueue.main.async { [weak view] in if let view { view.window?.makeFirstResponder(view) } }
+        }
     }
     static func dismantleNSView(_ view: CanvasGestureView, coordinator: ()) { view.removeEventMonitor() }
 }
@@ -514,6 +539,7 @@ private final class CanvasGestureView: NSView {
     var onActivate: (() -> Void)?
     var onBack: (() -> Void)?
     var onFit: (() -> Void)?
+    var focusRequest = 0
     private var last: NSPoint?
     private var dragged = false
     private var gestureMonitor: Any?

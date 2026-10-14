@@ -95,6 +95,11 @@ final class AtlasStore: ObservableObject {
     /// Navigation done outside the canvas (the inspector's "Open …"): the canvas fits
     /// the next scene once it is laid out, as its own navigation does.
     @Published var mapNavigatedRequest = 0
+    /// View → Open Selected System.
+    @Published var mapOpenRequest = 0
+    /// A card was clicked: the canvas takes keyboard input, so Return, the arrows,
+    /// + / − and F act on the map instead of the previously focused field.
+    @Published var mapKeyFocusRequest = 0
     var taskAgent: AgentChoice { agentChoices.first { $0.name == preferredAgent } ?? agentChoices[0] }
     @Published private(set) var terminalFocusRequest: UInt64 = 0
     @Published private(set) var terminalFocusSessionID: String?

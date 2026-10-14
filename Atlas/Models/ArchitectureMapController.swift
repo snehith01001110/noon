@@ -235,6 +235,10 @@ final class ArchitectureMapController: ObservableObject {
         return Array(results.prefix(limit))
     }
 
+    /// A selection made by moving through the outline: the canvas doesn't reveal it,
+    /// so arrowing through the list never changes the scene (or the list).
+    var quietSelection: String?
+
     /// Brings a selected entity into view: when the current scene doesn't draw it,
     /// enters the focus scene of the nearest drawn ancestor that contains it.
     /// Returns whether it entered a focus scene.

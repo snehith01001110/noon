@@ -70,6 +70,19 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     /// takes the status line's place.
     public var isInformational: Bool { self == .partial || self == .structureOnly }
 
+    /// Shown instead of a retryable state when the project's folder is gone: the
+    /// runtime only reports that the analysis stopped, and Retry can't help.
+    public static func folderMissingMessage(path: String) -> String {
+        "Atlas can’t find this project’s folder at \(path). Move it back, or remove the project and add it from its new location."
+    }
+
+    /// Whether a retryable state should instead say the folder is missing.
+    public static func folderMissing(_ status: ArchitectureMapStatus, path: String?,
+                                     exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }) -> Bool {
+        guard status.offersRetry, let path else { return false }
+        return !exists(path)
+    }
+
     /// The action's title when `offersRetry`.
     public var actionTitle: String { self == .notMapped ? "Map Project" : "Retry" }
 

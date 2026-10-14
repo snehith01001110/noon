@@ -76,6 +76,7 @@ struct ContentView: View {
             canGoBack: mapProjectForBack.flatMap { store.architectureMap.navigation[$0]?.canGoBack } == true,
             mapVisible: paneState.mapVisible(hasSelection: hasDetail),
             mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
+            canOpenSystem: canOpenSelectedSystem, openSystem: { store.mapOpenRequest += 1 },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
@@ -304,13 +305,13 @@ struct ContentView: View {
                     Spacer(minLength: 0)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8).contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("\(session.title), \(item.project) · \(session.provider) · \(session.statusLabel)")
+                .accessibilityLabel("\(session.title.prefix(200)), \(item.project) · \(session.provider) · \(session.statusLabel)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(session.title)
             Button { store.removeSession(session) } label: {
                 Image(systemName: "xmark").font(.system(size: 10)).frame(width: 28, height: 32).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).disabled(store.busy || !store.runtimeReady)
-                .accessibilityLabel("Remove \(session.title)")
+                .accessibilityLabel("Remove \(session.title.prefix(200))")
                 .help(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…")
         }
         .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
@@ -332,6 +333,13 @@ struct ContentView: View {
         return realProjects.count == 1 ? realProjects.first?.id : nil
     }
     /// The project whose map Back applies to, as the canvas decides it.
+    /// The selection is a drawn card with parts, so View → Open Selected System can open it.
+    private var canOpenSelectedSystem: Bool {
+        guard case .entity(let project, let entity) = store.workspace.state.selection,
+              let card = store.architectureMap.laidOut[project]?.scene.cards.first(where: { $0.entityID == entity }) else { return false }
+        return !card.previews.isEmpty || !card.hidden.isEmpty
+    }
+
     private var mapProjectForBack: String? {
         if case .project(let id) = store.workspace.state.canvasScope { return id }
         if let id = store.workspace.state.selection.mapProjectID { return id }
@@ -438,7 +446,10 @@ struct ContentView: View {
                             if store.projectsNeedingConfirmation.contains(project.id) {
                                 ProjectFolderConfirmation(projectID: project.id).padding(.horizontal, 8)
                             }
-                            if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
+                            if store.inspections.architectureAvailable, ArchitectureMapStatus.folderMissing(mapStatus, path: project.path) {
+                                Text(ArchitectureMapStatus.folderMissingMessage(path: project.path)).font(.caption).foregroundStyle(AtlasTheme.amber)
+                                    .lineLimit(3).padding(.leading, 24).help(project.path)
+                            } else if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
                                 Text(message).font(.caption).foregroundStyle(mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
                                     .lineLimit(3).padding(.leading, 24)
                             }

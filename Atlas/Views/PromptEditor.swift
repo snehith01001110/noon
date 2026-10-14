@@ -78,6 +78,9 @@ final class PromptTextView: NSTextView {
         }
         super.keyDown(with: event)
     }
+    // Tab and Shift-Tab move between controls, as in a field; Option-Tab still types a tab.
+    override func insertTab(_ sender: Any?) { window?.selectNextKeyView(self) }
+    override func insertBacktab(_ sender: Any?) { window?.selectPreviousKeyView(self) }
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         if string.isEmpty {
