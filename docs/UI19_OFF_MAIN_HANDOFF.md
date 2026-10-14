@@ -58,4 +58,8 @@ One light fresh review of `95186c8`: **PASS**, with no blockers or majors.
 - a harness case now checks that background reads pause with no window and
   resume when one shows.
 
-CONFIRMATION_PENDING
+**Confirmation** (`a5825a4`): **PASS**.
+- 55 harness cases pass against the real runtime.
+- Removing the pause guard makes the new case fail, as it should.
+
+**Integrated:** merge `MERGE_UI17_19`.
