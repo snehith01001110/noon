@@ -159,4 +159,4 @@ remained:
 40,000 tracked long paths (a 5,960,060-byte stage listing) end idle with both
 tiers published. The runtime's stderr is clean.
 
-**Integrated:** merge `MERGE_SM17`.
+**Integrated:** merge `581ddd8`.
