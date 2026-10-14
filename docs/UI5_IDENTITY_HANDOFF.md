@@ -105,4 +105,4 @@ and 3 majors, all repaired:
 Its one small note, that the MIT check accepted `MIT-0`, was applied
 afterwards: MIT is now matched as a whole word.
 
-**Integrated:** merge `MERGE_UI5`.
+**Integrated:** merge `69cedd5`.
