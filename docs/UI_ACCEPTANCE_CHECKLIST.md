@@ -1,0 +1,119 @@
+# UI acceptance checklist
+
+These are the visual checks that agents can't run here (screenshots and app
+automation are denied). They are gathered from the UI1–UI20 and SM17
+handoffs, grouped by flow. Each item links back to the handoff with the
+details. A pass is about 20–30 minutes. Report anything that looks wrong;
+agents fix it and run the code checks, and you recheck.
+
+**Setup:**
+- **App:** a private Debug build. In Xcode, run **atlas → My Mac**; it builds
+  this checkout into `build/XcodePlay`.
+- **Disposable repositories:**
+  - `build/ReleaseAcceptance/claude-demo` and `codex-demo`, for tasks and
+    merges;
+  - `build/R1ManualFixtures/atlas-cleanup-demo`, for cleanup.
+- **Large repository:** cal.com or another one with many thousands of files,
+  for the large-repository checks.
+
+## First run and identity — [UI10](UI10_FIRST_RUN_HANDOFF.md), [UI5](UI5_IDENTITY_HANDOFF.md)
+
+- [ ] **With a fresh data folder (no projects):**
+  - the welcome shows three steps;
+  - Rescan works;
+  - Add Project… is enabled once connected.
+- [ ] **The app icon** in the Dock and Finder; **About Atlas**.
+- [ ] **Help menu:** Atlas Help, What the Map Understands and Third-Party
+  Notices each open.
+
+## Agents and starting tasks — [UI2/UI3](UI2_UI3_TOOLS_AND_START_HANDOFF.md), [UI20](UI20_COMPOSER_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md)
+
+- [ ] **The composer's agent menu** lists Claude Code and Codex. Send with
+  each.
+  - Codex 0.162.1 is refused until you decide; see "Waiting on the user" in
+    the worktable.
+- [ ] **Missing agent:** temporarily rename `claude`, then click Rescan. The
+  problem line names it, and Rescan clears it once it's restored.
+- [ ] **Composer keys:**
+  - Return sends;
+  - Shift-Return makes a new line;
+  - Tab moves focus out of the box.
+- [ ] **Text is kept:** type in the composer, switch the navigator to
+  Projects and back. The text is still there.
+- [ ] **More Options… → Run** starts the task and clears the composer.
+- [ ] **New Task:** Return and Run behave the same; the agent picker works.
+
+## Working with a task — [UI11](UI11_WORKFLOW_HANDOFF.md), [UI6](UI6_KEYBOARD_HANDOFF.md), [UI19](UI19_OFF_MAIN_HANDOFF.md), [UI17](UI17_IDLE_CHURN_HANDOFF.md)
+
+- [ ] **Text size:** ⌘= / ⌘+ and ⌘− with a terminal and a diff open.
+  - The size is kept after a relaunch.
+  - No stray cursor appears in an agent terminal.
+- [ ] **Smoothness:** while a task runs, the window stays smooth while
+  typing.
+- [ ] **Stop Task…** asks first.
+- [ ] **Removing tasks:** removing a finished, unmerged task asks first;
+  removing a merged one doesn't.
+- [ ] **Long output:** a long-running agent's terminal scrolls back through
+  its output, up to 5,000 lines.
+
+## Changes and merging — [UI11](UI11_WORKFLOW_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI17](UI17_IDLE_CHURN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
+
+- [ ] **A narrow Changes tab** (the default inspector width) shows a
+  scrollable file list above the preview.
+- [ ] **Uncommitted work:** Check Merge shows the commit guidance, with
+  separate wording for running and stopped tasks.
+- [ ] **Merge…:**
+  - Return confirms;
+  - a stopped task's sheet says "The task keeps its workspace";
+  - the sheet looks right in Light appearance.
+
+## The systems map — [UI13](UI13_MAP_POLISH_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [UI8](UI8_NAVIGATOR_HANDOFF.md), [SM17](SM17_MEASUREMENTS_HANDOFF.md)
+
+- [ ] **Navigation:**
+  - opening a system: double-click, the chevron, or Return after clicking
+    the card. Nothing is typed or started in the composer.
+  - going back: ⌘[, Back, breadcrumbs, and Back with nothing selected;
+  - View → Open Selected System and Fit Map.
+- [ ] **Header at 1120 × 720 with both side panes open:** the project name,
+  context menu and ⓘ stay visible, and the lens control shows icons.
+- [ ] **Outline, with VoiceOver on:**
+  - arrowing through it, including into an expanded system, leaves the map
+    and the list in place;
+  - Return opens the selected system;
+  - the compact lens icons read "Interactions" and "Dependencies".
+- [ ] **Inspector:**
+  - "Open …" fits the opened view;
+  - the expand and close buttons work, and so does Escape;
+  - evidence and "Show source" work.
+- [ ] **All Projects with three or more projects, zoomed out:** headers don't
+  cover cards. A failing project still shows its Retry.
+- [ ] **Navigator:** expanding a project lists its systems, and choosing one
+  focuses it.
+- [ ] **Compiler evidence:** attach and remove a Swift compiler export from
+  the ⓘ popover.
+- [ ] **Large repository:** the "Partial map" line shows. Pan and zoom stay
+  smooth, and Atlas's CPU use is low at idle.
+
+## Workspace Cleanup — [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [R1](R1_CLEANUP_HANDOFF.md)
+
+- [ ] **The list:** rows show the project, agent and status, plus "Removed"
+  for tasks removed from the task list.
+- [ ] **Explanations** read sensibly for:
+  - an eligible workspace;
+  - an unmerged one;
+  - one with `node_modules` or build output.
+
+  Technical details expands.
+- [ ] **Deleting:** an eligible disposable workspace is deleted after
+  confirmation. Refused ones keep their files.
+
+## Resilience — [UI7](UI7_RECONNECT_HANDOFF.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [UI19](UI19_OFF_MAIN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
+
+- [ ] **Reconnect:** quit the private app's `atlas-runtime` in Activity
+  Monitor, then click Reconnect. Tasks, the map and history come back.
+- [ ] **Missing folder:** rename a disposable project's folder. The header
+  and navigator say Atlas can't find it, with no Retry.
+- [ ] **Hidden window:** close or minimize the window during a task, then
+  reopen it. Changes are current within a few seconds.
+- [ ] **Adding bad folders:** a non-Git folder, then an empty repository.
+  Each gets a plain message.

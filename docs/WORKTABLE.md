@@ -111,8 +111,12 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - **Checks:** each change had a light fresh review, and the follow-ups
       were confirmed PASS. The full `verify.sh` passed on the batch
       (exit 0), and the private Debug build succeeds.
-  - **User-owned (pending):** the visual checks listed in each handoff.
-    Screenshots and app automation are denied here.
+  - **UI20: integrated `92e0fad`.** The composer is its own view, so a keystroke
+    redraws only it. This was the audit's last open item. Review PASS; the
+    Debug build succeeds.
+  - **User-owned (pending):** every visual check, gathered in
+    [UI_ACCEPTANCE_CHECKLIST.md](UI_ACCEPTANCE_CHECKLIST.md). Screenshots and
+    app automation are denied here.
   - **Next:** the release items: a final candidate, a full regression on it,
     and notarization (ask for the profile name). The Codex 0.162.1 decision
     is in "Waiting on the user".

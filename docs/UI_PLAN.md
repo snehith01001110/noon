@@ -133,8 +133,11 @@ majors and most minors were fixed in three reviewed changes, integrated at
 | UI18 | Legacy area graphs only on demand (no 5 s graph polling of every project, no file pages or attribution rebuilds); overlaps from change lists | [UI18](UI18_LEGACY_POLLING_HANDOFF.md) |
 | UI19 | Polled replies and terminal output decoded off the main actor; background reads paused while no window shows; 5,000-line scrollback | [UI19](UI19_OFF_MAIN_HANDOFF.md) |
 
-**Left for later (minor):** the composer's keystrokes still re-render the
-window's root view (audit #10).
+| UI20 | The composer is its own view with observed text: typing redraws only it, and its draft survives the Tasks list being hidden (audit #10), integrated at `92e0fad` | [UI20](UI20_COMPOSER_HANDOFF.md) |
+
+**For the user:** [UI_ACCEPTANCE_CHECKLIST.md](UI_ACCEPTANCE_CHECKLIST.md)
+gathers every pending visual check from UI1–UI20 and SM17 into one pass of
+about 20–30 minutes.
 
 **Known limit:** Workspace Cleanup refuses every workspace of a project that
 tracks symbolic links, such as the FastAPI template and ripgrep. That is the

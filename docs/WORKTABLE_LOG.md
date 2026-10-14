@@ -736,3 +736,6 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - The responsiveness audit found 5 majors and 5 minors; they were fixed
     except the composer re-render.
   - Reviews: PASS, with the follow-ups confirmed. `verify.sh` exit 0.
+- 2026-10-14 — UI20 integrated (merge `92e0fad`): the composer redraws alone
+  (review PASS). Added UI_ACCEPTANCE_CHECKLIST.md, which gathers all pending
+  user-owned visual checks.

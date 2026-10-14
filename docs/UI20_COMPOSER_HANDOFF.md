@@ -50,4 +50,4 @@ One light fresh review of `abdb9c9`: **PASS**, with no blockers or majors.
 **Its one-line note, applied:** the inbox's doc comment is moved back above
 `AttentionInboxView`.
 
-**Integrated:** merge `MERGE_UI20`.
+**Integrated:** merge `92e0fad`.
