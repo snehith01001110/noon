@@ -60,7 +60,8 @@ final class InspectionCoordinator: ObservableObject {
     /// per view); nil reads every project, as before.
     private var graphDemand: [String: Int]?
     /// Whether a window shows Atlas. While none does (closed, minimized or covered),
-    /// the background reads pause; activity, recovery and map status reads continue.
+    /// the background reads pause; the store's snapshot, activity, recovery and map
+    /// status reads continue.
     var isPresented: () -> Bool = { true }
     @Published private(set) var activity = ActivityTimeline()
     @Published private(set) var activityTargets: [Int64: ActivityTarget] = [:]
@@ -458,7 +459,9 @@ final class InspectionCoordinator: ObservableObject {
             for session in sessions.filter({ $0.projectID == id && eligibleSessionIDs.contains($0.id) }).sorted(by: { $0.id < $1.id }) {
                 schedule(.changes(session.id), projectID: id, priority: .background, interval: 3, now: now)
             }
-            if wantsGraph(id) { scheduleMembership(projectID: id, now: now) }
+            // File pages, attributions and activity targets feed only the legacy graph
+            // inspector, so on demand only the graph itself is read.
+            if graphDemand == nil { scheduleMembership(projectID: id, now: now) }
             if queue.pendingCount >= queue.maximumPending { projectCursor = (index + 1) % projectIDs.count; return }
         }
         projectCursor = (projectCursor + 1) % projectIDs.count
@@ -804,7 +807,7 @@ final class InspectionCoordinator: ObservableObject {
                     for session in sessions { overlaps[session, default: 0] += 1 }
                 }
             }
-            if !changes.isEmpty, wantsGraph(id) {
+            if !changes.isEmpty, graphDemand == nil {
                 if let graph = graphs[id]?.snapshot, let previous = attributionRevision[id], previous != graph.revision,
                    let old = attributions[id] {
                     var needed: Set<String> = []
@@ -833,7 +836,7 @@ final class InspectionCoordinator: ObservableObject {
 
     private func rebuildActivityTargets() {
         var next: [Int64: ActivityTarget] = [:]
-        for id in projectIDs where wantsGraph(id) {
+        for id in projectIDs where graphDemand == nil {
             let graph = graphs[id]?.snapshot
             let membership = memberships[id]
             let complete = graph != nil && membership?.revision == graph?.revision && graphs[id]?.error == nil

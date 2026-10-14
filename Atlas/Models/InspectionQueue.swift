@@ -95,8 +95,6 @@ struct RuntimeInspectionLoader: InspectionLoading {
     }
 }
 
-/// One app-wide admission queue. Cancellation never releases a slot while an RPC
-/// that ignores task cancellation is still executing in the runtime.
 /// A reply prepared off the main actor: its cache cost (three times its encoded size)
 /// and, for the reads polled every few seconds, its decoded value. Encoding and
 /// decoding a 2,000-file change list took about 11 ms on the main actor.
@@ -120,6 +118,8 @@ struct InspectionReply: Sendable {
     }
 }
 
+/// One app-wide admission queue. Cancellation never releases a slot while an RPC
+/// that ignores task cancellation is still executing in the runtime.
 @MainActor
 final class InspectionQueue {
     enum Priority: Int { case background, selected }

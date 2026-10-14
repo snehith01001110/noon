@@ -13,8 +13,8 @@ that only legacy views use.
 ## Result
 
 - **On demand** (`InspectionCoordinator(…, legacyGraphsOnDemand: true)`, the
-  app's mode): no legacy graph, file page, attribution or activity target is
-  read or built for a project unless a view asks for it.
+  app's mode): no legacy graph is read unless a view asks for it, and its
+  file pages, attributions and activity targets are never read or built.
   - **Who asks:**
     - New Task, while its fallback **Target areas** picker shows (when the
       project's systems map isn't loaded);
@@ -56,4 +56,15 @@ that only legacy views use.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `1f94254`: **PASS**, with no blockers or majors.
+- `GraphInspector` is confirmed unreachable.
+- No reachable view loses data.
+- The overlap count is equivalent to the old one.
+- Breaking `releaseGraph` makes the new harness case fail.
+
+**Its optional note, applied at the stack's tip:** a held demand restarted
+the legacy file pages, attributions and activity targets, which no reachable
+view reads. On demand, only the graph itself is now read; those run only in
+the earlier mode. The harness checks that no file pages are read on demand.
+
+**Integrated:** merge `MERGE_UI17_19`.

@@ -403,7 +403,23 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await settle(coordinator)
         let after = await loader.stats().history.filter { $0 == .graph("a") }.count
         try check(after == before, "a released graph kept being read")
-        print("PASS on-demand legacy graphs: none read until asked, overlaps from change lists, released demand stops reads")
+        let pages = await loader.stats().history
+        try check(!pages.contains(where: { if case .files = $0 { true } else { false } }), "on demand, a graph's file pages were read")
+        // With no window on screen, background reads pause and resume when one shows.
+        let sessions2 = try ["h0"].map { try session($0, project: "b") }
+        coordinator.isPresented = { false }
+        coordinator.update(projectIDs: ["a", "b"], sessions: sessions + sessions2)
+        try await settle(coordinator)
+        let hiddenBefore = await loader.stats().history.filter { $0 == .changes("h0") }.count
+        for _ in 0..<5 { coordinator.tick(now: Date().addingTimeInterval(1200)) }
+        try await settle(coordinator)
+        let hiddenAfter = await loader.stats().history.filter { $0 == .changes("h0") }.count
+        try check(hiddenAfter == hiddenBefore, "background changes were read with no window on screen")
+        coordinator.isPresented = { true }
+        coordinator.tick(now: Date().addingTimeInterval(1200)); try await settle(coordinator)
+        let resumed = await loader.stats().history
+        try check(resumed.contains(.changes("h0")), "background reads did not resume when a window showed")
+        print("PASS on-demand legacy graphs: none read until asked, overlaps from change lists, released demand stops reads; reads pause with no window")
     }
 
     @MainActor static func cacheFixtures() async throws {

@@ -22,8 +22,8 @@ the app does its work.
   minimized or fully covered), checked through `InspectionCoordinator.isPresented`:
   - the per-project changes, graph and map polls stop;
   - the selected file's diff also stops while the details pane is hidden;
-  - activity, recovery and map-status reads continue, so attention still
-    reaches the menu bar.
+  - the store's snapshot, activity, recovery and map-status reads continue,
+    so the menu bar's running-task count and merge polling continue too.
 - **Terminal scrollback** is 5,000 lines, down from 10,000: about 20 MiB per
   wide terminal instead of 41 MiB, kept for each running task. The runtime
   keeps 1 MiB of output per task for reattaching.
@@ -45,4 +45,17 @@ the app does its work.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `95186c8`: **PASS**, with no blockers or majors.
+- Ordering, generations, slots and error paths are unchanged.
+- Terminal pages stay serial.
+- `isPresented` excludes the menu bar and About panel.
+- Nothing is stranded while hidden.
+
+**Its notes, applied:**
+- the queue's doc comment is back on `InspectionQueue`;
+- `ARCHITECTURE.md` says 5,000 lines;
+- the handoff's continuing reads are worded exactly;
+- a harness case now checks that background reads pause with no window and
+  resume when one shows.
+
+CONFIRMATION_PENDING
