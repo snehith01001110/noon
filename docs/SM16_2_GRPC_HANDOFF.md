@@ -223,4 +223,4 @@ approach is conservative: a name reassigned anywhere in the package withholds
 calls through every field selected via that name. Online Boutique loses no
 true call.
 
-**Integrated:** merge `MERGE_SM16_2`.
+**Integrated:** merge `2008ec2`.

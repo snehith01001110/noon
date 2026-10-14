@@ -695,7 +695,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - **Review:** a light review (2 blockers, 4 majors) and confirmation rounds
     1 (one more major) and 2; round 2 was PASS.
   - Opus 5.5 / xhigh.
-- 2026-10-13 — SM16.2 implemented and integrated (merge `MERGE_SM16_2`).
+- 2026-10-13 — SM16.2 implemented and integrated (merge `2008ec2`).
   - **Built:** the Go gRPC chain, with the oracle written first: 3
     interfaces, 3 `serves` and 5 `calls` in Online Boutique.
   - **Review:** a light review (4 majors), then confirmation rounds 1 and 2
