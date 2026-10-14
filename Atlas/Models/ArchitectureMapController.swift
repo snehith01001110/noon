@@ -62,6 +62,19 @@ final class ArchitectureMapController: ObservableObject {
     }
 
     func projection(_ projectID: String) -> ArchitectureProjection? { projections[projectID] }
+
+    /// The systems of a project's overview, for the navigator (UI8), in the
+    /// overview's context and lens; computed once per publication and view.
+    private var overviewCache: [String: (key: String, cards: [ArchitectureCard])] = [:]
+    func overviewSystems(_ projectID: String) -> [ArchitectureCard] {
+        guard let projection = projections[projectID], let publication = publicationIDs[projectID] else { return [] }
+        let home = navigation[projectID]?.stack.first ?? ArchitectureSceneRequest()
+        let key = "\(publication)|\(home.contextID ?? "")|\(home.lens)"
+        if let cached = overviewCache[projectID], cached.key == key { return cached.cards }
+        let cards = projection.scene(ArchitectureSceneRequest(contextID: home.contextID, lens: home.lens)).cards
+        overviewCache[projectID] = (key, cards)
+        return cards
+    }
     func request(_ projectID: String) -> ArchitectureSceneRequest? { navigation[projectID]?.current }
 
     /// New publications (by project): rebuilds changed projections, reconciles each
@@ -85,7 +98,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
-            outlineRows[id] = nil; outlineTargets[id] = nil
+            outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
             Task { await layouts.forget(projectID: id) }
         }
@@ -235,6 +248,11 @@ final class ArchitectureMapController: ObservableObject {
                 if ancestor != request.focus { enter(projectID: projectID, entityID: ancestor); return true }
                 return false
             }
+        }
+        // Inside another system's focus scene, a system of the overview (picked in the
+        // navigator or Find) brings the overview back.
+        if request.focus != nil, overviewSystems(projectID).contains(where: { $0.entityID == entityID }) {
+            home(projectID: projectID); return true
         }
         return false
     }

@@ -4,12 +4,13 @@ import SwiftUI
 /// Native selectable text supports copying across hunks without thousands of views.
 struct DiffTextView: NSViewRepresentable {
     let text: String
+    var fontSize: CGFloat = 12
     let position: CGPoint
     let onScroll: (CGPoint) -> Void
 
     func makeNSView(context: Context) -> DiffScrollView { DiffScrollView() }
     func updateNSView(_ scroll: DiffScrollView, context: Context) {
-        scroll.configure(text: text, position: position, onScroll: onScroll)
+        scroll.configure(text: text, fontSize: fontSize, position: position, onScroll: onScroll)
     }
     static func dismantleNSView(_ scroll: DiffScrollView, coordinator: ()) {
         scroll.savePosition()
@@ -39,18 +40,20 @@ final class DiffScrollView: NSScrollView {
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func configure(text: String, position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
+    private var fontSize: CGFloat = 0
+    func configure(text: String, fontSize: CGFloat = 12, position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
         self.onScroll = onScroll
-        guard textView.string != text else { return }
+        guard textView.string != text || self.fontSize != fontSize else { return }
+        self.fontSize = fontSize
         desiredPosition = position; pendingRestore = true
         restoring = true
         let value = NSMutableAttributedString(string: text, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+            .font: NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular),
             .foregroundColor: NSColor(AtlasTheme.text)
         ])
         (text as NSString).enumerateSubstrings(in: NSRange(location: 0, length: value.length), options: .byLines) { line, range, _, _ in
             guard let line else { return }
-            let color: NSColor? = line.hasPrefix("+") ? NSColor(AtlasTheme.success) : line.hasPrefix("-") ? .systemRed : line.hasPrefix("@@") ? NSColor(AtlasTheme.blue) : nil
+            let color: NSColor? = line.hasPrefix("+") ? NSColor(AtlasTheme.success) : line.hasPrefix("-") ? NSColor(AtlasTheme.danger) : line.hasPrefix("@@") ? NSColor(AtlasTheme.blue) : nil
             if let color { value.addAttribute(.foregroundColor, value: color, range: range) }
         }
         textView.textStorage?.setAttributedString(value)

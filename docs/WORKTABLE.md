@@ -53,8 +53,24 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **User-owned (pending):**
     - the icon, About and the Help items;
     - a real launch with a second agent typing meanwhile.
-  - **Next:** UI2, tools check and Rescan. Its runtime part is on branch
-    `ui2-tools`.
+  - **The stack, unmerged and to be merged in this order once all its reviews
+    pass:**
+    1. `ui2-tools`: UI2 tools check and Rescan, plus UI3 one agent choice.
+       PASS.
+    2. `ui9-cleanup`: dead code. PASS.
+    3. `ui4-copy`: vocabulary and plain copy, plus the UI2 repairs. Both PASS.
+    4. `ui6-keyboard`: UI2 follow-ups, plus text size, menu Back and Fit,
+       themed sheets. UI6 in review.
+    5. `ui7-reconnect`: Reconnect, plus the UI4 repairs. UI7 in review; the
+       UI4 repairs PASS.
+    6. `ui10-first-run`: the welcome screen. In review.
+    7. `ui8-navigator`: map systems in the navigator. In review. This is the
+       tip; merging it into main brings the whole stack.
+  - **Next:**
+    - finish those reviews and repairs, then merge `ui8-navigator` (the tip)
+      into main;
+    - then the release items: a final candidate and a full regression;
+      notarization needs the user's profile name.
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
     Kubernetes with 31,435):
@@ -881,6 +897,13 @@ The user previously authorized the overnight continuation scaffold. On explicit 
 > Prepare Atlas's agreed public v1 for release: implement and independently review safe confirmed permanent cleanup, finish existing backend blockers, support Claude Code and Codex on Apple Silicon/current macOS, build and verify the signed/notarized direct-download candidate, pass the final backend/migration checks and obtain the user's manual UI acceptance. Preserve source/session/workspace identity and data safety; no automated UI testing, unrequested feature expansion, production interruption or publication without explicit instruction. Follow R1–R5 in docs/WORKTABLE.md and report concrete progress/blockers. Future macOS support is ongoing maintenance, not a claim of pre-verification.
 
 ## Waiting on the user
+
+**Codex 0.162.1 (October 14):** this Mac's Codex was updated to 0.162.1.
+Atlas's terminal contract accepts only exactly 0.160.0 and 0.162.0, so Codex
+can't start tasks from the composer or New Task. Atlas says so with the
+version, and a saved draft still runs it as a plain terminal. 0.162.1's help
+still lists `--no-daemon` and `[PROMPT]`. Decide whether to accept 0.162.1,
+and whether to accept compatible patch versions generally.
 
 Both systems-map plan reviews are delivered and the user answered the open product questions on October 12 (scope table): v1 waits for map Checkpoint C; the legacy editor is removed at SM13 (confirm at that ticket's start). The user frees disk before implementation. The release-only human/credential dependencies below remain.
 

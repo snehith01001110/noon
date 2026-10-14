@@ -210,6 +210,25 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         }
     }
 
+    /// A text size waiting to be applied. A hidden running terminal applies it when
+    /// shown, so its grid and its PTY change size together (SwiftTerm's font change
+    /// resizes the grid at once, and a hidden host never resizes the PTY).
+    private var requestedFontSize: CGFloat?
+    func setFontSize(_ size: CGFloat) {
+        guard !disposed else { return }
+        requestedFontSize = size
+        if host?.isVisibleHost == true || !state.isActive { applyRequestedFont() }
+    }
+    func applyRequestedFont() {
+        guard !disposed, let size = requestedFontSize else { return }
+        requestedFontSize = nil
+        guard terminalView.font.pointSize != size else { return }
+        terminalView.font = .monospacedSystemFont(ofSize: size, weight: .regular)
+        // SwiftTerm sizes the grid for the new font without its scroller; size the
+        // frame again so the grid fits the visible width.
+        terminalView.setFrameSize(terminalView.frame.size)
+    }
+
     func requestVisibleResize() {
         let size = terminalView.getTerminal()
         sizeChanged(source: terminalView, newCols: size.cols, newRows: size.rows)

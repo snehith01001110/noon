@@ -22,6 +22,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var integrationMergeAvailable = false
     private var architectureMapAvailable = false
     private var taskContextAvailable = false
+    private var toolsCheckAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -90,7 +91,7 @@ public final class RuntimeClient: @unchecked Sendable {
         // add common installation directories without invoking a login shell.
         var environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        environment["PATH"] = [environment["PATH"] ?? "/usr/bin:/bin", "\(home)/.local/bin", "\(home)/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin"].joined(separator: ":")
+        environment["PATH"] = RuntimeEnvironment.path(inherited: environment["PATH"], home: home)
         process.environment = environment
         try process.run()
         try? input.fileHandleForReading.close()
@@ -228,7 +229,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 if let launchKey {
                     guard !launchRequests.values.contains(launchKey) else {
-                        continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Agents when ready.", code: "pending")); return
+                        continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Tasks when ready.", code: "pending")); return
                     }
                     guard launchRequests.count < 2 else {
                         continuation.resume(throwing: RuntimeFailure("Two tasks are still starting. Wait for them before starting another; terminal controls remain available.")); return
@@ -284,7 +285,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if admittedInspection {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if launchKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Agents when ready, or Atlas will say why it couldn’t start.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready, or Atlas will say why it couldn’t start.", code: "local_timeout"))
                     } else if pollKey != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))
                     } else if admittedArchitecture {
@@ -329,6 +330,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 graphVersion = version
                 taskContextAvailable = false
+                toolsCheckAvailable = false
                 compilerEvidenceAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
@@ -346,6 +348,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
                     architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
+                    toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
                 }
                 continuation.resume()
@@ -409,6 +412,22 @@ public final class RuntimeClient: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: integrationPreflightAvailable) }
         }
+    }
+    /// Whether the connection is still open. A closed one's process has been
+    /// terminated or has exited.
+    public func isConnected() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: !closed) }
+        }
+    }
+    /// Apple's Git and the installed agents, checked again (UI2's Rescan). An older
+    /// runtime reports the agents only.
+    public func checkTools() async throws -> ToolsStatus? {
+        let available: Bool = await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: toolsCheckAvailable) }
+        }
+        guard available else { return nil }
+        return try await request("tools.check").decode(ToolsStatus.self)
     }
     /// Whether the runtime accepts selected systems with a task (SM12). Without
     /// it a task carries no systems; they are never turned into a scope.

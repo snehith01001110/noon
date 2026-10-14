@@ -12,7 +12,7 @@ Apple Silicon Macs. Claude Code and Codex use your separately installed tools
 and existing accounts; current Codex activity is shown through terminal/process
 status.
 
-Chats disappear when removed, and finished task history no longer prevents
+Tasks disappear when removed, and finished task history no longer prevents
 project removal. The task composer, click targets and map panning have been
 revised. The systems map replaced the old area map: Atlas lays systems out
 automatically, refreshes the map as files change, and dragging pans the view.
@@ -40,13 +40,17 @@ are not substitutes for this distribution check. Rust and the full Xcode IDE are
 to run the downloaded app. A working Apple Git installation is required: Atlas
 invokes `/usr/bin/git` for project and workspace operations. Xcode supplies these
 tools on development Macs; otherwise install Apple's Command Line Tools.
-Before adding a project, open Terminal and run `/usr/bin/git --version`. If macOS
-asks to install developer tools, complete the installation. You can also run
-`xcode-select --install` to request the tools through the system installer; see
+Atlas checks for Git and for Claude Code and Codex when it starts. When
+something is missing, the task composer and New Task say what to install:
+- **Install Command Line Tools** opens Apple's installer;
+- **Rescan** looks again after you install or update a tool, so you don't
+  have to restart Atlas.
+
+You can also run `xcode-select --install` yourself; see
 [Apple's installation instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools).
-After installation, verify `/usr/bin/git --version` succeeds and reopen Atlas.
-The release still needs clean-machine acceptance; this guide does not claim that
-missing-tool detection or provider rescanning is implemented.
+Atlas looks for agents in your PATH and in `~/.local/bin`, Homebrew, npm,
+nvm, Volta and bun folders, including when it is opened from the Finder. The
+release still needs a check on a clean Mac.
 
 Install and authenticate Claude Code or Codex separately using the provider's
 instructions. Atlas reuses the installed tools, account and permission settings;
@@ -81,7 +85,7 @@ Claude's supported hooks provide conservative activity observations; current
 Codex uses managed terminal/process status. A finished response does not establish
 that tests passed. Map connections represent bounded static source evidence.
 
-Removing a chat hides it while keeping internal history and workspace files.
+Removing a task hides it while keeping its history and workspace files.
 Projects with only inactive tasks can be removed without deleting their source.
 Use File → Workspace Cleanup to reclaim eligible stopped, clean, merged workspace
 files. Close external editors, terminals and other processes using that workspace
@@ -101,7 +105,7 @@ Help → Third-Party Notices lists the open-source components Atlas includes.
 
 Atlas stores project/session metadata, drafts, baselines, terminal output and
 operation records in local application data. Workspace files are local Git
-worktrees; they share the source repository's object store. Removing a chat or
+worktrees; they share the source repository's object store. Removing a task or
 project does not erase those records. Uninstalling the app bundle does not remove
 its application data, source repositories or retained workspaces.
 

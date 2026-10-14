@@ -82,6 +82,12 @@ struct AtlasWorkspaceActions {
     let focusDetails: () -> Void
     let restoreWorkspace: () -> Void
     let resetLayout: () -> Void
+    let canGoBack: Bool
+    let mapVisible: Bool
+    let mapBack: () -> Void
+    let fitMap: () -> Void
+    let changeTextSize: (Double) -> Void
+    let resetTextSize: () -> Void
 }
 
 private struct AtlasWorkspaceActionsKey: FocusedValueKey {
@@ -111,9 +117,20 @@ struct AtlasWorkspaceCommands: Commands {
             Button("Restore Workspace") { actions?.restoreWorkspace() }.disabled(actions == nil || actions?.focusMode == .workspace)
             Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
             Divider()
-            Button("Session Terminal") { actions?.showTerminal() }
+            Button("Back") { actions?.mapBack() }
+                .keyboardShortcut("[", modifiers: .command).disabled(actions?.canGoBack != true || actions?.mapVisible != true)
+            Button("Fit Map") { actions?.fitMap() }.disabled(actions?.mapVisible != true)
+            Divider()
+            // ⌘= here; ⌘+ (⌘⇧= or the keypad) through the delegate's key monitor.
+            Button("Bigger Text") { actions?.changeTextSize(1) }
+                .keyboardShortcut("=", modifiers: .command).disabled(actions == nil)
+            Button("Smaller Text") { actions?.changeTextSize(-1) }
+                .keyboardShortcut("-", modifiers: .command).disabled(actions == nil)
+            Button("Default Text Size") { actions?.resetTextSize() }.disabled(actions == nil)
+            Divider()
+            Button("Task Terminal") { actions?.showTerminal() }
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
-            Button("Session Changes") { actions?.showChanges() }
+            Button("Task Changes") { actions?.showChanges() }
                 .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
             Button("Attention Inbox") { actions?.showAttention() }
                 .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(actions == nil)
@@ -124,8 +141,6 @@ struct AtlasWorkspaceCommands: Commands {
             Divider()
             Button("Find in Workspace…") { actions?.find() }
                 .keyboardShortcut("f", modifiers: .command).disabled(actions == nil)
-            Button("Quick Open…") { actions?.find() }
-                .keyboardShortcut("p", modifiers: .command).disabled(actions == nil)
         }
     }
 }
@@ -135,7 +150,7 @@ private struct AtlasMenu: View {
     @EnvironmentObject private var store: AtlasStore
 
     var body: some View {
-        Text("Atlas · Local runtime")
+        Text("Atlas")
         Button("Open Atlas") {
             openWindow(id: "atlas")
             NSApp.activate(ignoringOtherApps: true)
@@ -143,7 +158,7 @@ private struct AtlasMenu: View {
         Button("Add Project…") { store.addProject() }
         Button("Workspace Cleanup…") { openWindow(id: "atlas"); store.showWorkspaceCleanup = true }
         Divider()
-        Text("\(store.activeSessionCount) active sessions")
+        Text("\(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks")")
         Button("Quit Atlas") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
@@ -152,14 +167,25 @@ private struct AtlasMenu: View {
 @MainActor
 final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var store: AtlasStore?
+    private var textSizeMonitor: Any?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Bigger Text also answers ⌘+ as typed (⌘⇧=, or the keypad +); the menu item
+        // can hold only one key equivalent.
+        textSizeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.shift, .numericPad, .function])
+            guard modifiers == .command, event.charactersIgnoringModifiers == "+" else { return event }
+            MainActor.assumeIsolated { self?.store?.changeTextSize(by: 1) }
+            return nil
+        }
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         if store.activeSessionCount > 0 {
             let alert = NSAlert()
-            alert.messageText = "Keep your sessions running?"
-            alert.informativeText = "Atlas has \(store.activeSessionCount) active \(store.activeSessionCount == 1 ? "session" : "sessions"). Stopping retains their workspaces."
+            alert.messageText = "Keep your tasks running?"
+            alert.informativeText = "Atlas has \(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces."
             alert.addButton(withTitle: "Keep Atlas Running")
-            alert.addButton(withTitle: "Stop Sessions and Quit")
+            alert.addButton(withTitle: "Stop Tasks and Quit")
             if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel }
         }
         Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate: true) }

@@ -105,7 +105,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -119,6 +119,7 @@ impl Server {
                 Ok(reply)
             }
             "providers" => Ok(json!(providers())),
+            "tools.check" => Ok(tools_check()),
             "project.architecture.refresh" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -602,7 +603,7 @@ impl Server {
                 s.draft_id.as_ref() == Some(draft_id)
                     && !matches!(s.state.as_str(), "failed" | "interrupted")
             }) {
-                bail!("This draft already has a session; open it in Agents");
+                bail!("This draft already has a task; open it from the Tasks list");
             }
         } else if let Some(context) = &p.requested_context {
             // Without a saved draft, a capture must match the map it was taken from.
@@ -1432,23 +1433,110 @@ fn executable(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
-fn providers() -> Vec<Value> {
+/// What Atlas needs from the Mac, checked without side effects: Apple's Git from
+/// the Command Line Tools, and the installed agents.
+fn tools_check() -> Value {
+    json!({"git": git_check(), "providers": providers()})
+}
+
+fn git_check() -> Value {
+    let deadline = || Instant::now() + Duration::from_secs(2);
+    // Without the Command Line Tools, `/usr/bin/git` is a shim that offers to
+    // install them; `xcode-select -p` reports the developer folder and never prompts.
+    // A developer folder left behind (for example by a macOS upgrade) has no Git.
+    let developer = crate::codex::probe(Path::new("/usr/bin/xcode-select"), &["-p"], deadline());
+    if !developer.is_some_and(|d| Path::new(d.trim()).join("usr/bin/git").is_file()) {
+        return json!({"available": false, "reason": "command_line_tools_missing"});
+    }
+    match crate::codex::probe(Path::new("/usr/bin/git"), &["--version"], deadline()) {
+        Some(version) => json!({"available": true, "version": version.trim()}),
+        // For example, an Xcode whose license was never accepted.
+        None => json!({"available": false, "reason": "git_unusable"}),
+    }
+}
+
+/// Where agents are installed, beyond PATH: an app opened from Finder gets only
+/// the system PATH, so the usual per-user and package-manager folders are added.
+fn search_paths() -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> =
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .filter(|p| p.is_absolute())
             .collect();
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
-        paths.extend([home.join(".local/bin"), home.join(".cargo/bin")]);
+        paths.extend(
+            [
+                ".local/bin",
+                ".cargo/bin",
+                ".npm-global/bin",
+                ".volta/bin",
+                ".bun/bin",
+            ]
+            .map(|p| home.join(p)),
+        );
+        // nvm keeps one folder per Node version; the newest first.
+        let mut versions: Vec<(Vec<u64>, PathBuf)> =
+            std::fs::read_dir(home.join(".nvm/versions/node"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|entry| {
+                    let name = entry.file_name().into_string().ok()?;
+                    let number = name
+                        .strip_prefix('v')?
+                        .split('.')
+                        .map(|part| part.parse().ok())
+                        .collect::<Option<Vec<u64>>>()?;
+                    Some((number, entry.path().join("bin")))
+                })
+                .collect();
+        versions.sort_by(|a, b| b.0.cmp(&a.0));
+        paths.extend(versions.into_iter().take(16).map(|(_, path)| path));
     }
     paths.extend([
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/opt/local/bin"),
         PathBuf::from("/usr/bin"),
         PathBuf::from("/bin"),
     ]);
+    paths
+}
+
+/// Why a found agent can't run from Atlas: its launcher is a script whose
+/// interpreter (`#!/usr/bin/env node`) is not on the PATH Atlas runs agents with,
+/// which sessions inherit. Reads only the first line.
+fn interpreter_problem(name: &str, program: &Path) -> Option<String> {
+    use std::io::Read;
+    let mut head = [0u8; 256];
+    let n = std::fs::File::open(program)
+        .and_then(|mut f| f.read(&mut head))
+        .ok()?;
+    let line = head[..n].split(|b| *b == b'\n').next()?;
+    let line = std::str::from_utf8(line.strip_prefix(b"#!")?).ok()?;
+    let mut words = line.split_whitespace();
+    let first = words.next()?;
+    let interpreter = if first.ends_with("/env") {
+        words.find(|w| !w.starts_with('-') && !w.contains('='))?
+    } else {
+        first
+    };
+    let found = if interpreter.contains('/') {
+        executable(Path::new(interpreter))
+    } else {
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+            .any(|dir| executable(&dir.join(interpreter)))
+    };
+    (!found).then(|| {
+        format!("{name} was found at {}, but it needs {interpreter}, which Atlas can’t find. Install {interpreter} (for example with Homebrew), or install {name} with its own installer, then click Rescan.", program.display())
+    })
+}
+
+fn providers() -> Vec<Value> {
+    let paths = search_paths();
     [("Claude Code","claude"),("Codex","codex"),("Gemini CLI","gemini"),("OpenCode","opencode"),("Shell","zsh")].iter().map(|(name,bin)|{
         let path=paths.iter().map(|p|p.join(bin)).find(|p|executable(p));
+        let mut problem = path.as_deref().and_then(|p| interpreter_problem(name, p));
         let codex = *name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::supported(p));
         let codex_terminal = codex || (*name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::terminal_supported_checked(p, || true)));
         let observed = (*name == "Claude Code" && path.is_some()) || codex;
@@ -1456,7 +1544,16 @@ fn providers() -> Vec<Value> {
         if observed { capabilities.extend(["initial_prompt","observed_attention"]); }
         if codex_terminal { capabilities.push("codex_terminal_v1"); if !observed { capabilities.push("initial_prompt"); } }
         if codex { capabilities.extend(["codex_hooks_v1","observed_tools","hook_trust_required"]); }
-        json!({"name":name,"program":path,"capabilities":capabilities,"structured_attention":observed,"resume":false})
+        if *name == "Codex" && problem.is_none() && !codex_terminal {
+            if let Some(program) = &path {
+                // Atlas accepts only the Codex versions it has checked.
+                let version = crate::codex::probe(program, &["--version"], Instant::now() + Duration::from_millis(450))
+                    .map(|v| v.trim().trim_start_matches("codex-cli ").to_owned())
+                    .filter(|v| !v.is_empty() && v.len() < 64);
+                problem = Some(format!("Codex {} isn’t a version Atlas has been checked with (0.160.0 or 0.162.0). A newer Codex needs an Atlas update; until then, save a draft to run it as a plain terminal.", version.as_deref().unwrap_or("on this Mac")));
+            }
+        }
+        json!({"name":name,"program":path,"capabilities":capabilities,"structured_attention":observed && problem.is_none(),"resume":false,"problem":problem})
     }).collect()
 }
 pub fn run() -> Result<()> {
@@ -1677,4 +1774,40 @@ pub fn run() -> Result<()> {
         std::thread::sleep(Duration::from_millis(5));
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tools_tests {
+    use super::*;
+
+    #[test]
+    fn a_launcher_whose_interpreter_is_missing_is_reported() {
+        let dir = std::env::temp_dir().join(format!("atlas-interpreter-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let write = |name: &str, text: &[u8]| {
+            let path = dir.join(name);
+            std::fs::write(&path, text).unwrap();
+            path
+        };
+        let missing = write(
+            "missing",
+            b"#!/usr/bin/env atlas-no-such-interpreter\nconsole.log(1)\n",
+        );
+        let problem = interpreter_problem("Claude Code", &missing).unwrap();
+        assert!(
+            problem.contains("atlas-no-such-interpreter") && problem.contains("Rescan"),
+            "{problem}"
+        );
+        assert!(interpreter_problem("X", &write("absolute", b"#!/bin/sh\necho\n")).is_none());
+        assert!(
+            interpreter_problem("X", &write("flags", b"#!/usr/bin/env -S sh -e\necho\n")).is_none()
+        );
+        assert!(
+            interpreter_problem("X", &write("assign", b"#!/usr/bin/env FOO=1 sh\necho\n"))
+                .is_none()
+        );
+        assert!(interpreter_problem("X", &write("gone", b"#!/opt/atlas-nowhere/node\n")).is_some());
+        assert!(interpreter_problem("X", &write("binary", b"\xcf\xfa\xed\xfe\x0c\x00")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

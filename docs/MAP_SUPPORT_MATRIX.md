@@ -31,7 +31,7 @@ guessed.
 | Text read | 1 MiB per file, 25 MiB in all: build and deployment files first, then source code, then everything else, each in path order | Unread files are counted. When any is a source, build or deployment file or YAML, the status line says **"Partial map"**. Images, fonts, data and lockfiles are only counted, under Map coverage (ⓘ). |
 | Files hashed | 16 MiB per file | Identified by size only, with a note. |
 | Analysis time | 120 s per run | The run fails, and the previous map stays. |
-| Layout | 5 s per view, 15 s at 500 nodes or more | Atlas's built-in layout is used, and labelled "Native layout". |
+| Layout | 5 s per view, 15 s at 500 nodes or more | Atlas's built-in layout is used, and labelled "Basic layout". |
 | Web import resolution | 2 million operations per run | Further references are omitted, with a note. |
 
 There is no persistent extraction cache in v1. Every run reads from scratch,

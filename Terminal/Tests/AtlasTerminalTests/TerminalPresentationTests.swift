@@ -394,6 +394,27 @@ struct TerminalPresentationTests {
         #expect(transport.sizes.count == 2)
     }
 
+    @Test func aTextSizeChangeWaitsForAHiddenRunningTerminalToBeShown() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "a", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 1 }
+        let shown = transport.sizes[0]
+        host.detach()
+        let grid = (value.terminalView.getTerminal().cols, value.terminalView.getTerminal().rows)
+        registry.fontSize = 20
+        try await Task.sleep(for: .milliseconds(150))
+        // Hidden and running: neither the grid nor the PTY changes.
+        #expect(value.terminalView.getTerminal().cols == grid.0 && value.terminalView.getTerminal().rows == grid.1)
+        #expect(transport.sizes.count == 1 && value.terminalView.font.pointSize != 20)
+        host.bind(value); host.needsLayout = true; host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 2 }
+        #expect(value.terminalView.font.pointSize == 20)
+        #expect(transport.sizes[1].0 < shown.0 && transport.sizes[1].0 == value.terminalView.getTerminal().cols)
+    }
+
     @Test func clientIdentitySeparatesSessionsAndStoppedCacheIsBounded() async throws {
         let first = FixtureTransport(); let second = FixtureTransport()
         let registry = TerminalRegistry(stoppedCacheLimit: 2); defer { registry.dispose() }

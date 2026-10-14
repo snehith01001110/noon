@@ -4,22 +4,6 @@ import AtlasTerminal
 import Combine
 import SwiftUI
 
-enum AtlasSection: String, CaseIterable, Identifiable {
-    case map = "Code map"
-    case agents = "Agents"
-    case changes = "Changes"
-    case plan = "Build plan"
-    var id: String { rawValue }
-    var icon: String {
-        switch self {
-        case .map: return "square.grid.2x2"
-        case .agents: return "terminal"
-        case .changes: return "arrow.triangle.branch"
-        case .plan: return "list.bullet.rectangle"
-        }
-    }
-}
-
 struct AtlasProject: Identifiable, Codable, Equatable {
     let id: UUID
     let name: String
@@ -30,44 +14,6 @@ struct AtlasProject: Identifiable, Codable, Equatable {
         id: UUID(uuidString: "A71A5000-0000-0000-0000-000000000001")!,
         name: "payments", path: "Example project", isDemo: true
     )
-}
-
-enum AgentState: String {
-    case working = "Working"
-    case attention = "Needs input"
-    case review = "Ready for review"
-    var color: Color {
-        switch self {
-        case .working: return AtlasTheme.accent
-        case .attention: return AtlasTheme.amber
-        case .review: return AtlasTheme.blue
-        }
-    }
-}
-
-struct AgentSession: Identifiable {
-    let id: String
-    let provider: String
-    let monogram: String
-    let task: String
-    let area: String
-    let state: AgentState
-    let detail: String
-    let workspace: String
-    let files: Int
-    let activity: [String]
-    let terminal: String
-}
-
-struct CodeArea: Identifiable {
-    let id: String
-    let name: String
-    let subtitle: String
-    let icon: String
-    let color: Color
-    let files: [String]
-    let fileCount: Int
-    let agentID: String?
 }
 
 struct TaskDraft: Identifiable, Codable {
@@ -87,11 +33,9 @@ struct TaskDraft: Identifiable, Codable {
 
 @MainActor
 final class AtlasStore: ObservableObject {
-    @Published var section: AtlasSection = .map
     @Published var selectedProjectID = AtlasProject.demo.id {
         didSet { workspace.focus(.project(selectedProjectID.uuidString.lowercased())) }
     }
-    @Published var selectedAgentID = "claude-demo"
     @Published var showNewTask = false
     @Published var showWorkspaceCleanup = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
@@ -123,6 +67,32 @@ final class AtlasStore: ObservableObject {
     private var recoveryObservation: AnyCancellable?
     var liveSessions: [SessionRecord] { workspace.sessions }
     @Published var providers: [ProviderDescriptor] = []
+    /// Apple's Git, from the runtime's tools check (nil from an older runtime).
+    @Published var git: GitStatus?
+    @Published var rescanning = false
+    /// The supported agent a new task starts with; remembered across launches.
+    @Published var preferredAgent = UserDefaults.standard.string(forKey: "atlas.preferredAgent.v1")
+        .flatMap { AgentLaunch.supported.contains($0) ? $0 : nil } ?? "Claude Code" {
+        didSet { UserDefaults.standard.set(preferredAgent, forKey: "atlas.preferredAgent.v1") }
+    }
+    var agentChoices: [AgentChoice] { AgentLaunch.choices(providers: providers, git: git) }
+    /// Terminal text size in points (the diff is one smaller); remembered.
+    @Published var terminalFontSize: Double = AtlasStore.storedFontSize() {
+        didSet {
+            UserDefaults.standard.set(terminalFontSize, forKey: "atlas.terminalFontSize.v1")
+            terminalRegistry.fontSize = CGFloat(terminalFontSize)
+        }
+    }
+    static let defaultFontSize = 13.0
+    private static func storedFontSize() -> Double {
+        let stored = UserDefaults.standard.double(forKey: "atlas.terminalFontSize.v1")
+        return stored == 0 ? defaultFontSize : min(24, max(10, stored))
+    }
+    func changeTextSize(by step: Double) { terminalFontSize = min(24, max(10, terminalFontSize + step)) }
+    /// Map commands from the menu bar, carried out by the canvas.
+    @Published var mapBackRequest = 0
+    @Published var mapFitRequest = 0
+    var taskAgent: AgentChoice { agentChoices.first { $0.name == preferredAgent } ?? agentChoices[0] }
     @Published private(set) var terminalFocusRequest: UInt64 = 0
     @Published private(set) var terminalFocusSessionID: String?
     func focusTerminal(sessionID: String) {
@@ -157,6 +127,7 @@ final class AtlasStore: ObservableObject {
 
     init() {
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
+        terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -167,39 +138,109 @@ final class AtlasStore: ObservableObject {
             self?.inspections.syncSelection()
             self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)
         }
+        connect(firstLaunch: true)
+    }
+
+    /// The data folder and runtime executable, resolved on the first launch.
+    private var runtimeLocation: (executable: URL, directory: URL)?
+    @Published private(set) var reconnecting = false
+    /// A connection attempt is running (the first launch or a reconnect).
+    @Published private(set) var connecting = false
+    /// The first snapshot after connecting has loaded the projects; before it, an
+    /// empty project list means "not known yet", not "no projects".
+    @Published private(set) var projectsLoaded = false
+
+    /// Starts the task service after it stopped (UI7). The runtime restores its own
+    /// projects, sessions and their history; nothing is stopped or created here,
+    /// and the window's layout and map stay as they are.
+    func reconnect() {
+        // Never while a connection is starting: that attempt may still succeed.
+        guard !runtimeReady, !shuttingDown, !reconnecting, !connecting else { return }
+        reconnecting = true; connecting = true; runtimeError = nil
+        polling?.cancel()
+        let previous = client
+        workspaceRecovery.disconnect()
+        Task {
+            // A connection that is still open keeps its runtime and running agents:
+            // never stop them to reconnect. A closed one's process is already gone.
+            let open = await previous?.isConnected() == true
+            guard !shuttingDown else { reconnecting = false; connecting = false; return }
+            if let previous, open {
+                connect(firstLaunch: false, reusing: previous)
+            } else {
+                client = nil
+                terminalRegistry.dispose()
+                connect(firstLaunch: false)
+            }
+        }
+    }
+
+    /// Each connection attempt's number: an attempt that is no longer the latest
+    /// (cancelled by a newer one) writes no shared state.
+    private var connectionGeneration = 0
+
+    private func connect(firstLaunch: Bool, reusing existing: RuntimeClient? = nil) {
+        connecting = true
+        connectionGeneration += 1
+        let generation = connectionGeneration
         polling = Task { [weak self] in
             guard let self else { return }
+            let current = { generation == self.connectionGeneration && !Task.isCancelled }
             do {
-                guard let executable = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
-                    throw RuntimeFailure("The bundled Atlas runtime is missing. Rebuild Atlas using Xcode.")
+                let executable: URL, directory: URL, importPreferences: Bool
+                if let location = runtimeLocation, !firstLaunch {
+                    (executable, directory, importPreferences) = (location.executable, location.directory, false)
+                } else {
+                    guard let bundled = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
+                        throw RuntimeFailure("Atlas is missing a part it needs to run tasks. Reinstall Atlas from the download.")
+                    }
+                    let configuration = try AtlasLaunchConfiguration.resolve(
+                        bundleIdentifier: Bundle.main.bundleIdentifier,
+                        environment: ProcessInfo.processInfo.environment,
+                        applicationSupportDirectory: {
+                            try FileManager.default.url(for: .applicationSupportDirectory,
+                                in: .userDomainMask, appropriateFor: nil, create: true)
+                        })
+                    (executable, directory, importPreferences) = (bundled, configuration.dataDirectory, configuration.importsLegacyPreferences)
+                    runtimeLocation = (bundled, directory)
+                    let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
+                        navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
+                        navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
+                        detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
+                    workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
+                    architectureMap.configure(dataDirectory: directory)
+                    if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
+                        selectedProjectID = projectID
+                    }
                 }
-                let configuration = try AtlasLaunchConfiguration.resolve(
-                    bundleIdentifier: Bundle.main.bundleIdentifier,
-                    environment: ProcessInfo.processInfo.environment,
-                    applicationSupportDirectory: {
-                        try FileManager.default.url(for: .applicationSupportDirectory,
-                            in: .userDomainMask, appropriateFor: nil, create: true)
-                    })
-                let directory = configuration.dataDirectory
-                let importPreferences = configuration.importsLegacyPreferences
-                let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
-                    navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
-                    navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
-                    detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
-                workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
-                architectureMap.configure(dataDirectory: directory)
-                if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
-                    selectedProjectID = projectID
+                // After a stop, the previous process may take a moment to release the data folder.
+                var attempt = 0
+                var client: RuntimeClient! = existing
+                while client == nil {
+                    let candidate = try RuntimeClient(executable: executable, dataDirectory: directory)
+                    do { try await candidate.handshake(); client = candidate }
+                    catch {
+                        attempt += 1
+                        // A stopped runtime can take a few seconds to release the folder.
+                        guard !firstLaunch, attempt < 7, current() else { throw error }
+                        try await Task.sleep(for: .seconds(1))
+                    }
                 }
-                let client = try RuntimeClient(executable: executable, dataDirectory: directory)
+                // A superseded attempt leaves everything to the newer one; a runtime it
+                // started itself is released (and so terminated), a reused one kept.
+                guard current() else { return }
                 self.client = client
-                try await client.handshake()
-                self.providers = try await client.request("providers").decode([ProviderDescriptor].self)
+                try await self.loadTools(client)
+                guard current() else { return }
                 do { if importPreferences { try await self.importLegacy(using: client) } }
                 catch { self.runtimeError = error.localizedDescription }
-                self.mergeAvailable = await client.supportsIntegrationMerge()
-                self.taskContextAvailable = await client.supportsTaskContext()
+                let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
+                guard current() else { return }
+                self.mergeAvailable = merge
+                self.taskContextAvailable = context
                 self.runtimeReady = true
+                self.connecting = false
+                self.reconnecting = false
                 self.autoMapped.removeAll()
                 self.inspections.start(client: client)
                 self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
@@ -213,17 +254,21 @@ final class AtlasStore: ObservableObject {
                     do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
                     try await Task.sleep(for: .seconds(1))
                 }
-            } catch is CancellationError { self.workspaceRecovery.disconnect() }
-            catch {
+            } catch is CancellationError {
+                guard generation == self.connectionGeneration else { return }
+                self.workspaceRecovery.disconnect(); self.connecting = false
+            } catch {
+                guard generation == self.connectionGeneration else { return }
                 self.workspaceRecovery.disconnect()
+                self.connecting = false
+                self.reconnecting = false
                 if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
             }
         }
     }
 
+
     var selectedProject: AtlasProject { projects.first { $0.id == selectedProjectID } ?? .demo }
-    var sessions: [AgentSession] { selectedProject.isDemo ? Self.demoSessions : [] }
-    var selectedAgent: AgentSession? { sessions.first { $0.id == selectedAgentID } }
     var projectDrafts: [TaskDraft] {
         drafts.filter { draft in
             draft.projectID == selectedProjectID && WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: liveSessions)
@@ -238,10 +283,6 @@ final class AtlasStore: ObservableObject {
 
     func projectName(for session: SessionRecord) -> String {
         projects.first { $0.id == UUID(uuidString: session.projectID) }?.name ?? "Unavailable project"
-    }
-    func selectAgent(_ id: String) {
-        selectedProjectID = AtlasProject.demo.id; selectedAgentID = id
-        workspace.select(.none)
     }
     func selectLiveSession(_ session: SessionRecord) {
         selectedLiveSessionID = session.id
@@ -265,6 +306,7 @@ final class AtlasStore: ObservableObject {
         }
         projectsNeedingConfirmation = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
         projects = [.demo] + records
+        projectsLoaded = true
         drafts = savedDrafts
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
@@ -386,7 +428,11 @@ final class AtlasStore: ObservableObject {
         }
     }
     func addProject() {
-        guard runtimeReady else { runtimeError = "The runtime is not connected."; return }
+        guard runtimeReady else {
+            runtimeError = connecting ? "Atlas isn’t connected to its task service yet."
+                : "Atlas isn’t connected to its task service. Click Reconnect, then try again."
+            return
+        }
         let panel = NSOpenPanel()
         panel.title = "Add a Git project to Atlas"
         panel.message = "Choose a local Git repository with an initial commit."
@@ -396,7 +442,6 @@ final class AtlasStore: ObservableObject {
         perform { client in
             let result = try await client.request("project.add", params: .object(["path": .string(url.path)]))
             if let value = result["id"].string, let id = UUID(uuidString: value) { self.selectedProjectID = id }
-            self.section = .agents
         }
     }
     func confirmProjectFolder(_ projectID: UUID) {
@@ -448,13 +493,40 @@ final class AtlasStore: ObservableObject {
             let params = try await self.draftParams(id: UUID().uuidString.lowercased(), projectID: projectID, title: title, provider: provider,
                                                     scope: requestedScope, context: requestedContext, client: client)
             _ = try await client.request("draft.save", params: .object(params))
-            self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
+            self.showNewTask = false; self.workspace.showTasks()
         }
     }
-    func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
-                       requestedContext: ArchitectureTaskContext? = nil, onStarted: (() -> Void)? = nil) {
+    /// Apple's Git and the installed agents. An older runtime reports agents only.
+    private func loadTools(_ client: RuntimeClient) async throws {
+        if let tools = try await client.checkTools() {
+            providers = tools.providers; git = tools.git
+        } else {
+            providers = try await client.request("providers").decode([ProviderDescriptor].self); git = nil
+        }
+    }
+    /// Looks for Git and the agents again, after the user installs or updates one.
+    func rescanTools() {
+        guard runtimeReady, let client, !rescanning else { return }
+        rescanning = true
+        Task {
+            defer { rescanning = false }
+            do { try await loadTools(client) } catch { runtimeError = error.localizedDescription }
+        }
+    }
+    /// Opens Apple's installer for the Command Line Tools, which provide Git.
+    func installCommandLineTools() {
+        let installer = Process()
+        installer.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+        installer.arguments = ["--install"]
+        do { try installer.run() } catch { runtimeError = "Couldn’t open Apple’s installer: \(error.localizedDescription)" }
+    }
+    /// Starts a task with a supported agent (Claude Code or Codex): saves its draft,
+    /// then launches it in an isolated workspace with the agent's launch mode.
+    func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
+                 requestedContext: ArchitectureTaskContext? = nil, onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
-        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, let program = providers.first(where: { $0.name == "Claude Code" })?.program else { return }
+        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo,
+              agent.available, let program = agent.program, let mode = agent.mode else { return }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             try requestedScope?.validate(projectID: destination.uuidString.lowercased())
@@ -464,26 +536,26 @@ final class AtlasStore: ObservableObject {
         // The same submission keeps its IDs until it starts or definitively fails, so
         // repeating it while a slow launch is pending cannot start a second agent: the
         // client refuses it, and once the launch lands the runtime returns that session.
-        let submission = [projectID, title, Self.canonical(requestedScope), Self.canonical(requestedContext)].joined(separator: "\u{1F}")
+        let submission = [projectID, agent.name, title, Self.canonical(requestedScope), Self.canonical(requestedContext)].joined(separator: "\u{1F}")
         let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
         perform { client in
           do {
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
-            let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: "Claude Code",
+            let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: agent.name,
                                                    scope: requestedScope, context: requestedContext, client: client)
             _ = try await client.request("draft.save", params: .object(draft))
             var start: [String: JSONValue] = [
                 "id": .string(sessionID), "project_id": .string(projectID), "draft_id": .string(draftID),
-                "title": .string(title), "provider": .string("Claude Code"), "program": .string(program),
-                "args": .array([]), "integration": .string("claude_hooks"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
+                "title": .string(title), "provider": .string(agent.name), "program": .string(program),
+                "args": .array([]), "integration": .string(mode.rawValue), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
             ]
             // The launch carries exactly what the draft saved.
             if let context = draft["requested_context"] { start["requested_context"] = context }
             let result = try await client.request("session.start", params: .object(start))
             self.launchIDs[submission] = nil
-            self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
+            self.showNewTask = false; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
           } catch {
@@ -492,7 +564,7 @@ final class AtlasStore: ObservableObject {
           }
         }
     }
-    /// Draft and session IDs per pending Claude submission (see `runClaudeTask`).
+    /// Draft and session IDs per pending submission (see `runTask`).
     private var launchIDs: [String: (String, String)] = [:]
     private static func canonical<T: Encodable>(_ value: T?) -> String {
         guard let value else { return "" }
@@ -538,7 +610,7 @@ final class AtlasStore: ObservableObject {
             if let context = draft.requestedContext { start["requested_context"] = try JSONValue.encode(context) }
             let result = try await client.request("session.start", params: .object(start))
             self.selectedLiveSessionID = result["id"].string
-            self.section = .agents; self.workspace.showTasks()
+            self.workspace.showTasks()
             onStarted?()
         }
     }
@@ -549,8 +621,8 @@ final class AtlasStore: ObservableObject {
         guard runtimeReady, !busy else { return }
         if session.state.isActive {
             let alert = NSAlert()
-            alert.messageText = "Stop and remove this session?"
-            alert.informativeText = "“\(session.title)” still has a live process. Only this session will stop. It will disappear from your chats. Its workspace files and changes will stay on disk."
+            alert.messageText = "Stop and remove this task?"
+            alert.informativeText = "“\(session.title)” still has a live process. Only this task will stop. It will disappear from your task list. Its workspace files and changes will stay on disk."
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
@@ -595,37 +667,4 @@ final class AtlasStore: ObservableObject {
             NSWorkspace.shared.open(url)
         }
     }
-
-    static let demoSessions: [AgentSession] = [
-        AgentSession(id: "claude-demo", provider: "Claude Code", monogram: "C",
-                     task: "Fix duplicate payment retries", area: "Payments", state: .attention,
-                     detail: "Should a retry reuse the original idempotency key?", workspace: "fix/payment-retries",
-                     files: 3, activity: ["Read billing/retry.py", "Edited billing/stripe.py", "Asked for your input"],
-                     terminal: "$ claude\n› Fix duplicate payment retries\n\nRead billing/retry.py\nRead billing/stripe.py\n\n? Should a retry reuse the original\n  idempotency key?\n\nWaiting for your response…"),
-        AgentSession(id: "codex-demo", provider: "Codex", monogram: "O",
-                     task: "Validate webhook signatures", area: "API", state: .working,
-                     detail: "Running webhook tests", workspace: "fix/webhook-signatures",
-                     files: 2, activity: ["Read api/webhooks.py", "Added a regression test", "Running pytest tests/test_webhooks.py"],
-                     terminal: "$ pytest tests/test_webhooks.py\n\ncollected 12 items\n\ntests/test_webhooks.py ........\n\nRunning tests…"),
-        AgentSession(id: "gemini-demo", provider: "Gemini CLI", monogram: "G",
-                     task: "Cover expired session tokens", area: "Accounts", state: .review,
-                     detail: "Changes ready for your review", workspace: "test/expired-tokens",
-                     files: 2, activity: ["Read auth/session.py", "Updated tests/test_session.py", "8 tests passed"],
-                     terminal: "$ pytest tests/test_session.py\n\ncollected 8 items\ntests/test_session.py ........\n\n8 passed in 0.42s\n\nReady for review.")
-    ]
-
-    static let areas: [CodeArea] = [
-        CodeArea(id: "payments", name: "Payments", subtitle: "Charges, retries & billing", icon: "creditcard",
-                 color: AtlasTheme.amber, files: ["billing/retry.py", "billing/stripe.py", "tests/test_retry.py"], fileCount: 14, agentID: "claude-demo"),
-        CodeArea(id: "api", name: "API", subtitle: "Routes & webhooks", icon: "arrow.left.arrow.right",
-                 color: AtlasTheme.accent, files: ["api/routes.py", "api/webhooks.py", "api/schemas.py"], fileCount: 9, agentID: "codex-demo"),
-        CodeArea(id: "accounts", name: "Accounts", subtitle: "Identity & sessions", icon: "person.crop.circle",
-                 color: AtlasTheme.blue, files: ["auth/session.py", "auth/tokens.py", "tests/test_session.py"], fileCount: 11, agentID: "gemini-demo"),
-        CodeArea(id: "data", name: "Data", subtitle: "Models & persistence", icon: "externaldrive",
-                 color: AtlasTheme.purple, files: ["db/models.py", "db/connection.py", "db/migrations/"], fileCount: 8, agentID: nil),
-        CodeArea(id: "interface", name: "Interface", subtitle: "Screens & components", icon: "rectangle.on.rectangle",
-                 color: AtlasTheme.blue, files: ["app/dashboard.tsx", "app/checkout.tsx", "ui/components/"], fileCount: 18, agentID: nil),
-        CodeArea(id: "shared", name: "Shared", subtitle: "Infrastructure & utilities", icon: "square.stack.3d.up",
-                 color: AtlasTheme.muted, files: ["utils/logger.py", "config/settings.py", "scripts/check.sh"], fileCount: 7, agentID: nil)
-    ]
 }

@@ -1,38 +1,6 @@
 import AtlasCore
 import SwiftUI
 
-/// Legacy navigation remains available while the graph shell is assembled.
-/// The inspector is the single owner of visible terminal/review content.
-struct LiveChangesView: View {
-    @EnvironmentObject private var store: AtlasStore
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Workspace reviews").font(.system(size: 24, weight: .semibold))
-            Text("Choose a session to review its exact starting commit.").font(.caption).foregroundStyle(AtlasTheme.muted)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(store.liveSessions) { session in
-                        Button {
-                            store.selectLiveSession(session)
-                            store.workspace.setDetailTab(.changes, sessionID: session.id)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(session.title).font(.headline)
-                                Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
-                                    .font(.caption).foregroundStyle(AtlasTheme.muted)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(16).atlasPanel()
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
-            if store.liveSessions.isEmpty {
-                EmptyState(icon: "arrow.triangle.branch", title: "Run a task to review its changes",
-                           detail: "Each agent workspace gets its own review. Start a task from Agents.")
-            }
-        }.padding(24)
-    }
-}
-
 /// Every request and rendered value is keyed by the explicit session and opaque file ID.
 struct SessionChangesContent: View {
     @EnvironmentObject private var store: AtlasStore
@@ -146,7 +114,7 @@ struct SessionChangesContent: View {
                     Spacer()
                 } else {
                     let key = ReviewFileKey(sessionID: sessionID, fileID: diff.fileID)
-                    DiffTextView(text: diff.patch, position: review.scrollPosition(for: key), onScroll: { review.setScrollPosition($0, for: key) })
+                    DiffTextView(text: diff.patch, fontSize: CGFloat(store.terminalFontSize - 1), position: review.scrollPosition(for: key), onScroll: { review.setScrollPosition($0, for: key) })
                         .id(key)
                 }
             } else if snapshot.diffError == nil || snapshot.requestedFileID != file?.id {
@@ -188,11 +156,11 @@ private struct IntegrationCheckSection: View {
                 }
                 Spacer(minLength: 0)
                 if snapshot.integrationChecking { ProgressView().controlSize(.small).accessibilityLabel("Checking merge") }
-                Button(check == nil ? "Check merge" : "Check again", systemImage: "arrow.triangle.merge") {
+                Button(check == nil ? "Check Merge" : "Check Again", systemImage: "arrow.triangle.merge") {
                     store.inspections.checkIntegration(sessionID: sessionID)
                 }
                 .disabled(snapshot.integrationChecking || attempt?.state.isPending == true)
-                .help("Read-only: checks whether this session's committed work merges into the project's current branch. Nothing is merged or changed.")
+                .help("Read-only: checks whether this task’s committed work merges into the project's current branch. Nothing is merged or changed.")
                 if let mergeable = mergeableCheck {
                     Button("Merge…", systemImage: "arrow.triangle.merge") { confirming = mergeable }
                         .help("Review and confirm a merge commit on \(mergeable.targetName ?? "the target branch").")
@@ -200,7 +168,7 @@ private struct IntegrationCheckSection: View {
             }
             if let check {
                 if check.sourceMoved(workspaceHead: snapshot.changes?.headCommit, observedAt: snapshot.changes?.observedAt) {
-                    Label("The session branch has moved since this check. Check again.", systemImage: "arrow.clockwise")
+                    Label("The task’s branch has moved since this check. Check again.", systemImage: "arrow.clockwise")
                         .foregroundStyle(AtlasTheme.amber)
                 }
                 ForEach(check.notes, id: \.self) { note in
@@ -226,7 +194,7 @@ private struct IntegrationCheckSection: View {
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled).id(provenance(check))
             }
             if overlappingFiles > 0 {
-                Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another session · potential overlap, not a confirmed conflict",
+                Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another task · potential overlap, not a confirmed conflict",
                       systemImage: "square.on.square").foregroundStyle(AtlasTheme.muted)
             }
             if let attempt { MergeAttemptView(attempt: attempt) }
@@ -237,7 +205,7 @@ private struct IntegrationCheckSection: View {
         .font(.caption)
         .padding(10).background(AtlasTheme.raised.opacity(0.5)).clipShape(RoundedRectangle(cornerRadius: 6))
         .sheet(item: $confirming) { check in
-            MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This session",
+            MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This task",
                                    overlappingFiles: overlappingFiles) { skipHooks in
                 store.merge(check: check, skipHooks: skipHooks)
             }
@@ -345,17 +313,17 @@ private struct MergeConfirmationSheet: View {
             }.font(.system(.caption, design: .monospaced))
             VStack(alignment: .leading, spacing: 6) {
                 Label("Creates a merge commit on \(target). Nothing is pushed.", systemImage: "arrow.triangle.merge")
-                Label("Only these commits merge; later agent commits are not included. The session keeps running and keeps its workspace.", systemImage: "info.circle")
+                Label("Only these commits merge; later agent commits are not included. The task keeps running and keeps its workspace.", systemImage: "info.circle")
                 ForEach(check.notes, id: \.self) { Label($0, systemImage: "info.circle") }
                 if overlappingFiles > 0 {
-                    Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another session (potential overlap).", systemImage: "square.on.square")
+                    Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another task (potential overlap).", systemImage: "square.on.square")
                 }
             }.font(.caption).foregroundStyle(AtlasTheme.muted)
             Toggle("Skip hooks", isOn: $skipHooks)
             Text(skipHooks
                  ? "Adds --no-verify: skips pre-merge-commit and commit-msg. prepare-commit-msg, post-merge and reference-transaction still run."
                  : "Runs this repository's merge hooks (pre-merge-commit, prepare-commit-msg, commit-msg, post-merge, reference-transaction), as your own git merge would. Hooks can take up to 5 minutes; if one fails, Atlas aborts the merge and shows its output.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

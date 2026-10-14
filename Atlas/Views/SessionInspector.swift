@@ -21,7 +21,7 @@ struct SessionInspector: View {
                     }
                     Spacer(minLength: 0)
                     Button { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) } label: { Image(systemName: "folder") }
-                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open session workspace").help("Open this session’s workspace in Finder")
+                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open task workspace").help("Open this task’s workspace in Finder")
                     controls(session)
                     Button {
                         store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded)
@@ -29,9 +29,9 @@ struct SessionInspector: View {
                         Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                     }.buttonStyle(AtlasIconButtonStyle())
                         .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                        .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus session details (⌘⇧Return)")
+                        .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus task details (⌘⇧Return)")
                     Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide session details").help("Hide details (⌘⇧W)")
+                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide task details").help("Hide details (⌘⇧W)")
                 }.padding(16)
                 HStack {
                     SessionActivityButton(session: session).id(session.id)
@@ -45,7 +45,7 @@ struct SessionInspector: View {
                     }
                     Spacer()
                 }.padding(.horizontal, 16).padding(.bottom, 8)
-                Picker("Session detail", selection: Binding(get: { tab }, set: { value in
+                Picker("Task detail", selection: Binding(get: { tab }, set: { value in
                     if value == .terminal { store.focusTerminal(sessionID: sessionID) }
                     else { store.workspace.setDetailTab(value, sessionID: sessionID) }
                 })) {
@@ -66,19 +66,17 @@ struct SessionInspector: View {
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil)
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(12).background(AtlasTheme.background)
-                    } else { ProgressView("Connecting to the runtime…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                     HStack {
                         Label(session.branch, systemImage: "arrow.triangle.branch").lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
-                        Button("Open workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
-                            .buttonStyle(.plain).foregroundStyle(AtlasTheme.blue)
                     }.font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).padding(10)
                         .help(session.integration == "claude_hooks" || session.integration == "codex_hooks" ? "Answer questions and approvals in the terminal." : "This terminal reports process state; agent progress is not observed.")
                 } else {
                     SessionChangesContent(sessionID: sessionID, review: store.sessionReviews).id(sessionID)
                 }
             } else {
-                EmptyState(icon: "terminal", title: "Session unavailable", detail: "Choose a session from the Agents sidebar.")
+                EmptyState(icon: "terminal", title: "Task unavailable", detail: "Choose a task from the Tasks list.")
             }
         }.background(AtlasTheme.sidebar)
     }
@@ -86,17 +84,17 @@ struct SessionInspector: View {
     private func controls(_ session: SessionRecord) -> some View {
         Menu {
             Text(session.branch)
-            Button("Open workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
+            Button("Open Workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
             if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: sessionID) } }
             if session.state.isActive {
                 Divider()
                 Button("Interrupt") { store.control("session.interrupt", id: sessionID) }.disabled(session.state != .running)
-                Button("Stop session", role: .destructive) { store.control("session.stop", id: sessionID) }
+                Button("Stop Task", role: .destructive) { store.control("session.stop", id: sessionID) }
             }
             Divider()
-            Button(session.state.isActive ? "Stop and remove chat…" : "Remove chat", role: .destructive) { store.removeSession(session) }
+            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
         } label: { Image(systemName: "ellipsis.circle") }
-            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Session actions")
+            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Task actions")
     }
 }
 
@@ -122,8 +120,8 @@ private struct SessionWorkspaceRecoveryButton: View {
         }
             .buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.muted)
             .disabled(!recovery.available || snapshot.busy)
-            .help(recovery.available ? "Inspect this stopped session’s workspace without changing files"
-                  : "Workspace inspection is unavailable with this runtime")
+            .help(recovery.available ? "Inspect this stopped task’s workspace without changing files"
+                  : "This copy of Atlas can’t inspect workspaces. Reinstall Atlas from the download.")
             .popover(isPresented: $showingInspection, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Workspace inspection").font(.headline)
@@ -139,13 +137,13 @@ private struct SessionWorkspaceRecoveryButton: View {
                         Text(report.kind.rawValue.capitalized).font(.subheadline.weight(.semibold))
                         Text(report.message).font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let outcome = snapshot.outcome { Text(outcome).font(.caption).foregroundStyle(.secondary) }
+                    if let outcome = snapshot.outcome { Text(outcome).font(.caption).foregroundStyle(AtlasTheme.muted) }
                     if let error = snapshot.error {
                         Text(error).font(.caption).foregroundStyle(AtlasTheme.amber)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
-                    Text("Current evidence only. Files and session history are retained.")
-                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Current evidence only. Files and task history are kept.")
+                        .font(.caption).foregroundStyle(AtlasTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 300)
                     if let action = recovery.suggestedAction(sessionID: session.id) {
@@ -170,8 +168,8 @@ private struct SessionWorkspaceRecoveryButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
                     Text(captured.explanation).font(.body).fixedSize(horizontal: false, vertical: true)
-                    Text("No provider will start and no files will be removed. Your workspace files, branch and session history will be retained.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Text("No provider will start and no files will be removed. Your workspace files, branch and task history will be kept.")
+                        .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Spacer()
                         Button("Cancel") { recovery.cancelConfirmation() }.keyboardShortcut(.cancelAction)
@@ -203,7 +201,7 @@ private struct SessionActivityButton: View {
         Button { showingActivity.toggle() } label: {
             Label("Recent observations", systemImage: activity.notices.isEmpty ? "clock" : "exclamationmark.circle")
         }.buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.muted)
-            .help("Inspect observed provider and Git activity for this session")
+            .help("Inspect the agent’s observed activity and Git changes for this task")
             .popover(isPresented: $showingActivity, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Recent observations").font(.headline)
@@ -212,11 +210,11 @@ private struct SessionActivityButton: View {
                     Text(activity.gitStatusSummary).font(.caption)
                     Text(activity.gitCommandSummary).font(.caption)
                     Text("Retained history only. Git file transitions do not describe the whole worktree. Changes compares with the task’s starting commit.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(AtlasTheme.muted)
                     ForEach(activity.notices, id: \.self) { Text($0).font(.caption).foregroundStyle(AtlasTheme.amber) }
                     Divider()
                     if activity.rows.isEmpty {
-                        Text("No provider or Git observations retained.").font(.caption).foregroundStyle(.secondary)
+                        Text("No provider or Git observations retained.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 12) {
@@ -226,10 +224,10 @@ private struct SessionActivityButton: View {
                                             Text(row.title).font(.caption).fixedSize(horizontal: false, vertical: true)
                                             Spacer(minLength: 6)
                                             Text(Date(timeIntervalSince1970: Double(row.at) / 1000), style: .time)
-                                                .font(.caption2).foregroundStyle(.secondary)
+                                                .font(.caption2).foregroundStyle(AtlasTheme.muted)
                                         }
                                         if let detail = row.detail {
-                                            Text(detail).font(.caption2).foregroundStyle(.secondary)
+                                            Text(detail).font(.caption2).foregroundStyle(AtlasTheme.muted)
                                                 .lineLimit(3).help(detail).textSelection(.enabled)
                                         }
                                     }
@@ -256,14 +254,14 @@ private struct RequestedScopeButton: View {
             .popover(isPresented: $showing) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Requested areas").font(.headline)
-                    Text("Context saved when the task was created. File access is unrestricted.").font(.caption).foregroundStyle(.secondary)
+                    Text("Context saved when the task was created. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     let missing = scope.missingAreaIDs(in: store.inspections.graphs[session.projectID]?.snapshot)
                     ForEach(scope.areas) { area in
                         Label(area.name + (missing.contains(area.id) ? " · unavailable in current map" : ""), systemImage: "scope").font(.caption)
                     }
                     if let prompt = session.effectivePrompt {
                         DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled) }.frame(maxHeight: 120) }
-                    } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(.secondary) }
+                    } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                     Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
                 }.padding(16).frame(width: 340)
             }

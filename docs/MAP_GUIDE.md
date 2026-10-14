@@ -54,7 +54,7 @@ coverage with a reason.
 | More than 25 MiB of text, or files over 1 MiB | Atlas reads build and deployment files first, then source code, then everything else. When files the map uses go unread, the map says **"Partial map"**, and Map coverage says how many. Unread images, fonts and data don't make a map partial. |
 | Files over 16 MiB | Identified by size only, not read. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. |
-| A view too large to lay out in a few seconds | Atlas's built-in layout is used, labelled "Native layout". |
+| A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |
 
 Symbolic links are never followed, and only the repository's own ignore rules
 apply. Your global Git excludes don't hide files from the map.

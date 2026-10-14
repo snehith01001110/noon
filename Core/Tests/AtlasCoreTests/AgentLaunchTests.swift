@@ -1,0 +1,62 @@
+import Foundation
+import Testing
+@testable import AtlasCore
+
+private func providers(_ json: String) throws -> [ProviderDescriptor] {
+    try JSONDecoder().decode([ProviderDescriptor].self, from: Data(json.utf8))
+}
+
+private let installed = """
+[{"name":"Claude Code","program":"/u/.local/bin/claude","capabilities":["terminal","initial_prompt"],"structured_attention":true,"resume":false},
+ {"name":"Codex","program":"/opt/homebrew/bin/codex","capabilities":["terminal","codex_terminal_v1","initial_prompt"],"structured_attention":false,"resume":false},
+ {"name":"Shell","program":"/bin/zsh","capabilities":["terminal"],"structured_attention":false,"resume":false}]
+"""
+
+@Test func supportedAgentsGetTheirLaunchModes() throws {
+    let choices = AgentLaunch.choices(providers: try providers(installed), git: GitStatus(available: true, version: "git version 2.54.0"))
+    #expect(choices.map(\.name) == ["Claude Code", "Codex"])
+    #expect(choices[0].mode == .claudeHooks && choices[0].available)
+    #expect(choices[1].mode == .codexTerminal && choices[1].available)
+    #expect(choices[1].summary.contains("Answer approvals in its terminal"))
+    let hooks = try providers(installed.replacingOccurrences(of: "\"codex_terminal_v1\"", with: "\"codex_hooks_v1\",\"codex_terminal_v1\""))
+    #expect(AgentLaunch.choices(providers: hooks, git: nil)[1].mode == .codexHooks)
+}
+
+@Test func missingOrUnsupportedAgentsSayWhatToDo() throws {
+    let missing = try providers(#"[{"name":"Claude Code","program":null,"capabilities":["terminal"],"structured_attention":false,"resume":false}]"#)
+    let choices = AgentLaunch.choices(providers: missing, git: nil)
+    #expect(!choices[0].available && choices[0].problem!.contains("Claude Code wasn’t found") && choices[0].problem!.contains("Rescan"))
+    #expect(!choices[1].available && choices[1].problem!.contains("Codex wasn’t found"))
+    let old = try providers(#"[{"name":"Codex","program":"/opt/codex","capabilities":["terminal"],"structured_attention":false,"resume":false}]"#)
+    let codex = AgentLaunch.choices(providers: old, git: nil)[1]
+    #expect(!codex.available && codex.mode == nil && codex.problem!.contains("needs an Atlas update"))
+}
+
+@Test func missingGitBlocksEveryAgentWithTheRightFix() throws {
+    let tools = GitStatus(available: false, reason: "command_line_tools_missing")
+    let choices = AgentLaunch.choices(providers: try providers(installed), git: tools)
+    #expect(choices.allSatisfy { !$0.available && $0.problem!.contains("Command Line Tools") })
+    #expect(AgentLaunch.needsCommandLineTools(tools))
+    let license = GitStatus(available: false, reason: "git_unusable")
+    #expect(AgentLaunch.gitProblem(license)!.contains("open it once") && !AgentLaunch.needsCommandLineTools(license))
+    #expect(AgentLaunch.gitProblem(GitStatus(available: true)) == nil && AgentLaunch.gitProblem(nil) == nil)
+    let decoded = try JSONDecoder().decode(ToolsStatus.self, from: Data(#"{"git":{"available":true,"version":"git version 2.54.0 (Apple Git-157)"},"providers":[]}"#.utf8))
+    #expect(decoded.git.available && decoded.git.version?.contains("Apple Git") == true)
+}
+
+@Test func theRuntimesReasonNamesWhatIsWrong() throws {
+    let refused = try providers(#"[{"name":"Codex","program":"/opt/codex","capabilities":["terminal"],"structured_attention":false,"resume":false,"problem":"Codex 0.162.1 isn’t a version Atlas has been checked with (0.160.0 or 0.162.0)."}]"#)
+    #expect(AgentLaunch.choices(providers: refused, git: nil)[1].problem!.contains("0.162.1"))
+    let script = try providers(#"[{"name":"Claude Code","program":"/u/.nvm/claude","capabilities":["terminal","initial_prompt"],"structured_attention":false,"resume":false,"problem":"Claude Code was found at /u/.nvm/claude, but it needs node."}]"#)
+    let claude = AgentLaunch.choices(providers: script, git: nil)[0]
+    #expect(!claude.available && claude.mode == nil && claude.problem!.contains("needs node"))
+}
+
+@Test func theServicesPathAddsUserFoldersAndTheNewestNode() {
+    let home = "/Users/u"
+    let present: Set<String> = ["\(home)/.local/bin", "\(home)/.volta/bin", "\(home)/.nvm/versions/node/v22.11.0/bin", "\(home)/.nvm/versions/node/v9.2.1/bin"]
+    let path = RuntimeEnvironment.path(inherited: "/usr/bin:/bin", home: home, exists: present.contains,
+                                       list: { _ in ["v9.2.1", "v22.11.0", "system", "v20.1"] })
+    #expect(path == "/usr/bin:/bin:\(home)/.local/bin:\(home)/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:\(home)/.volta/bin:\(home)/.nvm/versions/node/v22.11.0/bin:/opt/local/bin")
+    #expect(RuntimeEnvironment.path(inherited: nil, home: home, exists: { _ in false }, list: { _ in [] }) == "/usr/bin:/bin:\(home)/.local/bin:\(home)/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin")
+}

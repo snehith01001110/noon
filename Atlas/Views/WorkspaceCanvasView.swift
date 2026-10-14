@@ -98,6 +98,8 @@ struct WorkspaceCanvasView: View {
         return nil
     }
 
+    /// The first-run welcome: connected, projects loaded, and none added yet.
+    private var showingWelcome: Bool { store.runtimeReady && store.projectsLoaded && store.projects.allSatisfy(\.isDemo) }
     var body: some View {
         HStack(spacing: 0) {
             canvas
@@ -127,6 +129,8 @@ struct WorkspaceCanvasView: View {
                         context.stroke(attachment, with: .color(AtlasTheme.accent.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
+                // The welcome scrolls; the map's gesture surface would take its scroll events.
+                if !showingWelcome {
                 CanvasInputSurface(onPan: { delta in setViewport(viewport.panned(by: delta)) },
                                    onZoom: { factor, cursor in setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) },
                                    onClick: { point in click(point, blocks: blocks) },
@@ -134,6 +138,7 @@ struct WorkspaceCanvasView: View {
                                    onActivate: { enterSelected() },
                                    onBack: { back() },
                                    onFit: { fit() })
+                }
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
                         ForEach(laidOut.scene.cards, id: \.nodeID) { card in
@@ -193,19 +198,28 @@ struct WorkspaceCanvasView: View {
                         ArchitectureAgentBadge(badge: badge).fixedSize().offset(x: point.x - 120, y: point.y + 6).frame(width: 120, alignment: .trailing)
                     }
                 }
-                if store.projects.filter({ !$0.isDemo }).isEmpty {
-                    EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its systems and start a task.", actionTitle: "Add project…", action: store.addProject)
-                } else if !store.runtimeReady {
-                    VStack { Text("Runtime unavailable").foregroundStyle(AtlasTheme.amber) }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if !store.inspections.architectureAvailable {
+                if !store.runtimeReady {
+                    VStack(spacing: 10) {
+                        if store.connecting {
+                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Atlas’s task service…").foregroundStyle(AtlasTheme.muted) }
+                        } else {
+                            Text("Atlas isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)
+                            Button("Reconnect") { store.reconnect() }
+                        }
+                    }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if showingWelcome {
+                    ScrollView { FirstRunView().padding(.vertical, 40) }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if store.projectsLoaded, !store.inspections.architectureAvailable {
                     VStack(spacing: 8) {
-                        Label("This runtime can’t build systems maps", systemImage: "map").font(.headline)
-                        Text("Update Atlas to map your projects.").foregroundStyle(AtlasTheme.muted)
+                        Label("This copy of Atlas can’t map projects", systemImage: "map").font(.headline)
+                        Text("Reinstall Atlas from the download to map your projects.").foregroundStyle(AtlasTheme.muted)
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .coordinateSpace(name: "atlasGraphCanvas")
             .clipped()
+            .onChange(of: store.mapBackRequest) { _, _ in back() }
+            .onChange(of: store.mapFitRequest) { _, _ in fit() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
@@ -582,4 +596,79 @@ struct RelationshipFilterMenu: View {
 /// Native symbols describe source grouping, never inferred architecture.
 extension GraphArea {
     var mapSymbol: String { kind == .logical ? "square.stack.3d.up" : "folder" }
+}
+
+/// The first screen, before any project is added (UI10): what Atlas needs, and
+/// how to start.
+struct FirstRunView: View {
+    @EnvironmentObject private var store: AtlasStore
+    private var toolsReady: Bool { store.runtimeReady && store.git?.available != false && store.agentChoices.contains(where: \.available) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Welcome to Atlas").font(.system(size: 24, weight: .semibold))
+                Text("Atlas runs the coding agents you install on your projects, each task in its own workspace, and keeps a live map of every project’s systems.")
+                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            step(1, "Check your tools", done: toolsReady) { tools }
+            step(2, "Add a Git project", done: false) {
+                Text("Choose a folder that is a Git repository with at least one commit. Your working files aren’t touched until you merge a task’s changes.")
+                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                Button("Add Project…") { store.addProject() }.buttonStyle(.borderedProminent).disabled(!store.runtimeReady)
+            }
+            step(3, "Start a task", done: false) {
+                Text("Click New Task (⌘N), write your instructions and press Return. Answer the agent’s questions in its terminal, review its changes, and merge when you’re happy.")
+                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(28).frame(maxWidth: 540, alignment: .leading)
+        .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.line))
+        .frame(maxWidth: .infinity)
+    }
+
+    // Shown only while connected (see `showingWelcome`).
+    @ViewBuilder private var tools: some View {
+        do {
+            toolRow("Git", ready: store.git?.available != false,
+                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked by this version of Atlas")
+            ForEach(store.agentChoices) { choice in
+                toolRow(choice.name, ready: choice.available, detail: choice.available ? "Ready" : (choice.problem ?? ""))
+            }
+            Text("You need Git and at least one agent. Install and sign in to agents with their makers’ instructions.")
+                .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if AgentLaunch.needsCommandLineTools(store.git) {
+                    Button("Install Command Line Tools") { store.installCommandLineTools() }
+                }
+                Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }.disabled(store.rescanning)
+            }.controlSize(.small)
+        }
+    }
+
+    private func toolRow(_ name: String, ready: Bool, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(ready ? AtlasTheme.success : AtlasTheme.amber)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).fontWeight(.medium)
+                Text(detail).font(.caption).foregroundStyle(ready ? AtlasTheme.muted : AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+            }
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func step<Content: View>(_ number: Int, _ title: String, done: Bool, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                Circle().fill(done ? AtlasTheme.success.opacity(0.2) : AtlasTheme.raised).frame(width: 26, height: 26)
+                if done { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(AtlasTheme.success) }
+                else { Text("\(number)").font(.system(size: 13, weight: .semibold)) }
+            }.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                content()
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Step \(number): \(title)\(done ? ", done" : "")")
+    }
 }

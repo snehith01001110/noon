@@ -1,4 +1,5 @@
 import AtlasCore
+import CoreGraphics
 
 @MainActor
 public final class TerminalRegistry {
@@ -8,6 +9,10 @@ public final class TerminalRegistry {
     private var visits: UInt64 = 0
     private let stoppedCacheLimit: Int
     public var onError: @MainActor (String) -> Void = { _ in }
+    /// The terminals' text size; every presentation, existing and new, uses it.
+    public var fontSize: CGFloat = 13 {
+        didSet { for entry in entries.values { entry.presentation.setFontSize(fontSize) } }
+    }
 
     public init(stoppedCacheLimit: Int = 4) { self.stoppedCacheLimit = max(0, stoppedCacheLimit) }
     public var presentationCount: Int { entries.count }
@@ -27,6 +32,7 @@ public final class TerminalRegistry {
         let value = TerminalPresentation(sessionID: sessionID, state: state, transport: transport,
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
+        if fontSize != 13 { value.setFontSize(fontSize) }
         entries[key] = Entry(presentation: value, lastVisit: visits)
         trimStopped(protecting: key)
         return value

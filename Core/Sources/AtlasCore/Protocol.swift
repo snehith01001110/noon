@@ -324,7 +324,10 @@ public struct IntegrationAttempt: Decodable, Identifiable, Sendable, Equatable {
 public struct ProviderDescriptor: Decodable, Identifiable, Sendable {
     public var id: String { name }
     public let name: String; public let program: String?; public let capabilities: [String]; public let structuredAttention: Bool; public let resume: Bool
-    enum CodingKeys: String, CodingKey { case name, program, capabilities, resume; case structuredAttention = "structured_attention" }
+    /// Why a found agent can't start a task (UI2): an interpreter that isn't
+    /// available, or a version Atlas hasn't checked. Absent from older runtimes.
+    public let problem: String?
+    enum CodingKeys: String, CodingKey { case name, program, capabilities, resume, problem; case structuredAttention = "structured_attention" }
 }
 public struct OutputPage: Decodable, Sendable {
     public struct Chunk: Decodable, Sendable { public let seq: Int64; public let data: String }
