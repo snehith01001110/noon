@@ -1,28 +1,6 @@
 import SwiftUI
 import AtlasCore
 
-struct LiveSessionsView: View {
-    @EnvironmentObject private var store: AtlasStore
-    var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            ForEach(store.projectSessions) { session in
-                Button { store.selectedLiveSessionID = session.id } label: {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 5) {
-                            Text(session.title).font(.headline)
-                            Text("\(session.provider) · \(session.statusLabel)\(session.exitCode.map { " · exit \($0)" } ?? "")")
-                                .font(.caption).foregroundStyle(AtlasTheme.muted)
-                        }
-                        Spacer()
-                        if session.attention { Image(systemName: "exclamationmark.circle").foregroundStyle(AtlasTheme.amber) }
-                        Image(systemName: "terminal")
-                    }.padding(16).atlasPanel()
-                }.buttonStyle(.plain)
-            }
-        }
-    }
-}
-
 struct LaunchSessionView: View {
     @EnvironmentObject private var store: AtlasStore
     @Environment(\.dismiss) private var dismiss

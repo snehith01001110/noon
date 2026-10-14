@@ -1,39 +1,6 @@
 import AtlasCore
 import SwiftUI
 
-/// Legacy navigation remains available while the graph shell is assembled.
-/// The inspector is the single owner of visible terminal/review content.
-struct LiveChangesView: View {
-    @EnvironmentObject private var store: AtlasStore
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Workspace reviews").font(.system(size: 24, weight: .semibold))
-            Text("Choose a session to review its exact starting commit.").font(.caption).foregroundStyle(AtlasTheme.muted)
-            ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(store.liveSessions) { session in
-                        Button {
-                            store.selectLiveSession(session)
-                            store.workspace.setDetailTab(.changes, sessionID: session.id)
-                        } label: {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text(session.title).font(.headline)
-                                Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
-                                    .font(.caption).foregroundStyle(AtlasTheme.muted)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(16).atlasPanel()
-                        }.buttonStyle(.plain)
-                    }
-                }
-            }
-            if store.liveSessions.isEmpty {
-                EmptyState(icon: "arrow.triangle.branch", title: "Run a task to review its changes",
-                           detail: "Each agent workspace gets its own review. Start a task from Agents.")
-            }
-        }.padding(24)
-    }
-}
-
-/// Every request and rendered value is keyed by the explicit session and opaque file ID.
 struct SessionChangesContent: View {
     @EnvironmentObject private var store: AtlasStore
     let sessionID: String

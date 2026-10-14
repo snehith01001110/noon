@@ -4,22 +4,6 @@ import AtlasTerminal
 import Combine
 import SwiftUI
 
-enum AtlasSection: String, CaseIterable, Identifiable {
-    case map = "Code map"
-    case agents = "Agents"
-    case changes = "Changes"
-    case plan = "Build plan"
-    var id: String { rawValue }
-    var icon: String {
-        switch self {
-        case .map: return "square.grid.2x2"
-        case .agents: return "terminal"
-        case .changes: return "arrow.triangle.branch"
-        case .plan: return "list.bullet.rectangle"
-        }
-    }
-}
-
 struct AtlasProject: Identifiable, Codable, Equatable {
     let id: UUID
     let name: String
@@ -30,44 +14,6 @@ struct AtlasProject: Identifiable, Codable, Equatable {
         id: UUID(uuidString: "A71A5000-0000-0000-0000-000000000001")!,
         name: "payments", path: "Example project", isDemo: true
     )
-}
-
-enum AgentState: String {
-    case working = "Working"
-    case attention = "Needs input"
-    case review = "Ready for review"
-    var color: Color {
-        switch self {
-        case .working: return AtlasTheme.accent
-        case .attention: return AtlasTheme.amber
-        case .review: return AtlasTheme.blue
-        }
-    }
-}
-
-struct AgentSession: Identifiable {
-    let id: String
-    let provider: String
-    let monogram: String
-    let task: String
-    let area: String
-    let state: AgentState
-    let detail: String
-    let workspace: String
-    let files: Int
-    let activity: [String]
-    let terminal: String
-}
-
-struct CodeArea: Identifiable {
-    let id: String
-    let name: String
-    let subtitle: String
-    let icon: String
-    let color: Color
-    let files: [String]
-    let fileCount: Int
-    let agentID: String?
 }
 
 struct TaskDraft: Identifiable, Codable {
@@ -87,11 +33,9 @@ struct TaskDraft: Identifiable, Codable {
 
 @MainActor
 final class AtlasStore: ObservableObject {
-    @Published var section: AtlasSection = .map
     @Published var selectedProjectID = AtlasProject.demo.id {
         didSet { workspace.focus(.project(selectedProjectID.uuidString.lowercased())) }
     }
-    @Published var selectedAgentID = "claude-demo"
     @Published var showNewTask = false
     @Published var showWorkspaceCleanup = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
@@ -231,8 +175,6 @@ final class AtlasStore: ObservableObject {
     }
 
     var selectedProject: AtlasProject { projects.first { $0.id == selectedProjectID } ?? .demo }
-    var sessions: [AgentSession] { selectedProject.isDemo ? Self.demoSessions : [] }
-    var selectedAgent: AgentSession? { sessions.first { $0.id == selectedAgentID } }
     var projectDrafts: [TaskDraft] {
         drafts.filter { draft in
             draft.projectID == selectedProjectID && WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: liveSessions)
@@ -247,10 +189,6 @@ final class AtlasStore: ObservableObject {
 
     func projectName(for session: SessionRecord) -> String {
         projects.first { $0.id == UUID(uuidString: session.projectID) }?.name ?? "Unavailable project"
-    }
-    func selectAgent(_ id: String) {
-        selectedProjectID = AtlasProject.demo.id; selectedAgentID = id
-        workspace.select(.none)
     }
     func selectLiveSession(_ session: SessionRecord) {
         selectedLiveSessionID = session.id
@@ -405,7 +343,6 @@ final class AtlasStore: ObservableObject {
         perform { client in
             let result = try await client.request("project.add", params: .object(["path": .string(url.path)]))
             if let value = result["id"].string, let id = UUID(uuidString: value) { self.selectedProjectID = id }
-            self.section = .agents
         }
     }
     func confirmProjectFolder(_ projectID: UUID) {
@@ -457,7 +394,7 @@ final class AtlasStore: ObservableObject {
             let params = try await self.draftParams(id: UUID().uuidString.lowercased(), projectID: projectID, title: title, provider: provider,
                                                     scope: requestedScope, context: requestedContext, client: client)
             _ = try await client.request("draft.save", params: .object(params))
-            self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
+            self.showNewTask = false; self.workspace.showTasks()
         }
     }
     /// Apple's Git and the installed agents. An older runtime reports agents only.
@@ -519,7 +456,7 @@ final class AtlasStore: ObservableObject {
             if let context = draft["requested_context"] { start["requested_context"] = context }
             let result = try await client.request("session.start", params: .object(start))
             self.launchIDs[submission] = nil
-            self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
+            self.showNewTask = false; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
           } catch {
@@ -574,7 +511,7 @@ final class AtlasStore: ObservableObject {
             if let context = draft.requestedContext { start["requested_context"] = try JSONValue.encode(context) }
             let result = try await client.request("session.start", params: .object(start))
             self.selectedLiveSessionID = result["id"].string
-            self.section = .agents; self.workspace.showTasks()
+            self.workspace.showTasks()
             onStarted?()
         }
     }
@@ -631,37 +568,4 @@ final class AtlasStore: ObservableObject {
             NSWorkspace.shared.open(url)
         }
     }
-
-    static let demoSessions: [AgentSession] = [
-        AgentSession(id: "claude-demo", provider: "Claude Code", monogram: "C",
-                     task: "Fix duplicate payment retries", area: "Payments", state: .attention,
-                     detail: "Should a retry reuse the original idempotency key?", workspace: "fix/payment-retries",
-                     files: 3, activity: ["Read billing/retry.py", "Edited billing/stripe.py", "Asked for your input"],
-                     terminal: "$ claude\n› Fix duplicate payment retries\n\nRead billing/retry.py\nRead billing/stripe.py\n\n? Should a retry reuse the original\n  idempotency key?\n\nWaiting for your response…"),
-        AgentSession(id: "codex-demo", provider: "Codex", monogram: "O",
-                     task: "Validate webhook signatures", area: "API", state: .working,
-                     detail: "Running webhook tests", workspace: "fix/webhook-signatures",
-                     files: 2, activity: ["Read api/webhooks.py", "Added a regression test", "Running pytest tests/test_webhooks.py"],
-                     terminal: "$ pytest tests/test_webhooks.py\n\ncollected 12 items\n\ntests/test_webhooks.py ........\n\nRunning tests…"),
-        AgentSession(id: "gemini-demo", provider: "Gemini CLI", monogram: "G",
-                     task: "Cover expired session tokens", area: "Accounts", state: .review,
-                     detail: "Changes ready for your review", workspace: "test/expired-tokens",
-                     files: 2, activity: ["Read auth/session.py", "Updated tests/test_session.py", "8 tests passed"],
-                     terminal: "$ pytest tests/test_session.py\n\ncollected 8 items\ntests/test_session.py ........\n\n8 passed in 0.42s\n\nReady for review.")
-    ]
-
-    static let areas: [CodeArea] = [
-        CodeArea(id: "payments", name: "Payments", subtitle: "Charges, retries & billing", icon: "creditcard",
-                 color: AtlasTheme.amber, files: ["billing/retry.py", "billing/stripe.py", "tests/test_retry.py"], fileCount: 14, agentID: "claude-demo"),
-        CodeArea(id: "api", name: "API", subtitle: "Routes & webhooks", icon: "arrow.left.arrow.right",
-                 color: AtlasTheme.accent, files: ["api/routes.py", "api/webhooks.py", "api/schemas.py"], fileCount: 9, agentID: "codex-demo"),
-        CodeArea(id: "accounts", name: "Accounts", subtitle: "Identity & sessions", icon: "person.crop.circle",
-                 color: AtlasTheme.blue, files: ["auth/session.py", "auth/tokens.py", "tests/test_session.py"], fileCount: 11, agentID: "gemini-demo"),
-        CodeArea(id: "data", name: "Data", subtitle: "Models & persistence", icon: "externaldrive",
-                 color: AtlasTheme.purple, files: ["db/models.py", "db/connection.py", "db/migrations/"], fileCount: 8, agentID: nil),
-        CodeArea(id: "interface", name: "Interface", subtitle: "Screens & components", icon: "rectangle.on.rectangle",
-                 color: AtlasTheme.blue, files: ["app/dashboard.tsx", "app/checkout.tsx", "ui/components/"], fileCount: 18, agentID: nil),
-        CodeArea(id: "shared", name: "Shared", subtitle: "Infrastructure & utilities", icon: "square.stack.3d.up",
-                 color: AtlasTheme.muted, files: ["utils/logger.py", "config/settings.py", "scripts/check.sh"], fileCount: 7, agentID: nil)
-    ]
 }
