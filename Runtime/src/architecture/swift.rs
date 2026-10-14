@@ -852,6 +852,12 @@ impl Xcode {
     /// Local Swift package products a target uses, and target dependencies.
     pub(super) fn references(&self, b: &mut Builder, swiftpm: &SwiftPm) {
         for project in &self.projects {
+            // A project whose context the cap refused has no targets (`targets`
+            // skipped it), and nothing may occur in a context that isn't declared.
+            let context = xcode_context(&project.path);
+            if !b.out.contexts.iter().any(|c| c.id == context) {
+                continue;
+            }
             let root = project.plist["rootObject"].as_str().unwrap_or("");
             let local: BTreeMap<&str, Vec<u8>> =
                 Project::list(&project.object(root)["packageReferences"])
@@ -1031,4 +1037,83 @@ mod remote_tests {
             "version not read"
         );
     }
+}
+
+#[cfg(test)]
+mod context_cap_tests {
+    use super::*;
+    use crate::architecture::inventory::{Entry, Inventory, Kind, Stats};
+
+    #[test]
+    fn a_project_whose_context_the_cap_refused_declares_no_remote_packages() {
+        let path = b"Demo/Demo.xcodeproj/project.pbxproj".to_vec();
+        let inventory = Inventory {
+            entries: vec![Entry {
+                path: path.clone(),
+                kind: Kind::Regular {
+                    digest: [0; 32],
+                    size: PBX.len() as u64,
+                    executable: false,
+                    oversized: false,
+                },
+            }],
+            kept: [(path, PBX.as_bytes().to_vec())].into_iter().collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+            peripheral: Default::default(),
+            attributes_unread: false,
+        };
+        let budget = super::super::packages::Budget {
+            entities: 40_000,
+            relations: 80_000,
+            bytes: 32 * 1024 * 1024,
+        };
+        for full in [false, true] {
+            let mut b = Builder::new(&inventory, budget);
+            if full {
+                // Earlier adapters (npm, Python, Cargo) have used every context.
+                for i in 0..super::super::packages::MAX_DECLARED_CONTEXTS {
+                    b.context(
+                        "npm",
+                        Context {
+                            id: record_id("npm", format!("ws:{i}")),
+                            kind: ContextKind::Npm,
+                            name: format!("w{i}"),
+                            adapter: "npm".into(),
+                            inputs: Vec::new(),
+                            is_default: false,
+                            profiles: Vec::new(),
+                            parent_id: None,
+                            instantiated_by: None,
+                        },
+                    );
+                }
+            }
+            let swiftpm = SwiftPm::read(&mut b);
+            let xcode = Xcode::read(&mut b);
+            xcode.targets(&mut b);
+            xcode.references(&mut b, &swiftpm);
+            let remote = b
+                .out
+                .entities
+                .iter()
+                .any(|e| e.kind == EntityKind::ExternalEndpoint);
+            let contexts: std::collections::BTreeSet<&str> =
+                b.out.contexts.iter().map(|c| c.id.as_str()).collect();
+            assert!(
+                b.out
+                    .occurrences
+                    .iter()
+                    .all(|o| contexts.contains(o.context_id.as_str())),
+                "every occurrence is in a declared context"
+            );
+            assert_eq!(
+                remote, !full,
+                "the remote package exists only with its project's context"
+            );
+        }
+    }
+
+    const PBX: &str = "// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion = 77;\n\tobjects = {\n\n/* Begin PBXFileSystemSynchronizedRootGroup section */\n\t\tAA0000000000000000000002 /* App */ = {\n\t\t\tisa = PBXFileSystemSynchronizedRootGroup;\n\t\t\tpath = App;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXFileSystemSynchronizedRootGroup section */\n\n/* Begin PBXGroup section */\n\t\tAA0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXGroup section */\n\n/* Begin PBXNativeTarget section */\n\t\tAA0000000000000000000010 /* App */ = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tbuildPhases = (\n\t\t\t);\n\t\t\tdependencies = (\n\t\t\t);\n\t\t\tfileSystemSynchronizedGroups = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tname = App;\n\t\t\tpackageProductDependencies = (\n\t\t\t\tAA0000000000000000000031 /* Sparkline */,\n\t\t\t);\n\t\t\tproductName = App;\n\t\t\tproductType = \"com.apple.product-type.application\";\n\t\t};\n/* End PBXNativeTarget section */\n\n/* Begin PBXProject section */\n\t\tAA0000000000000000000020 /* Project object */ = {\n\t\t\tisa = PBXProject;\n\t\t\tmainGroup = AA0000000000000000000001;\n\t\t\tpackageReferences = (\n\t\t\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */,\n\t\t\t);\n\t\t\tprojectDirPath = \"\";\n\t\t\tprojectRoot = \"\";\n\t\t\ttargets = (\n\t\t\t\tAA0000000000000000000010 /* App */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */\n\n/* Begin XCRemoteSwiftPackageReference section */\n\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */ = {\n\t\t\tisa = XCRemoteSwiftPackageReference;\n\t\t\trepositoryURL = \"https://github.com/example/Sparkline\";\n\t\t\trequirement = {\n\t\t\t\tkind = upToNextMajorVersion;\n\t\t\t\tminimumVersion = 2.0.0;\n\t\t\t};\n\t\t};\n/* End XCRemoteSwiftPackageReference section */\n\n/* Begin XCSwiftPackageProductDependency section */\n\t\tAA0000000000000000000031 /* Sparkline */ = {\n\t\t\tisa = XCSwiftPackageProductDependency;\n\t\t\tpackage = AA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */;\n\t\t\tproductName = Sparkline;\n\t\t};\n/* End XCSwiftPackageProductDependency section */\n\t};\n\trootObject = AA0000000000000000000020 /* Project object */;\n}\n";
 }

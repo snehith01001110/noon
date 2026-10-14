@@ -115,6 +115,15 @@ Its minor notes, also applied:
 - **The stale README** of `Tools/SwiftCompilerEvidence` now says the app
   control is retired.
 
+The confirmation found one more major, now fixed:
+- **The defect:** with more than 500 contexts, the cap refuses an Xcode
+  project's context, but its remote packages still occurred in it. Validation
+  then dropped every package declaration from the structure tier.
+- **The repair:** `Xcode::references` now skips a project whose context
+  wasn't declared, as `targets` does.
+- **The test:** a regression test fills the cap and checks that no occurrence
+  names an undeclared context.
+
 Checks after the repairs:
 - Rust 318 + 1, Clippy and fmt clean;
 - the corpus oracles at SM23, 25 pass and 1 skipped, citations checked;
