@@ -62,4 +62,4 @@ One light fresh review of `95186c8`: **PASS**, with no blockers or majors.
 - 55 harness cases pass against the real runtime.
 - Removing the pause guard makes the new case fail, as it should.
 
-**Integrated:** merge `MERGE_UI17_19`.
+**Integrated:** merge `8c9c47c`.

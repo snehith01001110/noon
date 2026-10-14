@@ -122,6 +122,20 @@ integrated at `d4b4289`:
 | UI15 | Keyboard and VoiceOver: the map outline no longer changes the map while you move through it, and Return opens; a click on the map takes the keyboard; View → Open Selected System; Tab leaves the instructions box; Return confirms a merge | [UI15](UI15_KEYBOARD_HANDOFF.md) |
 | UI16 | Workspace Cleanup explains each result with a safe next step (never forcing), and its list shows projects; long titles limited; a missing project folder is named; busy task menus disabled; All Projects headers sit above their scenes | [UI16](UI16_CLEANUP_STATES_HANDOFF.md) |
 
+A third audit measured responsiveness at realistic scale (15 projects, 300
+tasks, a 2,000-file change set) and found 10 problems, 5 of them major. The
+majors and most minors were fixed in three reviewed changes, integrated at
+`8c9c47c`:
+
+| # | Change | Handoff |
+| --- | --- | --- |
+| UI17 | No idle redraws: the refresh, activity, changes and diff reads publish only real changes; a lazy file list in a narrow Changes tab | [UI17](UI17_IDLE_CHURN_HANDOFF.md) |
+| UI18 | Legacy area graphs only on demand (no 5 s graph polling of every project, no file pages or attribution rebuilds); overlaps from change lists | [UI18](UI18_LEGACY_POLLING_HANDOFF.md) |
+| UI19 | Polled replies and terminal output decoded off the main actor; background reads paused while no window shows; 5,000-line scrollback | [UI19](UI19_OFF_MAIN_HANDOFF.md) |
+
+**Left for later (minor):** the composer's keystrokes still re-render the
+window's root view (audit #10).
+
 **Known limit:** Workspace Cleanup refuses every workspace of a project that
 tracks symbolic links, such as the FastAPI template and ripgrep. That is the
 runtime's conservative R1 rule.

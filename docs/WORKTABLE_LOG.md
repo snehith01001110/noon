@@ -732,3 +732,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - Reviews found 3 + 3 majors plus one follow-up; all were repaired and
     confirmed.
   - The ad-hoc Release configuration build check passed.
+- 2026-10-14 — UI17–UI19 integrated (merge `8c9c47c`).
+  - The responsiveness audit found 5 majors and 5 minors; they were fixed
+    except the composer re-render.
+  - Reviews: PASS, with the follow-ups confirmed. `verify.sh` exit 0.

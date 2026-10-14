@@ -67,4 +67,4 @@ the legacy file pages, attributions and activity targets, which no reachable
 view reads. On demand, only the graph itself is now read; those run only in
 the earlier mode. The harness checks that no file pages are read on demand.
 
-**Integrated:** merge `MERGE_UI17_19`.
+**Integrated:** merge `8c9c47c`.

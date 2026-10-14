@@ -98,6 +98,19 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
       - arm64 only, minimum macOS 27.0, no entitlements;
       - only the curated resources;
       - no warnings from Atlas's own code.
+  - **Responsiveness audit: integrated `8c9c47c`.** It measured 15 projects,
+    300 tasks and a 2,000-file change set, and found 5 majors.
+    - **UI17:** no idle redraws (the whole window had redrawn about 7 times
+      a second), and a lazy narrow file list (the old menu took 69 ms per
+      redraw).
+    - **UI18:** legacy area graphs only on demand. Before, every project was
+      read every 5 s, including Kubernetes-size repositories that fail after
+      3.4 s and occupy the inspection slots.
+    - **UI19:** decoding off the main actor, reads paused while hidden, and
+      5,000-line scrollback.
+    - **Checks:** each change had a light fresh review, and the follow-ups
+      were confirmed PASS. The full `verify.sh` passed on the batch
+      (exit 0), and the private Debug build succeeds.
   - **User-owned (pending):** the visual checks listed in each handoff.
     Screenshots and app automation are denied here.
   - **Next:** the release items: a final candidate, a full regression on it,
