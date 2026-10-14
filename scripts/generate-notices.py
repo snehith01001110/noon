@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Writes THIRD_PARTY_NOTICES.md: the license notices of what the Atlas app ships.
+
+- The Rust runtime: every crate the `atlas-runtime` binary links for Apple
+  Silicon, from the locked dependency graph (normal dependencies only; build
+  scripts and dev dependencies do not ship), with each crate's own license and
+  notice files.
+- SwiftTerm (vendored in Terminal/vendor/SwiftTerm) and ELK (the layout
+  helper's bundled elkjs, with its NOTICE).
+
+Identical license texts are printed once, listing every component that uses
+them. `--check` exits 1 when the committed file is out of date.
+
+    scripts/generate-notices.py [--check]
+"""
+import hashlib
+import json
+import re
+from pathlib import Path
+import subprocess
+import sys
+
+ROOT = Path(__file__).resolve().parent.parent
+OUTPUT = ROOT / 'THIRD_PARTY_NOTICES.md'
+LICENSE_PREFIXES = ('license', 'licence', 'copying', 'notice', 'unlicense')
+# License files below a crate's top level that apply to code compiled into the
+# runtime, and those that do not (checked, so a new one is never missed).
+NESTED = {
+    'tree-sitter': ['src/unicode/LICENSE'],  # ICU's UTF-8/16 macros, compiled from lib.c
+    'regex-syntax': ['src/unicode_tables/LICENSE-UNICODE'],  # the Unicode tables
+}
+NOT_SHIPPED = {
+    'libsqlite3-sys': ['sqlcipher/LICENSE'],  # SQLCipher is not built with the `bundled` feature
+}
+MIT = """Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE."""
+
+
+def rust_components():
+    metadata = json.loads(subprocess.check_output(
+        ['cargo', 'metadata', '--format-version', '1', '--locked', '--offline',
+         '--filter-platform', 'aarch64-apple-darwin'], cwd=ROOT / 'Runtime'))
+    packages = {p['id']: p for p in metadata['packages']}
+    nodes = {n['id']: n for n in metadata['resolve']['nodes']}
+    root = metadata['resolve']['root']
+    shipped, stack = set(), [root]
+    while stack:
+        current = stack.pop()
+        for dep in nodes[current]['deps']:
+            if any(kind['kind'] is None for kind in dep['dep_kinds']) and dep['pkg'] not in shipped:
+                shipped.add(dep['pkg'])
+                stack.append(dep['pkg'])
+    components = []
+    for pid in shipped:
+        package = packages[pid]
+        directory = Path(package['manifest_path']).parent
+        files = sorted(f for f in directory.iterdir()
+                       if f.is_file() and f.name.lower().startswith(LICENSE_PREFIXES))
+        nested = [directory / p for p in NESTED.get(package['name'], [])]
+        unknown = sorted(str(f.relative_to(directory)) for f in directory.rglob('*')
+                         if f.is_file() and f.parent != directory and 'node_modules' not in f.parts
+                         and f.name.lower().startswith(LICENSE_PREFIXES)
+                         and str(f.relative_to(directory)) not in NESTED.get(package['name'], []) + NOT_SHIPPED.get(package['name'], []))
+        if unknown:
+            sys.exit(f"{package['name']} {package['version']} has nested license files {unknown}: add them to NESTED or NOT_SHIPPED")
+        files += nested
+        components.append({'name': package['name'], 'version': package['version'],
+                           'license': package.get('license') or 'see its license file',
+                           'source': package.get('repository') or '', 'files': files,
+                           'authors': ', '.join(package.get('authors') or []) or f"the {package['name']} authors"})
+    return components
+
+
+def swift_components():
+    swiftterm = ROOT / 'Terminal/vendor/SwiftTerm'
+    elk = ROOT / 'Atlas/Resources/elk'
+    return [
+        {'name': 'SwiftTerm', 'version': 'vendored (see Terminal/vendor/SwiftTerm/provenance)', 'license': 'MIT',
+         'source': 'https://github.com/migueldeicaza/SwiftTerm', 'files': [swiftterm / 'LICENSE']},
+        {'name': 'elkjs (Eclipse Layout Kernel)', 'version': '0.12.0', 'license': 'EPL-2.0',
+         'source': 'https://github.com/kieler/elkjs', 'files': [elk / 'NOTICE.md', elk / 'LICENSE.md']},
+    ]
+
+
+def render():
+    components = sorted(swift_components() + rust_components(), key=lambda c: (c['name'].lower(), c['version']))
+    lines = ['# Third-party notices', '',
+             'Atlas includes the following open-source components. Each is listed with its',
+             'license, followed by the license and notice texts its authors ship. Identical',
+             'texts are printed once, with every component that uses them.', '',
+             '| Component | Version | License |', '| --- | --- | --- |']
+    lines += [f"| {c['name']} | {c['version']} | {c['license']} |" for c in components]
+    texts, users, missing = {}, {}, []
+    for c in components:
+        if not c['files']:
+            missing.append(c)
+        for f in c['files']:
+            text = f.read_text(encoding='utf-8', errors='replace').strip()
+            key = hashlib.sha256(text.encode()).hexdigest()
+            texts.setdefault(key, (f.name, text))
+            users.setdefault(key, []).append(f"{c['name']} {c['version']}")
+    if missing:
+        lines += ['', '## Components without a license file in their package', '',
+                  'These packages declare their license in their manifest only. Atlas uses',
+                  'them under the MIT license (one of the options where several are offered),',
+                  'whose text follows with the copyright holders their manifests name.']
+        for c in missing:
+            if not re.search(r'\bMIT\b(?!-)', c['license']):
+                sys.exit(f"{c['name']} {c['version']} ({c['license']}) has no license file and does not offer MIT")
+            lines += ['', f"### {c['name']} {c['version']} ({c['license']})", '', '```text',
+                      f"MIT License\n\nCopyright (c) {c['authors']}\n\n{MIT}", '```']
+    lines += ['', '## License and notice texts']
+    for key in sorted(texts, key=lambda k: (texts[k][0].lower(), users[k][0].lower())):
+        name, text = texts[key]
+        lines += ['', f'### {name}', '', 'Used by: ' + ', '.join(users[key]) + '.', '', '```text', text, '```']
+    return '\n'.join(lines) + '\n'
+
+
+def main():
+    content = render()
+    if '--check' in sys.argv:
+        current = OUTPUT.read_text() if OUTPUT.exists() else ''
+        if current != content:
+            print('THIRD_PARTY_NOTICES.md is out of date; run scripts/generate-notices.py', file=sys.stderr)
+            sys.exit(1)
+        print('THIRD_PARTY_NOTICES.md is current')
+        return
+    OUTPUT.write_text(content)
+    print(f'wrote {OUTPUT.relative_to(ROOT)}')
+
+
+if __name__ == '__main__':
+    main()

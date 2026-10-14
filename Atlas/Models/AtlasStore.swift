@@ -586,8 +586,12 @@ final class AtlasStore: ObservableObject {
         sessionReviews.reconcile(sessionIDs: [])
     }
 
-    func openDocumentation() {
-        if let url = Bundle.main.url(forResource: "README", withExtension: "md") {
+    /// Opens the bundled user guide.
+    func openDocumentation() { Self.openBundled("RELEASE_USER_GUIDE") }
+
+    /// Opens a Markdown document shipped in the app's resources.
+    static func openBundled(_ name: String) {
+        if let url = Bundle.main.url(forResource: name, withExtension: "md") {
             NSWorkspace.shared.open(url)
         }
     }

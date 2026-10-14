@@ -1,0 +1,80 @@
+# The systems map
+
+Atlas draws each project as a map of its systems: the packages, services,
+apps and routes it is built from, and how they connect. The map is built from
+your repository's files. Atlas never runs your code, and never reads secret
+values (for `.env` files it reads the names only).
+
+## Reading the map
+
+- **Cards** are systems. A card lists a preview of what it contains; "+N more"
+  means there is more inside.
+- **Arrows** are connections:
+  - solid arrows are proven in code, such as calls, registrations and
+    imports;
+  - dashed arrows come from configuration: an address one service is given
+    for another, or a proxy route.
+- **Lenses:** *Interactions* shows how running systems talk to each other.
+  *Dependencies* shows which code imports or references which.
+- **Opening a system:** double-click a card, click its chevron, or select it
+  and press Return. Back (⌘[), the Back button or the breadcrumbs return to
+  the previous view.
+- **Moving around:** drag anywhere to pan. + and − zoom, and F fits the view.
+- **Outline and Find:** the outline beside the map lists every system and
+  connection in the current view, and works with the keyboard and VoiceOver.
+  Find (⌘F) searches systems and connections across projects.
+- **The inspector:** select a system or connection to see what it is, what it
+  contains and connects to, and the evidence: the files and lines Atlas read.
+  "Show source" shows those lines, with secret values redacted.
+- **Map coverage (ⓘ):** what Atlas mapped for each technology, and every
+  place it chose not to guess, with the reason.
+
+## What the map understands
+
+Every repository gets its folders grouped into systems, and the packages its
+manifests declare. On top of that, Atlas draws a connection only when the
+whole chain of evidence is in the files. Anything else is listed under Map
+coverage with a reason.
+
+| Stack | Mapped | Not mapped yet |
+| --- | --- | --- |
+| Docker Compose | Services and their technology, published ports, configured addresses between services, start order | Values from `.env` or `env_file`; services across separate Compose files |
+| Dockerfile, Traefik | Build stages, files copied between stages and images, Traefik routes | What `RUN` steps produce |
+| Python, FastAPI | Routers and their prefixes, how the app is served, settings used by each service | Outgoing HTTP calls (`requests`, `httpx`) |
+| TypeScript, JavaScript | Workspaces, Next.js routes, Express and Fastify routes, generated API-client calls, imports | Dynamic imports, most CommonJS, imports of other projects' packages |
+| Swift, Rust | Swift packages, Xcode targets and Cargo packages with their dependencies, an app launching a bundled program | Imports between individual files |
+| Go, Kubernetes | Skaffold, Kustomize resources, Kubernetes manifests, workloads, ingress, addresses through Services, gRPC calls between Go services | Helm templates, Kustomize patches and overlays, Skaffold profiles, gRPC servers written in other languages |
+| Anything else | Folders and files | — |
+
+## Limits
+
+| Limit | What happens |
+| --- | --- |
+| More than 50,000 files | No map is built. Atlas says the repository is too large to map, and keeps any earlier map. |
+| More than 25 MiB of text, or files over 1 MiB | Atlas reads build and deployment files first, then source code, then everything else. When files the map uses go unread, the map says **"Partial map"**, and Map coverage says how many. Unread images, fonts and data don't make a map partial. |
+| Files over 16 MiB | Identified by size only, not read. |
+| An analysis taking over two minutes | The update stops, and the previous map stays. |
+| A view too large to lay out in a few seconds | Atlas's built-in layout is used, labelled "Native layout". |
+
+Symbolic links are never followed, and only the repository's own ignore rules
+apply. Your global Git excludes don't hide files from the map.
+
+**How fast:** on an Apple Silicon Mac, maps of typical repositories appear in
+under a second. A 7,700-file monorepo takes about 3 seconds, and a
+31,000-file repository about 6. The map updates by itself a few seconds
+after files change, and Atlas stays responsive while it works.
+
+## When a map is incomplete
+
+- **"Partial map":** some files the map uses weren't read because the
+  repository is over the size limit. Coverage gives the count and the reading
+  order.
+- **"Structure ready. Mapping supported connections…":** the folder structure
+  is shown while connections are still being worked out.
+- **"Source structure ready. Connections for this stack aren't mapped
+  yet."**: Atlas doesn't recognize this project's technology beyond its
+  folders and packages.
+- **"Map update didn't finish. Showing the previous map."**: the latest
+  update failed. Retry, or keep working with the previous map.
+- **"Files changed while mapping."**: Atlas waits for the files to settle,
+  then maps again.

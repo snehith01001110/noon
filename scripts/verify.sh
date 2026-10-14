@@ -5,6 +5,7 @@ export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 export ATLAS_TEST_TMPDIR="${ATLAS_TEST_TMPDIR:-${PWD}/build/test-fixtures}"
 mkdir -p "${ATLAS_TEST_TMPDIR}"
 python3 scripts/check_swiftterm_vendor.py
+python3 scripts/generate-notices.py --check
 python3 scripts/architecture_vectors.py --check
 python3 scripts/check_architecture_oracles.py
 cargo fmt --manifest-path Runtime/Cargo.toml --check

@@ -129,7 +129,7 @@ struct BuildPlanView: View {
                         }
                     }.padding(20).atlasPanel()
                 }
-                Button("Open project documentation") { store.openDocumentation() }
+                Button("Atlas Help") { store.openDocumentation() }
                     .buttonStyle(.bordered)
             }.padding(32)
         }

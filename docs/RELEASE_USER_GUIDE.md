@@ -50,9 +50,23 @@ missing-tool detection or provider rescanning is implemented.
 
 Install and authenticate Claude Code or Codex separately using the provider's
 instructions. Atlas reuses the installed tools, account and permission settings;
-it does not install tools or log in for you. See the [provider contract](PROVIDER_RELEASE_CONTRACT.md)
-for tested versions and fallback behavior. Add a Git repository with an initial
-commit, create a task and answer approvals or questions in its terminal.
+it does not install tools or log in for you.
+
+How Atlas works with each agent. This was checked against the installed
+versions and with automated test fixtures; a full task with your own account
+has not been run yet.
+- **Claude Code** (checked with 2.1.296): Atlas sends your instructions and
+  shows what the agent reads, edits and asks. Other versions are launched and
+  observed the same way, but are untested.
+- **Codex 0.162.0:** Atlas sends your instructions in its terminal and shows
+  whether it is running. You answer approvals there.
+- **Codex 0.160.0:** Atlas also shows the agent's tool use and when it needs
+  you, through Codex hooks that you review and trust once.
+- **Other Codex versions, custom commands and other agents** run as a plain
+  terminal, with your own instructions.
+
+To start, add a Git repository with an initial commit, create a task, and
+answer approvals or questions in its terminal.
 
 For an upgrade, finish or explicitly stop tasks and quit the old app before
 replacing the application bundle. Keep its Application Support data and original
@@ -78,8 +92,10 @@ needs attention and never automatically retries deletion.
 
 Gemini/OpenCode are experimental. Automatic updates, automatic cleanup, recovery
 copies, provider conversation attachment, verified test reporting and execution
-after Atlas fully quits are deferred. [Release status](RELEASE_STATUS.md) records
-the current verified scope and acceptance gaps.
+after Atlas fully quits are deferred. Help → What the Map Understands explains
+how to read the systems map, what it reads, its limits, and what it says when a
+map is partial.
+Help → Third-Party Notices lists the open-source components Atlas includes.
 
 ## Data and privacy
 

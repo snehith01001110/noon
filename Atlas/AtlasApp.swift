@@ -35,6 +35,16 @@ struct AtlasApp: App {
                 Button("Workspace Cleanup…") { store.showWorkspaceCleanup = true }
                     .disabled(!store.runtimeReady)
             }
+            CommandGroup(replacing: .appInfo) {
+                Button("About Atlas") { AtlasAbout.show() }
+            }
+            CommandGroup(replacing: .help) {
+                Button("Atlas Help") { store.openDocumentation() }
+                    .keyboardShortcut("?", modifiers: .command)
+                Button("What the Map Understands") { AtlasStore.openBundled("MAP_GUIDE") }
+                Divider()
+                Button("Third-Party Notices") { AtlasStore.openBundled("THIRD_PARTY_NOTICES") }
+            }
             AtlasWorkspaceCommands()
         }
 
@@ -163,5 +173,19 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         if !flag { sender.windows.first { $0.canBecomeMain }?.makeKeyAndOrderFront(nil) }
         return true
+    }
+}
+
+/// The standard About panel, with short credits for what Atlas builds on.
+@MainActor
+enum AtlasAbout {
+    static func show() {
+        let style = NSMutableParagraphStyle()
+        style.alignment = .center
+        let credits = NSAttributedString(
+            string: "Runs the coding agents you install — Claude Code and Codex — in isolated workspaces, with a live map of your projects.\n\nBuilt with SwiftTerm (MIT), ELK (Eclipse Public License 2.0) and open-source Rust crates. Their notices are under Help → Third-Party Notices.",
+            attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
+        NSApp.activate()
+        NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])
     }
 }
