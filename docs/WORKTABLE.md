@@ -22,7 +22,39 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
-
+- **SM16.1 — Skaffold, Kustomize and Kubernetes: complete, integrated `MERGE_SM16_1` (October 13):**
+  - **Oracle first:** the new `online-boutique` case (`microservices-demo`
+    `38e7348`):
+    - 4 contexts;
+    - 27 workloads, datastores and ingresses;
+    - 31 configured endpoints;
+    - the `SHOPPING_ASSISTANT` and loadgenerator facts.
+  - **Adapter `kubernetes` (full tier, deployment set):**
+    - **Contexts:** Skaffold files; Kustomize contexts (the literal
+      `resources` subset, with bases); raw manifests; root Kustomizations. The
+      default is the first Skaffold config's manifest context, unless Compose
+      has one.
+    - **Entities:** workloads, with catalog kinds when the whole pod runs one
+      technology; LoadBalancer and NodePort ingress.
+    - **Endpoints:** through a unique Service selection and a matching port.
+    - **Details:** the Skaffold artifact source of each workload.
+    - **YAML:** `yaml::parse_all` reads multi-document files.
+  - **The map:** Online Boutique opens on the `kubernetes-manifests`
+    Kustomization: 11 workloads, the `frontend-external:80` ingress, and 15
+    endpoints.
+  - **Checks:**
+    - Rust 294.
+    - Oracles at SM16.1: 22 pass, 1 skipped.
+    - The Swift validator accepts 44/44 dumps.
+    - Core 209, including the new Boutique test and fixture.
+    - The projection check (852 files), and the live suites.
+  - **Review:** a light review found 2 blockers (duplicate contexts emptying
+    the full tier; more than 64 inputs failing the job) and 4 majors (kinds
+    with one name, sidecar technology, artifact memory, hostile time). Round 1
+    found one more (repeated Kustomize walks). All were fixed, and round 2 was
+    PASS (the full-size hostile shapes take under 1 s).
+  - User acceptance is pending.
+  - Details: [handoff](SM16_1_KUBERNETES_HANDOFF.md). Opus 5.5 / xhigh.
 - **SM15.1 — the runtime launch: complete, integrated `9818b52` (October 13):**
   - **`process_launch` adapter (full tier):** a `launches` relation needs one
     complete chain in Swift:
@@ -633,7 +665,12 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 - **Release review:** User requested a thorough pre-publication review after the UI revision. [Findings and recommendations](PUBLIC_RELEASE_REVIEW_OCT12.md) identify a confirmed read-timeout/session-shutdown defect, unresolved real-launch/map failures, prerequisite/provider-flow gaps and missing packaged notices/icon. Review only; proposed implementation is not complete. Fresh independent Sol6.1 / High source review is at `build/PublicReleaseReview/independent-review.md`; one existing timeout test passed.
 - **Phase:** October 12 user-requested thorough UI revision is reviewed and integrated at `b4e3b0e`; matching private Debug build/signature and affected checks passed. [UI revision handoff](UI_REVISION_OCT12.md) records design, tests, original failures, repairs and limits. Standing Sol / High override applies; parent selection is unverified. The persistent goal still reports paused from the prior session; no new goal was created.
 - **Checkout:** local `main`, including prior reviewed R1/R2/R3 and wheel zoom plus the new UI revision. Xcode `atlas → My Mac` / Cmd-R builds this checkout into `build/XcodePlay`. No push or production/Current launch or interruption.
-- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. **SM14.2** (`2260b94`, Express/Fastify registration), **SM14.3** (`13d87a9`, same-origin client calls) and **SM14.4** (`28f3834`, the dependency lens) are complete, so SM14 is done. **SM15.1** (`9818b52`, the runtime launch) is complete. The user decided SM15.2 (file-level Rust/Swift imports) waits until after release, so SM15 is done. Next is **SM16 — Go, Kubernetes, Skaffold and Kustomize** (Online Boutique), oracle first; it is the last ticket of Checkpoint C.
+- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. **SM14.2** (`2260b94`, Express/Fastify registration), **SM14.3** (`13d87a9`, same-origin client calls) and **SM14.4** (`28f3834`, the dependency lens) are complete, so SM14 is done. **SM15.1** (`9818b52`, the runtime launch) is complete. The user decided SM15.2 (file-level Rust/Swift imports) waits until after release, so SM15 is done. Next is **SM16 — Go, Kubernetes, Skaffold and Kustomize** (Online Boutique), the last ticket of Checkpoint C. SM16 is split: SM16.1 (deployment declarations) and SM16.2 (the Go gRPC chain, frontend → `ProductCatalogService.ListProducts`). SM16.1 (`MERGE_SM16_1`) is complete. **Next: SM16.2**, oracle first. The chain:
+- the frontend's `mustMapEnv`/`mustConnGRPC` field flow (`src/frontend/main.go:132,142`);
+- `pb.NewProductCatalogServiceClient(fe.productCatalogSvcConn).ListProducts` (`rpc.go:46`);
+- the env value and Service selector (SM16.1);
+- the Skaffold artifact context;
+- `pb.RegisterProductCatalogServiceServer` (`src/productcatalogservice/server.go:143`), with the generated `demo_grpc.pb.go` as interface evidence.
 
 **User decisions, October 13:**
 - Rust/Swift: package-level dependencies only for v1.
@@ -728,7 +765,7 @@ Essential controls must remain usable and keyboard-accessible. Record accessibil
 **Latest assignment overrides the map-only startup below for the release agent:** follow the release assignment/result/next action in Now and R1–R5. Another agent owns indexing. The repaired inspection timeout does not need another implementation; map-plan acceptance beyond the recorded R2 checks remains separately tracked. Preserve concurrent source/docs and their ownership.
 
 1. Read this worktable and AGENTS.md; check branch/status and preserve unrelated edits. Start from current main, not the old A22 checkout. The scope interview is complete.
-2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM15 are complete (SM15.2 deferred by the user; Checkpoints A and B automated work, and SM14–SM15 of Checkpoint C; user acceptance pending); continue with SM16 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
+2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM15 and SM16.1 are complete (SM15.2 deferred by the user; Checkpoints A and B automated work, and SM14–SM16.1 of Checkpoint C; user acceptance pending); continue with SM16.2 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
 3. For each SM ticket: define the result and checks, implement, run affected checks and an applicable build, obtain the fresh Opus review at the plan's granularity, integrate locally and update this worktable. The plan's product questions are answered; confirm only before SM13's legacy removal.
 4. If a focused probe/tool repeats the same failure twice without a new finding, change approach or record the precise limit and continue independent review work. Do not build a new test framework or repeat unchanged full gates.
 5. Commit finished work locally, update Now/status/next action and append one short log entry. Do not push, publish, launch production or interrupt user sessions.

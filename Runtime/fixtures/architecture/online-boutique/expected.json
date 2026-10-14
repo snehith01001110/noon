@@ -1,0 +1,2327 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "online-boutique",
+  "description": "Online Boutique (SM16): Skaffold configs, the literal Kustomize subset and Kubernetes objects, with configured endpoints through Service selectors.",
+  "corpus": {
+    "name": "microservices-demo",
+    "commit": "38e7348eb289eb5b87c0c6e8cb19ced0449dc389",
+    "license": "Apache-2.0"
+  },
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "skaffold",
+      "kind": "skaffold",
+      "name": "app",
+      "inputs": [
+        "skaffold.yaml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "skaffold.yaml",
+          "lines": [
+            16,
+            16
+          ],
+          "text": "kind: Config"
+        },
+        {
+          "path": "skaffold.yaml",
+          "lines": [
+            55,
+            55
+          ],
+          "text": "manifests:"
+        }
+      ]
+    },
+    {
+      "key": "app",
+      "kind": "kustomize",
+      "name": "kubernetes-manifests",
+      "inputs": [
+        "kubernetes-manifests/kustomization.yaml"
+      ],
+      "profiles": [],
+      "is_default": true,
+      "cite": [
+        {
+          "path": "kubernetes-manifests/kustomization.yaml",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "resources:"
+        },
+        {
+          "path": "skaffold.yaml",
+          "lines": [
+            58,
+            58
+          ],
+          "text": "    - kubernetes-manifests"
+        }
+      ]
+    },
+    {
+      "key": "loadgen",
+      "kind": "kubernetes",
+      "name": "kubernetes-manifests/loadgenerator.yaml",
+      "inputs": [
+        "kubernetes-manifests/loadgenerator.yaml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "skaffold.yaml",
+          "lines": [
+            113,
+            113
+          ],
+          "text": "  - ./kubernetes-manifests/loadgenerator.yaml"
+        }
+      ]
+    },
+    {
+      "key": "kroot",
+      "kind": "kustomize",
+      "name": "kustomize",
+      "inputs": [
+        "kustomize/kustomization.yaml",
+        "kustomize/base/kustomization.yaml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "kustomize/kustomization.yaml",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "resources:"
+        },
+        {
+          "path": "kustomize/base/kustomization.yaml",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "resources:"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "microservices-demo",
+      "ticket": "SM06.0"
+    },
+    {
+      "key": "app:adservice",
+      "kind": "application",
+      "name": "adservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/adservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: adservice"
+        }
+      ]
+    },
+    {
+      "key": "app:cartservice",
+      "kind": "application",
+      "name": "cartservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: cartservice"
+        }
+      ]
+    },
+    {
+      "key": "app:checkoutservice",
+      "kind": "application",
+      "name": "checkoutservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: checkoutservice"
+        }
+      ]
+    },
+    {
+      "key": "app:currencyservice",
+      "kind": "application",
+      "name": "currencyservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/currencyservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: currencyservice"
+        }
+      ]
+    },
+    {
+      "key": "app:emailservice",
+      "kind": "application",
+      "name": "emailservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/emailservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: emailservice"
+        }
+      ]
+    },
+    {
+      "key": "app:frontend",
+      "kind": "application",
+      "name": "frontend",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: frontend"
+        }
+      ]
+    },
+    {
+      "key": "app:paymentservice",
+      "kind": "application",
+      "name": "paymentservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/paymentservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: paymentservice"
+        }
+      ]
+    },
+    {
+      "key": "app:productcatalogservice",
+      "kind": "application",
+      "name": "productcatalogservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: productcatalogservice"
+        }
+      ]
+    },
+    {
+      "key": "app:recommendationservice",
+      "kind": "application",
+      "name": "recommendationservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/recommendationservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: recommendationservice"
+        }
+      ]
+    },
+    {
+      "key": "app:redis-cart",
+      "kind": "datastore",
+      "name": "redis-cart",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            92,
+            92
+          ],
+          "text": "  name: redis-cart"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            118,
+            118
+          ],
+          "text": "        image: redis:alpine"
+        }
+      ],
+      "technology": "redis"
+    },
+    {
+      "key": "app:shippingservice",
+      "kind": "application",
+      "name": "shippingservice",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/shippingservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: shippingservice"
+        }
+      ]
+    },
+    {
+      "key": "app:frontend-external",
+      "kind": "ingress",
+      "name": "frontend-external:80",
+      "context": "app",
+      "parent": "app:frontend",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            126,
+            126
+          ],
+          "text": "  name: frontend-external"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            132,
+            132
+          ],
+          "text": "    app: frontend"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            135,
+            135
+          ],
+          "text": "    port: 80"
+        }
+      ]
+    },
+    {
+      "key": "loadgen:loadgenerator",
+      "kind": "application",
+      "name": "loadgenerator",
+      "context": "loadgen",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/loadgenerator.yaml",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "  name: loadgenerator"
+        }
+      ]
+    },
+    {
+      "key": "kroot:adservice",
+      "kind": "application",
+      "name": "adservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/adservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: adservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:cartservice",
+      "kind": "application",
+      "name": "cartservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: cartservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:checkoutservice",
+      "kind": "application",
+      "name": "checkoutservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: checkoutservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:currencyservice",
+      "kind": "application",
+      "name": "currencyservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/currencyservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: currencyservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:emailservice",
+      "kind": "application",
+      "name": "emailservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/emailservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: emailservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:frontend",
+      "kind": "application",
+      "name": "frontend",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: frontend"
+        }
+      ]
+    },
+    {
+      "key": "kroot:loadgenerator",
+      "kind": "application",
+      "name": "loadgenerator",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/loadgenerator.yaml",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "  name: loadgenerator"
+        }
+      ]
+    },
+    {
+      "key": "kroot:paymentservice",
+      "kind": "application",
+      "name": "paymentservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/paymentservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: paymentservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:productcatalogservice",
+      "kind": "application",
+      "name": "productcatalogservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: productcatalogservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:recommendationservice",
+      "kind": "application",
+      "name": "recommendationservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/recommendationservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: recommendationservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:redis-cart",
+      "kind": "datastore",
+      "name": "redis-cart",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            92,
+            92
+          ],
+          "text": "  name: redis-cart"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            118,
+            118
+          ],
+          "text": "        image: redis:alpine"
+        }
+      ],
+      "technology": "redis"
+    },
+    {
+      "key": "kroot:shippingservice",
+      "kind": "application",
+      "name": "shippingservice",
+      "context": "kroot",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/shippingservice.yaml",
+          "lines": [
+            18,
+            18
+          ],
+          "text": "  name: shippingservice"
+        }
+      ]
+    },
+    {
+      "key": "kroot:frontend-external",
+      "kind": "ingress",
+      "name": "frontend-external:80",
+      "context": "kroot",
+      "parent": "kroot:frontend",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            126,
+            126
+          ],
+          "text": "  name: frontend-external"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            132,
+            132
+          ],
+          "text": "    app: frontend"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            135,
+            135
+          ],
+          "text": "    port: 80"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "configured_endpoint",
+      "source": "app:cartservice",
+      "target": "app:redis-cart",
+      "context": "app",
+      "label": "REDIS_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            50,
+            50
+          ],
+          "text": "        - name: REDIS_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            51,
+            51
+          ],
+          "text": "          value: \"redis-cart:6379\""
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            146,
+            146
+          ],
+          "text": "  name: redis-cart"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            152,
+            152
+          ],
+          "text": "    app: redis-cart"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            155,
+            155
+          ],
+          "text": "    port: 6379"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:checkoutservice",
+      "target": "app:productcatalogservice",
+      "context": "app",
+      "label": "PRODUCT_CATALOG_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            57,
+            57
+          ],
+          "text": "          - name: PRODUCT_CATALOG_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            58,
+            58
+          ],
+          "text": "            value: \"productcatalogservice:3550\""
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: productcatalogservice"
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: productcatalogservice"
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 3550"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:checkoutservice",
+      "target": "app:shippingservice",
+      "context": "app",
+      "label": "SHIPPING_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            59,
+            59
+          ],
+          "text": "          - name: SHIPPING_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "            value: \"shippingservice:50051\""
+        },
+        {
+          "path": "kubernetes-manifests/shippingservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: shippingservice"
+        },
+        {
+          "path": "kubernetes-manifests/shippingservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: shippingservice"
+        },
+        {
+          "path": "kubernetes-manifests/shippingservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 50051"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:checkoutservice",
+      "target": "app:paymentservice",
+      "context": "app",
+      "label": "PAYMENT_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            61,
+            61
+          ],
+          "text": "          - name: PAYMENT_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            62,
+            62
+          ],
+          "text": "            value: \"paymentservice:50051\""
+        },
+        {
+          "path": "kubernetes-manifests/paymentservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: paymentservice"
+        },
+        {
+          "path": "kubernetes-manifests/paymentservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: paymentservice"
+        },
+        {
+          "path": "kubernetes-manifests/paymentservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 50051"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:checkoutservice",
+      "target": "app:emailservice",
+      "context": "app",
+      "label": "EMAIL_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            63,
+            63
+          ],
+          "text": "          - name: EMAIL_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            64,
+            64
+          ],
+          "text": "            value: \"emailservice:5000\""
+        },
+        {
+          "path": "kubernetes-manifests/emailservice.yaml",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "  name: emailservice"
+        },
+        {
+          "path": "kubernetes-manifests/emailservice.yaml",
+          "lines": [
+            79,
+            79
+          ],
+          "text": "    app: emailservice"
+        },
+        {
+          "path": "kubernetes-manifests/emailservice.yaml",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "    port: 5000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:checkoutservice",
+      "target": "app:currencyservice",
+      "context": "app",
+      "label": "CURRENCY_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            65,
+            65
+          ],
+          "text": "          - name: CURRENCY_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            66,
+            66
+          ],
+          "text": "            value: \"currencyservice:7000\""
+        },
+        {
+          "path": "kubernetes-manifests/currencyservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: currencyservice"
+        },
+        {
+          "path": "kubernetes-manifests/currencyservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: currencyservice"
+        },
+        {
+          "path": "kubernetes-manifests/currencyservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:checkoutservice",
+      "target": "app:cartservice",
+      "context": "app",
+      "label": "CART_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            67,
+            67
+          ],
+          "text": "          - name: CART_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            68,
+            68
+          ],
+          "text": "            value: \"cartservice:7070\""
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: cartservice"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: cartservice"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7070"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:frontend",
+      "target": "app:productcatalogservice",
+      "context": "app",
+      "label": "PRODUCT_CATALOG_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            69,
+            69
+          ],
+          "text": "          - name: PRODUCT_CATALOG_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            70,
+            70
+          ],
+          "text": "            value: \"productcatalogservice:3550\""
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: productcatalogservice"
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: productcatalogservice"
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 3550"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:frontend",
+      "target": "app:currencyservice",
+      "context": "app",
+      "label": "CURRENCY_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "          - name: CURRENCY_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "            value: \"currencyservice:7000\""
+        },
+        {
+          "path": "kubernetes-manifests/currencyservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: currencyservice"
+        },
+        {
+          "path": "kubernetes-manifests/currencyservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: currencyservice"
+        },
+        {
+          "path": "kubernetes-manifests/currencyservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:frontend",
+      "target": "app:cartservice",
+      "context": "app",
+      "label": "CART_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "          - name: CART_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            74,
+            74
+          ],
+          "text": "            value: \"cartservice:7070\""
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: cartservice"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: cartservice"
+        },
+        {
+          "path": "kubernetes-manifests/cartservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7070"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:frontend",
+      "target": "app:recommendationservice",
+      "context": "app",
+      "label": "RECOMMENDATION_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            75,
+            75
+          ],
+          "text": "          - name: RECOMMENDATION_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            76,
+            76
+          ],
+          "text": "            value: \"recommendationservice:8080\""
+        },
+        {
+          "path": "kubernetes-manifests/recommendationservice.yaml",
+          "lines": [
+            75,
+            75
+          ],
+          "text": "  name: recommendationservice"
+        },
+        {
+          "path": "kubernetes-manifests/recommendationservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    app: recommendationservice"
+        },
+        {
+          "path": "kubernetes-manifests/recommendationservice.yaml",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "    port: 8080"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:frontend",
+      "target": "app:shippingservice",
+      "context": "app",
+      "label": "SHIPPING_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "          - name: SHIPPING_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "            value: \"shippingservice:50051\""
+        },
+        {
+          "path": "kubernetes-manifests/shippingservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: shippingservice"
+        },
+        {
+          "path": "kubernetes-manifests/shippingservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: shippingservice"
+        },
+        {
+          "path": "kubernetes-manifests/shippingservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 50051"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:frontend",
+      "target": "app:checkoutservice",
+      "context": "app",
+      "label": "CHECKOUT_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            79,
+            79
+          ],
+          "text": "          - name: CHECKOUT_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "            value: \"checkoutservice:5050\""
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "  name: checkoutservice"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            86,
+            86
+          ],
+          "text": "    app: checkoutservice"
+        },
+        {
+          "path": "kubernetes-manifests/checkoutservice.yaml",
+          "lines": [
+            89,
+            89
+          ],
+          "text": "    port: 5050"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:frontend",
+      "target": "app:adservice",
+      "context": "app",
+      "label": "AD_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "          - name: AD_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "            value: \"adservice:9555\""
+        },
+        {
+          "path": "kubernetes-manifests/adservice.yaml",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "  name: adservice"
+        },
+        {
+          "path": "kubernetes-manifests/adservice.yaml",
+          "lines": [
+            79,
+            79
+          ],
+          "text": "    app: adservice"
+        },
+        {
+          "path": "kubernetes-manifests/adservice.yaml",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "    port: 9555"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "app:recommendationservice",
+      "target": "app:productcatalogservice",
+      "context": "app",
+      "label": "PRODUCT_CATALOG_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/recommendationservice.yaml",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "        - name: PRODUCT_CATALOG_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/recommendationservice.yaml",
+          "lines": [
+            61,
+            61
+          ],
+          "text": "          value: \"productcatalogservice:3550\""
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: productcatalogservice"
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: productcatalogservice"
+        },
+        {
+          "path": "kubernetes-manifests/productcatalogservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 3550"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:cartservice",
+      "target": "kroot:redis-cart",
+      "context": "kroot",
+      "label": "REDIS_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            50,
+            50
+          ],
+          "text": "        - name: REDIS_ADDR"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            51,
+            51
+          ],
+          "text": "          value: \"redis-cart:6379\""
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            146,
+            146
+          ],
+          "text": "  name: redis-cart"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            152,
+            152
+          ],
+          "text": "    app: redis-cart"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            155,
+            155
+          ],
+          "text": "    port: 6379"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:checkoutservice",
+      "target": "kroot:productcatalogservice",
+      "context": "kroot",
+      "label": "PRODUCT_CATALOG_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            57,
+            57
+          ],
+          "text": "          - name: PRODUCT_CATALOG_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            58,
+            58
+          ],
+          "text": "            value: \"productcatalogservice:3550\""
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: productcatalogservice"
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: productcatalogservice"
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 3550"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:checkoutservice",
+      "target": "kroot:shippingservice",
+      "context": "kroot",
+      "label": "SHIPPING_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            59,
+            59
+          ],
+          "text": "          - name: SHIPPING_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "            value: \"shippingservice:50051\""
+        },
+        {
+          "path": "kustomize/base/shippingservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: shippingservice"
+        },
+        {
+          "path": "kustomize/base/shippingservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: shippingservice"
+        },
+        {
+          "path": "kustomize/base/shippingservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 50051"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:checkoutservice",
+      "target": "kroot:paymentservice",
+      "context": "kroot",
+      "label": "PAYMENT_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            61,
+            61
+          ],
+          "text": "          - name: PAYMENT_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            62,
+            62
+          ],
+          "text": "            value: \"paymentservice:50051\""
+        },
+        {
+          "path": "kustomize/base/paymentservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: paymentservice"
+        },
+        {
+          "path": "kustomize/base/paymentservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: paymentservice"
+        },
+        {
+          "path": "kustomize/base/paymentservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 50051"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:checkoutservice",
+      "target": "kroot:emailservice",
+      "context": "kroot",
+      "label": "EMAIL_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            63,
+            63
+          ],
+          "text": "          - name: EMAIL_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            64,
+            64
+          ],
+          "text": "            value: \"emailservice:5000\""
+        },
+        {
+          "path": "kustomize/base/emailservice.yaml",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "  name: emailservice"
+        },
+        {
+          "path": "kustomize/base/emailservice.yaml",
+          "lines": [
+            79,
+            79
+          ],
+          "text": "    app: emailservice"
+        },
+        {
+          "path": "kustomize/base/emailservice.yaml",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "    port: 5000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:checkoutservice",
+      "target": "kroot:currencyservice",
+      "context": "kroot",
+      "label": "CURRENCY_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            65,
+            65
+          ],
+          "text": "          - name: CURRENCY_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            66,
+            66
+          ],
+          "text": "            value: \"currencyservice:7000\""
+        },
+        {
+          "path": "kustomize/base/currencyservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: currencyservice"
+        },
+        {
+          "path": "kustomize/base/currencyservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: currencyservice"
+        },
+        {
+          "path": "kustomize/base/currencyservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:checkoutservice",
+      "target": "kroot:cartservice",
+      "context": "kroot",
+      "label": "CART_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            67,
+            67
+          ],
+          "text": "          - name: CART_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            68,
+            68
+          ],
+          "text": "            value: \"cartservice:7070\""
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: cartservice"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: cartservice"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7070"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:frontend",
+      "target": "kroot:productcatalogservice",
+      "context": "kroot",
+      "label": "PRODUCT_CATALOG_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            69,
+            69
+          ],
+          "text": "          - name: PRODUCT_CATALOG_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            70,
+            70
+          ],
+          "text": "            value: \"productcatalogservice:3550\""
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: productcatalogservice"
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: productcatalogservice"
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 3550"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:frontend",
+      "target": "kroot:currencyservice",
+      "context": "kroot",
+      "label": "CURRENCY_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "          - name: CURRENCY_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "            value: \"currencyservice:7000\""
+        },
+        {
+          "path": "kustomize/base/currencyservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: currencyservice"
+        },
+        {
+          "path": "kustomize/base/currencyservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: currencyservice"
+        },
+        {
+          "path": "kustomize/base/currencyservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7000"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:frontend",
+      "target": "kroot:cartservice",
+      "context": "kroot",
+      "label": "CART_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "          - name: CART_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            74,
+            74
+          ],
+          "text": "            value: \"cartservice:7070\""
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            72,
+            72
+          ],
+          "text": "  name: cartservice"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "    app: cartservice"
+        },
+        {
+          "path": "kustomize/base/cartservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    port: 7070"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:frontend",
+      "target": "kroot:recommendationservice",
+      "context": "kroot",
+      "label": "RECOMMENDATION_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            75,
+            75
+          ],
+          "text": "          - name: RECOMMENDATION_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            76,
+            76
+          ],
+          "text": "            value: \"recommendationservice:8080\""
+        },
+        {
+          "path": "kustomize/base/recommendationservice.yaml",
+          "lines": [
+            75,
+            75
+          ],
+          "text": "  name: recommendationservice"
+        },
+        {
+          "path": "kustomize/base/recommendationservice.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "    app: recommendationservice"
+        },
+        {
+          "path": "kustomize/base/recommendationservice.yaml",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "    port: 8080"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:frontend",
+      "target": "kroot:shippingservice",
+      "context": "kroot",
+      "label": "SHIPPING_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "          - name: SHIPPING_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            78,
+            78
+          ],
+          "text": "            value: \"shippingservice:50051\""
+        },
+        {
+          "path": "kustomize/base/shippingservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: shippingservice"
+        },
+        {
+          "path": "kustomize/base/shippingservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: shippingservice"
+        },
+        {
+          "path": "kustomize/base/shippingservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 50051"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:frontend",
+      "target": "kroot:checkoutservice",
+      "context": "kroot",
+      "label": "CHECKOUT_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            79,
+            79
+          ],
+          "text": "          - name: CHECKOUT_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "            value: \"checkoutservice:5050\""
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "  name: checkoutservice"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            86,
+            86
+          ],
+          "text": "    app: checkoutservice"
+        },
+        {
+          "path": "kustomize/base/checkoutservice.yaml",
+          "lines": [
+            89,
+            89
+          ],
+          "text": "    port: 5050"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:frontend",
+      "target": "kroot:adservice",
+      "context": "kroot",
+      "label": "AD_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            81,
+            81
+          ],
+          "text": "          - name: AD_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "            value: \"adservice:9555\""
+        },
+        {
+          "path": "kustomize/base/adservice.yaml",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "  name: adservice"
+        },
+        {
+          "path": "kustomize/base/adservice.yaml",
+          "lines": [
+            79,
+            79
+          ],
+          "text": "    app: adservice"
+        },
+        {
+          "path": "kustomize/base/adservice.yaml",
+          "lines": [
+            82,
+            82
+          ],
+          "text": "    port: 9555"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:loadgenerator",
+      "target": "kroot:frontend",
+      "context": "kroot",
+      "label": "FRONTEND_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/loadgenerator.yaml",
+          "lines": [
+            69,
+            69
+          ],
+          "text": "        - name: FRONTEND_ADDR"
+        },
+        {
+          "path": "kustomize/base/loadgenerator.yaml",
+          "lines": [
+            70,
+            70
+          ],
+          "text": "          value: \"frontend:80\""
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            111,
+            111
+          ],
+          "text": "  name: frontend"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            117,
+            117
+          ],
+          "text": "    app: frontend"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            120,
+            120
+          ],
+          "text": "    port: 80"
+        }
+      ]
+    },
+    {
+      "family": "configured_endpoint",
+      "source": "kroot:recommendationservice",
+      "target": "kroot:productcatalogservice",
+      "context": "kroot",
+      "label": "PRODUCT_CATALOG_SERVICE_ADDR",
+      "conditions": [],
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/recommendationservice.yaml",
+          "lines": [
+            60,
+            60
+          ],
+          "text": "        - name: PRODUCT_CATALOG_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/recommendationservice.yaml",
+          "lines": [
+            61,
+            61
+          ],
+          "text": "          value: \"productcatalogservice:3550\""
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            71,
+            71
+          ],
+          "text": "  name: productcatalogservice"
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            77,
+            77
+          ],
+          "text": "    app: productcatalogservice"
+        },
+        {
+          "path": "kustomize/base/productcatalogservice.yaml",
+          "lines": [
+            80,
+            80
+          ],
+          "text": "    port: 3550"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "app:frontend",
+      "code": "unresolved_destination",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "          - name: SHOPPING_ASSISTANT_SERVICE_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/frontend.yaml",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "            value: \"shoppingassistantservice:80\""
+        }
+      ],
+      "note": "SHOPPING_ASSISTANT_SERVICE_ADDR=shoppingassistantservice:80 names no Service in this context."
+    },
+    {
+      "subject": "loadgen:loadgenerator",
+      "code": "unresolved_destination",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kubernetes-manifests/loadgenerator.yaml",
+          "lines": [
+            69,
+            69
+          ],
+          "text": "        - name: FRONTEND_ADDR"
+        },
+        {
+          "path": "kubernetes-manifests/loadgenerator.yaml",
+          "lines": [
+            70,
+            70
+          ],
+          "text": "          value: \"frontend:80\""
+        }
+      ],
+      "note": "FRONTEND_ADDR names Service frontend, which this context (the loadgenerator Skaffold config raw manifest) does not declare; it is in the Kustomize context, and a relation never crosses contexts."
+    },
+    {
+      "subject": "kroot:frontend",
+      "code": "unresolved_destination",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "          - name: SHOPPING_ASSISTANT_SERVICE_ADDR"
+        },
+        {
+          "path": "kustomize/base/frontend.yaml",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "            value: \"shoppingassistantservice:80\""
+        }
+      ],
+      "note": "SHOPPING_ASSISTANT_SERVICE_ADDR=shoppingassistantservice:80 names no Service in this context."
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "datastore",
+      "ingress"
+    ],
+    "families": [
+      "configured_endpoint",
+      "routes",
+      "starts_after"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "application",
+        "name": "shoppingassistantservice",
+        "reason": "Its manifests are only in kustomize/components/shopping-assistant, a Component no supported context includes; the frontend env value names a Service no context declares.",
+        "cite": [
+          {
+            "path": "kubernetes-manifests/frontend.yaml",
+            "lines": [
+              84,
+              84
+            ],
+            "text": "            value: \"shoppingassistantservice:80\""
+          }
+        ]
+      },
+      {
+        "kind": "application",
+        "name": "loadgenerator",
+        "context": "app",
+        "reason": "kubernetes-manifests/kustomization.yaml lists ten resources and not loadgenerator.yaml; a file beside a kustomization is not part of it.",
+        "cite": [
+          {
+            "path": "kubernetes-manifests/kustomization.yaml",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "resources:"
+          }
+        ]
+      }
+    ],
+    "relations": [],
+    "text": []
+  }
+}

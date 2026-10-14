@@ -269,6 +269,20 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     };
     let mut deployment = super::compose::declarations(inventory, budget);
     let images = std::mem::take(&mut deployment.images);
+    // SM16.1: Skaffold, Kustomize and Kubernetes objects join the deployment set.
+    let kube_budget = super::packages::Budget {
+        entities: budget.entities.saturating_sub(deployment.entities.len()),
+        relations: budget.relations.saturating_sub(deployment.relations.len()),
+        bytes: budget.bytes.saturating_sub(spent(&deployment)),
+    };
+    let mut kube = super::kubernetes::declarations(inventory, kube_budget);
+    // A Compose default keeps the map opening there.
+    if deployment.contexts.iter().any(|c| c.is_default) {
+        for c in &mut kube.contexts {
+            c.is_default = false;
+        }
+    }
+    merge(&mut deployment, kube);
     let spent_deployment = spent(&deployment);
     let code_budget = super::packages::Budget {
         entities: budget.entities.saturating_sub(deployment.entities.len()),
@@ -384,6 +398,23 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     ))
 }
 
+/// Appends one adapter's declarations to another set (distinct adapters, so
+/// record IDs never collide; shared evidence is deduplicated by `extend`).
+fn merge(into: &mut super::packages::Declarations, from: super::packages::Declarations) {
+    into.entities.extend(from.entities);
+    into.relations.extend(from.relations);
+    into.evidence.extend(from.evidence);
+    into.contexts.extend(from.contexts);
+    into.occurrences.extend(from.occurrences);
+    for (adapter, notes) in from.notes {
+        into.notes.entry(adapter).or_default().extend(notes);
+    }
+    for (adapter, n) in from.omitted_notes {
+        *into.omitted_notes.entry(adapter).or_default() += n;
+    }
+    into.counts.extend(from.counts);
+}
+
 /// Canonical note order: (code, message, path, subject_id), absent first; deduplicated.
 fn sort_notes(notes: &mut Vec<Note>) {
     notes.sort_by(|a, b| {
@@ -410,8 +441,9 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 9] = [
+    let versions: [(&'static str, u64); 10] = [
         (super::compose::ADAPTER, super::compose::VERSION),
+        (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
         (super::python::BINDING, super::python::VERSION),
         (super::nextjs::ADAPTER, super::nextjs::VERSION),

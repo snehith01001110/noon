@@ -445,3 +445,24 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let phase = try #require(p.entities.first { $0.kind == .buildStep })
     #expect(p.coverage.contains { $0.notes.contains { $0.code == "scripted_build_unresolved" && $0.subjectID == phase.id } })
 }
+
+/// SM16.1: Online Boutique opens on what `skaffold run` deploys: the
+/// Kustomization of the first Skaffold config, with its workloads and the
+/// configured endpoints Service selectors resolve.
+@Test func boutiqueOpensOnTheSkaffoldKustomization() throws {
+    let p = try publication("online-boutique.full")
+    let projection = ArchitectureProjection(p)
+    let request = ArchitectureSceneRequest.initialOverview(p)
+    let context = try #require(p.contexts.first { $0.id == request.contextID })
+    #expect(context.kind == .kustomize && context.parentID != nil)
+    let scene = projection.scene(request)
+    _ = try SceneValidator.validate(scene.input)
+    let titles = Set(scene.cards.map(\.title))
+    #expect(titles.isSuperset(of: ["frontend", "productcatalogservice", "checkoutservice", "redis-cart"]))
+    #expect(!titles.contains("loadgenerator"), "the loadgenerator is not in the Kustomization")
+    #expect(try #require(scene.cards.first { $0.title == "frontend" }).markers.map(\.name) == ["frontend-external:80"])
+    let n = names(scene, projection)
+    let edges = Set(scene.edges.map { "\(n[$0.sourceNode]!) → \(n[$0.targetNode]!)" })
+    #expect(edges.contains("frontend → productcatalogservice") && edges.contains("cartservice → redis-cart"))
+    #expect(scene.edges.flatMap(\.members).count == 15)
+}

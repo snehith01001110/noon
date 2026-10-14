@@ -54,10 +54,42 @@ pub fn exceeds_limits(p: &Publication) -> Option<String> {
             MAX_TOTAL_OWNED_PATHS,
         ),
     ];
-    counts
+    if let Some((what, count, limit)) = counts.into_iter().find(|(_, count, limit)| count > limit) {
+        return Some(format!("{count} {what} exceed the limit of {limit}"));
+    }
+    // Per-record bounds the decoder enforces, so a worker never writes what a
+    // reader rejects.
+    let records = p
+        .contexts
+        .iter()
+        .flat_map(|c| {
+            [
+                ("context inputs", c.inputs.len(), MAX_INPUTS),
+                ("context profiles", c.profiles.len(), MAX_PROFILES),
+            ]
+        })
+        .chain(
+            p.entities
+                .iter()
+                .map(|e| ("entity proof steps", e.proof.len(), MAX_PROOF)),
+        )
+        .chain(p.relations.iter().flat_map(|r| {
+            [
+                ("relation proof steps", r.proof.len(), MAX_PROOF),
+                ("relation conditions", r.conditions.len(), MAX_CONDITIONS),
+            ]
+        }))
+        .chain(
+            p.coverage
+                .iter()
+                .map(|c| ("coverage notes", c.notes.len(), MAX_NOTES)),
+        );
+    records
         .into_iter()
         .find(|(_, count, limit)| count > limit)
-        .map(|(what, count, limit)| format!("{count} {what} exceed the limit of {limit}"))
+        .map(|(what, count, limit)| {
+            format!("{count} {what} in one record exceed the limit of {limit}")
+        })
 }
 
 /// Canonical bytes of a valid publication.

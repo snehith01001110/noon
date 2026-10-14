@@ -1125,6 +1125,10 @@ ripgrep without web tiers; no Atlas-specific directory names in any rule.
 
 #### SM16 — Go, Kubernetes, Skaffold and Kustomize
 
+- **SM16.1 — Skaffold, Kustomize and Kubernetes objects: complete** October 13
+  ([handoff](SM16_1_KUBERNETES_HANDOFF.md)).
+- **SM16.2 — the Go gRPC chain:** pending.
+
 **Result:** Online Boutique explains at least one complete cross-service
 interaction. **Depends on:** SM10, SM11. **Ground truth:** corpus facts
 (Kustomize subset, `mustMapEnv`/`mustConnGRPC` lines).
