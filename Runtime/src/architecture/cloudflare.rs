@@ -114,21 +114,31 @@ fn key_line(source: &[u8], key: &str) -> Option<(usize, usize)> {
     None
 }
 
-/// The line holding a binding's own `class_name` value, for its citation.
+/// A binding's own `class_name` and its value, for its citation: from the key to
+/// the end of the quoted class name, never the rest of the line (a config on
+/// one line holds `vars` values too).
 fn binding_line(source: &[u8], class: &str) -> Option<(usize, usize)> {
     let value = format!("\"{class}\"");
     let mut start = 0;
     for line in source.split(|b| *b == b'\n') {
-        let end = start + line.len();
         let text = std::str::from_utf8(line).unwrap_or("");
-        if let (Some(key), Some(at)) = (text.find("class_name"), text.find(&value)) {
-            if key < at {
-                let indent = text.len() - text.trim_start().len();
-                let stop = if line.ends_with(b"\r") { end - 1 } else { end };
-                return (stop > start + indent).then_some((start + indent, stop));
+        let mut from = 0;
+        while let Some(key) = text[from..].find("class_name").map(|k| from + k) {
+            let after = key + "class_name".len();
+            // The key's closing quote (JSON), the separator, then this class's value.
+            let rest = &text[after..];
+            let rest = rest.strip_prefix('"').unwrap_or(rest).trim_start();
+            let rest = rest
+                .strip_prefix(':')
+                .or_else(|| rest.strip_prefix('='))
+                .map(str::trim_start);
+            if let Some(rest) = rest.filter(|r| r.starts_with(&value)) {
+                let end = text.len() - rest.len() + value.len();
+                return Some((start + key, start + end));
             }
+            from = after;
         }
-        start = end + 1;
+        start += line.len() + 1;
     }
     None
 }
@@ -509,6 +519,14 @@ mod tests {
             })
             .expect("binding proof");
         assert_eq!(binding.line_start, 5, "{binding:?}");
+        // On one line, the span covers only this binding's key and value.
+        let one = br#"{"main":"w.js","vars":{"K":"secret"},"durable_objects":{"bindings":[{"name":"A","class_name":"Alpha"},{"name":"B","class_name":"Beta"}]}}"#;
+        let (from, to) = binding_line(one, "Beta").unwrap();
+        assert_eq!(&one[from..to], br#"class_name":"Beta""#);
+        assert_eq!(
+            binding_line(b"class_name = \"Lobby\"\n", "Lobby"),
+            Some((0, 20))
+        );
     }
 
     #[test]

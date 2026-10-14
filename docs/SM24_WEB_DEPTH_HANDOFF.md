@@ -129,6 +129,18 @@ Checks after the repairs (`build/SM24/repair.log`):
 - the map harness;
 - the Debug build.
 
+**Confirmation: PASS.** The reviewer reran the first-round probes on a fresh
+release runtime:
+- cal.com's embed packages are libraries again, and its full tier takes
+  2.97 s;
+- the hostile Durable Object case takes 0.25 s, down from 139 s;
+- each binding cites its own line.
+
+Its one new minor note is applied: on a config written on one line, the
+binding's citation ran across the whole file, `vars` values included. It now
+spans only `class_name` and the quoted class name, with a test. Rust 325 + 1,
+Clippy clean, the synthetic oracles pass.
+
 ## Not done
 - **User acceptance:** the UI is the user's to accept (pending):
   - tigermonkey's two cards and the Worker's inside.
