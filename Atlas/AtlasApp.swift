@@ -82,6 +82,11 @@ struct AtlasWorkspaceActions {
     let focusDetails: () -> Void
     let restoreWorkspace: () -> Void
     let resetLayout: () -> Void
+    let canGoBack: Bool
+    let mapBack: () -> Void
+    let fitMap: () -> Void
+    let changeTextSize: (Double) -> Void
+    let resetTextSize: () -> Void
 }
 
 private struct AtlasWorkspaceActionsKey: FocusedValueKey {
@@ -111,6 +116,16 @@ struct AtlasWorkspaceCommands: Commands {
             Button("Restore Workspace") { actions?.restoreWorkspace() }.disabled(actions == nil || actions?.focusMode == .workspace)
             Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
             Divider()
+            Button("Back") { actions?.mapBack() }
+                .keyboardShortcut("[", modifiers: .command).disabled(actions?.canGoBack != true)
+            Button("Fit Map") { actions?.fitMap() }.disabled(actions == nil)
+            Divider()
+            Button("Bigger Text") { actions?.changeTextSize(1) }
+                .keyboardShortcut("+", modifiers: .command).disabled(actions == nil)
+            Button("Smaller Text") { actions?.changeTextSize(-1) }
+                .keyboardShortcut("-", modifiers: .command).disabled(actions == nil)
+            Button("Default Text Size") { actions?.resetTextSize() }.disabled(actions == nil)
+            Divider()
             Button("Task Terminal") { actions?.showTerminal() }
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
             Button("Task Changes") { actions?.showChanges() }
@@ -124,8 +139,6 @@ struct AtlasWorkspaceCommands: Commands {
             Divider()
             Button("Find in Workspace…") { actions?.find() }
                 .keyboardShortcut("f", modifiers: .command).disabled(actions == nil)
-            Button("Quick Open…") { actions?.find() }
-                .keyboardShortcut("p", modifiers: .command).disabled(actions == nil)
         }
     }
 }

@@ -76,6 +76,22 @@ final class AtlasStore: ObservableObject {
         didSet { UserDefaults.standard.set(preferredAgent, forKey: "atlas.preferredAgent.v1") }
     }
     var agentChoices: [AgentChoice] { AgentLaunch.choices(providers: providers, git: git) }
+    /// Terminal text size in points (the diff is one smaller); remembered.
+    @Published var terminalFontSize: Double = AtlasStore.storedFontSize() {
+        didSet {
+            UserDefaults.standard.set(terminalFontSize, forKey: "atlas.terminalFontSize.v1")
+            terminalRegistry.fontSize = CGFloat(terminalFontSize)
+        }
+    }
+    static let defaultFontSize = 13.0
+    private static func storedFontSize() -> Double {
+        let stored = UserDefaults.standard.double(forKey: "atlas.terminalFontSize.v1")
+        return stored == 0 ? defaultFontSize : min(24, max(10, stored))
+    }
+    func changeTextSize(by step: Double) { terminalFontSize = min(24, max(10, terminalFontSize + step)) }
+    /// Map commands from the menu bar, carried out by the canvas.
+    @Published var mapBackRequest = 0
+    @Published var mapFitRequest = 0
     var taskAgent: AgentChoice { agentChoices.first { $0.name == preferredAgent } ?? agentChoices[0] }
     @Published private(set) var terminalFocusRequest: UInt64 = 0
     @Published private(set) var terminalFocusSessionID: String?
@@ -111,6 +127,7 @@ final class AtlasStore: ObservableObject {
 
     init() {
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
+        terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }

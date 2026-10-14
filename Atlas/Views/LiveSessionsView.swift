@@ -40,11 +40,11 @@ struct LaunchSessionView: View {
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let scope = draft.requestedScope {
                 Text(scope.summary).font(.caption).foregroundStyle(AtlasTheme.muted)
-                Text("Target areas are context; file access is unrestricted.").font(.caption).foregroundStyle(.secondary)
+                Text("Target areas are context; file access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if let context = draft.requestedContext {
                 Text(context.summary).font(.caption).foregroundStyle(AtlasTheme.muted)
-                Text("Selected systems are context; file access is unrestricted.").font(.caption).foregroundStyle(.secondary)
+                Text("Selected systems are context; file access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if store.projectsNeedingConfirmation.contains(draft.projectID) { ProjectFolderConfirmation(projectID: draft.projectID) }
             Picker("Installed agent", selection: $provider) {
@@ -68,14 +68,14 @@ struct LaunchSessionView: View {
             }
             if usesCodexTerminal {
                 Text("Atlas sends this task to Codex in a new isolated workspace. Reply to questions and approvals in the terminal. Structured activity is unavailable for this version; Atlas reports process status. Your existing login and permission settings are used.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(AtlasTheme.muted)
             } else if !usesCodexObservation {
                 Text(usesClaudeObservation ? "Atlas sends this task to Claude in a new isolated workspace and observes questions, approvals, and finished responses. Your existing login and permission settings are used." : "Atlas opens this command in a new isolated workspace. Enter your instructions in its terminal. Advanced launches report process status only.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if usesCodexObservation {
                 Text("Atlas sends this task to Codex. In its terminal, type /hooks to review and trust Atlas’s hooks, then send a message to begin. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
-                    .font(.caption).foregroundStyle(.secondary)
+                    .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),
                let prompt = (try? ArchitectureTaskContext.effectivePrompt(instructions: draft.title, scope: draft.requestedScope, context: draft.requestedContext)) ?? nil {
@@ -134,7 +134,7 @@ struct WorkspaceCleanupView: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             }
             Text("Remove stored workspace files after their changes are merged. This includes workspaces kept after removing tasks or projects. Source repositories, branches and history stay intact.")
-                .font(.callout).foregroundStyle(.secondary)
+                .font(.callout).foregroundStyle(AtlasTheme.muted)
             HStack(alignment: .top, spacing: 18) {
                 ScrollView {
                     LazyVStack(spacing: 4) {
@@ -145,10 +145,10 @@ struct WorkspaceCleanupView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(session.title).lineLimit(2)
-                                    Text("\(session.provider) · \(session.statusLabel)").font(.caption).foregroundStyle(.secondary)
+                                    Text("\(session.provider) · \(session.statusLabel)").font(.caption).foregroundStyle(AtlasTheme.muted)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                                .background(selectedID == session.id ? Color.accentColor.opacity(0.18) : Color.clear)
+                                .background(selectedID == session.id ? AtlasTheme.accent.opacity(0.18) : Color.clear)
                                 .contentShape(Rectangle())
                             }.buttonStyle(.plain).disabled(busy)
                         }
@@ -159,12 +159,12 @@ struct WorkspaceCleanupView: View {
                     if let session = selected {
                         Text(session.title).font(.headline)
                         Text(session.workspace).font(.caption.monospaced()).textSelection(.enabled)
-                        if active { Text("This agent is still active. Stop it before cleanup.").foregroundStyle(.secondary) }
+                        if active { Text("This agent is still active. Stop it before cleanup.").foregroundStyle(AtlasTheme.muted) }
                         if status["kind"] == .string("removed") {
                             Text("Workspace files removed. Branches and history are retained.")
                         } else if status["kind"] == .string("needs_attention") {
                             Text(status["message"].string ?? "Cleanup needs attention; remaining files are retained.")
-                            Text("Automatic retry is disabled. Inspect the remaining workspace before taking further action.").font(.callout).foregroundStyle(.secondary)
+                            Text("Automatic retry is disabled. Inspect the remaining workspace before taking further action.").font(.callout).foregroundStyle(AtlasTheme.muted)
                         } else {
                             HStack {
                                 Text("Merged into branch")
@@ -179,14 +179,14 @@ struct WorkspaceCleanupView: View {
                             Toggle("External editors and terminals are closed until cleanup finishes", isOn: $externalEditorsClosed)
                                 .disabled(busy || active)
                             Text("Deletion is permanent. There is no recovery copy. Dirty, ignored or unmerged work will be refused.")
-                                .font(.caption).foregroundStyle(.secondary)
+                                .font(.caption).foregroundStyle(AtlasTheme.muted)
                             Button("Delete workspace files…", role: .destructive) { confirmation = request }
                                 .disabled(busy || active || !externalEditorsClosed || request == nil)
                         }
                         if let message { Text(message).font(.callout).textSelection(.enabled) }
                         if busy { ProgressView("Checking workspace…") }
                     } else {
-                        Text(store.liveSessions.isEmpty ? "No stored workspaces." : "Select a stored workspace.").foregroundStyle(.secondary)
+                        Text(store.liveSessions.isEmpty ? "No stored workspaces." : "Select a stored workspace.").foregroundStyle(AtlasTheme.muted)
                     }
                     Spacer()
                 }.frame(maxWidth: .infinity, alignment: .leading)

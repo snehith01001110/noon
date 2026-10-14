@@ -114,7 +114,7 @@ struct SessionChangesContent: View {
                     Spacer()
                 } else {
                     let key = ReviewFileKey(sessionID: sessionID, fileID: diff.fileID)
-                    DiffTextView(text: diff.patch, position: review.scrollPosition(for: key), onScroll: { review.setScrollPosition($0, for: key) })
+                    DiffTextView(text: diff.patch, fontSize: CGFloat(store.terminalFontSize - 1), position: review.scrollPosition(for: key), onScroll: { review.setScrollPosition($0, for: key) })
                         .id(key)
                 }
             } else if snapshot.diffError == nil || snapshot.requestedFileID != file?.id {
@@ -323,7 +323,7 @@ private struct MergeConfirmationSheet: View {
             Text(skipHooks
                  ? "Adds --no-verify: skips pre-merge-commit and commit-msg. prepare-commit-msg, post-merge and reference-transaction still run."
                  : "Runs this repository's merge hooks (pre-merge-commit, prepare-commit-msg, commit-msg, post-merge, reference-transaction), as your own git merge would. Hooks can take up to 5 minutes; if one fails, Atlas aborts the merge and shows its output.")
-                .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)

@@ -72,7 +72,10 @@ struct ContentView: View {
             showAttention: { store.showAttention = true },
             toggleDetails: store.workspace.toggleDetails, focusMap: store.workspace.focusMap,
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
-            resetLayout: store.workspace.resetLayout))
+            resetLayout: store.workspace.resetLayout,
+            canGoBack: mapProjectForBack.flatMap { store.architectureMap.navigation[$0]?.canGoBack } == true,
+            mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
+            changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         .onChange(of: Set(realProjects.map { $0.id.uuidString.lowercased() })) { _, projects in
             if let id = agentProjectID, !projects.contains(id) { agentProjectID = nil }
@@ -100,10 +103,10 @@ struct ContentView: View {
         } message: { project in
             Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Atlas? Source files and agent workspaces will stay on disk.")
         }
-        .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store) }
+        .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store).atlasSheet() }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
-        .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store) }
-        .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store) }
+        .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store).atlasSheet() }
+        .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store).atlasSheet() }
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -319,6 +322,11 @@ struct ContentView: View {
         if let id = quickProjectSelection, realProjects.contains(where: { $0.id == id }) { return id }
         if case .project(let id) = store.workspace.state.canvasScope, let project = realProjects.first(where: { $0.id.uuidString.lowercased() == id }) { return project.id }
         return realProjects.count == 1 ? realProjects.first?.id : nil
+    }
+    /// The project whose map Back applies to, as the canvas decides it.
+    private var mapProjectForBack: String? {
+        if case .project(let id) = store.workspace.state.canvasScope { return id }
+        return store.workspace.state.selection.mapProjectID
     }
     private var canSendQuickTask: Bool {
         quickProjectID != nil && !quickPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty

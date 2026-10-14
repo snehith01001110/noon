@@ -70,8 +70,6 @@ struct SessionInspector: View {
                     HStack {
                         Label(session.branch, systemImage: "arrow.triangle.branch").lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
-                        Button("Open workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
-                            .buttonStyle(.plain).foregroundStyle(AtlasTheme.blue)
                     }.font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).padding(10)
                         .help(session.integration == "claude_hooks" || session.integration == "codex_hooks" ? "Answer questions and approvals in the terminal." : "This terminal reports process state; agent progress is not observed.")
                 } else {
@@ -86,12 +84,12 @@ struct SessionInspector: View {
     private func controls(_ session: SessionRecord) -> some View {
         Menu {
             Text(session.branch)
-            Button("Open workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
+            Button("Open Workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
             if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: sessionID) } }
             if session.state.isActive {
                 Divider()
                 Button("Interrupt") { store.control("session.interrupt", id: sessionID) }.disabled(session.state != .running)
-                Button("Stop session", role: .destructive) { store.control("session.stop", id: sessionID) }
+                Button("Stop Task", role: .destructive) { store.control("session.stop", id: sessionID) }
             }
             Divider()
             Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
@@ -139,13 +137,13 @@ private struct SessionWorkspaceRecoveryButton: View {
                         Text(report.kind.rawValue.capitalized).font(.subheadline.weight(.semibold))
                         Text(report.message).font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let outcome = snapshot.outcome { Text(outcome).font(.caption).foregroundStyle(.secondary) }
+                    if let outcome = snapshot.outcome { Text(outcome).font(.caption).foregroundStyle(AtlasTheme.muted) }
                     if let error = snapshot.error {
                         Text(error).font(.caption).foregroundStyle(AtlasTheme.amber)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
                     Text("Current evidence only. Files and session history are retained.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(AtlasTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 300)
                     if let action = recovery.suggestedAction(sessionID: session.id) {
@@ -171,7 +169,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                     Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
                     Text(captured.explanation).font(.body).fixedSize(horizontal: false, vertical: true)
                     Text("No provider will start and no files will be removed. Your workspace files, branch and session history will be retained.")
-                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                        .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Spacer()
                         Button("Cancel") { recovery.cancelConfirmation() }.keyboardShortcut(.cancelAction)
@@ -212,11 +210,11 @@ private struct SessionActivityButton: View {
                     Text(activity.gitStatusSummary).font(.caption)
                     Text(activity.gitCommandSummary).font(.caption)
                     Text("Retained history only. Git file transitions do not describe the whole worktree. Changes compares with the task’s starting commit.")
-                        .font(.caption).foregroundStyle(.secondary)
+                        .font(.caption).foregroundStyle(AtlasTheme.muted)
                     ForEach(activity.notices, id: \.self) { Text($0).font(.caption).foregroundStyle(AtlasTheme.amber) }
                     Divider()
                     if activity.rows.isEmpty {
-                        Text("No provider or Git observations retained.").font(.caption).foregroundStyle(.secondary)
+                        Text("No provider or Git observations retained.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     } else {
                         ScrollView {
                             LazyVStack(alignment: .leading, spacing: 12) {
@@ -226,10 +224,10 @@ private struct SessionActivityButton: View {
                                             Text(row.title).font(.caption).fixedSize(horizontal: false, vertical: true)
                                             Spacer(minLength: 6)
                                             Text(Date(timeIntervalSince1970: Double(row.at) / 1000), style: .time)
-                                                .font(.caption2).foregroundStyle(.secondary)
+                                                .font(.caption2).foregroundStyle(AtlasTheme.muted)
                                         }
                                         if let detail = row.detail {
-                                            Text(detail).font(.caption2).foregroundStyle(.secondary)
+                                            Text(detail).font(.caption2).foregroundStyle(AtlasTheme.muted)
                                                 .lineLimit(3).help(detail).textSelection(.enabled)
                                         }
                                     }
@@ -256,14 +254,14 @@ private struct RequestedScopeButton: View {
             .popover(isPresented: $showing) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Requested areas").font(.headline)
-                    Text("Context saved when the task was created. File access is unrestricted.").font(.caption).foregroundStyle(.secondary)
+                    Text("Context saved when the task was created. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     let missing = scope.missingAreaIDs(in: store.inspections.graphs[session.projectID]?.snapshot)
                     ForEach(scope.areas) { area in
                         Label(area.name + (missing.contains(area.id) ? " · unavailable in current map" : ""), systemImage: "scope").font(.caption)
                     }
                     if let prompt = session.effectivePrompt {
                         DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled) }.frame(maxHeight: 120) }
-                    } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(.secondary) }
+                    } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                     Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
                 }.padding(16).frame(width: 340)
             }

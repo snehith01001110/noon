@@ -210,6 +210,11 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         }
     }
 
+    func setFontSize(_ size: CGFloat) {
+        guard !disposed, terminalView.font.pointSize != size else { return }
+        terminalView.font = .monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
     func requestVisibleResize() {
         let size = terminalView.getTerminal()
         sizeChanged(source: terminalView, newCols: size.cols, newRows: size.rows)

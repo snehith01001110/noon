@@ -14,6 +14,7 @@ enum AtlasTheme {
     static let blue = Color(red: 0.435, green: 0.643, blue: 1.0)
     static let accent = blue
     static let purple = Color(red: 0.68, green: 0.58, blue: 0.91)
+    static let danger = Color(red: 0.96, green: 0.47, blue: 0.51)
 }
 
 struct StatusBadge: View {
@@ -97,5 +98,13 @@ struct AtlasIssueView: View {
         }.font(.system(size: 12)).foregroundStyle(AtlasTheme.amber)
             .padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(AtlasTheme.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+    }
+}
+
+extension View {
+    /// The app's look for a sheet, which opens in a window of its own and so does
+    /// not inherit the main window's appearance.
+    func atlasSheet() -> some View {
+        background(AtlasTheme.background).foregroundStyle(AtlasTheme.text).tint(AtlasTheme.accent).preferredColorScheme(.dark)
     }
 }
