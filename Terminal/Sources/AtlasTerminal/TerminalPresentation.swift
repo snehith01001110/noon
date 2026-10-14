@@ -138,7 +138,12 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             do {
                 while !Task.isCancelled {
                     let requestedAfterEnd = !state.isActive
-                    let page = try await transport.output(sessionID: sessionID, after: outputCursor)
+                    let page: OutputPage
+                    do { page = try await transport.output(sessionID: sessionID, after: outputCursor) }
+                    catch where RuntimeClient.isAwaitingReply(error) {
+                        // A busy runtime answers late; keep this terminal and poll again.
+                        try await Task.sleep(for: .seconds(1)); continue
+                    }
                     guard !Task.isCancelled, !disposed else { return }
                     if page.truncated {
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
@@ -193,7 +198,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             do {
                 while !queuedInput.isEmpty && !Task.isCancelled && state == .running {
                     let bytes = Data(queuedInput.prefix(4096)); queuedInput.removeFirst(bytes.count)
-                    try await transport.input(sessionID: sessionID, bytes: bytes)
+                    // A busy runtime still applies a late chunk, in order: never resend it.
+                    do { try await transport.input(sessionID: sessionID, bytes: bytes) }
+                    catch where RuntimeClient.isAwaitingReply(error) {}
                 }
                 if state != .running { queuedInput.removeAll() }
             } catch let ended as TerminalControlEnded {
@@ -221,7 +228,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     guard !disposed, state == .running, host?.isVisibleHost == true, let size = pendingSize else { pendingSize = nil; return }
                     pendingSize = nil
                     if size != sentSize {
-                        try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows)
+                        do { try await transport.resize(sessionID: sessionID, columns: size.columns, rows: size.rows) }
+                        catch where RuntimeClient.isAwaitingReply(error) {}
                         sentSize = size
                     }
                 }
