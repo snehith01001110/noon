@@ -67,4 +67,6 @@ on an agent choice could hide custom arguments that are still sent.
 - **Now:** choosing an agent resets its arguments to the defaults (`[]`) as
   well, so what is sent is what is shown.
 
-CONFIRMATION_PENDING
+**Confirmation round 2** (`1bb08ba`): **PASS**, with no majors remaining.
+
+**Integrated:** merge `MERGE_UI_AUDIT`.
