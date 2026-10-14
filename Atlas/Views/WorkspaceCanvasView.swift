@@ -98,6 +98,8 @@ struct WorkspaceCanvasView: View {
         return nil
     }
 
+    /// The first-run welcome: connected, projects loaded, and none added yet.
+    private var showingWelcome: Bool { store.runtimeReady && store.projectsLoaded && store.projects.allSatisfy(\.isDemo) }
     var body: some View {
         HStack(spacing: 0) {
             canvas
@@ -127,6 +129,8 @@ struct WorkspaceCanvasView: View {
                         context.stroke(attachment, with: .color(AtlasTheme.accent.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
+                // The welcome scrolls; the map's gesture surface would take its scroll events.
+                if !showingWelcome {
                 CanvasInputSurface(onPan: { delta in setViewport(viewport.panned(by: delta)) },
                                    onZoom: { factor, cursor in setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) },
                                    onClick: { point in click(point, blocks: blocks) },
@@ -134,6 +138,7 @@ struct WorkspaceCanvasView: View {
                                    onActivate: { enterSelected() },
                                    onBack: { back() },
                                    onFit: { fit() })
+                }
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
                         ForEach(laidOut.scene.cards, id: \.nodeID) { card in
@@ -193,13 +198,17 @@ struct WorkspaceCanvasView: View {
                         ArchitectureAgentBadge(badge: badge).fixedSize().offset(x: point.x - 120, y: point.y + 6).frame(width: 120, alignment: .trailing)
                     }
                 }
-                if store.projects.filter({ !$0.isDemo }).isEmpty {
-                    ScrollView { FirstRunView().padding(.vertical, 40) }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if !store.runtimeReady {
+                if !store.runtimeReady {
                     VStack(spacing: 10) {
-                        Text("Atlas isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)
-                        Button(store.reconnecting ? "Reconnecting…" : "Reconnect") { store.reconnect() }.disabled(store.reconnecting)
+                        if store.connecting {
+                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Atlas’s task service…").foregroundStyle(AtlasTheme.muted) }
+                        } else {
+                            Text("Atlas isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)
+                            Button("Reconnect") { store.reconnect() }
+                        }
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if showingWelcome {
+                    ScrollView { FirstRunView().padding(.vertical, 40) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !store.inspections.architectureAvailable {
                     VStack(spacing: 8) {
                         Label("This copy of Atlas can’t map projects", systemImage: "map").font(.headline)
@@ -621,15 +630,15 @@ struct FirstRunView: View {
 
     @ViewBuilder private var tools: some View {
         if !store.runtimeReady {
-            if store.runtimeError != nil {
-                Label("Atlas isn’t connected to its task service.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
-                Button(store.reconnecting ? "Reconnecting…" : "Reconnect") { store.reconnect() }.disabled(store.reconnecting)
-            } else {
+            if store.connecting {
                 HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Atlas’s task service…").foregroundStyle(AtlasTheme.muted) }
+            } else {
+                Label("Atlas isn’t connected to its task service.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
+                Button("Reconnect") { store.reconnect() }
             }
         } else {
             toolRow("Git", ready: store.git?.available != false,
-                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Available")
+                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked by this version of Atlas")
             ForEach(store.agentChoices) { choice in
                 toolRow(choice.name, ready: choice.available, detail: choice.available ? "Ready" : (choice.problem ?? ""))
             }

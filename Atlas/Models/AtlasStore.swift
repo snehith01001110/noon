@@ -144,8 +144,11 @@ final class AtlasStore: ObservableObject {
     /// The data folder and runtime executable, resolved on the first launch.
     private var runtimeLocation: (executable: URL, directory: URL)?
     @Published private(set) var reconnecting = false
-    /// Whether a connection was ever ready: before that, Atlas is still starting.
-    private var hasConnected = false
+    /// A connection attempt is running (the first launch or a reconnect).
+    @Published private(set) var connecting = false
+    /// The first snapshot after connecting has loaded the projects; before it, an
+    /// empty project list means "not known yet", not "no projects".
+    @Published private(set) var projectsLoaded = false
 
     /// Starts the task service after it stopped (UI7). The runtime restores its own
     /// projects, sessions and their history; nothing is stopped or created here,
@@ -170,6 +173,7 @@ final class AtlasStore: ObservableObject {
     }
 
     private func connect(firstLaunch: Bool, reusing existing: RuntimeClient? = nil) {
+        connecting = true
         polling = Task { [weak self] in
             guard let self else { return }
             do {
@@ -218,7 +222,7 @@ final class AtlasStore: ObservableObject {
                 self.mergeAvailable = await client.supportsIntegrationMerge()
                 self.taskContextAvailable = await client.supportsTaskContext()
                 self.runtimeReady = true
-                self.hasConnected = true
+                self.connecting = false
                 self.reconnecting = false
                 self.autoMapped.removeAll()
                 self.inspections.start(client: client)
@@ -233,9 +237,10 @@ final class AtlasStore: ObservableObject {
                     do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
                     try await Task.sleep(for: .seconds(1))
                 }
-            } catch is CancellationError { self.workspaceRecovery.disconnect() }
+            } catch is CancellationError { self.workspaceRecovery.disconnect(); self.connecting = false }
             catch {
                 self.workspaceRecovery.disconnect()
+                self.connecting = false
                 self.reconnecting = false
                 if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
             }
@@ -281,6 +286,7 @@ final class AtlasStore: ObservableObject {
         }
         projectsNeedingConfirmation = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
         projects = [.demo] + records
+        projectsLoaded = true
         drafts = savedDrafts
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
@@ -403,7 +409,7 @@ final class AtlasStore: ObservableObject {
     }
     func addProject() {
         guard runtimeReady else {
-            runtimeError = reconnecting || !hasConnected ? "Atlas isn’t connected to its task service yet."
+            runtimeError = connecting ? "Atlas isn’t connected to its task service yet."
                 : "Atlas isn’t connected to its task service. Click Reconnect, then try again."
             return
         }

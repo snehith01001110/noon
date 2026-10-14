@@ -18,7 +18,7 @@ with three steps instead of a bare "Add Project…" prompt.
    merge.
 
 The view is accessible: each step reads as "Step n: title", and the tool
-rows combine their name and status. It scrolls at the minimum window size.
+rows combine their name and status. It scrolls at the minimum window size, with the map's gesture surface unmounted while it shows.
 
 **Also, from UI4's confirmation:**
 - Add Project while disconnected now says to click Reconnect. "Still
@@ -38,4 +38,28 @@ Project… enabled after connecting, and the minimum window size.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `65db381` found 3 majors, repaired at the stack's
+tip.
+
+1. **A failed connection showed "Starting…" forever** once its alert was
+   dismissed, because the view decided by `runtimeError`.
+   - **Now:** a published `connecting` flag is set while the first launch or
+     a reconnect runs. The spinner shows only while connecting; otherwise the
+     view shows "isn’t connected" with Reconnect.
+   - Add Project says "still connecting" only while connecting, and "Click
+     Reconnect" otherwise.
+2. **Existing users would have seen the welcome on every launch** before
+   their projects loaded, and after a failed start.
+   - **Now:** a published `projectsLoaded` is set by the first snapshot. The
+     welcome shows only when connected, loaded and with no projects.
+   - Not connected shows the connecting or Reconnect state instead.
+3. **The welcome couldn't scroll:** the map's gesture surface takes scroll
+   and magnify events.
+   - **Now:** the gesture surface isn't mounted while the welcome shows.
+
+**Minor, also fixed:** a Git status from an older runtime reads "Not checked
+by this version of Atlas".
+
+**After:** the private Debug build succeeds; Core 222.
+
+CONFIRMATION_PENDING
