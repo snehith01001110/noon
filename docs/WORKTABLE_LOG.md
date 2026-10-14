@@ -739,3 +739,4 @@ Release follow-up: one real live-session/restart check passed against the exact 
 - 2026-10-14 — UI20 integrated (merge `92e0fad`): the composer redraws alone
   (review PASS). Added UI_ACCEPTANCE_CHECKLIST.md, which gathers all pending
   user-owned visual checks.
+- 2026-10-14 — Release notes draft (`42c5963`). User decision: always support the latest Claude Code and Codex. Codex terminal contract now 0.160.0 or later with an option check and refusal reasons; Claude PostToolBatch from 2.1.289 on; hooks still pinned to 0.160.0. Rust 305+1, Codex suite 12 (+1 archive skip), Core AgentLaunch 5, real discovery, Debug build; light fresh review PASS; integrated `74e61ec`. No push, publication or app launch.

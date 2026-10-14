@@ -11,6 +11,7 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 | Audience | Q1 B: public release; unfinished optional features can wait. |
 | Cleanup | Q2 B: safe manual cleanup of finished agent workspaces must ship. |
 | Providers | Q3 B: officially support Claude Code and Codex. Gemini CLI/OpenCode remain experimental terminal options. |
+| Agent versions | October 14: "we should always support the latest codex and claude version". Version checks are minimums, never exact lists: Codex 0.160.0 or later while its help keeps the options Atlas passes; Claude Code has no launch gate. Codex structured hooks stay pinned to the checked 0.160.0. Integrated `74e61ec`. |
 | Hardware | Q4 A: Apple Silicon only. Intel is deferred. |
 | Deletion | Q5 B: permanent workspace deletion after explicit confirmation; no recovery copy. Refuse running agents, unmerged changes and unsaved files. |
 | Distribution | Q6 A: signed, notarized direct download. Mac App Store is deferred. |
@@ -117,9 +118,18 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **User-owned (pending):** every visual check, gathered in
     [UI_ACCEPTANCE_CHECKLIST.md](UI_ACCEPTANCE_CHECKLIST.md). Screenshots and
     app automation are denied here.
+  - **Latest agent versions: integrated `74e61ec`.** Following the user's
+    decision, Codex's terminal contract accepts 0.160.0 or later while its
+    help lists `--no-daemon` and `[PROMPT]`, and a refused Codex says why
+    (older, unreadable, or missing options). Claude Code's PostToolBatch hook
+    starts at 2.1.289 instead of exactly 2.1.289. Installed Codex 0.162.1 and
+    Claude Code 2.1.299 are discovered with prompt support.
+    - **Checks:** Rust 305 + 1, Clippy and fmt; the Codex runtime suite (12,
+      plus the archive skip); Core AgentLaunch 5; real discovery with private
+      data; the private Debug build. Logs: `build/LatestAgents/`.
+    - **Review:** a light fresh review PASS; two wording notes were applied.
   - **Next:** the release items: a final candidate, a full regression on it,
-    and notarization (ask for the profile name). The Codex 0.162.1 decision
-    is in "Waiting on the user".
+    and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
     Kubernetes with 31,435):
@@ -888,7 +898,7 @@ Done means targeted destructive-safety/restart tests and independent review pass
 
 Test existing integration contracts and supported versions, not every historical/provider version. Verify literal prompt delivery, environment/path discovery, working directory, permissions/approval handling, output, stop/exit and session isolation. Atlas must not claim a turn finished means tests passed, infer structured activity from terminal text or change provider permissions silently. Reliable terminal/process fallback is acceptable when structured activity is unavailable and the UI labels it honestly. Do not require new deep telemetry/adapters for launch.
 
-Current implementation: [R3 handoff](R3_CODEX_TERMINAL_HANDOFF.md), reviewed/integrated `41809ce`; installed metadata Claude Code 2.1.296 and Codex 0.162.0. Supported managed Codex terminal mode submits the initial literal prompt without structured activity claims. [Provider contract](PROVIDER_RELEASE_CONTRACT.md) records exact capability/version gates and limitations.
+Current implementation: [R3 handoff](R3_CODEX_TERMINAL_HANDOFF.md), reviewed/integrated `41809ce`; installed metadata Claude Code 2.1.296 and Codex 0.162.0. October 14: the latest versions are always supported (scope table, `74e61ec`); installed now are Claude Code 2.1.299 and Codex 0.162.1. Supported managed Codex terminal mode submits the initial literal prompt without structured activity claims. [Provider contract](PROVIDER_RELEASE_CONTRACT.md) records exact capability/version gates and limitations.
 
 Automated CLI/adapter checks use disposable repositories and synthetic fixtures. The user performs an authenticated real task with each provider as part of R5's manual pass. Missing credentials/billing access is a concrete human dependency, not a reason to start a new automation project.
 
@@ -951,12 +961,6 @@ The user previously authorized the overnight continuation scaffold. On explicit 
 to whoever gave them Atlas (the friends-first rollout). A public support
 address or link is the user's to provide before a wider release.
 
-**Codex 0.162.1 (October 14):** this Mac's Codex was updated to 0.162.1.
-Atlas's terminal contract accepts only exactly 0.160.0 and 0.162.0, so Codex
-can't start tasks from the composer or New Task. Atlas says so with the
-version, and a saved draft still runs it as a plain terminal. 0.162.1's help
-still lists `--no-daemon` and `[PROMPT]`. Decide whether to accept 0.162.1,
-and whether to accept compatible patch versions generally.
 
 Both systems-map plan reviews are delivered and the user answered the open product questions on October 12 (scope table): v1 waits for map Checkpoint C; the legacy editor is removed at SM13 (confirm at that ticket's start). The user frees disk before implementation. The release-only human/credential dependencies below remain.
 
