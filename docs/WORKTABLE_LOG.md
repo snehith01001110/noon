@@ -756,3 +756,9 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - SM26: 3 majors fixed; confirmation PASS.
   - SM27 implemented and measured, with its review running.
   - Main: Rust 341. Opus 5.5 / xhigh.
+- 2026-10-14 — SM27 (`7bba1a9`) integrated:
+  - the default is 256 MiB of text, and Read everything is per project;
+  - listings are streamed;
+  - review: 1 major, fixed; confirmation PASS.
+  - Stage 8 done.
+  - Next: the release candidate. Opus 5.5 / xhigh.

@@ -334,18 +334,29 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **Checks on main after SM26:** Rust 341, and the synthetic oracles. The
     full stack's corpus run (28 pass, 1 skipped) and the Swift validator are
     in `build/SM27/stack.log`.
-  - **SM27, the size limits:** implemented on `sm27-limits`, rebased onto
-    main. Its light review is running.
-    - **The default:** 50,000 files, 1 MiB per file, 256 MiB in all (it was
-      25 MiB).
-    - **Read everything:** a per-project setting of 250,000 files, 8 MiB per
-      file and 512 MiB in all, with the last map's cost in Map coverage.
-    - **Listings:** streamed.
-    - **Measured:** cal.com and Kubernetes map completely.
-    - [Handoff](SM27_LIMITS_HANDOFF.md) on the branch.
-  - **Next:** integrate SM27 after its review, then the release items: a
-    final candidate, a full regression on it, and notarization (ask for the
-    profile name).
+  - **SM27, the size limits: integrated `7bba1a9`.**
+    - **The default:** 50,000 files, 1 MiB per file and 256 MiB in all (it was
+      25 MiB). cal.com is now read completely. Kubernetes leaves only one test
+      file over 1 MiB unread.
+    - **Read everything:** a per-project setting in Map coverage of 250,000
+      files, 8 MiB per file and 512 MiB in all. It is kept across a restart
+      and a removal and re-add, and the cost line shows the last full map's
+      time and memory.
+    - **Listings:** streamed, so the 16 MiB listing cap is gone.
+    - **Measured:** see the support matrix's "Size limits".
+    - **Review:** 1 major (Kubernetes was overstated as complete) and minor
+      notes, all fixed; the confirmation was PASS.
+    - [Handoff](SM27_LIMITS_HANDOFF.md).
+  - **Stage 8 (SM19–SM27) is done.** The user's acceptance of the map
+    changes is pending, in the UI checklist.
+  - **Next: the release candidate (SM18, R4–R5).**
+    - **Without the user:** freeze main, run the full `verify.sh` on it, make
+      an ad-hoc-signed Release build and check it, and get an independent
+      release review.
+    - **Needs the user:**
+      - being at the Mac for the Developer ID build (Keychain);
+      - the notarization profile name;
+      - their UI, provider and install acceptance.
     - then SM26–SM27, then the release items: a final candidate, a full
       regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
