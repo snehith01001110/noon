@@ -17,7 +17,7 @@ from pathlib import Path
 import test_runtime as runtime
 
 # Failure hooks exist only in debug runtimes.
-DEBUG = '/release/' not in str(runtime.BINARY)
+DEBUG = '/release/' not in str(runtime.BINARY).lower()  # Cargo's target/release, or an app bundle's Build/Products/Release
 
 
 def client_with(directory, env):
