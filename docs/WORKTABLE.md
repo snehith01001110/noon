@@ -214,11 +214,42 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - opening paloma-data, pixel-pane and tigermonkey;
     - the folder counts;
     - the All view and its compact menu.
+  - **SM21, "Partial map" says why: integrated `c2353b5`.**
+    - **What no longer counts:** minified, bundled, vendored and generated
+      code never makes a map partial. That covers names, `vendor`,
+      `third_party` and `node_modules` folders, repository-local
+      `linguist-vendored` and `linguist-generated` attributes, and lines
+      averaging over 1,000 bytes.
+    - **Reading order:** when such code is known before reading, it is read
+      last.
+    - **The status line** names the cause: "1 file over 1 MiB wasn't read
+      (path)", or "N files weren't read because the analysis reads at most
+      25 MiB in all". Coverage lists up to 16 of them, and the web note names
+      its files.
+    - **Results:** Atlas maps complete; cal.com shows 1,429 unread (was
+      1,565); Kubernetes names its one large file.
+    - **Review:** PASS with minor notes, applied: `attr.tree` is
+      neutralized, unreadable attributes degrade with a note, and counts have
+      separators.
+    - [Handoff](SM21_PARTIAL_MAP_HANDOFF.md).
+  - **SM22, the Python imports lens: integrated `4234e3d`.**
+    - **The adapter:** `python_imports`, from `python_index` in an
+      architecture mode, gives `imports` between the owners of Python
+      modules.
+    - **Results:** paloma-data now has 19 import arrows, and the FastAPI
+      backend 20.
+    - **Oracle:** the new synthetic case `python-imports`, plus four SM22
+      facts in `fastapi-default`. `verify.sh` checks facts through SM22.
+    - **Review:** 2 majors (notes with false reasons and wrong units; the raw
+      adapter id in Map coverage), fixed; the confirmation was PASS.
+    - [Handoff](SM22_PYTHON_IMPORTS_HANDOFF.md).
+  - **Checks on main after SM22:** Rust 314 + 1, the corpus oracles 24 pass
+    and 1 skipped, Core 234.
   - **Next:**
-    - SM21 (partial-map wording): implemented on `sm21-partial-map-truth`,
-      in review;
-    - SM22 (Python imports lens): in progress on `sm22-python-imports`;
-    - then SM23–SM27, then the release items: a final candidate, a full
+    - SM23 (Swift references inside a module, remote Swift packages, and
+      retiring the compiler-evidence control): in progress on
+      `sm23-swift-references`;
+    - then SM24–SM27, then the release items: a final candidate, a full
       regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
