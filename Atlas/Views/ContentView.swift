@@ -3,12 +3,13 @@ import AtlasCore
 import SwiftUI
 
 struct ContentView: View {
+    /// The composer's text, kept while the Tasks list is hidden (not read here).
+    @State private var composerText = ComposerText()
     @EnvironmentObject private var store: AtlasStore
     @State private var showSearch = false
     @State private var agentQuery = ""
     @State private var agentProjectID: String?
     @State private var projectRemoval: AtlasProject?
-    @State private var quickPrompt = ""
     @State private var quickProjectSelection: UUID?
     @State private var expandedNavigator: Set<String> = []
     @State private var collapsed: Set<String> = []
@@ -80,8 +81,9 @@ struct ContentView: View {
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
-        // so Return can't start the same task twice.
-        .onChange(of: store.startedTask) { _, started in if quickPrompt == started.title { quickPrompt = "" } }
+        // so Return can't start the same task twice. Read here only in this action, so the
+        // window doesn't observe the composer's text.
+        .onChange(of: store.startedTask) { _, started in if composerText.text == started.title { composerText.text = "" } }
         .onChange(of: Set(realProjects.map { $0.id.uuidString.lowercased() })) { _, projects in
             if let id = agentProjectID, !projects.contains(id) { agentProjectID = nil }
         }
@@ -266,7 +268,8 @@ struct ContentView: View {
                     }
                 }.padding(.horizontal, 10).padding(.bottom, 12)
             }
-            quickTaskComposer
+            QuickTaskComposer(draft: composerText, projectID: quickProjectID, projects: realProjects,
+                              selectProject: { quickProjectSelection = $0; agentProjectID = nil })
         }
     }
     @ViewBuilder private func agentSection(_ title: String, sessions: [SessionRecord]) -> some View {
@@ -347,66 +350,6 @@ struct ContentView: View {
         // All projects with nothing selected: the one project that can go back.
         let back = store.architectureMap.navigation.filter { $0.value.canGoBack }.map(\.key)
         return back.count == 1 ? back[0] : nil
-    }
-    private var canSendQuickTask: Bool {
-        quickProjectID != nil && !quickPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !store.busy && store.runtimeReady && store.taskAgent.available
-    }
-    private func sendQuickTask() {
-        guard canSendQuickTask else { return }
-        let submitted = quickPrompt
-        store.runTask(agent: store.taskAgent, title: submitted, projectID: quickProjectID) {
-            if quickPrompt == submitted { quickPrompt = "" }
-        }
-    }
-    private var quickTaskComposer: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("New Task", systemImage: "square.and.pencil").font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 0)
-                if store.busy { ProgressView().controlSize(.small) }
-            }
-            Picker("Project", selection: Binding(get: { quickProjectID }, set: { quickProjectSelection = $0; agentProjectID = nil })) {
-                Text("Choose a project").tag(nil as UUID?)
-                ForEach(realProjects) { Text($0.name).tag(Optional($0.id)) }
-            }.labelsHidden().accessibilityLabel("Project for the new task").frame(maxWidth: .infinity)
-            if let id = quickProjectID, store.projectsNeedingConfirmation.contains(id) {
-                ProjectFolderConfirmation(projectID: id)
-            }
-            PromptEditor(text: $quickPrompt, canSubmit: canSendQuickTask, onSubmit: sendQuickTask)
-                .frame(height: 100)
-                .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(store.agentChoices) { choice in
-                        Button { store.preferredAgent = choice.name } label: {
-                            if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
-                            else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
-                        }
-                    }
-                    Divider()
-                    Button("More Options…") { store.beginTask(projectID: quickProjectID?.uuidString.lowercased(), title: quickPrompt) }
-                    Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
-                } label: { Text(store.taskAgent.name).font(.system(size: 12, weight: .medium)) }
-                    .menuStyle(.borderlessButton).fixedSize().help("Choose the agent for this task")
-                    .accessibilityLabel("Agent: \(store.taskAgent.name)")
-                    .disabled(!store.runtimeReady)
-                Spacer(minLength: 0)
-                Button(action: sendQuickTask) {
-                    Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 22, height: 24)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-                    .accessibilityLabel("Start agent").help("Send task (Return). Shift-Return for a new line.")
-                    .disabled(!canSendQuickTask)
-            }
-            if store.runtimeReady, let problem = store.taskAgent.problem {
-                ToolsProblemView(problem: problem)
-            } else {
-                Text("↵ Send · ⇧↵ New line").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
-            }
-        }.padding(14).background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AtlasTheme.line))
-            .padding(12)
     }
     private var projectRail: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -539,6 +482,80 @@ struct ContentView: View {
 }
 
 /// A focused list keeps attention actionable without requiring canvas or pointer input.
+/// The composer's text. It outlives the composer (the Tasks list can be hidden) and is
+/// observed only where it is read, so a keystroke redraws the composer, not the window.
+@Observable final class ComposerText { var text = "" }
+
+/// The New Task box at the bottom of the Tasks list.
+private struct QuickTaskComposer: View {
+    @EnvironmentObject private var store: AtlasStore
+    @Bindable var draft: ComposerText
+    let projectID: UUID?
+    let projects: [AtlasProject]
+    let selectProject: (UUID?) -> Void
+
+    private var canSendQuickTask: Bool {
+        projectID != nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && !store.busy && store.runtimeReady && store.taskAgent.available
+    }
+    private func sendQuickTask() {
+        guard canSendQuickTask else { return }
+        let submitted = draft.text
+        store.runTask(agent: store.taskAgent, title: submitted, projectID: projectID) {
+            if draft.text == submitted { draft.text = "" }
+        }
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Label("New Task", systemImage: "square.and.pencil").font(.system(size: 13, weight: .semibold))
+                Spacer(minLength: 0)
+                if store.busy { ProgressView().controlSize(.small) }
+            }
+            Picker("Project", selection: Binding(get: { projectID }, set: { selectProject($0) })) {
+                Text("Choose a project").tag(nil as UUID?)
+                ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
+            }.labelsHidden().accessibilityLabel("Project for the new task").frame(maxWidth: .infinity)
+            if let id = projectID, store.projectsNeedingConfirmation.contains(id) {
+                ProjectFolderConfirmation(projectID: id)
+            }
+            PromptEditor(text: $draft.text, canSubmit: canSendQuickTask, onSubmit: sendQuickTask)
+                .frame(height: 100)
+                .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: 9))
+                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(store.agentChoices) { choice in
+                        Button { store.preferredAgent = choice.name } label: {
+                            if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
+                            else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
+                        }
+                    }
+                    Divider()
+                    Button("More Options…") { store.beginTask(projectID: projectID?.uuidString.lowercased(), title: draft.text) }
+                    Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
+                } label: { Text(store.taskAgent.name).font(.system(size: 12, weight: .medium)) }
+                    .menuStyle(.borderlessButton).fixedSize().help("Choose the agent for this task")
+                    .accessibilityLabel("Agent: \(store.taskAgent.name)")
+                    .disabled(!store.runtimeReady)
+                Spacer(minLength: 0)
+                Button(action: sendQuickTask) {
+                    Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 22, height: 24)
+                }.buttonStyle(.borderedProminent).controlSize(.large)
+                    .accessibilityLabel("Start agent").help("Send task (Return). Shift-Return for a new line.")
+                    .disabled(!canSendQuickTask)
+            }
+            if store.runtimeReady, let problem = store.taskAgent.problem {
+                ToolsProblemView(problem: problem)
+            } else {
+                Text("↵ Send · ⇧↵ New line").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+            }
+        }.padding(14).background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AtlasTheme.line))
+            .padding(12)
+    }
+}
+
 private struct AttentionInboxView: View {
     @EnvironmentObject private var store: AtlasStore
     @State private var query = ""
