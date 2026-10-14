@@ -302,6 +302,14 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         }
     }
     merge(&mut deployment, kube);
+    // SM24: Cloudflare Workers join the deployment set.
+    let cloudflare_budget = super::packages::Budget {
+        entities: budget.entities.saturating_sub(deployment.entities.len()),
+        relations: budget.relations.saturating_sub(deployment.relations.len()),
+        bytes: budget.bytes.saturating_sub(spent(&deployment)),
+    };
+    let cloudflare = super::cloudflare::declarations(inventory, cloudflare_budget);
+    merge(&mut deployment, cloudflare);
     let spent_deployment = spent(&deployment);
     let code_budget = super::packages::Budget {
         entities: budget.entities.saturating_sub(deployment.entities.len()),
@@ -497,9 +505,10 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 13] = [
+    let versions: [(&'static str, u64); 14] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
+        (super::cloudflare::ADAPTER, super::cloudflare::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
         (super::python::BINDING, super::python::VERSION),
         (super::nextjs::ADAPTER, super::nextjs::VERSION),

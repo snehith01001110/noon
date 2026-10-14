@@ -143,6 +143,8 @@ pub struct Analyzer {
     file_time: Duration,
     /// Resolution accepts solution-style configurations (architecture only).
     project_references: bool,
+    /// `import("./literal.js")` is an import (architecture only, SM24).
+    literal_dynamic_imports: bool,
     remaining: usize,
     candidates: usize,
     records_remaining: usize,
@@ -163,6 +165,7 @@ impl Analyzer {
             deadline: scan_deadline.min(Instant::now() + Duration::from_secs(3)),
             file_time: Duration::from_millis(100),
             project_references: false,
+            literal_dynamic_imports: false,
             remaining: SOURCE_SCAN_BYTES,
             candidates: 0,
             records_remaining: RECORDS,
@@ -181,6 +184,7 @@ impl Analyzer {
             deadline,
             file_time,
             project_references: true,
+            literal_dynamic_imports: true,
             ..Self::new(deadline)
         }
     }
@@ -255,10 +259,16 @@ impl Analyzer {
             return Ok(None);
         }
         let mode = dialect(raw);
-        let key = if mode == "js" {
+        // The map's mode parses literal dynamic imports too: its own entries.
+        let map = if self.literal_dynamic_imports {
+            "map:".as_bytes()
+        } else {
+            b""
+        };
+        let key = if mode == "js" && map.is_empty() {
             parse_key(fingerprint)
         } else {
-            parse_key(&[mode.as_bytes(), fingerprint].concat())
+            parse_key(&[map, mode.as_bytes(), fingerprint].concat())
         };
         let cached = retained.or_else(|| {
             cache()
@@ -275,7 +285,13 @@ impl Analyzer {
                 self.diagnostic_at(raw, "javascript_time_budget");
                 return Ok(None);
             };
-            let parsed = Arc::new(parse_language(raw, source, self.deadline, self.file_time)?);
+            let parsed = Arc::new(parse_language(
+                raw,
+                source,
+                self.deadline,
+                self.file_time,
+                self.literal_dynamic_imports,
+            )?);
             if parsed.cacheable {
                 let weight = source.len()
                     + parsed
@@ -532,7 +548,13 @@ pub fn diagnostic(code: &str, count: usize) -> Diagnostic {
 
 #[cfg(test)]
 fn parse(source: &[u8], deadline: Instant) -> Result<Parsed> {
-    parse_language(b"file.js", source, deadline, Duration::from_millis(100))
+    parse_language(
+        b"file.js",
+        source,
+        deadline,
+        Duration::from_millis(100),
+        false,
+    )
 }
 fn dialect(raw: &[u8]) -> &'static str {
     if raw.rsplit(|b| *b == b'/').next() == Some(b"package.json") {
@@ -581,6 +603,7 @@ fn edge_kind(kind: &str) -> &'static str {
     match kind {
         "commonjs_require" => "commonjs_require",
         "type_import" => "type_import",
+        "dynamic_import" => "dynamic_import",
         "html_script" => "html_script",
         "html_stylesheet" => "html_stylesheet",
         "html_asset" => "html_asset",
@@ -594,6 +617,7 @@ fn parse_language(
     source: &[u8],
     deadline: Instant,
     file_time: Duration,
+    literal_dynamic_imports: bool,
 ) -> Result<Parsed> {
     let mut result = Parsed {
         cacheable: true,
@@ -757,7 +781,58 @@ fn parse_language(
             "call_expression" => {
                 if let Some(function) = node.child_by_field_name("function") {
                     if function.kind() == "import" {
-                        result.diagnostic("dynamic_imports_unsupported");
+                        // SM24: one literal specifier (a string, or a template
+                        // with no substitution) is an import for the map; any
+                        // other form stays unsupported.
+                        let literal = literal_dynamic_imports
+                            .then(|| node.child_by_field_name("arguments"))
+                            .flatten()
+                            .and_then(|arguments| {
+                                let mut c = arguments.walk();
+                                // Comments (`/* webpackChunkName: … */`, `/* @vite-ignore */`)
+                                // aren't arguments.
+                                let list: Vec<_> = arguments
+                                    .named_children(&mut c)
+                                    .filter(|n| n.kind() != "comment")
+                                    .collect();
+                                let only = (list.len() == 1).then(|| list[0])?;
+                                let mut c = only.walk();
+                                let plain = only.kind() == "string"
+                                    || (only.kind() == "template_string"
+                                        && !only
+                                            .named_children(&mut c)
+                                            .any(|n| n.kind() == "template_substitution"));
+                                let text = only.utf8_text(source).ok()?;
+                                plain
+                                    .then(|| {
+                                        if only.kind() == "template_string" {
+                                            text.strip_prefix('`')
+                                                .and_then(|t| t.strip_suffix('`'))
+                                                .filter(|t| !t.contains('\\'))
+                                                .map(str::to_owned)
+                                        } else {
+                                            decode_string(text)
+                                        }
+                                    })
+                                    .flatten()
+                                    .map(|value| (value, only.start_byte()))
+                            });
+                        match literal {
+                            Some((specifier, offset)) if result.imports.len() < RECORDS => {
+                                let line = lines.partition_point(|start| *start <= offset);
+                                result.imports.push(Import {
+                                    specifier,
+                                    kind: "dynamic_import".into(),
+                                    offset,
+                                    location: Location {
+                                        line,
+                                        column: offset - lines[line - 1] + 1,
+                                    },
+                                });
+                            }
+                            Some(_) => result.diagnostic("dependency_record_budget"),
+                            None => result.diagnostic("dynamic_imports_unsupported"),
+                        }
                     }
                     if function.kind() == "identifier"
                         && function.utf8_text(source).ok() == Some("require")
@@ -1153,5 +1228,49 @@ export {x as y} from '../lib/x.mjs';"#;
             .collect();
         assert!(Arc::ptr_eq(&results[0], &results[1]));
         assert_eq!(cache.lock().unwrap().entries.len(), 1);
+    }
+}
+
+#[cfg(test)]
+mod literal_dynamic_tests {
+    use super::*;
+
+    #[test]
+    fn the_map_follows_literal_dynamic_imports_and_the_legacy_graph_does_not() {
+        let source = b"const a = await import(\"./a.js?v=3\");\nconst b = await import(`./b.js`);\nconst c = await import(`./${name}.js`);\nconst d = await import(path);\nconst e = await import('./e.js', { with: { type: 'json' } });\n";
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let map =
+            parse_language(b"menu.js", source, deadline, Duration::from_secs(1), true).unwrap();
+        let found: Vec<(&str, &str, usize)> = map
+            .imports
+            .iter()
+            .map(|i| (i.specifier.as_str(), i.kind.as_str(), i.location.line))
+            .collect();
+        assert_eq!(
+            found,
+            [
+                ("./a.js?v=3", "dynamic_import", 1),
+                ("./b.js", "dynamic_import", 2)
+            ]
+        );
+        // A substitution, a variable or options aren't literal imports.
+        assert_eq!(map.diagnostics.get("dynamic_imports_unsupported"), Some(&3));
+        let legacy =
+            parse_language(b"menu.js", source, deadline, Duration::from_secs(1), false).unwrap();
+        assert!(legacy.imports.is_empty());
+        assert_eq!(
+            legacy.diagnostics.get("dynamic_imports_unsupported"),
+            Some(&5)
+        );
+    }
+
+    #[test]
+    fn comments_in_a_dynamic_import_are_not_arguments() {
+        let source = b"const a = import(/* webpackChunkName: \"a\" */ './a.js');\nconst b = import('./b.js' /* c */);\nconst c = import(/* @vite-ignore */ `./c.js`);\n";
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let map = parse_language(b"m.js", source, deadline, Duration::from_secs(1), true).unwrap();
+        let found: Vec<&str> = map.imports.iter().map(|i| i.specifier.as_str()).collect();
+        assert_eq!(found, ["./a.js", "./b.js", "./c.js"]);
+        assert_eq!(map.diagnostics.get("dynamic_imports_unsupported"), None);
     }
 }

@@ -1159,7 +1159,8 @@ location; claims live in proof steps.
 
 **Context** `{id, kind, name, adapter, inputs, is_default, profiles, parent_id?, instantiated_by?}`
 - `kind` is one of `compose`, `kubernetes`, `kustomize`, `skaffold`, `cargo`,
-  `swiftpm`, `xcode`, `npm`, `python`, `go`, `dockerfile`, `traefik`.
+  `swiftpm`, `xcode`, `npm`, `python`, `go`, `dockerfile`, `traefik`,
+  `cloudflare` (SM24).
 - `inputs` are paths in declared merge order: not sorted, unique, at most 64.
   For example, Compose's default context is the first of `compose.yaml`,
   `compose.yml`, `docker-compose.yml` and `docker-compose.yaml` (Compose's own
@@ -1516,6 +1517,36 @@ a folder to the code it uses are type references.
     `references` labelled with the product. A SwiftPM package whose targets
     name no product links it from the package.
 
+**Cloudflare Workers (SM24, adapter `cloudflare`, full tier).**
+- **The context:** each `wrangler.json`, `wrangler.jsonc` (comments and
+  trailing commas allowed, in either order) or `wrangler.toml` that was read,
+  and whose Worker is shown, is a `cloudflare` context, named by its `name`.
+- **The Worker:** an `application` homed in the context. It owns the folder
+  of `main`, or `main` itself when it sits beside the configuration. A `main`
+  that isn't a listed file means no Worker and no context, with a note.
+- **Durable Objects:** each `durable_objects.bindings[].class_name` is a
+  `component` under the Worker, owning the script in the Worker's folder that
+  exports the class (a line opening with `export class Name` or `export
+  default class Name`, so a commented-out declaration doesn't count). The
+  binding's own `class_name` line is a second proof step. A class found
+  nowhere, or one bound from another Worker (`script_name`), is a note.
+  - **The bound:** the first 256 bindings per Worker are read, and the rest
+    are counted in an `analysis_budget` note. Exported classes are read once
+    per run, so lookups are linear.
+  - **A class in `main`:** its component owns the entry file, as Express
+    components own their module file (SM14.2).
+- **The detail:** "Cloudflare Worker", then the `vars` names (never their
+  values), `workers.dev`, and `routes`.
+- **Calls:** calls from client code to Workers are deferred: none is drawn,
+  even with a literal address. A `calls_unresolved` note on the Worker says
+  so.
+- **The npm package beside it:** a wrangler configuration beside a
+  `package.json` makes that npm package an `application` that owns its
+  directory, even when it is private with no `bin`, `main` or framework. So
+  does an `index.html` that loads a module script, unless the package
+  declares `main`, `module` or `exports` (a library with a demo page stays a
+  library).
+
 **Python imports (SM22, adapter `python_imports`, full tier).** The
 dependency lens's `imports` for Python, from the legacy graph's static
 resolution (`python_index`).
@@ -1561,6 +1592,18 @@ and static local resolution" above) in an architecture mode.
     statement's specifier. `evidence_count` counts all of them.
   - Code imports only: ES imports, including type-only, CommonJS file inputs
     and HTML module scripts. A JavaScript import of a stylesheet counts.
+  - **Literal dynamic imports (SM24):** `import("./x.js")` with one string
+    argument, or a template with no substitution, resolves like a static
+    import (query suffixes included). Comments beside it (`/*
+    webpackChunkName: … */`, `/* @vite-ignore */`) aren't arguments. A
+    computed target (a `${…}` template,
+    a variable, or a second options argument) is counted in a note. The
+    legacy dependency graph still leaves every dynamic import out.
+  - **Web pages (SM24):** an HTML file that loads a module script is a
+    `component` named after the file, with detail "Web page". It owns the
+    file and sits under the file's owner, unless that owner is the
+    repository, which holds only folder groups. Its script imports start
+    from the page.
   - Excluded: CSS `@import` and `url()`, HTML stylesheets and assets, `?raw`
     and `?url` inputs, and module URLs.
 - **Architecture mode:** unlike the dependency graph, which keeps its
@@ -1853,7 +1896,7 @@ scene's `external_relations` and in the outline.
 
 **Adapter IDs** match `[a-z][a-z0-9_]{0,31}`. For example: `atlas`, `structure`,
 `compose`, `dockerfile`, `traefik`, `cargo`, `swiftpm`, `xcode`, `npm`, `python`,
-`fastapi`, `binding`, `catalog`.
+`fastapi`, `binding`, `catalog`, `cloudflare`.
 - `relation`, `evidence`, `coverage` and `occurrence` are reserved.
 - `adapters` are sorted by `id`. Every record's `adapter` must be listed. `version`
   is 1–65,535.

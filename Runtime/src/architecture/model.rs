@@ -88,6 +88,8 @@ pub enum ContextKind {
     Go,
     Dockerfile,
     Traefik,
+    /// A Cloudflare Workers configuration (`wrangler.json`, `.jsonc`, `.toml`; SM24).
+    Cloudflare,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -136,7 +138,7 @@ names!(ConditionKind {
 names!(ContextKind {
     Compose => "compose", Kubernetes => "kubernetes", Kustomize => "kustomize", Skaffold => "skaffold", Cargo => "cargo",
     Swiftpm => "swiftpm", Xcode => "xcode", Npm => "npm", Python => "python", Go => "go", Dockerfile => "dockerfile",
-    Traefik => "traefik",
+    Traefik => "traefik", Cloudflare => "cloudflare",
 });
 names!(CoverageStatus { Supported => "supported", Partial => "partial", Unsupported => "unsupported", Excluded => "excluded" });
 names!(BasisKind { ImageRepository => "image_repository", Package => "package" });

@@ -16,7 +16,14 @@ use std::time::{Duration, Instant};
 pub const ADAPTER: &str = "web_imports";
 pub const VERSION: u64 = 1;
 /// Import kinds that are code dependencies (`js_index` edge kinds).
-const CODE: [&str; 4] = ["import", "type_import", "commonjs_require", "html_script"];
+const CODE: [&str; 5] = [
+    "import",
+    "type_import",
+    "commonjs_require",
+    "html_script",
+    // SM24: `import("./literal.js")`.
+    "dynamic_import",
+];
 /// Proof steps per relation, and notes kept.
 const MAX_PROOF: usize = 16;
 const MAX_NOTES: usize = 32;
@@ -80,6 +87,38 @@ pub(super) fn owner_of<'e>(
         end = slash;
     }
     owners.get(&b""[..]).copied()
+}
+
+/// Whether an HTML document loads a module script (`<script type="module">`).
+pub(super) fn module_page(source: &[u8]) -> bool {
+    let lower = source.to_ascii_lowercase();
+    let has = |needle: &[u8]| lower.windows(needle.len()).any(|w| w == needle);
+    has(b"<script") && (has(b"type=\"module\"") || has(b"type='module'") || has(b"type=module"))
+}
+
+/// The first `<script` line of a page, for its citation.
+fn script_line(source: &[u8]) -> Option<(usize, usize)> {
+    let lower = source.to_ascii_lowercase();
+    let at = lower.windows(7).position(|w| w == b"<script")?;
+    let start = source[..at]
+        .iter()
+        .rposition(|b| *b == b'\n')
+        .map_or(0, |i| i + 1);
+    let end = source[at..]
+        .iter()
+        .position(|b| *b == b'\n')
+        .map_or(source.len(), |i| at + i);
+    let end = if source[..end].ends_with(b"\r") {
+        end - 1
+    } else {
+        end
+    };
+    let begin = start
+        + source[start..at]
+            .iter()
+            .take_while(|b| b.is_ascii_whitespace())
+            .count();
+    (end > begin).then_some((begin, end))
 }
 
 /// The byte span of the line holding the import at 1-based `line` and UTF-8
@@ -168,8 +207,52 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
             source.map(<[u8]>::len),
         );
     }
+    // SM24: a page that loads module scripts is a component of whatever owns it,
+    // owning its file, so its script imports start from the page.
+    let base = owners(known);
+    let mut pages: Vec<Entity> = Vec::new();
+    for (path, source) in &inventory.kept {
+        if !(path.ends_with(b".html") || path.ends_with(b".htm")) || !module_page(source) {
+            continue;
+        }
+        let Some(container) = owner_of(&base, path).map(|e| (e.id.clone(), e.kind)) else {
+            continue;
+        };
+        let id =
+            super::packages::record_id(ADAPTER, format!("page:{}", super::packages::b64(path)));
+        let name = String::from_utf8_lossy(path.rsplit(|b| *b == b'/').next().unwrap_or(path))
+            .into_owned();
+        let cite = script_line(source);
+        if b.entity(
+            ADAPTER,
+            id.clone(),
+            EntityKind::Component,
+            super::packages::text(&name, 256, "page"),
+            vec![super::text::encode_path(path)],
+            (path.as_slice(), cite),
+            None,
+            None,
+        ) {
+            b.detail(&id, "Web page");
+            // The repository holds only folder groups; a page there has no container.
+            if container.1 != EntityKind::Repository {
+                b.relation(
+                    ADAPTER,
+                    Family::Contains,
+                    &container.0,
+                    &id,
+                    None,
+                    Vec::new(),
+                );
+            }
+            if let Some(entity) = b.out.entities.iter().find(|e| e.id == id) {
+                pages.push(entity.clone());
+            }
+        }
+    }
     // Membership: every file's owner (total, because the repository owns "").
-    let owners = owners(known);
+    let with_pages: Vec<Entity> = known.iter().chain(pages.iter()).cloned().collect();
+    let owners = owners(&with_pages);
     let project = "architecture";
     let mut membership: BTreeMap<Vec<u8>, String> = BTreeMap::new();
     let mut by_file_id: BTreeMap<String, Vec<u8>> = BTreeMap::new();
@@ -259,10 +342,13 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         .take(MAX_NOTES)
     {
         // This analyzer's time limits are safety limits, not the graph's budgets.
-        let message = if diagnostic.code == "javascript_time_budget" {
-            "Web parsing reached its safety time limit (60 s per scan, 5 s per file).".to_owned()
-        } else {
-            diagnostic.message.clone()
+        let message = match diagnostic.code.as_str() {
+            "javascript_time_budget" => "Web parsing reached its safety time limit (60 s per scan, 5 s per file).".to_owned(),
+            // SM24: literal dynamic imports are followed in the map.
+            "dynamic_imports_unsupported" => {
+                "dynamic imports with a computed target (a template with ${…}, or a variable) aren't followed.".to_owned()
+            }
+            _ => diagnostic.message.clone(),
         };
         let named = diagnostic.code == "javascript_file_budget" && !too_large.is_empty();
         let message = if named {

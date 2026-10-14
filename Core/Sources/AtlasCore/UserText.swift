@@ -84,6 +84,7 @@ public enum ArchitectureCoverageText {
         case "swift_references": "Swift type references"
         case "process_launch": "Bundled programs"
         case "kubernetes": "Kubernetes"
+        case "cloudflare": "Cloudflare Workers"
         case "go_grpc": "Go gRPC calls"
         case "atlas": "Atlas"
         default: adapter
@@ -116,6 +117,7 @@ extension ArchitectureCoverageText {
         case .go: "Go"
         case .dockerfile: "Dockerfile"
         case .traefik: "Traefik"
+        case .cloudflare: "Cloudflare Workers"
         }
     }
 }

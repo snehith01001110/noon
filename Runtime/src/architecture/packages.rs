@@ -78,6 +78,34 @@ pub struct HttpRoute {
     pub cite: (Vec<u8>, Option<(usize, usize)>),
 }
 
+/// SM24: a package that serves a page or deploys a Worker is an application: an
+/// `index.html` that loads a module script, or a wrangler configuration, beside
+/// its package.json. A package that declares an entry point (`main`, `module`,
+/// `exports`) is a library whatever page sits beside it (a Vite library's demo
+/// `index.html`). Names and descriptions still decide nothing.
+fn web_entry(inventory: &Inventory, dir: &[u8], exports_entry: bool) -> bool {
+    let module_page = !exports_entry
+        && inventory
+            .kept
+            .get(&join(dir, b"index.html"))
+            .is_some_and(|page| super::webimports::module_page(page));
+    module_page
+        || [
+            b"wrangler.json".as_slice(),
+            b"wrangler.jsonc",
+            b"wrangler.toml",
+        ]
+        .iter()
+        .any(|name| {
+            // Entries are sorted by path.
+            let path = join(dir, name);
+            inventory
+                .entries
+                .binary_search_by(|e| e.path.as_slice().cmp(&path))
+                .is_ok()
+        })
+}
+
 /// Frameworks whose presence in `dependencies`, with a start or dev script, makes a
 /// package runnable. Names and descriptions never decide a kind.
 const FRAMEWORKS: &[&str] = &[
@@ -1275,13 +1303,15 @@ impl Npm {
     fn packages(&self, b: &mut Builder) {
         for package in self.packages.iter().filter(|p| !p.aggregator()) {
             let id = npm_package(&package.dir);
-            let kind = if package.application() {
+            let exports_entry = ["main", "module", "exports"].iter().any(|k| package.has(k));
+            let entry = web_entry(b.inventory, &package.dir, exports_entry);
+            let kind = if package.application() || entry {
                 EntityKind::Application
             } else {
                 EntityKind::Library
             };
             // A tooling-only root manifest owns itself, not the repository root.
-            let owned = encode_path(if package.dir.is_empty() && !package.runtime() {
+            let owned = encode_path(if package.dir.is_empty() && !package.runtime() && !entry {
                 &package.path
             } else {
                 &package.dir
@@ -1842,6 +1872,41 @@ mod tests {
             .relations
             .iter()
             .all(|r| ids.contains(r.source.as_str()) && ids.contains(r.target.as_str())));
+    }
+
+    #[test]
+    fn a_module_page_makes_an_application_unless_the_package_exports_an_entry() {
+        let page = b"<!doctype html><script type=\"module\" src=\"./main.js\"></script>".to_vec();
+        let kind = |manifest: &str| {
+            let out = declarations(
+                &inventory(vec![
+                    ("site/package.json".into(), manifest.as_bytes().to_vec()),
+                    ("site/index.html".into(), page.clone()),
+                    ("site/main.js".into(), b"export {};".to_vec()),
+                ]),
+                ROOMY,
+            );
+            out.entities
+                .iter()
+                .find(|e| e.name == "site")
+                .map(|e| e.kind)
+        };
+        assert_eq!(
+            kind(r#"{"name": "site", "private": true}"#),
+            Some(EntityKind::Application)
+        );
+        // A Vite library with a demo page stays a library.
+        for entry in [
+            r#""main": "./dist/a.js""#,
+            r#""module": "./dist/a.mjs""#,
+            r#""exports": "./dist/a.js""#,
+        ] {
+            assert_eq!(
+                kind(&format!(r#"{{"name": "site", {entry}}}"#)),
+                Some(EntityKind::Library),
+                "{entry}"
+            );
+        }
     }
 
     #[test]

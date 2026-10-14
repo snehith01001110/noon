@@ -1,0 +1,91 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "aW5kZXguaHRtbA",
+      "type": "file",
+      "content": "<!doctype html>\n<html>\n  <head><meta name=\"game-api\" content=\"/api\"></head>\n  <body>\n    <script type=\"module\" src=\"./src/client/main.js\"></script>\n  </body>\n</html>\n"
+    },
+    {
+      "path": "cGFja2FnZS5qc29u",
+      "type": "file",
+      "content": "{\n  \"name\": \"game-site\",\n  \"private\": true,\n  \"type\": \"module\",\n  \"scripts\": {\n    \"test\": \"node --test\",\n    \"deploy\": \"wrangler deploy\"\n  }\n}\n"
+    },
+    {
+      "path": "c3JjL2NsaWVudC9tYWluLmpz",
+      "type": "file",
+      "content": "import { rules } from \"../shared/rules.js\";\nimport { menu } from \"./menu.js\";\nmenu(rules);\n"
+    },
+    {
+      "path": "c3JjL2NsaWVudC9tZW51Lmpz",
+      "type": "file",
+      "content": "export async function menu(rules) {\n  const golf = await import(\"../games/golf.js?v=3\");\n  const scopa = await import(`../games/scopa.js`);\n  const name = rules[0];\n  const any = await import(`../games/${name}.js`);\n  return [golf, scopa, any];\n}\n"
+    },
+    {
+      "path": "c3JjL2NsaWVudC9uZXQuanM",
+      "type": "file",
+      "content": "export function apiBase() {\n  return document.querySelector(\"meta[name=game-api]\").content;\n}\n"
+    },
+    {
+      "path": "c3JjL2dhbWVzL2dvbGYuanM",
+      "type": "file",
+      "content": "import { score } from \"../shared/score.js\";\nexport const golf = score;\n"
+    },
+    {
+      "path": "c3JjL2dhbWVzL3Njb3BhLmpz",
+      "type": "file",
+      "content": "export const scopa = 1;\n"
+    },
+    {
+      "path": "c3JjL2dhbWVzL3lhbml2Lmpz",
+      "type": "file",
+      "content": "export const yaniv = 2;\n"
+    },
+    {
+      "path": "c3JjL3NoYXJlZC9jYXJkcy5qcw",
+      "type": "file",
+      "content": "export const cards = [];\n"
+    },
+    {
+      "path": "c3JjL3NoYXJlZC9ydWxlcy5qcw",
+      "type": "file",
+      "content": "export const rules = [\"golf\"];\n"
+    },
+    {
+      "path": "c3JjL3NoYXJlZC9zY29yZS5qcw",
+      "type": "file",
+      "content": "export function score(x) {\n  return x.length;\n}\n"
+    },
+    {
+      "path": "dGVzdC9tZW51LnRlc3QuanM",
+      "type": "file",
+      "content": "import { menu } from \"../src/client/menu.js\";\nimport assert from \"node:assert\";\nassert.ok(menu);\n"
+    },
+    {
+      "path": "dGVzdC9ydWxlcy50ZXN0Lmpz",
+      "type": "file",
+      "content": "import { rules } from \"../src/shared/rules.js\";\nimport assert from \"node:assert\";\nassert.ok(rules);\n"
+    },
+    {
+      "path": "dGVzdC9zY29yZS50ZXN0Lmpz",
+      "type": "file",
+      "content": "import { score } from \"../src/shared/score.js\";\nimport assert from \"node:assert\";\nassert.equal(score([]), 0);\n"
+    },
+    {
+      "path": "d29ya2VyL2luZGV4Lmpz",
+      "type": "file",
+      "content": "import { rules } from \"../src/shared/rules.js\";\nexport { GameRoom } from \"./room.js\";\nexport default {\n  fetch() {\n    return new Response(String(rules.length));\n  },\n};\n"
+    },
+    {
+      "path": "d29ya2VyL3Jvb20uanM",
+      "type": "file",
+      "content": "import { score } from \"../src/shared/score.js\";\nexport class GameRoom {\n  total() {\n    return score([]);\n  }\n}\n"
+    },
+    {
+      "path": "d3JhbmdsZXIuanNvbmM",
+      "type": "file",
+      "content": "{\n  // The multiplayer API.\n  \"name\": \"game-api\",\n  \"main\": \"worker/index.js\",\n  \"durable_objects\": {\n    \"bindings\": [\n      { \"name\": \"ROOMS\", \"class_name\": \"GameRoom\" },\n    ],\n  },\n  \"vars\": {\n    \"ALLOWED_ORIGINS\": \"https://games.example.invalid\",\n  },\n}\n"
+    }
+  ]
+}

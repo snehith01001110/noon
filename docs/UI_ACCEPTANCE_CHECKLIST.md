@@ -105,6 +105,10 @@ agents fix it and run the code checks, and you recheck.
   cover cards. A failing project still shows its Retry.
 - [ ] **Navigator:** expanding a project lists its systems, and choosing one
   focuses it.
+- [ ] **A site with a Worker** ([SM24](SM24_WEB_DEPTH_HANDOFF.md)):
+  tigermonkey's overview shows the site and its Worker
+  (`tigermonkey-multiplayer`). The Worker's inside shows `GameRoom`, and the
+  site's inside shows `index.html` as a web page.
 - [ ] **Swift apps** ([SM23](SM23_SWIFT_REFERENCES_HANDOFF.md)): pixel-pane's
   overview shows its outside packages (Sentry, Sparkle, SwiftTerm,
   TelemetryDeck's SwiftSDK). Opening the app goes straight to its folders,
