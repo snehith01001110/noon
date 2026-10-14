@@ -155,4 +155,8 @@ remained:
 
 **After:** Rust 303; the worker, protocol, determinism and refresh suites.
 
-CONFIRMATION_PENDING
+**Confirmation round 2** (`29df4f0`): **PASS**, with no remaining majors.
+40,000 tracked long paths (a 5,960,060-byte stage listing) end idle with both
+tiers published. The runtime's stderr is clean.
+
+**Integrated:** merge `MERGE_SM17`.

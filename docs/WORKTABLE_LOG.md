@@ -703,3 +703,10 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - Checkpoint C's automated work (SM14–SM16) is done; the user's map
     acceptance is pending.
   - Opus 5.5 / xhigh.
+- 2026-10-14 — SM17 implemented and integrated (merge `MERGE_SM17`).
+  - **Built:** measured limits on nine repositories, the support matrix,
+    truthful partial and too-large states, and the determinism gaps.
+  - **Review:** a light review (2 majors), then confirmation rounds 1 (one
+    more major) and 2; round 2 was PASS.
+  - The map tickets are done; the release queue is next.
+  - Opus 5.5 / xhigh.

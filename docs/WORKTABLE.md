@@ -22,6 +22,39 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **SM17 — measured limits and the support matrix: complete, integrated `MERGE_SM17` (October 14):**
+  - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
+    Kubernetes with 31,435):
+    - the full map in at most 5.4 s and 112 MiB;
+    - control latency of about 0.02 ms p95 during analysis;
+    - every overview laid out in ELK with the shipped (JIT) helper, the
+      slowest in 0.49 s.
+
+    All of the plan's targets are met. Details:
+    [MAP_SUPPORT_MATRIX.md](MAP_SUPPORT_MATRIX.md); tools:
+    `scripts/measure_architecture.py`.
+  - **Truthful states:**
+    - "Partial map" appears when files the map uses go unread.
+    - `too_many_files` names the 50,000-file limit. The inventory listings,
+      and the runtime's check after the run, allow 16 MiB, so the file limit
+      is reached first.
+    - Unread web sources are attributed to the right budget.
+    - The structure notes give counts, plurals, MiB and the reading rule.
+    - Layout errors show beside informational states.
+  - **Determinism:** modification-time-only changes, reverse creation order,
+    global excludes, and adapter version bumps.
+  - **Checks:**
+    - Rust 303; Core 209.
+    - Oracles: 23 pass, 1 skipped. The Swift validator accepts 46/46 dumps.
+    - The projection check (868 files), and all five live suites.
+    - The private Debug build succeeds, and codesign verifies.
+  - **Review:** a light review found 2 majors (the 4 MiB listing cap; Partial
+    map on assets). Round 1 found the post-run check's cap. All were fixed,
+    and round 2 was PASS.
+  - **User-owned (pending):** pan and zoom, keyboard and VoiceOver, the
+    minimum window, the 30-second comprehension check, and the "Partial map"
+    line.
+  - Details: [handoff](SM17_MEASUREMENTS_HANDOFF.md). Opus 5.5 / xhigh.
 - **SM16.2 — the Go gRPC chain: complete, integrated `2008ec2` (October 13):**
   - **Oracle first:** `online-boutique` gains 3 interfaces, 3 `serves` and 5
     `calls`, protocol `grpc`, labelled with their methods:
@@ -700,7 +733,12 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 - **Release review:** User requested a thorough pre-publication review after the UI revision. [Findings and recommendations](PUBLIC_RELEASE_REVIEW_OCT12.md) identify a confirmed read-timeout/session-shutdown defect, unresolved real-launch/map failures, prerequisite/provider-flow gaps and missing packaged notices/icon. Review only; proposed implementation is not complete. Fresh independent Sol6.1 / High source review is at `build/PublicReleaseReview/independent-review.md`; one existing timeout test passed.
 - **Phase:** October 12 user-requested thorough UI revision is reviewed and integrated at `b4e3b0e`; matching private Debug build/signature and affected checks passed. [UI revision handoff](UI_REVISION_OCT12.md) records design, tests, original failures, repairs and limits. Standing Sol / High override applies; parent selection is unverified. The persistent goal still reports paused from the prior session; no new goal was created.
 - **Checkout:** local `main`, including prior reviewed R1/R2/R3 and wheel zoom plus the new UI revision. Xcode `atlas → My Mac` / Cmd-R builds this checkout into `build/XcodePlay`. No push or production/Current launch or interruption.
-- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. **SM14.2** (`2260b94`, Express/Fastify registration), **SM14.3** (`13d87a9`, same-origin client calls) and **SM14.4** (`28f3834`, the dependency lens) are complete, so SM14 is done. **SM15.1** (`9818b52`, the runtime launch) is complete. The user decided SM15.2 (file-level Rust/Swift imports) waits until after release, so SM15 is done. Next is **SM16 — Go, Kubernetes, Skaffold and Kustomize** (Online Boutique), the last ticket of Checkpoint C. SM16 is split: SM16.1 (deployment declarations) and SM16.2 (the Go gRPC chain, frontend → `ProductCatalogService.ListProducts`). SM16.1 (`fd3ea93`) and SM16.2 (`2008ec2`, the Go gRPC chain) are complete. **Checkpoint C's automated work is done; the v1 release now waits on the user's map acceptance and the release gates.** Next is **SM17**'s automated part: measured limits (inventory and analysis time, worker peak memory, cache size, control latency during analysis, helper latency) on the corpus and a larger case when disk allows, and a truthful support matrix. The keyboard, VoiceOver, minimum-window and 30-second comprehension checks belong to the user.
+- **Next action:** SM00 (`2d6b37a`), SM01 (`a7d1305`), SM02 (`4a99614`), SM03 (`a05273e`), SM04 (`55680d9`) SM05 (`6997ced`), SM06.0 (`3f6e583`), SM06.1 (`4265d03`), SM06.2 (`f613a25`) and SM06.3 (`b0a8fbe`) and SM07 (`86e9341`) are complete (Checkpoint A-structure: every corpus repository has a truthful structure tier). SM08 (SM08.1 `d9d4d64`, SM08.2 `a33615d`) is complete: the redesigned map is in the app, and user acceptance is pending. SM09 (`07002ad`, the agent overlay), SM10.1 (`a453e29`, Compose contexts, the catalog and the full tier), SM10.2 (`f109062`, Dockerfile stages, packaging and Traefik routes) SM11 (`62fe9de`, the FastAPI code level), SM12 (`07bb71a`, architecture task context) and SM13.1 (`72d9e2a`, refresh on change) are complete. **Checkpoint A's automated work is done; the user's map acceptance is pending.** SM13.2 (`edbab80`, legacy removal, upgrade safety and determinism) is complete. **Checkpoints A and B automated work is done; the user's map acceptance is pending.** SM14 is split in three slices. **SM14.1** (`98c2247`, Next.js routes) is complete. **SM14.2** (`2260b94`, Express/Fastify registration), **SM14.3** (`13d87a9`, same-origin client calls) and **SM14.4** (`28f3834`, the dependency lens) are complete, so SM14 is done. **SM15.1** (`9818b52`, the runtime launch) is complete. The user decided SM15.2 (file-level Rust/Swift imports) waits until after release, so SM15 is done. Next is **SM16 — Go, Kubernetes, Skaffold and Kustomize** (Online Boutique), the last ticket of Checkpoint C. SM16 is split: SM16.1 (deployment declarations) and SM16.2 (the Go gRPC chain, frontend → `ProductCatalogService.ListProducts`). SM16.1 (`fd3ea93`) and SM16.2 (`2008ec2`, the Go gRPC chain) are complete. **Checkpoint C's automated work is done; the v1 release now waits on the user's map acceptance and the release gates.** **SM17** (`MERGE_SM17`, measured limits and the [support matrix](MAP_SUPPORT_MATRIX.md)) is complete; its user-owned checks are pending. **The map tickets are done.** Next is the release queue:
+1. The open R2 items: the private GUI `session.start` timeout (reproduce and settle it), then actionable missing-tool and provider errors with rescan.
+2. Dependency notices and curated package resources.
+3. SM18 / R4–R5: one frozen, signed Release candidate with the full backend regression and an independent release review, then notarization (ask the user for the Keychain profile name at that build).
+
+The user's map acceptance, including SM17's checks, the real-provider checks and the install checks, gates the release.
 
 **User decisions, October 13:**
 - Rust/Swift: package-level dependencies only for v1.
@@ -708,7 +746,7 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
 - Python HTTP-client calls: after release.
 - Notarization profile name: ask at the final release build.
 
-  Then SM17 and SM18 (which joins R4–R6), one ticket at a time, with **one light fresh review per ticket** (user request, October 12). The plan's product questions are answered (scope table above). Release/UI/provider/notarization blockers remain in their linked handoffs. About 411 GiB of disk is free.
+  Then the release queue above, one task at a time, with **one light fresh review per ticket** (user request, October 12). The plan's product questions are answered (scope table above). Release/UI/provider/notarization blockers remain in their linked handoffs. About 411 GiB of disk is free.
 - **R1 result:** accepted external-writer boundary A, fixed-manifest permanent file cleanup, durable interruption status and File → Workspace Cleanup control passed fresh combined review at `907484b`. Review found and required an administration/index/operation proof repair; original failure and passing repair probe are preserved. Eight repaired embedded-runtime checks, 159 full Rust runtime tests, private build/signature and earlier scoped Core/ISO controls passed. See [R1 handoff](R1_CLEANUP_HANDOFF.md). User usability acceptance is pending.
 - **Integrated repairs:** R2 `820d4d4` / merge `53e1b3a` restores expired relationship evidence; R3 `41809ce` supports current Codex literal-prompt managed terminal fallback. Fresh source reviews passed; real-provider/UI acceptance stays user-owned. Old A22 evidence/branch retained.
 - **Artifacts:** prior reviewed signed candidate (predates wheel fix; refresh required before notarization) is `build/R4FinalPackage/Atlas-0.1.0-arm64-docs-unnotarized.zip`, SHA256 `4500fcabdecd093caf129ff90e88e58708f55594562ed65fb886fa41f430787d`, frozen artifact source `8944784` / shipping code `907484b`. `package-docs.json` and the final R5 artifact addendum confirm 86-entry extraction, signatures, current bundled docs and unchanged runtime CDHash. Gatekeeper exit 3 / stapler exit 65 remain exact-artifact notarization blockers. Earlier ZIPs remain preserved. Latest private Debug app is `build/UIRevision/DerivedData/Build/Products/Debug/Atlas.app` (reviewed UI revision, separate data, closed after checks); earlier private app is `build/R1Private/Build/Products/Debug/Atlas.app`; `build/Current` remains older accepted A21. Nothing was launched/promoted.
@@ -795,7 +833,7 @@ Essential controls must remain usable and keyboard-accessible. Record accessibil
 **Latest assignment overrides the map-only startup below for the release agent:** follow the release assignment/result/next action in Now and R1–R5. Another agent owns indexing. The repaired inspection timeout does not need another implementation; map-plan acceptance beyond the recorded R2 checks remains separately tracked. Preserve concurrent source/docs and their ownership.
 
 1. Read this worktable and AGENTS.md; check branch/status and preserve unrelated edits. Start from current main, not the old A22 checkout. The scope interview is complete.
-2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM16 are complete (SM15.2 deferred by the user; Checkpoints A, B and C automated work; user acceptance pending); continue with SM17's automated measurements from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
+2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM17 are complete (SM15.2 deferred by the user; Checkpoints A, B and C automated work and SM17's measurements; user acceptance pending); continue with the release queue in **Next action**, then SM18 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
 3. For each SM ticket: define the result and checks, implement, run affected checks and an applicable build, obtain the fresh Opus review at the plan's granularity, integrate locally and update this worktable. The plan's product questions are answered; confirm only before SM13's legacy removal.
 4. If a focused probe/tool repeats the same failure twice without a new finding, change approach or record the precise limit and continue independent review work. Do not build a new test framework or repeat unchanged full gates.
 5. Commit finished work locally, update Now/status/next action and append one short log entry. Do not push, publish, launch production or interrupt user sessions.
