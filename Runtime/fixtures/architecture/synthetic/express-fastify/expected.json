@@ -261,6 +261,24 @@
           "text": "import health from './plugins/health.mjs';"
         }
       ]
+    },
+    {
+      "family": "imports",
+      "source": "fa-app",
+      "target": "pkg-fastify",
+      "conditions": [],
+      "ticket": "SM24",
+      "cite": [
+        {
+          "path": "fastify-svc/app.mjs",
+          "lines": [
+            9,
+            9
+          ],
+          "text": "app.register(import('./plugins/lazy.mjs'));"
+        }
+      ],
+      "note": "SM24: the literal dynamic import of the lazy plugin is an import; lazy.mjs belongs to the package (its registration stays unresolved)."
     }
   ],
   "coverage": [

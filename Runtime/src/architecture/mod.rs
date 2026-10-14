@@ -8,6 +8,7 @@ pub mod cache;
 pub mod canonical;
 pub mod cargo;
 pub mod catalog;
+pub mod cloudflare;
 pub mod compose;
 pub mod decode;
 pub mod dockerfile;

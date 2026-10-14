@@ -1,0 +1,458 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "web-worker-site",
+  "description": "A vanilla ES-module site (an index.html loading a module script, lazily imported games) with a Cloudflare Worker and a Durable Object, and node --test tests; the API base comes from a <meta> tag, not a literal.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "worker_ctx",
+      "kind": "cloudflare",
+      "name": "game-api",
+      "inputs": [
+        "wrangler.jsonc"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "wrangler.jsonc",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  \"name\": \"game-api\","
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "repo",
+      "ticket": "SM06.0",
+      "note": "The repository entity."
+    },
+    {
+      "key": "site",
+      "kind": "application",
+      "name": "game-site",
+      "ticket": "SM24",
+      "note": "private, no bin/main/framework: an application because index.html beside package.json loads a module script (and a wrangler file is there); it owns the root.",
+      "cite": [
+        {
+          "path": "package.json",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  \"name\": \"game-site\","
+        },
+        {
+          "path": "index.html",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "    <script type=\"module\" src=\"./src/client/main.js\"></script>"
+        }
+      ]
+    },
+    {
+      "key": "g_root",
+      "kind": "source_group",
+      "name": "Project files",
+      "parent": "site",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "index.html",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "<!doctype html>"
+        }
+      ]
+    },
+    {
+      "key": "g_client",
+      "kind": "source_group",
+      "name": "src/client",
+      "parent": "site",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "src/client/main.js",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "menu(rules);"
+        }
+      ]
+    },
+    {
+      "key": "g_games",
+      "kind": "source_group",
+      "name": "src/games",
+      "parent": "site",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "src/games/golf.js",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "export const golf = score;"
+        }
+      ]
+    },
+    {
+      "key": "g_shared",
+      "kind": "source_group",
+      "name": "src/shared",
+      "parent": "site",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "src/shared/rules.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "export const rules = [\"golf\"];"
+        }
+      ]
+    },
+    {
+      "key": "g_test",
+      "kind": "source_group",
+      "name": "test",
+      "parent": "site",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "test/menu.test.js",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "assert.ok(menu);"
+        }
+      ]
+    },
+    {
+      "key": "page",
+      "kind": "component",
+      "name": "index.html",
+      "parent": "g_root",
+      "ticket": "SM24",
+      "note": "A web page: it loads a module script.",
+      "cite": [
+        {
+          "path": "index.html",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "    <script type=\"module\" src=\"./src/client/main.js\"></script>"
+        }
+      ]
+    },
+    {
+      "key": "worker",
+      "kind": "application",
+      "name": "game-api",
+      "context": "worker_ctx",
+      "ticket": "SM24",
+      "note": "The Worker owns worker/ (the folder of main); detail \"Cloudflare Worker \u00b7 vars ALLOWED_ORIGINS\", the value never read into the map.",
+      "cite": [
+        {
+          "path": "wrangler.jsonc",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "  \"main\": \"worker/index.js\","
+        }
+      ]
+    },
+    {
+      "key": "room",
+      "kind": "component",
+      "name": "GameRoom",
+      "parent": "worker",
+      "context": "worker_ctx",
+      "ticket": "SM24",
+      "cite": [
+        {
+          "path": "worker/room.js",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "export class GameRoom {"
+        },
+        {
+          "path": "wrangler.jsonc",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "      { \"name\": \"ROOMS\", \"class_name\": \"GameRoom\" },"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "imports",
+      "source": "g_client",
+      "target": "g_games",
+      "conditions": [],
+      "ticket": "SM24",
+      "cite": [
+        {
+          "path": "src/client/menu.js",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  const golf = await import(\"../games/golf.js?v=3\");"
+        },
+        {
+          "path": "src/client/menu.js",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "  const scopa = await import(`../games/scopa.js`);"
+        }
+      ],
+      "note": "Literal dynamic imports, a query suffix and a substitution-free template included."
+    },
+    {
+      "family": "imports",
+      "source": "g_client",
+      "target": "g_shared",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/client/main.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { rules } from \"../shared/rules.js\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "g_games",
+      "target": "g_shared",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "src/games/golf.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { score } from \"../shared/score.js\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "g_test",
+      "target": "g_client",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "test/menu.test.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { menu } from \"../src/client/menu.js\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "g_test",
+      "target": "g_shared",
+      "conditions": [],
+      "ticket": "SM14.4",
+      "cite": [
+        {
+          "path": "test/score.test.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { score } from \"../src/shared/score.js\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "page",
+      "target": "g_client",
+      "conditions": [],
+      "ticket": "SM24",
+      "cite": [
+        {
+          "path": "index.html",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "    <script type=\"module\" src=\"./src/client/main.js\"></script>"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "worker",
+      "target": "g_shared",
+      "conditions": [],
+      "ticket": "SM24",
+      "cite": [
+        {
+          "path": "worker/index.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { rules } from \"../src/shared/rules.js\";"
+        }
+      ]
+    },
+    {
+      "family": "imports",
+      "source": "worker",
+      "target": "room",
+      "conditions": [],
+      "ticket": "SM24",
+      "cite": [
+        {
+          "path": "worker/index.js",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "export { GameRoom } from \"./room.js\";"
+        }
+      ],
+      "note": "The Worker entry re-exports its Durable Object class."
+    },
+    {
+      "family": "imports",
+      "source": "room",
+      "target": "g_shared",
+      "conditions": [],
+      "ticket": "SM24",
+      "cite": [
+        {
+          "path": "worker/room.js",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import { score } from \"../src/shared/score.js\";"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "worker",
+      "code": "calls_unresolved",
+      "ticket": "SM24",
+      "note": "The client reads the API base from a <meta> tag: no call is guessed.",
+      "cite": [
+        {
+          "path": "src/client/net.js",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "  return document.querySelector(\"meta[name=game-api]\").content;"
+        }
+      ]
+    },
+    {
+      "subject": "repo",
+      "code": "dynamic_imports_unsupported",
+      "ticket": "SM24",
+      "note": "The templated import with a substitution is not followed.",
+      "cite": [
+        {
+          "path": "src/client/menu.js",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "  const any = await import(`../games/${name}.js`);"
+        }
+      ]
+    }
+  ],
+  "complete": {
+    "kinds": [],
+    "families": [
+      "imports",
+      "calls"
+    ]
+  },
+  "forbidden": {
+    "entities": [],
+    "relations": [
+      {
+        "source": "*",
+        "target": "worker",
+        "families": [
+          "calls",
+          "configured_endpoint"
+        ],
+        "reason": "The API base is a <meta> tag, not a literal.",
+        "cite": [
+          {
+            "path": "index.html",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "  <head><meta name=\"game-api\" content=\"/api\"></head>"
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "games.example.invalid",
+        "reason": "vars values are never read into the map.",
+        "cite": [
+          {
+            "path": "wrangler.jsonc",
+            "lines": [
+              11,
+              11
+            ],
+            "text": "    \"ALLOWED_ORIGINS\": \"https://games.example.invalid\","
+          }
+        ]
+      }
+    ]
+  }
+}

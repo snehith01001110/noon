@@ -155,6 +155,10 @@ pub fn is_declaration(path: &[u8]) -> bool {
         b"next.config.cjs",
         b"next.config.ts",
         b"next.config.mts",
+        // SM24: a Cloudflare Workers configuration.
+        b"wrangler.json",
+        b"wrangler.jsonc",
+        b"wrangler.toml",
     ];
     exact.contains(&lower.as_slice())
         // SM14.4: TypeScript configurations, including `extends` bases such as

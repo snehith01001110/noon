@@ -78,6 +78,31 @@ pub struct HttpRoute {
     pub cite: (Vec<u8>, Option<(usize, usize)>),
 }
 
+/// SM24: a package that serves a page or deploys a Worker is an application: an
+/// `index.html` that loads a module script, or a wrangler configuration, beside
+/// its package.json. Names and descriptions still decide nothing.
+fn web_entry(inventory: &Inventory, dir: &[u8]) -> bool {
+    let module_page = inventory
+        .kept
+        .get(&join(dir, b"index.html"))
+        .is_some_and(|page| super::webimports::module_page(page));
+    module_page
+        || [
+            b"wrangler.json".as_slice(),
+            b"wrangler.jsonc",
+            b"wrangler.toml",
+        ]
+        .iter()
+        .any(|name| {
+            // Entries are sorted by path.
+            let path = join(dir, name);
+            inventory
+                .entries
+                .binary_search_by(|e| e.path.as_slice().cmp(&path))
+                .is_ok()
+        })
+}
+
 /// Frameworks whose presence in `dependencies`, with a start or dev script, makes a
 /// package runnable. Names and descriptions never decide a kind.
 const FRAMEWORKS: &[&str] = &[
@@ -1275,13 +1300,14 @@ impl Npm {
     fn packages(&self, b: &mut Builder) {
         for package in self.packages.iter().filter(|p| !p.aggregator()) {
             let id = npm_package(&package.dir);
-            let kind = if package.application() {
+            let entry = web_entry(b.inventory, &package.dir);
+            let kind = if package.application() || entry {
                 EntityKind::Application
             } else {
                 EntityKind::Library
             };
             // A tooling-only root manifest owns itself, not the repository root.
-            let owned = encode_path(if package.dir.is_empty() && !package.runtime() {
+            let owned = encode_path(if package.dir.is_empty() && !package.runtime() && !entry {
                 &package.path
             } else {
                 &package.dir

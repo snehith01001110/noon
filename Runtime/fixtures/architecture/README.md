@@ -226,6 +226,10 @@ Producers and oracles share these naming rules:
   example react/react-dom, next, express, @docusaurus/core) and no
   main/module/exports. Otherwise `library`. Names and descriptions play no
   part.
+  SM24: also `application` when an `index.html` beside the package.json loads a
+  module script, or a wrangler configuration is there; such a root package
+  owns the repository root.
+
 - **Context records:** `name` and `is_default` are informational; contexts
   match by `(kind, inputs, profiles)`. `is_default` is `true` only for a
   Compose default context and for the first Skaffold config's first manifest
