@@ -684,8 +684,8 @@ final class AtlasStore: ObservableObject {
         sessionReviews.reconcile(sessionIDs: [])
     }
 
-    /// Opens the bundled user guide.
-    func openDocumentation() { Self.openBundled("RELEASE_USER_GUIDE") }
+    /// Opens the bundled user guide (Atlas Help).
+    func openDocumentation() { Self.openBundled("ATLAS_HELP") }
 
     /// Opens a Markdown document shipped in the app's resources.
     static func openBundled(_ name: String) {

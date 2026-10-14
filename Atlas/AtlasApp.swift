@@ -155,8 +155,9 @@ private struct AtlasMenu: View {
             openWindow(id: "atlas")
             NSApp.activate(ignoringOtherApps: true)
         }
-        Button("Add Project…") { store.addProject() }
-        Button("Workspace Cleanup…") { openWindow(id: "atlas"); store.showWorkspaceCleanup = true }
+        // Both open Atlas's window first, so the panel and any error have a place to appear.
+        Button("Add Project…") { openWindow(id: "atlas"); NSApp.activate(ignoringOtherApps: true); store.addProject() }
+        Button("Workspace Cleanup…") { openWindow(id: "atlas"); NSApp.activate(ignoringOtherApps: true); store.showWorkspaceCleanup = true }
         Divider()
         Text("\(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks")")
         Button("Quit Atlas") { NSApp.terminate(nil) }
