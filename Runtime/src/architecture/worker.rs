@@ -617,6 +617,19 @@ pub fn structure_publication(
     }
 }
 
+/// `12345` as `12,345`, for counts in notes the app shows.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
 /// Unread mapped files named in the structure coverage (SM21).
 const UNREAD_PATHS_SHOWN: usize = 16;
 
@@ -657,8 +670,9 @@ fn assemble(
         "Only the repository's own ignore rules apply; global and system excludes are not used."
             .into(),
     )];
-    let count =
-        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let count = |n: usize, one: &str, many: &str| {
+        format!("{} {}", thousands(n), if n == 1 { one } else { many })
+    };
     let excluded: Vec<String> = [
         (s.symlinks, "symbolic link", "symbolic links"),
         (
@@ -734,7 +748,7 @@ fn assemble(
                 "1 file over {per_file} MiB wasn't read ({}).",
                 display(path)
             ),
-            (n, _) => format!("{n} files over {per_file} MiB weren't read."),
+            (n, _) => format!("{} files over {per_file} MiB weren't read.", thousands(n)),
         });
     }
     if over_total > 0 {
@@ -779,6 +793,12 @@ fn assemble(
                 "{} not read; the map does not use their content (images, fonts, data, lockfiles, and minified, vendored or generated code, for example).",
                 count(unread_other, "other file is", "other files are")
             ),
+        ));
+    }
+    if inventory.attributes_unread {
+        notes.push(note(
+            "attributes_unread",
+            "The repository's Git attributes couldn't be read, so code they mark as vendored or generated counts as the project's.".into(),
         ));
     }
     if !partial.is_empty() || unread_other > 0 {
@@ -3622,6 +3642,20 @@ app.include_router(rh, prefix=h.P)
                     && r.target == entity("other_lib").id),
             "PEP 503 names match"
         );
+    }
+
+    #[test]
+    fn counts_in_notes_have_thousands_separators() {
+        let cases = [
+            (0, "0"),
+            (999, "999"),
+            (1_000, "1,000"),
+            (16_389, "16,389"),
+            (1_234_567, "1,234,567"),
+        ];
+        for (n, text) in cases {
+            assert_eq!(thousands(n), text);
+        }
     }
 
     #[test]

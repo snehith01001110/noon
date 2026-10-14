@@ -87,9 +87,12 @@ pub struct Inventory {
     /// Regular files whose content isn't the project's own code (SM21): minified,
     /// bundled, vendored or generated, by name or folder (`is_bundled`), by the
     /// repository's `linguist-vendored`/`linguist-generated` attributes, or by
-    /// lines averaging over 1,000 bytes. They are read last and never make the
-    /// map partial.
+    /// lines averaging over 1,000 bytes. They never make the map partial; those
+    /// known before reading (names, folders, attributes) are also read last.
     pub peripheral: BTreeSet<Vec<u8>>,
+    /// The repository's attributes couldn't be read (a reply over the limit, for
+    /// example): code they mark counts as the project's, with a note.
+    pub attributes_unread: bool,
 }
 
 /// The repository changed while it was being captured; the caller retries.
@@ -481,7 +484,16 @@ pub fn capture(
             }
         }
     }
-    peripheral.extend(git.linguist_marked(ask, ATTRIBUTE_LIMIT)?);
+    // Attributes refine the classification; a reply that can't be read (hostile
+    // values over the limit, for example) leaves it to names, folders and line
+    // length rather than failing the map.
+    let attributes_unread = match git.linguist_marked(ask, ATTRIBUTE_LIMIT) {
+        Ok(marked) => {
+            peripheral.extend(marked);
+            false
+        }
+        Err(_) => true,
+    };
 
     // Decide which files adapters receive, by size only, declarations first, so the
     // choice is independent of read order.
@@ -667,6 +679,7 @@ pub fn capture(
         index_sha256: before.index_sha256,
         stats,
         peripheral,
+        attributes_unread,
     })
 }
 
@@ -726,6 +739,9 @@ pub fn fingerprint(
     field(b"peripheral");
     for path in &inventory.peripheral {
         field(path);
+    }
+    if inventory.attributes_unread {
+        field(b"attributes_unread");
     }
     format!("sha256:{:x}", hasher.finalize())
 }

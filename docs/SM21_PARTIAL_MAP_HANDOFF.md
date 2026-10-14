@@ -17,7 +17,8 @@ line never said which limit was reached.
 ## The change
 
 **Peripheral code (inventory).** Some files' content isn't the project's own
-code. It is read last and never makes a map partial:
+code. It never makes a map partial, and when it is known before reading it is
+read last:
 - **By name:** `*.min.js`, `*.min.css`, `*.bundled.js`, `*.bundle.js`.
 - **By folder:** anything under a `vendor`, `third_party` or `node_modules`
   folder.
@@ -25,8 +26,10 @@ code. It is read last and never makes a map partial:
   `linguist-generated`, read with `git check-attr`.
   - This uses the repository's own `.gitattributes` files and
     `info/attributes`.
-  - `core.attributesFile` and the system file are disabled
+  - `core.attributesFile`, `attr.tree` and the system file are disabled
     (`GIT_ATTR_NOSYSTEM`), like the ignore rules.
+  - A reply that can't be read leaves the classification to the other
+    signals, with an `attributes_unread` note, instead of failing the map.
   - The set is in the input fingerprint, because `info/attributes` isn't
     listed.
 - **By line length:** files whose lines average over 1,000 bytes, measured
@@ -87,8 +90,26 @@ guide and the UI checklist.
   - the runtime suite and the legacy graph suites (graph, web, JS).
 - **Logs:** `build/SM21/final.log` and the per-repository summaries.
 
+## Review
+
+A light fresh review (`build/SM21/review.md`) found no blockers or majors.
+- **What it measured:**
+  - Atlas is complete at this commit.
+  - cal.com's drop to 1,429 comes from its own `.gitattributes` marking
+    `/.yarn/**` vendored.
+  - Kubernetes excludes 1,375 files by attribute and 4,445 by folder.
+  - `check-attr` takes 0.07 s on Kubernetes and handles odd paths exactly.
+- **Its minor notes, applied:**
+  - a global `attr.tree` is neutralized;
+  - a reply over the limit (hostile attribute values) now degrades, with an
+    `attributes_unread` note, instead of failing every run;
+  - counts have thousands separators;
+  - the docs say long-line files are found only while hashing.
+- **Its minor notes, left as they are:** Linguist's broader value rules, the
+  folder match at any depth (as the ticket words it), and rare
+  developer-worded budget sentences.
+
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance:** the UI is the user's to accept (pending): the "Partial
   map" line on a large repository, and Atlas showing none.

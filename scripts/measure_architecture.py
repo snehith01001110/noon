@@ -101,7 +101,7 @@ def worker_run(repo, cache, output):
                     continue
                 for n in c['notes']:
                     if n['code'] in ('analysis_budget', 'unread_other'):
-                        found = [int(x) for x in re.findall(r'(\d+) (?:other )?files? ', n['message'])]
+                        found = [int(x.replace(',', '')) for x in re.findall(r'([\d,]+) (?:other )?files? ', n['message'])]
                         unread[n['code']] = unread.get(n['code'], 0) + sum(found)
             entry.update(bytes=len(data), entities=len(body.get('entities', [])), relations=len(body.get('relations', [])),
                          unread_mapped=unread.get('analysis_budget', 0), unread_other=unread.get('unread_other', 0),

@@ -311,6 +311,9 @@ impl GitReader {
             &[
                 "-c",
                 "core.attributesFile=/dev/null",
+                // A global `attr.tree` would read another tree's attributes.
+                "-c",
+                "attr.tree=",
                 "check-attr",
                 "-z",
                 "--stdin",

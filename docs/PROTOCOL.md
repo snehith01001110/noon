@@ -907,9 +907,14 @@ included.
       whose lines average over 1,000 bytes.
       - The attributes are read with `git check-attr`. That uses the
         repository's `.gitattributes` files and `info/attributes`, with
-        `core.attributesFile` and the system file disabled.
-      - These files are read last, are counted under `unread_other`, and are
-        part of the input fingerprint.
+        `core.attributesFile`, `attr.tree` and the system file disabled.
+      - A reply that can't be read (over 48 MiB, for example) leaves the
+        classification to names, folders and line length, with an
+        `attributes_unread` note.
+      - These files are counted under `unread_other` and are part of the input
+        fingerprint.
+      - Those known before reading (by name, folder or attribute) are also
+        read last. Long lines are only found while hashing.
     - **`analysis_budget`:** its message is the status-line sentence the app
       shows after "Partial map:". It names one file over the per-file limit
       ("1 file over 1 MiB wasn't read (path).") and counts the files past the
