@@ -334,7 +334,10 @@ struct ContentView: View {
     /// The project whose map Back applies to, as the canvas decides it.
     private var mapProjectForBack: String? {
         if case .project(let id) = store.workspace.state.canvasScope { return id }
-        return store.workspace.state.selection.mapProjectID
+        if let id = store.workspace.state.selection.mapProjectID { return id }
+        // All projects with nothing selected: the one project that can go back.
+        let back = store.architectureMap.navigation.filter { $0.value.canGoBack }.map(\.key)
+        return back.count == 1 ? back[0] : nil
     }
     private var canSendQuickTask: Bool {
         quickProjectID != nil && !quickPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -456,10 +459,6 @@ struct ContentView: View {
                                     }.buttonStyle(.plain).accessibilityLabel("\(card.title), \(project.name)")
                                         .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
                                 }
-                            }
-                            if store.inspections.attributions[id]?.unmatchedFilesBySession.values.contains(where: { !$0.isEmpty }) == true {
-                                Button("Workspace-only changes") { store.workspace.select(.area(projectID: id, areaID: "workspace-only")) }
-                                    .buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.blue).padding(.leading, 24)
                             }
                         }
                     }

@@ -181,7 +181,7 @@ struct ArchitectureMapHeader: View {
                     Button { map.back(projectID: projectID); fitScene() } label: { Image(systemName: "chevron.backward") }
                         .buttonStyle(.plain).help("Back (⌘[)").accessibilityLabel("Back")
                 }
-                breadcrumbs
+                breadcrumbs.layoutPriority(1)
                 Spacer(minLength: 4)
                 if let outside, !outside.isEmpty {
                     ArchitectureAgentBadge(badge: outside).help("Outside this view: \(ArchitectureAgentBadge(badge: outside).text)")
@@ -232,7 +232,7 @@ struct ArchitectureMapHeader: View {
 
     private var lensPicker: some View {
         Picker("View", selection: Binding(get: { map.request(projectID)?.lens ?? .interaction },
-                                          set: { map.setLens(projectID: projectID, $0) })) {
+                                          set: { map.setLens(projectID: projectID, $0); fitScene() })) {
             Text("Interactions").tag(ArchitectureLens.interaction)
             Text("Dependencies").tag(ArchitectureLens.dependency)
         }.pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
@@ -250,7 +250,8 @@ struct ArchitectureMapHeader: View {
                         map.setContext(projectID: projectID, context.id); fitScene()
                     }
                 }
-            }.menuStyle(.borderlessButton).fixedSize().controlSize(.small).help("Show one deployment or workspace context")
+            }.menuStyle(.borderlessButton).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170).controlSize(.small)
+                .help("Show one deployment or workspace context")
         }
     }
 }
@@ -370,6 +371,19 @@ struct ArchitectureInspector: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+        // The same controls as the task inspector; Escape closes it too (this pane has
+        // no terminal that needs Escape).
+        HStack(spacing: 4) {
+            Spacer(minLength: 0)
+            Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
+                Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }.buttonStyle(AtlasIconButtonStyle())
+                .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
+                .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
+            Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
+                .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
+        }.padding(.horizontal, 12).padding(.top, 10)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 switch content {
@@ -380,7 +394,9 @@ struct ArchitectureInspector: View {
                 case nil: ProgressView().controlSize(.small)
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }
         }.background(AtlasTheme.sidebar)
+            .onExitCommand { store.workspace.hideDetails() }
             .task(id: key) {
                 let computed = await compute()
                 if !Task.isCancelled { content = computed }
@@ -418,7 +434,10 @@ struct ArchitectureInspector: View {
             Label(unresolved, systemImage: "questionmark.circle").font(.callout).foregroundStyle(AtlasTheme.amber)
         }
         if map.laidOut[projectID]?.scene.cards.contains(where: { $0.entityID == details.entity.id }) == true, details.childCount > 0 {
-            Button("Open \(details.entity.name)") { map.enter(projectID: projectID, entityID: details.entity.id) }
+            Button("Open \(details.entity.name)") {
+                map.enter(projectID: projectID, entityID: details.entity.id)
+                store.mapFitRequest += 1
+            }
         }
         section("What it is") {
             ForEach(details.identity, id: \.self) { line in Text(line).font(.callout).textSelection(.enabled) }

@@ -379,7 +379,13 @@ struct WorkspaceCanvasView: View {
 
     private func back() {
         let project: String?
-        if case .project(let id) = scope { project = id } else { project = store.workspace.state.selection.mapProjectID }
+        if case .project(let id) = scope { project = id }
+        else if let id = store.workspace.state.selection.mapProjectID { project = id }
+        else {
+            // All projects with nothing selected: the one project that can go back.
+            let back = map.navigation.filter { $0.value.canGoBack }.map(\.key)
+            project = back.count == 1 ? back[0] : nil
+        }
         guard let project, map.navigation[project]?.canGoBack == true else { return }
         navigated()
         map.back(projectID: project)
