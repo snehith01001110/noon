@@ -54,4 +54,6 @@ wording:
 **Minor, also fixed:** removal asks "unless the task has been merged from
 Atlas".
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**. Every new statement matches the source.
+
+**Integrated:** merge `MERGE_UI_AUDIT`.
