@@ -6,8 +6,8 @@ checks do not establish that a paid task succeeds with a user's account.
 | Provider/version | Atlas launch and observation contract | Current evidence |
 | --- | --- | --- |
 | Claude Code, any version (installed 2.1.299; earlier 2.1.296) | Literal prompt, isolated CWD, session-only hook plugin, existing login/permissions. Base hook observations remain; PostToolBatch is enabled from the inspected 2.1.289 contract onward. | Installed version checked, and the installed 2.1.299 binary names the PostToolBatch event; base prompt, attention, privacy and concurrent terminal fixtures pass. Real authenticated task pending. |
-| Codex 0.160.0 and later (installed 0.162.1; earlier 0.162.0) | Default **Send task instructions** uses `codex_terminal`: `--no-daemon -- <literal prompt>`, isolated CWD, terminal replies/approvals and process status. Structured activity is unavailable. No hook/config/permission override is added. | Version/help and actual runtime discovery checked on 0.162.1; disposable launch/input/stop/restart/scope fixtures pass, including a newer fixture version. Real authenticated task pending. |
-| Codex 0.160.0, prior adapter contract | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, no file read/edit attribution. `codex_terminal` also permits prompt-only launch. | Existing adapter regression fixtures pass. Exact version/help/features admission; hooks still require user trust. |
+| Codex 0.160.0 and later with stable hooks (installed 0.162.1) | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, no file read/edit attribution. Hook definitions are identical for every task, so the user trusts them once. | Adapter regression fixtures pass, including identical definitions across tasks. Version/help/features admission; installed 0.162.1 discovery checked. Upstream hook files compared between 0.160.0 and 0.162.1. Real trust prompt and authenticated task pending. |
+| Codex 0.160.0 and later whose hooks aren't stable | `codex_terminal`: `--no-daemon -- <literal prompt>`, isolated CWD, terminal replies/approvals and process status. No hook/config/permission override is added. | Disposable launch/input/stop/restart/scope fixtures pass, including a newer fixture version. |
 | Codex older than 0.160.0 or without the options, custom commands, Gemini/OpenCode | Manual terminal/process fallback; no inferred structured activity. User supplies instructions/options. Background/daemon behavior of arbitrary commands is outside the managed provider contract. | Experimental; no exhaustive version compatibility claim. |
 
 Changing custom arguments, the executable, or opting out of task submission keeps
@@ -21,10 +21,26 @@ retained workspaces remain subject to the existing preservation rules.
 latest Claude Code and Codex. Version checks are minimums, not exact lists:
 the Codex terminal contract accepts 0.160.0 and later while `--help` still
 lists `--no-daemon` and `[PROMPT]`, with revalidated repository identity, and
-refuses with a reason when an update drops them. Claude Code has no version
-gate; its PostToolBatch hook starts at 2.1.289. Codex structured hooks stay
-pinned to 0.160.0, whose hook payloads were checked; newer versions get the
-terminal contract. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
+refuses with a reason when an update drops them. Codex structured hooks
+accept the same versions while `features list` reports `hooks stable true`.
+Claude Code has no version gate; its PostToolBatch hook starts at 2.1.289.
+
+**When Codex ships a release,** run two checks:
+- `scripts/check_codex_hooks_upstream.py` compares the upstream files that
+  define what Atlas's hooks receive and how they are configured, trusted and
+  run, between the last reviewed release (`REVIEWED`, now `rust-v0.162.1`) and
+  the new one. If none changed, record the new tag; otherwise review the
+  listed diffs (`--diff`) against `Runtime/src/codex.rs`.
+- `scripts/check_codex_hooks_installed.py` runs the installed Codex, after
+  updating it, with a private `CODEX_HOME` and a stand-in model server on
+  127.0.0.1 (no account, no settings changed). It checks that Codex lists
+  Atlas's seven hooks without warnings, that trust given once covers a later
+  task, that every hook Atlas reads (including an approval request) reaches
+  the task's socket, and that a task through Atlas's runtime is observed from
+  ready to review. On 0.162.1 all eight checks pass.
+
+Until a change is reviewed, a payload Atlas can't read is dropped, never
+guessed: Atlas shows less activity, and the terminal keeps working. [Official OpenAI hooks documentation](https://learn.chatgpt.com/docs/hooks)
 requires review/trust of non-managed hooks; Atlas does not bypass that policy.
 
 On the final release candidate, the user runs one authenticated task per provider

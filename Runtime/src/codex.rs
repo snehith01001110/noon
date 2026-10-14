@@ -1,6 +1,5 @@
-//! Codex 0.160.0 structured metadata, and the terminal launch contract for
-//! 0.160.0 and later.
-//! No transcript, shell or patch inference.
+//! Codex structured metadata through hooks, and the terminal launch contract,
+//! for 0.160.0 and later. No transcript, shell or patch inference.
 use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -15,6 +14,14 @@ use std::{
 };
 
 const PACKET_BYTES: usize = 2048;
+/// A task's hook endpoint, owner and workspace reach the hook through these
+/// variables, which Codex passes to hooks from its own process environment
+/// (`--no-daemon` keeps the session in the process Atlas starts). Keeping them
+/// out of the command keeps every task's hook definitions identical, so
+/// Codex's trust in Atlas's hooks lasts beyond one task.
+const EVENTS_ENV: &str = "ATLAS_CODEX_EVENTS";
+const OWNER_ENV: &str = "ATLAS_CODEX_OWNER";
+const WORKSPACE_ENV: &str = "ATLAS_CODEX_WORKSPACE";
 const TRACKING_LIMIT: usize = 256;
 const EVENTS: [&str; 7] = [
     "SessionStart",
@@ -26,9 +33,12 @@ const EVENTS: [&str; 7] = [
     "Interrupt",
 ];
 
-// The structured hook contract is pinned to the version whose hook payloads were
-// checked; newer versions take the terminal contract below. These probes never
-// start an agent or change its configuration.
+// The structured hook contract needs a Codex of 0.160.0 or later whose help
+// still offers the options Atlas passes and whose hooks feature is stable, so
+// a Codex update keeps it. Hook payloads were checked against 0.160.0 and
+// 0.162.1's source (see `scripts/check_codex_hooks_upstream.py`); anything the
+// helper can't read is dropped, never guessed. These probes never start an
+// agent or change its configuration.
 pub fn supported(program: &Path) -> bool {
     supported_checked(program, || true)
 }
@@ -36,10 +46,10 @@ pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_millis(450);
     supported_with_probes(program, validate, deadline, probe)
 }
-/// The oldest Codex whose terminal launch Atlas has checked. Newer versions are
+/// The oldest Codex whose launch Atlas has checked. Newer versions are
 /// accepted while their help still offers the options Atlas passes, so a Codex
 /// update keeps working; one that drops them falls back to a plain terminal.
-const TERMINAL_MINIMUM: (u64, u64, u64) = (0, 160, 0);
+const MINIMUM: (u64, u64, u64) = (0, 160, 0);
 
 /// Why a Codex can't take a task through the terminal contract.
 #[derive(Debug, PartialEq)]
@@ -119,7 +129,7 @@ fn terminal_with_probes(
     let (version, text) = run_probe(program, &["--version"], deadline)
         .and_then(|output| cli_version(&output))
         .ok_or(TerminalRefusal::UnknownVersion)?;
-    if version < TERMINAL_MINIMUM {
+    if version < MINIMUM {
         return Err(TerminalRefusal::Older(text));
     }
     if !validate() {
@@ -145,7 +155,8 @@ fn supported_with_probes(
 ) -> bool {
     validate()
         && run_probe(program, &["--version"], deadline)
-            .is_some_and(|s| s.trim() == "codex-cli 0.160.0")
+            .and_then(|output| cli_version(&output))
+            .is_some_and(|(version, _)| version >= MINIMUM)
         && validate()
         && run_probe(program, &["--help"], deadline).is_some_and(|s| {
             s.contains("--no-daemon") && s.contains("--config") && s.contains("[PROMPT]")
@@ -333,13 +344,7 @@ impl Observer {
     pub fn args(&self, prompt: &str) -> Result<Vec<String>> {
         let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
         let executable = std::env::current_exe()?;
-        let command = format!(
-            "{} codex-event {} {} {}",
-            quote(&executable.to_string_lossy()),
-            quote(&self.directory.path().join("events.sock").to_string_lossy()),
-            quote(&self.owner),
-            quote(&self.workspace.to_string_lossy())
-        );
+        let command = format!("{} codex-event", quote(&executable.to_string_lossy()));
         let command = toml::Value::String(command).to_string();
         let mut args = vec!["--no-daemon".into()];
         for event in EVENTS {
@@ -349,6 +354,21 @@ impl Observer {
         }
         args.extend(["--".into(), prompt.into()]);
         Ok(args)
+    }
+    /// The variables the hook reads; see `EVENTS_ENV`.
+    pub fn environment(&self) -> [(&'static str, String); 3] {
+        [
+            (
+                EVENTS_ENV,
+                self.directory
+                    .path()
+                    .join("events.sock")
+                    .to_string_lossy()
+                    .into_owned(),
+            ),
+            (OWNER_ENV, self.owner.clone()),
+            (WORKSPACE_ENV, self.workspace.to_string_lossy().into_owned()),
+        ]
     }
     pub fn poll(&mut self) -> Vec<Update> {
         let mut result = Vec::new();
@@ -577,7 +597,7 @@ impl Observer {
 
 pub fn forward_hook() -> Result<()> {
     let args: Vec<_> = std::env::args().collect();
-    if args.len() != 5 {
+    if args.len() != 2 && args.len() != 5 {
         bail!("invalid hook arguments");
     }
     let mut bytes = Vec::new();
@@ -587,6 +607,21 @@ pub fn forward_hook() -> Result<()> {
     if bytes.len() > 1024 * 1024 {
         return Ok(());
     }
+    // Tasks started by an earlier Atlas pass the endpoint, owner and workspace
+    // as arguments; current ones pass them in the environment.
+    let task = if args.len() == 5 {
+        Some((args[2].clone(), args[3].clone(), args[4].clone()))
+    } else {
+        let read = |name| std::env::var(name).ok().filter(|v: &String| !v.is_empty());
+        read(EVENTS_ENV)
+            .zip(read(OWNER_ENV))
+            .zip(read(WORKSPACE_ENV))
+            .map(|((events, owner), workspace)| (events, owner, workspace))
+    };
+    // Without them this isn't an Atlas task; there is nothing to report.
+    let Some((endpoint, owner, workspace)) = task else {
+        return Ok(());
+    };
     let value: Value = serde_json::from_slice(&bytes)?;
     let event = value["hook_event_name"].as_str().unwrap_or("");
     let actor = match value.get("agent_id") {
@@ -609,11 +644,11 @@ pub fn forward_hook() -> Result<()> {
         && value["cwd"]
             .as_str()
             .and_then(|s| Path::new(s).canonicalize().ok())
-            .zip(Path::new(&args[4]).canonicalize().ok())
+            .zip(Path::new(&workspace).canonicalize().ok())
             .is_some_and(|(cwd, root)| cwd == root)
         && (event == "UserPromptSubmit" || event == "SessionStart" && value["source"] == "startup");
     let packet = Packet {
-        owner: args[3].clone(),
+        owner,
         thread: value["session_id"].as_str().unwrap_or("").into(),
         event: event.into(),
         tool: value["tool_name"].as_str().unwrap_or("").into(),
@@ -634,7 +669,7 @@ pub fn forward_hook() -> Result<()> {
     }
     let socket = UnixDatagram::unbound()?;
     socket.set_write_timeout(Some(Duration::from_millis(50)))?;
-    let _ = socket.send_to(&bytes, &args[2]);
+    let _ = socket.send_to(&bytes, &endpoint);
     Ok(())
 }
 
@@ -806,8 +841,22 @@ mod tests {
                 .unwrap();
             assert_eq!(entry["type"].as_str(), Some("command"));
             assert_eq!(entry["timeout"].as_integer(), Some(2));
-            assert!(entry["command"].as_str().unwrap().contains(" codex-event "));
+            assert!(entry["command"]
+                .as_str()
+                .unwrap()
+                .ends_with("' codex-event"));
         }
+        // Every task's hooks are identical, so Codex's trust in them persists;
+        // the task's details are in the environment.
+        let (_other_workspace, other) = observer();
+        assert_eq!(other.args(prompt).unwrap(), args);
+        let environment = o.environment();
+        assert_eq!(
+            environment.clone().map(|(name, _)| name),
+            [EVENTS_ENV, OWNER_ENV, WORKSPACE_ENV]
+        );
+        assert_ne!(environment, other.environment());
+        assert!(environment[0].1.ends_with("/events.sock"));
         assert!(!args.iter().any(|s| s.contains("bypass")
             || s.contains("approval_policy")
             || s.contains("sandbox_mode")));
@@ -824,7 +873,11 @@ mod tests {
         let known = "case \"$1\" in --version) echo 'codex-cli 0.160.0';; --help) echo '--no-daemon --config [PROMPT]';; features) echo 'hooks stable true';; esac";
         write(known);
         assert!(supported(&fake));
-        write(&known.replace("0.160.0", "0.161.0"));
+        write(&known.replace("0.160.0", "0.162.1"));
+        assert!(supported(&fake));
+        write(&known.replace("0.160.0", "0.159.0"));
+        assert!(!supported(&fake));
+        write(&known.replace("--config ", ""));
         assert!(!supported(&fake));
         write(&known.replace("stable true", "stable false"));
         assert!(!supported(&fake));

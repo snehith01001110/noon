@@ -2,6 +2,7 @@
 """Codex metadata contract fixtures; never launch an authenticated provider."""
 import base64
 import json
+import os
 from pathlib import Path
 import shlex
 import socket
@@ -40,6 +41,7 @@ if not hooks:
     sys.exit()
 tty.setcbreak(sys.stdin.fileno())
 fixture.with_suffix('.commands').write_text(json.dumps({k:v[0]['hooks'][0]['command'] for k,v in hooks.items()}))
+fixture.with_suffix('.env').write_text(json.dumps({k:v for k,v in os.environ.items() if k.startswith('ATLAS_CODEX_')}))
 counter = 0
 def emit(event):
     global counter
@@ -210,15 +212,43 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertEqual(after['state'], 'running')
         self.assertFalse(any(e['session_id']==shell['id'] and e['value'] in {'stopping','stopped','interrupted'} for e in self.events()))
         command = json.loads((self.root/'fake-codex.commands').read_text())['PermissionRequest']
+        environment = dict(os.environ, **json.loads((self.root/'fake-codex.env').read_text()))
+        self.assertEqual(set(environment) >= {'ATLAS_CODEX_EVENTS','ATLAS_CODEX_OWNER','ATLAS_CODEX_WORKSPACE'}, True)
         self.client.call('session.stop', {'id':session['id']})
         self.wait_state(session['id'], {'stopped','exited'})
         cursor = self.client.call('activity.read')['next_cursor']
-        result = subprocess.run(shlex.split(command), input=json.dumps(dict(session_id='provider-thread', turn_id='turn-one', hook_event_name='PermissionRequest', tool_name='Bash')).encode(), capture_output=True)
+        result = subprocess.run(shlex.split(command), input=json.dumps(dict(session_id='provider-thread', turn_id='turn-one', hook_event_name='PermissionRequest', tool_name='Bash')).encode(), capture_output=True, env=environment)
         self.assertEqual((result.returncode, result.stdout, result.stderr), (0,b'',b''))
         self.assertEqual(self.client.call('activity.read', {'cursor':cursor})['events'], [])
 
+    def test_hook_definitions_are_identical_across_tasks_so_trust_persists(self):
+        fake = self.fake_provider()
+        seen = []
+        for title in ['first task', 'second task']:
+            session, _ = self.start_codex(fake, id=str(uuid.uuid4()), title=title)
+            commands = json.loads(fake.with_suffix('.commands').read_text())
+            environment = json.loads(fake.with_suffix('.env').read_text())
+            argv = json.loads(fake.with_suffix('.argv').read_text())
+            seen.append((argv[:-1], commands, environment, session))
+            self.client.call('session.stop', {'id':session['id']})
+            self.wait_state(session['id'], {'stopped','exited'})
+        (first_argv, first, first_env, one), (second_argv, second, second_env, two) = seen
+        # Codex hashes each hook definition for trust: they must not change.
+        self.assertEqual(first_argv, second_argv)
+        self.assertEqual(first, second)
+        self.assertEqual(len(set(first.values())), 1)
+        command = next(iter(first.values()))
+        self.assertTrue(command.endswith(' codex-event'), command)
+        self.assertNotIn(one['id'], json.dumps(first))
+        self.assertNotIn(one['workspace'], json.dumps(first))
+        self.assertEqual(set(first_env), {'ATLAS_CODEX_EVENTS','ATLAS_CODEX_OWNER','ATLAS_CODEX_WORKSPACE'})
+        self.assertEqual(first_env['ATLAS_CODEX_OWNER'], one['id'])
+        self.assertEqual(second_env['ATLAS_CODEX_OWNER'], two['id'])
+        self.assertNotEqual(first_env['ATLAS_CODEX_EVENTS'], second_env['ATLAS_CODEX_EVENTS'])
+        self.assertEqual(Path(second_env['ATLAS_CODEX_WORKSPACE']), Path(two['workspace']).resolve())
+
     def test_capability_fallback_rejects_observation_but_keeps_terminal_available(self):
-        for version, hooks in [('0.161.0', True), ('0.160.0', False)]:
+        for version, hooks in [('0.159.0', True), ('0.160.0', False), ('0.162.1', False)]:
             fake = self.fake_provider(version, hooks)
             args = dict(id=str(uuid.uuid4()),project_id=self.project,title='fallback',provider='Codex',program=str(fake),args=[],integration='codex_hooks')
             self.assertIn('supported matching provider', self.client.call('session.start', args, error=True))
@@ -335,8 +365,13 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertTrue(provider['structured_attention'])
         self.assertTrue({'codex_hooks_v1','observed_tools','hook_trust_required'}.issubset(provider['capabilities']))
         self.assertFalse(any('file' in cap for cap in provider['capabilities']))
-        # Hooks stay pinned to the checked version; a newer one gets the prompt only.
-        self.fake_provider('0.161.0')
+        # A newer Codex with stable hooks keeps the structured contract; one
+        # whose hooks aren't stable gets the prompt only.
+        self.fake_provider('0.162.1')
+        provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
+        self.assertTrue(provider['structured_attention'])
+        self.assertTrue({'codex_hooks_v1','observed_tools','hook_trust_required'}.issubset(provider['capabilities']))
+        self.fake_provider('0.163.0', False)
         provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
         self.assertFalse(provider['structured_attention'])
         self.assertNotIn('codex_hooks_v1', provider['capabilities'])
@@ -367,6 +402,30 @@ exec python3 BODY \"$0\" \"$@\"
                         json.dumps(dict(event,hook_event_name='Unknown')).encode(),
                         json.dumps(dict(event,session_id='x'*129)).encode()]:
                 run(raw)
+                with self.assertRaises(socket.timeout): listener.recv(2048)
+            # Current hooks carry no task details: they come from the environment.
+            import os
+            task = dict(ATLAS_CODEX_EVENTS=str(endpoint), ATLAS_CODEX_OWNER='env-owner', ATLAS_CODEX_WORKSPACE=str(self.repo))
+            def run_env(raw, **overrides):
+                environment = {k:v for k,v in os.environ.items() if not k.startswith('ATLAS_CODEX_')}
+                environment.update({k:v for k,v in dict(task, **overrides).items() if v is not None})
+                result = subprocess.run([str(BINARY), 'codex-event'], input=raw, capture_output=True, timeout=3, env=environment)
+                self.assertEqual((result.returncode,result.stdout,result.stderr), (0,b'',b''))
+            run_env(json.dumps(event).encode())
+            packet = json.loads(listener.recv(2048))
+            self.assertTrue(packet['root_start'])
+            self.assertEqual(packet['owner'], 'env-owner')
+            self.assertNotIn('SECRET_', json.dumps(packet))
+            run_env(json.dumps(dict(event,cwd=str(self.root))).encode())
+            self.assertFalse(json.loads(listener.recv(2048))['root_start'])
+            for missing in ['ATLAS_CODEX_EVENTS','ATLAS_CODEX_OWNER','ATLAS_CODEX_WORKSPACE']:
+                for value in [None, '']:
+                    run_env(json.dumps(event).encode(), **{missing:value})
+                    with self.assertRaises(socket.timeout): listener.recv(2048)
+            for args in [['extra'], ['a','b','c','d']]:
+                result = subprocess.run([str(BINARY), 'codex-event', *args], input=json.dumps(event).encode(), capture_output=True, timeout=3,
+                                        env=dict(os.environ, **task))
+                self.assertEqual((result.returncode,result.stdout,result.stderr), (0,b'',b''))
                 with self.assertRaises(socket.timeout): listener.recv(2048)
 
     def test_invalid_launch_is_rejected_before_executing_capability_probes(self):
