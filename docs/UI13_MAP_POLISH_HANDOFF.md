@@ -69,4 +69,16 @@ segmented lens picker alone takes about 190 pt.
 - below 480 pt the lens control shows icons only (Interactions ⇄,
   Dependencies 📦), about 70 pt, keeping its tooltip and accessibility names.
 
+**Confirmation round 2** (`7626d2e`): the layout fits at 360, 352, 300 and
+280 pt. Everything fits, and ⓘ stays inside the header. One gap remained:
+VoiceOver read the icon-only lens segments by their symbol names ("Left and
+right arrows", "Box").
+
+**Now:**
+- the icons are `NSImage(systemSymbolName:accessibilityDescription:)` with
+  "Interactions" and "Dependencies"; the reviewer's probe confirmed VoiceOver
+  reads those;
+- the compact choice follows the canvas width, not the pan offset, so dragging
+  doesn't flip it.
+
 CONFIRMATION_PENDING

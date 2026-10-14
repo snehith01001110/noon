@@ -1,3 +1,4 @@
+import AppKit
 import AtlasCore
 import SwiftUI
 
@@ -236,8 +237,11 @@ struct ArchitectureMapHeader: View {
         Picker("View", selection: Binding(get: { map.request(projectID)?.lens ?? .interaction },
                                           set: { map.setLens(projectID: projectID, $0); fitScene() })) {
             if compact {
-                Label("Interactions", systemImage: "arrow.left.arrow.right").labelStyle(.iconOnly).tag(ArchitectureLens.interaction)
-                Label("Dependencies", systemImage: "shippingbox").labelStyle(.iconOnly).tag(ArchitectureLens.dependency)
+                // NSImage descriptions are what VoiceOver reads for a segmented control's icons.
+                Image(nsImage: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "Interactions") ?? NSImage())
+                    .tag(ArchitectureLens.interaction)
+                Image(nsImage: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "Dependencies") ?? NSImage())
+                    .tag(ArchitectureLens.dependency)
             } else {
                 Text("Interactions").tag(ArchitectureLens.interaction)
                 Text("Dependencies").tag(ArchitectureLens.dependency)

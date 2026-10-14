@@ -177,7 +177,8 @@ struct WorkspaceCanvasView: View {
                         // use a compact lens control so the project name and ⓘ stay visible.
                         let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
-                                              compact: headerWidth < 480,
+                                              // From the canvas, not the pan offset, so dragging doesn't flip it.
+                                              compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 480,
                                               showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() })
                             .frame(width: headerWidth, alignment: .leading)
