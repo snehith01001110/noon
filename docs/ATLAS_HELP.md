@@ -15,8 +15,9 @@ settings allow, so review its approval requests.
 - **Git from Apple's Command Line Tools.** Atlas uses `/usr/bin/git`; you
   don't need the full Xcode app.
 - **At least one agent, installed and signed in:** Claude Code, or Codex
-  0.160.0 or later. Atlas works with the latest versions as you update them.
-  Older Codex versions run only as a plain terminal from a saved draft. Atlas
+  0.160.0 or later. Atlas works with the latest versions as you update them;
+  if a Codex update changes how Codex starts, Atlas says so. Older Codex
+  versions run only as a plain terminal from a saved draft. Atlas
   uses your installed tools, account and permission settings. It doesn't
   install agents or sign in for you.
 
