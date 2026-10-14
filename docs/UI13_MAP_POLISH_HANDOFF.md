@@ -6,10 +6,10 @@ From the fresh end-to-end UI audit (findings 4, 9, 10 and 11).
   "Workspace-only changes" link opened the legacy area inspector, with its old
   graph vocabulary. The map header already counts a task's files outside the
   view ("Outside this view"), and each task's Changes tab lists them.
-- **The header fits:** the context menu truncates its name (a Compose context
-  can be named like "compose.yml + compose.override.yml") to 170 pt, and the
-  breadcrumbs keep priority. The project name and the ⓘ button stay visible
-  at the minimum window size.
+- **The header fits:** the context menu stays between 80 and 170 pt and
+  truncates a long name (a Compose context can be named like "compose.yml +
+  compose.override.yml"). The breadcrumbs truncate before the controls
+  overflow.
 - **The camera follows navigation:**
   - changing the lens refits, as changing the context already did;
   - the inspector's "Open …" refits through the canvas.
@@ -33,4 +33,28 @@ The private Debug build succeeds.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `b302d39` found 2 majors, repaired at the stack's
+tip.
+
+1. **The inspector's "Open …" fitted the old scene and then blocked the
+   new one's fit.** Layout is asynchronous, and the plain fit request disarmed
+   auto-fit.
+   - **Now:** a separate `mapNavigatedRequest` maps to the canvas's
+     `navigated()`, which arms a fit for the next scene, as the canvas's own
+     navigation does.
+2. **In a narrow header the context menu shrank to a bare arrow,** about
+   8–15 pt at 360–450 pt headers.
+   - **Now:** it has a minimum width of 80 pt (max 170), so its name stays
+     readable and clickable; the breadcrumbs truncate instead.
+   - The ineffective middle truncation was dropped.
+
+**Confirmed fine:**
+- The link removal: each task's Changes tab lists everything, and the header
+  counts files outside the view.
+- The Back fallback is consistent in both places.
+- The inspector's restructure and its Escape scope. Escape works when focus
+  is inside the inspector; clicking a card leaves focus on the canvas.
+
+**After:** the private Debug build succeeds.
+
+CONFIRMATION_PENDING

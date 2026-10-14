@@ -220,6 +220,7 @@ struct WorkspaceCanvasView: View {
             .clipped()
             .onChange(of: store.mapBackRequest) { _, _ in back() }
             .onChange(of: store.mapFitRequest) { _, _ in fit() }
+            .onChange(of: store.mapNavigatedRequest) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in

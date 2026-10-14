@@ -92,6 +92,9 @@ final class AtlasStore: ObservableObject {
     /// Map commands from the menu bar, carried out by the canvas.
     @Published var mapBackRequest = 0
     @Published var mapFitRequest = 0
+    /// Navigation done outside the canvas (the inspector's "Open …"): the canvas fits
+    /// the next scene once it is laid out, as its own navigation does.
+    @Published var mapNavigatedRequest = 0
     var taskAgent: AgentChoice { agentChoices.first { $0.name == preferredAgent } ?? agentChoices[0] }
     @Published private(set) var terminalFocusRequest: UInt64 = 0
     @Published private(set) var terminalFocusSessionID: String?

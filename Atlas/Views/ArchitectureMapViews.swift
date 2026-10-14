@@ -250,7 +250,7 @@ struct ArchitectureMapHeader: View {
                         map.setContext(projectID: projectID, context.id); fitScene()
                     }
                 }
-            }.menuStyle(.borderlessButton).lineLimit(1).truncationMode(.middle).frame(maxWidth: 170).controlSize(.small)
+            }.menuStyle(.borderlessButton).lineLimit(1).frame(minWidth: 80, maxWidth: 170).controlSize(.small)
                 .help("Show one deployment or workspace context")
         }
     }
@@ -436,7 +436,7 @@ struct ArchitectureInspector: View {
         if map.laidOut[projectID]?.scene.cards.contains(where: { $0.entityID == details.entity.id }) == true, details.childCount > 0 {
             Button("Open \(details.entity.name)") {
                 map.enter(projectID: projectID, entityID: details.entity.id)
-                store.mapFitRequest += 1
+                store.mapNavigatedRequest += 1
             }
         }
         section("What it is") {
