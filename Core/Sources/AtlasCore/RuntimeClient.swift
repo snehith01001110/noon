@@ -264,7 +264,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     .union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
                 if let activityRequestID { outstanding.insert(activityRequestID) }
                 let expired = outstanding.filter { pending[$0] == nil }.count
-                guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
                 pending[id] = continuation
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
@@ -458,8 +458,9 @@ public final class RuntimeClient: @unchecked Sendable {
         return try await request("activity.read", params: .object(params), timeout: 5).decode(ActivityPage.self)
     }
     public func shutdown() async throws {
+        // Close the connection even when the reply is late.
+        defer { queue.async { [self] in fail(RuntimeFailure("Atlas shut down")) } }
         _ = try await request("shutdown", timeout: 30)
-        queue.async { [self] in fail(RuntimeFailure("Atlas shut down")) }
     }
     deinit {
         try? input.fileHandleForWriting.close()

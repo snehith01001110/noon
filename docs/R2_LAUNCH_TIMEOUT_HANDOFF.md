@@ -110,4 +110,16 @@ the same process afterwards.
 - Terminal 25.
 - The private Debug build succeeds.
 
-CONFIRMATION_PENDING
+**Confirmation round 2** (`9539d48`): **PASS**, with no remaining majors.
+
+Two of its non-blocking notes were applied after it:
+- `shutdown()` closes the connection in a `defer`, so a late shutdown reply
+  still ends it.
+- The full-bound refusal carries the `pending` code, so polls skip a tick
+  instead of treating a busy runtime as dead.
+
+Its third note goes to the backlog: after a long stall, about 32 replies come
+back to back through the runtime's 16-slot reply channel, which shuts down
+when full. Not reproduced; watch for it if a disconnect follows a stall.
+
+**Integrated:** merge `MERGE_R2L`.
