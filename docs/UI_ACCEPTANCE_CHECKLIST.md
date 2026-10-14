@@ -67,6 +67,18 @@ agents fix it and run the code checks, and you recheck.
 
 ## The systems map — [UI13](UI13_MAP_POLISH_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [UI8](UI8_NAVIGATOR_HANDOFF.md), [SM17](SM17_MEASUREMENTS_HANDOFF.md)
 
+- [ ] **One-system projects** ([SM19](SM19_OPENING_VIEW_HANDOFF.md)):
+  - paloma-data opens on its folders;
+  - pixel-pane opens on `PixelPane/PixelPane`'s folders;
+  - tigermonkey opens on the repository's inside, with its package beside
+    the folders;
+  - Back shows the one card, and folder cards say "N source files".
+- [ ] **All, Interactions, Dependencies** ([SM20](SM20_CONNECTIONS_VIEW_HANDOFF.md)):
+  - the map opens on All with both kinds of arrows, and the counts match what
+    is drawn;
+  - dependency arrows read lighter;
+  - choosing an empty filter says so;
+  - in a narrow header the control is a small menu.
 - [ ] **Navigation:**
   - opening a system: double-click, the chevron, or Return after clicking
     the card. Nothing is typed or started in the composer.

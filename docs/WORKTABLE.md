@@ -181,11 +181,45 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - **SM26** Atlas's own launch arrow, lost to a refactor;
     - **SM27** raise the limits by measurement, with a per-project override.
 
-    No implementation was started. **Next session: implement SM19 onward in
-    that order**, one ticket at a time with a light fresh review each, unless
-    the user reorders. Fable 5.1 / xhigh, documentation only.
-  - **Next:** SM19–SM27 as above, then the release items: a final candidate,
-    a full regression on it, and notarization (ask for the profile name).
+    The user said "continue with the implementation of the tickets"; they are
+    being implemented in order, each with a light fresh review.
+  - **SM19, a lone system opens on its inside: integrated `385e9c0`.**
+    - **Counts:** source groups carry file counts (`file_count`,
+      `source_file_count`; `structure` adapter version 2), by ownership and
+      `contains`.
+    - **Previews:** the previews and the inspector's "contains" list rank
+      folders by source files; peripheral folders come last.
+    - **Opening:** an overview with one card opens on its inside, going
+      further in through one-card insides (pixel-pane → `PixelPane/PixelPane`).
+      When the folders sit outside the card, as with tigermonkey's tooling-only
+      `package.json`, it opens on the repository's inside.
+    - **Review:** a light fresh review found 1 major (the repository's inside
+      in a context). Its repair caused 1 more (chosen workspace contexts).
+      Both were fixed, and the confirmation was PASS.
+    - [Handoff](SM19_OPENING_VIEW_HANDOFF.md).
+  - **SM20, one connections view: integrated `ac686f2`.**
+    - **The control:** All (the default) · Interactions (n) · Dependencies (n).
+      Registrations count as interactions, dependency arrows are drawn lighter,
+      and an empty filter says so.
+    - **Narrow headers:** below 570 pt, the header shows a small Connections
+      menu.
+    - **Layout:** every All scene of the corpus, cal.com and Kubernetes lays
+      out with ELK (slowest 0.50 s).
+    - **Review:** 2 majors (uncounted registrations, header width), fixed;
+      the confirmation was PASS.
+    - [Handoff](SM20_CONNECTIONS_VIEW_HANDOFF.md).
+  - **Checks on merged main:** Core 234 with the runtime and helper, and the
+    private Debug build.
+  - **User-owned (pending):**
+    - opening paloma-data, pixel-pane and tigermonkey;
+    - the folder counts;
+    - the All view and its compact menu.
+  - **Next:**
+    - SM21 (partial-map wording): implemented on `sm21-partial-map-truth`,
+      in review;
+    - SM22 (Python imports lens): in progress on `sm22-python-imports`;
+    - then SM23–SM27, then the release items: a final candidate, a full
+      regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
     Kubernetes with 31,435):
