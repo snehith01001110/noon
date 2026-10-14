@@ -269,9 +269,32 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - **Checks:** Rust 319 + 1, the corpus oracles 25 pass and 1 skipped,
       Core 234, the Debug build.
     - [Handoff](SM23_SWIFT_REFERENCES_HANDOFF.md).
+  - **SM24, web depth for small apps: integrated `e230d5f`.**
+    - **Literal dynamic imports:** `import("./x.js")` is an import for the
+      map.
+    - **Web pages:** an HTML file that loads a module script is a "Web page"
+      component.
+    - **Packages:** a module `index.html` or a wrangler file makes a package
+      an application, unless it declares `main`, `module` or `exports`.
+    - **The new `cloudflare` adapter:** Workers in their own context, and
+      Durable Objects under them. Client calls to Workers are deferred, and a
+      note says so.
+    - **Results:** tigermonkey shows its site and its Worker, with GameRoom
+      inside.
+    - **Review:** 6 majors, all fixed:
+      - libraries with a demo page became applications;
+      - a JSONC comment after a trailing comma;
+      - hostile Durable Object lookups (139 s);
+      - wrong binding citations;
+      - comments in `import()`;
+      - an untrue calls note.
+
+      The confirmation was PASS. Its minor note (a one-line config's citation
+      span) is applied.
+    - **Checks:** Rust 325 + 1, the corpus oracles 26 pass and 1 skipped,
+      Core 234, the Debug build.
+    - [Handoff](SM24_WEB_DEPTH_HANDOFF.md).
   - **Next:**
-    - SM24 (literal dynamic imports, HTML entries and Cloudflare Workers):
-      implemented on `sm24-web-depth`, with its light review running;
     - SM25 (standalone Dockerfiles and Supabase): in progress on
       `sm25-docker-supabase`;
     - then SM26–SM27, then the release items: a final candidate, a full
