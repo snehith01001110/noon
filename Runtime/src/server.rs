@@ -1517,7 +1517,7 @@ fn interpreter_problem(name: &str, program: &Path) -> Option<String> {
     let mut words = line.split_whitespace();
     let first = words.next()?;
     let interpreter = if first.ends_with("/env") {
-        words.find(|w| !w.starts_with('-'))?
+        words.find(|w| !w.starts_with('-') && !w.contains('='))?
     } else {
         first
     };

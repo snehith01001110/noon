@@ -57,6 +57,6 @@ private let installed = """
     let present: Set<String> = ["\(home)/.local/bin", "\(home)/.volta/bin", "\(home)/.nvm/versions/node/v22.11.0/bin", "\(home)/.nvm/versions/node/v9.2.1/bin"]
     let path = RuntimeEnvironment.path(inherited: "/usr/bin:/bin", home: home, exists: present.contains,
                                        list: { _ in ["v9.2.1", "v22.11.0", "system", "v20.1"] })
-    #expect(path == "/usr/bin:/bin:\(home)/.local/bin:\(home)/.volta/bin:\(home)/.nvm/versions/node/v22.11.0/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin")
-    #expect(RuntimeEnvironment.path(inherited: nil, home: home, exists: { _ in false }, list: { _ in [] }) == "/usr/bin:/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin")
+    #expect(path == "/usr/bin:/bin:\(home)/.local/bin:\(home)/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:\(home)/.volta/bin:\(home)/.nvm/versions/node/v22.11.0/bin:/opt/local/bin")
+    #expect(RuntimeEnvironment.path(inherited: nil, home: home, exists: { _ in false }, list: { _ in [] }) == "/usr/bin:/bin:\(home)/.local/bin:\(home)/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:/opt/local/bin")
 }

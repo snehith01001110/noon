@@ -104,9 +104,10 @@ public enum AgentLaunch {
 public enum RuntimeEnvironment {
     public static func path(inherited: String?, home: String, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
                             list: (String) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }) -> String {
-        var folders = [inherited ?? "/usr/bin:/bin"]
-        let user = [".local/bin", ".cargo/bin", ".npm-global/bin", ".volta/bin", ".bun/bin"].map { "\(home)/\($0)" }
-        folders += user.filter(exists)
+        // The folders Atlas has always added come first, so an existing setup keeps
+        // choosing the same agent; the newer per-user folders follow.
+        var folders = [inherited ?? "/usr/bin:/bin", "\(home)/.local/bin", "\(home)/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin"]
+        folders += [".npm-global/bin", ".volta/bin", ".bun/bin"].map { "\(home)/\($0)" }.filter(exists)
         // nvm keeps one folder per Node version; the newest is used.
         let versions = list("\(home)/.nvm/versions/node").prefix(256).compactMap { name -> ([Int], String)? in
             guard name.hasPrefix("v") else { return nil }
@@ -118,7 +119,7 @@ public enum RuntimeEnvironment {
             let bin = "\(home)/.nvm/versions/node/\(newest.1)/bin"
             if exists(bin) { folders.append(bin) }
         }
-        folders += ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
+        folders.append("/opt/local/bin")
         return folders.joined(separator: ":")
     }
 }
