@@ -31,7 +31,38 @@ pub struct Declarations {
     pub routes: Vec<HttpRoute>,
     /// The route table was cut short by its bounds, so a match may be partial.
     pub routes_partial: bool,
+    /// Kubernetes workloads (SM16.1), for code-level adapters (SM16.2).
+    pub workloads: Vec<WorkloadFact>,
     pub counts: BTreeMap<&'static str, (u64, u64)>,
+}
+
+/// A cited line and what it shows.
+pub type Step = (Vec<u8>, Option<(usize, usize)>, String);
+
+/// A Kubernetes workload as code-level adapters see it (SM16.1 → SM16.2): its
+/// entity and context, the Skaffold artifact source directory its image is
+/// built from (with the lines that say so), and its resolved configured
+/// endpoints (env name, target workload entity, proof).
+#[derive(Clone, Debug, Default)]
+pub struct WorkloadFact {
+    pub entity: String,
+    pub context: String,
+    pub source: Option<Vec<u8>>,
+    /// The index of the container whose image is the artifact.
+    pub source_container: Option<usize>,
+    pub source_proof: Vec<Step>,
+    pub endpoints: Vec<Endpoint>,
+}
+
+/// A resolved configured endpoint of a workload: the env name, the target
+/// workload entity, its proof, and the container that sets it (`None` for an
+/// init container).
+#[derive(Clone, Debug)]
+pub struct Endpoint {
+    pub env: String,
+    pub target: String,
+    pub steps: Vec<Step>,
+    pub container: Option<usize>,
 }
 
 /// An HTTP route a server answers (SM14.3): the server, the component that

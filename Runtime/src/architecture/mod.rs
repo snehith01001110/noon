@@ -13,6 +13,7 @@ pub mod decode;
 pub mod dockerfile;
 pub mod evidence;
 pub mod files;
+pub mod grpc;
 pub mod inventory;
 pub mod jobs;
 pub mod kubernetes;

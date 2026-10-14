@@ -25,7 +25,7 @@ use super::inventory::Inventory;
 use super::model::*;
 use super::packages::{
     b64, join, normalize, parent_dir, record_id, text, Budget, Builder, Cite, Declarations,
-    Placement,
+    Placement, WorkloadFact,
 };
 use super::text::encode_path;
 use super::yaml::{self, Node};
@@ -114,6 +114,13 @@ struct Scope {
     /// The Skaffold file's artifacts that build this context's images (an index
     /// into the per-file maps): image → context dir.
     artifacts: Option<usize>,
+}
+
+/// A Skaffold artifact: its build context directory, and its `image` and
+/// `context` lines.
+struct Artifact {
+    dir: Vec<u8>,
+    sites: Vec<Site>,
 }
 
 /// A manifest file's objects, read once however many contexts include it.
@@ -510,7 +517,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     };
     let mut scopes: Vec<Scope> = Vec::new();
     let mut scope_ids: BTreeSet<String> = BTreeSet::new();
-    let mut artifact_sets: Vec<BTreeMap<String, Vec<u8>>> = Vec::new();
+    let mut artifact_sets: Vec<BTreeMap<String, Artifact>> = Vec::new();
     let mut consumed: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut walker = Walker::default();
     let mut walked: BTreeSet<Vec<u8>> = BTreeSet::new();
@@ -579,7 +586,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
             continue;
         }
         // Every artifact of the file, once: image → context directory.
-        let mut artifacts: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        let mut artifacts: BTreeMap<String, Artifact> = BTreeMap::new();
         'artifacts: for config in configs {
             for a in config
                 .get("build")
@@ -601,7 +608,15 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                     if let Some(path) =
                         local(&dir, context).or_else(|| (context == ".").then(|| dir.clone()))
                     {
-                        artifacts.insert(image.to_owned(), path);
+                        let sites = [a.get("image"), a.get("context")]
+                            .into_iter()
+                            .flatten()
+                            .map(|n| Site {
+                                file: file.clone(),
+                                at: n.at,
+                            })
+                            .collect();
+                        artifacts.insert(image.to_owned(), Artifact { dir: path, sites });
                     }
                 }
             }
@@ -947,7 +962,7 @@ fn workload_technology(w: &Workload) -> Option<(Technology, EntityKind)> {
 fn declare_scope(
     r: &mut Reader,
     scope: &Scope,
-    artifacts: Option<&BTreeMap<String, Vec<u8>>>,
+    artifacts: Option<&BTreeMap<String, Artifact>>,
     cache: &mut BTreeMap<Vec<u8>, std::rc::Rc<Objects>>,
     work: &mut Work,
 ) -> (u64, u64) {
@@ -1046,6 +1061,7 @@ fn declare_scope(
     let mut entities = 0u64;
     // Each workload's entity, by its index: kinds never share an entry.
     let mut ids: Vec<Option<String>> = vec![None; workloads.len()];
+    let mut facts: Vec<Option<usize>> = vec![None; workloads.len()];
     for (index, w) in workloads.iter().enumerate() {
         let id = record_id(ADAPTER, local_key(&w.kind, &w.namespace, &w.name));
         let technology = workload_technology(w);
@@ -1066,12 +1082,14 @@ fn declare_scope(
             continue;
         }
         entities += 1;
-        let image = w.containers.iter().find_map(|c| c.image.as_ref());
+        let source_container = w.containers.iter().position(|c| c.image.is_some());
+        let image = source_container.and_then(|i| w.containers[i].image.as_ref());
         if let Some((_, site)) = image {
             let (path, span) = r.cite(site);
             r.b.add_proof(&id, (&path, span), Some("image".into()));
         }
-        let built = image.and_then(|(i, _)| artifacts.and_then(|a| a.get(i)));
+        let artifact = image.and_then(|(i, _)| artifacts.and_then(|a| a.get(i)));
+        let built = artifact.map(|a| &a.dir);
         let mut detail = format!("Kubernetes {}", w.kind);
         if let Some((i, _)) = image {
             detail.push_str(&format!(" · image {}", text(i, 96, "")));
@@ -1092,6 +1110,27 @@ fn declare_scope(
             e.reference = reference;
         });
         r.b.occurrence(&id, &scope.id);
+        // For code-level adapters: the workload, its source and its endpoints.
+        let mut source_proof: Vec<super::packages::Step> = Vec::new();
+        if let Some(a) = artifact {
+            for site in &a.sites {
+                let (path, span) = r.cite(site);
+                source_proof.push((path, span, "the Skaffold artifact".into()));
+            }
+            if let Some((_, site)) = image {
+                let (path, span) = r.cite(site);
+                source_proof.push((path, span, "is this workload's image".into()));
+            }
+        }
+        facts[index] = Some(r.b.out.workloads.len());
+        r.b.out.workloads.push(WorkloadFact {
+            entity: id.clone(),
+            context: scope.id.clone(),
+            source: artifact.map(|a| a.dir.clone()),
+            source_container: artifact.and(source_container),
+            source_proof,
+            endpoints: Vec::new(),
+        });
         ids[index] = Some(id);
     }
     // Each Service's one selected workload, computed once through a label index.
@@ -1202,7 +1241,13 @@ fn declare_scope(
             continue;
         };
         let mut done: BTreeSet<(String, String)> = BTreeSet::new();
-        for container in w.containers.iter().chain(&w.init) {
+        let indexed = w
+            .containers
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (Some(i), c))
+            .chain(w.init.iter().map(|c| (None, c)));
+        for (container_index, container) in indexed {
             // Kubernetes uses the last value of a repeated name.
             let mut last: BTreeMap<&str, &(String, String, Site, Site)> = BTreeMap::new();
             for entry in &container.env {
@@ -1320,6 +1365,20 @@ fn declare_scope(
                     Vec::new(),
                 ) {
                     relations += 1;
+                    if let Some(f) = facts[wi] {
+                        let steps = steps
+                            .iter()
+                            .map(|((p, s), c)| (p.clone(), *s, c.clone()))
+                            .collect();
+                        r.b.out.workloads[f]
+                            .endpoints
+                            .push(super::packages::Endpoint {
+                                env: env.clone(),
+                                target: target.clone(),
+                                steps,
+                                container: container_index,
+                            });
+                    }
                 }
             }
         }

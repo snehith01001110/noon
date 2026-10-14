@@ -464,5 +464,13 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let n = names(scene, projection)
     let edges = Set(scene.edges.map { "\(n[$0.sourceNode]!) → \(n[$0.targetNode]!)" })
     #expect(edges.contains("frontend → productcatalogservice") && edges.contains("cartservice → redis-cart"))
-    #expect(scene.edges.flatMap(\.members).count == 15)
+    let endpoints = scene.edges.filter { $0.family == .configuredEndpoint }
+    #expect(endpoints.flatMap(\.members).count == 15)
+    // SM16.2: the Go gRPC calls, drawn to the server workloads that register
+    // the interfaces, labelled with the methods.
+    let calls = scene.edges.filter { $0.family == .calls }
+    let drawn = Set(calls.map { "\(n[$0.sourceNode]!) → \(n[$0.targetNode]!) \($0.label ?? "")" })
+    #expect(drawn.contains("frontend → productcatalogservice calls GetProduct, ListProducts"), "\(drawn)")
+    #expect(drawn.contains("checkoutservice → shippingservice calls GetQuote, ShipOrder"))
+    #expect(calls.flatMap(\.members).count == 5)
 }

@@ -1127,7 +1127,9 @@ ripgrep without web tiers; no Atlas-specific directory names in any rule.
 
 - **SM16.1 — Skaffold, Kustomize and Kubernetes objects: complete** October 13
   ([handoff](SM16_1_KUBERNETES_HANDOFF.md)).
-- **SM16.2 — the Go gRPC chain:** pending.
+- **SM16.2 — the Go gRPC chain: complete** October 13
+  ([handoff](SM16_2_GRPC_HANDOFF.md)). This completes Checkpoint C's
+  automated work; the user's acceptance is pending.
 
 **Result:** Online Boutique explains at least one complete cross-service
 interaction. **Depends on:** SM10, SM11. **Ground truth:** corpus facts
