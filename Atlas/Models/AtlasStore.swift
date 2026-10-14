@@ -154,15 +154,18 @@ final class AtlasStore: ObservableObject {
     /// projects, sessions and their history; nothing is stopped or created here,
     /// and the window's layout and map stay as they are.
     func reconnect() {
-        guard !runtimeReady, !shuttingDown, !reconnecting else { return }
-        reconnecting = true; runtimeError = nil
+        // Never while a connection is starting: that attempt may still succeed.
+        guard !runtimeReady, !shuttingDown, !reconnecting, !connecting else { return }
+        reconnecting = true; connecting = true; runtimeError = nil
         polling?.cancel()
         let previous = client
         workspaceRecovery.disconnect()
         Task {
             // A connection that is still open keeps its runtime and running agents:
             // never stop them to reconnect. A closed one's process is already gone.
-            if let previous, await previous.isConnected() {
+            let open = await previous?.isConnected() == true
+            guard !shuttingDown else { reconnecting = false; connecting = false; return }
+            if let previous, open {
                 connect(firstLaunch: false, reusing: previous)
             } else {
                 client = nil
@@ -172,10 +175,17 @@ final class AtlasStore: ObservableObject {
         }
     }
 
+    /// Each connection attempt's number: an attempt that is no longer the latest
+    /// (cancelled by a newer one) writes no shared state.
+    private var connectionGeneration = 0
+
     private func connect(firstLaunch: Bool, reusing existing: RuntimeClient? = nil) {
         connecting = true
+        connectionGeneration += 1
+        let generation = connectionGeneration
         polling = Task { [weak self] in
             guard let self else { return }
+            let current = { generation == self.connectionGeneration && !Task.isCancelled }
             do {
                 let executable: URL, directory: URL, importPreferences: Bool
                 if let location = runtimeLocation, !firstLaunch {
@@ -211,16 +221,23 @@ final class AtlasStore: ObservableObject {
                     do { try await candidate.handshake(); client = candidate }
                     catch {
                         attempt += 1
-                        guard !firstLaunch, attempt < 4 else { throw error }
+                        // A stopped runtime can take a few seconds to release the folder.
+                        guard !firstLaunch, attempt < 7, current() else { throw error }
                         try await Task.sleep(for: .seconds(1))
                     }
                 }
+                // A superseded attempt leaves everything to the newer one; a runtime it
+                // started itself is released (and so terminated), a reused one kept.
+                guard current() else { return }
                 self.client = client
                 try await self.loadTools(client)
+                guard current() else { return }
                 do { if importPreferences { try await self.importLegacy(using: client) } }
                 catch { self.runtimeError = error.localizedDescription }
-                self.mergeAvailable = await client.supportsIntegrationMerge()
-                self.taskContextAvailable = await client.supportsTaskContext()
+                let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
+                guard current() else { return }
+                self.mergeAvailable = merge
+                self.taskContextAvailable = context
                 self.runtimeReady = true
                 self.connecting = false
                 self.reconnecting = false
@@ -237,8 +254,11 @@ final class AtlasStore: ObservableObject {
                     do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
                     try await Task.sleep(for: .seconds(1))
                 }
-            } catch is CancellationError { self.workspaceRecovery.disconnect(); self.connecting = false }
-            catch {
+            } catch is CancellationError {
+                guard generation == self.connectionGeneration else { return }
+                self.workspaceRecovery.disconnect(); self.connecting = false
+            } catch {
+                guard generation == self.connectionGeneration else { return }
                 self.workspaceRecovery.disconnect()
                 self.connecting = false
                 self.reconnecting = false

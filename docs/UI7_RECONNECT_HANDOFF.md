@@ -39,4 +39,29 @@ changes.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `6f85dd3` confirmed the safety property:
+Reconnect never stops a live runtime or its agents, and two runtimes can't
+share a data folder (the runtime's `flock`).
+
+It found 1 major: Reconnect was offered and accepted while the first
+connection was still starting. The cancelled attempt kept writing state, so
+Atlas could end up "connected" with no poll loop.
+
+**Repaired at the stack's tip:**
+- **No overlap:** a published `connecting` flag covers each attempt (from
+  UI10's repair). `reconnect()` refuses while connecting, and the toolbar's
+  Reconnect is disabled meanwhile.
+- **Generation-safe `connect`:**
+  - each attempt takes a generation number, and after every await
+    (handshake, tools, capabilities) and in its error handlers, an attempt
+    that is no longer current returns without writing shared state;
+  - a runtime it started itself is released, and so terminated;
+  - a reused live client is kept.
+- **Minor findings, also fixed:**
+  - retries span about 6 s, since a stopped runtime can take up to 5 s to
+    release the folder;
+  - quitting during a reconnect is re-checked after the connection probe.
+
+**After:** the private Debug build succeeds; Core 222.
+
+CONFIRMATION_PENDING

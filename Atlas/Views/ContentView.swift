@@ -130,7 +130,7 @@ struct ContentView: View {
             if !store.runtimeReady {
                 Button { store.reconnect() } label: {
                     Label(store.reconnecting ? "Reconnecting…" : "Reconnect", systemImage: "arrow.clockwise")
-                }.disabled(store.reconnecting).help("Atlas lost its task service. Reconnect starts it again; your tasks and files are kept.")
+                }.disabled(store.reconnecting || store.connecting).help("Atlas lost its task service. Reconnect starts it again; your tasks and files are kept.")
             }
             Button { store.showAttention.toggle() } label: {
                 Label(store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge")

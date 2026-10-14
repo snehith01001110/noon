@@ -62,4 +62,10 @@ by this version of Atlas".
 
 **After:** the private Debug build succeeds; Core 222.
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**.
+
+Its notes were applied afterwards:
+- `reconnect()` sets `connecting` at once;
+- the toolbar's Reconnect is disabled while connecting;
+- the "can't map projects" state waits for the projects to load;
+- the welcome's unreachable not-connected branch is removed.

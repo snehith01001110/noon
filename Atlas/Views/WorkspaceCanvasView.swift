@@ -209,7 +209,7 @@ struct WorkspaceCanvasView: View {
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if showingWelcome {
                     ScrollView { FirstRunView().padding(.vertical, 40) }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if !store.inspections.architectureAvailable {
+                } else if store.projectsLoaded, !store.inspections.architectureAvailable {
                     VStack(spacing: 8) {
                         Label("This copy of Atlas can’t map projects", systemImage: "map").font(.headline)
                         Text("Reinstall Atlas from the download to map your projects.").foregroundStyle(AtlasTheme.muted)
@@ -628,15 +628,9 @@ struct FirstRunView: View {
         .frame(maxWidth: .infinity)
     }
 
+    // Shown only while connected (see `showingWelcome`).
     @ViewBuilder private var tools: some View {
-        if !store.runtimeReady {
-            if store.connecting {
-                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Atlas’s task service…").foregroundStyle(AtlasTheme.muted) }
-            } else {
-                Label("Atlas isn’t connected to its task service.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
-                Button("Reconnect") { store.reconnect() }
-            }
-        } else {
+        do {
             toolRow("Git", ready: store.git?.available != false,
                     detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked by this version of Atlas")
             ForEach(store.agentChoices) { choice in
