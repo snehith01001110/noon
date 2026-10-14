@@ -53,8 +53,24 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **User-owned (pending):**
     - the icon, About and the Help items;
     - a real launch with a second agent typing meanwhile.
-  - **Next:** UI2, tools check and Rescan. Its runtime part is on branch
-    `ui2-tools`.
+  - **The stack, unmerged and to be merged in this order once all its reviews
+    pass:**
+    1. `ui2-tools`: UI2 tools check and Rescan, plus UI3 one agent choice.
+       PASS.
+    2. `ui9-cleanup`: dead code. PASS.
+    3. `ui4-copy`: vocabulary and plain copy, plus the UI2 repairs. Both PASS.
+    4. `ui6-keyboard`: UI2 follow-ups, plus text size, menu Back and Fit,
+       themed sheets. UI6 in review.
+    5. `ui7-reconnect`: Reconnect, plus the UI4 repairs. UI7 in review; the
+       UI4 repairs PASS.
+    6. `ui10-first-run`: the welcome screen. In review.
+    7. `ui8-navigator`: map systems in the navigator. In review. This is the
+       tip; merging it into main brings the whole stack.
+  - **Next:**
+    - finish those reviews and repairs, then merge `ui8-navigator` (the tip)
+      into main;
+    - then the release items: a final candidate and a full regression;
+      notarization needs the user's profile name.
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
     Kubernetes with 31,435):
