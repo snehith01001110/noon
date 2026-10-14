@@ -190,6 +190,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await editorDismissalMembership()
         try await queueFixtures()
         try await cacheFixtures()
+        try await onDemandGraphFixtures()
         try await activityFixtures()
         try await activityRecoveryAdmissionFixture()
         try await integrationFixtures()
@@ -372,6 +373,53 @@ private actor FixtureActivityLoader: ActivityLoading {
         await lateLoader.release(.graph("removed")); try await idle(lateQueue)
         try check(lateResults == [.graph("kept")], "removed identity was revived by late response")
         print("PASS invalidation retains the executing slot and rejects late publication")
+    }
+
+    /// The app's mode: legacy area graphs are read only while a view asks for them,
+    /// and potential overlaps come from change lists alone.
+    @MainActor static func onDemandGraphFixtures() async throws {
+        let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, legacyGraphsOnDemand: true)
+        let sessions = try ["s0", "s1"].map { try session($0, project: "a") }
+        workspace.update(projectIDs: ["a", "b"], sessions: sessions)
+        coordinator.update(projectIDs: ["a", "b"], sessions: sessions)
+        for _ in 0..<5 { coordinator.tick() }
+        try await settle(coordinator)
+        var history = await loader.stats().history
+        try check(!history.contains(where: { if case .graph = $0 { true } else if case .files = $0 { true } else { false } }),
+                  "on-demand mode read a graph or its pages without a request")
+        try check(coordinator.overlappingFileCounts == ["s0": 1, "s1": 1], "overlaps without a graph were not counted")
+        coordinator.refreshGraph(projectID: "a"); try await idle(coordinator.queue)
+        history = await loader.stats().history
+        try check(!history.contains(.graph("a")), "Refresh Map read an unrequested graph")
+        coordinator.demandGraph(projectID: "a")
+        try await idle(coordinator.queue)
+        history = await loader.stats().history
+        try check(history.contains(.graph("a")) && !history.contains(.graph("b")) && coordinator.graphs["a"] != nil,
+                  "a requested graph was not read, or another project's was")
+        coordinator.releaseGraph(projectID: "a")
+        let before = await loader.stats().history.filter { $0 == .graph("a") }.count
+        for _ in 0..<5 { coordinator.tick(now: Date().addingTimeInterval(600)) }
+        try await settle(coordinator)
+        let after = await loader.stats().history.filter { $0 == .graph("a") }.count
+        try check(after == before, "a released graph kept being read")
+        let pages = await loader.stats().history
+        try check(!pages.contains(where: { if case .files = $0 { true } else { false } }), "on demand, a graph's file pages were read")
+        // With no window on screen, background reads pause and resume when one shows.
+        let sessions2 = try ["h0"].map { try session($0, project: "b") }
+        coordinator.isPresented = { false }
+        coordinator.update(projectIDs: ["a", "b"], sessions: sessions + sessions2)
+        try await settle(coordinator)
+        let hiddenBefore = await loader.stats().history.filter { $0 == .changes("h0") }.count
+        for _ in 0..<5 { coordinator.tick(now: Date().addingTimeInterval(1200)) }
+        try await settle(coordinator)
+        let hiddenAfter = await loader.stats().history.filter { $0 == .changes("h0") }.count
+        try check(hiddenAfter == hiddenBefore, "background changes were read with no window on screen")
+        coordinator.isPresented = { true }
+        coordinator.tick(now: Date().addingTimeInterval(1200)); try await settle(coordinator)
+        let resumed = await loader.stats().history
+        try check(resumed.contains(.changes("h0")), "background reads did not resume when a window showed")
+        print("PASS on-demand legacy graphs: none read until asked, overlaps from change lists, released demand stops reads; reads pause with no window")
     }
 
     @MainActor static func cacheFixtures() async throws {

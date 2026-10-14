@@ -51,6 +51,18 @@ final class InspectionCoordinator: ObservableObject {
     @Published private(set) var attributions: [String: WorkspaceAttribution] = [:]
     @Published private(set) var staleAttributionProjects: Set<String> = []
     @Published private(set) var evidence: SelectedGraphEvidence?
+    /// Per task: how many of its changed files another task of the same project also
+    /// changed (a potential overlap, not a merge verdict). From change lists alone.
+    @Published private(set) var overlappingFileCounts: [String: Int] = [:]
+    /// Legacy area graphs (`project.graph`), their file pages, attributions and activity
+    /// targets serve only New Task's fallback area picker and a task's requested-areas
+    /// popover. With demand set, they're read only for projects a view asks for (counted
+    /// per view); nil reads every project, as before.
+    private var graphDemand: [String: Int]?
+    /// Whether a window shows Atlas. While none does (closed, minimized or covered),
+    /// the background reads pause; the store's snapshot, activity, recovery and map
+    /// status reads continue.
+    var isPresented: () -> Bool = { true }
     @Published private(set) var activity = ActivityTimeline()
     @Published private(set) var activityTargets: [Int64: ActivityTarget] = [:]
     @Published private(set) var activityError: String?
@@ -106,8 +118,10 @@ final class InspectionCoordinator: ObservableObject {
     init(workspace: WorkspaceModel, reviews: SessionReviewModel, loader: (any InspectionLoading)? = nil,
          graphByteLimit: Int = 16 * 1024 * 1024, reviewByteLimit: Int = 16 * 1024 * 1024,
          membershipByteLimit: Int = 24 * 1024 * 1024, projectMembershipByteLimit: Int = 8 * 1024 * 1024,
-         activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false) {
+         activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false,
+         legacyGraphsOnDemand: Bool = false) {
         self.workspace = workspace; self.reviews = reviews
+        graphDemand = legacyGraphsOnDemand ? [:] : nil
         self.integrationAvailable = integrationAvailable
         self.architectureAvailable = architectureAvailable
         self.graphByteLimit = graphByteLimit; self.reviewByteLimit = reviewByteLimit
@@ -116,6 +130,26 @@ final class InspectionCoordinator: ObservableObject {
         queue = InspectionQueue(loader: loader)
         queue.onResult = { [weak self] key, result in self?.receive(key, result: result) }
     }
+
+    /// A view that shows legacy areas asks for its project's graph while it is visible.
+    func demandGraph(projectID: String) {
+        guard graphDemand != nil else { return }
+        graphDemand?[projectID, default: 0] += 1
+        if graphDemand?[projectID] == 1, projectIDs.contains(projectID) {
+            queue.enqueue(.graph(projectID), projectID: projectID, priority: .selected)
+        }
+    }
+    func releaseGraph(projectID: String) {
+        guard let count = graphDemand?[projectID] else { return }
+        graphDemand?[projectID] = count > 1 ? count - 1 : nil
+    }
+    /// Holds the demand until the calling task is cancelled (a view's `.task` ends).
+    func holdGraph(projectID: String) async {
+        demandGraph(projectID: projectID)
+        while !Task.isCancelled { try? await Task.sleep(for: .seconds(3600)) }
+        releaseGraph(projectID: projectID)
+    }
+    private func wantsGraph(_ projectID: String) -> Bool { graphDemand.map { $0[projectID] != nil } ?? true }
 
     func start(client: RuntimeClient) {
         // A reconnect replaces the previous connection's loop.
@@ -169,13 +203,18 @@ final class InspectionCoordinator: ObservableObject {
         do {
             let page = try await activityLoader.activity(cursor: cursor)
             guard !activityStopped, !Task.isCancelled else { return }
-            if try activity.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
-            activityError = nil
+            // An empty page leaves the timeline as it was: publish (and redraw) only changes.
+            var next = activity
+            if try next.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
+            let changed = next != activity
+            if changed { activity = next }
+            if activityError != nil { activityError = nil }
             adoptArchitectureStatuses(page.architecture)
-            rebuildActivityTargets()
+            if changed { rebuildActivityTargets() }
         } catch {
             guard !activityStopped, !Task.isCancelled else { return }
-            activityError = String(error.localizedDescription.prefix(2048))
+            let message = String(error.localizedDescription.prefix(2048))
+            if activityError != message { activityError = message }
             architectureStatuses = nil
         }
     }
@@ -334,7 +373,8 @@ final class InspectionCoordinator: ObservableObject {
     }
 
     func refreshGraph(projectID: String) {
-        guard projectIDs.contains(projectID) else { return }
+        // On demand, Refresh Map doesn't read a graph nothing shows.
+        guard projectIDs.contains(projectID), wantsGraph(projectID) else { return }
         if let evidence, evidence.projectID == projectID, evidence.requiresOverviewRefresh {
             beginEvidenceRecovery()
             return
@@ -384,12 +424,13 @@ final class InspectionCoordinator: ObservableObject {
         if let id = selectedSessionID, eligibleSessionIDs.contains(id), let session = sessions.first(where: { $0.id == id }) {
             schedule(.changes(id), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
-        if let file = selectedDiff, let session = sessions.first(where: { $0.id == file.sessionID }),
+        let presented = isPresented()
+        if let file = selectedDiff, presented, workspace.detailsVisible, let session = sessions.first(where: { $0.id == file.sessionID }),
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
         if let id = focusedProjectID, projectIDs.contains(id) {
-            schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now)
+            if graphDemand == nil { schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now) }
             if architectureAvailable, polledArchitecture(id) {
                 // Poll quickly while a run is queued or active, slowly otherwise.
                 let state = architecture[id]?.read?.job.state
@@ -397,11 +438,17 @@ final class InspectionCoordinator: ObservableObject {
                 schedule(.architecture(id), projectID: id, priority: .selected, interval: active ? 1.5 : 30, now: now)
             }
         }
-        guard !projectIDs.isEmpty else { return }
+        guard presented, !projectIDs.isEmpty else { return }
         for offset in 0..<projectIDs.count {
             let index = (projectCursor + offset) % projectIDs.count
             let id = projectIDs[index]
-            schedule(.graph(id), projectID: id, priority: .background, interval: 5, now: now)
+            if graphDemand == nil {
+                schedule(.graph(id), projectID: id, priority: .background, interval: 5, now: now)
+            } else if wantsGraph(id) {
+                // On demand: refreshed slowly, and backed off after a failure (a large
+                // repository's graph can fail on every read).
+                schedule(.graph(id), projectID: id, priority: .selected, interval: graphs[id]?.error == nil ? 30 : 300, now: now)
+            }
             if architectureAvailable, polledArchitecture(id) {
                 // Every project's map is shown on the all-projects canvas; a read only
                 // fetches a publication when it changed.
@@ -412,7 +459,9 @@ final class InspectionCoordinator: ObservableObject {
             for session in sessions.filter({ $0.projectID == id && eligibleSessionIDs.contains($0.id) }).sorted(by: { $0.id < $1.id }) {
                 schedule(.changes(session.id), projectID: id, priority: .background, interval: 3, now: now)
             }
-            scheduleMembership(projectID: id, now: now)
+            // File pages, attributions and activity targets feed only the legacy graph
+            // inspector, so on demand only the graph itself is read.
+            if graphDemand == nil { scheduleMembership(projectID: id, now: now) }
             if queue.pendingCount >= queue.maximumPending { projectCursor = (index + 1) % projectIDs.count; return }
         }
         projectCursor = (projectCursor + 1) % projectIDs.count
@@ -462,7 +511,7 @@ final class InspectionCoordinator: ObservableObject {
         }
     }
 
-    private func receive(_ key: InspectionKey, result: Result<JSONValue, any Error>) {
+    private func receive(_ key: InspectionKey, result: Result<InspectionReply, any Error>) {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
@@ -470,8 +519,8 @@ final class InspectionCoordinator: ObservableObject {
         default: recency[key] = serial
         }
         do {
-            let json = try result.get()
-            let cost = try JSONEncoder().encode(json).count * 3
+            let reply = try result.get()
+            let json = reply.json, cost = reply.cost
             switch key {
             case .graph(let id):
                 let graph = try json.decode(ProjectGraphSnapshot.self)
@@ -501,14 +550,14 @@ final class InspectionCoordinator: ObservableObject {
                 }
             case .changes(let id):
                 finalRefreshIDs.remove(id)
-                let value = try json.decode(WorkspaceChanges.self)
+                let value = try reply.changes?.get() ?? json.decode(WorkspaceChanges.self)
                 guard cost + reviews.snapshot(sessionID: id).diffCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Workspace review exceeds the application cache budget.") }
                 try reviews.publishChanges(value, sessionID: id, cost: cost)
                 if selectedSessionID == id, !value.files.contains(where: { $0.id == workspace.state.selectedFileBySessionID[id] }) {
                     workspace.setSelectedFile(value.files.first?.id, sessionID: id)
                 }
             case .diff(let id, let fileID):
-                let value = try json.decode(FileDiff.self)
+                let value = try reply.diff?.get() ?? json.decode(FileDiff.self)
                 guard cost + reviews.snapshot(sessionID: id).changesCost <= reviewByteLimit - min(12288, reviewByteLimit / 8) else { throw RuntimeFailure("Diff exceeds the application cache budget.") }
                 try reviews.publishDiff(value, sessionID: id, fileID: fileID, cost: cost)
             case .integration(let id):
@@ -746,13 +795,19 @@ final class InspectionCoordinator: ObservableObject {
     private func rebuildAttributions() {
         var next: [String: WorkspaceAttribution] = [:]
         var stale: Set<String> = []
+        var overlaps: [String: Int] = [:]
         for id in projectIDs {
             if graphs[id]?.error != nil { stale.insert(id) }
             var changes: [String: WorkspaceChanges] = [:]
             for session in sessions where session.projectID == id {
                 if let value = reviews.snapshot(sessionID: session.id).changes { changes[session.id] = value }
             }
-            if !changes.isEmpty {
+            if changes.count > 1 {
+                for sessions in WorkspaceAttribution.overlaps(projectID: id, changes: changes).values {
+                    for session in sessions { overlaps[session, default: 0] += 1 }
+                }
+            }
+            if !changes.isEmpty, graphDemand == nil {
                 if let graph = graphs[id]?.snapshot, let previous = attributionRevision[id], previous != graph.revision,
                    let old = attributions[id] {
                     var needed: Set<String> = []
@@ -775,12 +830,13 @@ final class InspectionCoordinator: ObservableObject {
         }
         if next != attributions { attributions = next }
         if stale != staleAttributionProjects { staleAttributionProjects = stale }
+        if overlaps != overlappingFileCounts { overlappingFileCounts = overlaps }
         rebuildActivityTargets()
     }
 
     private func rebuildActivityTargets() {
         var next: [Int64: ActivityTarget] = [:]
-        for id in projectIDs {
+        for id in projectIDs where graphDemand == nil {
             let graph = graphs[id]?.snapshot
             let membership = memberships[id]
             let complete = graph != nil && membership?.revision == graph?.revision && graphs[id]?.error == nil

@@ -120,7 +120,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     }
     enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt" }
 }
-public struct ChangedFile: Decodable, Identifiable, Sendable {
+public struct ChangedFile: Decodable, Identifiable, Equatable, Sendable {
     public let id: String; public let path: String; public let status: String
     public let additions: Int?; public let deletions: Int?; public let binary: Bool
     public var statusLabel: String {
@@ -138,11 +138,20 @@ public struct WorkspaceChanges: Decodable, Sendable {
     public let sessionID: String; public let baseCommit: String; public let headCommit: String
     public let files: [ChangedFile]; public let observedAt: Int64
     enum CodingKeys: String, CodingKey { case files; case sessionID = "session_id", baseCommit = "base_commit", headCommit = "head_commit", observedAt = "observed_at" }
+    /// The same files and commits, whenever observed. Any head change differs, so
+    /// keeping the older observation can't hide a moved source from a merge check.
+    public func sameContent(as other: WorkspaceChanges) -> Bool {
+        sessionID == other.sessionID && baseCommit == other.baseCommit && headCommit == other.headCommit && files == other.files
+    }
 }
 public struct FileDiff: Decodable, Sendable {
     public let sessionID: String; public let fileID: String; public let path: String
     public let patch: String; public let binary: Bool; public let truncated: Bool; public let observedAt: Int64
     enum CodingKeys: String, CodingKey { case path, patch, binary, truncated; case sessionID = "session_id", fileID = "file_id", observedAt = "observed_at" }
+    public func sameContent(as other: FileDiff) -> Bool {
+        sessionID == other.sessionID && fileID == other.fileID && path == other.path && patch == other.patch
+            && binary == other.binary && truncated == other.truncated
+    }
 }
 /// Read-only `session.integration.preflight` answer, bound to the commits it reports.
 /// Advisory only: it is never authority for a later merge.

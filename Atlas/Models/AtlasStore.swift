@@ -16,7 +16,7 @@ struct AtlasProject: Identifiable, Codable, Equatable {
     )
 }
 
-struct TaskDraft: Identifiable, Codable {
+struct TaskDraft: Identifiable, Codable, Equatable {
     let id: UUID
     let projectID: UUID
     let title: String
@@ -60,7 +60,7 @@ final class AtlasStore: ObservableObject {
     private var architectureObservation: AnyCancellable?
     /// Projects mapped automatically this session because they had no map yet.
     private var autoMapped: Set<String> = []
-    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews)
+    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true)
     private var workspaceObservation: AnyCancellable?
     private var inspectionObservation: AnyCancellable?
     private var reviewObservation: AnyCancellable?
@@ -134,6 +134,8 @@ final class AtlasStore: ObservableObject {
     private let draftsKey = "atlas.drafts.v1"
 
     init() {
+        // A window that can become main and is on screen (not the menu bar extra).
+        inspections.isPresented = { NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } }
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -312,10 +314,12 @@ final class AtlasStore: ObservableObject {
             return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope,
                              requestedContext: record.requestedContext)
         }
-        projectsNeedingConfirmation = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
-        projects = [.demo] + records
-        projectsLoaded = true
-        drafts = savedDrafts
+        // Assigned only when changed: each assignment redraws the whole window, every second.
+        let confirming = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
+        if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
+        if projects != [.demo] + records { projects = [.demo] + records }
+        if !projectsLoaded { projectsLoaded = true }
+        if drafts != savedDrafts { drafts = savedDrafts }
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         workspaceRecovery.update(sessions: snapshot.sessions)
@@ -400,7 +404,7 @@ final class AtlasStore: ObservableObject {
             }
             if latest[attempt.sessionID].map({ $0.createdAt < attempt.createdAt }) ?? true { latest[attempt.sessionID] = attempt }
         }
-        integratedTargets = targets
+        if integratedTargets != targets { integratedTargets = targets }
         for (sessionID, attempt) in latest {
             let current = mergeAttempts[sessionID]
             // Keep detail/output from status reads for the same unchanged attempt.
@@ -664,14 +668,15 @@ final class AtlasStore: ObservableObject {
         }
         perform { client in
             // Recheck the authoritative identity; navigation never invokes this path.
-            var snapshot: RuntimeSnapshot = try await client.request("snapshot").decode(RuntimeSnapshot.self)
+            // `snapshot()` decodes off the main actor (a large history is several ms).
+            var snapshot = try await client.snapshot()
             if let current = snapshot.sessions.first(where: { $0.id == session.id }), current.state.isActive {
                 if current.state != .stopping {
                     _ = try await client.request("session.stop", params: .object(["id": .string(session.id)]))
                 }
                 for _ in 0..<100 {
                     try await Task.sleep(for: .milliseconds(100))
-                    snapshot = try await client.request("snapshot").decode(RuntimeSnapshot.self)
+                    snapshot = try await client.snapshot()
                     if snapshot.sessions.first(where: { $0.id == session.id })?.state.isActive != true { break }
                 }
             }

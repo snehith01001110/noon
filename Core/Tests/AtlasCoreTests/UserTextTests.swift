@@ -73,3 +73,18 @@ import Testing
     #expect(!ArchitectureMapStatus.folderMissing(.complete, path: "/gone", exists: { _ in false }))
     #expect(ArchitectureMapStatus.folderMissingMessage(path: "/gone").contains("/gone"))
 }
+
+@Test func unchangedReadsCompareEqual() throws {
+    let file = ChangedFile(id: "f", path: "a.swift", status: "M", additions: 1, deletions: 0, binary: false)
+    let json: (Int64, String) -> JSONValue = { observed, head in
+        .object(["session_id": .string("s"), "base_commit": .string("b"), "head_commit": .string(head),
+                 "files": .array([.object(["id": .string(file.id), "path": .string(file.path), "status": .string("M"),
+                                           "additions": .number(1), "deletions": .number(0), "binary": .bool(false)])]),
+                 "observed_at": .number(Double(observed))])
+    }
+    let first = try json(1, "h1").decode(WorkspaceChanges.self)
+    // Observed again later with nothing changed: the same content.
+    #expect(first.sameContent(as: try json(2, "h1").decode(WorkspaceChanges.self)))
+    // A moved head is never the same content.
+    #expect(!first.sameContent(as: try json(2, "h2").decode(WorkspaceChanges.self)))
+}

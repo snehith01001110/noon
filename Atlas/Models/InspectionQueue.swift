@@ -95,6 +95,29 @@ struct RuntimeInspectionLoader: InspectionLoading {
     }
 }
 
+/// A reply prepared off the main actor: its cache cost (three times its encoded size)
+/// and, for the reads polled every few seconds, its decoded value. Encoding and
+/// decoding a 2,000-file change list took about 11 ms on the main actor.
+struct InspectionReply: Sendable {
+    let json: JSONValue
+    let cost: Int
+    let changes: Result<WorkspaceChanges, any Error>?
+    let diff: Result<FileDiff, any Error>?
+
+    static func prepare(_ key: InspectionKey, _ json: JSONValue) async throws -> InspectionReply {
+        try await Task.detached(priority: .userInitiated) {
+            let cost = try JSONEncoder().encode(json).count * 3
+            var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
+            switch key {
+            case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
+            case .diff: diff = Result { try json.decode(FileDiff.self) }
+            default: break
+            }
+            return InspectionReply(json: json, cost: cost, changes: changes, diff: diff)
+        }.value
+    }
+}
+
 /// One app-wide admission queue. Cancellation never releases a slot while an RPC
 /// that ignores task cancellation is still executing in the runtime.
 @MainActor
@@ -117,7 +140,7 @@ final class InspectionQueue {
     private var sequence: UInt64 = 0
     private var selectedStreak = 0
     private var stopped = false
-    var onResult: ((InspectionKey, Result<JSONValue, any Error>) -> Void)?
+    var onResult: ((InspectionKey, Result<InspectionReply, any Error>) -> Void)?
     private(set) var maximumObservedInFlight = 0
 
     init(loader: (any InspectionLoading)? = nil, maximumPending: Int = 64) {
@@ -180,15 +203,15 @@ final class InspectionQueue {
             sequence += 1; lastProjectStart[job.projectID] = sequence
             maximumObservedInFlight = max(maximumObservedInFlight, running.count)
             Task { [weak self] in
-                let result: Result<JSONValue, any Error>
-                do { result = .success(try await loader.inspect(job.key, refresh: job.refresh)) }
+                let result: Result<InspectionReply, any Error>
+                do { result = .success(try await InspectionReply.prepare(job.key, loader.inspect(job.key, refresh: job.refresh))) }
                 catch { result = .failure(error) }
                 self?.finish(job, result: result)
             }
         }
     }
 
-    private func finish(_ job: Job, result: Result<JSONValue, any Error>) {
+    private func finish(_ job: Job, result: Result<InspectionReply, any Error>) {
         running[job.key] = nil
         if !stopped, generations[job.key] == job.generation {
             generations[job.key] = nil

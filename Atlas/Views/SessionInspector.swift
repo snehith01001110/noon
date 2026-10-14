@@ -258,7 +258,9 @@ private struct RequestedScopeButton: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Requested areas").font(.headline)
                     Text("Context saved when the task was created. File access is unrestricted.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                    let missing = scope.missingAreaIDs(in: store.inspections.graphs[session.projectID]?.snapshot)
+                    // Marked only once the current area graph is loaded (read while this shows).
+                    let graph = store.inspections.graphs[session.projectID]?.snapshot
+                    let missing = graph == nil ? [] : scope.missingAreaIDs(in: graph)
                     ForEach(scope.areas) { area in
                         Label(area.name + (missing.contains(area.id) ? " · unavailable in current map" : ""), systemImage: "scope").font(.caption)
                     }
@@ -267,6 +269,7 @@ private struct RequestedScopeButton: View {
                     } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                     Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
                 }.padding(16).frame(width: 340)
+                .task { await store.inspections.holdGraph(projectID: session.projectID) }
             }
     }
 }

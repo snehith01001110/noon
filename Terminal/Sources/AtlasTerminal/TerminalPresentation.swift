@@ -19,7 +19,9 @@ final class RuntimeTerminalTransport: TerminalTransport {
     let client: RuntimeClient
     init(_ client: RuntimeClient) { self.client = client }
     func output(sessionID: String, after: Int64) async throws -> OutputPage {
-        try await client.request("session.output", params: .object(["id": .string(sessionID), "after": .number(Double(after))])).decode(OutputPage.self)
+        let reply = try await client.request("session.output", params: .object(["id": .string(sessionID), "after": .number(Double(after))]))
+        // Decoded off the main actor: a full page of busy output is about 1 ms per read.
+        return try await Task.detached(priority: .userInitiated) { try reply.decode(OutputPage.self) }.value
     }
     func input(sessionID: String, bytes: Data) async throws {
         try await control("session.input", sessionID: sessionID, params: .object(["id": .string(sessionID), "data": .string(bytes.base64EncodedString())]))
@@ -87,7 +89,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             (162, 194, 255), (216, 186, 255), (158, 229, 238), (244, 247, 252)
         ]
         terminalView.installColors(palette.map { SwiftTerm.Color(red8: $0.0, green8: $0.1, blue8: $0.2) })
-        terminalView.changeScrollback(10_000)
+        // About 20 MiB per wide terminal, kept for every running task (10,000 lines was ~41 MiB).
+        terminalView.changeScrollback(5_000)
         terminalView.terminalDelegate = self
         startOutputIfNeeded()
     }

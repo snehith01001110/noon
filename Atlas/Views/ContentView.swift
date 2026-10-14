@@ -225,9 +225,10 @@ struct ContentView: View {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     agentSection("Running", sessions: taskSessions.filter { $0.state.isActive })
                     agentSection("Recent", sessions: taskSessions.filter { !$0.state.isActive })
+                    let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in
                         (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)
-                            && WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: store.liveSessions)
+                            && !launched.contains(draft.id.uuidString.lowercased())
                     }
                     let drafts = availableDrafts.filter { draft in
                         agentQuery.isEmpty || draft.title.localizedCaseInsensitiveContains(agentQuery)
@@ -845,6 +846,11 @@ struct NewTaskView: View {
                 adoptAreas()
             }
             .onChange(of: usesSystems) { _, _ in adoptAreas() }
+            // The legacy area picker reads its project's area graph only while it shows.
+            .task(id: usesSystems ? nil : projectKey) {
+                guard !usesSystems, let key = projectKey else { return }
+                await store.inspections.holdGraph(projectID: key)
+            }
             .onChange(of: projectID) { old, new in
                 if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
             }
