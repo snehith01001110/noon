@@ -710,3 +710,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
     more major) and 2; round 2 was PASS.
   - The map tickets are done; the release queue is next.
   - Opus 5.5 / xhigh.
+- 2026-10-14 — UI1 (launch containment, `b9f6fc9`) and UI5 (identity, help
+  and notices, `69cedd5`) integrated.
+  - Each had a light review and confirmation, both PASS.
+  - The user widened scope to iterative UI improvements overnight.
+  - Opus 5.5 / xhigh.

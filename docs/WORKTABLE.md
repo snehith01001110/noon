@@ -24,6 +24,37 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **UI work overnight (October 14), following [UI_PLAN.md](UI_PLAN.md):**
+  - **UI1 — launch containment: integrated `b9f6fc9`.**
+    - **The defect:** a slow or busy runtime is no longer stopped by the app,
+      which stopped every agent. `session.start`, the session list,
+      terminal output and input, merge polls and every other control
+      request time out locally. A 120 s watchdog, or an actual exit, still
+      disconnects.
+    - **Duplicates:** Claude submissions keep their IDs, so a repeat cannot
+      start a second agent.
+    - **Late launch errors** are reported.
+    - **The October 12 timeout** doesn't reproduce: `session.start` replies
+      in about 95 ms.
+    - **Checks:** Core 215, including the live tests; Terminal 25; the
+      Debug build. The light review found 2 majors, then 1 more; both
+      rounds' repairs are confirmed PASS.
+    - [Handoff](R2_LAUNCH_TIMEOUT_HANDOFF.md).
+  - **UI5 — identity, help and notices: integrated `69cedd5`.**
+    - **New:** an app icon, About credits, and a Help menu (Atlas Help,
+      What the Map Understands, Third-Party Notices).
+    - **Notices:** `THIRD_PARTY_NOTICES.md`, 111 components with nested ICU
+      and Unicode texts, generated with a `--check` guard in `verify.sh`.
+    - **The bundle** carries only the user guide, the new user-facing
+      `MAP_GUIDE.md` and the notices.
+    - **The guide's provider paragraph** is corrected.
+    - **Review:** 3 majors, all repaired; PASS.
+    - [Handoff](UI5_IDENTITY_HANDOFF.md).
+  - **User-owned (pending):**
+    - the icon, About and the Help items;
+    - a real launch with a second agent typing meanwhile.
+  - **Next:** UI2, tools check and Rescan. Its runtime part is on branch
+    `ui2-tools`.
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
     Kubernetes with 31,435):

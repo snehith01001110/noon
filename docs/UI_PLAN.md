@@ -47,8 +47,7 @@ Quitting with running agents asks whether to keep Atlas running or stop them.
    - The sheet offers an "Other terminal agent" choice that isn't a real agent.
    - Missing Git, Claude or Codex is discovered once, at connection, with no
      Rescan. Git is never checked before use.
-   - A slow launch used to stop every agent. This is fixed on branch
-     `r2-launch-timeout`.
+   - A slow launch used to stop every agent. This is fixed (UI1).
 2. **A dead runtime is a dead end.** "Disconnected" offers no way to
    reconnect except restarting the app.
 3. **Developer language reaches users**, for example:
@@ -91,11 +90,11 @@ friction first.
 
 | # | Change | Result | Status |
 | --- | --- | --- | --- |
-| UI1 | **Launch containment** | A slow launch times out locally, refuses a duplicate and never stops other agents. | Implemented; in review |
+| UI1 | **Launch containment** | A slow launch times out locally, refuses a duplicate and never stops other agents. | **Done**, `b9f6fc9` ([handoff](R2_LAUNCH_TIMEOUT_HANDOFF.md)). Every ordinary request now times out locally; a 120 s watchdog catches a hung runtime. |
 | UI2 | **Tools check and Rescan** | The runtime reports Git (Command Line Tools) and each agent on request. New Task and the launch sheet show what's missing, with install or login guidance and a Rescan button, before anything is created. | Planned |
 | UI3 | **One way to start a task** | The composer and sheet get a real agent picker (Claude Code, Codex; missing ones shown disabled). The last choice is remembered, and Return and Run mean the same thing for both. Codex launches directly in its supported mode. "Other terminal agent" moves to the advanced launch sheet only. | Planned |
 | UI4 | **Words people understand** | Every developer-only string is replaced with plain guidance. One vocabulary: a *task* is the unit, an *agent* is Claude Code or Codex. macOS title case in menus. State labels are mapped, not raw. | Planned |
-| UI5 | **Identity, help and notices** | An app icon. About credits with the third-party notices (SwiftTerm, ELK, the Rust crates, the catalog). A Help menu opening the bundled user guide and support route. Only the curated user docs are bundled. | Planned |
+| UI5 | **Identity, help and notices** (**Done**, `69cedd5`, [handoff](UI5_IDENTITY_HANDOFF.md)) | An app icon. About credits with the third-party notices (SwiftTerm, ELK, the Rust crates, the catalog). A Help menu opening the bundled user guide and support route. Only the curated user docs are bundled. | Planned |
 | UI6 | **Keyboard, readability and consistency** | Terminal text size (bigger, smaller, reset) that persists. ⌘[ Back and map Fit as menu commands that work from anywhere. Escape closes inspectors. One Find shortcut. Every sheet themed. All colors from tokens. No duplicate controls. | Planned |
 | UI7 | **Reconnect** | When the runtime stops, the status shows a Reconnect action that starts it again and restores the session list, without touching workspaces. | Planned |
 | UI8 | **One map model in the navigator** | A project's rows in the navigator list its top systems from the systems map (selecting one focuses it on the canvas). The legacy area list and its inspector copy go. | Planned |
