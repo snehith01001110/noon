@@ -124,6 +124,11 @@ The confirmation found one more major, now fixed:
 - **The test:** a regression test fills the cap and checks that no occurrence
   names an undeclared context.
 
+**Final confirmation: PASS.** The reviewer reran the failing case (the oracle
+app plus 520 npm workspace roots) on a fresh release runtime. Both tiers keep
+their package declarations, and the capped project's remote package is left
+out rather than drawn unhomed.
+
 Checks after the repairs:
 - Rust 318 + 1, Clippy and fmt clean;
 - the corpus oracles at SM23, 25 pass and 1 skipped, citations checked;
