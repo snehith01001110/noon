@@ -147,4 +147,10 @@ duplicate check, and every walk re-parsed its chain. A 16 × 1 MiB chain listed
 After the repair: Rust 294; oracles at SM16.1: 22 pass, 1 skipped; Online
 Boutique unchanged; the worker suite.
 
-CONFIRMATION_PENDING
+**Confirmation round 2** (`97fb4fc`, fresh release build, full-size repros):
+**PASS, no majors.**
+- **3 × 256 Skaffold entries:** 0.78 s; it was a timeout.
+- **300 roots:** 0.75 s; it was 58 s.
+- **1,000 roots:** 0.85 s.
+- **64 × 256 entries:** 0.76 s.
+- **The earlier confirmations stand.**
