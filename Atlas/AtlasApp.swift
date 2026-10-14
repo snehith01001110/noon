@@ -83,6 +83,7 @@ struct AtlasWorkspaceActions {
     let restoreWorkspace: () -> Void
     let resetLayout: () -> Void
     let canGoBack: Bool
+    let mapVisible: Bool
     let mapBack: () -> Void
     let fitMap: () -> Void
     let changeTextSize: (Double) -> Void
@@ -117,11 +118,12 @@ struct AtlasWorkspaceCommands: Commands {
             Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
             Divider()
             Button("Back") { actions?.mapBack() }
-                .keyboardShortcut("[", modifiers: .command).disabled(actions?.canGoBack != true)
-            Button("Fit Map") { actions?.fitMap() }.disabled(actions == nil)
+                .keyboardShortcut("[", modifiers: .command).disabled(actions?.canGoBack != true || actions?.mapVisible != true)
+            Button("Fit Map") { actions?.fitMap() }.disabled(actions?.mapVisible != true)
             Divider()
+            // ⌘= here; ⌘+ (⌘⇧= or the keypad) through the delegate's key monitor.
             Button("Bigger Text") { actions?.changeTextSize(1) }
-                .keyboardShortcut("+", modifiers: .command).disabled(actions == nil)
+                .keyboardShortcut("=", modifiers: .command).disabled(actions == nil)
             Button("Smaller Text") { actions?.changeTextSize(-1) }
                 .keyboardShortcut("-", modifiers: .command).disabled(actions == nil)
             Button("Default Text Size") { actions?.resetTextSize() }.disabled(actions == nil)
@@ -165,6 +167,17 @@ private struct AtlasMenu: View {
 @MainActor
 final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     weak var store: AtlasStore?
+    private var textSizeMonitor: Any?
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        // Bigger Text also answers ⌘+ as typed (⌘⇧=, or the keypad +); the menu item
+        // can hold only one key equivalent.
+        textSizeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.shift, .numericPad, .function])
+            guard modifiers == .command, event.charactersIgnoringModifiers == "+" else { return event }
+            MainActor.assumeIsolated { self?.store?.changeTextSize(by: 1) }
+            return nil
+        }
+    }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         if store.activeSessionCount > 0 {

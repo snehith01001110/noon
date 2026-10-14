@@ -65,6 +65,7 @@ public final class TerminalHostView: NSView {
     public override func layout() {
         super.layout()
         guard isVisibleHost, let presentation else { return }
+        presentation.applyRequestedFont()
         // Zero-size intermediate hosts never resize the retained emulator or PTY.
         if presentation.terminalView.frame != bounds {
             let selection = presentation.terminalView.selection!

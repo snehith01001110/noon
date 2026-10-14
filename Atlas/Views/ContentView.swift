@@ -74,6 +74,7 @@ struct ContentView: View {
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
             resetLayout: store.workspace.resetLayout,
             canGoBack: mapProjectForBack.flatMap { store.architectureMap.navigation[$0]?.canGoBack } == true,
+            mapVisible: paneState.mapVisible(hasSelection: hasDetail),
             mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }

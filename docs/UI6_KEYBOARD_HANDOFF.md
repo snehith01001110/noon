@@ -45,11 +45,40 @@ shortcut would compete with it.
 
 ## User checks (pending)
 
-- ⌘+ and ⌘− with a terminal and a diff open; the size kept after a relaunch.
+- ⌘+ / ⌘= and ⌘− with a terminal and a diff open, the size kept after a
+  relaunch, and no stray cursor in an agent terminal after a change.
 - Back (⌘[) while typing in the composer; Fit Map.
 - The sheets' look.
 - The task inspector's footer.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `70d6034` found 2 majors, both in text size. They
+are repaired at the stack's tip.
+
+1. **A size change resized hidden running terminals' grids without their
+   PTY.** SwiftTerm's font change resizes the grid at once, and a hidden host
+   never resizes the PTY, so a background agent drew at the old width.
+   - **Now:** the presentation keeps the requested size. It applies it at once
+     only when visible or no longer running; a hidden running terminal applies
+     it in the host's next layout, so the grid and PTY change together.
+   - After the change it re-runs SwiftTerm's frame sizing, which accounts for
+     the scroller.
+   - **New test** `aTextSizeChangeWaitsForAHiddenRunningTerminalToBeShown`:
+     a hidden terminal's grid and PTY don't change, and once shown again there
+     is exactly one resize, to the smaller grid.
+2. **⌘= (how most people press ⌘+) did nothing.**
+   - **Now:** the menu binds ⌘=, and the app delegate's key monitor maps ⌘+ as
+     typed (⌘⇧=, or the keypad +) to Bigger Text.
+
+**Minor findings, also fixed:**
+- Back and Fit Map are disabled while the map is hidden (details focused).
+- The README no longer lists ⌘P.
+
+**Kept:** SwiftTerm's resize does a soft reset of terminal modes, which may
+show a stray cursor in an agent's terminal after a size change. This is
+added to the user check.
+
+**After:** Terminal 26; the private Debug build succeeds.
+
+CONFIRMATION_PENDING
