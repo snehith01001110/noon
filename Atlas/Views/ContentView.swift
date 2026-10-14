@@ -78,6 +78,9 @@ struct ContentView: View {
             mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
+        // A task started from New Task (More Options…) with the composer's prompt clears it,
+        // so Return can't start the same task twice.
+        .onChange(of: store.startedTask) { _, started in if quickPrompt == started.title { quickPrompt = "" } }
         .onChange(of: Set(realProjects.map { $0.id.uuidString.lowercased() })) { _, projects in
             if let id = agentProjectID, !projects.contains(id) { agentProjectID = nil }
         }

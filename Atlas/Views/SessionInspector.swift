@@ -89,7 +89,7 @@ struct SessionInspector: View {
             if session.state.isActive {
                 Divider()
                 Button("Interrupt") { store.control("session.interrupt", id: sessionID) }.disabled(session.state != .running)
-                Button("Stop Task", role: .destructive) { store.control("session.stop", id: sessionID) }
+                Button("Stop Task…", role: .destructive) { store.stopTask(session) }
             }
             Divider()
             Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }

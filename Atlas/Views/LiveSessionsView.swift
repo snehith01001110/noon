@@ -101,7 +101,11 @@ struct LaunchSessionView: View {
                 store.runtimeError = nil
                 if let selected = store.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }
             }
-            .onChange(of: provider) { _, value in if let selected = store.providers.first(where: { $0.name == value }) { program = selected.program ?? "" } }
+            .onChange(of: provider) { _, value in
+                if let selected = store.providers.first(where: { $0.name == value }) { program = selected.program ?? "" }
+                // A custom command starts empty, with its fields shown.
+                else if value == "Custom" { program = ""; advanced = true }
+            }
     }
 }
 
