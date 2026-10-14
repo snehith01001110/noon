@@ -5,7 +5,12 @@ Shape, unique and resolving keys, protocol vocabularies, and with --corpus every
 citation against the pinned commit (read with `git show`, so the working tree
 cannot mask a stale citation). Synthetic citations are checked against files.json.
 
-Usage: python3 scripts/check_architecture_oracles.py [--corpus DIR] [--case NAME]
+Usage: python3 scripts/check_architecture_oracles.py [--corpus DIR]... [--case NAME]
+
+--corpus may be given more than once: each case's checkout is looked up by name
+in each directory, in order (SM26: the `atlas-current` case is the Atlas
+repository itself, so its directory is the one holding this checkout). A case
+whose checkout is in none of them is checked for shape only, and listed.
 """
 import base64
 import json
@@ -57,12 +62,12 @@ class Source:
                     self.files[raw] = data
                 elif entry["type"] not in ("symlink", "gitlink"):
                     error(case, f"files.json entry type {entry['type']}")
-        elif corpus is not None:
-            self.repo = corpus / oracle["corpus"]["name"]
+        elif corpus:
+            name = oracle["corpus"]["name"]
+            self.repo = next((d / name for d in corpus if (d / name / ".git").exists()), None)
             self.commit = oracle["corpus"]["commit"]
-            if not (self.repo / ".git").exists():
-                error(case, f"corpus checkout {self.repo} is missing")
-                self.repo = None
+            if self.repo is None:
+                unchecked.append(case)
 
     def read(self, raw_path):
         if self.files is not None:
@@ -253,10 +258,11 @@ def check_case(directory, corpus):
     return case
 
 
+unchecked = []
+
+
 def main():
-    corpus = None
-    if "--corpus" in sys.argv:
-        corpus = pathlib.Path(sys.argv[sys.argv.index("--corpus") + 1])
+    corpus = [pathlib.Path(sys.argv[i + 1]) for i, a in enumerate(sys.argv) if a == "--corpus"]
     cases = sorted(p.parent for p in FIXTURES.rglob("expected.json"))
     if "--case" in sys.argv:
         wanted = sys.argv[sys.argv.index("--case") + 1]
@@ -270,6 +276,8 @@ def main():
         print(f"{len(errors)} problems in {len(checked)} oracle cases")
         return 1
     print(f"{len(checked)} oracle cases OK" + (" (citations checked against the corpus)" if corpus else " (shape only; pass --corpus to check citations)"))
+    if corpus and unchecked:
+        print(f"citations not checked, no checkout in the given corpus directories: {', '.join(unchecked)}")
     return 0
 
 

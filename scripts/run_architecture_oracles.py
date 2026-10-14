@@ -11,7 +11,10 @@ from files.json. A private runtime then publishes it, and the script checks:
 Cases that cannot be materialized are skipped and reported, for example non-UTF-8
 paths on APFS (README "Platform limits") or a missing corpus checkout.
 
-Usage: python3 scripts/run_architecture_oracles.py --ticket SM06.0 [--corpus DIR] [--case NAME] [--dump DIR]
+Usage: python3 scripts/run_architecture_oracles.py --ticket SM06.0 [--corpus DIR]... [--case NAME] [--dump DIR]
+
+--corpus may be given more than once; each case's checkout is looked up by name
+in each directory, in order (SM26).
 
 --dump writes each case's published document to DIR/<case>.json, for example to
 check it with the Swift validator (ATLAS_ARCH_DIFF_DIR).
@@ -52,11 +55,12 @@ def materialize(case_dir, oracle, workdir, corpus):
                 (oracle.get('corpus') or {}).get('name') or case_dir.name)
     repo = workdir / name
     if oracle.get('corpus'):
-        if corpus is None:
+        if not corpus:
             return None, 'needs --corpus'
-        source = corpus / oracle['corpus']['name']
-        if not (source / '.git').exists():
-            return None, f'corpus checkout {source} missing'
+        name = oracle['corpus']['name']
+        source = next((d / name for d in corpus if (d / name / '.git').exists()), None)
+        if source is None:
+            return None, f'corpus checkout {name} missing from {", ".join(map(str, corpus))}'
         subprocess.run(['/usr/bin/git', 'clone', '--quiet', '--no-checkout', str(source), str(repo)], check=True, capture_output=True)
         git(repo, '-c', 'advice.detachedHead=false', 'checkout', '--quiet', oracle['corpus']['commit'])
         return repo, None
@@ -285,7 +289,7 @@ def completeness(oracle, publication, m, expected_entities, expected_relations):
 def main():
     args = sys.argv[1:]
     ticket = args[args.index('--ticket') + 1] if '--ticket' in args else 'SM06.0'
-    corpus = pathlib.Path(args[args.index('--corpus') + 1]) if '--corpus' in args else None
+    corpus = [pathlib.Path(args[i + 1]) for i, a in enumerate(args) if a == '--corpus']
     only = args[args.index('--case') + 1] if '--case' in args else None
     dump = pathlib.Path(args[args.index('--dump') + 1]) if '--dump' in args else None
     cases = sorted(p.parent for p in FIXTURES.rglob('expected.json'))

@@ -105,6 +105,10 @@ agents fix it and run the code checks, and you recheck.
   cover cards. A failing project still shows its Retry.
 - [ ] **Navigator:** expanding a project lists its systems, and choosing one
   focuses it.
+- [ ] **Atlas's own launch arrow** ([SM26](SM26_LAUNCH_CHAIN_HANDOFF.md)):
+  Atlas's map shows `atlas → atlas-runtime` under Interactions again, and its
+  inspector evidence walks the lookup, the tuple assignment, the `let`
+  declaration and the `RuntimeClient(executable:)` call.
 - [ ] **A data tool with Supabase** ([SM25](SM25_DOCKER_SUPABASE_HANDOFF.md)):
   paloma-data's overview shows its Python package, its image (packaging the
   package, labelled `/app/src`) and its Supabase project. Opening Supabase

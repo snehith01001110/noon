@@ -1,0 +1,179 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "atlas-current",
+  "description": "Atlas at main 02c4af4 (October 14), kept beside the older atlas-snapshot case: the app's launch of atlas-runtime moved into a Task closure, where the looked-up URL goes through a tuple into a deferred `let executable` and RuntimeClient(executable:) runs in a retry loop (SM26).",
+  "corpus": {
+    "name": "atlas",
+    "commit": "02c4af41af0eb5e01c7b07a5f050b0f8f0e9167b",
+    "license": "proprietary-test-corpus"
+  },
+  "synthetic": null,
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "atlas",
+      "ticket": "SM06.0",
+      "note": "The repository entity."
+    },
+    {
+      "key": "app",
+      "kind": "application",
+      "name": "atlas",
+      "ticket": "SM06.3",
+      "note": "The Xcode application target.",
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            117,
+            117
+          ],
+          "text": "\t\tA00000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000028, B00000000000000000000004, B00000000000000000000013, B00000000000000000000014, B00000000000000000000016, B00000000000000000000017, B00000000000000000000018, B00000000000000000000019, B00000000000000000000020, B00000000000000000000021, B00000000000000000000022, B00000000000000000000024, B00000000000000000000025, B00000000000000000000027, B0000000000000000000002A, B0000000000000000000002B); runOnlyForDeploymentPostprocessing = 0; };"
+        }
+      ]
+    },
+    {
+      "key": "runtime-pkg",
+      "kind": "application",
+      "name": "atlas-runtime",
+      "ticket": "SM06.2",
+      "note": "The Cargo package with a binary.",
+      "cite": [
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"atlas-runtime\""
+        }
+      ]
+    },
+    {
+      "key": "runtime-bin",
+      "kind": "application",
+      "name": "atlas-runtime",
+      "parent": "runtime-pkg",
+      "ticket": "SM06.2",
+      "note": "Its implicit binary, named after the package.",
+      "cite": [
+        {
+          "path": "Runtime/Cargo.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"atlas-runtime\""
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "launches",
+      "source": "app",
+      "target": "runtime-bin",
+      "conditions": [],
+      "ticket": "SM26",
+      "note": "The chain SM26 follows: the literal lookup bound by `guard let bundled`, assigned once through a tuple into the deferred `let executable` declared earlier in the closure, passed to RuntimeClient(executable:) inside the retry loop; that initializer sets process.executableURL and runs the process; the app target compiles AtlasStore.swift; the Cargo binary is atlas-runtime.",
+      "cite": [
+        {
+          "path": "Atlas/Models/AtlasStore.swift",
+          "lines": [
+            204,
+            204
+          ],
+          "text": "                    guard let bundled = Bundle.main.url(forAuxiliaryExecutable: \"atlas-runtime\") else {"
+        },
+        {
+          "path": "Atlas/Models/AtlasStore.swift",
+          "lines": [
+            214,
+            214
+          ],
+          "text": "                    (executable, directory, importPreferences) = (bundled, configuration.dataDirectory, configuration.importsLegacyPreferences)"
+        },
+        {
+          "path": "Atlas/Models/AtlasStore.swift",
+          "lines": [
+            200,
+            200
+          ],
+          "text": "                let executable: URL, directory: URL, importPreferences: Bool"
+        },
+        {
+          "path": "Atlas/Models/AtlasStore.swift",
+          "lines": [
+            230,
+            230
+          ],
+          "text": "                    let candidate = try RuntimeClient(executable: executable, dataDirectory: directory)"
+        },
+        {
+          "path": "Core/Sources/AtlasCore/RuntimeClient.swift",
+          "lines": [
+            83,
+            83
+          ],
+          "text": "    public init(executable: URL, dataDirectory: URL) throws {"
+        },
+        {
+          "path": "Core/Sources/AtlasCore/RuntimeClient.swift",
+          "lines": [
+            84,
+            84
+          ],
+          "text": "        process.executableURL = executable"
+        },
+        {
+          "path": "Core/Sources/AtlasCore/RuntimeClient.swift",
+          "lines": [
+            95,
+            95
+          ],
+          "text": "        try process.run()"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            39,
+            39
+          ],
+          "text": "\t\tF00000000000000000000002 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AtlasStore.swift; sourceTree = \"<group>\"; };"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            10,
+            10
+          ],
+          "text": "\t\tB00000000000000000000002 = {isa = PBXBuildFile; fileRef = F00000000000000000000002; };"
+        },
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            117,
+            117
+          ],
+          "text": "\t\tA00000000000000000000003 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (B00000000000000000000001, B00000000000000000000002, B00000000000000000000003, B00000000000000000000028, B00000000000000000000004, B00000000000000000000013, B00000000000000000000014, B00000000000000000000016, B00000000000000000000017, B00000000000000000000018, B00000000000000000000019, B00000000000000000000020, B00000000000000000000021, B00000000000000000000022, B00000000000000000000024, B00000000000000000000025, B00000000000000000000027, B0000000000000000000002A, B0000000000000000000002B); runOnlyForDeploymentPostprocessing = 0; };"
+        }
+      ]
+    }
+  ],
+  "coverage": [],
+  "complete": {
+    "kinds": [],
+    "families": [
+      "launches"
+    ]
+  },
+  "forbidden": {
+    "entities": [],
+    "relations": [],
+    "text": []
+  }
+}
