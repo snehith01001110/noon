@@ -23,7 +23,11 @@ synthetic/<case>/README.md
 
 It reads corpus files with `git show <commit>:<path>`. Run it with
 `--corpus <dir>`, the directory that holds the corpus checkouts by name. Without
-the corpus, it checks shape only.
+the corpus, it checks shape only. `--corpus` may be given more than once (SM26):
+`atlas-current` pins this repository itself, so its directory is the one
+holding this checkout. A case found in none of them is an error, unless
+`--skip-missing` is given; it is then checked for shape only, and the summary
+lists it.
 
 ## `expected.json`
 

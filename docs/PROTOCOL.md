@@ -1895,6 +1895,32 @@ relation needs every link of one chain in Swift source:
    a pattern (tuples, `case let`, `for`), closure and function parameters, and
    capture-list names.
 
+   **Through a deferred `let` (SM26):** `x` may instead reach `T(label: e, …)`
+   through a local `e`. All of these must hold:
+   - **Assigned once:** later in the lookup's statement list, `x` is assigned
+     once, as `e = x`, or at one position of a tuple assignment
+     `(…, e, …) = (…, x, …)`.
+   - **Declared earlier:** `e`'s nearest declaration before the lookup, in the
+     statement lists enclosing it within the same function or closure, is a
+     `let` with no initializer (`let e: URL` or `let e: URL, d: URL`). A `let`
+     is assigned at most once on any path.
+   - **Never rebound:** `e` isn't rebound anywhere after its declaration.
+   - **The call:** it runs after the assignment on its path, meaning in the
+     statements after the assignment or after each enclosing statement up to
+     the declaration's list. Loops and closures there count. These are not
+     followed:
+     - a call in another branch;
+     - an assignment inside a closure;
+     - a call past the point where the assigning path leaves: after a level
+       whose later statements hold a `return`, `throw`, `break` or
+       `continue`, and anything past a `guard`'s `else`.
+   - **Bounds:** both climbs, to the declaration and through the call region,
+     stop at 64 enclosing levels and are charged to the lookup's work budget.
+
+   The other branches may assign `e` something else. `launches` claims that
+   the launch exists, not that every path takes it. The proof adds the
+   assignment and the declaration.
+
    **Uniqueness of `T`:** one linear pass over the text of every Swift file
    counts each name after `class`, `struct`, `actor`, `enum`, `protocol`,
    `typealias`, `func`, `let` or `var`, and after `extension`. The counts must
