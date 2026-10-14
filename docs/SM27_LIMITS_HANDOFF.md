@@ -133,7 +133,18 @@ Its minor notes, applied:
 - **PROTOCOL** says the larger of the worker's and its largest Git child's
   peak, and the stale 25 MiB passages are updated.
 
+**Confirmation: PASS.** The reviewer reran the probes on a fresh release
+runtime:
+- 4,720 present files among 55,280 deletions now map;
+- 60,000 files still exceed the default, and map in 7.9 s with Read
+  everything;
+- the digest is unchanged.
+
+Its wording note on the 64 MiB bound of deleted paths is applied to PROTOCOL.
+
 Left as noted:
+- **The setter's order:** if the project's file can't be written after the
+  repository's copy was, a later re-add picks up the new value.
 - **The deadline:** it stays 120 s for both settings. The case at both of
   Read everything's caps at once (250,000 files and 512 MiB) isn't measured,
   and is estimated at about 55–60 s.

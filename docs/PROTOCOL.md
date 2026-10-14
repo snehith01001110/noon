@@ -878,8 +878,9 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
 - **Streaming (SM27):** each listing (`--deleted`, `--stage`, `--others`) is
   parsed as Git prints it and stops as soon as it names more files than the
   profile admits, so no listing is held whole and its length is no limit.
-  Deleted files don't count toward the limit (their paths are bounded at 64
-  MiB), and a record over 8 KiB fails the run. The index digest is the
+  Deleted files don't count toward the limit while their paths total at most
+  64 MiB (about 900,000 deletions); past that the run reports
+  `too_many_files`. A record over 8 KiB fails the run. The index digest is the
   SHA-256 of the full `--stage` output, computed as it streams.
 - **Admission:** at most the profile's file limit (50,000 by default). Links
   are classified, never followed:
