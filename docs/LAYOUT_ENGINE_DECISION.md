@@ -3,7 +3,8 @@
 **Decision: the map uses ELK, with the native reference engine as a per-scene
 fallback.**
 - **ELK:** elkjs 0.12.0 `layered`, hosted in JavaScriptCore by the separate signed
-  `atlas-layout` helper, profile `elkjs-0.12.0+atlas-profile-1`.
+  `atlas-layout` helper, profile `elkjs-0.12.0+atlas-profile-2` (profile 1 plus
+  the unconnected-card grid below, October 14).
 - **Fallback:** `FallbackSceneLayout` lays out any scene ELK cannot handle validly
   with `NativeSceneLayout`, and the geometry's view key names the engine used.
 - **Track record**, on two independent random generators plus the fixtures:
@@ -32,6 +33,26 @@ Evidence: the [SM02 handoff](SM02_LAYOUT_HELPER_HANDOFF.md). Raw numbers are in
   committed `atlas-layout-bench curve` mode. The copies had the same code and
   signing as production, with and without the entitlement, but still carried the
   toolchain rpaths the build phase strips.
+
+## Profile `atlas-profile-2`: unconnected cards as a grid
+
+ELK's layered algorithm puts every node without edges in its first layer, so an
+opened system whose children have no connections (any structure-only map) was
+one tall column. In profile 2 a group's cards that no edge touches and that have
+no ports are laid out by the conversion as one grid, and ELK sees the grid as a
+single block in their place:
+- **Order:** canonical child order, whatever order ELK is given.
+- **Shape:** columns as wide as the widest card, 32 pt apart both ways, and the
+  column count whose grid is nearest the 1.6 aspect ratio ELK packs the
+  overview's components to.
+- **Routes:** ELK routes around the block as around any node, and the existing
+  checks still refuse a route through an unrelated card.
+- **The focus corpus is unchanged:** 58 of 68 scenes, with the same 10
+  `hierarchical-ports` failures.
+
+The native engine already packs unconnected components into shelves 1,600 pt
+wide, so it needed no change. Cached geometry from profile 1 is not reused,
+because the engine version is part of the cache key.
 
 ## Profile `atlas-profile-1`
 
