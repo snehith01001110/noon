@@ -75,7 +75,10 @@ public enum ELKGraph {
     /// edges, so they are left out of the ELK graph and placed after layout.
     static func unconnectedGroupPorts(_ scene: ValidatedScene) -> Set<String> {
         var used = Set<String>()
-        for edge in scene.input.edges { edge.sourcePort.map { used.insert($0) }; edge.targetPort.map { used.insert($0) } }
+        for edge in scene.input.edges {
+            if let port = edge.sourcePort { used.insert(port) }
+            if let port = edge.targetPort { used.insert(port) }
+        }
         return Set(scene.input.nodes.filter { $0.kind == .group }.flatMap { $0.ports.map(\.id) }.filter { !used.contains($0) })
     }
 
