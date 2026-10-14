@@ -46,6 +46,8 @@ counter = 0
 def emit(event):
     global counter
     counter += 1
+    pad = event.pop('pad_bytes', 0)
+    if pad: event['tool_response'] = {'content':[{'type':'image','data':'A'*pad}]}
     event.setdefault('session_id', 'provider-thread')
     event.setdefault('turn_id', 'turn-one')
     event.setdefault('cwd', os.getcwd())
@@ -253,6 +255,17 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertNotEqual(first_env['ATLAS_CODEX_EVENTS'], second_env['ATLAS_CODEX_EVENTS'])
         self.assertEqual(Path(second_env['ATLAS_CODEX_WORKSPACE']), Path(two['workspace']).resolve())
 
+    def test_a_large_tool_result_is_an_ordinary_event(self):
+        session, _ = self.start_codex()
+        self.emit(session, 'PreToolUse', tool_name='mcp__browser__screenshot', tool_use_id='shot')
+        # An MCP screenshot's result reaches the hook untruncated.
+        self.emit(session, 'PostToolUse', tool_name='mcp__browser__screenshot', tool_use_id='shot', pad_bytes=2*1024*1024)
+        self.assertEqual(self.state(session['id'])['agent_state'], 'working')
+        self.emit(session, 'Stop')
+        self.wait_agent(session, 'review')
+        self.assertFalse(any(e['kind']=='observer_gap' for e in self.events()))
+        self.assertIn(('tool_finished','mcp__browser__screenshot'), [(e['kind'], e['value']) for e in self.events()])
+
     def test_an_unreadable_stop_does_not_leave_the_task_working(self):
         session, _ = self.start_codex()
         # A newer Codex's Stop that this Atlas can't read (here, a numeric turn id).
@@ -423,13 +436,18 @@ exec python3 BODY \"$0\" \"$@\"
             # A payload Atlas can't read becomes a minimal notice, never a guessed event.
             for raw, thread in [(b'{malformed', ''), (b'x'*(1024*1024+1), ''), (json.dumps(dict(event,turn_id=123)).encode(), 'thread'),
                                 (json.dumps(dict(event,hook_event_name='Unknown')).encode(), 'thread'),
-                                (json.dumps(dict(event,agent_id=7)).encode(), 'thread'),
-                                (json.dumps(dict(event,session_id='x'*129)).encode(), '')]:
+                                (json.dumps(dict(event,agent_id=7)).encode(), 'thread')]:
                 run(raw)
                 notice = json.loads(listener.recv(2048))
                 self.assertEqual(notice, dict(owner='atlas-owner', thread=thread, event='', tool='', actor='', call=None, turn=None,
                                               root_start=False, failed=False, unreadable=True))
                 self.assertNotIn('SECRET_', json.dumps(notice))
+            # Size alone is not a change of form: a 2 MiB prompt is an ordinary event.
+            run(json.dumps(dict(event, prompt='SECRET_'+'p'*(2*1024*1024))).encode())
+            self.assertEqual(json.loads(listener.recv(2048))['event'], 'UserPromptSubmit')
+            # A value outside Atlas's bounds is dropped, as before.
+            run(json.dumps(dict(event,session_id='x'*129)).encode())
+            with self.assertRaises(socket.timeout): listener.recv(2048)
             # Current hooks carry no task details: they come from the environment.
             import os
             task = dict(ATLAS_CODEX_EVENTS=str(endpoint), ATLAS_CODEX_OWNER='env-owner', ATLAS_CODEX_WORKSPACE=str(self.repo))

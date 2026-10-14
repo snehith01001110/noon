@@ -39,9 +39,11 @@ Claude Code has no version gate; its PostToolBatch hook starts at 2.1.289.
   the task's socket, and that a task through Atlas's runtime is observed from
   ready to review. On 0.162.1 all eight checks pass.
 
-Until a change is reviewed, a payload whose form Atlas can't read (an unknown
-event, an unexpected field type, more than 1 MiB) becomes a minimal notice from
-the hook. Atlas then stops claiming that turn's status, shows "Waiting for Codex
+Until a change is reviewed, a payload whose form Atlas can't read (not JSON, an
+unknown event, a field Atlas needs missing or of another type) becomes a minimal
+notice from the hook. Size alone never does: the hook reads only the fields it
+uses and skips the rest, such as an MCP screenshot's result, and drops a payload
+over 64 MiB. Atlas then stops claiming that turn's status, shows "Waiting for Codex
 status" with attention, records one incomplete-activity note, and resumes with
 the next prompt; the terminal keeps working. A change that keeps the same form
 but changes what an event means can't be detected this way, which is what the
