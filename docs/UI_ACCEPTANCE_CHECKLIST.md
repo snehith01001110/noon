@@ -29,9 +29,7 @@ agents fix it and run the code checks, and you recheck.
 ## Agents and starting tasks — [UI2/UI3](UI2_UI3_TOOLS_AND_START_HANDOFF.md), [UI20](UI20_COMPOSER_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md)
 
 - [ ] **The composer's agent menu** lists Claude Code and Codex. Send with
-  each.
-  - Codex 0.162.1 is refused until you decide; see "Waiting on the user" in
-    the worktable.
+  each (installed: Claude Code 2.1.299, Codex 0.162.1).
 - [ ] **Missing agent:** temporarily rename `claude`, then click Rescan. The
   problem line names it, and Rescan clears it once it's restored.
 - [ ] **Composer keys:**

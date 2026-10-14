@@ -15,9 +15,10 @@ settings allow, so review its approval requests.
 - **Git from Apple's Command Line Tools.** Atlas uses `/usr/bin/git`; you
   don't need the full Xcode app.
 - **At least one agent, installed and signed in:** Claude Code, or Codex
-  0.160.0 or 0.162.0. Other Codex versions run only as a plain terminal from
-  a saved draft. Atlas uses your installed tools, account and permission
-  settings. It doesn't install agents or sign in for you.
+  0.160.0 or later. Atlas works with the latest versions as you update them.
+  Older Codex versions run only as a plain terminal from a saved draft. Atlas
+  uses your installed tools, account and permission settings. It doesn't
+  install agents or sign in for you.
 
 When something is missing, the welcome screen, the task composer and New Task
 say what to install:
@@ -54,7 +55,7 @@ npm, nvm, Volta and bun folders.
   conversation can't be continued, but its workspace and changes are kept.
 - **What Atlas shows about an agent:**
   - Claude Code: what it reads, edits and asks.
-  - Codex 0.162.0: whether it is running.
+  - Codex: whether it is running.
   - Codex 0.160.0, with its hooks: also its tools and when it needs you.
   - A finished response doesn't mean the tests passed.
 

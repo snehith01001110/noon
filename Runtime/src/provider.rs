@@ -17,16 +17,30 @@ const TRACKING_LIMIT: usize = 256;
 // when an unusually long file identity cannot fit in that envelope.
 const PACKET_BYTES: usize = 2048;
 
-/// Register the additional hook only for the installed contract we inspected.
-/// Unknown/older versions keep the existing observer; a probe failure never
-/// prevents the terminal from starting. No model request or settings mutation.
+/// Register the additional hook from the version whose contract we inspected,
+/// 2.1.289, onward, so a Claude Code update keeps it. Older or unreadable
+/// versions keep the existing observer; a probe failure never prevents the
+/// terminal from starting. No model request or settings mutation.
 pub fn batch_supported(program: &Path) -> bool {
     crate::codex::probe(
         program,
         &["--version"],
         Instant::now() + Duration::from_millis(450),
     )
-    .is_some_and(|s| s.trim() == "2.1.289 (Claude Code)")
+    .and_then(|s| claude_version(&s))
+    .is_some_and(|version| version >= (2, 1, 289))
+}
+
+/// `X.Y.Z (Claude Code)` as numbers.
+fn claude_version(output: &str) -> Option<(u64, u64, u64)> {
+    let text = output.trim().strip_suffix(" (Claude Code)")?;
+    let mut parts = text.split('.').map(|part| {
+        (!part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u64>().ok())
+            .flatten()
+    });
+    let version = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then_some(version)
 }
 
 pub fn safe_id(value: &str, limit: usize) -> bool {
@@ -1109,14 +1123,21 @@ mod tests {
     }
 
     #[test]
-    fn batch_registration_requires_the_known_cli_contract() {
+    fn batch_registration_starts_at_the_inspected_cli_contract() {
         use std::os::unix::fs::PermissionsExt;
         let directory = tempfile::tempdir().unwrap();
         let program = directory.path().join("claude-fixture");
         for (output, supported) in [
             ("2.1.289 (Claude Code)", true),
             ("2.1.288 (Claude Code)", false),
-            ("2.1.290 (Claude Code)", false),
+            ("2.1.290 (Claude Code)", true),
+            ("2.1.299 (Claude Code)", true),
+            ("2.2.0 (Claude Code)", true),
+            ("3.0.0 (Claude Code)", true),
+            ("2.0.999 (Claude Code)", false),
+            ("2.1 (Claude Code)", false),
+            ("2.1.299", false),
+            ("2.1.299-beta (Claude Code)", false),
             ("unknown", false),
         ] {
             std::fs::write(

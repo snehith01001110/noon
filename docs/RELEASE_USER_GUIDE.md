@@ -74,14 +74,16 @@ it does not install tools or log in for you.
 How Atlas works with each agent. This was checked against the installed
 versions and with automated test fixtures; a full task with your own account
 has not been run yet.
-- **Claude Code** (checked with 2.1.296): Atlas sends your instructions and
-  shows what the agent reads, edits and asks. Other versions are launched and
-  observed the same way, but are untested.
-- **Codex 0.162.0:** Atlas sends your instructions in its terminal and shows
-  whether it is running. You answer approvals there.
+Atlas works with the latest Claude Code and Codex as you update them.
+- **Claude Code** (checked with 2.1.296 and 2.1.299): Atlas sends your
+  instructions and shows what the agent reads, edits and asks.
+- **Codex 0.160.0 and later** (checked with 0.162.0 and 0.162.1): Atlas sends
+  your instructions in its terminal and shows whether it is running. You
+  answer approvals there. If a future Codex drops the options Atlas starts it
+  with, Atlas says so and you can still run it as a plain terminal.
 - **Codex 0.160.0:** Atlas also shows the agent's tool use and when it needs
   you, through Codex hooks that you review and trust once.
-- **Other Codex versions, custom commands and other agents** run as a plain
+- **Older Codex versions, custom commands and other agents** run as a plain
   terminal, with your own instructions.
 
 To start, add a Git repository with an initial commit, create a task, and

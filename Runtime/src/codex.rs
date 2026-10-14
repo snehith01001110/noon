@@ -1,4 +1,5 @@
-//! Codex 0.160.0 structured metadata and tested terminal launch contracts.
+//! Codex 0.160.0 structured metadata, and the terminal launch contract for
+//! 0.160.0 and later.
 //! No transcript, shell or patch inference.
 use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
 use anyhow::{bail, Result};
@@ -25,8 +26,9 @@ const EVENTS: [&str; 7] = [
     "Interrupt",
 ];
 
-// A known contract is required, rather than treating newer version numbers as
-// compatible. These probes never start an agent or change its configuration.
+// The structured hook contract is pinned to the version whose hook payloads were
+// checked; newer versions take the terminal contract below. These probes never
+// start an agent or change its configuration.
 pub fn supported(program: &Path) -> bool {
     supported_checked(program, || true)
 }
@@ -34,12 +36,73 @@ pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_millis(450);
     supported_with_probes(program, validate, deadline, probe)
 }
+/// The oldest Codex whose terminal launch Atlas has checked. Newer versions are
+/// accepted while their help still offers the options Atlas passes, so a Codex
+/// update keeps working; one that drops them falls back to a plain terminal.
+const TERMINAL_MINIMUM: (u64, u64, u64) = (0, 160, 0);
+
+/// Why a Codex can't take a task through the terminal contract.
+#[derive(Debug, PartialEq)]
+pub enum TerminalRefusal {
+    /// The version probe failed, timed out or printed something else.
+    UnknownVersion,
+    Older(String),
+    MissingOptions(String),
+    /// The repository changed while the probes ran.
+    Changed,
+}
+impl TerminalRefusal {
+    pub fn message(&self) -> String {
+        match self {
+            Self::UnknownVersion | Self::Changed => "Atlas couldn’t read this Codex’s version. Click Rescan to try again; until then, save a draft to run it as a plain terminal.".into(),
+            Self::Older(version) => format!("Codex {version} is older than Atlas supports. Update Codex to 0.160.0 or later, then click Rescan."),
+            Self::MissingOptions(version) => format!("Codex {version} doesn’t offer the options Atlas starts it with (--no-daemon and a prompt). Atlas needs an update for this Codex; until then, save a draft to run it as a plain terminal."),
+        }
+    }
+}
+
+/// `codex-cli X.Y.Z`, with an optional prerelease or build suffix, as numbers
+/// and the printable version.
+fn cli_version(output: &str) -> Option<((u64, u64, u64), String)> {
+    let text = output.trim().strip_prefix("codex-cli ")?;
+    let (core, suffix) = match text.find(['-', '+']) {
+        Some(index) => text.split_at(index),
+        None => (text, ""),
+    };
+    if text.len() > 64
+        || !suffix
+            .bytes()
+            .skip(1)
+            .all(|b| b.is_ascii_alphanumeric() || b == b'.')
+        || suffix.len() == 1
+    {
+        return None;
+    }
+    let mut parts = core.split('.').map(|part| {
+        (!part.is_empty() && part.len() <= 9 && part.bytes().all(|b| b.is_ascii_digit()))
+            .then(|| part.parse::<u64>().ok())
+            .flatten()
+    });
+    let version = (parts.next()??, parts.next()??, parts.next()??);
+    parts.next().is_none().then(|| (version, text.to_owned()))
+}
+
 /// Prompt submission and foreground ownership do not require hook observation.
-/// Unknown versions remain manual terminal launches, never assumed compatible.
+/// Versions without the checked options remain manual terminal launches.
 pub fn terminal_supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
     terminal_with_probes(
         program,
         validate,
+        Instant::now() + Duration::from_millis(450),
+        probe,
+    )
+    .is_ok()
+}
+/// The terminal contract for the providers list, with the reason it fails.
+pub fn terminal_check(program: &Path) -> Result<(), TerminalRefusal> {
+    terminal_with_probes(
+        program,
+        || true,
         Instant::now() + Duration::from_millis(450),
         probe,
     )
@@ -49,14 +112,28 @@ fn terminal_with_probes(
     validate: impl Fn() -> bool,
     deadline: Instant,
     mut run_probe: impl FnMut(&Path, &[&str], Instant) -> Option<String>,
-) -> bool {
-    validate()
-        && run_probe(program, &["--version"], deadline)
-            .is_some_and(|s| matches!(s.trim(), "codex-cli 0.160.0" | "codex-cli 0.162.0"))
-        && validate()
-        && run_probe(program, &["--help"], deadline)
-            .is_some_and(|s| s.contains("--no-daemon") && s.contains("[PROMPT]"))
-        && validate()
+) -> Result<(), TerminalRefusal> {
+    if !validate() {
+        return Err(TerminalRefusal::Changed);
+    }
+    let (version, text) = run_probe(program, &["--version"], deadline)
+        .and_then(|output| cli_version(&output))
+        .ok_or(TerminalRefusal::UnknownVersion)?;
+    if version < TERMINAL_MINIMUM {
+        return Err(TerminalRefusal::Older(text));
+    }
+    if !validate() {
+        return Err(TerminalRefusal::Changed);
+    }
+    if !run_probe(program, &["--help"], deadline)
+        .is_some_and(|s| s.contains("--no-daemon") && s.contains("[PROMPT]"))
+    {
+        return Err(TerminalRefusal::MissingOptions(text));
+    }
+    if !validate() {
+        return Err(TerminalRefusal::Changed);
+    }
+    Ok(())
 }
 // Keep coordination separate from process observation so the shared budget can
 // be verified without assuming that the test thread is scheduled within it.
@@ -946,9 +1023,69 @@ mod tests {
                     )
                 },
             );
-            assert_eq!(supported, valid_checks == 3);
+            assert_eq!(supported.is_ok(), valid_checks == 3);
             assert_eq!(probes, valid_checks.min(2));
         }
+    }
+
+    #[test]
+    fn terminal_contract_accepts_newer_versions_that_keep_the_options() {
+        let check = |version: &str, help: &str| {
+            terminal_with_probes(
+                Path::new("/private/terminal-contract-fixture"),
+                || true,
+                Instant::now() + Duration::from_millis(450),
+                |_, args, _| {
+                    Some(
+                        match args {
+                            ["--version"] => version,
+                            ["--help"] => help,
+                            _ => panic!("terminal support must not probe hooks"),
+                        }
+                        .into(),
+                    )
+                },
+            )
+        };
+        let help = "Usage: codex [OPTIONS] [PROMPT]\n      --no-daemon";
+        for version in [
+            "codex-cli 0.160.0",
+            "codex-cli 0.161.0",
+            "codex-cli 0.162.1\n",
+            "codex-cli 0.170.12",
+            "codex-cli 1.0.0",
+            "codex-cli 0.163.0-alpha.2",
+        ] {
+            assert_eq!(check(version, help), Ok(()), "{version}");
+        }
+        assert_eq!(
+            check("codex-cli 0.159.9", help),
+            Err(TerminalRefusal::Older("0.159.9".into()))
+        );
+        assert_eq!(
+            check("codex-cli 0.163.0", "Usage: codex [OPTIONS] [PROMPT]"),
+            Err(TerminalRefusal::MissingOptions("0.163.0".into()))
+        );
+        for unreadable in [
+            "",
+            "0.162.1",
+            "codex 0.162.1",
+            "codex-cli 0.162",
+            "codex-cli 0.162.1.4",
+            "codex-cli 0.162.x",
+            "codex-cli 0.162.1-",
+            "codex-cli 0.162.1-al pha",
+            "codex-cli 99999999999.0.0",
+            "codex-cli 0.162.1 extra",
+        ] {
+            assert_eq!(
+                check(unreadable, help),
+                Err(TerminalRefusal::UnknownVersion),
+                "{unreadable:?}"
+            );
+        }
+        let long = format!("codex-cli 0.162.1-{}", "a".repeat(64));
+        assert_eq!(check(&long, help), Err(TerminalRefusal::UnknownVersion));
     }
 
     #[test]

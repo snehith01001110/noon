@@ -69,7 +69,7 @@ public enum AgentLaunch {
                     : capabilities.contains("codex_hooks_v1") ? .codexHooks
                     : capabilities.contains("codex_terminal_v1") ? .codexTerminal : nil
                 if program != nil, mode == nil {
-                    problem = "This Codex version isn’t one Atlas has been checked with. A newer Codex needs an Atlas update; until then, save a draft to run it as a plain terminal."
+                    problem = "This Codex can’t take tasks from Atlas. Update Codex, then click Rescan; until then, save a draft to run it as a plain terminal."
                 }
             }
             // The runtime's own reason, when it gives one, names the version or interpreter.
