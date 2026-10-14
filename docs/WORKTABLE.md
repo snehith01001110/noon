@@ -245,11 +245,36 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - [Handoff](SM22_PYTHON_IMPORTS_HANDOFF.md).
   - **Checks on main after SM22:** Rust 314 + 1, the corpus oracles 24 pass
     and 1 skipped, Core 234.
+  - **SM23, Swift references inside a module: integrated `8ffc52d`.**
+    - **The adapter:** `swift_references`, from `swift_index` in a
+      same-module architecture mode, gives `references` between folders of
+      one target. The proofs cite each use and its declaration.
+    - **Remote Swift packages:** SwiftPM `url:` and Xcode remote references
+      become external cards, with "uses <product>" arrows from the targets
+      that link them.
+    - **Opening a card:** a card whose inside is one card opens that card's
+      inside instead. Breadcrumbs still enter exactly.
+    - **Retired:** the compiler-evidence control. The runtime still accepts
+      the old edit.
+    - **Results:** pixel-pane shows its four packages, and its app opens onto
+      11 folders with 10 arrows.
+    - **Review:** 3 majors:
+      - credentials in package IDs;
+      - Xcode packages in every view;
+      - a breadcrumb that did nothing.
+
+      The confirmation found 1 more (a context-cap case that dropped every
+      package declaration). All were fixed, and the final confirmation was
+      PASS.
+    - **Checks:** Rust 319 + 1, the corpus oracles 25 pass and 1 skipped,
+      Core 234, the Debug build.
+    - [Handoff](SM23_SWIFT_REFERENCES_HANDOFF.md).
   - **Next:**
-    - SM23 (Swift references inside a module, remote Swift packages, and
-      retiring the compiler-evidence control): in progress on
-      `sm23-swift-references`;
-    - then SM24–SM27, then the release items: a final candidate, a full
+    - SM24 (literal dynamic imports, HTML entries and Cloudflare Workers):
+      implemented on `sm24-web-depth`, with its light review running;
+    - SM25 (standalone Dockerfiles and Supabase): in progress on
+      `sm25-docker-supabase`;
+    - then SM26–SM27, then the release items: a final candidate, a full
       regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
