@@ -30,7 +30,7 @@ struct SessionChangesContent: View {
                 Button("Refresh", systemImage: "arrow.clockwise") { store.inspections.refreshReview(sessionID: sessionID) }.font(.caption)
             }
             if let error = snapshot.changesError {
-                Label(error, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+                Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
                 if changes != nil { Text("Showing the last successful review. Refresh to try again.").font(.caption).foregroundStyle(AtlasTheme.amber) }
             }
             if store.inspections.integrationAvailable {
@@ -99,7 +99,7 @@ struct SessionChangesContent: View {
         VStack(alignment: .leading, spacing: 10) {
             if let file { Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).textSelection(.enabled) }
             if let error = snapshot.diffError, snapshot.requestedFileID == file?.id {
-                Text(error).font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+                Text(AtlasIssue(error).message).font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
                 if displayedDiff != nil { Text("Showing a stale preview from the last successful read.").font(.caption).foregroundStyle(AtlasTheme.amber) }
             }
             if let diff = displayedDiff {
@@ -150,7 +150,7 @@ private struct IntegrationCheckSection: View {
                     Label(check.summary, systemImage: symbol(check.result)).foregroundStyle(color(check.result))
                         .lineLimit(2).accessibilityLabel("Merge check: \(check.summary)")
                 } else if let error = snapshot.integrationError {
-                    Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).lineLimit(3).textSelection(.enabled)
+                    Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).lineLimit(3).textSelection(.enabled)
                 } else {
                     Text("Merge check").foregroundStyle(AtlasTheme.muted)
                 }
@@ -173,6 +173,15 @@ private struct IntegrationCheckSection: View {
                 }
                 ForEach(check.notes, id: \.self) { note in
                     Label(note, systemImage: "info.circle").foregroundStyle(AtlasTheme.muted)
+                }
+                // Agents often leave their work uncommitted, and only commits merge.
+                if check.result != .unavailable, check.result == .noCommits || (check.excludedUncommitted ?? 0) > 0 {
+                    // A stopped task's agent can't be asked; its workspace can still be committed.
+                    let running = store.liveSessions.first { $0.id == sessionID }?.state.isActive == true
+                    Label(running ? "Only committed work can be merged. Ask the agent in its terminal to commit its changes, then click Check Again."
+                                  : "Only committed work can be merged. Commit the changes in the task’s workspace (task actions → Open Workspace), then click Check Again.",
+                          systemImage: "lightbulb")
+                        .foregroundStyle(AtlasTheme.text).fixedSize(horizontal: false, vertical: true)
                 }
                 if !check.conflicts.isEmpty {
                     DisclosureGroup(isExpanded: $showsConflicts) {
@@ -199,7 +208,7 @@ private struct IntegrationCheckSection: View {
             }
             if let attempt { MergeAttemptView(attempt: attempt) }
             if let error = store.mergeErrors[sessionID] {
-                Label("Merge request failed: \(error)", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+                Label("Merge request failed: \(AtlasIssue(error).message)", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
             }
         }
         .font(.caption)
@@ -208,7 +217,7 @@ private struct IntegrationCheckSection: View {
             MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This task",
                                    overlappingFiles: overlappingFiles) { skipHooks in
                 store.merge(check: check, skipHooks: skipHooks)
-            }
+            }.atlasSheet()
         }
     }
 

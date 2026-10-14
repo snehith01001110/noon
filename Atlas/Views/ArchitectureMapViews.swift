@@ -1,3 +1,4 @@
+import AppKit
 import AtlasCore
 import SwiftUI
 
@@ -163,6 +164,8 @@ struct ArchitectureMapHeader: View {
     @Binding var collapsed: Set<String>
     /// Agent activity on files this view doesn't draw (SM09).
     var outside: ArchitectureNodeBadge? = nil
+    /// A narrow header: the lens control shows icons only.
+    var compact = false
     let showCoverage: () -> Void
     let fitScene: () -> Void
 
@@ -181,7 +184,7 @@ struct ArchitectureMapHeader: View {
                     Button { map.back(projectID: projectID); fitScene() } label: { Image(systemName: "chevron.backward") }
                         .buttonStyle(.plain).help("Back (⌘[)").accessibilityLabel("Back")
                 }
-                breadcrumbs
+                breadcrumbs.layoutPriority(1)
                 Spacer(minLength: 4)
                 if let outside, !outside.isEmpty {
                     ArchitectureAgentBadge(badge: outside).help("Outside this view: \(ArchitectureAgentBadge(badge: outside).text)")
@@ -232,9 +235,17 @@ struct ArchitectureMapHeader: View {
 
     private var lensPicker: some View {
         Picker("View", selection: Binding(get: { map.request(projectID)?.lens ?? .interaction },
-                                          set: { map.setLens(projectID: projectID, $0) })) {
-            Text("Interactions").tag(ArchitectureLens.interaction)
-            Text("Dependencies").tag(ArchitectureLens.dependency)
+                                          set: { map.setLens(projectID: projectID, $0); fitScene() })) {
+            if compact {
+                // NSImage descriptions are what VoiceOver reads for a segmented control's icons.
+                Image(nsImage: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "Interactions") ?? NSImage())
+                    .tag(ArchitectureLens.interaction)
+                Image(nsImage: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "Dependencies") ?? NSImage())
+                    .tag(ArchitectureLens.dependency)
+            } else {
+                Text("Interactions").tag(ArchitectureLens.interaction)
+                Text("Dependencies").tag(ArchitectureLens.dependency)
+            }
         }.pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
             .help("Interactions: routes, configured endpoints and calls. Dependencies: packages, imports and ordering.")
     }
@@ -246,11 +257,12 @@ struct ArchitectureMapHeader: View {
                 Button("Whole repository") { map.setContext(projectID: projectID, nil); fitScene() }
                 Divider()
                 ForEach(publication.contexts, id: \.id) { context in
-                    Button("\(context.name) (\(context.kind.rawValue))\(context.isDefault ? " · default" : "")") {
+                    Button("\(context.name) (\(ArchitectureCoverageText.contextKind(context.kind)))\(context.isDefault ? " · default" : "")") {
                         map.setContext(projectID: projectID, context.id); fitScene()
                     }
                 }
-            }.menuStyle(.borderlessButton).fixedSize().controlSize(.small).help("Show one deployment or workspace context")
+            }.menuStyle(.borderlessButton).lineLimit(1).frame(minWidth: 80, maxWidth: 170).controlSize(.small)
+                .help("Show one deployment or workspace context")
         }
     }
 }
@@ -370,6 +382,19 @@ struct ArchitectureInspector: View {
     }
 
     var body: some View {
+        VStack(spacing: 0) {
+        // The same controls as the task inspector; Escape closes it too (this pane has
+        // no terminal that needs Escape).
+        HStack(spacing: 4) {
+            Spacer(minLength: 0)
+            Button { store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded) } label: {
+                Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
+            }.buttonStyle(AtlasIconButtonStyle())
+                .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
+                .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus details (⌘⇧Return)")
+            Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
+                .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide details").help("Hide details (⌘⇧W)")
+        }.padding(.horizontal, 12).padding(.top, 10)
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 switch content {
@@ -380,7 +405,9 @@ struct ArchitectureInspector: View {
                 case nil: ProgressView().controlSize(.small)
                 }
             }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+        }
         }.background(AtlasTheme.sidebar)
+            .onExitCommand { store.workspace.hideDetails() }
             .task(id: key) {
                 let computed = await compute()
                 if !Task.isCancelled { content = computed }
@@ -418,7 +445,10 @@ struct ArchitectureInspector: View {
             Label(unresolved, systemImage: "questionmark.circle").font(.callout).foregroundStyle(AtlasTheme.amber)
         }
         if map.laidOut[projectID]?.scene.cards.contains(where: { $0.entityID == details.entity.id }) == true, details.childCount > 0 {
-            Button("Open \(details.entity.name)") { map.enter(projectID: projectID, entityID: details.entity.id) }
+            Button("Open \(details.entity.name)") {
+                map.enter(projectID: projectID, entityID: details.entity.id)
+                store.mapNavigatedRequest += 1
+            }
         }
         section("What it is") {
             ForEach(details.identity, id: \.self) { line in Text(line).font(.callout).textSelection(.enabled) }
@@ -454,7 +484,7 @@ struct ArchitectureInspector: View {
 
     @ViewBuilder private func edgeView(_ details: ArchitectureEdgeDetails) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(details.edge.label ?? details.edge.family.rawValue).font(.title3.weight(.semibold))
+            Text(details.edge.label ?? ArchitectureLabelMetrics.text(details.edge.family, labels: [])).font(.title3.weight(.semibold))
             Text(details.meaning).foregroundStyle(AtlasTheme.muted)
         }
         section("Connections (\(details.members.count))") {
@@ -488,7 +518,7 @@ struct ArchitectureInspector: View {
                         if excerpt.stale {
                             HStack {
                                 Text("This file changed after the map was built.").font(.caption).foregroundStyle(AtlasTheme.amber)
-                                Button("Refresh map") { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+                                Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
                             }
                         } else if let text = excerpt.excerpt {
                             Text(text).font(.system(size: 11, design: .monospaced)).padding(6).frame(maxWidth: .infinity, alignment: .leading)
@@ -513,7 +543,7 @@ struct ArchitectureInspector: View {
             do {
                 excerpts = try await store.inspections.architectureEvidence(projectID: projectID, publicationID: publicationID,
                                                                             entityID: entityID, relationID: relationID)
-            } catch { evidenceError = "Couldn’t read the source. \(error.localizedDescription)" }
+            } catch { evidenceError = "Couldn’t read the source. \(AtlasIssue(error.localizedDescription).message)" }
             loadingEvidence = false
         }
     }

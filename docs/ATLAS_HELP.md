@@ -1,0 +1,152 @@
+# Atlas Help
+
+Atlas runs the coding agents you install, Claude Code and Codex, on your
+local projects. Each task runs in its own workspace, and Atlas keeps a live
+map of every project's systems. You review each task's changes and merge them
+when you're happy. A task's changes reach your project's branch only when you
+merge them.
+
+A workspace isn't a sandbox: an agent can reach any files your permission
+settings allow, so review its approval requests.
+
+## What you need
+
+- **An Apple Silicon Mac with macOS 27.0 or later.**
+- **Git from Apple's Command Line Tools.** Atlas uses `/usr/bin/git`; you
+  don't need the full Xcode app.
+- **At least one agent, installed and signed in:** Claude Code, or Codex
+  0.160.0 or 0.162.0. Other Codex versions run only as a plain terminal from
+  a saved draft. Atlas uses your installed tools, account and permission
+  settings. It doesn't install agents or sign in for you.
+
+When something is missing, the welcome screen, the task composer and New Task
+say what to install:
+- **Install Command Line Tools** opens Apple's installer.
+- **Rescan** looks again once you've installed or updated a tool, so you
+  don't need to restart Atlas.
+
+Atlas looks for agents in your PATH and in `~/.local/bin`, Homebrew, and the
+npm, nvm, Volta and bun folders.
+
+## Getting started
+
+1. **Add a project:** File → Add Project… (⌘O). Choose a Git repository with
+   at least one commit.
+2. **Start a task:** type your instructions in the New Task box in the Tasks
+   list and press Return, or use New Task (⌘N) for more options. Choose
+   Claude Code or Codex in the agent menu; Atlas remembers your choice. You
+   can also pick systems from the map as context for the agent.
+3. **Work with the agent:** each task gets its own workspace (a Git worktree
+   on its own branch). Answer the agent's questions and approvals in its
+   terminal.
+
+## Working with tasks
+
+- **The Tasks list** shows running and recent tasks, and your saved drafts.
+  To run another agent or your own command, save a draft and open it from
+  Drafts.
+- **Opening a task:** its details pane has a **Terminal** tab (⌘1) and a
+  **Changes** tab (⌘2). The Attention Inbox (⌘⇧I) lists tasks that are waiting
+  for you.
+- **Text size:** View → Bigger Text (⌘= or ⌘+), Smaller Text (⌘−) and Default
+  Text Size change the terminals and diffs. Atlas remembers the size.
+- **Stop Task…** (in the task's actions menu) ends the agent. Its
+  conversation can't be continued, but its workspace and changes are kept.
+- **What Atlas shows about an agent:**
+  - Claude Code: what it reads, edits and asks.
+  - Codex 0.162.0: whether it is running.
+  - Codex 0.160.0, with its hooks: also its tools and when it needs you.
+  - A finished response doesn't mean the tests passed.
+
+## Reviewing and merging
+
+1. Open the task's **Changes** tab to see what it changed.
+2. Click **Check Merge**. Atlas checks, without changing anything, whether
+   the task's commits merge into your project's current branch.
+3. **Only committed work can be merged.** If the agent left its work
+   uncommitted, ask it in its terminal to commit, then click **Check Again**.
+   If the task has stopped, commit in its workspace instead: task actions →
+   Open Workspace.
+4. Click **Merge…**, review, and confirm. Atlas creates a merge commit on
+   your project's branch. Nothing is pushed.
+
+## Removing tasks and projects
+
+- **Removing a task** hides it. You can't reopen it in Atlas, so Atlas asks
+  first unless the task has been merged from Atlas. Its workspace files stay on
+  disk.
+- **Removing a project** (once its tasks are inactive) doesn't delete its
+  source.
+
+## Cleaning up workspaces
+
+File → Workspace Cleanup… permanently deletes the workspace files of stopped
+tasks whose changes are merged and whose workspace holds nothing else: no
+uncommitted changes, and no untracked or ignored files such as build output or
+`node_modules`.
+- **Before you start:** close any editors or terminals using that workspace.
+- **Enter the branch the work was merged into,** then click Check
+  Eligibility.
+- **Confirm** that editors and terminals are closed, then confirm the
+  deletion.
+- **There is no recovery copy.**
+- **What stays:** branches, your source repositories and the task history.
+- **If cleanup is interrupted,** it says so and never retries on its own.
+
+## The systems map
+
+The map shows each project's packages, services, apps and routes, and how
+they connect. It updates by itself as files change.
+- **Open a system:** double-click it.
+- **Go back:** ⌘[.
+- **Move around:** drag to pan; + and − zoom; F fits.
+- **Choose a system** in the navigator to show it.
+
+Help → What the Map Understands explains how to read the map, what it reads,
+and what it says when a map is partial.
+
+## If something goes wrong
+
+- **"Atlas isn't connected to its task service":** click **Reconnect**.
+  Your tasks and files are kept.
+- **Most error messages** have **Copy Details** for the technical
+  information.
+- **Closing the window** leaves Atlas and its tasks running; use the menu bar
+  icon to open it again. When you quit with tasks running, Atlas asks whether
+  to keep it running or stop them.
+
+## Your data and privacy
+
+- **Local data:** Atlas keeps project and task records, drafts, terminal
+  output and operation records in its local application data. Workspaces are
+  local Git worktrees that share your repository's objects.
+- **What removing and uninstalling keep:** removing a task or project, or
+  deleting the app, doesn't erase those records, your repositories or kept
+  workspaces.
+- **What agents send:** Atlas starts your installed agents with your
+  instructions in the task's workspace. Those agents may send prompts, code
+  and other information to their providers, under each provider's settings
+  and policies. Review their approval requests before granting access.
+- **Activity observation:** Claude Code's activity reaches Atlas over a
+  temporary local connection, without transcripts, prompt or tool contents,
+  or credentials. Terminal output is kept separately and can contain
+  sensitive information.
+- **The map** reads your files locally and never runs your code.
+- **Merging** runs your repository's Git hooks, as your own `git merge` would.
+  Skip hooks skips only the pre-merge-commit and commit-msg hooks; the others
+  still run.
+
+## Upgrading
+
+Finish or stop your tasks and quit Atlas, then replace the app. Your data and
+repositories stay where they are.
+
+## Reporting a problem
+
+Tell the person who gave you Atlas. Include:
+- your Atlas, macOS and agent versions;
+- what you did and what happened, ideally reproduced in a small throwaway
+  project;
+- the error's Copy Details.
+
+Check any terminal output for sensitive information before sharing it.

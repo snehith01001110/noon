@@ -198,7 +198,7 @@ public final class RuntimeClient: @unchecked Sendable {
         } else { inspection = nil }
         return try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
-                guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Restart Atlas to reconnect.")); return }
+                guard !closed else { continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return }
                 if method == "activity.read", activityRequestID != nil {
                     continuation.resume(throwing: RuntimeFailure("Previous activity read is still pending.")); return
                 }
@@ -222,7 +222,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if let oldest = controlRequests.filter({ pending[$0.key] == nil }).values.min(),
                    Date().timeIntervalSince(oldest) > unresponsiveAfter {
                     fail(RuntimeFailure("The runtime hasn’t responded for \(Int(unresponsiveAfter)) seconds. Connection closed; workspaces retained."))
-                    continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Restart Atlas to reconnect.")); return
+                    continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Click Reconnect.")); return
                 }
                 if let pollKey, pollRequests.contains(where: { pending[$0.key] == nil && $0.value.key == pollKey }) {
                     continuation.resume(throwing: RuntimeFailure("The previous '\(method)' request is still waiting for the runtime.", code: "pending")); return

@@ -89,10 +89,10 @@ struct SessionInspector: View {
             if session.state.isActive {
                 Divider()
                 Button("Interrupt") { store.control("session.interrupt", id: sessionID) }.disabled(session.state != .running)
-                Button("Stop Task", role: .destructive) { store.control("session.stop", id: sessionID) }
+                Button("Stop Task…", role: .destructive) { store.stopTask(session) }
             }
             Divider()
-            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
+            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { store.removeSession(session) }
         } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Task actions")
     }
@@ -134,7 +134,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                     Divider()
                     if snapshot.busy { ProgressView("Checking workspace…").font(.caption) }
                     if let report = snapshot.inspection {
-                        Text(report.kind.rawValue.capitalized).font(.subheadline.weight(.semibold))
+                        Text(WorkspaceInspectionText.kind(report.kind)).font(.subheadline.weight(.semibold))
                         Text(report.message).font(.caption).fixedSize(horizontal: false, vertical: true)
                     }
                     if let outcome = snapshot.outcome { Text(outcome).font(.caption).foregroundStyle(AtlasTheme.muted) }
@@ -180,7 +180,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                             }
                         }.keyboardShortcut(.defaultAction)
                     }
-                }.padding(24).frame(width: 420)
+                }.padding(24).frame(width: 420).atlasSheet()
             }
     }
 }

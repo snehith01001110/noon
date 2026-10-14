@@ -6,9 +6,16 @@ public struct AtlasIssue: Sendable {
     public let detail: String
     public init(_ detail: String) { self.detail = detail }
 
+    /// The connection to the task service is gone.
+    public var isDisconnected: Bool {
+        detail.contains("Runtime disconnected") || detail.contains("Runtime is disconnected") || detail.contains("runtime is not connected")
+            || detail.contains("hasn’t responded for")
+    }
+
     public var message: String {
+        // The Git reader's deadline: changes, diffs, merge checks, cleanup and the map.
         if detail.contains("Git inspection timed out") {
-            return "The project map took too long to load. Try Refresh Map. Your files and tasks are unchanged."
+            return "Reading the repository took too long. Try again; your files and tasks are unchanged."
         }
         // A request sent and still to be applied, in order; or a repeated poll.
         if detail.contains("the runtime will still apply it") || detail.contains("still waiting for the runtime") {
@@ -30,6 +37,17 @@ public struct AtlasIssue: Sendable {
         if detail.contains("Runtime disconnected") || detail.contains("Runtime is disconnected")
             || detail.contains("runtime is not connected") {
             return "Atlas lost its connection to the task service. Your files and task history are kept. Click Reconnect when you’re ready, then check existing tasks before starting another."
+        }
+        // Adding a folder; a broken task workspace says "not a git repository: <path>".
+        if detail.contains("not a git repository (or any of the parent directories)") {
+            return "That folder isn’t a Git repository. Choose a folder that is one (with at least one commit), or run “git init” there and commit once."
+        }
+        if detail.contains("needs an initial Git commit") {
+            return "That repository has no commits yet. Commit once (for example, “git commit --allow-empty -m Start”), then add it again."
+        }
+        // Any repository read (changes, diffs, merge checks, map evidence) past its local deadline.
+        if detail.contains("Repository inspection"), detail.contains("timed out") {
+            return "Reading the repository is taking longer than expected. Try again in a moment; your other tasks keep running."
         }
         if detail.contains("Repository directory is unavailable") {
             return "Atlas can’t find the project folder. Restore it to its original location and try again. To work in a different repository, add it as a new project."
@@ -76,6 +94,41 @@ public enum ArchitectureCoverageText {
         case .partial: "partial"
         case .unsupported: "not analyzed"
         case .excluded: "excluded"
+        }
+    }
+}
+
+extension ArchitectureCoverageText {
+    /// A deployment or build context's kind, as the map's context menu names it.
+    public static func contextKind(_ kind: ArchitectureContextKind) -> String {
+        switch kind {
+        case .compose: "Docker Compose"
+        case .kubernetes: "Kubernetes"
+        case .kustomize: "Kustomize"
+        case .skaffold: "Skaffold"
+        case .cargo: "Cargo workspace"
+        case .swiftpm: "Swift package"
+        case .xcode: "Xcode project"
+        case .npm: "npm workspace"
+        case .python: "Python workspace"
+        case .go: "Go"
+        case .dockerfile: "Dockerfile"
+        case .traefik: "Traefik"
+        }
+    }
+}
+
+/// A stopped task's workspace, as the recovery inspection reports it.
+public enum WorkspaceInspectionText {
+    public static func kind(_ kind: WorkspaceInspection.Kind) -> String {
+        switch kind {
+        case .preparing: "Still being prepared"
+        case .retained: "Verified"
+        case .materialized: "Needs reconciling"
+        case .incomplete: "Incomplete"
+        case .legacy: "From an older Atlas"
+        case .conflict: "Needs attention"
+        case .unavailable: "Unavailable"
         }
     }
 }

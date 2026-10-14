@@ -83,11 +83,11 @@ struct LaunchSessionView: View {
             }
             if let error = error ?? store.runtimeError { AtlasIssueView(detail: error) }
             HStack {
-                Button("Remove draft", role: .destructive) { store.removeDraft(draft.id); dismiss() }
+                Button("Remove Draft", role: .destructive) { store.removeDraft(draft.id); dismiss() }
                     .disabled(!store.runtimeReady || store.busy)
                 Spacer()
                 Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Create workspace & launch") {
+                Button("Create Workspace and Launch") {
                     error = nil; store.runtimeError = nil
                     do {
                         let args = try JSONDecoder().decode([String].self, from: Data(arguments.utf8))
@@ -101,7 +101,14 @@ struct LaunchSessionView: View {
                 store.runtimeError = nil
                 if let selected = store.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }
             }
-            .onChange(of: provider) { _, value in if let selected = store.providers.first(where: { $0.name == value }) { program = selected.program ?? "" } }
+            .onChange(of: provider) { _, value in
+                if let selected = store.providers.first(where: { $0.name == value }) {
+                    // An agent starts from its own defaults: no hidden arguments carried over.
+                    program = selected.program ?? ""; arguments = "[]"; advanced = false
+                }
+                // A custom command starts empty, with its fields shown.
+                else if value == "Custom" { program = ""; advanced = true }
+            }
     }
 }
 
@@ -175,7 +182,7 @@ struct WorkspaceCleanupView: View {
                             if status["kind"] == .string("requested") {
                                 Text("Deletion has not started. Retrying rechecks the original confirmation and files.").font(.callout)
                             }
-                            Button("Check eligibility") { refresh() }.disabled(busy || active)
+                            Button("Check Eligibility") { refresh() }.disabled(busy || active)
                             Toggle("External editors and terminals are closed until cleanup finishes", isOn: $externalEditorsClosed)
                                 .disabled(busy || active)
                             Text("Deletion is permanent. There is no recovery copy. Dirty, ignored or unmerged work will be refused.")
@@ -183,7 +190,7 @@ struct WorkspaceCleanupView: View {
                             Button("Delete workspace files…", role: .destructive) { confirmation = request }
                                 .disabled(busy || active || !externalEditorsClosed || request == nil)
                         }
-                        if let message { Text(message).font(.callout).textSelection(.enabled) }
+                        if let message { Text(AtlasIssue(message).message).font(.callout).textSelection(.enabled) }
                         if busy { ProgressView("Checking workspace…") }
                     } else {
                         Text(store.liveSessions.isEmpty ? "No stored workspaces." : "Select a stored workspace.").foregroundStyle(AtlasTheme.muted)

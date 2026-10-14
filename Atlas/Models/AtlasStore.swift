@@ -92,6 +92,9 @@ final class AtlasStore: ObservableObject {
     /// Map commands from the menu bar, carried out by the canvas.
     @Published var mapBackRequest = 0
     @Published var mapFitRequest = 0
+    /// Navigation done outside the canvas (the inspector's "Open …"): the canvas fits
+    /// the next scene once it is laid out, as its own navigation does.
+    @Published var mapNavigatedRequest = 0
     var taskAgent: AgentChoice { agentChoices.first { $0.name == preferredAgent } ?? agentChoices[0] }
     @Published private(set) var terminalFocusRequest: UInt64 = 0
     @Published private(set) var terminalFocusSessionID: String?
@@ -555,6 +558,7 @@ final class AtlasStore: ObservableObject {
             if let context = draft["requested_context"] { start["requested_context"] = context }
             let result = try await client.request("session.start", params: .object(start))
             self.launchIDs[submission] = nil
+            self.startedTask = StartedTask(serial: self.startedTask.serial + 1, title: title)
             self.showNewTask = false; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
@@ -614,6 +618,22 @@ final class AtlasStore: ObservableObject {
             onStarted?()
         }
     }
+    /// Stops a running task after confirmation: its agent's conversation can't be continued.
+    func stopTask(_ session: SessionRecord) {
+        guard runtimeReady, !busy else { return }
+        let alert = NSAlert()
+        alert.messageText = "Stop this task?"
+        alert.informativeText = "The agent working on “\(session.title)” stops, and its conversation can’t be continued. Its workspace and changes are kept."
+        alert.addButton(withTitle: "Stop Task")
+        alert.addButton(withTitle: "Cancel")
+        alert.alertStyle = .warning
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        control("session.stop", id: session.id)
+    }
+    /// The latest task started from New Task or the composer, so the composer can
+    /// clear a prompt that a sheet started.
+    struct StartedTask: Equatable { let serial: Int; let title: String }
+    @Published private(set) var startedTask = StartedTask(serial: 0, title: "")
     func control(_ method: String, id: String) {
         perform { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
     }
@@ -624,6 +644,15 @@ final class AtlasStore: ObservableObject {
             alert.messageText = "Stop and remove this task?"
             alert.informativeText = "“\(session.title)” still has a live process. Only this task will stop. It will disappear from your task list. Its workspace files and changes will stay on disk."
             alert.addButton(withTitle: "Stop and Remove")
+            alert.addButton(withTitle: "Cancel")
+            alert.alertStyle = .warning
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        } else if (integratedTargets[session.id] ?? []).isEmpty {
+            // A removed task can't be reopened in Atlas; a merged one has nothing left to lose.
+            let alert = NSAlert()
+            alert.messageText = "Remove this task?"
+            alert.informativeText = "You can’t reopen “\(session.title)” in Atlas. Its workspace files and any unmerged changes stay on disk, but you can’t review or merge them here."
+            alert.addButton(withTitle: "Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -658,8 +687,8 @@ final class AtlasStore: ObservableObject {
         sessionReviews.reconcile(sessionIDs: [])
     }
 
-    /// Opens the bundled user guide.
-    func openDocumentation() { Self.openBundled("RELEASE_USER_GUIDE") }
+    /// Opens the bundled user guide (Atlas Help).
+    func openDocumentation() { Self.openBundled("ATLAS_HELP") }
 
     /// Opens a Markdown document shipped in the app's resources.
     static func openBundled(_ name: String) {

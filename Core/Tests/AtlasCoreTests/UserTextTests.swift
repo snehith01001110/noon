@@ -23,3 +23,22 @@ import Testing
     #expect(ArchitectureCoverageText.analyzer("future_adapter") == "future_adapter")
     #expect(ArchitectureCoverageText.status(.supported) == "no gaps found" && ArchitectureCoverageText.status(.unsupported) == "not analyzed")
 }
+
+@Test func firstRunAndPaneErrorsReadPlainly() {
+    #expect(AtlasIssue("Git: fatal: not a git repository (or any of the parent directories): .git").message.contains("isn’t a Git repository"))
+    #expect(AtlasIssue("project needs an initial Git commit: Git: fatal: Needed a single revision").message.contains("no commits yet"))
+    #expect(AtlasIssue("Repository inspection 'session.changes' timed out; waiting for its response. Terminal controls remain available.").message.contains("taking longer than expected"))
+    #expect(AtlasIssue("Runtime is disconnected. Click Reconnect.").message.contains("Click Reconnect"))
+    #expect(ArchitectureMapStatus.readFailed("Runtime is disconnected. Click Reconnect.").message == "Couldn’t refresh the map: Atlas lost its connection to its task service. Showing the last map.")
+    // The runtime's real timeout strings get neutral advice wherever they appear.
+    let gitTimeout = AtlasIssue("Git inspection timed out; refresh to try again").message
+    #expect(gitTimeout.contains("Reading the repository took too long") && !gitTimeout.contains("map"))
+    let evidence = AtlasIssue("Repository inspection 'project.architecture.evidence' timed out; waiting for its response. Terminal controls remain available.").message
+    #expect(evidence.contains("Reading the repository") && !evidence.contains("changes"))
+    // A broken task workspace isn't the add-a-folder case.
+    let broken = "Git: fatal: not a git repository: /w/.git/worktrees/x"
+    #expect(AtlasIssue(broken).message == broken)
+    #expect(WorkspaceInspectionText.kind(.materialized) == "Needs reconciling" && WorkspaceInspectionText.kind(.retained) == "Verified")
+    #expect(ArchitectureCoverageText.contextKind(.compose) == "Docker Compose")
+    #expect(ArchitectureProjection.kindLabel(.sourceGroup) == "Folder")
+}

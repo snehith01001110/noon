@@ -164,7 +164,7 @@ final class ArchitectureMapController: ObservableObject {
             let id = "\(projectID)|e|\(item.entityID)"
             targets[id] = item.entityID
             return ArchitectureOutlineRow(id: id, entityID: item.entityID, title: item.name,
-                                          detail: item.kind.rawValue.replacingOccurrences(of: "_", with: " "), children: all.isEmpty ? nil : all)
+                                          detail: ArchitectureProjection.kindLabel(item.kind), children: all.isEmpty ? nil : all)
         }
         let rows = (outline.roots + outline.unplaced).map { row($0, depth: 0) }
         return (rows, targets)

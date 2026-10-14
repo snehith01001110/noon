@@ -78,6 +78,9 @@ struct ContentView: View {
             mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
+        // A task started from New Task (More Options…) with the composer's prompt clears it,
+        // so Return can't start the same task twice.
+        .onChange(of: store.startedTask) { _, started in if quickPrompt == started.title { quickPrompt = "" } }
         .onChange(of: Set(realProjects.map { $0.id.uuidString.lowercased() })) { _, projects in
             if let id = agentProjectID, !projects.contains(id) { agentProjectID = nil }
         }
@@ -86,7 +89,7 @@ struct ContentView: View {
         }
         .alert("Couldn’t complete the request", isPresented: Binding(get: { store.runtimeError != nil && !store.showNewTask && launchDraft == nil }, set: { if !$0 { store.runtimeError = nil } })) {
             Button("OK") { store.runtimeError = nil }
-            Button("Copy details") {
+            Button("Copy Details") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(store.runtimeError ?? "", forType: .string)
                 store.runtimeError = nil
@@ -122,7 +125,7 @@ struct ContentView: View {
             }.labelsHidden().frame(maxWidth: 230)
         }
         ToolbarItem(placement: .principal) {
-            Button { showSearch = true } label: { Label("Find in workspace", systemImage: "magnifyingglass") }
+            Button { showSearch = true } label: { Label("Find in Workspace", systemImage: "magnifyingglass") }
                 .labelStyle(.titleAndIcon)
                 .help("Find systems, connections and tasks (⌘F)")
         }
@@ -237,7 +240,7 @@ struct ContentView: View {
                                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(9).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .contextMenu {
-                                    Button("Remove draft", role: .destructive) { store.removeDraft(draft.id) }
+                                    Button("Remove Draft", role: .destructive) { store.removeDraft(draft.id) }
                                         .disabled(!store.runtimeReady || store.busy)
                                 }
                         }
@@ -308,7 +311,7 @@ struct ContentView: View {
                 Image(systemName: "xmark").font(.system(size: 10)).frame(width: 28, height: 32).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).disabled(store.busy || !store.runtimeReady)
                 .accessibilityLabel("Remove \(session.title)")
-                .help(session.state.isActive ? "Stop and Remove Task…" : "Remove Task")
+                .help(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…")
         }
         .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contextMenu {
@@ -317,7 +320,7 @@ struct ContentView: View {
             Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
             if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: session.id) } }
             Divider()
-            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
+            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { store.removeSession(session) }
                 .disabled(store.busy || !store.runtimeReady)
         }
     }
@@ -331,7 +334,10 @@ struct ContentView: View {
     /// The project whose map Back applies to, as the canvas decides it.
     private var mapProjectForBack: String? {
         if case .project(let id) = store.workspace.state.canvasScope { return id }
-        return store.workspace.state.selection.mapProjectID
+        if let id = store.workspace.state.selection.mapProjectID { return id }
+        // All projects with nothing selected: the one project that can go back.
+        let back = store.architectureMap.navigation.filter { $0.value.canGoBack }.map(\.key)
+        return back.count == 1 ? back[0] : nil
     }
     private var canSendQuickTask: Bool {
         quickProjectID != nil && !quickPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -454,10 +460,6 @@ struct ContentView: View {
                                         .accessibilityAddTraits(selected ? .isSelected : []).help(card.basis.isEmpty ? card.title : card.basis)
                                 }
                             }
-                            if store.inspections.attributions[id]?.unmatchedFilesBySession.values.contains(where: { !$0.isEmpty }) == true {
-                                Button("Workspace-only changes") { store.workspace.select(.area(projectID: id, areaID: "workspace-only")) }
-                                    .buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.blue).padding(.leading, 24)
-                            }
                         }
                     }
                 }.font(.system(size: 13)).padding(.horizontal, 12)
@@ -482,15 +484,15 @@ struct ContentView: View {
         Button("Reveal in Finder", systemImage: "folder") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
         }
-        Button("Copy path", systemImage: "doc.on.doc") {
+        Button("Copy Path", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(project.path, forType: .string)
         }
         Divider()
         Menu("Map", systemImage: "square.grid.2x2") {
-            Button(collapsed.contains(id) ? "Expand on map" : "Collapse on map") {
+            Button(collapsed.contains(id) ? "Expand on Map" : "Collapse on Map") {
                 if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
             }
-            Button("Refresh map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
+            Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
                 .disabled(!store.runtimeReady)
         }
         Divider()
@@ -618,7 +620,7 @@ struct WorkspaceSearchView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack { Text("Find in workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
+            HStack { Text("Find in Workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
             TextField("Search systems, connections or tasks", text: $query).textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
                 .onKeyPress(.downArrow) { moveSelection(1); return .handled }

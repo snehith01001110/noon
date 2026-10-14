@@ -173,10 +173,15 @@ struct WorkspaceCanvasView: View {
                     let origin = viewport.viewPoint(from: block.frame.origin)
                     if origin.x < geometry.size.width, origin.y < geometry.size.height,
                        origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, origin.y + 44 > 0 {
+                        // As wide as the block, within the canvas's remaining width; narrow headers
+                        // use a compact lens control so the project name and ⓘ stay visible.
+                        let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
+                                              // From the canvas, not the pan offset, so dragging doesn't flip it.
+                                              compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 480,
                                               showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() })
-                            .frame(width: max(360, min(block.frame.size.width * viewport.scale, 760)), alignment: .leading)
+                            .frame(width: headerWidth, alignment: .leading)
                             .offset(x: max(8, origin.x), y: origin.y)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
                                 ArchitectureCoverageView(projectID: block.projectID)
@@ -220,6 +225,7 @@ struct WorkspaceCanvasView: View {
             .clipped()
             .onChange(of: store.mapBackRequest) { _, _ in back() }
             .onChange(of: store.mapFitRequest) { _, _ in fit() }
+            .onChange(of: store.mapNavigatedRequest) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
@@ -379,7 +385,13 @@ struct WorkspaceCanvasView: View {
 
     private func back() {
         let project: String?
-        if case .project(let id) = scope { project = id } else { project = store.workspace.state.selection.mapProjectID }
+        if case .project(let id) = scope { project = id }
+        else if let id = store.workspace.state.selection.mapProjectID { project = id }
+        else {
+            // All projects with nothing selected: the one project that can go back.
+            let back = map.navigation.filter { $0.value.canGoBack }.map(\.key)
+            project = back.count == 1 ? back[0] : nil
+        }
         guard let project, map.navigation[project]?.canGoBack == true else { return }
         navigated()
         map.back(projectID: project)
