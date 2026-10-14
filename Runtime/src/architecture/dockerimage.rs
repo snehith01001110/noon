@@ -180,6 +180,8 @@ impl<'k> Packages<'k> {
 
 /// Files `.dockerignore` checks per package, and distinct copy sources per image.
 const MAX_CHECKED_FILES: usize = 64;
+/// Entries walked looking for those files (others' included).
+const MAX_VISITED_FILES: usize = 4_096;
 const MAX_SOURCES: usize = 4_096;
 
 /// The leading words of a command that name what runs: the program, and a
@@ -196,10 +198,16 @@ fn program(words: &[String]) -> String {
     let mut out: Vec<&str> = Vec::new();
     if let Some(first) = words.first().filter(|w| plain(w)) {
         out.push(first);
-        if let Some(second) = words
-            .get(1)
-            .filter(|w| plain(w) && (w.contains('.') || w.contains('/')))
-        {
+        // A path, or a script by its extension: never another value.
+        let script = |w: &str| {
+            w.contains('/')
+                || [
+                    ".js", ".mjs", ".cjs", ".ts", ".py", ".rb", ".sh", ".jar", ".php", ".pl",
+                ]
+                .iter()
+                .any(|e| w.ends_with(e))
+        };
+        if let Some(second) = words.get(1).filter(|w| plain(w) && script(w)) {
             out.push(second);
         }
     }
@@ -351,11 +359,17 @@ pub fn declarations(
                 let start = inventory
                     .entries
                     .partition_point(|e| e.path.as_slice() < under);
+                // Every entry visited counts, a nested package's too.
+                let mut visited = 0;
                 let mut checked = 0;
                 for entry in inventory.entries[start..]
                     .iter()
                     .take_while(|e| e.path.as_slice() == under || e.path.starts_with(&prefix))
                 {
+                    visited += 1;
+                    if visited > MAX_VISITED_FILES {
+                        return false;
+                    }
                     if !belongs(&entry.path) {
                         continue;
                     }
@@ -897,6 +911,10 @@ mod tests {
             (
                 "CMD [\"node\", \"server.js\", \"--key=abc\"]",
                 "Docker image · runs node server.js",
+            ),
+            (
+                "CMD [\"mysqld\", \"p4ss.w0rd\"]",
+                "Docker image · runs mysqld",
             ),
             // An ENTRYPOINT resets the CMD inherited from a base stage.
             (

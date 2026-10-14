@@ -219,6 +219,23 @@ All are repaired.
 - a Compose build whose path uses `${…}` may reappear as a standalone image;
 - extra contexts count toward the context limit, as other adapters' do.
 
+**Final confirmation: PASS.**
+- **The probes:** the reviewer reran every original probe on a fresh release
+  runtime. Twelve hostile function scripts map in 6.6 s, and the hostile
+  Dockerfiles in 1.23 s; both had timed out.
+- **The majors:** none of the false-link shapes publishes a link.
+- **Regressions:** none. paloma-data keeps its three relations, and
+  Kubernetes drops its test images.
+
+Two of its new minor notes are applied:
+- `survives()` counts every entry it visits (4,096 at most), a nested
+  package's too;
+- a second command word is kept only when it is a path or a script by its
+  extension, so `mysqld p4ss.w0rd` reads "runs mysqld".
+
+Left as noted, both under-claims rather than false links: a computed options
+key, and `sql.options = …` or `import { sql as other }` making `sql` unknown.
+
 ## Not done
 
 - **User acceptance (pending):** paloma-data's three cards, Supabase's inside,
