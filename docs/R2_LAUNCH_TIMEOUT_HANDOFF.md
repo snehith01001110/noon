@@ -13,8 +13,8 @@ inspection, map, activity and workspace requests already did (R2 `2d6b37a`).
   click cannot start a second agent.
 - **Bounds:** at most two launches are pending at once. A launch counts
   toward the client's 32-request bound.
-- **A dead runtime** is still detected: an actual exit disconnects, and the
-  app's other requests keep their fatal timeouts.
+- **A dead runtime** is still detected: an actual exit disconnects at once,
+  and a hung runtime disconnects after 120 s without answering a poll.
 
 ## Diagnosis of the October 12 GUI timeout (bounded)
 
@@ -42,4 +42,39 @@ inspection, map, activity and workspace requests already did (R2 `2d6b37a`).
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `67d51f0` found the client bookkeeping correct and
+two majors, both repaired:
+
+1. **The 1 s snapshot poll still stopped the runtime.** The runtime answers
+   one request at a time, so a late launch meant the next `snapshot` poll (and
+   each open terminal's 100 ms `session.output` poll) hit its fatal timeout
+   about a second later.
+   - **Now:** `snapshot` and per-session `session.output` are polled reads,
+     with a local timeout (`local_timeout`).
+   - A new poll of the same key is refused (`pending`) only while a timed-out
+     one still awaits its late reply, so polls cannot pile up.
+   - The store's poll loop, `perform`'s refresh and the terminal's output loop
+     treat these as "not answered yet": they skip a tick instead of declaring
+     the runtime dead or the terminal failed.
+   - **The watchdog:** a poll unanswered for 120 s (`unresponsiveAfter`) means
+     the runtime has hung. Only then does the client disconnect, with that
+     reason. An actual exit still disconnects at once.
+2. **"Run with Claude" could still start a second agent,** because each click
+   minted new draft and session IDs.
+   - **Now:** `runClaudeTask` keeps the IDs per submission (project, prompt,
+     scope, context) until it starts or definitively fails. A repeat while it
+     is pending is refused by the client. After the late reply, the runtime
+     returns the existing session, so a retry opens it.
+3. **The non-blocking note:** a launch error that arrives after the local
+   timeout is now reported ("The task couldn’t start: …"), and the timeout
+   message says Atlas will explain if the task can't start.
+
+**New tests,** against a fake runtime that answers strictly in order:
+- a slow launch with polls queued behind it stays connected;
+- a repeat poll is refused;
+- an unanswered poll past the watchdog disconnects;
+- a late launch error is reported.
+
+**After:** Core 214; Terminal 25; the private Debug build succeeds.
+
+CONFIRMATION_PENDING

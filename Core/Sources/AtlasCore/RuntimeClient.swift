@@ -56,6 +56,25 @@ public final class RuntimeClient: @unchecked Sendable {
     // until the reply; it never stops the runtime and every other session with it.
     // Keyed by draft (or session) so a repeated click cannot start a second agent.
     private var launchRequests: [String: String] = [:]
+    // Polled reads (the session list, each terminal's output): a local timeout,
+    // and no new poll of a key while a timed-out one still awaits its late reply,
+    // so polls cannot pile up behind a busy runtime. A poll unanswered for
+    // `unresponsiveAfter` means the runtime has hung, and only that disconnects.
+    private var pollRequests: [String: (key: String, sent: Date)] = [:]
+    var unresponsiveAfter: TimeInterval = 120
+    private var lateLaunchFailure: (@Sendable (String) -> Void)?
+
+    /// Errors a caller should treat as "not answered yet" rather than as failures:
+    /// a local timeout, or a poll refused while an earlier one is outstanding.
+    public static func isAwaitingReply(_ error: any Error) -> Bool {
+        guard let failure = error as? RuntimeFailure else { return false }
+        return failure.code == "local_timeout" || failure.code == "pending"
+    }
+
+    /// Receives the error of a launch that answers after its local timeout.
+    public func onLateLaunchFailure(_ handler: @escaping @Sendable (String) -> Void) {
+        queue.async { [self] in lateLaunchFailure = handler }
+    }
 
     public init(executable: URL, dataDirectory: URL) throws {
         process.executableURL = executable
@@ -109,8 +128,12 @@ public final class RuntimeClient: @unchecked Sendable {
                 workspaceRequestSessions.removeValue(forKey: response.id)
                 inspectionRequests.removeValue(forKey: response.id)
                 architectureRequests.removeValue(forKey: response.id)
-                launchRequests.removeValue(forKey: response.id)
-                guard let continuation = pending.removeValue(forKey: response.id) else { continue }
+                let launch = launchRequests.removeValue(forKey: response.id) != nil
+                pollRequests.removeValue(forKey: response.id)
+                guard let continuation = pending.removeValue(forKey: response.id) else {
+                    if launch, let error = response.error { lateLaunchFailure?(error.message) }
+                    continue
+                }
                 if let error = response.error { continuation.resume(throwing: RuntimeFailure(error.message, code: error.code)) }
                 else if let result = response.result { continuation.resume(returning: result) }
                 else { continuation.resume(throwing: RuntimeFailure("Runtime returned an empty response")) }
@@ -127,6 +150,7 @@ public final class RuntimeClient: @unchecked Sendable {
         inspectionRequests.removeAll()
         architectureRequests.removeAll()
         launchRequests.removeAll()
+        pollRequests.removeAll()
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
         cleanupPreviewAvailable = false
         cleanupAvailable = false
@@ -142,7 +166,8 @@ public final class RuntimeClient: @unchecked Sendable {
         let admittedInspection = Self.inspectionMethods.contains(method)
         let admittedArchitecture = Self.architectureMethods.contains(method)
         let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
-        if admittedWorkspace || admittedInspection || admittedArchitecture || launchKey != nil, (!timeout.isFinite || timeout <= 0) {
+        let pollKey = method == "snapshot" ? method : method == "session.output" ? "\(method):\(params["id"].string ?? "")" : nil
+        if admittedWorkspace || admittedInspection || admittedArchitecture || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
@@ -178,9 +203,16 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("Two repository inspections are still pending. Terminal controls remain available.")); return
                     }
                 }
+                if let pollKey, let late = pollRequests.first(where: { pending[$0.key] == nil && $0.value.key == pollKey })?.value {
+                    if Date().timeIntervalSince(late.sent) > unresponsiveAfter {
+                        fail(RuntimeFailure("The runtime hasn’t responded for \(Int(unresponsiveAfter)) seconds. Connection closed; workspaces retained."))
+                        continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Restart Atlas to reconnect.")); return
+                    }
+                    continuation.resume(throwing: RuntimeFailure("The previous '\(method)' request is still waiting for the runtime.", code: "pending")); return
+                }
                 if let launchKey {
                     guard !launchRequests.values.contains(launchKey) else {
-                        continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Agents when ready.")); return
+                        continuation.resume(throwing: RuntimeFailure("This task is still starting. It will appear in Agents when ready.", code: "pending")); return
                     }
                     guard launchRequests.count < 2 else {
                         continuation.resume(throwing: RuntimeFailure("Two tasks are still starting. Wait for them before starting another; terminal controls remain available.")); return
@@ -216,13 +248,15 @@ public final class RuntimeClient: @unchecked Sendable {
                 let expiredInspection = inspectionRequests.keys.filter { pending[$0] == nil }.count
                 let expiredArchitecture = architectureRequests.keys.filter { pending[$0] == nil }.count
                 let expiredLaunch = launchRequests.keys.filter { pending[$0] == nil }.count
-                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection + expiredArchitecture + expiredLaunch < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                let expiredPoll = pollRequests.keys.filter { pending[$0] == nil }.count
+                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection + expiredArchitecture + expiredLaunch + expiredPoll < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
                 pending[id] = continuation
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
                 if admittedInspection, let inspection { inspectionRequests[id] = inspection }
                 if admittedArchitecture, let inspection { architectureRequests[id] = inspection }
                 if let launchKey { launchRequests[id] = launchKey }
+                if let pollKey { pollRequests[id] = (pollKey, Date()) }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
                     catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
@@ -234,7 +268,9 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if admittedInspection {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if launchKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Agents when ready; terminal controls remain available."))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Agents when ready, or Atlas will say why it couldn’t start.", code: "local_timeout"))
+                    } else if pollKey != nil {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))
                     } else if admittedArchitecture {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Architecture map request '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedWorkspace {

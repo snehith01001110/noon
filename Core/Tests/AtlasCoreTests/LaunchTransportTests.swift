@@ -82,3 +82,92 @@ private func start(_ draft: String) -> JSONValue {
         catch { #expect(error.localizedDescription.contains("disconnected")) }
     }
 }
+
+/// A fake runtime that answers strictly in order, like the real control loop:
+/// `session.start` takes `delay` seconds (and fails when asked); `hang` never ends.
+private func withSerialFixture(_ body: (RuntimeClient) async throws -> Void) async throws {
+    let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let executable = directory.appendingPathComponent("serial-runtime")
+    let script = #"""
+    #!/usr/bin/env python3
+    import json, os, sys, time
+    for line in sys.stdin:
+        request = json.loads(line)
+        method, params = request['method'], request.get('params') or {}
+        if method == 'session.start':
+            time.sleep(float(params.get('delay', 0)))
+            if params.get('fail'):
+                print(json.dumps({'version': 1, 'id': request['id'], 'error': {'code': 'operation_failed', 'message': 'choose an installed executable'}}), flush=True)
+                continue
+        if method == 'hang':
+            time.sleep(3600)
+        if method == 'exit':
+            break
+        print(json.dumps({'version': 1, 'id': request['id'], 'result': {'pid': os.getpid(), 'method': method}}), flush=True)
+        if method == 'shutdown':
+            break
+    """#
+    try Data((script + "\n").utf8).write(to: executable)
+    try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: executable.path)
+    let client = try RuntimeClient(executable: executable, dataDirectory: directory.appendingPathComponent("state"))
+    do {
+        try await body(client)
+        try? await client.shutdown()
+    } catch {
+        try? await client.shutdown()
+        throw error
+    }
+}
+
+@Test func aSlowLaunchOnABusyRuntimeLeavesPollingConnected() async throws {
+    try await withSerialFixture { client in
+        let before = try await client.request("ping")
+        let launch = Task { try await client.request("session.start", params: .object(["draft_id": .string("d"), "delay": .number(1.0)]), timeout: 0.3) }
+        try await Task.sleep(for: .milliseconds(100))
+        // The app's poll, queued behind the slow launch, times out locally.
+        do { _ = try await client.request("snapshot", timeout: 0.3); Issue.record("The poll should time out") }
+        catch { #expect(RuntimeClient.isAwaitingReply(error)) }
+        // The next poll is refused while that one awaits its late reply, without disconnecting.
+        do { _ = try await client.request("snapshot", timeout: 0.3); Issue.record("Polls piled up") }
+        catch { #expect((error as? RuntimeFailure)?.code == "pending") }
+        do { _ = try await launch.value; Issue.record("The launch should time out") }
+        catch { #expect(RuntimeClient.isAwaitingReply(error)) }
+        try await Task.sleep(for: .milliseconds(1100))
+        let after = try await client.request("snapshot")
+        #expect(after["pid"] == before["pid"])
+    }
+}
+
+@Test func aPollUnansweredPastTheWatchdogDisconnects() async throws {
+    try await withSerialFixture { client in
+        client.unresponsiveAfter = 0.4
+        let hung = Task { try? await client.request("hang", timeout: 60) }
+        defer { hung.cancel() }
+        try await Task.sleep(for: .milliseconds(100))
+        do { _ = try await client.request("snapshot", timeout: 0.1); Issue.record("The poll should time out") }
+        catch { #expect(RuntimeClient.isAwaitingReply(error)) }
+        try await Task.sleep(for: .milliseconds(500))
+        do { _ = try await client.request("snapshot", timeout: 0.1); Issue.record("A hung runtime stayed connected") }
+        catch { #expect(error.localizedDescription.contains("disconnected")) }
+        do { _ = try await client.request("ping"); Issue.record("A dead runtime accepted work") }
+        catch { #expect(error.localizedDescription.contains("disconnected")) }
+    }
+}
+
+@Test func aLaunchFailingAfterItsTimeoutIsReported() async throws {
+    try await withSerialFixture { client in
+        let reported = LaunchReport()
+        client.onLateLaunchFailure { message in Task { await reported.set(message) } }
+        do { _ = try await client.request("session.start", params: .object(["draft_id": .string("d"), "delay": .number(0.4), "fail": .bool(true)]), timeout: 0.1); Issue.record("The launch should time out") }
+        catch { #expect(RuntimeClient.isAwaitingReply(error)) }
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(await reported.message == "choose an installed executable")
+    }
+}
+
+private actor LaunchReport {
+    var message: String?
+    func set(_ value: String) { message = value }
+}

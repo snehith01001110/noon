@@ -205,8 +205,12 @@ final class AtlasStore: ObservableObject {
                 self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
                     capabilities: await client.workspaceRecoveryCapabilities())
                 self.workspaceRecovery.select(sessionID: self.workspace.state.selection.sessionID)
+                client.onLateLaunchFailure { message in
+                    Task { @MainActor in self.runtimeError = "The task couldn’t start: \(message)" }
+                }
                 while !Task.isCancelled && !self.shuttingDown {
-                    try await self.refresh()
+                    // A busy runtime answers late; skip this tick rather than giving up.
+                    do { try await self.refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
                     try await Task.sleep(for: .seconds(1))
                 }
             } catch is CancellationError { self.workspaceRecovery.disconnect() }
@@ -369,7 +373,10 @@ final class AtlasStore: ObservableObject {
         busy = true; runtimeError = nil
         Task {
             defer { busy = false }
-            do { try await operation(client); try await refresh() }
+            do { try await operation(client) }
+            catch { runtimeError = error.localizedDescription; return }
+            // The poll loop catches up when the runtime is busy.
+            do { try await refresh() } catch where RuntimeClient.isAwaitingReply(error) {}
             catch { runtimeError = error.localizedDescription }
         }
     }
@@ -449,9 +456,15 @@ final class AtlasStore: ObservableObject {
             try requestedContext?.validate(projectID: destination.uuidString.lowercased())
         } catch { runtimeError = error.localizedDescription; return }
         let projectID = destination.uuidString.lowercased()
-        let draftID = UUID().uuidString.lowercased()
-        let sessionID = UUID().uuidString.lowercased()
+        // The same submission keeps its IDs until it starts or definitively fails, so
+        // repeating it while a slow launch is pending cannot start a second agent: the
+        // client refuses it, and once the launch lands the runtime returns that session.
+        let submission = [projectID, title, Self.canonical(requestedScope), Self.canonical(requestedContext)].joined(separator: "\u{1F}")
+        let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
+        launchIDs[submission] = ids
+        let (draftID, sessionID) = ids
         perform { client in
+          do {
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
             let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: "Claude Code",
                                                    scope: requestedScope, context: requestedContext, client: client)
@@ -464,10 +477,23 @@ final class AtlasStore: ObservableObject {
             // The launch carries exactly what the draft saved.
             if let context = draft["requested_context"] { start["requested_context"] = context }
             let result = try await client.request("session.start", params: .object(start))
+            self.launchIDs[submission] = nil
             self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
+          } catch {
+            if !RuntimeClient.isAwaitingReply(error) { self.launchIDs[submission] = nil }
+            throw error
+          }
         }
+    }
+    /// Draft and session IDs per pending Claude submission (see `runClaudeTask`).
+    private var launchIDs: [String: (String, String)] = [:]
+    private static func canonical<T: Encodable>(_ value: T?) -> String {
+        guard let value else { return "" }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return (try? encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
     /// New architecture reads: publications go to the map; removed projects are
     /// forgotten. Each project is refreshed once per runtime connection (and again

@@ -138,7 +138,12 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             do {
                 while !Task.isCancelled {
                     let requestedAfterEnd = !state.isActive
-                    let page = try await transport.output(sessionID: sessionID, after: outputCursor)
+                    let page: OutputPage
+                    do { page = try await transport.output(sessionID: sessionID, after: outputCursor) }
+                    catch where RuntimeClient.isAwaitingReply(error) {
+                        // A busy runtime answers late; keep this terminal and poll again.
+                        try await Task.sleep(for: .seconds(1)); continue
+                    }
                     guard !Task.isCancelled, !disposed else { return }
                     if page.truncated {
                         let dropped = page.firstAvailable.map { $0 - 1 } ?? outputCursor
