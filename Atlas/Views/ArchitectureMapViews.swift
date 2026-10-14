@@ -409,7 +409,7 @@ struct ArchitectureOutlinePanel: View {
         store.workspace.select(.entity(projectID: target.projectID, entityID: target.entityID))
         if let card = map.laidOut[target.projectID]?.scene.cards.first(where: { $0.entityID == target.entityID }) {
             if !card.previews.isEmpty || !card.hidden.isEmpty {
-                map.enter(projectID: target.projectID, entityID: target.entityID)
+                map.open(projectID: target.projectID, entityID: target.entityID)
                 store.mapNavigatedRequest += 1
             }
         } else if map.reveal(projectID: target.projectID, entityID: target.entityID) {
@@ -526,7 +526,7 @@ struct ArchitectureInspector: View {
         }
         if map.laidOut[projectID]?.scene.cards.contains(where: { $0.entityID == details.entity.id }) == true, details.childCount > 0 {
             Button("Open \(details.entity.name)") {
-                map.enter(projectID: projectID, entityID: details.entity.id)
+                map.open(projectID: projectID, entityID: details.entity.id)
                 store.mapNavigatedRequest += 1
             }
         }

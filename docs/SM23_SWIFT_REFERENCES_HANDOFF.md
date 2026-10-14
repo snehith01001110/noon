@@ -87,9 +87,45 @@ Logs: `build/SM23/final.log` and `build/SM23/xcodebuild.log`.
 - **The rest:** the live suites, the legacy Swift graph suite, the projection
   and map checks, and the Debug build.
 
+## Review
+
+A light fresh review (`build/SM23/review.md`) found three majors and no
+false claims in the type references. All three are repaired:
+- **Credentials in remote-package IDs.** IDs were built from the raw URL, so
+  `https://user:TOKEN@…` reached the identifier, base64-encoded. They are now
+  built from the redacted URL (`remote_key`), with a test that the token never
+  appears.
+- **Xcode remote packages in every context's view.** They had no occurrence,
+  so they showed, unconnected, in a Compose or Kubernetes default view. They
+  now occur in each referencing project's Xcode context. The oracle case pins
+  it (`occurs_in`).
+- **The app's breadcrumb did nothing.** The one-card descent applied to every
+  `enter`, so clicking the app's crumb redirected to the folder already open.
+  It now applies only to opening a card (`ArchitectureMapController.open`:
+  double-click, Return, the Open button, the outline). Breadcrumbs and
+  `reveal` enter exactly.
+
+Its minor notes, also applied:
+- **A typical SwiftPM app was ignored whole.** The legacy manifest reader
+  rejected a `Package.swift` whose targets link products (`.product(…)`).
+  The map's same-module mode never uses dependencies, so it now reads those
+  targets leniently, with a new unit test.
+- **One URL in two manifests** keeps the first manifest's requirement as its
+  detail, the one its proof cites.
+- **The stale README** of `Tools/SwiftCompilerEvidence` now says the app
+  control is retired.
+
+Checks after the repairs:
+- Rust 318 + 1, Clippy and fmt clean;
+- the corpus oracles at SM23, 25 pass and 1 skipped, citations checked;
+- the legacy Swift graph suite;
+- the worker and determinism suites;
+- Core 234;
+- the map harness;
+- the Debug build.
+
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance:** the UI is the user's to accept (pending):
   - pixel-pane's overview and inside;
   - the ⓘ popover without the control.

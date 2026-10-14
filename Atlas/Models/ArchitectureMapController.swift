@@ -110,8 +110,12 @@ final class ArchitectureMapController: ObservableObject {
 
     // MARK: Navigation
 
-    /// Opens an entity; an inside holding one card opens that card's inside instead.
-    func enter(projectID: String, entityID: String) {
+    /// Enters exactly this entity's focus scene (breadcrumbs, reveal).
+    func enter(projectID: String, entityID: String) { navigate(projectID) { $0.enter(entityID) } }
+
+    /// Opens a card (double-click, Return, Open, the outline): an inside holding
+    /// one card opens that card's inside instead (SM23).
+    func open(projectID: String, entityID: String) {
         let target = projections[projectID].flatMap { projection in
             navigation[projectID].map { projection.enterTarget(entityID, request: $0.current) }
         } ?? entityID

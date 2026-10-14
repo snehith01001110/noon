@@ -448,6 +448,41 @@ mod tests {
     }
 
     #[test]
+    fn a_package_whose_targets_link_products_is_still_read() {
+        // `.product(…)` dependencies made the legacy manifest reader give up; the
+        // map never uses dependencies, so it reads the targets anyway.
+        let files: &[(&str, &str)] = &[
+            (
+                "Package.swift",
+                "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"P\", dependencies: [.package(url: \"https://example.invalid/Charts.git\", from: \"1.0.0\")], targets: [.executableTarget(name: \"App\", dependencies: [.product(name: \"Charts\", package: \"charts\")])])\n",
+            ),
+            ("Sources/App/Model/Item.swift", "struct Item {}\n"),
+            ("Sources/App/Views/Row.swift", "struct Row {\n    let item: Item\n}\n"),
+        ];
+        let known = [
+            group("structure:root", EntityKind::Repository, ""),
+            group("swiftpm:app", EntityKind::Component, "Sources/App"),
+            group(
+                "structure:model",
+                EntityKind::SourceGroup,
+                "Sources/App/Model",
+            ),
+            group(
+                "structure:views",
+                EntityKind::SourceGroup,
+                "Sources/App/Views",
+            ),
+        ];
+        let out = declarations(&inventory(files), ROOMY, &known);
+        let pairs: Vec<(&str, &str)> = out
+            .relations
+            .iter()
+            .map(|r| (r.source.as_str(), r.target.as_str()))
+            .collect();
+        assert_eq!(pairs, [("structure:views", "structure:model")]);
+    }
+
+    #[test]
     fn references_between_modules_are_left_to_the_manifests() {
         // Two SwiftPM targets, App depending on Core: a type App uses from Core is
         // resolved by the legacy graph, but the map keeps to one module.

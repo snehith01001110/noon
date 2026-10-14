@@ -197,7 +197,10 @@ fn strings(node: Node<'_>, source: &[u8]) -> Option<Vec<String>> {
         .map(|n| string(n, source))
         .collect()
 }
-fn package(raw: &[u8], root: Node<'_>, source: &[u8]) -> Option<Vec<Module>> {
+/// `lenient`: target dependencies that aren't plain names (`.product(…)`,
+/// `.target(name:)`) leave the manifest readable with no dependencies, for the
+/// map's same-module mode, which never uses them (SM23).
+fn package(raw: &[u8], root: Node<'_>, source: &[u8], lenient: bool) -> Option<Vec<Module>> {
     if children(root).iter().any(|n| {
         !matches!(
             n.kind(),
@@ -291,6 +294,7 @@ fn package(raw: &[u8], root: Node<'_>, source: &[u8]) -> Option<Vec<Module>> {
             key: name.clone(),
             name,
             dependencies: match a.get("dependencies") {
+                Some(n) if lenient => strings(*n, source).unwrap_or_default(),
                 Some(n) => strings(*n, source)?,
                 None => vec![],
             },
@@ -395,7 +399,13 @@ fn uncertain_names(source: &[u8], root: Node<'_>) -> Option<BTreeSet<String>> {
     }
     Some(names)
 }
-fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Result<Parsed> {
+fn parse(
+    raw: &[u8],
+    source: &[u8],
+    deadline: Instant,
+    file_time: Duration,
+    lenient: bool,
+) -> Result<Parsed> {
     if raw.ends_with(b".pbxproj") {
         return Ok(swift_modules::xcode(raw, source).unwrap_or_else(|_| {
             let mut p = Parsed::default();
@@ -575,7 +585,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> R
         p.references.retain(|r| !r.in_member_scope);
     }
     if manifest(raw) {
-        match package(raw, tree.root_node(), source) {
+        match package(raw, tree.root_node(), source, lenient) {
             Some(modules) if !p.unsafe_scope && basename(raw) == b"Package.swift" => {
                 p.modules = modules
             }
@@ -666,7 +676,7 @@ impl Analyzer {
         let p = if let Some(p) = retained {
             p
         } else if let Some(source) = source {
-            parse(raw, source, self.deadline, self.file_time)?
+            parse(raw, source, self.deadline, self.file_time, self.same_module)?
         } else {
             self.skipped.insert(raw.to_vec());
             self.diagnostic_at(raw, "swift_analysis_unavailable");
@@ -1070,6 +1080,7 @@ mod tests {
             b"struct Foo {}\n// let a: Decoy\nlet text = \"Foo\"\nlet a: Foo = Foo()\n",
             Instant::now() + Duration::from_secs(1),
             Duration::from_millis(100),
+            false,
         )
         .unwrap();
         assert_eq!(p.declarations.len(), 1);
@@ -1079,7 +1090,7 @@ mod tests {
     }
     #[test]
     fn static_package_target_paths_are_not_evaluated() {
-        let p=parse(b"Package.swift",b"import PackageDescription\nlet package = Package(name: \"Example\", targets: [.target(name: \"Store\"), .target(name: \"UI\", dependencies: [\"Store\"], path: \"Custom\")])",Instant::now()+Duration::from_secs(1),Duration::from_millis(100)).unwrap();
+        let p=parse(b"Package.swift",b"import PackageDescription\nlet package = Package(name: \"Example\", targets: [.target(name: \"Store\"), .target(name: \"UI\", dependencies: [\"Store\"], path: \"Custom\")])",Instant::now()+Duration::from_secs(1),Duration::from_millis(100),false).unwrap();
         assert_eq!(p.modules.len(), 2);
         assert_eq!(p.modules[0].roots, vec![b"Sources/Store".to_vec()]);
         assert_eq!(p.modules[1].roots, vec![b"Custom".to_vec()]);

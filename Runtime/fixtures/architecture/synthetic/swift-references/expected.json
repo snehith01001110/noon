@@ -6,7 +6,28 @@
   "corpus": null,
   "synthetic": "files.json",
   "scope": "full",
-  "contexts": [],
+  "contexts": [
+    {
+      "key": "demo_xcode",
+      "kind": "xcode",
+      "name": "Demo",
+      "inputs": [
+        "Demo/Demo.xcodeproj/project.pbxproj"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "Demo/Demo.xcodeproj/project.pbxproj",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "// !$*UTF8*$!"
+        }
+      ]
+    }
+  ],
   "entities": [
     {
       "key": "repo",
@@ -29,6 +50,9 @@
           ],
           "text": "\t\t\tname = App;"
         }
+      ],
+      "occurs_in": [
+        "demo_xcode"
       ]
     },
     {
@@ -87,7 +111,7 @@
       "kind": "external_endpoint",
       "name": "Sparkline",
       "ticket": "SM23",
-      "note": "XCRemoteSwiftPackageReference; detail \"Swift package \u00b7 up to next major from 2.0.0\", reference the URL.",
+      "note": "XCRemoteSwiftPackageReference; detail \"Swift package \u00b7 up to next major from 2.0.0\", reference the URL. It occurs in the Xcode project's context only, so other contexts' views don't show it.",
       "cite": [
         {
           "path": "Demo/Demo.xcodeproj/project.pbxproj",
@@ -97,6 +121,9 @@
           ],
           "text": "\t\t\trepositoryURL = \"https://github.com/example/Sparkline\";"
         }
+      ],
+      "occurs_in": [
+        "demo_xcode"
       ]
     },
     {

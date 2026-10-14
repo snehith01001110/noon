@@ -398,7 +398,7 @@ struct WorkspaceCanvasView: View {
     private func enter(_ project: String, _ entity: String) {
         store.mapKeyFocusRequest += 1
         navigated()
-        map.enter(projectID: project, entityID: entity)
+        map.open(projectID: project, entityID: entity)
         store.workspace.select(.entity(projectID: project, entityID: entity))
     }
 

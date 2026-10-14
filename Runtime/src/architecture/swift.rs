@@ -70,6 +70,12 @@ fn package_identity(url: &str) -> String {
         .to_ascii_lowercase()
 }
 
+/// The URL a remote package's ID is built from: redacted, so a token in the URL
+/// never reaches an identifier (IDs aren't redacted text).
+fn remote_key(url: &str) -> String {
+    super::text::redact(&super::text::sanitize_text(url.as_bytes(), 1024))
+}
+
 /// The display name of a remote package: the URL's last segment without `.git`.
 fn remote_name(url: &str) -> String {
     let last = url.trim_end_matches('/').rsplit('/').next().unwrap_or(url);
@@ -472,7 +478,11 @@ impl SwiftPm {
                 continue;
             }
             for remote in &m.remote {
-                let id = record_id("swiftpm", format!("package:{}", b64(remote.url.as_bytes())));
+                let id = record_id(
+                    "swiftpm",
+                    format!("package:{}", b64(remote_key(&remote.url).as_bytes())),
+                );
+                let existed = b.entity_ids.contains(&id);
                 if !b.entity(
                     "swiftpm",
                     id.clone(),
@@ -485,14 +495,18 @@ impl SwiftPm {
                 ) {
                     continue;
                 }
-                let detail = match &remote.requirement {
-                    Some(requirement) => format!("Swift package · {requirement}"),
-                    None => "Swift package".to_owned(),
-                };
-                b.detail(&id, &detail);
-                let reference = text(&remote.url, 256, "");
-                if !reference.is_empty() {
-                    b.update(&id, |e| e.reference = Some(reference));
+                // One URL in several manifests is one entity; the first manifest's
+                // requirement (the one its proof cites) is its detail.
+                if !existed {
+                    let detail = match &remote.requirement {
+                        Some(requirement) => format!("Swift package · {requirement}"),
+                        None => "Swift package".to_owned(),
+                    };
+                    b.detail(&id, &detail);
+                    let reference = text(&remote.url, 256, "");
+                    if !reference.is_empty() {
+                        b.update(&id, |e| e.reference = Some(reference));
+                    }
                 }
                 let identity = package_identity(&remote.url);
                 let mut linked = false;
@@ -877,7 +891,11 @@ impl Xcode {
                 let Some(url) = reference["repositoryURL"].as_str() else {
                     continue;
                 };
-                let id = record_id("xcode", format!("package:{}", b64(url.as_bytes())));
+                let id = record_id(
+                    "xcode",
+                    format!("package:{}", b64(remote_key(url).as_bytes())),
+                );
+                let existed = b.entity_ids.contains(&id);
                 if !b.entity(
                     "xcode",
                     id.clone(),
@@ -890,14 +908,18 @@ impl Xcode {
                 ) {
                     continue;
                 }
-                b.detail(
-                    &id,
-                    &format!("Swift package · {}", requirement(&reference["requirement"])),
-                );
-                let shown = text(url, 256, "");
-                if !shown.is_empty() {
-                    b.update(&id, |e| e.reference = Some(shown));
+                if !existed {
+                    b.detail(
+                        &id,
+                        &format!("Swift package · {}", requirement(&reference["requirement"])),
+                    );
+                    let shown = text(url, 256, "");
+                    if !shown.is_empty() {
+                        b.update(&id, |e| e.reference = Some(shown));
+                    }
                 }
+                // In the views of the projects that use it, not every context's.
+                b.occurrence(&id, &xcode_context(&project.path));
                 remote.insert(reference_id, id);
             }
             for target_id in project.targets() {
@@ -982,6 +1004,9 @@ mod remote_tests {
             remote_name("https://github.com/getsentry/sentry-cocoa"),
             "sentry-cocoa"
         );
+        // A token in the URL never reaches the identifier.
+        let key = remote_key("https://user:ghp_SECRETTOKEN123@github.com/org/Charts.git");
+        assert!(!key.contains("SECRETTOKEN"), "{key}");
         let words = |v: serde_json::Value| requirement(&v);
         assert_eq!(
             words(serde_json::json!({"kind": "exactVersion", "version": "2.14.2"})),
