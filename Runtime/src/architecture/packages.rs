@@ -33,6 +33,11 @@ pub struct Declarations {
     pub routes_partial: bool,
     /// Kubernetes workloads (SM16.1), for code-level adapters (SM16.2).
     pub workloads: Vec<WorkloadFact>,
+    /// Dockerfiles Compose services build (SM25): the rest are standalone images.
+    pub built_dockerfiles: std::collections::BTreeSet<Vec<u8>>,
+    /// Skaffold artifacts' build contexts (SM25): a Dockerfile directly in one is
+    /// Skaffold's, since a profile may select it.
+    pub image_dirs: std::collections::BTreeSet<Vec<u8>>,
     pub counts: BTreeMap<&'static str, (u64, u64)>,
 }
 

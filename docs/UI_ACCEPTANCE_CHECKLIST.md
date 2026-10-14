@@ -105,6 +105,11 @@ agents fix it and run the code checks, and you recheck.
   cover cards. A failing project still shows its Retry.
 - [ ] **Navigator:** expanding a project lists its systems, and choosing one
   focuses it.
+- [ ] **A data tool with Supabase** ([SM25](SM25_DOCKER_SUPABASE_HANDOFF.md)):
+  paloma-data's overview shows its Python package, its image (packaging the
+  package, labelled `/app/src`) and its Supabase project. Opening Supabase
+  shows six functions beside Postgres, and the inspector lists Postgres's
+  tables.
 - [ ] **A site with a Worker** ([SM24](SM24_WEB_DEPTH_HANDOFF.md)):
   tigermonkey's overview shows the site and its Worker
   (`tigermonkey-multiplayer`). The Worker's inside shows `GameRoom`, and the

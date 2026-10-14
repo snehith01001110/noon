@@ -230,6 +230,15 @@ Producers and oracles share these naming rules:
   package.json, or an `index.html` there loads a module script and the package
   declares no main/module/exports; such a root package owns the repository
   root.
+- **Standalone images (SM25):** a Dockerfile no Compose service builds is a
+  `dockerfile` context keyed by its path. Dockerfiles in a Skaffold artifact's
+  context, or under a hidden folder, are not. The image is an `application`
+  named by its literal `LABEL org.opencontainers.image.title`, or else its
+  folder (the repository's name at the root).
+- **Supabase (SM25):** the `supabase` context is keyed by `supabase/config.toml`
+  (or the `supabase` folder). The application is named by `project_id`, or
+  "Supabase". The datastore is named "Postgres", and the functions by their
+  folders.
 
 - **Context records:** `name` and `is_default` are informational; contexts
   match by `(kind, inputs, profiles)`. `is_default` is `true` only for a

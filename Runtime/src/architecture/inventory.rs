@@ -167,8 +167,22 @@ pub fn is_declaration(path: &[u8]) -> bool {
             && (lower.ends_with(b".json") || lower.ends_with(b".jsonc")))
         || lower.starts_with(b"dockerfile")
         || lower.ends_with(b".dockerfile")
+        // SM25: a Podman-style Dockerfile.
+        || lower == b"containerfile"
         || ((lower.starts_with(b"compose") || lower.starts_with(b"docker-compose"))
             && (lower.ends_with(b".yml") || lower.ends_with(b".yaml")))
+        || supabase_declaration(path)
+}
+
+/// SM25: a Supabase project's `config.toml` and its migrations, which declare
+/// its name and its tables.
+fn supabase_declaration(path: &[u8]) -> bool {
+    let parts: Vec<&[u8]> = path.split(|b| *b == b'/').collect();
+    match parts.as_slice() {
+        [.., b"supabase", b"config.toml"] => true,
+        [.., b"supabase", b"migrations", file] => file.ends_with(b".sql"),
+        _ => false,
+    }
 }
 
 /// Source code an adapter parses: web sources and JSON (`js_index`), Python,

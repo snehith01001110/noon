@@ -1078,7 +1078,9 @@ Entity fields:
   that are source files of an analyzed language or declaration files an adapter
   reads. The full tier carries the structure tier's counts. They order
   previews and give the basis line ("Folder · 46 source files"); the
-  `structure` adapter is version 2 from SM19.
+  `structure` adapter is version 2 from SM19. Version 4 (SM25) also counts a
+  Supabase project's `config.toml` and migrations, and `Containerfile`s, as
+  declaration files.
 
 **Relation** `{id, family, source, target, adapter, proof, evidence_count, context_id?, label?, protocol?, conditions}`
 
@@ -1096,7 +1098,7 @@ Direction and roles are frozen:
 | `routes` | router or `ingress` → destination | Proxy, ingress or Service-selector rule |
 | `configured_endpoint` | configured consumer → destination | An explicit address in a named context; not traffic |
 | `calls` | caller → callee interface | A resolved call site; existence, not reachability |
-| `reads` / `writes` | actor → store | An operation plus a proven receiver-to-store binding |
+| `reads` / `writes` | actor → store | An operation plus a proven receiver-to-store binding (first produced by `supabase`, SM25) |
 | `publishes` | producer → channel | |
 | `receives` | channel → consumer | |
 | `starts_after` | dependent → prerequisite | Deployment ordering only. A `depends_on` condition such as `service_healthy` goes in `label`, not `conditions`. |
@@ -1160,7 +1162,7 @@ location; claims live in proof steps.
 **Context** `{id, kind, name, adapter, inputs, is_default, profiles, parent_id?, instantiated_by?}`
 - `kind` is one of `compose`, `kubernetes`, `kustomize`, `skaffold`, `cargo`,
   `swiftpm`, `xcode`, `npm`, `python`, `go`, `dockerfile`, `traefik`,
-  `cloudflare` (SM24).
+  `cloudflare` (SM24), `supabase` (SM25).
 - `inputs` are paths in declared merge order: not sorted, unique, at most 64.
   For example, Compose's default context is the first of `compose.yaml`,
   `compose.yml`, `docker-compose.yml` and `docker-compose.yaml` (Compose's own
@@ -1547,6 +1549,102 @@ a folder to the code it uses are type references.
   declares `main`, `module` or `exports` (a library with a demo page stays a
   library).
 
+**Standalone Dockerfiles (SM25, adapter `docker_image`, full tier).** A
+Dockerfile that no Compose service builds is still an image.
+- **Which:** `Dockerfile`, `Dockerfile.<x>`, `<x>.Dockerfile` or
+  `Containerfile`.
+  - **Skipped:** one a Compose service builds (read or not), one directly in a
+    Skaffold artifact's build context (a profile may select it), and one under
+    `node_modules`, `vendor`, `third_party` or a hidden folder. Hidden folders
+    hold dev environments (`.devcontainer`, `.codesandbox`, `.github`).
+  - **The bound:** at most 256 images, with a note.
+- **The context:** each is a `dockerfile` context, named and keyed by its path.
+- **The image:** an `application` homed there.
+  - **Its name:** the built stage's (or its bases') literal `LABEL
+    org.opencontainers.image.title`, or else its folder (the repository's name
+    at the root).
+  - **Its detail:** "Docker image · runs <ENTRYPOINT CMD>", redacted.
+  - **Its reference:** the external base image.
+  - **What it owns:** the Dockerfile, plus each copied path that no package
+    owns (at most 64).
+- **Stages:** the stages the build reaches through `FROM` and `COPY --from` are
+  `component`s under the image, as for Compose builds. `COPY --from` between
+  them is `packages`, labelled with the image path. `RUN` gets a
+  `scripted_build_unresolved` note.
+- **Packaging:** the build context is the Dockerfile's folder (Docker's
+  default).
+  - **The link:** a stage's `COPY` from the context (not `ADD`, not a glob,
+    not excluded by `.dockerignore`) of a path a package owns, or that holds
+    packages, is `packages` from that stage (the built stage is the image) to
+    each such package.
+  - **Its label:** the image destination, preferring a copied folder over a
+    single file.
+  - **Its proof:** the `COPY` line.
+  - **The bound:** at most 64 packages per image, with a note.
+  - **Wording:** the ticket said `serves`, but PROTOCOL's `packages` ("packager
+    (image) → packaged item") is the family that means this.
+- **Not linked, with a note:** a `COPY` source that isn't in the repository
+  under the Dockerfile's folder. It may be built output (`dist/`) or come from
+  another context, so nothing is guessed.
+
+**Supabase (SM25, adapter `supabase`, full tier).**
+- **The project:** a `supabase` folder holding `config.toml`,
+  `functions/<name>/…` or `migrations/*.sql` (at most 16 projects).
+- **The context:** a `supabase` context, keyed by `config.toml` (or the folder
+  when there is none).
+- **The application:** "Supabase", or `config.toml`'s `project_id`. It owns the
+  folder, with detail "Supabase project · N edge functions · M migrations".
+- **Edge functions:** each `functions/<name>/` with an `index` script is a
+  `component` under the application, owning its folder. A name starting with
+  `_` or `.` is shared code, not a function. At most 256.
+- **The database:** with migrations, a `datastore` "Postgres" under the
+  application, owning `migrations/`.
+  - **Its detail:** the tables the migrations create, in file then statement
+    order, after `drop table` and `alter table … rename to`. Never included:
+    temporary tables, commented-out statements, and statements inside
+    dollar-quoted function bodies.
+  - **Views:** they count as part of the database, but aren't listed.
+  - **Names:** `public.` is dropped, and other schemas stay (`ingest.venues`).
+- **`reads`/`writes`:** from a function to the database, only through a proven
+  binding in the same script, and only for literal statements naming a table
+  or view the migrations create. The label lists the tables. The proof cites
+  up to 16 statements, and `evidence_count` counts all of them.
+  - **postgres.js (`npm:postgres`):** a tagged template whose tag is a client
+    created by the imported `postgres(…)` from
+    `Deno.env.get("SUPABASE_DB_URL")`. Supabase gives each function that URL
+    for its own database. The URL and the client may pass through:
+    - `const`s, or `let`s never reassigned;
+    - local functions whose every `return` gives them;
+    - parameters of a named, unexported function that every call fills with
+      them;
+    - `sql.begin` callbacks (a transaction) and `sql.reserve()`.
+
+    Names resolve by scope, so shadowing is respected. Patterns, `var`,
+    loop variables and anything assigned are not followed.
+  - **Statement tables:** `insert into`, `update` (not `do update` or
+    `for update`), `delete from`, `merge into` and `truncate` write. `from`,
+    `join` and `using` read, except a function call (`from jsonb_each(…)`),
+    `extract(… from …)` and `distinct from`. Common table expressions aren't
+    tables.
+  - **supabase-js:** `.from("table")` then `select` (read) or
+    `insert`/`upsert`/`update`/`delete` (write), on a client created by the
+    imported `createClient(Deno.env.get("SUPABASE_URL"), …)`. `storage.from`
+    is a bucket, not a table.
+  - **Not linked, with one note per function:** a statement with a computed
+    table, one naming no migration table, a tagged template on an unproven
+    client, `unsafe`, `file` and `rpc`, an unrecognized operation, an unread
+    script, and work past the bound. Test scripts (`*_test.ts`, `*.test.ts`)
+    are not read.
+- **The bounds:**
+  - 1 MiB and 200,000 syntax nodes per script;
+  - 2,000,000 resolution steps per script, and 50,000,000 per run;
+  - 20,000 SQL tokens per statement, and 2,000,000 per migration (with a
+    note);
+  - 2,048 tables.
+- **Declarations:** a Supabase project's `config.toml` and migrations are
+  declaration files (read first).
+- **Not mapped:** GitHub Actions and Cloud Run scripts.
+
 **Python imports (SM22, adapter `python_imports`, full tier).** The
 dependency lens's `imports` for Python, from the legacy graph's static
 resolution (`python_index`).
@@ -1896,7 +1994,7 @@ scene's `external_relations` and in the outline.
 
 **Adapter IDs** match `[a-z][a-z0-9_]{0,31}`. For example: `atlas`, `structure`,
 `compose`, `dockerfile`, `traefik`, `cargo`, `swiftpm`, `xcode`, `npm`, `python`,
-`fastapi`, `binding`, `catalog`, `cloudflare`.
+`fastapi`, `binding`, `catalog`, `cloudflare`, `docker_image`, `supabase`.
 - `relation`, `evidence`, `coverage` and `occurrence` are reserved.
 - `adapters` are sorted by `id`. Every record's `adapter` must be listed. `version`
   is 1–65,535.

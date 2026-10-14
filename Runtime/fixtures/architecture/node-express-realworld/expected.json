@@ -9,7 +9,28 @@
     "license": "MIT"
   },
   "scope": "full",
-  "contexts": [],
+  "contexts": [
+    {
+      "key": "docker_ctx",
+      "kind": "dockerfile",
+      "name": "Dockerfile",
+      "inputs": [
+        "Dockerfile"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "FROM docker.io/node:lts-alpine"
+        }
+      ]
+    }
+  ],
   "entities": [
     {
       "key": "repo",
@@ -297,6 +318,35 @@
             1
           ],
           "text": "import profileMapper from '../../app/routes/profile/profile.utils';"
+        }
+      ]
+    },
+    {
+      "key": "image",
+      "kind": "application",
+      "name": "node-express-realworld-example-app",
+      "context": "docker_ctx",
+      "occurs_in": [
+        "docker_ctx"
+      ],
+      "ticket": "SM25",
+      "note": "SM25: no Compose service or Skaffold artifact builds this Nx-generated Dockerfile, so it is an image in its own dockerfile context, named after the repository (it sits at the root). It runs `node api`.",
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            7,
+            7
+          ],
+          "text": "FROM docker.io/node:lts-alpine"
+        },
+        {
+          "path": "Dockerfile",
+          "lines": [
+            24,
+            24
+          ],
+          "text": "CMD [ \"node\", \"api\" ]"
         }
       ]
     }
@@ -781,6 +831,46 @@
             19
           ],
           "text": "app.use(express.static(__dirname + '/assets'));"
+        }
+      ]
+    },
+    {
+      "subject": "image",
+      "code": "scripted_build_unresolved",
+      "ticket": "SM25",
+      "note": "Its RUN steps are opaque.",
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            14,
+            14
+          ],
+          "text": "RUN addgroup --system api && \\"
+        },
+        {
+          "path": "Dockerfile",
+          "lines": [
+            22,
+            22
+          ],
+          "text": "RUN npm --prefix api --omit=dev -f install"
+        }
+      ]
+    },
+    {
+      "subject": "image",
+      "code": "unresolved_reference",
+      "ticket": "SM25",
+      "note": "COPY dist/api names build output that isn't in the repository, so no package is linked (and nothing is guessed about which package builds it).",
+      "cite": [
+        {
+          "path": "Dockerfile",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "COPY dist/api api"
         }
       ]
     }

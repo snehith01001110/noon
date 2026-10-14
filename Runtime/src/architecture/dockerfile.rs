@@ -66,6 +66,8 @@ pub struct Stage {
     /// The stage's last `CMD` and `ENTRYPOINT` words, as written.
     pub command: Option<Vec<String>>,
     pub entrypoint: Option<Vec<String>>,
+    /// The stage's last literal `LABEL org.opencontainers.image.title` (SM25).
+    pub title: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -347,6 +349,7 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     run_texts: Vec::new(),
                     command: None,
                     entrypoint: None,
+                    title: None,
                 });
             }
             "WORKDIR" => {
@@ -454,8 +457,31 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     }
                 }
             }
-            "LABEL" | "EXPOSE" | "USER" | "VOLUME" | "SHELL" | "STOPSIGNAL" | "HEALTHCHECK"
-            | "ONBUILD" | "MAINTAINER" => {}
+            "LABEL" => {
+                // `key=value` pairs, or the legacy `LABEL key value`.
+                let words = arguments(rest);
+                let pairs: Vec<(String, String)> = match words.first() {
+                    Some(first) if !first.contains('=') => {
+                        vec![(first.clone(), words[1..].join(" "))]
+                    }
+                    _ => words
+                        .iter()
+                        .filter_map(|w| w.split_once('='))
+                        .map(|(k, v)| (k.to_owned(), v.to_owned()))
+                        .collect(),
+                };
+                for (key, value) in pairs {
+                    if key == "org.opencontainers.image.title" {
+                        let value = value.trim();
+                        if !value.is_empty() && !value.contains('$') {
+                            file.stages.last_mut().expect("checked above").title =
+                                Some(value.to_owned());
+                        }
+                    }
+                }
+            }
+            "EXPOSE" | "USER" | "VOLUME" | "SHELL" | "STOPSIGNAL" | "HEALTHCHECK" | "ONBUILD"
+            | "MAINTAINER" => {}
             _ => file.unsupported.push(at),
         }
     }

@@ -616,6 +616,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                                 at: n.at,
                             })
                             .collect();
+                        r.b.out.image_dirs.insert(path.clone());
                         artifacts.insert(image.to_owned(), Artifact { dir: path, sites });
                     }
                 }

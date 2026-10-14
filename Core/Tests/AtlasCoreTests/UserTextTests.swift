@@ -22,6 +22,9 @@ import Testing
     #expect(ArchitectureCoverageText.analyzer("python_imports") == "Python imports")
     #expect(ArchitectureCoverageText.analyzer("swift_references") == "Swift type references")
     #expect(ArchitectureCoverageText.analyzer("go_grpc") == "Go gRPC calls")
+    #expect(ArchitectureCoverageText.analyzer("docker_image") == "Standalone Dockerfiles")
+    #expect(ArchitectureCoverageText.analyzer("supabase") == "Supabase")
+    #expect(ArchitectureCoverageText.contextKind(.supabase) == "Supabase project")
     #expect(ArchitectureCoverageText.analyzer("future_adapter") == "future_adapter")
     #expect(ArchitectureCoverageText.status(.supported) == "no gaps found" && ArchitectureCoverageText.status(.unsupported) == "not analyzed")
 }
