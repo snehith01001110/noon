@@ -58,7 +58,7 @@ coverage with a reason.
 | Limit | What happens |
 | --- | --- |
 | More than 50,000 files | No map is built. Atlas says the repository is too large to map, and keeps any earlier map. |
-| More than 25 MiB of text, or files over 1 MiB | Atlas reads build and deployment files first, then source code, then everything else. When files the map uses go unread, the map says **"Partial map"**, and Map coverage says how many. Unread images, fonts and data don't make a map partial. |
+| More than 25 MiB of text, or files over 1 MiB | Atlas reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. |
 | Files over 16 MiB | Identified by size only, not read. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. |
 | A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |
@@ -73,9 +73,9 @@ after files change, and Atlas stays responsive while it works.
 
 ## When a map is incomplete
 
-- **"Partial map":** some files the map uses weren't read because the
-  repository is over the size limit. Coverage gives the count and the reading
-  order.
+- **"Partial map":** some of your code wasn't read, either a file over 1 MiB
+  (named) or files past the 25 MiB Atlas reads in all. Coverage lists them
+  and gives the reading order.
 - **"Structure ready. Mapping supported connections…":** the folder structure
   is shown while connections are still being worked out.
 - **"Source structure ready. Connections for this stack aren't mapped

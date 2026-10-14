@@ -695,6 +695,7 @@ fn assemble(
     // counted apart (oversized ones have their own note).
     let (mut over_file, mut over_total, mut unread_other) = (0usize, 0usize, 0usize);
     let mut unread: Vec<(&[u8], bool)> = Vec::new();
+    let mut first_large: Option<&[u8]> = None;
     for entry in &inventory.entries {
         let inventory::Kind::Regular {
             size, oversized, ..
@@ -710,6 +711,7 @@ fn assemble(
             let large = oversized || size > limits.max_kept_file_bytes;
             if large {
                 over_file += 1;
+                first_large.get_or_insert(&entry.path);
             } else {
                 over_total += 1;
             }
@@ -727,12 +729,11 @@ fn assemble(
     let display = |path: &[u8]| String::from_utf8_lossy(path).into_owned();
     let mut partial = Vec::new();
     if over_file > 0 {
-        let first = unread
-            .iter()
-            .find(|(_, large)| *large)
-            .map(|(p, _)| display(p));
-        partial.push(match (over_file, first) {
-            (1, Some(path)) => format!("1 file over {per_file} MiB wasn't read ({path})."),
+        partial.push(match (over_file, first_large) {
+            (1, Some(path)) => format!(
+                "1 file over {per_file} MiB wasn't read ({}).",
+                display(path)
+            ),
             (n, _) => format!("{n} files over {per_file} MiB weren't read."),
         });
     }

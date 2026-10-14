@@ -28,7 +28,7 @@ guessed.
 | Limit | Value | Beyond it |
 | --- | --- | --- |
 | Files listed | 50,000, and 16 MiB per Git file listing (about 280-byte paths on average at the limit) | No map is built. The app says "This repository is too large to map: it has more than 50,000 files." An earlier map stays shown (job reason `too_many_files`). |
-| Text read | 1 MiB per file, 25 MiB in all: build and deployment files first, then source code, then everything else, each in path order | Unread files are counted. When any is a source, build or deployment file or YAML, the status line says **"Partial map"**. Images, fonts, data and lockfiles are only counted, under Map coverage (ⓘ). |
+| Text read | 1 MiB per file, 25 MiB in all: build and deployment files first, then source code, then everything else (minified, vendored and generated code last), each in path order | Unread files are counted. When any is the project's own source, build or deployment file or YAML, the status line says **"Partial map"** and why: "1 file over 1 MiB wasn't read (path)" or "N files weren't read because the analysis reads at most 25 MiB in all". Coverage names up to 16 of them. Images, fonts, data, lockfiles, and minified, vendored or generated code (by name, folder, `linguist-vendored`/`linguist-generated` or line length) are only counted, under Map coverage (ⓘ). |
 | Files hashed | 16 MiB per file | Identified by size only, with a note. |
 | Analysis time | 120 s per run | The run fails, and the previous map stays. |
 | Layout | 5 s per view, 15 s at 500 nodes or more | Atlas's built-in layout is used, and labelled "Basic layout". |
@@ -87,13 +87,18 @@ the way `build-layout-helper.sh` does).
 
 Checked against the real partial and failed states of the runs above:
 
-- **Over the text budget:** when unread files include ones the map uses, the
-  status line says "Partial map: this repository is over the map’s size
-  limit, so some files weren’t read. See Map coverage (ⓘ)." Coverage gives
-  the counts and the rule. For cal.com: "1565 source, manifest or YAML files
-  are not analyzed, so the map is partial", and "1968 other files are not
-  read; the map does not use their content (images, fonts, data or lockfiles,
-  for example)". Each note is followed by the reading rule.
+- **Over the text budget** (SM21 wording): when unread files include the
+  project's own code, the status line names the cause.
+  - **cal.com:** "Partial map: 1429 files weren't read because the analysis
+    reads at most 25 MiB in all. See Map coverage (ⓘ)."
+  - **Kubernetes:** "1 file over 1 MiB wasn't read
+    (pkg/apis/core/validation/validation_test.go). 16389 files weren't read
+    because the analysis reads at most 25 MiB in all." Its
+    `linguist-generated` files no longer count.
+  - **Coverage** lists up to 16 of the unread files, counts the other unread
+    files separately, and states the reading rule once.
+  - **Atlas:** its one vendored 1.5 MiB `elk.bundled.js` no longer makes it
+    partial.
 - **Unread assets only** (excalidraw's fonts, Online Boutique's screenshots):
   only the second note. The map is complete and says nothing more.
 - **Web sources** the budget left out now have a note counting them as outside

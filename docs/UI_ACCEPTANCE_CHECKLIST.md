@@ -95,8 +95,11 @@ agents fix it and run the code checks, and you recheck.
   focuses it.
 - [ ] **Compiler evidence:** attach and remove a Swift compiler export from
   the ⓘ popover.
-- [ ] **Large repository:** the "Partial map" line shows. Pan and zoom stay
-  smooth, and Atlas's CPU use is low at idle.
+- [ ] **Large repository:** the "Partial map" line shows, and says why (files
+  over 1 MiB, named, or past the 25 MiB in all). Pan and zoom stay smooth, and
+  Atlas's CPU use is low at idle. ([SM21](SM21_PARTIAL_MAP_HANDOFF.md))
+- [ ] **Atlas itself** maps without "Partial map": its vendored layout bundle
+  no longer counts. ([SM21](SM21_PARTIAL_MAP_HANDOFF.md))
 
 ## Workspace Cleanup — [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [R1](R1_CLEANUP_HANDOFF.md)
 

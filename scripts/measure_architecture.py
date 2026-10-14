@@ -94,8 +94,15 @@ def worker_run(repo, cache, output):
         if status.get('output'):
             data = (Path(output) / status['output']).read_bytes()
             body = json.loads(data.split(b'\n', 1)[1] if not data.lstrip().startswith(b'{"version"') and b'\n' in data else data)
-            unread = {n['code']: int(n['message'].split()[0]) for c in body.get('coverage', []) if c['adapter'] == 'structure'
-                      for n in c['notes'] if n['code'] in ('analysis_budget', 'unread_other')}
+            # SM21: the budget note may name two causes ("1 file over 1 MiB ... 3 files weren't read because ...").
+            unread = {}
+            for c in body.get('coverage', []):
+                if c['adapter'] != 'structure':
+                    continue
+                for n in c['notes']:
+                    if n['code'] in ('analysis_budget', 'unread_other'):
+                        found = [int(x) for x in re.findall(r'(\d+) (?:other )?files? ', n['message'])]
+                        unread[n['code']] = unread.get(n['code'], 0) + sum(found)
             entry.update(bytes=len(data), entities=len(body.get('entities', [])), relations=len(body.get('relations', [])),
                          unread_mapped=unread.get('analysis_budget', 0), unread_other=unread.get('unread_other', 0),
                          file=str(Path(output) / status['output']))

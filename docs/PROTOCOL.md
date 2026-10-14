@@ -898,6 +898,26 @@ included.
     (`ignore_rule_repository_local`, `excluded_input`, `oversized_input`,
     `analysis_budget` for unread files the map uses, and SM17's `unread_other`
     for other unread files), source groups and package declarations (SM06).
+  - **Unread files (SM21, `structure` version 3):**
+    - **Peripheral code:** minified, bundled, vendored and generated files never
+      make a map partial. That is files named `*.min.js`, `*.min.css`,
+      `*.bundled.js` or `*.bundle.js`; anything under a `vendor`,
+      `third_party` or `node_modules` folder; files the repository's own
+      attributes mark `linguist-vendored` or `linguist-generated`; and files
+      whose lines average over 1,000 bytes.
+      - The attributes are read with `git check-attr`. That uses the
+        repository's `.gitattributes` files and `info/attributes`, with
+        `core.attributesFile` and the system file disabled.
+      - These files are read last, are counted under `unread_other`, and are
+        part of the input fingerprint.
+    - **`analysis_budget`:** its message is the status-line sentence the app
+      shows after "Partial map:". It names one file over the per-file limit
+      ("1 file over 1 MiB wasn't read (path).") and counts the files past the
+      total ("N files weren't read because the analysis reads at most 25 MiB
+      in all."). Both sentences appear when both causes apply.
+    - **`unread_mapped_file`:** up to 16 notes, each with its `path` and the
+      cause.
+    - **`analysis_limits`:** states the reading rule once.
   - **Full tier (SM10.1):** after the structure line, the worker writes the full
     tier as `<output_dir>/.<generation>.<run_id>.full.pending` and prints its
     line. The full tier holds every structure record plus deployment declarations
