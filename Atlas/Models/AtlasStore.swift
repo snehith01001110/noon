@@ -138,39 +138,85 @@ final class AtlasStore: ObservableObject {
             self?.inspections.syncSelection()
             self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)
         }
+        connect(firstLaunch: true)
+    }
+
+    /// The data folder and runtime executable, resolved on the first launch.
+    private var runtimeLocation: (executable: URL, directory: URL)?
+    @Published private(set) var reconnecting = false
+
+    /// Starts the task service after it stopped (UI7). The runtime restores its own
+    /// projects, sessions and their history; nothing is stopped or created here,
+    /// and the window's layout and map stay as they are.
+    func reconnect() {
+        guard !runtimeReady, !shuttingDown, !reconnecting else { return }
+        reconnecting = true; runtimeError = nil
+        polling?.cancel()
+        let previous = client
+        workspaceRecovery.disconnect()
+        Task {
+            // A connection that is still open keeps its runtime and running agents:
+            // never stop them to reconnect. A closed one's process is already gone.
+            if let previous, await previous.isConnected() {
+                connect(firstLaunch: false, reusing: previous)
+            } else {
+                client = nil
+                terminalRegistry.dispose()
+                connect(firstLaunch: false)
+            }
+        }
+    }
+
+    private func connect(firstLaunch: Bool, reusing existing: RuntimeClient? = nil) {
         polling = Task { [weak self] in
             guard let self else { return }
             do {
-                guard let executable = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
-                    throw RuntimeFailure("Atlas is missing a part it needs to run tasks. Reinstall Atlas from the download.")
+                let executable: URL, directory: URL, importPreferences: Bool
+                if let location = runtimeLocation, !firstLaunch {
+                    (executable, directory, importPreferences) = (location.executable, location.directory, false)
+                } else {
+                    guard let bundled = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
+                        throw RuntimeFailure("Atlas is missing a part it needs to run tasks. Reinstall Atlas from the download.")
+                    }
+                    let configuration = try AtlasLaunchConfiguration.resolve(
+                        bundleIdentifier: Bundle.main.bundleIdentifier,
+                        environment: ProcessInfo.processInfo.environment,
+                        applicationSupportDirectory: {
+                            try FileManager.default.url(for: .applicationSupportDirectory,
+                                in: .userDomainMask, appropriateFor: nil, create: true)
+                        })
+                    (executable, directory, importPreferences) = (bundled, configuration.dataDirectory, configuration.importsLegacyPreferences)
+                    runtimeLocation = (bundled, directory)
+                    let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
+                        navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
+                        navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
+                        detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
+                    workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
+                    architectureMap.configure(dataDirectory: directory)
+                    if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
+                        selectedProjectID = projectID
+                    }
                 }
-                let configuration = try AtlasLaunchConfiguration.resolve(
-                    bundleIdentifier: Bundle.main.bundleIdentifier,
-                    environment: ProcessInfo.processInfo.environment,
-                    applicationSupportDirectory: {
-                        try FileManager.default.url(for: .applicationSupportDirectory,
-                            in: .userDomainMask, appropriateFor: nil, create: true)
-                    })
-                let directory = configuration.dataDirectory
-                let importPreferences = configuration.importsLegacyPreferences
-                let legacyPanes: WorkspacePresentationPreferences? = importPreferences ? .migrating(
-                    navigatorVisible: UserDefaults.standard.object(forKey: "atlas.navigator.visible") as? Bool,
-                    navigatorTab: UserDefaults.standard.string(forKey: "atlas.navigator.tab"),
-                    detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
-                workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
-                architectureMap.configure(dataDirectory: directory)
-                if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
-                    selectedProjectID = projectID
+                // After a stop, the previous process may take a moment to release the data folder.
+                var attempt = 0
+                var client: RuntimeClient! = existing
+                while client == nil {
+                    let candidate = try RuntimeClient(executable: executable, dataDirectory: directory)
+                    do { try await candidate.handshake(); client = candidate }
+                    catch {
+                        attempt += 1
+                        guard !firstLaunch, attempt < 4 else { throw error }
+                        try await Task.sleep(for: .seconds(1))
+                    }
                 }
-                let client = try RuntimeClient(executable: executable, dataDirectory: directory)
                 self.client = client
-                try await client.handshake()
                 try await self.loadTools(client)
                 do { if importPreferences { try await self.importLegacy(using: client) } }
                 catch { self.runtimeError = error.localizedDescription }
                 self.mergeAvailable = await client.supportsIntegrationMerge()
                 self.taskContextAvailable = await client.supportsTaskContext()
                 self.runtimeReady = true
+                self.reconnecting = false
                 self.autoMapped.removeAll()
                 self.inspections.start(client: client)
                 self.workspaceRecovery.connect(loader: RuntimeWorkspaceRecoveryLoader(client: client),
@@ -187,10 +233,12 @@ final class AtlasStore: ObservableObject {
             } catch is CancellationError { self.workspaceRecovery.disconnect() }
             catch {
                 self.workspaceRecovery.disconnect()
+                self.reconnecting = false
                 if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
             }
         }
     }
+
 
     var selectedProject: AtlasProject { projects.first { $0.id == selectedProjectID } ?? .demo }
     var projectDrafts: [TaskDraft] {

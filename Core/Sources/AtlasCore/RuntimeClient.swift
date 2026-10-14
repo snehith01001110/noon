@@ -413,6 +413,13 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: integrationPreflightAvailable) }
         }
     }
+    /// Whether the connection is still open. A closed one's process has been
+    /// terminated or has exited.
+    public func isConnected() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: !closed) }
+        }
+    }
     /// Apple's Git and the installed agents, checked again (UI2's Rescan). An older
     /// runtime reports the agents only.
     public func checkTools() async throws -> ToolsStatus? {

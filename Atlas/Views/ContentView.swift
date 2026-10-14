@@ -126,7 +126,11 @@ struct ContentView: View {
                 .help("Find areas, relationships and sessions (⌘F or ⌘P)")
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            if !store.runtimeReady { Label("Disconnected", systemImage: "exclamationmark.triangle").font(.caption).foregroundStyle(AtlasTheme.amber) }
+            if !store.runtimeReady {
+                Button { store.reconnect() } label: {
+                    Label(store.reconnecting ? "Reconnecting…" : "Reconnect", systemImage: "arrow.clockwise")
+                }.disabled(store.reconnecting).help("Atlas lost its task service. Reconnect starts it again; your tasks and files are kept.")
+            }
             Button { store.showAttention.toggle() } label: {
                 Label(store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge")
                     .foregroundStyle(store.attentionSessions.isEmpty ? AtlasTheme.muted : AtlasTheme.amber)

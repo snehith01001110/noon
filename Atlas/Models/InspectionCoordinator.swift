@@ -118,6 +118,8 @@ final class InspectionCoordinator: ObservableObject {
     }
 
     func start(client: RuntimeClient) {
+        // A reconnect replaces the previous connection's loop.
+        ticker?.cancel()
         self.client = client
         queue.configure(loader: RuntimeInspectionLoader(client: client, snapshots: architectureSnapshots))
         ticker = Task { [weak self] in
