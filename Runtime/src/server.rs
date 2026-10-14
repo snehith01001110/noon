@@ -105,7 +105,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -119,6 +119,7 @@ impl Server {
                 Ok(reply)
             }
             "providers" => Ok(json!(providers())),
+            "tools.check" => Ok(tools_check()),
             "project.architecture.refresh" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -1432,21 +1433,69 @@ fn executable(path: &Path) -> bool {
     path.metadata()
         .is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
 }
-fn providers() -> Vec<Value> {
+/// What Atlas needs from the Mac, checked without side effects: Apple's Git from
+/// the Command Line Tools, and the installed agents.
+fn tools_check() -> Value {
+    json!({"git": git_check(), "providers": providers()})
+}
+
+fn git_check() -> Value {
+    let deadline = || Instant::now() + Duration::from_secs(2);
+    // Without the Command Line Tools, `/usr/bin/git` is a shim that offers to
+    // install them; `xcode-select -p` reports the developer folder and never prompts.
+    if crate::codex::probe(Path::new("/usr/bin/xcode-select"), &["-p"], deadline()).is_none() {
+        return json!({"available": false, "reason": "command_line_tools_missing"});
+    }
+    match crate::codex::probe(Path::new("/usr/bin/git"), &["--version"], deadline()) {
+        Some(version) => json!({"available": true, "version": version.trim()}),
+        // For example, an Xcode whose license was never accepted.
+        None => json!({"available": false, "reason": "git_unusable"}),
+    }
+}
+
+/// Where agents are installed, beyond PATH: an app opened from Finder gets only
+/// the system PATH, so the usual per-user and package-manager folders are added.
+fn search_paths() -> Vec<PathBuf> {
     let mut paths: Vec<PathBuf> =
         std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
             .filter(|p| p.is_absolute())
             .collect();
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
-        paths.extend([home.join(".local/bin"), home.join(".cargo/bin")]);
+        paths.extend(
+            [".local/bin", ".cargo/bin", ".npm-global/bin", ".volta/bin", ".bun/bin"]
+                .map(|p| home.join(p)),
+        );
+        // nvm keeps one folder per Node version; the newest first.
+        let mut versions: Vec<(Vec<u64>, PathBuf)> = std::fs::read_dir(home.join(".nvm/versions/node"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| {
+                let name = entry.file_name().into_string().ok()?;
+                let number = name
+                    .strip_prefix('v')?
+                    .split('.')
+                    .map(|part| part.parse().ok())
+                    .collect::<Option<Vec<u64>>>()?;
+                Some((number, entry.path().join("bin")))
+            })
+            .collect();
+        versions.sort_by(|a, b| b.0.cmp(&a.0));
+        paths.extend(versions.into_iter().take(16).map(|(_, path)| path));
     }
     paths.extend([
         PathBuf::from("/opt/homebrew/bin"),
         PathBuf::from("/usr/local/bin"),
+        PathBuf::from("/opt/local/bin"),
         PathBuf::from("/usr/bin"),
         PathBuf::from("/bin"),
     ]);
+    paths
+}
+
+fn providers() -> Vec<Value> {
+    let paths = search_paths();
     [("Claude Code","claude"),("Codex","codex"),("Gemini CLI","gemini"),("OpenCode","opencode"),("Shell","zsh")].iter().map(|(name,bin)|{
         let path=paths.iter().map(|p|p.join(bin)).find(|p|executable(p));
         let codex = *name == "Codex" && path.as_ref().is_some_and(|p| crate::codex::supported(p));
