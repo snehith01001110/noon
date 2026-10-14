@@ -292,10 +292,15 @@ impl GitReader {
     /// The NUL-terminated `paths` that `linguist-vendored` or `linguist-generated`
     /// marks (set or `true`), from the repository's own attributes only: its
     /// `.gitattributes` files and `info/attributes`, never the global or system
-    /// file. Truncated output (over `limit`) is an error.
-    pub fn linguist_marked(&self, paths: Vec<u8>, limit: usize) -> Result<BTreeSet<Vec<u8>>> {
+    /// file. `None` when the reply can't be read (over `limit`, or not one
+    /// record per path and attribute); Git failing to run is an error.
+    pub fn linguist_marked(
+        &self,
+        paths: Vec<u8>,
+        limit: usize,
+    ) -> Result<Option<BTreeSet<Vec<u8>>>> {
         if paths.is_empty() {
-            return Ok(BTreeSet::new());
+            return Ok(Some(BTreeSet::new()));
         }
         let reader = GitReader {
             root: self.root.clone(),
@@ -335,18 +340,18 @@ impl GitReader {
             None => Vec::new(),
         };
         if truncated || fields.len() != asked * 6 {
-            bail!("Incomplete Git attribute response");
+            return Ok(None);
         }
         let mut marked = BTreeSet::new();
         for record in fields.chunks_exact(3) {
             if record[1] != b"linguist-vendored" && record[1] != b"linguist-generated" {
-                bail!("Mismatched Git attribute response");
+                return Ok(None);
             }
             if record[2] == b"set" || record[2] == b"true" {
                 marked.insert(record[0].to_vec());
             }
         }
-        Ok(marked)
+        Ok(Some(marked))
     }
     pub fn status_bytes(&self, args: &[&str], limit: usize) -> Result<(bool, Vec<u8>, bool)> {
         let (code, (bytes, truncated)) =

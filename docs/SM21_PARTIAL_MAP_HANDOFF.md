@@ -99,10 +99,13 @@ A light fresh review (`build/SM21/review.md`) found no blockers or majors.
     `/.yarn/**` vendored.
   - Kubernetes excludes 1,375 files by attribute and 4,445 by folder.
   - `check-attr` takes 0.07 s on Kubernetes and handles odd paths exactly.
-- **Its minor notes, applied:**
+- **Its minor notes, applied** (confirmation PASS):
   - a global `attr.tree` is neutralized;
-  - a reply over the limit (hostile attribute values) now degrades, with an
-    `attributes_unread` note, instead of failing every run;
+  - a reply over the limit or malformed (hostile attribute values) now
+    degrades, with an `attributes_unread` note, instead of failing every run.
+    Git failing to run, such as its 5 s per-command limit, still fails the
+    capture, so the result doesn't depend on timing. That was the
+    confirmation's one minor note, applied;
   - counts have thousands separators;
   - the docs say long-line files are found only while hashing.
 - **Its minor notes, left as they are:** Linguist's broader value rules, the

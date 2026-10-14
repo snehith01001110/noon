@@ -486,13 +486,14 @@ pub fn capture(
     }
     // Attributes refine the classification; a reply that can't be read (hostile
     // values over the limit, for example) leaves it to names, folders and line
-    // length rather than failing the map.
-    let attributes_unread = match git.linguist_marked(ask, ATTRIBUTE_LIMIT) {
-        Ok(marked) => {
+    // length rather than failing the map. Git failing to run (a timeout) still
+    // fails the capture, so the result never depends on timing.
+    let attributes_unread = match git.linguist_marked(ask, ATTRIBUTE_LIMIT)? {
+        Some(marked) => {
             peripheral.extend(marked);
             false
         }
-        Err(_) => true,
+        None => true,
     };
 
     // Decide which files adapters receive, by size only, declarations first, so the
