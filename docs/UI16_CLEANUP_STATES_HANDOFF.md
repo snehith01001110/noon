@@ -119,4 +119,7 @@ never help.
   1 in ripgrep). That is the runtime's conservative R1 rule; this change
   doesn't touch it.
 
-CONFIRMATION_PENDING
+**Confirmation round 2** (`493952b`): **PASS**. Its wording nit was applied
+("…can’t clean up this workspace.").
+
+**Integrated:** merge `MERGE_UI15_16`.
