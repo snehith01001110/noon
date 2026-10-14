@@ -155,11 +155,11 @@ private struct IntegrationCheckSection: View {
                 }
                 Spacer(minLength: 0)
                 if snapshot.integrationChecking { ProgressView().controlSize(.small).accessibilityLabel("Checking merge") }
-                Button(check == nil ? "Check merge" : "Check again", systemImage: "arrow.triangle.merge") {
+                Button(check == nil ? "Check Merge" : "Check Again", systemImage: "arrow.triangle.merge") {
                     store.inspections.checkIntegration(sessionID: sessionID)
                 }
                 .disabled(snapshot.integrationChecking || attempt?.state.isPending == true)
-                .help("Read-only: checks whether this session's committed work merges into the project's current branch. Nothing is merged or changed.")
+                .help("Read-only: checks whether this task’s committed work merges into the project's current branch. Nothing is merged or changed.")
                 if let mergeable = mergeableCheck {
                     Button("Merge…", systemImage: "arrow.triangle.merge") { confirming = mergeable }
                         .help("Review and confirm a merge commit on \(mergeable.targetName ?? "the target branch").")
@@ -167,7 +167,7 @@ private struct IntegrationCheckSection: View {
             }
             if let check {
                 if check.sourceMoved(workspaceHead: snapshot.changes?.headCommit, observedAt: snapshot.changes?.observedAt) {
-                    Label("The session branch has moved since this check. Check again.", systemImage: "arrow.clockwise")
+                    Label("The task’s branch has moved since this check. Check again.", systemImage: "arrow.clockwise")
                         .foregroundStyle(AtlasTheme.amber)
                 }
                 ForEach(check.notes, id: \.self) { note in
@@ -204,7 +204,7 @@ private struct IntegrationCheckSection: View {
         .font(.caption)
         .padding(10).background(AtlasTheme.raised.opacity(0.5)).clipShape(RoundedRectangle(cornerRadius: 6))
         .sheet(item: $confirming) { check in
-            MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This session",
+            MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This task",
                                    overlappingFiles: overlappingFiles) { skipHooks in
                 store.merge(check: check, skipHooks: skipHooks)
             }

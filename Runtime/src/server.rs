@@ -603,7 +603,7 @@ impl Server {
                 s.draft_id.as_ref() == Some(draft_id)
                     && !matches!(s.state.as_str(), "failed" | "interrupted")
             }) {
-                bail!("This draft already has a session; open it in Agents");
+                bail!("This draft already has a task; open it from the Tasks list");
             }
         } else if let Some(context) = &p.requested_context {
             // Without a saved draft, a capture must match the map it was taken from.

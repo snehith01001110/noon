@@ -142,7 +142,7 @@ final class InspectionCoordinator: ObservableObject {
     /// the repository-inspection lane (stale when the file changed).
     func architectureEvidence(projectID: String, publicationID: String, entityID: String? = nil,
                               relationID: String? = nil) async throws -> [ArchitectureEvidenceItem] {
-        guard let client else { throw RuntimeFailure("The runtime isn’t connected.") }
+        guard let client else { throw RuntimeFailure("Atlas isn’t connected to its task service yet.") }
         return try await client.architectureEvidence(projectID: projectID, publicationID: publicationID, relationID: relationID,
                                                      entityID: entityID, limit: 30).items
     }

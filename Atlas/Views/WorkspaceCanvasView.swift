@@ -196,11 +196,11 @@ struct WorkspaceCanvasView: View {
                 if store.projects.filter({ !$0.isDemo }).isEmpty {
                     EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its systems and start a task.", actionTitle: "Add project…", action: store.addProject)
                 } else if !store.runtimeReady {
-                    VStack { Text("Runtime unavailable").foregroundStyle(AtlasTheme.amber) }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    VStack { Text("Atlas isn’t connected to its task service. Reopen Atlas to reconnect.").foregroundStyle(AtlasTheme.amber) }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !store.inspections.architectureAvailable {
                     VStack(spacing: 8) {
-                        Label("This runtime can’t build systems maps", systemImage: "map").font(.headline)
-                        Text("Update Atlas to map your projects.").foregroundStyle(AtlasTheme.muted)
+                        Label("This copy of Atlas can’t map projects", systemImage: "map").font(.headline)
+                        Text("Reinstall Atlas from the download to map your projects.").foregroundStyle(AtlasTheme.muted)
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }

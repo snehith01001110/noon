@@ -124,7 +124,7 @@ final class AtlasStore: ObservableObject {
             guard let self else { return }
             do {
                 guard let executable = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
-                    throw RuntimeFailure("The bundled Atlas runtime is missing. Rebuild Atlas using Xcode.")
+                    throw RuntimeFailure("Atlas is missing a part it needs to run tasks. Reinstall Atlas from the download.")
                 }
                 let configuration = try AtlasLaunchConfiguration.resolve(
                     bundleIdentifier: Bundle.main.bundleIdentifier,
@@ -333,7 +333,7 @@ final class AtlasStore: ObservableObject {
         }
     }
     func addProject() {
-        guard runtimeReady else { runtimeError = "The runtime is not connected."; return }
+        guard runtimeReady else { runtimeError = "Atlas isn’t connected to its task service yet."; return }
         let panel = NSOpenPanel()
         panel.title = "Add a Git project to Atlas"
         panel.message = "Choose a local Git repository with an initial commit."
@@ -522,8 +522,8 @@ final class AtlasStore: ObservableObject {
         guard runtimeReady, !busy else { return }
         if session.state.isActive {
             let alert = NSAlert()
-            alert.messageText = "Stop and remove this session?"
-            alert.informativeText = "“\(session.title)” still has a live process. Only this session will stop. It will disappear from your chats. Its workspace files and changes will stay on disk."
+            alert.messageText = "Stop and remove this task?"
+            alert.informativeText = "“\(session.title)” still has a live process. Only this task will stop. It will disappear from your task list. Its workspace files and changes will stay on disk."
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning

@@ -87,7 +87,7 @@ class TaskScopeTests(unittest.TestCase):
             else: changed.pop('requested_scope')
             self.assertIn('different launch', self.client.call('session.start', changed, error=True))
         changed = dict(args, id=str(uuid.uuid4()))
-        self.assertIn('already has a session', self.client.call('session.start', changed, error=True))
+        self.assertIn('already has a task', self.client.call('session.start', changed, error=True))
         changed['requested_scope'] = None
         self.assertIn('does not match', self.client.call('session.start', changed, error=True))
         self.assertEqual(len(self.client.call('snapshot')['sessions']), 1)

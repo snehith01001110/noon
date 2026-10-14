@@ -187,8 +187,8 @@ struct ArchitectureMapHeader: View {
                     ArchitectureAgentBadge(badge: outside).help("Outside this view: \(ArchitectureAgentBadge(badge: outside).text)")
                 }
                 if map.laidOut[projectID]?.fallback == true {
-                    Text("Native layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                        .help("The layout helper couldn’t lay out this view, so Atlas’s built-in layout is shown.")
+                    Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
+                        .help("Atlas couldn’t arrange this view in time, so it shows a simpler layout.")
                 }
                 lensPicker
                 contextMenu
@@ -263,13 +263,13 @@ struct ArchitectureCoverageView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Map coverage").font(.headline)
             if let publication = store.inspections.architecture[projectID]?.publication {
-                Text("\(publication.tier == .full ? "Full" : "Structure") map, generation \(publication.generation). \(publication.entities.count) items, \(publication.relations.count) connections.")
+                Text("\(publication.tier == .full ? "Full map" : "Folders and packages only") · \(publication.entities.count) items, \(publication.relations.count) connections")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(publication.coverage, id: \.id) { coverage in
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("\(coverage.adapter) · \(coverage.status.rawValue) · \(coverage.declarations) declared, \(coverage.relations) connections")
+                                Text("\(ArchitectureCoverageText.analyzer(coverage.adapter)) · \(ArchitectureCoverageText.status(coverage.status)) · \(coverage.declarations) found, \(coverage.relations) connections")
                                     .font(.system(size: 12, weight: .semibold))
                                 ForEach(Array(coverage.notes.enumerated()), id: \.offset) { _, note in
                                     Text("• \(note.message)").font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)

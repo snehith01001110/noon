@@ -300,7 +300,7 @@ struct GraphCoverageContent: View {
                 }
             } else {
                 Text(graph.coverage == .inventoryOnly ? "File inventory only" : "Analysis for a supported subset").fontWeight(.medium)
-                Text("Detailed coverage is unavailable from this runtime.").foregroundStyle(AtlasTheme.muted)
+                Text("Detailed coverage isn’t available in this copy of Atlas.").foregroundStyle(AtlasTheme.muted)
                 Text(graph.supportedScope).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
             }
             if let cacheError = graph.indexState?.cacheError { Text(cacheError).foregroundStyle(AtlasTheme.amber).textSelection(.enabled) }
@@ -339,7 +339,7 @@ struct CompilerEvidenceControl: View {
                     if attached { Button("Remove") { save(.null) } }
                 }.disabled(busy || revision == nil)
             } else {
-                Text("This runtime can’t import compiler evidence.").foregroundStyle(AtlasTheme.muted)
+                Text("This copy of Atlas can’t import compiler evidence.").foregroundStyle(AtlasTheme.muted)
             }
             if let error { Text(error).foregroundStyle(AtlasTheme.amber) }
         }

@@ -1,3 +1,4 @@
+import AtlasCore
 import SwiftUI
 
 enum AtlasTheme {
@@ -83,29 +84,6 @@ struct AtlasIconButtonStyle: ButtonStyle {
     }
 }
 
-/// Keep the original diagnostic available while explaining common failures in plain language.
-struct AtlasIssue {
-    let detail: String
-    init(_ detail: String) { self.detail = detail }
-    var message: String {
-        if detail.contains("Git inspection timed out") {
-            return "The project map took too long to load. Try Refresh Map. Your files and tasks are unchanged."
-        }
-        if detail.contains("timed out"), detail.contains("Runtime request") {
-            return "Atlas’s task service took too long to respond. Your files and task history are kept. Check the task list before trying again; a workspace may already have been created."
-        }
-        if detail.contains("Runtime disconnected") || detail.contains("runtime is not connected") {
-            return "Atlas lost its connection to the task service. Your files and task history are kept. Reopen Atlas when you’re ready, then check existing tasks before starting another."
-        }
-        if detail.contains("Repository directory is unavailable") {
-            return "Atlas can’t find the project folder. Restore it to its original location and try again. To work in a different repository, add it as a new project."
-        }
-        if detail.contains("Repository identity changed") {
-            return "The folder at this project’s location has been replaced. Restore the original folder to continue its tasks, or add the replacement at a different location as a new project."
-        }
-        return detail
-    }
-}
 struct AtlasIssueView: View {
     let detail: String
     var body: some View {

@@ -74,7 +74,7 @@ struct LaunchSessionView: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if usesCodexObservation {
-                Text("Atlas sends this task to Codex. Review and trust the Atlas hooks in /hooks, then send a message to begin observation. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
+                Text("Atlas sends this task to Codex. In its terminal, type /hooks to review and trust Atlas’s hooks, then send a message to begin. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),
@@ -133,7 +133,7 @@ struct WorkspaceCleanupView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             }
-            Text("Remove stored workspace files after their changes are merged. This includes workspaces kept after removing chats or projects. Source repositories, branches and history stay intact.")
+            Text("Remove stored workspace files after their changes are merged. This includes workspaces kept after removing tasks or projects. Source repositories, branches and history stay intact.")
                 .font(.callout).foregroundStyle(.secondary)
             HStack(alignment: .top, spacing: 18) {
                 ScrollView {
@@ -145,7 +145,7 @@ struct WorkspaceCleanupView: View {
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(session.title).lineLimit(2)
-                                    Text("\(session.provider) · \(session.state.rawValue.capitalized)").font(.caption).foregroundStyle(.secondary)
+                                    Text("\(session.provider) · \(session.statusLabel)").font(.caption).foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                                 .background(selectedID == session.id ? Color.accentColor.opacity(0.18) : Color.clear)
@@ -208,7 +208,7 @@ struct WorkspaceCleanupView: View {
         Task { @MainActor in
             defer { busy = false }
             do {
-                guard await client.supportsWorkspaceCleanup() else { throw RuntimeFailure("This runtime does not support workspace cleanup.") }
+                guard await client.supportsWorkspaceCleanup() else { throw RuntimeFailure("This copy of Atlas can’t clean workspaces. Reinstall Atlas from the download.") }
                 let result = try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)]))
                 guard selectedID == id else { return }
                 status = result

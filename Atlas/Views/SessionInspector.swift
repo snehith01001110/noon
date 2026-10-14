@@ -21,7 +21,7 @@ struct SessionInspector: View {
                     }
                     Spacer(minLength: 0)
                     Button { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) } label: { Image(systemName: "folder") }
-                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open session workspace").help("Open this session’s workspace in Finder")
+                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Open task workspace").help("Open this task’s workspace in Finder")
                     controls(session)
                     Button {
                         store.workspace.setInspectorExpanded(!store.workspace.inspectorExpanded)
@@ -29,9 +29,9 @@ struct SessionInspector: View {
                         Image(systemName: store.workspace.inspectorExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                     }.buttonStyle(AtlasIconButtonStyle())
                         .accessibilityLabel(store.workspace.inspectorExpanded ? "Restore Workspace" : "Focus Details")
-                        .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus session details (⌘⇧Return)")
+                        .help(store.workspace.inspectorExpanded ? "Restore workspace panes (⌘⇧Return)" : "Focus task details (⌘⇧Return)")
                     Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
-                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide session details").help("Hide details (⌘⇧W)")
+                        .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide task details").help("Hide details (⌘⇧W)")
                 }.padding(16)
                 HStack {
                     SessionActivityButton(session: session).id(session.id)
@@ -45,7 +45,7 @@ struct SessionInspector: View {
                     }
                     Spacer()
                 }.padding(.horizontal, 16).padding(.bottom, 8)
-                Picker("Session detail", selection: Binding(get: { tab }, set: { value in
+                Picker("Task detail", selection: Binding(get: { tab }, set: { value in
                     if value == .terminal { store.focusTerminal(sessionID: sessionID) }
                     else { store.workspace.setDetailTab(value, sessionID: sessionID) }
                 })) {
@@ -66,7 +66,7 @@ struct SessionInspector: View {
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil)
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(12).background(AtlasTheme.background)
-                    } else { ProgressView("Connecting to the runtime…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                    } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                     HStack {
                         Label(session.branch, systemImage: "arrow.triangle.branch").lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 4)
@@ -78,7 +78,7 @@ struct SessionInspector: View {
                     SessionChangesContent(sessionID: sessionID, review: store.sessionReviews).id(sessionID)
                 }
             } else {
-                EmptyState(icon: "terminal", title: "Session unavailable", detail: "Choose a session from the Agents sidebar.")
+                EmptyState(icon: "terminal", title: "Task unavailable", detail: "Choose a task from the Tasks list.")
             }
         }.background(AtlasTheme.sidebar)
     }
@@ -94,7 +94,7 @@ struct SessionInspector: View {
                 Button("Stop session", role: .destructive) { store.control("session.stop", id: sessionID) }
             }
             Divider()
-            Button(session.state.isActive ? "Stop and remove chat…" : "Remove chat", role: .destructive) { store.removeSession(session) }
+            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
         } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Session actions")
     }
@@ -122,8 +122,8 @@ private struct SessionWorkspaceRecoveryButton: View {
         }
             .buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.muted)
             .disabled(!recovery.available || snapshot.busy)
-            .help(recovery.available ? "Inspect this stopped session’s workspace without changing files"
-                  : "Workspace inspection is unavailable with this runtime")
+            .help(recovery.available ? "Inspect this stopped task’s workspace without changing files"
+                  : "This copy of Atlas can’t inspect workspaces. Reinstall Atlas from the download.")
             .popover(isPresented: $showingInspection, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Workspace inspection").font(.headline)
@@ -203,7 +203,7 @@ private struct SessionActivityButton: View {
         Button { showingActivity.toggle() } label: {
             Label("Recent observations", systemImage: activity.notices.isEmpty ? "clock" : "exclamationmark.circle")
         }.buttonStyle(.plain).font(.caption).foregroundStyle(AtlasTheme.muted)
-            .help("Inspect observed provider and Git activity for this session")
+            .help("Inspect the agent’s observed activity and Git changes for this task")
             .popover(isPresented: $showingActivity, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Recent observations").font(.headline)

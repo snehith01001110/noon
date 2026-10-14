@@ -111,9 +111,9 @@ struct AtlasWorkspaceCommands: Commands {
             Button("Restore Workspace") { actions?.restoreWorkspace() }.disabled(actions == nil || actions?.focusMode == .workspace)
             Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
             Divider()
-            Button("Session Terminal") { actions?.showTerminal() }
+            Button("Task Terminal") { actions?.showTerminal() }
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
-            Button("Session Changes") { actions?.showChanges() }
+            Button("Task Changes") { actions?.showChanges() }
                 .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
             Button("Attention Inbox") { actions?.showAttention() }
                 .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(actions == nil)
@@ -135,7 +135,7 @@ private struct AtlasMenu: View {
     @EnvironmentObject private var store: AtlasStore
 
     var body: some View {
-        Text("Atlas · Local runtime")
+        Text("Atlas")
         Button("Open Atlas") {
             openWindow(id: "atlas")
             NSApp.activate(ignoringOtherApps: true)
