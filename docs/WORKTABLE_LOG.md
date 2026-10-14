@@ -746,3 +746,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
 - 2026-10-14 — SM21 (`c2353b5`, review PASS, minor notes applied) and SM22 (`4234e3d`, 2 majors fixed, confirmation PASS) integrated. Main: Rust 314+1, corpus oracles 24/1, Core 234. Opus 5.5 / xhigh.
 - 2026-10-14 — SM23 (`8ffc52d`) integrated: Swift type references inside a module, remote Swift packages, card-open descent, and the retired compiler-evidence control. Review: 3 majors (credentials in IDs, Xcode packages in every view, a no-op breadcrumb), then 1 more from the confirmation (the context cap); all fixed, final confirmation PASS. Rust 319+1, corpus oracles 25/1, Core 234, Debug build. Opus 5.5 / xhigh.
 - 2026-10-14 — SM24 (`e230d5f`) integrated: literal dynamic imports, web pages, the HTML/wrangler package rule and the `cloudflare` adapter. Review: 6 majors (library kind, JSONC, hostile DO lookup, citations, import() comments, calls note), all fixed; confirmation PASS, its minor citation-span note applied. Rust 325+1, corpus oracles 26/1, Core 234, Debug build. Opus 5.5 / xhigh.
+- 2026-10-14 — Paused on the usage limit:
+  - SM25: repairs committed; its confirmation is pending.
+  - SM26: review FINDINGS (3 majors), unrepaired.
+  - SM27: work in progress, with measurements done.
+  - Details are in the worktable's Now. No merge after SM24.

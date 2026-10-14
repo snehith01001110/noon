@@ -294,9 +294,40 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - **Checks:** Rust 325 + 1, the corpus oracles 26 pass and 1 skipped,
       Core 234, the Debug build.
     - [Handoff](SM24_WEB_DEPTH_HANDOFF.md).
-  - **Next:**
-    - SM25 (standalone Dockerfiles and Supabase): in progress on
-      `sm25-docker-supabase`;
+  - **Paused (October 14, usage limit).** Each of SM25–SM27 sits on its own
+    branch in a scratchpad worktree. Nothing is merged after SM24.
+    - **SM25** (`sm25-docker-supabase`):
+      - **The review:** it found 2 blockers and 4 majors
+        (`build/SM25/review.md`).
+      - **The repairs:** all are made, at the tip after `d79a5b9`. Rust 338,
+        Clippy, the corpus oracles (27 pass, 1 skipped), the Swift validator,
+        and the worker and protocol suites pass (`build/SM25/repair.log`).
+      - **Next:** send the confirmation request to a fresh reviewer, then
+        merge.
+    - **SM26** (`sm26-launch-chain`, `5df280d`, based on the unrepaired SM25):
+      - **The review:** 3 majors (`build/SM26/review.md`), none repaired yet:
+        1. `after()` must stop at an early exit (`return`/`throw`/`break`) or
+           a `guard … else`;
+        2. cap and charge the climbs in `deferred_declaration`/`after`;
+        3. the checker must fail on a missing checkout unless
+           `--skip-missing` is given.
+
+        Also its minor note: `tuple_values` should use the `value` fields.
+      - **Next:** repair those, then rebase onto the repaired SM25.
+    - **SM27** (`sm27-limits`, work in progress `450d7c4`):
+      - **Done:** the streamed listings, the `measure`/`everything` profiles,
+        the Read everything setting (runtime, Core and popover), and the
+        measurements (`build/SM27/grid`, `build/SM27/scaling`).
+      - **The plan:** default 50,000 files, 1 MiB per file and 256 MiB in
+        all. Read everything: 250,000 files, 8 MiB per file, 512 MiB in all
+        (the 512 MiB setting isn't measured yet).
+      - **Left:**
+        - set the constants, and bump the default profile to v2;
+        - measure the 512 MiB setting;
+        - the docs and handoff;
+        - the checks and the Debug build;
+        - the review.
+    - Then the release items.
     - then SM26–SM27, then the release items: a final candidate, a full
       regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
