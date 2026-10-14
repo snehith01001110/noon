@@ -1802,6 +1802,10 @@ mod tools_tests {
         assert!(
             interpreter_problem("X", &write("flags", b"#!/usr/bin/env -S sh -e\necho\n")).is_none()
         );
+        assert!(
+            interpreter_problem("X", &write("assign", b"#!/usr/bin/env FOO=1 sh\necho\n"))
+                .is_none()
+        );
         assert!(interpreter_problem("X", &write("gone", b"#!/opt/atlas-nowhere/node\n")).is_some());
         assert!(interpreter_problem("X", &write("binary", b"\xcf\xfa\xed\xfe\x0c\x00")).is_none());
         std::fs::remove_dir_all(&dir).unwrap();
