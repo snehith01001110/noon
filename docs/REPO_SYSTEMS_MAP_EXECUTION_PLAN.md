@@ -294,6 +294,7 @@ review outcome and unperformed checks; worktable update.
 | 5 — complete the redesign | SM12 task context · SM13 refresh/upgrade/legacy removal |
 | 6 — depth | SM14 TypeScript · SM15 Swift/Rust · SM16 Go/Kubernetes |
 | 7 — qualify and release | SM17 scale/accessibility · SM18 release |
+| 8 — coverage for personal projects (October 14 review) | SM19 lone systems and previews · SM20 one connections view · SM21 partial-map truth · SM22 Python imports · SM23 Swift references · SM24 web depth and Cloudflare · SM25 Dockerfile and Supabase · SM26 launch chain · SM27 limits |
 
 ### Stage 0 — prerequisite
 
@@ -1192,6 +1193,20 @@ frozen-candidate regression, accepted UI/provider journeys, independent
 source/artifact review, dependency notices (ELK, YAML crate, catalog data),
 signing/notarization and preserved-data installation pass; unperformed
 human/credential gates stay pending and block a release-ready claim.
+
+### Stage 8 — coverage for personal projects (added October 14)
+
+The user's own repositories (`paloma-data`, `pixel-pane`, `tigermonkey`) map
+to one card each with no connections, while Atlas maps richly. The
+[coverage review](MAP_COVERAGE_REVIEW_OCT14.md) ran the analyzer on all four,
+found the causes (one card per declared system; no Python imports or Swift
+reference lens; Dockerfile-without-Compose, Supabase and Cloudflare unread;
+previews ranked by ID; a vendored bundle flagging "Partial map"; Atlas's own
+launch chain broken by a refactor) and defines **SM19–SM27** in priority
+order, with results, work and pass conditions in the same form as the tickets
+above. They are the next map work after the user's Checkpoint C acceptance
+and the release items, or alongside them at the user's choice. Same tags as
+the rest of the plan: Claude Opus 5.5 / high, one light fresh review each.
 
 ## 5. Checkpoints
 

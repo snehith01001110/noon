@@ -162,8 +162,30 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - **Review:** PASS. Its 676-scene probe found no overlaps or bad routes,
       and determinism held.
     - [Handoff](UI21_FOCUS_GRID_HANDOFF.md).
-  - **Next:** the release items: a final candidate, a full regression on it,
-    and notarization (ask for the profile name).
+  - **Map coverage review (October 14): delivered, review only.** The user
+    asked why their own projects map to one empty card while Atlas maps
+    richly, whether both lenses are needed, why Atlas says "Partial map", and
+    whether the size limit can go.
+    [MAP_COVERAGE_REVIEW_OCT14.md](MAP_COVERAGE_REVIEW_OCT14.md) answers
+    each with the analyzer's actual output on all four repositories and
+    defines **SM19–SM27** (Stage 8 of the
+    [execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md)):
+    - **SM19** a lone system opens on its inside; previews rank by meaning;
+    - **SM20** one connections view, the lens as a filter with counts;
+    - **SM21** honest "Partial map" wording; vendored and minified files
+      don't count (Atlas's own partial map is one 1.5 MiB vendored bundle);
+    - **SM22** Python imports lens; **SM23** Swift references inside a
+      module, remote packages, and the compiler-evidence control;
+    - **SM24** literal dynamic imports, HTML entries, Cloudflare Workers;
+    - **SM25** standalone Dockerfiles and Supabase;
+    - **SM26** Atlas's own launch arrow, lost to a refactor;
+    - **SM27** raise the limits by measurement, with a per-project override.
+
+    No implementation was started. **Next session: implement SM19 onward in
+    that order**, one ticket at a time with a light fresh review each, unless
+    the user reorders. Fable 5.1 / xhigh, documentation only.
+  - **Next:** SM19–SM27 as above, then the release items: a final candidate,
+    a full regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
     Kubernetes with 31,435):
@@ -975,7 +997,7 @@ Essential controls must remain usable and keyboard-accessible. Record accessibil
 **Latest assignment overrides the map-only startup below for the release agent:** follow the release assignment/result/next action in Now and R1–R5. Another agent owns indexing. The repaired inspection timeout does not need another implementation; map-plan acceptance beyond the recorded R2 checks remains separately tracked. Preserve concurrent source/docs and their ownership.
 
 1. Read this worktable and AGENTS.md; check branch/status and preserve unrelated edits. Start from current main, not the old A22 checkout. The scope interview is complete.
-2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM17 are complete (SM15.2 deferred by the user; Checkpoints A, B and C automated work and SM17's measurements; user acceptance pending); continue with the release queue in **Next action**, then SM18 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md), then the plan's order. Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
+2. Both plan reviews are delivered; do not repeat them. Follow **Next action**: SM00–SM17 are complete (SM15.2 deferred by the user; Checkpoints A, B and C automated work and SM17's measurements; user acceptance pending). **The October 14 coverage review added SM19–SM27 (Stage 8); implement them next, in order,** then the release queue and SM18 from [the execution plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md). Its Claude Opus 5.5 / high tags apply to SM implementation and fresh reviews.
 3. For each SM ticket: define the result and checks, implement, run affected checks and an applicable build, obtain the fresh Opus review at the plan's granularity, integrate locally and update this worktable. The plan's product questions are answered; confirm only before SM13's legacy removal.
 4. If a focused probe/tool repeats the same failure twice without a new finding, change approach or record the precise limit and continue independent review work. Do not build a new test framework or repeat unchanged full gates.
 5. Commit finished work locally, update Now/status/next action and append one short log entry. Do not push, publish, launch production or interrupt user sessions.
