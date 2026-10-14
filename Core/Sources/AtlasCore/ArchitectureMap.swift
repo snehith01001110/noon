@@ -50,7 +50,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .partial: "Partial map: this repository is over the map’s size limit, so some files weren’t read. See Map coverage (ⓘ)."
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
-        case .readFailed(let reason): "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
+        case .readFailed(let reason):
+            AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Atlas lost its task service. Showing the last map."
+                : "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
         case .tooManyFiles(let previous):
             "This repository is too large to map: it has more than 50,000 files." + (previous ? " Showing the last map." : "")
         }

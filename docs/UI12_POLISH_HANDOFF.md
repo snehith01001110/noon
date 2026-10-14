@@ -21,7 +21,7 @@ From the fresh end-to-end UI audit (findings 3, 5, 6, 12 and 15).
   than expected…", and the client's disconnected message says "Click
   Reconnect" instead of "Restart Atlas".
 - **Raw enum names replaced:**
-  - workspace report kinds ("Ready", "Kept as it was", "From an older
+  - workspace report kinds ("Verified", "Needs reconciling", "From an older
     Atlas"…);
   - context kinds in the map's context menu ("Docker Compose", "Kustomize",
     "Swift package"…);
@@ -46,4 +46,32 @@ From the fresh end-to-end UI audit (findings 3, 5, 6, 12 and 15).
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `ebaff0e` found 2 majors, repaired at the stack's
+tip.
+
+1. **The generic timeout rules gave place-specific advice in every pane:**
+   - the Git reader's "Git inspection timed out" (changes, diffs, merge
+     checks, cleanup) said "The project map took too long…";
+   - "Repository inspection … timed out" (also map evidence and merge checks)
+     said "Reading this task’s changes… Atlas will show them when it can".
+
+   - **Now:** both read neutrally: "Reading the repository took too long.
+     Refresh to try again…" and "…is taking longer than expected. Try again in
+     a moment…".
+   - "not a git repository" is matched only in its add-a-folder form ("… (or
+     any of the parent directories)"), so a broken task workspace doesn't
+     suggest `git init`.
+2. **"Ready" labelled `materialized`,** which the runtime means as
+   reconciliation required (its action is Reconcile).
+   - **Now:** materialized reads "Needs reconciling", and retained (all
+     identities agree) reads "Verified".
+
+**Also:** the map's status line for a lost connection is a short sentence
+that fits its two lines ("Couldn’t refresh the map: Atlas lost its task
+service. Showing the last map.").
+
+**Tests:** the runtime's real strings are tested.
+
+**After:** Core 223; the private Debug build succeeds.
+
+CONFIRMATION_PENDING
