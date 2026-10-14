@@ -106,4 +106,8 @@ of the stack (UI9 and UI4 build on this branch).
 - `test_runtime.py`.
 - The private Debug build succeeds.
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**. Its probes ran a real Mac and a Mac whose only Node is nvm's, with and without the folder on PATH. Two notes were applied afterwards:
+- Atlas's original PATH folders keep precedence;
+- `env VAR=1` launchers are read correctly.
+
+**Integrated:** merge `MERGE_UI_STACK`.

@@ -89,4 +89,6 @@ findings (the commit after UI7 on this stack).
 **After:** Core 222 (the tests now pin both the refusal and the launch
 cases); Terminal 25; the private Debug build succeeds.
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**. Its two leftovers were fixed in UI10's commit: Add Project while disconnected points to Reconnect, and "Show Tasks" is title-cased.
+
+**Integrated:** merge `MERGE_UI_STACK`.

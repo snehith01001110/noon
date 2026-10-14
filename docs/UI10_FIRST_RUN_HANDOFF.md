@@ -69,3 +69,5 @@ Its notes were applied afterwards:
 - the toolbar's Reconnect is disabled while connecting;
 - the "can't map projects" state waits for the projects to load;
 - the welcome's unreachable not-connected branch is removed.
+
+**Integrated:** merge `MERGE_UI_STACK`.

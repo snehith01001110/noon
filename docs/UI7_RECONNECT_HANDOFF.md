@@ -64,4 +64,6 @@ Atlas could end up "connected" with no poll loop.
 
 **After:** the private Debug build succeeds; Core 222.
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**. No overlap is left: a running attempt can only be cancelled by shutdown, and every other exit clears `connecting`. A reused client is never released.
+
+**Integrated:** merge `MERGE_UI_STACK`.
