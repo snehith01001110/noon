@@ -173,10 +173,14 @@ struct WorkspaceCanvasView: View {
                     let origin = viewport.viewPoint(from: block.frame.origin)
                     if origin.x < geometry.size.width, origin.y < geometry.size.height,
                        origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, origin.y + 44 > 0 {
+                        // As wide as the block, within the canvas's remaining width; narrow headers
+                        // use a compact lens control so the project name and ⓘ stay visible.
+                        let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
+                                              compact: headerWidth < 480,
                                               showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() })
-                            .frame(width: max(360, min(block.frame.size.width * viewport.scale, 760)), alignment: .leading)
+                            .frame(width: headerWidth, alignment: .leading)
                             .offset(x: max(8, origin.x), y: origin.y)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
                                 ArchitectureCoverageView(projectID: block.projectID)

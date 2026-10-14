@@ -163,6 +163,8 @@ struct ArchitectureMapHeader: View {
     @Binding var collapsed: Set<String>
     /// Agent activity on files this view doesn't draw (SM09).
     var outside: ArchitectureNodeBadge? = nil
+    /// A narrow header: the lens control shows icons only.
+    var compact = false
     let showCoverage: () -> Void
     let fitScene: () -> Void
 
@@ -233,8 +235,13 @@ struct ArchitectureMapHeader: View {
     private var lensPicker: some View {
         Picker("View", selection: Binding(get: { map.request(projectID)?.lens ?? .interaction },
                                           set: { map.setLens(projectID: projectID, $0); fitScene() })) {
-            Text("Interactions").tag(ArchitectureLens.interaction)
-            Text("Dependencies").tag(ArchitectureLens.dependency)
+            if compact {
+                Label("Interactions", systemImage: "arrow.left.arrow.right").labelStyle(.iconOnly).tag(ArchitectureLens.interaction)
+                Label("Dependencies", systemImage: "shippingbox").labelStyle(.iconOnly).tag(ArchitectureLens.dependency)
+            } else {
+                Text("Interactions").tag(ArchitectureLens.interaction)
+                Text("Dependencies").tag(ArchitectureLens.dependency)
+            }
         }.pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
             .help("Interactions: routes, configured endpoints and calls. Dependencies: packages, imports and ordering.")
     }

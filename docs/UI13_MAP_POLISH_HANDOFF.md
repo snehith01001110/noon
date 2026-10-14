@@ -57,4 +57,16 @@ tip.
 
 **After:** the private Debug build succeeds.
 
+**Confirmation round 1** (`8a9c116`): both repairs work. The inspector's Open
+fits the entered scene, and the menu measures 85–103 pt with its name shown.
+One gap remained: at the 360 pt minimum header (1120 × 720 with both panes)
+the project name vanished, and ⓘ ran past the canvas, because the
+segmented lens picker alone takes about 190 pt.
+
+**Now:**
+- the header's width is clamped to the canvas's remaining width (minimum
+  280 pt);
+- below 480 pt the lens control shows icons only (Interactions ⇄,
+  Dependencies 📦), about 70 pt, keeping its tooltip and accessibility names.
+
 CONFIRMATION_PENDING
