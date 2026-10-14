@@ -471,7 +471,7 @@ struct ContentView: View {
         }
         Button("New Task…", systemImage: "plus") { store.beginTask(projectID: id) }
             .disabled(!store.runtimeReady)
-        Button("Show tasks", systemImage: "terminal") { showProjectTasks(project) }
+        Button("Show Tasks", systemImage: "terminal") { showProjectTasks(project) }
         Button("Show on Map", systemImage: "map") {
             collapsed.remove(id); store.workspace.focus(.project(id)); store.workspace.focusMap()
         }

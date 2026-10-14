@@ -144,6 +144,8 @@ final class AtlasStore: ObservableObject {
     /// The data folder and runtime executable, resolved on the first launch.
     private var runtimeLocation: (executable: URL, directory: URL)?
     @Published private(set) var reconnecting = false
+    /// Whether a connection was ever ready: before that, Atlas is still starting.
+    private var hasConnected = false
 
     /// Starts the task service after it stopped (UI7). The runtime restores its own
     /// projects, sessions and their history; nothing is stopped or created here,
@@ -216,6 +218,7 @@ final class AtlasStore: ObservableObject {
                 self.mergeAvailable = await client.supportsIntegrationMerge()
                 self.taskContextAvailable = await client.supportsTaskContext()
                 self.runtimeReady = true
+                self.hasConnected = true
                 self.reconnecting = false
                 self.autoMapped.removeAll()
                 self.inspections.start(client: client)
@@ -399,7 +402,11 @@ final class AtlasStore: ObservableObject {
         }
     }
     func addProject() {
-        guard runtimeReady else { runtimeError = "Atlas isn’t connected to its task service yet."; return }
+        guard runtimeReady else {
+            runtimeError = reconnecting || !hasConnected ? "Atlas isn’t connected to its task service yet."
+                : "Atlas isn’t connected to its task service. Click Reconnect, then try again."
+            return
+        }
         let panel = NSOpenPanel()
         panel.title = "Add a Git project to Atlas"
         panel.message = "Choose a local Git repository with an initial commit."

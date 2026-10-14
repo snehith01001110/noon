@@ -194,7 +194,7 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 if store.projects.filter({ !$0.isDemo }).isEmpty {
-                    EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its systems and start a task.", actionTitle: "Add Project…", action: store.addProject)
+                    ScrollView { FirstRunView().padding(.vertical, 40) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if !store.runtimeReady {
                     VStack(spacing: 10) {
                         Text("Atlas isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)
@@ -587,4 +587,85 @@ struct RelationshipFilterMenu: View {
 /// Native symbols describe source grouping, never inferred architecture.
 extension GraphArea {
     var mapSymbol: String { kind == .logical ? "square.stack.3d.up" : "folder" }
+}
+
+/// The first screen, before any project is added (UI10): what Atlas needs, and
+/// how to start.
+struct FirstRunView: View {
+    @EnvironmentObject private var store: AtlasStore
+    private var toolsReady: Bool { store.runtimeReady && store.git?.available != false && store.agentChoices.contains(where: \.available) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Welcome to Atlas").font(.system(size: 24, weight: .semibold))
+                Text("Atlas runs the coding agents you install on your projects, each task in its own workspace, and keeps a live map of every project’s systems.")
+                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+            step(1, "Check your tools", done: toolsReady) { tools }
+            step(2, "Add a Git project", done: false) {
+                Text("Choose a folder that is a Git repository with at least one commit. Your working files aren’t touched until you merge a task’s changes.")
+                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                Button("Add Project…") { store.addProject() }.buttonStyle(.borderedProminent).disabled(!store.runtimeReady)
+            }
+            step(3, "Start a task", done: false) {
+                Text("Click New Task (⌘N), write your instructions and press Return. Answer the agent’s questions in its terminal, review its changes, and merge when you’re happy.")
+                    .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(28).frame(maxWidth: 540, alignment: .leading)
+        .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 14))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(AtlasTheme.line))
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder private var tools: some View {
+        if !store.runtimeReady {
+            if store.runtimeError != nil {
+                Label("Atlas isn’t connected to its task service.", systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber)
+                Button(store.reconnecting ? "Reconnecting…" : "Reconnect") { store.reconnect() }.disabled(store.reconnecting)
+            } else {
+                HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Atlas’s task service…").foregroundStyle(AtlasTheme.muted) }
+            }
+        } else {
+            toolRow("Git", ready: store.git?.available != false,
+                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Available")
+            ForEach(store.agentChoices) { choice in
+                toolRow(choice.name, ready: choice.available, detail: choice.available ? "Ready" : (choice.problem ?? ""))
+            }
+            Text("You need Git and at least one agent. Install and sign in to agents with their makers’ instructions.")
+                .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if AgentLaunch.needsCommandLineTools(store.git) {
+                    Button("Install Command Line Tools") { store.installCommandLineTools() }
+                }
+                Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }.disabled(store.rescanning)
+            }.controlSize(.small)
+        }
+    }
+
+    private func toolRow(_ name: String, ready: Bool, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Image(systemName: ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                .foregroundStyle(ready ? AtlasTheme.success : AtlasTheme.amber)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).fontWeight(.medium)
+                Text(detail).font(.caption).foregroundStyle(ready ? AtlasTheme.muted : AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+            }
+        }.accessibilityElement(children: .combine)
+    }
+
+    private func step<Content: View>(_ number: Int, _ title: String, done: Bool, @ViewBuilder content: () -> Content) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            ZStack {
+                Circle().fill(done ? AtlasTheme.success.opacity(0.2) : AtlasTheme.raised).frame(width: 26, height: 26)
+                if done { Image(systemName: "checkmark").font(.system(size: 12, weight: .bold)).foregroundStyle(AtlasTheme.success) }
+                else { Text("\(number)").font(.system(size: 13, weight: .semibold)) }
+            }.accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 8) {
+                Text(title).font(.headline)
+                content()
+            }
+        }.accessibilityElement(children: .contain).accessibilityLabel("Step \(number): \(title)\(done ? ", done" : "")")
+    }
 }
