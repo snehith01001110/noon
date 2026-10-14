@@ -20,7 +20,22 @@ The area editor and declared roles are gone; arrangements saved by older version
 stay on disk, unused. Manual usability acceptance is still pending.
 File → Workspace Cleanup provides confirmed permanent removal of eligible
 stopped, clean, merged workspace files while retaining source repositories,
-branches and history.
+branches and history. It explains each refusal with a next step.
+
+**Starting and working:**
+- A first-run welcome guides you through Git, an agent and a first project.
+- One agent menu in the composer and New Task chooses Claude Code or Codex.
+- Missing tools are named, with Install Command Line Tools and Rescan.
+- Reconnect restores a lost connection to Atlas's task service without
+  stopping running agents.
+- View → Bigger Text and Smaller Text size the terminals and diffs.
+- Help → Atlas Help is the in-app guide.
+
+**The map:** the map's outline, Find and inspector can be used with the
+keyboard and VoiceOver.
+
+**At scale:** Atlas stays responsive with many projects, tasks and large
+change sets. It pauses background reads while no window is open.
 
 This version requires macOS 27.0 or later, with 27.0.1 as the tested host. Intel,
 older macOS, automatic updates and automatic cleanup are deferred. Final download,
@@ -90,7 +105,10 @@ Projects with only inactive tasks can be removed without deleting their source.
 Use File → Workspace Cleanup to reclaim eligible stopped, clean, merged workspace
 files. Close external editors, terminals and other processes using that workspace
 until cleanup finishes, check eligibility and confirm permanent deletion. There
-is no recovery copy. Branches, source repositories, baselines and history remain;
+is no recovery copy. A workspace with untracked or ignored files (for example
+`node_modules` or build output) is refused. So is every workspace of a project
+that tracks symbolic links. For those, Atlas explains a safe manual removal
+that never forces. Branches, source repositories, baselines and history remain;
 locked Git/ISO registration remains bookkeeping. Interrupted cleanup reports
 needs attention and never automatically retries deletion.
 
@@ -112,16 +130,17 @@ its application data, source repositories or retained workspaces.
 Atlas launches installed coding agents with the task instructions in the
 workspace. Those agents may send prompts, code and other information to their
 provider under that provider's settings and policies. Existing provider account
-credentials and access permissions remain in effect. Requested map areas are
-context, not an operating-system access sandbox. Review provider approvals before
+credentials and access permissions remain in effect. Systems selected from the
+map are context, not an operating-system access sandbox. Review provider approvals before
 granting access.
 
 Supported activity hooks use a temporary local Unix socket and normalized event
 metadata. Atlas's Claude side channel excludes transcripts, prompt/tool contents
 and credentials; terminal output is still retained separately and can contain
 sensitive information. Source indexing reads supported files locally and does
-not run project package scripts to infer relationships. Explicit merges may run
-repository hooks under the chosen merge settings.
+not run project package scripts to infer relationships. Explicit merges run the
+repository's Git hooks, as your own `git merge` would. Skip hooks skips only
+pre-merge-commit and commit-msg.
 
 ## Reporting a problem
 
