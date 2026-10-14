@@ -1,0 +1,99 @@
+# SM17 — scale, accessibility and capability claims: handoff
+
+**Result:** measured limits and a truthful support matrix for the v1 systems
+map ([MAP_SUPPORT_MATRIX.md](MAP_SUPPORT_MATRIX.md)), and a map that says when
+it is incomplete.
+
+The map was measured on the seven corpus repositories plus two larger cases
+(cal.com, a 7,702-file TypeScript monorepo, and Kubernetes, 31,435 generated
+and vendored Go files):
+- every full map is published in at most 5.5 s, with at most 111 MiB of
+  worker memory;
+- control calls stay at about 0.02 ms p95 while analysis runs;
+- every overview lays out in ELK with the shipped helper, the slowest in
+  0.59 s.
+
+The plan's targets are met. Partial and failed states now say what actually
+happened.
+
+Model: Claude Opus 5.5 (session metadata), effort xhigh as previously
+declared, matching the plan's Opus 5.5 / high tag.
+
+## What changed
+
+- **Measurement tooling:**
+  - `scripts/measure_architecture.py` drives the release worker under
+    `/usr/bin/time -l`, as the runtime starts it. It records each tier's time,
+    peak memory, inventory stats, publication and cache sizes, and control
+    latency on a private runtime.
+  - `scripts/measure_architecture_layout.swift` times decode, projection and
+    layout per scene. Layout goes through a copy of the helper signed as the app
+    embeds it.
+- **Copy, against real partial and failed states:**
+  - **The app:** a new `ArchitectureMapStatus.partial`. A full map whose
+    structure coverage has an `analysis_budget` note shows "Partial map: this
+    repository is over the map’s size limit, so some files weren’t read. See
+    Map coverage (ⓘ)." It offers no Retry.
+  - **Web sources** the 25 MiB budget left out get the new
+    `javascript_analysis_budget` note. Before, they were misreported as over
+    the 1 MiB file budget. That note stays for files actually over 1 MiB, and
+    the dependency graph's use is unchanged.
+  - **Structure notes:** only nonzero kinds, singular and plural, sizes in
+    MiB, and the budget rule stated.
+  - **Over 50,000 files:** the worker writes a `too_many_files` status line,
+    the runtime fails the job with that reason (documented in PROTOCOL), and
+    the app names the limit. Before, the worker exited without a status, so
+    the job showed `worker_failed`: "The analysis stopped unexpectedly".
+- **Determinism (SM17's matrix gaps):**
+  - A live case shows that modification-time-only changes, the same files
+    created in the reverse order, and a user's global Git excludes publish
+    identical maps. It first checks that untracked files do count.
+  - A Rust test shows an adapter version bump changes `publication_id` and
+    cache keys, but not `semantic_revision` or record IDs.
+
+## Findings settled during measurement
+
+- **Without JIT, ELK is about 10 times slower.** The first scene measurement
+  used the bare SwiftPM helper, which lacks the `allow-jit` entitlement. Two
+  cal.com overviews hit the 5 s deadline and fell back to native. The signed
+  helper, as embedded by `build-layout-helper.sh`, lays out the same scene in
+  0.59 s. The harness now measures a correctly signed copy. `verify.sh`'s
+  helper tests still use the bare build, which is fine for correctness.
+- **The extraction cache is never used.** It is opened and trimmed each run,
+  but no adapter reads or writes it, so warm runs equal cold ones. This is
+  documented, not built: every target is met without it.
+
+## Checks
+
+- Rust 302, clippy clean, including the version-bump test and the
+  budget-note test.
+- Core 209, including the partial and too-many-files states on the new
+  `over-budget.full` fixture.
+- Oracles at SM16.2: 23 pass, 1 skipped. The Swift validator accepts 46/46
+  dumps.
+- The projection check (860 files) and the fixture check.
+- Live suites:
+  - worker, including the new over-the-file-limit case;
+  - protocol;
+  - determinism, including the new case;
+  - refresh;
+  - task context, with its opt-in pre-SM12 test skipped.
+- A private Debug build (`build/SM17/DerivedData`, bundle
+  `dev.thenoonlight.atlas.sm17`) succeeds, and strict codesign verifies. Not
+  launched.
+- **Measurements:** `build/SM17/measure2/report.{json,md}`. The larger cases
+  are clones at `calcom 54343aa` and `kubernetes a8b7c60` in
+  `build/SM17/repos`. Corpus clones are taken from the read-only corpus,
+  which is never written.
+
+## User-owned (pending)
+
+- Pan and zoom smoothness (60 fps) on accepted views.
+- Keyboard and VoiceOver use of the map, the outline and Find.
+- The 1120 × 720 minimum window.
+- The 30-second comprehension check on the representative cases.
+- The new "Partial map" line (open cal.com or another large repository).
+
+## Review
+
+REVIEW_PENDING

@@ -23,6 +23,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case structureOnly
     /// The full tier is shown and analysis is idle.
     case complete
+    /// As `complete`, but the repository is over the analysis budget, so some of
+    /// its files were not read (the structure coverage's `analysis_budget` note).
+    case partial
     /// The last update failed; the previous map is shown.
     case interrupted
     /// Files changed during analysis; the previous map is shown. While the runtime
@@ -40,6 +43,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .updating: "Updating the map…"
         case .structureOnly: "Source structure ready. Connections for this stack aren’t mapped yet."
         case .complete: nil
+        case .partial: "Partial map: this repository is over the map’s size limit, so some files weren’t read. See Map coverage (ⓘ)."
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
         case .readFailed(let reason): "Couldn’t refresh the map. \(reason) Showing the last map."
@@ -70,7 +74,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         if job?.reason == "repository_changing", job?.state == "failed" { return .repositoryChanging(retrying: false) }
         if job?.state == "failed" { return .interrupted }
         if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
-        return publication.tier == .full ? .complete : .structureOnly
+        guard publication.tier == .full else { return .structureOnly }
+        let unread = publication.coverage.contains { $0.adapter == "structure" && $0.notes.contains { $0.code == "analysis_budget" } }
+        return unread ? .partial : .complete
     }
 
     static func reasonText(_ reason: String?) -> String {
@@ -78,6 +84,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case "timeout": "Analysis took too long."
         case "repository_changing": "Files kept changing while mapping."
         case "worker_failed": "The analysis stopped unexpectedly."
+        case "too_many_files": "This repository has more than 50,000 files, which is over the map’s limit."
         default: "Analysis failed."
         }
     }

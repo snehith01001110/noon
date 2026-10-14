@@ -210,6 +210,14 @@ impl Analyzer {
         )
         .map(|_| ())
     }
+    /// A supported source its caller did not read: outside the caller's analysis
+    /// budget, not over the file budget.
+    pub fn observe_unread(&mut self, raw: &[u8]) {
+        if supported(raw) {
+            self.candidates += usize::from(!crate::web_resolve::metadata(raw));
+            self.diagnostic_at(raw, "javascript_analysis_budget");
+        }
+    }
     pub fn observe_cached(
         &mut self,
         raw: &[u8],
@@ -468,6 +476,7 @@ pub fn diagnostic(code: &str, count: usize) -> Diagnostic {
         "unsupported_language_files" => "Files in unsupported languages are retained as inventory without dependency analysis.",
         "javascript_nonregular_files" => "Web source/configuration symlinks/gitlinks are retained but never parsed.",
         "javascript_file_budget" => "Web source exceeds the 1 MiB parsing budget; inventory fingerprint limits still apply.",
+        "javascript_analysis_budget" => "Web source is outside the repository's analysis budget, so it is not read.",
         "javascript_scan_budget" => "Web parsing exceeds 32 MiB per scan; remaining files are inventory only.",
         "javascript_time_budget" => "Web parsing exhausted its 3-second scan or 100-ms file budget.",
         "javascript_node_budget" => "Web syntax traversal exceeds 200,000 nodes per file.",

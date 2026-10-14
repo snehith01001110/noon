@@ -138,13 +138,19 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
     let mut analyzer =
         crate::js_index::Analyzer::for_architecture(Instant::now() + DEADLINE, FILE_TIME);
     for entry in &inventory.entries {
-        let Kind::Regular { digest, .. } = &entry.kind else {
+        let Kind::Regular { digest, size, .. } = &entry.kind else {
             continue;
         };
         if !crate::js_index::supported(&entry.path) {
             continue;
         }
         let source = inventory.kept.get(&entry.path).map(Vec::as_slice);
+        // Unread but within the per-file limit: the repository's analysis budget
+        // left it out, which the 1 MiB file-budget note must not claim.
+        if source.is_none() && *size <= super::inventory::DEFAULT_LIMITS.max_kept_file_bytes {
+            analyzer.observe_unread(&entry.path);
+            continue;
+        }
         let _ = analyzer.observe_cached(
             &entry.path,
             "regular",
@@ -309,6 +315,65 @@ mod tests {
         assert_eq!(of("packages/a/src/routes.ts"), Some("express:r"));
         assert_eq!(of("packages/ab/x.ts"), Some("structure:repo"));
         assert_eq!(of("README.md"), Some("structure:repo"));
+    }
+
+    #[test]
+    fn unread_sources_name_the_budget_that_left_them_out() {
+        use crate::architecture::inventory::{Entry, Stats};
+        let regular = |path: &str, size: u64| Entry {
+            path: path.as_bytes().to_vec(),
+            kind: Kind::Regular {
+                digest: [1; 32],
+                size,
+                executable: false,
+                oversized: false,
+            },
+        };
+        let inventory = Inventory {
+            entries: vec![
+                regular("a.ts", 20),
+                regular("b.ts", 2_000),
+                regular("big.ts", 2 << 20),
+            ],
+            kept: [(b"a.ts".to_vec(), b"import b from './b'\n".to_vec())]
+                .into_iter()
+                .collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+        };
+        let known = [entity("structure:repo", EntityKind::Repository, "")];
+        let out = declarations(
+            &inventory,
+            Budget {
+                entities: 100,
+                relations: 100,
+                bytes: 1 << 20,
+            },
+            &known,
+        );
+        let codes: Vec<&str> = out
+            .notes
+            .values()
+            .flatten()
+            .map(|n| n.code.as_str())
+            .collect();
+        let message = |code: &str| {
+            out.notes
+                .values()
+                .flatten()
+                .find(|n| n.code == code)
+                .map(|n| n.message.clone())
+                .unwrap_or_default()
+        };
+        assert!(
+            message("javascript_analysis_budget").starts_with("1 ×"),
+            "{codes:?}"
+        );
+        assert!(
+            message("javascript_file_budget").starts_with("1 ×"),
+            "{codes:?}"
+        );
     }
 
     #[test]

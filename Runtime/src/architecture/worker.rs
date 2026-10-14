@@ -89,6 +89,15 @@ pub fn limits(profile: &ProfileInput) -> Result<Limits> {
     Ok(inventory::DEFAULT_LIMITS)
 }
 
+/// "a", "a and b", "a, b and c".
+fn list(parts: &[String]) -> String {
+    match parts {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
 /// Debug-only failure hooks for the runtime's ownership tests.
 fn hook(stage: &str) {
     #[cfg(debug_assertions)]
@@ -168,10 +177,19 @@ pub fn run() -> Result<()> {
     let inventory = match inventory::capture(&git, &git.root, limits, &mut inventory::capture_pause)
     {
         Ok(inventory) => inventory,
-        Err(error) if error.downcast_ref::<inventory::Changing>().is_some() => {
+        Err(error)
+            if error.downcast_ref::<inventory::Changing>().is_some()
+                || error.downcast_ref::<inventory::TooManyFiles>().is_some() =>
+        {
+            let changing = error.downcast_ref::<inventory::Changing>().is_some();
             let status = Status {
                 tier: Tier::Structure.as_str().into(),
-                status: "repository_changing".into(),
+                status: if changing {
+                    "repository_changing"
+                } else {
+                    "too_many_files"
+                }
+                .into(),
                 output: None,
                 sha256: None,
                 head: None,
@@ -634,21 +652,35 @@ fn assemble(
         "Only the repository's own ignore rules apply; global and system excludes are not used."
             .into(),
     )];
-    if s.symlinks + s.gitlinks + s.other > 0 {
+    let count =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let excluded: Vec<String> = [
+        (s.symlinks, "symbolic link", "symbolic links"),
+        (
+            s.gitlinks,
+            "submodule or nested repository",
+            "submodules or nested repositories",
+        ),
+        (s.other, "special file", "special files"),
+    ]
+    .into_iter()
+    .filter(|(n, ..)| *n > 0)
+    .map(|(n, one, many)| count(n, one, many))
+    .collect();
+    if !excluded.is_empty() {
         notes.push(note(
             "excluded_input",
-            format!(
-                "Not analyzed: {} symbolic links, {} submodules or nested repositories and {} special files.",
-                s.symlinks, s.gitlinks, s.other
-            ),
+            format!("Not analyzed: {}.", list(&excluded)),
         ));
     }
     if s.oversized > 0 {
         notes.push(note(
             "oversized_input",
             format!(
-                "{} files larger than {} bytes are not read.",
-                s.oversized, limits.max_hashed_file_bytes
+                "{} larger than {} MiB {} not read.",
+                count(s.oversized, "file", "files"),
+                limits.max_hashed_file_bytes >> 20,
+                if s.oversized == 1 { "is" } else { "are" }
             ),
         ));
     }
@@ -656,8 +688,10 @@ fn assemble(
         notes.push(note(
             "analysis_budget",
             format!(
-                "{} files are outside the analysis budget and are not analyzed.",
-                s.not_kept
+                "{} not analyzed. The analysis reads at most {} MiB per file and {} MiB in all: build and deployment files first, then source code, in path order.",
+                count(s.not_kept, "file is", "files are"),
+                limits.max_kept_file_bytes >> 20,
+                limits.max_kept_bytes >> 20
             ),
         ));
     }

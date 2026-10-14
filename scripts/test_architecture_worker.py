@@ -175,6 +175,20 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.assertEqual(self.publications(), [])
         self.client = runtime.Client(self.directory)
 
+    def test_a_repository_over_the_file_limit_fails_with_its_own_reason(self):
+        """SM17: past 50,000 listed files the run fails as `too_many_files`, not as
+        an unexplained worker failure, and publishes nothing."""
+        crowd = self.repo / 'crowd'
+        for folder in range(51):
+            (crowd / str(folder)).mkdir(parents=True)
+            for index in range(1000):
+                (crowd / str(folder) / f'{index}.txt').touch()
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        job = self.wait_for(lambda: (j := self.client.call('project.architecture.read', {'id': self.project})['job'])['state'] == 'failed' and j,
+                            timeout=120, message='the run to fail')
+        self.assertEqual(job.get('reason'), 'too_many_files')
+        self.assertEqual([n for n in self.publications() if not n.startswith('.')], [])
+
     def test_a_crafted_index_naming_paths_outside_the_root_is_refused(self):
         outside = self.root / 'outside-secret.txt'
         outside.write_text('secret\n')

@@ -98,6 +98,22 @@ impl std::fmt::Display for Changing {
 
 impl std::error::Error for Changing {}
 
+/// The repository lists more files than the analysis profile admits.
+#[derive(Debug)]
+pub struct TooManyFiles(pub usize);
+
+impl std::fmt::Display for TooManyFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Project contains more than {} files; the architecture inventory limit is reached",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for TooManyFiles {}
+
 /// File names whose content adapters read first (SM06/SM10 declarations).
 pub fn is_declaration(path: &[u8]) -> bool {
     let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
@@ -224,10 +240,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         paths.insert(path.to_vec());
     }
     if paths.len() > limits.max_files {
-        bail!(
-            "Project contains more than {} files; the architecture inventory limit is reached",
-            limits.max_files
-        );
+        return Err(TooManyFiles(limits.max_files).into());
     }
     let index_sha256 = format!("{:x}", Sha256::digest(&stage));
     Ok(Listing {

@@ -431,3 +431,51 @@ pub fn occurrence_id(o: &Occurrence) -> String {
         )
     )
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::architecture::model::Versioned;
+
+    /// SM17: an adapter version bump changes which publication this is and what
+    /// the cache reuses, never the facts' meaning or their identities.
+    #[test]
+    fn an_adapter_version_bump_changes_the_publication_not_its_meaning() {
+        let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("fixtures/architecture/vectors/valid-base.json");
+        let p = crate::architecture::validate::decode_publication(&std::fs::read(path).unwrap())
+            .unwrap();
+        let mut bumped = p.clone();
+        bumped.adapters[0].version += 1;
+        assert_eq!(semantic_revision(&bumped), semantic_revision(&p));
+        assert_ne!(publication_id(&bumped), publication_id(&p));
+        assert!(p
+            .entities
+            .iter()
+            .zip(&bumped.entities)
+            .all(|(a, b)| a.id == b.id));
+        assert!(p
+            .relations
+            .iter()
+            .zip(&bumped.relations)
+            .all(|(a, b)| relation_id(a) == relation_id(b)));
+        // The extraction cache keys by adapter version, so a bump re-extracts.
+        let (old, new) = (
+            Versioned {
+                id: "web_imports".into(),
+                version: 1,
+            },
+            Versioned {
+                id: "web_imports".into(),
+                version: 2,
+            },
+        );
+        let profile = Versioned {
+            id: "default".into(),
+            version: 1,
+        };
+        let key = |a: &Versioned| crate::architecture::cache::key(&[7; 32], b"a.ts", a, &profile);
+        assert_ne!(key(&old), key(&new));
+        assert_eq!(key(&old), key(&old.clone()));
+    }
+}

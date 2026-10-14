@@ -752,6 +752,12 @@ fn verify(
     }
     match status.status.as_str() {
         "repository_changing" if full_line.is_none() => return Outcome::Changing,
+        "too_many_files" if full_line.is_none() => {
+            return failed(
+                "too_many_files",
+                "the repository lists more files than the analysis admits".into(),
+            )
+        }
         "ok" => {}
         _ => return failed("invalid_output", "unknown status".into()),
     }
