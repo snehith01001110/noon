@@ -74,7 +74,7 @@ struct LaunchSessionView: View {
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if usesCodexObservation {
-                Text("Atlas sends this task to Codex. In its terminal, type /hooks to review and trust Atlas’s hooks, then send a message to begin. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
+                Text("Atlas sends this task to Codex. In its terminal, type /hooks to review and trust Atlas’s hooks, then send a message so Atlas can start observing. Tools, approvals and finished turns are observed; file read/edit badges are unavailable. Your login and permission settings are used.")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
             }
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),
@@ -198,7 +198,7 @@ struct WorkspaceCleanupView: View {
             Button("Delete files", role: .destructive) { remove(request) }
             Button("Cancel", role: .cancel) { }
         } message: { request in
-            Text("\(request["workspace"].string ?? "")\n\nMerged into \(request["target_ref"].string ?? ""). Keep external editors and terminals closed until deletion finishes. Branches and session history will remain; no recovery copy is created.")
+            Text("\(request["workspace"].string ?? "")\n\nMerged into \(request["target_ref"].string ?? ""). Keep external editors and terminals closed until deletion finishes. Branches and task history will remain; no recovery copy is created.")
         }
     }
     private func refresh() {

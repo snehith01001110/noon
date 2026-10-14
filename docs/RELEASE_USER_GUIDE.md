@@ -12,7 +12,7 @@ Apple Silicon Macs. Claude Code and Codex use your separately installed tools
 and existing accounts; current Codex activity is shown through terminal/process
 status.
 
-Chats disappear when removed, and finished task history no longer prevents
+Tasks disappear when removed, and finished task history no longer prevents
 project removal. The task composer, click targets and map panning have been
 revised. The systems map replaced the old area map: Atlas lays systems out
 automatically, refreshes the map as files change, and dragging pans the view.
@@ -85,7 +85,7 @@ Claude's supported hooks provide conservative activity observations; current
 Codex uses managed terminal/process status. A finished response does not establish
 that tests passed. Map connections represent bounded static source evidence.
 
-Removing a chat hides it while keeping internal history and workspace files.
+Removing a task hides it while keeping its history and workspace files.
 Projects with only inactive tasks can be removed without deleting their source.
 Use File → Workspace Cleanup to reclaim eligible stopped, clean, merged workspace
 files. Close external editors, terminals and other processes using that workspace
@@ -105,7 +105,7 @@ Help → Third-Party Notices lists the open-source components Atlas includes.
 
 Atlas stores project/session metadata, drafts, baselines, terminal output and
 operation records in local application data. Workspace files are local Git
-worktrees; they share the source repository's object store. Removing a chat or
+worktrees; they share the source repository's object store. Removing a task or
 project does not erase those records. Uninstalling the app bundle does not remove
 its application data, source repositories or retained workspaces.
 

@@ -93,7 +93,7 @@ struct ContentView: View {
         } message: { Text(AtlasIssue(store.runtimeError ?? "").message) }
         .alert("Remove from Atlas", isPresented: Binding(get: { projectRemoval != nil }, set: { if !$0 { projectRemoval = nil } }), presenting: projectRemoval) { project in
             if removalBlockReason(project) != nil {
-                Button("Show tasks") { showProjectTasks(project) }
+                Button("Show Tasks") { showProjectTasks(project) }
                 Button("OK", role: .cancel) { }
             } else {
                 Button("Remove", role: .destructive) { store.removeProject(project) }
@@ -123,7 +123,7 @@ struct ContentView: View {
         ToolbarItem(placement: .principal) {
             Button { showSearch = true } label: { Label("Find in workspace", systemImage: "magnifyingglass") }
                 .labelStyle(.titleAndIcon)
-                .help("Find areas, relationships and sessions (⌘F or ⌘P)")
+                .help("Find systems, connections and tasks (⌘F)")
         }
         ToolbarItemGroup(placement: .primaryAction) {
             if !store.runtimeReady {
@@ -148,7 +148,7 @@ struct ContentView: View {
                 .help("Show, resize, focus and restore workspace panes").accessibilityLabel("Layout")
             Menu {
                 Button("Add Project…") { store.addProject() }
-                Button("Refresh maps") {
+                Button("Refresh Maps") {
                     for project in realProjects {
                         let id = project.id.uuidString.lowercased()
                         store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id)
@@ -312,8 +312,8 @@ struct ContentView: View {
         .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contextMenu {
             Button("Open Task") { store.selectLiveSession(session) }
-            Button("Show project on map") { store.workspace.focus(.project(session.projectID)) }
-            Button("Reveal workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
+            Button("Show Project on Map") { store.workspace.focus(.project(session.projectID)) }
+            Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
             if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: session.id) } }
             Divider()
             Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
@@ -466,13 +466,13 @@ struct ContentView: View {
     @ViewBuilder private func projectContextMenu(_ project: AtlasProject) -> some View {
         let id = project.id.uuidString.lowercased()
         if store.projectsNeedingConfirmation.contains(project.id) {
-            Button("Confirm project folder…", systemImage: "folder.badge.questionmark") { store.confirmProjectFolder(project.id) }
+            Button("Confirm Project Folder…", systemImage: "folder.badge.questionmark") { store.confirmProjectFolder(project.id) }
                 .disabled(store.busy || !store.runtimeReady)
         }
         Button("New Task…", systemImage: "plus") { store.beginTask(projectID: id) }
             .disabled(!store.runtimeReady)
         Button("Show tasks", systemImage: "terminal") { showProjectTasks(project) }
-        Button("Show on map", systemImage: "map") {
+        Button("Show on Map", systemImage: "map") {
             collapsed.remove(id); store.workspace.focus(.project(id)); store.workspace.focusMap()
         }
         Divider()
@@ -616,11 +616,11 @@ struct WorkspaceSearchView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack { Text("Find in workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
-            TextField("Search systems, connections or sessions", text: $query).textFieldStyle(.roundedBorder).focused($focused)
+            TextField("Search systems, connections or tasks", text: $query).textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
                 .onKeyPress(.downArrow) { moveSelection(1); return .handled }
                 .onKeyPress(.upArrow) { moveSelection(-1); return .handled }
-            if entries.isEmpty { Text("No matching systems, connections or sessions.").foregroundStyle(AtlasTheme.muted).padding(.vertical, 12) }
+            if entries.isEmpty { Text("No matching systems, connections or tasks.").foregroundStyle(AtlasTheme.muted).padding(.vertical, 12) }
             ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 6) {
@@ -863,7 +863,7 @@ struct ProjectFolderConfirmation: View {
                 .font(.system(size: 12, weight: .semibold))
             Text("Added with an older Atlas version. Confirm its original folder once to run tasks and merge.")
                 .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
-            Button("Confirm project folder…") { store.confirmProjectFolder(projectID) }
+            Button("Confirm Project Folder…") { store.confirmProjectFolder(projectID) }
                 .disabled(store.busy || !store.runtimeReady)
         }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
             .background(AtlasTheme.amber.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))

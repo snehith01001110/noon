@@ -94,7 +94,7 @@ struct SessionInspector: View {
             Divider()
             Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
         } label: { Image(systemName: "ellipsis.circle") }
-            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Session actions")
+            .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Task actions")
     }
 }
 
@@ -142,7 +142,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                         Text(error).font(.caption).foregroundStyle(AtlasTheme.amber)
                             .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                     }
-                    Text("Current evidence only. Files and session history are retained.")
+                    Text("Current evidence only. Files and task history are kept.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading)
                     }.frame(maxHeight: 300)
@@ -168,7 +168,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                         .fixedSize(horizontal: false, vertical: true)
                     Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
                     Text(captured.explanation).font(.body).fixedSize(horizontal: false, vertical: true)
-                    Text("No provider will start and no files will be removed. Your workspace files, branch and session history will be retained.")
+                    Text("No provider will start and no files will be removed. Your workspace files, branch and task history will be kept.")
                         .font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                     HStack {
                         Spacer()

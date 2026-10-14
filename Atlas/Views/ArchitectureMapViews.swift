@@ -188,7 +188,7 @@ struct ArchitectureMapHeader: View {
                 }
                 if map.laidOut[projectID]?.fallback == true {
                     Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                        .help("Atlas couldn’t arrange this view in time, so it shows a simpler layout.")
+                        .help("Atlas couldn’t use its usual layout for this view, so it shows a simpler one.")
                 }
                 lensPicker
                 contextMenu

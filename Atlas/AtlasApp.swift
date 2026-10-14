@@ -156,7 +156,7 @@ private struct AtlasMenu: View {
         Button("Add Project…") { store.addProject() }
         Button("Workspace Cleanup…") { openWindow(id: "atlas"); store.showWorkspaceCleanup = true }
         Divider()
-        Text("\(store.activeSessionCount) active sessions")
+        Text("\(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks")")
         Button("Quit Atlas") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
@@ -169,10 +169,10 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
         guard let store else { return .terminateNow }
         if store.activeSessionCount > 0 {
             let alert = NSAlert()
-            alert.messageText = "Keep your sessions running?"
-            alert.informativeText = "Atlas has \(store.activeSessionCount) active \(store.activeSessionCount == 1 ? "session" : "sessions"). Stopping retains their workspaces."
+            alert.messageText = "Keep your tasks running?"
+            alert.informativeText = "Atlas has \(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces."
             alert.addButton(withTitle: "Keep Atlas Running")
-            alert.addButton(withTitle: "Stop Sessions and Quit")
+            alert.addButton(withTitle: "Stop Tasks and Quit")
             if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel }
         }
         Task { await store.shutdown(); sender.reply(toApplicationShouldTerminate: true) }

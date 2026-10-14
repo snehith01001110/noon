@@ -194,7 +194,7 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 if store.projects.filter({ !$0.isDemo }).isEmpty {
-                    EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its systems and start a task.", actionTitle: "Add project…", action: store.addProject)
+                    EmptyState(icon: "point.3.connected.trianglepath.dotted", title: "Your projects", detail: "Add a Git project to map its systems and start a task.", actionTitle: "Add Project…", action: store.addProject)
                 } else if !store.runtimeReady {
                     VStack(spacing: 10) {
                         Text("Atlas isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)

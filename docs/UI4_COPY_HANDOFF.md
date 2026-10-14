@@ -58,4 +58,35 @@ The new wording throughout: the Tasks tab, menus, the coverage popover and
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `ab1ae59` found 1 major, repaired with its minor
+findings (the commit after UI7 on this stack).
+
+- **The major:** the busy explanation ("It will finish this when it catches
+  up") also covered requests that were refused and never sent ("Too many
+  pending runtime requests"), and launches, which can still fail.
+  - **Now:** it applies only to a sent request the runtime will still apply,
+    and to a repeated poll.
+  - A refused request says "didn’t accept this request. Wait a moment, then
+    try again".
+  - The launch message is shown as is.
+- **Minor findings, also fixed:**
+  - "…isn’t connected to its task service yet" now says Atlas is still
+    connecting, not that it lost the connection.
+  - The basic-layout help covers every fallback cause.
+  - Coverage `supported` reads "no gaps found", and `structure` reads
+    "Folders".
+  - The remaining visible "session" wording is gone: the quit alert ("Keep
+    your tasks running?", "Stop Tasks and Quit"), the menu-bar count, Find,
+    overlap labels, the task actions label, the terminal's accessibility
+    label ("Task terminal"), and history wording. So is "chat" in the user
+    guide.
+  - Title case for the remaining menu items: Refresh Maps, Show Tasks, Show
+    on Map, Show Project on Map, Reveal Workspace in Finder, Confirm Project
+    Folder…, Add Project…, New Task in This Area….
+  - The Codex hooks hint ends "…so Atlas can start observing".
+  - `MAP_SUPPORT_MATRIX.md` says "Basic layout".
+
+**After:** Core 222 (the tests now pin both the refusal and the launch
+cases); Terminal 25; the private Debug build succeeds.
+
+CONFIRMATION_PENDING

@@ -42,7 +42,7 @@ struct GraphInspector: View {
                     .keyboardShortcut(.cancelAction).help("Close details (Escape)")
             }.padding(16)
             if let area {
-                Button("New task in this area…") { store.beginTask(projectID: projectID, areaID: area.id) }
+                Button("New Task in This Area…") { store.beginTask(projectID: projectID, areaID: area.id) }
                     .font(.caption).padding(.horizontal, 16).padding(.bottom, 12)
                     .accessibilityLabel("New task in \(area.name), \(store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "project")")
             }
@@ -125,7 +125,7 @@ struct GraphInspector: View {
                 return (overlaps[graphID]?.filter { sessionID in owners.contains { $0.id == sessionID } }.count ?? 0) > 1
             }.count
             if affected > 0 {
-                Text("Potential overlap: \(affected) files edited by multiple sessions. Shared edits do not establish a merge conflict.")
+                Text("Potential overlap: \(affected) files edited by multiple tasks. Shared edits do not establish a merge conflict.")
                     .foregroundStyle(AtlasTheme.amber)
             }
         }

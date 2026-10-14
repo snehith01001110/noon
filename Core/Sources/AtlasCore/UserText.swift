@@ -10,9 +10,16 @@ public struct AtlasIssue: Sendable {
         if detail.contains("Git inspection timed out") {
             return "The project map took too long to load. Try Refresh Map. Your files and tasks are unchanged."
         }
-        if detail.contains("is taking longer than expected") || detail.contains("still waiting for the runtime")
-            || detail.contains("still waiting for answers") || detail.contains("Too many pending runtime requests") {
+        // A request sent and still to be applied, in order; or a repeated poll.
+        if detail.contains("the runtime will still apply it") || detail.contains("still waiting for the runtime") {
             return "Atlas’s task service is busy. It will finish this when it catches up; your other tasks keep running."
+        }
+        // Turned away, never sent.
+        if detail.contains("Too many pending runtime requests") {
+            return "Atlas’s task service is busy and didn’t accept this request. Wait a moment, then try again; your other tasks keep running."
+        }
+        if detail.contains("isn’t connected to its task service yet") {
+            return "Atlas is still connecting to its task service. Try again in a moment."
         }
         if detail.contains("hasn’t responded for") {
             return "Atlas’s task service stopped responding, so Atlas disconnected from it. Your files and task history are kept. Click Reconnect, then check your tasks before starting another."
@@ -21,7 +28,7 @@ public struct AtlasIssue: Sendable {
             return "Atlas’s task service took too long to respond. Your files and task history are kept. Check the task list before trying again; a workspace may already have been created."
         }
         if detail.contains("Runtime disconnected") || detail.contains("Runtime is disconnected")
-            || detail.contains("runtime is not connected") || detail.contains("isn’t connected to its task service") {
+            || detail.contains("runtime is not connected") {
             return "Atlas lost its connection to the task service. Your files and task history are kept. Click Reconnect when you’re ready, then check existing tasks before starting another."
         }
         if detail.contains("Repository directory is unavailable") {
@@ -38,7 +45,7 @@ public struct AtlasIssue: Sendable {
 public enum ArchitectureCoverageText {
     public static func analyzer(_ adapter: String) -> String {
         switch adapter {
-        case "structure": "Folders and packages"
+        case "structure": "Folders"
         case "npm": "npm packages"
         case "python": "Python packages"
         case "cargo": "Cargo packages"
@@ -65,7 +72,7 @@ public enum ArchitectureCoverageText {
 
     public static func status(_ status: ArchitectureCoverageStatus) -> String {
         switch status {
-        case .supported: "complete"
+        case .supported: "no gaps found"
         case .partial: "partial"
         case .unsupported: "not analyzed"
         case .excluded: "excluded"

@@ -194,7 +194,7 @@ private struct IntegrationCheckSection: View {
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled).id(provenance(check))
             }
             if overlappingFiles > 0 {
-                Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another session · potential overlap, not a confirmed conflict",
+                Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another task · potential overlap, not a confirmed conflict",
                       systemImage: "square.on.square").foregroundStyle(AtlasTheme.muted)
             }
             if let attempt { MergeAttemptView(attempt: attempt) }
@@ -313,10 +313,10 @@ private struct MergeConfirmationSheet: View {
             }.font(.system(.caption, design: .monospaced))
             VStack(alignment: .leading, spacing: 6) {
                 Label("Creates a merge commit on \(target). Nothing is pushed.", systemImage: "arrow.triangle.merge")
-                Label("Only these commits merge; later agent commits are not included. The session keeps running and keeps its workspace.", systemImage: "info.circle")
+                Label("Only these commits merge; later agent commits are not included. The task keeps running and keeps its workspace.", systemImage: "info.circle")
                 ForEach(check.notes, id: \.self) { Label($0, systemImage: "info.circle") }
                 if overlappingFiles > 0 {
-                    Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another session (potential overlap).", systemImage: "square.on.square")
+                    Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another task (potential overlap).", systemImage: "square.on.square")
                 }
             }.font(.caption).foregroundStyle(AtlasTheme.muted)
             Toggle("Skip hooks", isOn: $skipHooks)

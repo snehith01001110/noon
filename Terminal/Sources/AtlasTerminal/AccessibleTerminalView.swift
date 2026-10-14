@@ -49,7 +49,7 @@ final class AccessibleTerminalView: TerminalView {
 
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { .textArea }
-    override func accessibilityLabel() -> String? { "Session terminal" }
+    override func accessibilityLabel() -> String? { "Task terminal" }
     override func accessibilityHelp() -> String? {
         "Visible terminal output. Activate to focus the terminal, then type normally. Scroll to read earlier output. Exceptionally large screens may be truncated."
     }
