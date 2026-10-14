@@ -10,6 +10,12 @@
 //!   `application`, `library`, or a test `component`. Shell script phases are
 //!   opaque `build_step` entities under their target, and local Swift package
 //!   products and target dependencies are `references`.
+//! - **Remote packages (SM23):** `.package(url:)` and Xcode's
+//!   `XCRemoteSwiftPackageReference` are `external_endpoint` entities named after
+//!   the repository, with the version requirement as their detail and the URL as
+//!   their reference. `references` come from the targets that link their
+//!   products (labelled with the product), or from the package when no target
+//!   names one.
 
 use super::model::*;
 use super::packages::{b64, join, normalize, parent_dir, record_id, text, Builder, Cite};
@@ -44,6 +50,30 @@ struct Target {
     callee: String,
     span: Span,
     path: Option<String>,
+    /// Literal `.product(name:, package:)` dependencies.
+    products: Vec<(String, String, Span)>,
+}
+
+/// A `.package(url:)` dependency.
+struct Remote {
+    url: String,
+    requirement: Option<String>,
+    span: Span,
+}
+
+/// SwiftPM's package identity: the URL's last path segment, without `.git`, in
+/// lowercase.
+fn package_identity(url: &str) -> String {
+    let last = url.trim_end_matches('/').rsplit('/').next().unwrap_or(url);
+    last.strip_suffix(".git")
+        .unwrap_or(last)
+        .to_ascii_lowercase()
+}
+
+/// The display name of a remote package: the URL's last segment without `.git`.
+fn remote_name(url: &str) -> String {
+    let last = url.trim_end_matches('/').rsplit('/').next().unwrap_or(url);
+    text(last.strip_suffix(".git").unwrap_or(last), 256, "package")
 }
 
 struct Manifest {
@@ -59,6 +89,8 @@ struct Manifest {
     products: BTreeSet<String>,
     /// `.package(path:)` directories and their spans.
     local: Vec<(Vec<u8>, Span)>,
+    /// `.package(url:)` dependencies (SM23).
+    remote: Vec<Remote>,
     /// Why parts of the manifest were withheld.
     withheld: Vec<&'static str>,
 }
@@ -100,6 +132,7 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
         executables: None,
         products: BTreeSet::new(),
         local: Vec::new(),
+        remote: Vec::new(),
         withheld: Vec::new(),
     };
     if std::str::from_utf8(source).is_err() {
@@ -210,8 +243,34 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
                     m.withheld.push("a dependency is computed");
                     continue;
                 }
-                let Some(path) = args(dependency, source).and_then(|a| a.get("path").copied())
-                else {
+                let arguments = args(dependency, source);
+                if let Some(url) = arguments
+                    .as_ref()
+                    .and_then(|a| a.get("url"))
+                    .and_then(|n| literal(*n, source))
+                {
+                    let requirement = arguments.as_ref().and_then(|a| {
+                        [
+                            ("from", "from"),
+                            ("exact", "exactly"),
+                            ("branch", "branch"),
+                            ("revision", "revision"),
+                        ]
+                        .into_iter()
+                        .find_map(|(label, words)| {
+                            a.get(label)
+                                .and_then(|n| literal(*n, source))
+                                .map(|v| format!("{words} {v}"))
+                        })
+                    });
+                    m.remote.push(Remote {
+                        url,
+                        requirement,
+                        span: span(dependency),
+                    });
+                    continue;
+                }
+                let Some(path) = arguments.as_ref().and_then(|a| a.get("path").copied()) else {
                     continue;
                 };
                 match literal(path, source).and_then(|p| normalize(&join(&m.dir, p.as_bytes()))) {
@@ -244,11 +303,34 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
                                 .as_ref()
                                 .and_then(|a| a.get("path"))
                                 .and_then(|n| literal(*n, source));
+                            // `.product(name:, package:)` dependencies, when literal.
+                            let mut products = Vec::new();
+                            if let Some(list) = a
+                                .as_ref()
+                                .and_then(|a| a.get("dependencies"))
+                                .filter(|n| n.kind() == "array_literal")
+                            {
+                                for item in children(*list) {
+                                    if callee(item, source) != ".product" {
+                                        continue;
+                                    }
+                                    let product = args(item, source).and_then(|p| {
+                                        Some((
+                                            literal(*p.get("name")?, source)?,
+                                            literal(*p.get("package")?, source)?,
+                                        ))
+                                    });
+                                    if let Some((product, package)) = product {
+                                        products.push((product, package, span(item)));
+                                    }
+                                }
+                            }
                             m.targets.push(Target {
                                 name,
                                 callee: kind.to_owned(),
                                 span: span(target),
                                 path,
+                                products,
                             });
                         }
                     }
@@ -382,6 +464,81 @@ impl SwiftPm {
         }
     }
 
+    /// SM23: `.package(url:)` dependencies, and the targets that link them.
+    pub(super) fn remote(&self, b: &mut Builder) {
+        for (dir, m) in &self.manifests {
+            let package = swiftpm_package(dir);
+            if !b.entity_ids.contains(&package) {
+                continue;
+            }
+            for remote in &m.remote {
+                let id = record_id("swiftpm", format!("package:{}", b64(remote.url.as_bytes())));
+                if !b.entity(
+                    "swiftpm",
+                    id.clone(),
+                    EntityKind::ExternalEndpoint,
+                    remote_name(&remote.url),
+                    Vec::new(),
+                    (&m.path, Some(remote.span)),
+                    None,
+                    None,
+                ) {
+                    continue;
+                }
+                let detail = match &remote.requirement {
+                    Some(requirement) => format!("Swift package · {requirement}"),
+                    None => "Swift package".to_owned(),
+                };
+                b.detail(&id, &detail);
+                let reference = text(&remote.url, 256, "");
+                if !reference.is_empty() {
+                    b.update(&id, |e| e.reference = Some(reference));
+                }
+                let identity = package_identity(&remote.url);
+                let mut linked = false;
+                for target in &m.targets {
+                    let source = record_id(
+                        "swiftpm",
+                        format!(
+                            "target:{}:{}",
+                            b64(dir),
+                            URL_SAFE_NO_PAD.encode(target.name.as_bytes())
+                        ),
+                    );
+                    for (product, package_name, product_span) in &target.products {
+                        if package_name.to_ascii_lowercase() == identity
+                            && b.entity_ids.contains(&source)
+                        {
+                            linked |= b.relation_with(
+                                "swiftpm",
+                                Family::References,
+                                &source,
+                                &id,
+                                vec![((&m.path, Some(*product_span)), None)],
+                                super::packages::Placement {
+                                    context: None,
+                                    label: Some(text(product, 256, "product")),
+                                    protocol: None,
+                                },
+                                Vec::new(),
+                            );
+                        }
+                    }
+                }
+                if !linked {
+                    b.relation(
+                        "swiftpm",
+                        Family::References,
+                        &package,
+                        &id,
+                        Some((&m.path, Some(remote.span))),
+                        Vec::new(),
+                    );
+                }
+            }
+        }
+    }
+
     /// `.package(path:)` to a package whose manifest is in the repository.
     pub(super) fn references(&self, b: &mut Builder) {
         for (dir, m) in &self.manifests {
@@ -449,6 +606,30 @@ pub(super) fn xcode_target(project: &[u8], target: &str) -> String {
             URL_SAFE_NO_PAD.encode(target.as_bytes())
         ),
     )
+}
+
+/// An Xcode package requirement in words: "exactly 2.14.2", "up to next major
+/// from 1.0.0", "branch main".
+fn requirement(value: &Value) -> String {
+    let field = |key: &str| value[key].as_str().map(|v| text(v, 64, "?"));
+    match (
+        value["kind"].as_str(),
+        field("version"),
+        field("minimumVersion"),
+        field("maximumVersion"),
+    ) {
+        (Some("exactVersion"), Some(v), _, _) => format!("exactly {v}"),
+        (Some("upToNextMajorVersion"), _, Some(v), _) => format!("up to next major from {v}"),
+        (Some("upToNextMinorVersion"), _, Some(v), _) => format!("up to next minor from {v}"),
+        (Some("versionRange"), _, Some(low), Some(high)) => format!("from {low} to before {high}"),
+        (Some("branch"), ..) => {
+            field("branch").map_or("a branch".into(), |b| format!("branch {b}"))
+        }
+        (Some("revision"), ..) => {
+            field("revision").map_or("a revision".into(), |r| format!("revision {r}"))
+        }
+        _ => "version not read".into(),
+    }
 }
 
 /// Kind of a native target from its product type; unknown types are libraries.
@@ -686,11 +867,63 @@ impl Xcode {
                         .or_insert(Some(dir));
                 }
             }
+            // SM23: remote packages, keyed by URL.
+            let mut remote: BTreeMap<&str, String> = BTreeMap::new();
+            for reference_id in Project::list(&project.object(root)["packageReferences"]) {
+                let reference = project.object(reference_id);
+                if reference["isa"] != "XCRemoteSwiftPackageReference" {
+                    continue;
+                }
+                let Some(url) = reference["repositoryURL"].as_str() else {
+                    continue;
+                };
+                let id = record_id("xcode", format!("package:{}", b64(url.as_bytes())));
+                if !b.entity(
+                    "xcode",
+                    id.clone(),
+                    EntityKind::ExternalEndpoint,
+                    remote_name(url),
+                    Vec::new(),
+                    project.cite(reference_id),
+                    None,
+                    None,
+                ) {
+                    continue;
+                }
+                b.detail(
+                    &id,
+                    &format!("Swift package · {}", requirement(&reference["requirement"])),
+                );
+                let shown = text(url, 256, "");
+                if !shown.is_empty() {
+                    b.update(&id, |e| e.reference = Some(shown));
+                }
+                remote.insert(reference_id, id);
+            }
             for target_id in project.targets() {
                 let source = xcode_target(&project.path, target_id);
                 let target = project.object(target_id);
                 for dependency_id in Project::unique(&target["packageProductDependencies"]) {
                     let dependency = project.object(dependency_id);
+                    if let Some(package) =
+                        dependency["package"].as_str().and_then(|p| remote.get(p))
+                    {
+                        let product = dependency["productName"].as_str().unwrap_or("product");
+                        b.relation_with(
+                            "xcode",
+                            Family::References,
+                            &source,
+                            package,
+                            vec![(project.cite(dependency_id), None)],
+                            super::packages::Placement {
+                                context: None,
+                                label: Some(text(product, 256, "product")),
+                                protocol: None,
+                            },
+                            Vec::new(),
+                        );
+                        continue;
+                    }
                     let dir = match dependency["package"].as_str() {
                         Some(package) => local.get(package),
                         None => dependency["productName"]

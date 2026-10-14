@@ -395,7 +395,7 @@ fn uncertain_names(source: &[u8], root: Node<'_>) -> Option<BTreeSet<String>> {
     }
     Some(names)
 }
-fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
+fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Result<Parsed> {
     if raw.ends_with(b".pbxproj") {
         return Ok(swift_modules::xcode(raw, source).unwrap_or_else(|_| {
             let mut p = Parsed::default();
@@ -411,7 +411,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
     }
     let mut parser = Parser::new();
     parser.set_language(&tree_sitter_swift::LANGUAGE.into())?;
-    let file_deadline = deadline.min(Instant::now() + Duration::from_millis(100));
+    let file_deadline = deadline.min(Instant::now() + file_time);
     let mut cancelled = false;
     let mut cancel = |_: &tree_sitter::ParseState| {
         if Instant::now() >= file_deadline {
@@ -588,6 +588,11 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
 }
 pub struct Analyzer {
     deadline: Instant,
+    /// Parse time per file: 100 ms for the legacy graph (SM23: generous for the map).
+    file_time: Duration,
+    /// SM23: resolve only to declarations in the referencing file's own module,
+    /// never through an imported local package.
+    same_module: bool,
     remaining: usize,
     parsed: BTreeMap<Vec<u8>, Arc<Parsed>>,
     skipped: BTreeSet<Vec<u8>>,
@@ -599,12 +604,26 @@ impl Analyzer {
     pub fn new(deadline: Instant) -> Self {
         Self {
             deadline: deadline.min(Instant::now() + Duration::from_secs(3)),
+            file_time: Duration::from_millis(100),
+            same_module: false,
             remaining: 32 * 1024 * 1024,
             parsed: BTreeMap::new(),
             skipped: BTreeSet::new(),
             diagnostics: BTreeMap::new(),
             observations: Default::default(),
             candidates: 0,
+        }
+    }
+    /// The systems map's mode (SM23): the caller's deadline and per-file time are
+    /// safety limits, so the deterministic budgets decide what is read; and
+    /// references resolve within their own module only (references between
+    /// modules are the manifests' `references`).
+    pub fn for_architecture(deadline: Instant, file_time: Duration) -> Self {
+        Self {
+            deadline,
+            file_time,
+            same_module: true,
+            ..Self::new(deadline)
         }
     }
     fn diagnostic(&mut self, code: &str) {
@@ -647,7 +666,7 @@ impl Analyzer {
         let p = if let Some(p) = retained {
             p
         } else if let Some(source) = source {
-            parse(raw, source, self.deadline)?
+            parse(raw, source, self.deadline, self.file_time)?
         } else {
             self.skipped.insert(raw.to_vec());
             self.diagnostic_at(raw, "swift_analysis_unavailable");
@@ -824,7 +843,8 @@ impl Analyzer {
                 }
                 let mut accessible = vec![source_module.clone()];
                 for (id, (module, other_manifest)) in &modules {
-                    if other_manifest == manifest
+                    if !self.same_module
+                        && other_manifest == manifest
                         && source_info.dependencies.contains(&module.name)
                         && p.imports.contains(&module.name)
                     {
@@ -1049,6 +1069,7 @@ mod tests {
             b"Sources/App/a.swift",
             b"struct Foo {}\n// let a: Decoy\nlet text = \"Foo\"\nlet a: Foo = Foo()\n",
             Instant::now() + Duration::from_secs(1),
+            Duration::from_millis(100),
         )
         .unwrap();
         assert_eq!(p.declarations.len(), 1);
@@ -1058,7 +1079,7 @@ mod tests {
     }
     #[test]
     fn static_package_target_paths_are_not_evaluated() {
-        let p=parse(b"Package.swift",b"import PackageDescription\nlet package = Package(name: \"Example\", targets: [.target(name: \"Store\"), .target(name: \"UI\", dependencies: [\"Store\"], path: \"Custom\")])",Instant::now()+Duration::from_secs(1)).unwrap();
+        let p=parse(b"Package.swift",b"import PackageDescription\nlet package = Package(name: \"Example\", targets: [.target(name: \"Store\"), .target(name: \"UI\", dependencies: [\"Store\"], path: \"Custom\")])",Instant::now()+Duration::from_secs(1),Duration::from_millis(100)).unwrap();
         assert_eq!(p.modules.len(), 2);
         assert_eq!(p.modules[0].roots, vec![b"Sources/Store".to_vec()]);
         assert_eq!(p.modules[1].roots, vec![b"Custom".to_vec()]);

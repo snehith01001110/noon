@@ -381,6 +381,19 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         bytes: imports_budget.bytes.saturating_sub(spent(&imports)),
     };
     let python_imports = super::pyimports::declarations(inventory, python_imports_budget, &owners);
+    // SM23: Swift type references inside one module, with what is left.
+    let swift_budget = super::packages::Budget {
+        entities: python_imports_budget
+            .entities
+            .saturating_sub(python_imports.entities.len()),
+        relations: python_imports_budget
+            .relations
+            .saturating_sub(python_imports.relations.len()),
+        bytes: python_imports_budget
+            .bytes
+            .saturating_sub(spent(&python_imports)),
+    };
+    let swift_references = super::swiftrefs::declarations(inventory, swift_budget, &owners);
     let problem = |full: &Publication| {
         super::validate::validate(full)
             .err()
@@ -397,20 +410,25 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     sets.extend(code.iter().cloned());
     sets.push(imports);
     sets.push(python_imports);
+    sets.push(swift_references);
     let full = extend(structure, sets, Vec::new());
     let Some(reason) = problem(&full) else {
         return Ok(full);
     };
-    // Imports are the most numerous records: leave them out first.
+    // Imports and type references are the most numerous records: leave them out first.
     let mut sets = vec![deployment.clone()];
     sets.extend(code);
     let without_imports = extend(
         structure,
         sets,
-        [super::webimports::ADAPTER, super::pyimports::ADAPTER]
-            .into_iter()
-            .map(|adapter| (adapter, format!("Imports are not shown: {reason}")))
-            .collect(),
+        [
+            super::webimports::ADAPTER,
+            super::pyimports::ADAPTER,
+            super::swiftrefs::ADAPTER,
+        ]
+        .into_iter()
+        .map(|adapter| (adapter, format!("Imports are not shown: {reason}")))
+        .collect(),
     );
     if problem(&without_imports).is_none() {
         return Ok(without_imports);
@@ -479,7 +497,7 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 12] = [
+    let versions: [(&'static str, u64); 13] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
@@ -490,6 +508,7 @@ fn extend(
         (super::webclient::ADAPTER, super::webclient::VERSION),
         (super::webimports::ADAPTER, super::webimports::VERSION),
         (super::pyimports::ADAPTER, super::pyimports::VERSION),
+        (super::swiftrefs::ADAPTER, super::swiftrefs::VERSION),
         (super::launch::ADAPTER, super::launch::VERSION),
         (super::grpc::ADAPTER, super::grpc::VERSION),
     ];

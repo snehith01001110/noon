@@ -1100,6 +1100,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     python.references(&mut b);
     cargo.references(&mut b);
     swiftpm.references(&mut b);
+    swiftpm.remote(&mut b);
     xcode.references(&mut b, &swiftpm);
     npm.scripts(&mut b);
     xcode.phases(&mut b);
