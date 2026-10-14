@@ -20,7 +20,7 @@ use super::model::*;
 use super::packages::{
     b64, join, parent_dir, record_id, text, Budget, Builder, Declarations, Placement,
 };
-use super::text::{decode_path, encode_path, owns, redact};
+use super::text::{decode_path, encode_path, redact};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub const ADAPTER: &str = "docker_image";
@@ -118,43 +118,92 @@ fn listed(inventory: &Inventory, path: &[u8]) -> Option<bool> {
         .then_some(true)
 }
 
-/// Application and library entities with their decoded owned paths.
+/// Application and library entities by owned path (the byte-smallest ID when
+/// two own the same path), for lookups that cost a path's depth, not the number
+/// of packages.
 struct Packages<'k> {
-    owned: Vec<(Vec<u8>, &'k Entity)>,
+    by_path: BTreeMap<Vec<u8>, &'k Entity>,
 }
 
 impl<'k> Packages<'k> {
     fn new(known: &'k [Entity]) -> Self {
-        let mut owned = Vec::new();
+        let mut by_path: BTreeMap<Vec<u8>, &'k Entity> = BTreeMap::new();
         for entity in known
             .iter()
             .filter(|e| matches!(e.kind, EntityKind::Application | EntityKind::Library))
         {
             for path in &entity.owned_paths {
                 if let Ok(raw) = decode_path(path, true) {
-                    owned.push((raw, entity));
+                    let slot = by_path.entry(raw).or_insert(entity);
+                    if entity.id < slot.id {
+                        *slot = entity;
+                    }
                 }
             }
         }
-        // Longest first: the first owner found is the deepest.
-        owned.sort_by(|a, b| b.0.len().cmp(&a.0.len()).then(a.1.id.cmp(&b.1.id)));
-        Packages { owned }
+        Packages { by_path }
     }
 
-    /// The package that owns `path` (its deepest owned prefix), and those owning
-    /// a path strictly inside it, in ID order.
-    fn copied(&self, path: &[u8]) -> Vec<&'k Entity> {
-        let mut found: BTreeMap<&str, &'k Entity> = BTreeMap::new();
-        if let Some((_, owner)) = self.owned.iter().find(|(raw, _)| owns(raw, path)) {
-            found.insert(owner.id.as_str(), owner);
-        }
-        for (raw, entity) in &self.owned {
-            if raw.len() > path.len() && owns(path, raw) {
-                found.insert(entity.id.as_str(), entity);
+    /// The package owning `path`: its deepest owned prefix.
+    fn owner(&self, path: &[u8]) -> Option<&'k Entity> {
+        let mut at = path;
+        loop {
+            if let Some(entity) = self.by_path.get(at) {
+                return Some(entity);
             }
+            if at.is_empty() {
+                return None;
+            }
+            at = match at.iter().rposition(|b| *b == b'/') {
+                Some(i) => &at[..i],
+                None => b"",
+            };
         }
-        found.into_values().collect()
     }
+
+    /// Packages owning a path strictly inside `path`, at most `limit`.
+    fn inside(&self, path: &[u8], limit: usize) -> Vec<(&[u8], &'k Entity)> {
+        let prefix = if path.is_empty() {
+            Vec::new()
+        } else {
+            [path, b"/"].concat()
+        };
+        self.by_path
+            .range(prefix.clone()..)
+            .take_while(|(owned, _)| owned.starts_with(&prefix))
+            .filter(|(owned, _)| !owned.is_empty())
+            .take(limit)
+            .map(|(owned, entity)| (owned.as_slice(), *entity))
+            .collect()
+    }
+}
+
+/// Files `.dockerignore` checks per package, and distinct copy sources per image.
+const MAX_CHECKED_FILES: usize = 64;
+const MAX_SOURCES: usize = 4_096;
+
+/// The leading words of a command that name what runs: the program, and a
+/// script or path right after it (`node server.js`). Options, values and
+/// anything else are never published (they may be secrets).
+fn program(words: &[String]) -> String {
+    let plain = |w: &str| {
+        !w.is_empty()
+            && w.len() <= 64
+            && !w.starts_with('-')
+            && w.chars()
+                .all(|c| c.is_ascii_alphanumeric() || "._/+-".contains(c))
+    };
+    let mut out: Vec<&str> = Vec::new();
+    if let Some(first) = words.first().filter(|w| plain(w)) {
+        out.push(first);
+        if let Some(second) = words
+            .get(1)
+            .filter(|w| plain(w) && (w.contains('.') || w.contains('/')))
+        {
+            out.push(second);
+        }
+    }
+    out.join(" ")
 }
 
 /// Builds the standalone images. `built` holds the Dockerfiles Compose services
@@ -187,9 +236,14 @@ pub fn declarations(
             || built.contains(path)
             || image_dirs.contains(&parent_dir(path))
             // Dev environments (`.devcontainer`, `.codesandbox`, `.github`
-            // actions, `.gitpod.Dockerfile`) aren't the project's images.
+            // actions, `.gitpod.Dockerfile`) and test images aren't the
+            // project's images.
             || path.split(|b| *b == b'/').any(|p| {
-                p.starts_with(b".") || matches!(p, b"node_modules" | b"vendor" | b"third_party")
+                p.starts_with(b".")
+                    || matches!(
+                        p,
+                        b"node_modules" | b"vendor" | b"third_party" | b"test" | b"tests" | b"testdata" | b"e2e"
+                    )
             })
         {
             continue;
@@ -258,19 +312,81 @@ pub fn declarations(
             continue;
         }
         // What the stages copy from the build context: the packages it holds,
-        // and the paths no package owns, which the image owns.
-        let rules = [join(path, b".dockerignore"), join(&dir, b".dockerignore")]
+        // and the paths no package owns, which the image owns. `.dockerignore`
+        // is `<Dockerfile>.dockerignore`, or else the context's.
+        let ignore_files = [
+            [path.as_slice(), b".dockerignore"].concat(),
+            join(&dir, b".dockerignore"),
+        ];
+        let ignore_file = ignore_files
             .iter()
-            .find_map(|p| inventory.kept.get(p))
+            .find(|p| listed(inventory, p) == Some(false));
+        let rules = ignore_file
+            .and_then(|p| inventory.kept.get(p))
             .map(|s| dockerfile::ignore_rules(s))
             .unwrap_or_default();
+        // An ignore file that wasn't read could exclude anything: link nothing.
+        let rules_known = ignore_file.is_none_or(|p| inventory.kept.contains_key(p));
+        let relative = |repo: &[u8]| -> Vec<u8> {
+            if dir.is_empty() {
+                repo.to_vec()
+            } else {
+                repo.strip_prefix(dir.as_slice())
+                    .map(|r| r.strip_prefix(b"/").unwrap_or(r).to_vec())
+                    .unwrap_or_default()
+            }
+        };
+        // Whether a file under `under` that `belongs` survives the ignore rules
+        // (checking at most 64 such files).
+        let survives =
+            |under: &[u8], belongs: &dyn Fn(&[u8]) -> bool, ignore_work: &mut u64| -> bool {
+                if rules.is_empty() {
+                    return true;
+                }
+                let prefix = if under.is_empty() {
+                    Vec::new()
+                } else {
+                    [under, b"/"].concat()
+                };
+                let start = inventory
+                    .entries
+                    .partition_point(|e| e.path.as_slice() < under);
+                let mut checked = 0;
+                for entry in inventory.entries[start..]
+                    .iter()
+                    .take_while(|e| e.path.as_slice() == under || e.path.starts_with(&prefix))
+                {
+                    if !belongs(&entry.path) {
+                        continue;
+                    }
+                    checked += 1;
+                    if checked > MAX_CHECKED_FILES {
+                        return false;
+                    }
+                    let kept =
+                        dockerfile::ignored_within(&rules, &relative(&entry.path), &mut |work| {
+                            *ignore_work = ignore_work.saturating_add(work);
+                            *ignore_work <= MAX_IGNORE_WORK
+                        });
+                    // Matching work ran out: claim nothing through it.
+                    if kept == Some(false) {
+                        return true;
+                    }
+                    if kept.is_none() {
+                        return false;
+                    }
+                }
+                false
+            };
         let stages = reachable(&parsed, built_stage);
         let mut owned: BTreeSet<Vec<u8>> = BTreeSet::from([path.clone()]);
         // package ID → (copying stage, image path, the COPY's offset, a folder)
-        let mut claimed: BTreeMap<String, (usize, String, usize, bool)> = BTreeMap::new();
+        let mut claimed: BTreeMap<String, (usize, Option<String>, usize, bool)> = BTreeMap::new();
         let mut packaged_cut = false;
         let mut missing = 0usize;
-        for &index in &stages {
+        let mut seen: BTreeSet<Vec<u8>> = BTreeSet::new();
+        let mut sources_cut = false;
+        'stages: for &index in &stages {
             for copy in parsed.stages[index]
                 .copies
                 .iter()
@@ -283,32 +399,65 @@ pub fn declarations(
                     let Some(repo) = repo_path(&dir, source_path) else {
                         continue;
                     };
-                    // Not in the Dockerfile's folder: the build may use another
-                    // context, so nothing is claimed through it.
-                    let Some(folder) = listed(inventory, &repo) else {
+                    // Each distinct source once.
+                    if !seen.insert(repo.clone()) {
+                        continue;
+                    }
+                    if seen.len() > MAX_SOURCES {
+                        sources_cut = true;
+                        break 'stages;
+                    }
+                    // Outside the Dockerfile's folder, or not in the repository
+                    // there: the build may use another context, so nothing is
+                    // claimed through it.
+                    let within = dir.is_empty()
+                        || repo == dir
+                        || (repo.len() > dir.len()
+                            && repo.starts_with(&dir)
+                            && repo[dir.len()] == b'/');
+                    let Some(folder) = listed(inventory, &repo).filter(|_| within) else {
                         missing += 1;
                         continue;
                     };
-                    let inside = repo
-                        .strip_prefix(dir.as_slice())
-                        .map(|r| r.strip_prefix(b"/").unwrap_or(r).to_vec());
-                    let excluded = match inside {
-                        Some(inside) if !rules.is_empty() && !inside.is_empty() => {
-                            dockerfile::ignored_within(&rules, &inside, &mut |work| {
+                    let inside = relative(&repo);
+                    let excluded = !rules_known
+                        || (!rules.is_empty()
+                            && !inside.is_empty()
+                            && dockerfile::ignored_within(&rules, &inside, &mut |work| {
                                 ignore_work = ignore_work.saturating_add(work);
                                 ignore_work <= MAX_IGNORE_WORK
                             })
-                            // Matching work ran out: claim nothing through it.
-                            .unwrap_or(true)
-                        }
-                        _ => false,
-                    };
+                            .unwrap_or(true));
                     if excluded {
                         continue;
                     }
-                    let holders = packages.copied(&repo);
+                    // The package owning the copied path, and those inside it,
+                    // each when one of its own files is copied.
+                    let mut holders: Vec<&Entity> = Vec::new();
+                    let inner = packages.inside(&repo, MAX_PACKAGED + 1);
+                    if let Some(owner) = packages.owner(&repo) {
+                        let belongs =
+                            |file: &[u8]| packages.owner(file).is_some_and(|o| o.id == owner.id);
+                        if survives(&repo, &belongs, &mut ignore_work) {
+                            holders.push(owner);
+                        }
+                    }
+                    for (owned_path, package) in &inner {
+                        let belongs =
+                            |file: &[u8]| packages.owner(file).is_some_and(|o| o.id == package.id);
+                        if survives(owned_path, &belongs, &mut ignore_work) {
+                            holders.push(package);
+                        }
+                    }
+                    if inner.len() > MAX_PACKAGED {
+                        packaged_cut = true;
+                    }
                     if holders.is_empty() {
-                        if !repo.is_empty() && owned.len() < MAX_OWNED {
+                        if !repo.is_empty()
+                            && owned.len() < MAX_OWNED
+                            && inner.is_empty()
+                            && packages.owner(&repo).is_none()
+                        {
                             owned.insert(repo);
                         }
                         continue;
@@ -318,16 +467,16 @@ pub fn declarations(
                             packaged_cut = true;
                             continue;
                         }
-                        let label = copy
-                            .destination
-                            .clone()
-                            .unwrap_or_else(|| source_path.clone());
-                        // A copied folder labels the link better than a single file.
+                        // A copied folder labels the link better than a single file;
+                        // an unresolved WORKDIR leaves it unlabelled.
                         let better = claimed
                             .get(&package.id)
                             .is_none_or(|(_, _, _, was_folder)| folder && !was_folder);
                         if better {
-                            claimed.insert(package.id.clone(), (index, label, copy.at, folder));
+                            claimed.insert(
+                                package.id.clone(),
+                                (index, copy.destination.clone(), copy.at, folder),
+                            );
                         }
                     }
                 }
@@ -346,19 +495,27 @@ pub fn declarations(
             Some(context.clone()),
             None,
         ) {
+            // A budget cut leaves no empty context behind.
+            b.out.contexts.retain(|c| c.id != context);
             continue;
         }
         declared += 1;
         b.occurrence(&image, &context);
-        let entrypoint = chain
+        // Docker's rule: an ENTRYPOINT resets a CMD inherited from a base.
+        let entrypoint_at = chain
             .iter()
-            .find_map(|i| parsed.stages[*i].entrypoint.clone())
-            .unwrap_or_default();
-        let command = chain
+            .position(|i| parsed.stages[*i].entrypoint.is_some());
+        let command_at = chain
             .iter()
-            .find_map(|i| parsed.stages[*i].command.clone())
+            .position(|i| parsed.stages[*i].command.is_some());
+        let entrypoint = entrypoint_at
+            .and_then(|at| parsed.stages[chain[at]].entrypoint.clone())
             .unwrap_or_default();
-        let runs = redact([entrypoint, command].concat().join(" ").trim());
+        let command = command_at
+            .filter(|at| entrypoint_at.is_none_or(|e| *at <= e))
+            .and_then(|at| parsed.stages[chain[at]].command.clone())
+            .unwrap_or_default();
+        let runs = redact(&program(&[entrypoint, command].concat()));
         let detail = if runs.is_empty() {
             "Docker image".to_owned()
         } else {
@@ -473,6 +630,15 @@ pub fn declarations(
                 &image,
             );
         }
+        if sources_cut {
+            b.note_about(
+                ADAPTER,
+                "analysis_budget",
+                format!("This image copies more than {MAX_SOURCES} distinct sources; the rest aren't linked."),
+                Some(path),
+                &image,
+            );
+        }
         for (package, (index, label, at, _)) in claimed {
             let source_entity = entity_of.get(&index).unwrap_or(&image).clone();
             if b.relation_with(
@@ -486,7 +652,7 @@ pub fn declarations(
                 )],
                 Placement {
                     context: Some(context.clone()),
-                    label: Some(text(&label, 256, "image path")),
+                    label: label.map(|l| text(&l, 256, "image path")),
                     protocol: None,
                 },
                 Vec::new(),
@@ -609,7 +775,8 @@ mod tests {
         );
         assert_eq!(
             image.detail.as_deref(),
-            Some("Docker image · runs solo-data --help")
+            Some("Docker image · runs solo-data"),
+            "options are never published"
         );
         assert_eq!(image.reference.as_deref(), Some("python:3.12-slim"));
         let packages: Vec<(&str, &str, Option<&str>)> = out
@@ -710,5 +877,160 @@ mod tests {
             .any(|n| n.code == "unresolved_reference"
                 && n.message
                     .starts_with("1 COPY source of deploy/Dockerfile isn't in the repository")));
+    }
+
+    #[test]
+    fn command_arguments_never_reach_the_detail() {
+        let cases = [
+            (
+                "CMD [\"redis-server\", \"--requirepass\", \"s3cr3tvalue\"]",
+                "Docker image · runs redis-server",
+            ),
+            (
+                "ENTRYPOINT [\"app\", \"--token\", \"tok_abcdef123\", \"-p\", \"hunter2\"]",
+                "Docker image · runs app",
+            ),
+            (
+                "CMD curl -H 'Authorization: Bearer abcXYZ123' http://x",
+                "Docker image · runs curl",
+            ),
+            (
+                "CMD [\"node\", \"server.js\", \"--key=abc\"]",
+                "Docker image · runs node server.js",
+            ),
+            // An ENTRYPOINT resets the CMD inherited from a base stage.
+            (
+                "CMD [\"inherited\"]\nFROM base AS final\nENTRYPOINT [\"own\"]",
+                "Docker image · runs own",
+            ),
+        ];
+        for (tail, detail) in cases {
+            let dockerfile = format!("FROM alpine AS base\n{tail}\n");
+            let out = declarations(
+                &inventory(&[("Dockerfile", &dockerfile)]),
+                ROOMY,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &known(),
+            );
+            let image = out
+                .entities
+                .iter()
+                .find(|e| e.kind == EntityKind::Application)
+                .unwrap();
+            assert_eq!(image.detail.as_deref(), Some(detail), "{tail}");
+        }
+    }
+
+    #[test]
+    fn copies_respect_the_build_context_and_its_ignore_files() {
+        let known = vec![
+            entity("structure:root", EntityKind::Repository, "shop", &[""]),
+            entity("npm:api", EntityKind::Application, "api", &["svc/api"]),
+            entity("npm:web", EntityKind::Application, "web", &["svc/web"]),
+            entity("npm:shared", EntityKind::Library, "shared", &["shared"]),
+        ];
+        let links = |files: &[(&str, &str)]| -> Vec<String> {
+            let out = declarations(
+                &inventory(files),
+                ROOMY,
+                &BTreeSet::new(),
+                &BTreeSet::new(),
+                &known,
+            );
+            let mut targets: Vec<String> = out
+                .relations
+                .iter()
+                .filter(|r| r.family == Family::Packages)
+                .map(|r| r.target.clone())
+                .collect();
+            targets.sort();
+            targets
+        };
+        let tree = [
+            ("svc/api/index.js", "x"),
+            ("svc/web/index.js", "x"),
+            ("shared/index.js", "x"),
+        ];
+        // `.dockerignore` of `*` then `!api`: only api is in the context.
+        let mut files = tree.to_vec();
+        files.extend([
+            ("svc/Dockerfile", "FROM node\nCOPY . .\n"),
+            ("svc/.dockerignore", "*\n!api\n"),
+        ]);
+        assert_eq!(links(&files), ["npm:api"]);
+        // `../shared` is outside the Dockerfile's folder.
+        let mut files = tree.to_vec();
+        files.push((
+            "svc/Dockerfile",
+            "FROM node\nCOPY ../shared /shared\nCOPY web /web\n",
+        ));
+        assert_eq!(links(&files), ["npm:web"]);
+        // A per-Dockerfile ignore file is `<Dockerfile>.dockerignore`.
+        let mut files = tree.to_vec();
+        files.extend([
+            ("svc/Dockerfile", "FROM node\nCOPY . .\n"),
+            ("svc/Dockerfile.dockerignore", "web\n"),
+        ]);
+        assert_eq!(links(&files), ["npm:api"]);
+    }
+
+    #[test]
+    fn many_packages_and_sources_stay_fast() {
+        // The review's shape: 2,000 packages and a 1 MiB Dockerfile of copies.
+        let mut known = vec![entity(
+            "structure:root",
+            EntityKind::Repository,
+            "big",
+            &[""],
+        )];
+        let mut files: Vec<(String, String)> = Vec::new();
+        for i in 0..2_000 {
+            known.push(entity(
+                &format!("npm:p{i}"),
+                EntityKind::Library,
+                &format!("p{i}"),
+                &[&format!("p/{i}")],
+            ));
+            files.push((format!("p/{i}/index.js"), "x".into()));
+        }
+        // 2,000 instructions of 250 sources each (under the reader's 10,000
+        // instructions), cycling through every package, plus the whole context.
+        let mut dockerfile = String::from("FROM node\nCOPY . . /all/\n");
+        for line in 0..2_000 {
+            dockerfile.push_str("COPY ");
+            for j in 0..250 {
+                dockerfile.push_str(&format!("p/{} ", (line * 250 + j) % 2_000));
+            }
+            dockerfile.push_str("/x/\n");
+        }
+        files.push(("Dockerfile".into(), dockerfile.clone()));
+        files.push(("Dockerfile.other".into(), dockerfile));
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let started = std::time::Instant::now();
+        let out = declarations(
+            &inventory(&refs),
+            ROOMY,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &known,
+        );
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+        let links = out
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Packages)
+            .count();
+        assert_eq!(links, 2 * MAX_PACKAGED);
+        assert!(out.notes[ADAPTER]
+            .iter()
+            .any(|n| n.code == "analysis_budget"));
     }
 }

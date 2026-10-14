@@ -330,7 +330,7 @@
         "docker_ctx"
       ],
       "ticket": "SM25",
-      "note": "SM25: no Compose service or Skaffold artifact builds this Nx-generated Dockerfile, so it is an image in its own dockerfile context, named after the repository (it sits at the root). It runs `node api`.",
+      "note": "SM25: no Compose service or Skaffold artifact builds this Nx-generated Dockerfile, so it is an image in its own dockerfile context, named after the repository (it sits at the root). It runs node (the detail names the program only, never its arguments).",
       "cite": [
         {
           "path": "Dockerfile",

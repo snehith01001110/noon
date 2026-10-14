@@ -157,9 +157,70 @@ Logs: `build/SM25/final.log`.
 - **The rest:** Core (UserText lines added), the Swift validator on the dumps,
   the live suites, the map harness, and the Debug build.
 
+## Review
+
+A light fresh review (`build/SM25/review.md`) found 2 blockers and 4 majors.
+All are repaired.
+
+**The blockers.** Both were hostile input past the 120 s deadline.
+- **B1: Supabase name lookups.** They rescanned every enclosing scope on each
+  use, and charged only part of it.
+  - **The repair:** each scope (block, `switch` body, function, loop,
+    `catch`) is indexed once per script, with all of its work charged. A
+    lookup now costs the scope depth, and resolved values are memoized per
+    declaration. The use list is no longer copied.
+  - **The tests:** 2,000 templates, 10,000 declarators beside 10,000
+    templates, and 30,000 parameters all resolve, in 0.5 s for the suite in
+    debug. Shapes over the 200,000-node bound aren't read.
+- **B2: Dockerfile copies × packages.** The work was uncharged and never
+  deduplicated.
+  - **The repair:** each distinct source is looked up once per image, through
+    a sorted index of owned paths (a prefix walk for the owner, a range for
+    the packages inside). The bound is 4,096 sources per image, with a note.
+  - **The test:** two Dockerfiles of 2,000 lines × 250 sources, over 2,000
+    packages, take 0.13 s in release.
+
+**The majors.**
+- **M1: false reads and writes through shadowed or rebound names.** Six
+  shapes are fixed, with a test that publishes no link for any of them:
+  - `switch`-case declarations;
+  - `function*` expressions;
+  - `[sql] =` and `({ sql } =)`;
+  - `for (sql of …)`;
+  - a function escaping through `{ run }`.
+- **M2: secrets in the image detail.** The detail now names the program only
+  (and a script or path right after it), never arguments. A test covers
+  `--requirepass`, tokens and Bearer headers.
+- **M3: links the build context forbids.**
+  - `../` sources are outside the folder and aren't linked.
+  - The per-Dockerfile ignore file is `<Dockerfile>.dockerignore`.
+  - A package counts only when one of its own files survives `.dockerignore`.
+
+  A test covers `*` then `!api`.
+- **M4: Skaffold `docker.dockerfile` in a subfolder.** It counts as built,
+  with a test.
+
+**Minor notes applied:**
+- **Fallbacks:** only `?? ""`.
+- **postgres.js options:** options that change the host or database refuse
+  the binding.
+- **Other templates:** `String.raw` and imported tags aren't counted as
+  unproven.
+- **Proofs:** each step names its own statement's tables.
+- **The SQL reader:** nested comments, and `E'…'` strings.
+- **Labels:** an unresolved `WORKDIR` gives no label.
+- **CMD:** an `ENTRYPOINT` resets an inherited `CMD`.
+- **Test images:** Dockerfiles under `test`, `tests`, `testdata` and `e2e`
+  aren't images (Kubernetes' `test/images`).
+- **Budget cuts:** a cut no longer leaves an empty context.
+
+**Left as limitations:**
+- `drop materialized view` and `alter table … set schema` aren't tracked;
+- a Compose build whose path uses `${…}` may reappear as a standalone image;
+- extra contexts count toward the context limit, as other adapters' do.
+
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance (pending):** paloma-data's three cards, Supabase's inside,
   and the Postgres tables in the inspector.
 - **Duplicate folder cards:** each function's folder and `supabase/migrations`

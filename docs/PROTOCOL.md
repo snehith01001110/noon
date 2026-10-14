@@ -1553,17 +1553,25 @@ a folder to the code it uses are type references.
 Dockerfile that no Compose service builds is still an image.
 - **Which:** `Dockerfile`, `Dockerfile.<x>`, `<x>.Dockerfile` or
   `Containerfile`.
-  - **Skipped:** one a Compose service builds (read or not), one directly in a
-    Skaffold artifact's build context (a profile may select it), and one under
-    `node_modules`, `vendor`, `third_party` or a hidden folder. Hidden folders
-    hold dev environments (`.devcontainer`, `.codesandbox`, `.github`).
+  - **Skipped:**
+    - one a Compose service builds (read or not);
+    - one a Skaffold artifact builds (its `docker.dockerfile`, relative to its
+      context), or one directly in an artifact's build context (a profile may
+      select it);
+    - one under `node_modules`, `vendor`, `third_party`, a test folder
+      (`test`, `tests`, `testdata`, `e2e`) or a hidden folder. Hidden folders
+      hold dev environments (`.devcontainer`, `.codesandbox`, `.github`).
   - **The bound:** at most 256 images, with a note.
 - **The context:** each is a `dockerfile` context, named and keyed by its path.
 - **The image:** an `application` homed there.
   - **Its name:** the built stage's (or its bases') literal `LABEL
     org.opencontainers.image.title`, or else its folder (the repository's name
     at the root).
-  - **Its detail:** "Docker image · runs <ENTRYPOINT CMD>", redacted.
+  - **Its detail:** "Docker image · runs <program>": the first word of
+    `ENTRYPOINT`, or else `CMD`, and a script or path right after it
+    (`node server.js`). Options and other arguments are never published,
+    since they may be secrets. Docker's rule applies: an `ENTRYPOINT` resets a
+    `CMD` inherited from a base stage.
   - **Its reference:** the external base image.
   - **What it owns:** the Dockerfile, plus each copied path that no package
     owns (at most 64).
@@ -1574,18 +1582,26 @@ Dockerfile that no Compose service builds is still an image.
 - **Packaging:** the build context is the Dockerfile's folder (Docker's
   default).
   - **The link:** a stage's `COPY` from the context (not `ADD`, not a glob,
-    not excluded by `.dockerignore`) of a path a package owns, or that holds
-    packages, is `packages` from that stage (the built stage is the image) to
-    each such package.
+    not excluded by `.dockerignore`) of a path inside the Dockerfile's folder
+    that a package owns, or that holds packages, is `packages` from that stage
+    (the built stage is the image) to each such package. A package counts
+    only when one of its own files under the copied path survives
+    `.dockerignore` (the first 64 are checked).
+  - **The ignore file:** `<Dockerfile>.dockerignore`, or else the folder's
+    `.dockerignore`. One that wasn't read links nothing.
   - **Its label:** the image destination, preferring a copied folder over a
-    single file.
+    single file. With an unresolved `WORKDIR`, there is no label.
   - **Its proof:** the `COPY` line.
-  - **The bound:** at most 64 packages per image, with a note.
+  - **The bounds:**
+    - at most 64 packages per image;
+    - 4,096 distinct sources per image, each looked up once through a sorted
+      index of owned paths;
+    - each with a note.
   - **Wording:** the ticket said `serves`, but PROTOCOL's `packages` ("packager
     (image) → packaged item") is the family that means this.
-- **Not linked, with a note:** a `COPY` source that isn't in the repository
-  under the Dockerfile's folder. It may be built output (`dist/`) or come from
-  another context, so nothing is guessed.
+- **Not linked, with a note:** a `COPY` source outside the Dockerfile's folder
+  (`../shared`), or one that isn't in the repository under it. It may be built
+  output (`dist/`) or come from another context, so nothing is guessed.
 
 **Supabase (SM25, adapter `supabase`, full tier).**
 - **The project:** a `supabase` folder holding `config.toml`,
@@ -1611,16 +1627,24 @@ Dockerfile that no Compose service builds is still an image.
   up to 16 statements, and `evidence_count` counts all of them.
   - **postgres.js (`npm:postgres`):** a tagged template whose tag is a client
     created by the imported `postgres(…)` from
-    `Deno.env.get("SUPABASE_DB_URL")`. Supabase gives each function that URL
-    for its own database. The URL and the client may pass through:
+    `Deno.env.get("SUPABASE_DB_URL")` (or that `?? ""`). Supabase gives each
+    function that URL for its own database. Options may not change where the
+    client connects: a second argument must be an object literal with none of
+    `host`, `hostname`, `port`, `path`, `database`, `db` or `socket`. The URL
+    and the client may pass through:
     - `const`s, or `let`s never reassigned;
     - local functions whose every `return` gives them;
     - parameters of a named, unexported function that every call fills with
       them;
     - `sql.begin` callbacks (a transaction) and `sql.reserve()`.
 
-    Names resolve by scope, so shadowing is respected. Patterns, `var`,
-    loop variables and anything assigned are not followed.
+    Names resolve by scope, so shadowing is respected. The scopes are blocks,
+    `switch` bodies, functions (generators included), loops and `catch`, each
+    indexed once. These are not followed:
+    - patterns and `var`;
+    - loop variables, and anything assigned (destructuring and `for (x of …)`
+      included);
+    - a function used other than by being called (exported, passed, `{ run }`).
   - **Statement tables:** `insert into`, `update` (not `do update` or
     `for update`), `delete from`, `merge into` and `truncate` write. `from`,
     `join` and `using` read, except a function call (`from jsonb_each(…)`),
@@ -1631,10 +1655,12 @@ Dockerfile that no Compose service builds is still an image.
     imported `createClient(Deno.env.get("SUPABASE_URL"), …)`. `storage.from`
     is a bucket, not a table.
   - **Not linked, with one note per function:** a statement with a computed
-    table, one naming no migration table, a tagged template on an unproven
-    client, `unsafe`, `file` and `rpc`, an unrecognized operation, an unread
-    script, and work past the bound. Test scripts (`*_test.ts`, `*.test.ts`)
-    are not read.
+    table, one naming no migration table, a tagged template whose local tag
+    isn't a proven client, `unsafe`, `file` and `rpc`, an unrecognized
+    operation, an unread script, and work past the bound. Tags that are
+    members (`String.raw`) or imports (`html`) are other templates and aren't
+    counted. Test scripts (`*_test.ts`, `*.test.ts`) are not read.
+  - **Each proof step:** it names that statement's own tables.
 - **The bounds:**
   - 1 MiB and 200,000 syntax nodes per script;
   - 2,000,000 resolution steps per script, and 50,000,000 per run;

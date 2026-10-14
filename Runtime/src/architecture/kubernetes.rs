@@ -617,6 +617,12 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                             })
                             .collect();
                         r.b.out.image_dirs.insert(path.clone());
+                        // SM25: `docker.dockerfile`, relative to the context, is built too.
+                        let dockerfile = scalar(a.get("docker").and_then(|d| d.get("dockerfile")))
+                            .unwrap_or("Dockerfile");
+                        if let Some(built) = local(&path, dockerfile) {
+                            r.b.out.built_dockerfiles.insert(built);
+                        }
                         artifacts.insert(image.to_owned(), Artifact { dir: path, sites });
                     }
                 }
@@ -1793,5 +1799,23 @@ mod tests {
             "{:?}",
             started.elapsed()
         );
+    }
+
+    #[test]
+    fn a_skaffold_dockerfile_in_a_subfolder_is_built() {
+        let skaffold = "apiVersion: skaffold/v4beta6\nkind: Config\nbuild:\n  artifacts:\n  - image: api\n    context: .\n    docker:\n      dockerfile: build/Dockerfile.api\nmanifests:\n  rawYaml:\n  - deploy/api.yaml\n";
+        let manifest = "apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: api\nspec:\n  template:\n    spec:\n      containers:\n      - name: api\n        image: api\n";
+        let out = publish(&[
+            ("skaffold.yaml", skaffold),
+            ("deploy/api.yaml", manifest),
+            ("build/Dockerfile.api", "FROM scratch\n"),
+        ]);
+        assert!(
+            out.built_dockerfiles
+                .contains(b"build/Dockerfile.api".as_slice()),
+            "{:?}",
+            out.built_dockerfiles
+        );
+        assert!(out.image_dirs.contains(b"".as_slice()));
     }
 }

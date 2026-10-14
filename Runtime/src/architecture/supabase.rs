@@ -49,13 +49,14 @@ const MAX_PROOF: usize = 16;
 const MAX_TOKENS: usize = 20_000;
 const MAX_MIGRATION_TOKENS: usize = 2_000_000;
 const SCRIPTS: [&str; 6] = ["ts", "mts", "tsx", "js", "mjs", "jsx"];
-const FUNCTION_KINDS: [&str; 6] = [
+const FUNCTION_KINDS: [&str; 7] = [
     "function_declaration",
     "function_expression",
     "function",
     "arrow_function",
     "method_definition",
     "generator_function_declaration",
+    "generator_function",
 ];
 
 fn components(path: &[u8]) -> Vec<&[u8]> {
@@ -140,14 +141,37 @@ fn tokens(sql: &str, limit: usize) -> (Vec<Token>, bool) {
                 }
             }
             b'/' if bytes.get(i + 1) == Some(&b'*') => {
-                i = bytes[i + 2..]
-                    .windows(2)
-                    .position(|w| w == b"*/")
-                    .map_or(bytes.len(), |p| i + 2 + p + 2);
+                // PostgreSQL comments nest.
+                let mut depth = 0usize;
+                while i < bytes.len() {
+                    if bytes[i..].starts_with(b"/*") {
+                        depth += 1;
+                        i += 2;
+                    } else if bytes[i..].starts_with(b"*/") {
+                        depth -= 1;
+                        i += 2;
+                        if depth == 0 {
+                            break;
+                        }
+                    } else {
+                        i += 1;
+                    }
+                }
             }
             b'\'' => {
+                // `E'…'` takes backslash escapes.
+                let escapes = i > 0
+                    && matches!(bytes[i - 1], b'E' | b'e')
+                    && (i < 2 || !(bytes[i - 2].is_ascii_alphanumeric() || bytes[i - 2] == b'_'));
+                if escapes {
+                    out.pop_if(|t| matches!(t, Token::Word(w) if w == "e"));
+                }
                 i += 1;
                 while i < bytes.len() {
+                    if escapes && bytes[i] == b'\\' {
+                        i += 2;
+                        continue;
+                    }
                     if bytes[i] == b'\'' {
                         if bytes.get(i + 1) == Some(&b'\'') {
                             i += 2;
@@ -480,7 +504,7 @@ impl Schema {
 // ---------------------------------------------------------------------------
 // Bindings in one script.
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Want {
     /// `Deno.env.get("SUPABASE_DB_URL")`.
     DbUrl,
@@ -492,6 +516,7 @@ enum Want {
     Client,
 }
 
+#[derive(Clone, Copy)]
 enum Decl<'t> {
     Var(Option<Node<'t>>),
     Param {
@@ -516,9 +541,32 @@ struct Script<'t> {
     create_client: Option<String>,
     /// Names assigned or declared with `var` anywhere: their bindings aren't followed.
     rebound: BTreeSet<String>,
-    /// Every identifier, by name, for call-site searches.
+    /// Every identifier (and shorthand property, which also uses a binding), by
+    /// name, for call-site searches.
     identifiers: BTreeMap<String, Vec<Node<'t>>>,
     calls: Vec<Node<'t>>,
+    /// Each scope's declarations, indexed once (a name declared twice is
+    /// `Unknown`), so a lookup costs the scope's depth, not its size.
+    scopes: std::cell::RefCell<
+        std::collections::HashMap<usize, std::rc::Rc<BTreeMap<String, Decl<'t>>>>,
+    >,
+    /// Resolved values: (declaration kind, node, index, want) → result.
+    memo: std::collections::HashMap<(u8, usize, usize, Want), bool>,
+}
+
+/// Scopes the resolver indexes: blocks, functions, and the declaring parts of
+/// loops and `catch`.
+fn scope_kind(kind: &str) -> bool {
+    FUNCTION_KINDS.contains(&kind)
+        || matches!(
+            kind,
+            "statement_block"
+                | "program"
+                | "switch_body"
+                | "for_statement"
+                | "for_in_statement"
+                | "catch_clause"
+        )
 }
 
 fn named<'t>(node: Node<'t>) -> Vec<Node<'t>> {
@@ -560,117 +608,14 @@ impl<'t> Script<'t> {
             if !self.charge(1) {
                 return Some(Decl::Unknown);
             }
-            let kind = node.kind();
-            if FUNCTION_KINDS.contains(&kind) {
-                if let Some(own) = node.child_by_field_name("name") {
-                    if self.text(own) == name
-                        && kind != "method_definition"
-                        && kind != "function_declaration"
-                    {
-                        return Some(Decl::Function(node));
+            if scope_kind(node.kind()) {
+                match self.index(node) {
+                    Some(index) => {
+                        if let Some(found) = index.get(name) {
+                            return Some(*found);
+                        }
                     }
-                }
-                let params: Vec<Node> = match node.child_by_field_name("parameters") {
-                    Some(list) => named(list),
-                    None => node.child_by_field_name("parameter").into_iter().collect(),
-                };
-                for (index, param) in params.iter().enumerate() {
-                    let (pattern, default) = match param.kind() {
-                        "required_parameter" | "optional_parameter" => (
-                            param.child_by_field_name("pattern"),
-                            param.child_by_field_name("value"),
-                        ),
-                        "assignment_pattern" => (
-                            param.child_by_field_name("left"),
-                            param.child_by_field_name("right"),
-                        ),
-                        _ => (Some(*param), None),
-                    };
-                    let Some(pattern) = pattern else { continue };
-                    if pattern.kind() == "identifier" {
-                        if self.text(pattern) == name {
-                            return Some(Decl::Param {
-                                function: node,
-                                index,
-                                default,
-                            });
-                        }
-                    } else if self.mentions(pattern, name) {
-                        return Some(Decl::Unknown);
-                    }
-                }
-            } else if matches!(
-                kind,
-                "statement_block" | "program" | "class_body" | "switch_body"
-            ) {
-                let mut found = Vec::new();
-                let statements = named(node);
-                if !self.charge(statements.len()) {
-                    return Some(Decl::Unknown);
-                }
-                for statement in statements {
-                    let statement = if statement.kind() == "export_statement" {
-                        match statement.child_by_field_name("declaration") {
-                            Some(d) => d,
-                            None => continue,
-                        }
-                    } else {
-                        statement
-                    };
-                    match statement.kind() {
-                        "lexical_declaration" | "variable_declaration" => {
-                            for declarator in named(statement)
-                                .into_iter()
-                                .filter(|d| d.kind() == "variable_declarator")
-                            {
-                                let Some(target) = declarator.child_by_field_name("name") else {
-                                    continue;
-                                };
-                                if target.kind() == "identifier" {
-                                    if self.text(target) == name {
-                                        found.push(Decl::Var(
-                                            declarator.child_by_field_name("value"),
-                                        ));
-                                    }
-                                } else if self.mentions(target, name) {
-                                    found.push(Decl::Unknown);
-                                }
-                            }
-                        }
-                        "function_declaration"
-                        | "generator_function_declaration"
-                        | "class_declaration" => {
-                            if statement
-                                .child_by_field_name("name")
-                                .is_some_and(|n| self.text(n) == name)
-                            {
-                                found.push(if statement.kind() == "class_declaration" {
-                                    Decl::Unknown
-                                } else {
-                                    Decl::Function(statement)
-                                });
-                            }
-                        }
-                        "import_statement" => {
-                            if self.imports_name(statement, name) {
-                                found.push(Decl::Import);
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-                match found.len() {
-                    0 => {}
-                    1 => return found.pop(),
-                    _ => return Some(Decl::Unknown),
-                }
-            } else if matches!(kind, "for_statement" | "for_in_statement" | "catch_clause") {
-                let declared = ["initializer", "left", "parameter"]
-                    .iter()
-                    .filter_map(|f| node.child_by_field_name(f))
-                    .any(|d| self.mentions(d, name));
-                if declared {
-                    return Some(Decl::Unknown);
+                    None => return Some(Decl::Unknown),
                 }
             }
             scope = node.parent();
@@ -678,35 +623,187 @@ impl<'t> Script<'t> {
         None
     }
 
-    /// Whether an identifier named `name` occurs in `node` (bounded).
-    fn mentions(&self, node: Node, name: &str) -> bool {
+    /// A scope's declarations, built once and charged by its size; None when the
+    /// work ran out.
+    fn index(&self, node: Node<'t>) -> Option<std::rc::Rc<BTreeMap<String, Decl<'t>>>> {
+        if let Some(index) = self.scopes.borrow().get(&node.id()) {
+            return Some(index.clone());
+        }
+        let mut index: BTreeMap<String, Decl<'t>> = BTreeMap::new();
+        let add = |index: &mut BTreeMap<String, Decl<'t>>, name: String, decl: Decl<'t>| {
+            match index.get(&name) {
+                // Declared twice in one scope: not followed.
+                Some(_) => {
+                    index.insert(name, Decl::Unknown);
+                }
+                None => {
+                    index.insert(name, decl);
+                }
+            }
+        };
+        let kind = node.kind();
+        if FUNCTION_KINDS.contains(&kind) {
+            // A function or generator expression's own name is in its scope.
+            if !matches!(
+                kind,
+                "method_definition" | "function_declaration" | "generator_function_declaration"
+            ) {
+                if let Some(own) = node.child_by_field_name("name") {
+                    add(&mut index, self.text(own).to_owned(), Decl::Function(node));
+                }
+            }
+            let params: Vec<Node> = match node.child_by_field_name("parameters") {
+                Some(list) => named(list),
+                None => node.child_by_field_name("parameter").into_iter().collect(),
+            };
+            if !self.charge(params.len()) {
+                return None;
+            }
+            for (position, param) in params.iter().enumerate() {
+                let (pattern, default) = match param.kind() {
+                    "required_parameter" | "optional_parameter" => (
+                        param.child_by_field_name("pattern"),
+                        param.child_by_field_name("value"),
+                    ),
+                    "assignment_pattern" => (
+                        param.child_by_field_name("left"),
+                        param.child_by_field_name("right"),
+                    ),
+                    _ => (Some(*param), None),
+                };
+                let Some(pattern) = pattern else { continue };
+                if pattern.kind() == "identifier" {
+                    add(
+                        &mut index,
+                        self.text(pattern).to_owned(),
+                        Decl::Param {
+                            function: node,
+                            index: position,
+                            default,
+                        },
+                    );
+                } else {
+                    for name in self.pattern_names(pattern)? {
+                        add(&mut index, name, Decl::Unknown);
+                    }
+                }
+            }
+        } else if matches!(kind, "for_statement" | "for_in_statement" | "catch_clause") {
+            for part in ["initializer", "left", "parameter"]
+                .iter()
+                .filter_map(|f| node.child_by_field_name(f))
+            {
+                for name in self.pattern_names(part)? {
+                    add(&mut index, name, Decl::Unknown);
+                }
+            }
+        } else {
+            // Statements: a block's, or every case's of a `switch` (one scope).
+            let mut statements = Vec::new();
+            for child in named(node) {
+                if matches!(child.kind(), "switch_case" | "switch_default") {
+                    let value = child.child_by_field_name("value").map(|v| v.id());
+                    statements.extend(named(child).into_iter().filter(|n| Some(n.id()) != value));
+                } else {
+                    statements.push(child);
+                }
+            }
+            if !self.charge(statements.len()) {
+                return None;
+            }
+            for statement in statements {
+                let statement = if statement.kind() == "export_statement" {
+                    match statement.child_by_field_name("declaration") {
+                        Some(d) => d,
+                        None => continue,
+                    }
+                } else {
+                    statement
+                };
+                match statement.kind() {
+                    "lexical_declaration" | "variable_declaration" => {
+                        let declarators: Vec<Node> = named(statement)
+                            .into_iter()
+                            .filter(|d| d.kind() == "variable_declarator")
+                            .collect();
+                        if !self.charge(declarators.len()) {
+                            return None;
+                        }
+                        for declarator in declarators {
+                            let Some(target) = declarator.child_by_field_name("name") else {
+                                continue;
+                            };
+                            if target.kind() == "identifier" {
+                                add(
+                                    &mut index,
+                                    self.text(target).to_owned(),
+                                    Decl::Var(declarator.child_by_field_name("value")),
+                                );
+                            } else {
+                                for name in self.pattern_names(target)? {
+                                    add(&mut index, name, Decl::Unknown);
+                                }
+                            }
+                        }
+                    }
+                    "function_declaration" | "generator_function_declaration" => {
+                        if let Some(name) = statement.child_by_field_name("name") {
+                            add(
+                                &mut index,
+                                self.text(name).to_owned(),
+                                Decl::Function(statement),
+                            );
+                        }
+                    }
+                    "class_declaration" => {
+                        if let Some(name) = statement.child_by_field_name("name") {
+                            add(&mut index, self.text(name).to_owned(), Decl::Unknown);
+                        }
+                    }
+                    "import_statement" => {
+                        if let Some(clause) = named(statement)
+                            .into_iter()
+                            .find(|n| n.kind() == "import_clause")
+                        {
+                            for name in self.pattern_names(clause)? {
+                                add(&mut index, name, Decl::Import);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        let index = std::rc::Rc::new(index);
+        self.scopes.borrow_mut().insert(node.id(), index.clone());
+        Some(index)
+    }
+
+    /// The names a pattern binds (identifiers at any depth, shorthand properties);
+    /// None when the work ran out.
+    fn pattern_names(&self, node: Node) -> Option<Vec<String>> {
+        let mut names = Vec::new();
         let mut stack = vec![node];
-        let mut seen = 0;
         while let Some(n) = stack.pop() {
-            seen += 1;
-            if seen > 4_096 || !self.charge(1) {
-                return true;
+            if !self.charge(1) {
+                return None;
             }
             if matches!(
                 n.kind(),
                 "identifier" | "shorthand_property_identifier_pattern"
-            ) && self.text(n) == name
-            {
-                return true;
+            ) {
+                names.push(self.text(n).to_owned());
+            }
+            // An object pattern's keys aren't bindings, its values are.
+            if n.kind() == "pair_pattern" {
+                if let Some(value) = n.child_by_field_name("value") {
+                    stack.push(value);
+                }
+                continue;
             }
             stack.extend(named(n));
         }
-        false
-    }
-
-    fn imports_name(&self, statement: Node, name: &str) -> bool {
-        let Some(clause) = named(statement)
-            .into_iter()
-            .find(|n| n.kind() == "import_clause")
-        else {
-            return false;
-        };
-        self.mentions(clause, name)
+        Some(names)
     }
 
     /// Whether `node`'s value is what `want` asks for.
@@ -732,8 +829,10 @@ impl<'t> Script<'t> {
                 ) else {
                     return false;
                 };
+                // `?? ""`: an unset variable gives no other database.
                 matches!(operator, Some("??" | "||"))
                     && right.kind() == "string"
+                    && self.string(right) == Some("")
                     && self.is(left, want, depth + 1)
             }
             "identifier" => {
@@ -741,7 +840,20 @@ impl<'t> Script<'t> {
                 if self.rebound.contains(name) {
                     return false;
                 }
-                match self.declaration(node, name) {
+                let decl = self.declaration(node, name);
+                let key = match decl {
+                    Some(Decl::Var(Some(value))) => (0u8, value.id(), 0, want),
+                    Some(Decl::Param {
+                        function, index, ..
+                    }) => (1u8, function.id(), index, want),
+                    _ => return false,
+                };
+                if let Some(known) = self.memo.get(&key) {
+                    return *known;
+                }
+                // A cycle (`const a = b, b = a`) resolves to false.
+                self.memo.insert(key, false);
+                let result = match decl {
                     Some(Decl::Var(Some(value))) => self.is(value, want, depth + 1),
                     Some(Decl::Param {
                         function,
@@ -749,7 +861,14 @@ impl<'t> Script<'t> {
                         default,
                     }) => self.param(function, index, default, want, depth + 1),
                     _ => false,
+                };
+                // A false from spent work isn't remembered as a finding.
+                if result || self.steps.get() <= self.limit {
+                    self.memo.insert(key, result);
+                } else {
+                    self.memo.remove(&key);
                 }
+                result
             }
             "call_expression" => {
                 let (Some(callee), Some(arguments)) = (
@@ -789,7 +908,15 @@ impl<'t> Script<'t> {
                             } else {
                                 Want::ApiUrl
                             };
+                            // Options may point the client elsewhere: only a literal
+                            // object without connection keys keeps the URL's database.
+                            let options_ok = want != Want::Postgres
+                                || args
+                                    .get(1)
+                                    .is_none_or(|options| self.keeps_database(*options));
                             return imported
+                                && args.len() <= 2
+                                && options_ok
                                 && args.first().is_some_and(|a| self.is(*a, url, depth + 1));
                         }
                         // `sql.reserve()` is a connection of the same client.
@@ -808,6 +935,28 @@ impl<'t> Script<'t> {
             }
             _ => false,
         }
+    }
+
+    /// A literal options object that doesn't change where postgres.js connects.
+    fn keeps_database(&self, options: Node<'t>) -> bool {
+        if options.kind() != "object" {
+            return false;
+        }
+        named(options).into_iter().all(|member| {
+            let key = match member.kind() {
+                "pair" => member
+                    .child_by_field_name("key")
+                    .map(|k| self.string(k).unwrap_or_else(|| self.text(k)).to_owned()),
+                "shorthand_property_identifier" => Some(self.text(member).to_owned()),
+                _ => None,
+            };
+            key.is_some_and(|key| {
+                !matches!(
+                    key.as_str(),
+                    "host" | "hostname" | "port" | "path" | "database" | "db" | "socket"
+                )
+            })
+        })
     }
 
     /// `Deno.env.get("<literal>")`: the literal.
@@ -922,12 +1071,13 @@ impl<'t> Script<'t> {
         {
             return false;
         }
-        let uses = self.identifiers.get(name).cloned().unwrap_or_default();
+        let count = self.identifiers.get(name).map_or(0, Vec::len);
         let mut calls = 0;
-        for used in uses {
+        for position in 0..count {
             if !self.tick(depth) {
                 return false;
             }
+            let used = self.identifiers[name][position];
             let Some(parent) = used.parent() else {
                 return false;
             };
@@ -990,8 +1140,9 @@ struct Access {
     /// The tables read and written, with the statements' cites.
     reads: BTreeSet<String>,
     writes: BTreeSet<String>,
-    read_cites: Vec<Cited>,
-    write_cites: Vec<Cited>,
+    /// Each statement's cite and its own tables.
+    read_cites: Vec<(Cited, String)>,
+    write_cites: Vec<(Cited, String)>,
     read_count: u64,
     write_count: u64,
     computed: u64,
@@ -1036,6 +1187,8 @@ fn script(path: &[u8], source: &[u8], schema: &Schema, access: &mut Access, budg
         rebound: BTreeSet::new(),
         identifiers: BTreeMap::new(),
         calls: Vec::new(),
+        scopes: Default::default(),
+        memo: Default::default(),
     };
     // One pass: imports, identifiers, calls, assignments and `var`s.
     let mut cursor = tree.walk();
@@ -1048,18 +1201,31 @@ fn script(path: &[u8], source: &[u8], schema: &Schema, access: &mut Access, budg
             return;
         }
         match node.kind() {
-            "identifier" => s
+            // `{ run }` uses the binding `run` too.
+            "identifier" | "shorthand_property_identifier" => s
                 .identifiers
                 .entry(s.text(node).to_owned())
                 .or_default()
                 .push(node),
             "call_expression" => s.calls.push(node),
             "assignment_expression" | "augmented_assignment_expression" => {
-                if let Some(left) = node
-                    .child_by_field_name("left")
-                    .filter(|l| l.kind() == "identifier")
-                {
-                    s.rebound.insert(s.text(left).to_owned());
+                // `x = …`, and destructuring: `[x] = …`, `({ x } = …)`.
+                if let Some(left) = node.child_by_field_name("left") {
+                    for name in s.pattern_names(left).unwrap_or_default() {
+                        s.rebound.insert(name);
+                    }
+                }
+            }
+            // `for (x of …)` without a declaration assigns `x`; so does `var`.
+            "for_in_statement"
+                if node
+                    .child_by_field_name("kind")
+                    .is_none_or(|k| s.text(k) == "var") =>
+            {
+                if let Some(left) = node.child_by_field_name("left") {
+                    for name in s.pattern_names(left).unwrap_or_default() {
+                        s.rebound.insert(name);
+                    }
                 }
             }
             "update_expression" => {
@@ -1160,8 +1326,12 @@ fn script(path: &[u8], source: &[u8], schema: &Schema, access: &mut Access, budg
                 continue;
             }
             if !s.is(callee, Want::Postgres, 0) {
-                // A false from spent work isn't a finding.
-                if s.steps.get() <= s.limit {
+                // Only a local name is a client that might have been: `String.raw`
+                // and an imported tag (`html`) are other templates. A false from
+                // spent work isn't a finding.
+                let local = callee.kind() == "identifier"
+                    && !matches!(s.declaration(callee, s.text(callee)), Some(Decl::Import));
+                if local && s.steps.get() <= s.limit {
                     access.unproven += 1;
                 }
                 continue;
@@ -1194,26 +1364,31 @@ fn script(path: &[u8], source: &[u8], schema: &Schema, access: &mut Access, budg
                 }
                 continue;
             }
-            let (mut read, mut write) = (false, false);
+            let (mut read, mut write) = (BTreeSet::new(), BTreeSet::new());
             for (name, w) in known {
                 if *w {
                     access.writes.insert(name.clone());
-                    write = true;
+                    write.insert(name.as_str());
                 } else {
                     access.reads.insert(name.clone());
-                    read = true;
+                    read.insert(name.as_str());
                 }
             }
-            if read {
+            // Each statement's proof names its own tables.
+            if !read.is_empty() {
                 access.read_count += 1;
-                if access.read_cites.len() < MAX_PROOF && !access.read_cites.contains(&cite) {
-                    access.read_cites.push(cite.clone());
+                if access.read_cites.len() < MAX_PROOF {
+                    let tables: Vec<&str> = read.into_iter().collect();
+                    access
+                        .read_cites
+                        .push((cite.clone(), listing(&tables, 200)));
                 }
             }
-            if write {
+            if !write.is_empty() {
                 access.write_count += 1;
-                if access.write_cites.len() < MAX_PROOF && !access.write_cites.contains(&cite) {
-                    access.write_cites.push(cite);
+                if access.write_cites.len() < MAX_PROOF {
+                    let tables: Vec<&str> = write.into_iter().collect();
+                    access.write_cites.push((cite, listing(&tables, 200)));
                 }
             }
             continue;
@@ -1281,10 +1456,10 @@ fn script(path: &[u8], source: &[u8], schema: &Schema, access: &mut Access, budg
                         &mut access.read_count,
                     )
                 };
-                set.insert(table);
+                set.insert(table.clone());
                 *count += 1;
-                if cites.len() < MAX_PROOF && !cites.contains(&cite) {
-                    cites.push(cite);
+                if cites.len() < MAX_PROOF {
+                    cites.push((cite, table));
                 }
             }
             _ => {}
@@ -1628,11 +1803,8 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                 };
                 let proof = cites
                     .iter()
-                    .map(|(p, span)| {
-                        (
-                            (p.as_slice(), *span),
-                            Some(format!("{claim} {}", listing(&names, 200))),
-                        )
+                    .map(|((p, span), tables)| {
+                        ((p.as_slice(), *span), Some(format!("{claim} {tables}")))
                     })
                     .collect();
                 if b.relation_with(
@@ -1782,6 +1954,9 @@ mod tests {
         assert!(!computed);
         let (found, _) = refs("insert into venue_cache (id) values (\u{1}) on conflict (id) do update set id = excluded.id returning id");
         assert_eq!(found, [("venue_cache".into(), true)]);
+        // Nested comments and escape strings hide nothing after them.
+        let (found, _) = refs("select 1 /* a /* from hidden */ still */ from kept; select E'it\\'s from x' from shown");
+        assert_eq!(found, [("kept".into(), false), ("shown".into(), false)]);
         let (found, _) = refs("update \"Venues\" set x = 1 from events e where e.id = 1; delete from events where id = 2");
         assert_eq!(
             found,
@@ -1987,21 +2162,121 @@ Deno.serve(async () => {
             .find(|e| e.kind == EntityKind::Datastore)
             .unwrap();
         assert_eq!(database.detail.as_deref(), Some("Postgres · 1 table: keep"));
-        // Work runs out before every template resolves; what is claimed is proven,
-        // and the note says the script wasn't fully analyzed.
+        // Scopes are indexed once, so every template resolves.
+        let reads: Vec<&Relation> = out
+            .relations
+            .iter()
+            .filter(|r| r.family == Family::Reads)
+            .collect();
+        assert_eq!(reads.len(), 1);
+        assert_eq!(reads[0].evidence_count, 2_000);
+        assert!(
+            !out.notes.contains_key(ADAPTER),
+            "{:?}",
+            out.notes.get(ADAPTER)
+        );
+    }
+
+    #[test]
+    fn scopes_with_tens_of_thousands_of_names_stay_fast() {
+        // The review's shapes, under the 200,000-node bound (above it a script
+        // isn't read): 10,000 declarators beside the client and 10,000 templates
+        // in one function; and 30,000 parameters.
+        let mut declarators = String::from("import postgres from \"npm:postgres\";\nconst ");
+        for i in 0..10_000 {
+            declarators.push_str(&format!("a{i}=0,"));
+        }
+        declarators
+            .push_str("sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\nfunction f() {\n");
+        for _ in 0..10_000 {
+            declarators.push_str("  sql`select * from keep`;\n");
+        }
+        declarators.push_str("}\n");
+        let mut parameters = String::from("import postgres from \"npm:postgres\";\nconst sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\nfunction g(");
+        for i in 0..30_000 {
+            parameters.push_str(&format!("p{i}, "));
+        }
+        parameters.push_str("last) {\n");
+        for _ in 0..2_000 {
+            parameters.push_str("  sql`select * from keep`;\n");
+        }
+        parameters.push_str("}\n");
+        let files = [
+            (
+                "supabase/migrations/1_init.sql",
+                "create table keep (id int);\n",
+            ),
+            ("supabase/functions/many/index.ts", declarators.as_str()),
+            ("supabase/functions/params/index.ts", parameters.as_str()),
+        ];
+        let started = std::time::Instant::now();
+        let out = declarations(&inventory(&files), ROOMY);
+        let elapsed = started.elapsed();
+        assert!(elapsed < std::time::Duration::from_secs(20), "{elapsed:?}");
         let reads = out
             .relations
             .iter()
             .filter(|r| r.family == Family::Reads)
             .count();
-        assert!(reads <= 1);
-        let notes: Vec<&str> = out.notes[ADAPTER]
+        assert_eq!(reads, 2, "{:?}", out.notes.get(ADAPTER));
+    }
+
+    #[test]
+    fn shadowed_rebound_and_escaping_names_are_not_followed() {
+        let head = "import postgres from \"npm:postgres\";\n";
+        let shapes = [
+            ("switch", "const sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\nfunction h(kind, other) {\n  switch (kind) {\n    case 1:\n      const sql = other;\n      sql`insert into orders values (1)`;\n      break;\n  }\n}\n"),
+            ("generator", "const sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\nconst gen = function* (sql) {\n  yield sql`insert into users values (1)`;\n};\n"),
+            ("array", "let sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\n[sql] = [globalThis.other];\nsql`insert into audit values (1)`;\n"),
+            ("object", "let sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\n({ sql } = globalThis.other);\nsql`insert into orders values (1)`;\n"),
+            ("loop", "let sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\nfor (sql of globalThis.clients) {}\nsql`insert into users values (1)`;\n"),
+            ("escape", "const client = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\nfunction run(db) {\n  return db`insert into users values (1)`;\n}\nexport default { run };\nrun(client);\n"),
+        ];
+        let mut files: Vec<(String, String)> = vec![(
+            "supabase/migrations/1_init.sql".into(),
+            "create table orders (id int);\ncreate table users (id int);\ncreate table audit (id int);\n".into(),
+        )];
+        for (name, body) in shapes {
+            files.push((
+                format!("supabase/functions/{name}/index.ts"),
+                format!("{head}{body}"),
+            ));
+        }
+        let refs: Vec<(&str, &str)> = files
             .iter()
-            .map(|n| n.message.as_str())
+            .map(|(a, b)| (a.as_str(), b.as_str()))
             .collect();
+        let out = declarations(&inventory(&refs), ROOMY);
+        let linked: Vec<&str> = out
+            .relations
+            .iter()
+            .filter(|r| matches!(r.family, Family::Reads | Family::Writes))
+            .filter_map(|r| {
+                out.entities
+                    .iter()
+                    .find(|e| e.id == r.source)
+                    .map(|e| e.name.as_str())
+            })
+            .collect();
+        assert!(linked.is_empty(), "{linked:?}");
+        // Without the shadowing, the same client is followed.
+        let plain = format!("{head}const sql = postgres(Deno.env.get(\"SUPABASE_DB_URL\")!);\nsql`insert into orders values (1)`;\n");
+        let out = declarations(
+            &inventory(&[
+                (
+                    "supabase/migrations/1_init.sql",
+                    "create table orders (id int);\n",
+                ),
+                ("supabase/functions/plain/index.ts", &plain),
+            ]),
+            ROOMY,
+        );
         assert_eq!(
-            notes,
-            ["Some of heavy's database use isn't linked: 1 script wasn't fully analyzed (the analysis budget ran out)."]
+            out.relations
+                .iter()
+                .filter(|r| r.family == Family::Writes)
+                .count(),
+            1
         );
     }
 }
