@@ -94,8 +94,11 @@ def worker_run(repo, cache, output):
         if status.get('output'):
             data = (Path(output) / status['output']).read_bytes()
             body = json.loads(data.split(b'\n', 1)[1] if not data.lstrip().startswith(b'{"version"') and b'\n' in data else data)
+            unread = {n['code']: int(n['message'].split()[0]) for c in body.get('coverage', []) if c['adapter'] == 'structure'
+                      for n in c['notes'] if n['code'] in ('analysis_budget', 'unread_other')}
             entry.update(bytes=len(data), entities=len(body.get('entities', [])), relations=len(body.get('relations', [])),
-                         notes=len(body.get('notes', [])), file=str(Path(output) / status['output']))
+                         unread_mapped=unread.get('analysis_budget', 0), unread_other=unread.get('unread_other', 0),
+                         file=str(Path(output) / status['output']))
         result['tiers'][tier] = entry
     return result
 
@@ -151,7 +154,7 @@ def markdown(report):
     lines = ['# Systems map measurements (SM17)', '', f"Host: {report['host']}. Runtime: release build at `{report['source']}`. "
              'Layout: the helper signed as the app embeds it (JIT enabled).', '',
              '## Worker', '',
-             '| Repository | Files | Kept files | Kept MiB | Not kept | Structure s (cold / warm) | Full s (cold / warm) | Peak MiB (cold / warm) | Full publication KiB | Entities / relations | Cache MiB |',
+             '| Repository | Files | Kept files | Kept MiB | Not kept (map uses) | Structure s (cold / warm) | Full s (cold / warm) | Peak MiB (cold / warm) | Full publication KiB | Entities / relations | Cache MiB |',
              '| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |']
     for name, r in report['repositories'].items():
         cold, warm = r['worker'][0], r['worker'][-1]
@@ -159,7 +162,7 @@ def markdown(report):
         full = cold['tiers'].get('full') or {}
         tier = lambda run, t: f"{run['tiers'][t]['seconds']:.2f}" if t in run['tiers'] else '—'
         lines.append(f"| {name} | {stats.get('files', '—')} | {stats.get('kept_files', '—')} | {mib(stats.get('kept_bytes'))} | "
-                     f"{stats.get('not_kept', '—')} | {tier(cold, 'structure')} / {tier(warm, 'structure')} | "
+                     f"{stats.get('not_kept', '—')} ({full.get('unread_mapped', '—')}) | {tier(cold, 'structure')} / {tier(warm, 'structure')} | "
                      f"{tier(cold, 'full')} / {tier(warm, 'full')} | {mib(cold['max_rss'])} / {mib(warm['max_rss'])} | "
                      f"{full.get('bytes', 0) // 1024} | {full.get('entities', '—')} / {full.get('relations', '—')} | {mib(warm['cache_bytes'])} |")
     lines += ['', '## Control latency (`project.architecture.read`, ms)', '',

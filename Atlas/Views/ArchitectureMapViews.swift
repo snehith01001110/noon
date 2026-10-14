@@ -197,7 +197,8 @@ struct ArchitectureMapHeader: View {
                         .buttonStyle(.plain).help("What Atlas mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
                 }
             }
-            if let message = status.message ?? map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" }) {
+            let layoutError = map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" })
+            if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
                 HStack(spacing: 6) {
                     if [.loading, .updating, .mappingConnections].contains(status) { ProgressView().controlSize(.mini) }
                     Text(message).font(.caption).foregroundStyle(status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(2)

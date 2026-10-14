@@ -892,7 +892,8 @@ included.
     `too_many_files` (with no other field).
   - The structure tier holds the repository entity, inventory coverage notes
     (`ignore_rule_repository_local`, `excluded_input`, `oversized_input`,
-    `analysis_budget`), source groups and package declarations (SM06).
+    `analysis_budget` for unread files the map uses, and SM17's `unread_other`
+    for other unread files), source groups and package declarations (SM06).
   - **Full tier (SM10.1):** after the structure line, the worker writes the full
     tier as `<output_dir>/.<generation>.<run_id>.full.pending` and prints its
     line. The full tier holds every structure record plus deployment declarations

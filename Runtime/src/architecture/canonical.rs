@@ -449,16 +449,14 @@ mod tests {
         bumped.adapters[0].version += 1;
         assert_eq!(semantic_revision(&bumped), semantic_revision(&p));
         assert_ne!(publication_id(&bumped), publication_id(&p));
-        assert!(p
-            .entities
-            .iter()
-            .zip(&bumped.entities)
-            .all(|(a, b)| a.id == b.id));
-        assert!(p
-            .relations
-            .iter()
-            .zip(&bumped.relations)
-            .all(|(a, b)| relation_id(a) == relation_id(b)));
+        // Validation re-derives every record ID and both hashes: the stored IDs
+        // still hold under the bumped adapter.
+        assert!(
+            crate::architecture::validate::validate(&bumped).is_err(),
+            "a stale ID is caught"
+        );
+        bumped.publication_id = publication_id(&bumped);
+        crate::architecture::validate::validate(&bumped).unwrap();
         // The extraction cache keys by adapter version, so a bump re-extracts.
         let (old, new) = (
             Versioned {

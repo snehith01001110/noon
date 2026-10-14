@@ -176,18 +176,29 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.client = runtime.Client(self.directory)
 
     def test_a_repository_over_the_file_limit_fails_with_its_own_reason(self):
-        """SM17: past 50,000 listed files the run fails as `too_many_files`, not as
-        an unexplained worker failure, and publishes nothing."""
-        crowd = self.repo / 'crowd'
-        for folder in range(51):
-            (crowd / str(folder)).mkdir(parents=True)
-            for index in range(1000):
-                (crowd / str(folder) / f'{index}.txt').touch()
-        self.client.call('project.architecture.refresh', {'id': self.project})
-        job = self.wait_for(lambda: (j := self.client.call('project.architecture.read', {'id': self.project})['job'])['state'] == 'failed' and j,
-                            timeout=120, message='the run to fail')
-        self.assertEqual(job.get('reason'), 'too_many_files')
-        self.assertEqual([n for n in self.publications() if not n.startswith('.')], [])
+        """SM17: realistic path lengths fit the listing up to the 50,000-file
+        limit; past it the run fails as `too_many_files`, not as an unexplained
+        worker failure, and publishes nothing new."""
+        crowd = self.repo / 'services/payments/src/main/java/com/example/payments/generated'
+
+        def add(folders):
+            for folder in folders:
+                (crowd / f'folder-{folder:03}').mkdir(parents=True)
+                for index in range(1000):
+                    (crowd / f'folder-{folder:03}' / f'ExampleGeneratedSourceFileNumber-{index:05}.txt').touch()
+
+        def run():
+            target = self.client.call('project.architecture.refresh', {'id': self.project})['generation']
+            return self.wait_for(lambda: (j := self.client.call('project.architecture.read', {'id': self.project})['job'])['state'] in ('idle', 'failed')
+                                 and j['generation'] >= target and j, timeout=120, message='the run to end')
+
+        add(range(40))  # 40,000 paths of about 130 bytes: past the old 4 MiB listing cap
+        self.assertEqual(run()['state'], 'idle', 'a large repository under the file limit is mapped')
+        published = self.publications()
+        add(range(40, 51))
+        job = run()
+        self.assertEqual((job['state'], job.get('reason')), ('failed', 'too_many_files'))
+        self.assertEqual(self.publications(), published)
 
     def test_a_crafted_index_naming_paths_outside_the_root_is_refused(self):
         outside = self.root / 'outside-secret.txt'

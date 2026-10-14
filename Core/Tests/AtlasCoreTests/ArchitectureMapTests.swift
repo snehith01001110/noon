@@ -25,11 +25,17 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: structure, error: nil) == .structureOnly)
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: full, error: nil) == .complete)
     // A full map of a repository over the analysis budget says it is partial.
-    #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "too_many_files"), publication: nil, error: nil)
-        == .unavailable("This repository has more than 50,000 files, which is over the map’s limit."))
+    let tooMany = ArchitectureMapStatus.from(read: try read("failed", reason: "too_many_files"), publication: nil, error: nil)
+    #expect(tooMany == .tooManyFiles(showingPrevious: false) && !tooMany.offersRetry)
+    #expect(tooMany.message == "This repository is too large to map: it has more than 50,000 files.")
+    #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "too_many_files"), publication: full, error: nil)
+        == .tooManyFiles(showingPrevious: true))
     let over = try fixture("over-budget.full")
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: over, error: nil) == .partial)
     #expect(ArchitectureMapStatus.partial.message?.hasPrefix("Partial map:") == true && !ArchitectureMapStatus.partial.offersRetry)
+    // Unread images, fonts and data alone leave the map complete.
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("over-budget-assets.full"), error: nil) == .complete)
+    #expect(ArchitectureMapStatus.partial.isInformational && !ArchitectureMapStatus.updating.isInformational)
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: full, error: nil) == .interrupted)
     #expect(ArchitectureMapStatus.from(read: try read("retrying", reason: "repository_changing"), publication: full, error: nil) == .repositoryChanging(retrying: true))
     // Every state without progress offers an action.

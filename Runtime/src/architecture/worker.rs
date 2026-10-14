@@ -684,14 +684,47 @@ fn assemble(
             ),
         ));
     }
-    if s.not_kept > 0 {
+    // Unread regular files (oversized ones have their own note): those whose
+    // content the map uses make it partial; the rest are counted apart.
+    let (mut unread_mapped, mut unread_other) = (0usize, 0usize);
+    for entry in &inventory.entries {
+        if let inventory::Kind::Regular {
+            oversized: false, ..
+        } = entry.kind
+        {
+            if !inventory.kept.contains_key(&entry.path) {
+                if inventory::content_is_mapped(&entry.path) {
+                    unread_mapped += 1;
+                } else {
+                    unread_other += 1;
+                }
+            }
+        }
+    }
+    let rule = format!(
+        "The analysis reads at most {} MiB per file and {} MiB in all: build and deployment files first, then source code, then everything else, each in path order.",
+        limits.max_kept_file_bytes >> 20,
+        limits.max_kept_bytes >> 20
+    );
+    if unread_mapped > 0 {
         notes.push(note(
             "analysis_budget",
             format!(
-                "{} not analyzed. The analysis reads at most {} MiB per file and {} MiB in all: build and deployment files first, then source code, in path order.",
-                count(s.not_kept, "file is", "files are"),
-                limits.max_kept_file_bytes >> 20,
-                limits.max_kept_bytes >> 20
+                "{} not analyzed, so the map is partial. {rule}",
+                count(
+                    unread_mapped,
+                    "source, manifest or YAML file is",
+                    "source, manifest or YAML files are"
+                )
+            ),
+        ));
+    }
+    if unread_other > 0 {
+        notes.push(note(
+            "unread_other",
+            format!(
+                "{} not read; the map does not use their content (images, fonts, data or lockfiles, for example). {rule}",
+                count(unread_other, "other file is", "other files are")
             ),
         ));
     }

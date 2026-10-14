@@ -33,6 +33,10 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case repositoryChanging(retrying: Bool)
     /// The map could not be read; the last one is shown.
     case readFailed(String)
+    /// The repository lists more files than the analysis admits; any earlier map
+    /// stays shown. Retrying cannot help until files are removed, and a change
+    /// already starts a new run.
+    case tooManyFiles(showingPrevious: Bool)
 
     public var message: String? {
         switch self {
@@ -47,6 +51,8 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
         case .readFailed(let reason): "Couldn’t refresh the map. \(reason) Showing the last map."
+        case .tooManyFiles(let previous):
+            "This repository is too large to map: it has more than 50,000 files." + (previous ? " Showing the last map." : "")
         }
     }
 
@@ -58,11 +64,18 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         }
     }
 
+    /// A note beside a usable map rather than a state to act on: a layout error
+    /// takes the status line's place.
+    public var isInformational: Bool { self == .partial || self == .structureOnly }
+
     /// The action's title when `offersRetry`.
     public var actionTitle: String { self == .notMapped ? "Map Project" : "Retry" }
 
     public static func from(read: ArchitectureRead?, publication: ArchitecturePublication?, error: String?) -> ArchitectureMapStatus {
         let job = read?.job
+        if job?.state == "failed", job?.reason == "too_many_files", error == nil {
+            return .tooManyFiles(showingPrevious: publication != nil)
+        }
         let busy = ["queued", "running", "retrying"].contains(job?.state ?? "")
         guard let publication else {
             if job?.state == "failed" { return .unavailable(Self.reasonText(job?.reason)) }
@@ -84,7 +97,6 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case "timeout": "Analysis took too long."
         case "repository_changing": "Files kept changing while mapping."
         case "worker_failed": "The analysis stopped unexpectedly."
-        case "too_many_files": "This repository has more than 50,000 files, which is over the map’s limit."
         default: "Analysis failed."
         }
     }
