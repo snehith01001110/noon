@@ -93,6 +93,17 @@ repaired.
 Its minor note on comments is applied too: `tuple_values` reads the `value`
 fields, so a comment can't shift a tuple position (a refusal test).
 
+**Final confirmation: PASS.**
+- **The probes:** the reviewer reran them on a fresh release runtime. The
+  early exits are refused; conditional exits and calls before an exit are
+  still followed.
+- **Hostile depth:** 8,000 levels now take 0.5 s, down from 33–66 s.
+- **The checker:** it gives the right exit code in every mode.
+- **`atlas-current`:** it passes.
+
+The reviewer also noted, for the backlog, an older SM15 cost: each walked
+node can cost time in proportion to its depth. Both paths stop at `MAX_WORK`.
+
 **Left as noted:**
 - local types in the call region (SM15 has the same gap);
 - `let directory = x, executable: URL` is refused, which is safe;
