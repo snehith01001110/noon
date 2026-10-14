@@ -156,7 +156,7 @@ public enum WorkspaceCleanupText {
         case "untracked_content":
             return "Not eligible: this workspace has untracked or ignored folders: new files the agent didn’t commit, or build output such as dist or __pycache__ (empty folders count too). Commit and merge anything you want to keep, delete the rest, then check again."
         case "filesystem_uncertain":
-            return "Not eligible: this workspace contains symbolic links or hard-linked files, often inside node_modules, .venv, target or .build. Keep anything you need (commit and merge it), delete those folders, then check again."
+            return "Not eligible: this workspace contains symbolic links or hard-linked files. If they are inside folders such as node_modules, .venv, target or .build, keep anything you need (commit and merge it), delete those folders, then check again. If the project itself tracks symbolic links, Atlas can’t clean up its workspaces." + yourself
         case "content_uncertain":
             return "Not eligible: a tracked file is missing or its permissions changed. Restore it, or commit and merge the change, then check again."
         case "git_operation":

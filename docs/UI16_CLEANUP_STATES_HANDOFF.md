@@ -106,4 +106,17 @@ One light fresh review of `9f62ce5` found 3 majors, all repaired.
 
 **After:** Core 225; the private Debug build succeeds.
 
+**Confirmation round 1** (`34cc6b0`): M2, M3 and the minors are fixed. One
+case of M1 remained. The runtime refuses any symbolic link before its index
+checks, including links the project tracks itself. So FastAPI's and
+ripgrep's workspaces would be told to delete dependency folders, which can
+never help.
+- **Now:** `filesystem_uncertain` also says that if the project itself
+  tracks symbolic links, Atlas can't clean up its workspaces, and gives the
+  safe manual step.
+- **Known limit, recorded:** Workspace Cleanup refuses every workspace of a
+  project with tracked symbolic links (4 of them in the FastAPI template,
+  1 in ripgrep). That is the runtime's conservative R1 rule; this change
+  doesn't touch it.
+
 CONFIRMATION_PENDING

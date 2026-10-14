@@ -50,7 +50,9 @@ import Testing
     #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "unmerged_commits", target: target).contains("merged into main"))
     // Untracked folders may be the agent's uncommitted work: commit first, then delete the rest.
     #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "untracked_content", target: target).contains("Commit and merge anything you want to keep"))
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "filesystem_uncertain", target: target).contains("node_modules"))
+    let links = WorkspaceCleanupText.explanation(kind: .refused, reason: "filesystem_uncertain", target: target)
+    // Dependency folders can be deleted; a project that tracks links needs the manual step.
+    #expect(links.contains("node_modules") && links.contains("tracks symbolic links") && links.contains("git worktree unlock"))
     // Atlas's lock makes a plain remove fail, and Git then suggests forcing; never suggest that.
     let manual = WorkspaceCleanupText.explanation(kind: .refused, reason: "nested_repository", target: target)
     #expect(manual.contains("git worktree unlock") && manual.contains("never with --force"))
