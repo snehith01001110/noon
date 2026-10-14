@@ -147,7 +147,7 @@ struct ContentView: View {
                         store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id)
                     }
                 }
-                Button("Open documentation") { store.openDocumentation() }
+                Button("Atlas Help") { store.openDocumentation() }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions")
             Button { store.beginTask() } label: { Label("New task", systemImage: "plus") }
                 .labelStyle(.titleAndIcon)
