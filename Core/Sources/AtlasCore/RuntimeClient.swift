@@ -91,7 +91,7 @@ public final class RuntimeClient: @unchecked Sendable {
         // add common installation directories without invoking a login shell.
         var environment = ProcessInfo.processInfo.environment
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        environment["PATH"] = [environment["PATH"] ?? "/usr/bin:/bin", "\(home)/.local/bin", "\(home)/.cargo/bin", "/opt/homebrew/bin", "/usr/local/bin"].joined(separator: ":")
+        environment["PATH"] = RuntimeEnvironment.path(inherited: environment["PATH"], home: home)
         process.environment = environment
         try process.run()
         try? input.fileHandleForReading.close()

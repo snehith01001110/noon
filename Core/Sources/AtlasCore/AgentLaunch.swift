@@ -69,12 +69,14 @@ public enum AgentLaunch {
                     : capabilities.contains("codex_hooks_v1") ? .codexHooks
                     : capabilities.contains("codex_terminal_v1") ? .codexTerminal : nil
                 if program != nil, mode == nil {
-                    problem = "This Codex version can’t receive tasks from Atlas yet. Save a draft to run it as a plain terminal, or update Codex and click Rescan."
+                    problem = "This Codex version isn’t one Atlas has been checked with. A newer Codex needs an Atlas update; until then, save a draft to run it as a plain terminal."
                 }
             }
+            // The runtime's own reason, when it gives one, names the version or interpreter.
+            if program != nil, let reason = descriptor?.problem { problem = reason }
             if program == nil {
                 let maker = name == "Claude Code" ? "Anthropic’s" : "OpenAI’s"
-                problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan. Atlas looks in your PATH, ~/.local/bin, Homebrew, npm, nvm, Volta and bun folders."
+                problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan. Atlas looks in your PATH, ~/.local/bin, Homebrew, and the npm, nvm, Volta and bun folders."
             }
             return AgentChoice(name: name, program: program, mode: problem == nil ? mode : nil, problem: problem ?? gitProblem)
         }
@@ -92,5 +94,31 @@ public enum AgentLaunch {
     /// Whether the Command Line Tools installer is the fix.
     public static func needsCommandLineTools(_ git: GitStatus?) -> Bool {
         git?.available == false && git?.reason == "command_line_tools_missing"
+    }
+}
+
+/// The PATH Atlas starts its task service with, and so every agent's session:
+/// an app opened from the Finder gets only the system PATH, so the usual
+/// per-user and package-manager folders that exist are added. That way a found
+/// agent's interpreter (for example nvm's `node`) is found as well.
+public enum RuntimeEnvironment {
+    public static func path(inherited: String?, home: String, exists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) },
+                            list: (String) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] }) -> String {
+        var folders = [inherited ?? "/usr/bin:/bin"]
+        let user = [".local/bin", ".cargo/bin", ".npm-global/bin", ".volta/bin", ".bun/bin"].map { "\(home)/\($0)" }
+        folders += user.filter(exists)
+        // nvm keeps one folder per Node version; the newest is used.
+        let versions = list("\(home)/.nvm/versions/node").prefix(256).compactMap { name -> ([Int], String)? in
+            guard name.hasPrefix("v") else { return nil }
+            let parts = name.dropFirst().split(separator: ".").map { Int($0) }
+            guard !parts.isEmpty, parts.allSatisfy({ $0 != nil }) else { return nil }
+            return (parts.map { $0! }, name)
+        }
+        if let newest = versions.max(by: { $0.0.lexicographicallyPrecedes($1.0) }) {
+            let bin = "\(home)/.nvm/versions/node/\(newest.1)/bin"
+            if exists(bin) { folders.append(bin) }
+        }
+        folders += ["/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin"]
+        return folders.joined(separator: ":")
     }
 }

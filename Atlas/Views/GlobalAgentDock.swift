@@ -77,21 +77,4 @@ struct GlobalAgentDockItem: Identifiable, Hashable {
         isFailure = false
         outsideFocusedProject = false
     }
-
-    #if DEBUG
-    fileprivate init(fixtureID: String, title: String, project: String, provider: String, status: String,
-                     symbol: String, attention: Bool = false, active: Bool = true, failure: Bool = false,
-                     outsideFocusedProject: Bool = false) {
-        destination = .session(fixtureID)
-        self.title = title
-        self.project = project
-        self.provider = provider
-        self.status = status
-        self.symbol = symbol
-        isAttention = attention
-        isActive = active
-        isFailure = failure
-        self.outsideFocusedProject = outsideFocusedProject
-    }
-    #endif
 }

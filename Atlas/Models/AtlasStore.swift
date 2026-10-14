@@ -71,7 +71,8 @@ final class AtlasStore: ObservableObject {
     @Published var git: GitStatus?
     @Published var rescanning = false
     /// The supported agent a new task starts with; remembered across launches.
-    @Published var preferredAgent = UserDefaults.standard.string(forKey: "atlas.preferredAgent.v1") ?? "Claude Code" {
+    @Published var preferredAgent = UserDefaults.standard.string(forKey: "atlas.preferredAgent.v1")
+        .flatMap { AgentLaunch.supported.contains($0) ? $0 : nil } ?? "Claude Code" {
         didSet { UserDefaults.standard.set(preferredAgent, forKey: "atlas.preferredAgent.v1") }
     }
     var agentChoices: [AgentChoice] { AgentLaunch.choices(providers: providers, git: git) }

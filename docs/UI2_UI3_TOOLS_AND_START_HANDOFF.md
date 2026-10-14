@@ -55,7 +55,9 @@ starting a task works the same way for Claude Code and Codex.
   as `providers`; Git reported).
 - The private Debug build succeeds.
 - **Live `tools.check` on this Mac:** Git 2.54.0 (Apple Git-157), Claude Code
-  at `~/.local/bin`, Codex at `/opt/homebrew/bin`.
+  at `~/.local/bin` ready. Codex at `/opt/homebrew/bin` is **0.162.1** and is
+  refused by the exact-version gate (see the review), so Codex can't start
+  tasks here until the user decides.
 
 ## User checks (pending)
 
@@ -66,4 +68,42 @@ starting a task works the same way for Claude Code and Codex.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `2164420` found 2 majors. They were repaired on top
+of the stack (UI9 and UI4 build on this branch).
+
+1. **The unsupported-Codex message said "update Codex".** This Mac's Codex
+   is 0.162.1, newer than the gate's exact 0.160.0 and 0.162.0.
+   - **Now:** the runtime probes the refused version and reports it in the
+     descriptor's new `problem` field. The text is "Codex 0.162.1 isn’t a
+     version Atlas has been checked with (0.160.0 or 0.162.0). A newer Codex
+     needs an Atlas update; until then, save a draft to run it as a plain
+     terminal." Core's fallback for older runtimes says the same, without the
+     version.
+   - **Whether to accept 0.162.1 is the user's decision.** Its `--help` still
+     lists `--no-daemon` and `[PROMPT]`, the options the terminal contract
+     checks.
+2. **Agents found in nvm or bun folders could be unrunnable.** Their
+   `#!/usr/bin/env node` launchers need a Node that isn't on the runtime's
+   PATH. Codex was then misreported, and Claude looked ready but would die.
+   - **The runtime** checks the launcher's interpreter against its own PATH,
+     which sessions inherit, and reports a plain `problem` when it is
+     missing.
+   - **The app** starts the runtime with the existing user folders on PATH
+     (`RuntimeEnvironment.path`: `.local`, `.cargo`, `.npm-global`, `.volta`
+     and `.bun` `bin` folders, the newest nvm Node, Homebrew, `/usr/local`
+     and MacPorts). So a found agent's interpreter is found too.
+
+**Notes, also fixed:**
+- A stale developer folder (`xcode-select -p` succeeds but has no
+  `usr/bin/git`) counts as missing Command Line Tools.
+- An unknown stored agent falls back to Claude Code.
+- New Task's problem line is hidden while disconnected.
+- The checked menu item shows "(not available)".
+
+**After:**
+- Rust 304, including the interpreter check.
+- Core 222, including the runtime-reason test and the PATH builder.
+- `test_runtime.py`.
+- The private Debug build succeeds.
+
+CONFIRMATION_PENDING

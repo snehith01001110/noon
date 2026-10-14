@@ -1,6 +1,7 @@
 import AtlasCore
 import SwiftUI
 
+/// Every request and rendered value is keyed by the explicit session and opaque file ID.
 struct SessionChangesContent: View {
     @EnvironmentObject private var store: AtlasStore
     let sessionID: String

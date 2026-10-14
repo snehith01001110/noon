@@ -882,6 +882,13 @@ The user previously authorized the overnight continuation scaffold. On explicit 
 
 ## Waiting on the user
 
+**Codex 0.162.1 (October 14):** this Mac's Codex was updated to 0.162.1.
+Atlas's terminal contract accepts only exactly 0.160.0 and 0.162.0, so Codex
+can't start tasks from the composer or New Task. Atlas says so with the
+version, and a saved draft still runs it as a plain terminal. 0.162.1's help
+still lists `--no-daemon` and `[PROMPT]`. Decide whether to accept 0.162.1,
+and whether to accept compatible patch versions generally.
+
 Both systems-map plan reviews are delivered and the user answered the open product questions on October 12 (scope table): v1 waits for map Checkpoint C; the legacy editor is removed at SM13 (confirm at that ticket's start). The user frees disk before implementation. The release-only human/credential dependencies below remain.
 
 R1 boundary answer **A** accepted on 2026-10-11: external editors, terminals and other processes using the workspace must stay closed until cleanup finishes. Atlas still refuses active agents, dirty/staged/untracked/ignored files, unmerged work and changed identities. This does not waive mechanism/restart review. [R1.1 findings](R11_CLEANUP_BOUNDARY.md) preserve the demonstrated external-writer limitation.

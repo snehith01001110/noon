@@ -353,7 +353,7 @@ struct ContentView: View {
                 Menu {
                     ForEach(store.agentChoices) { choice in
                         Button { store.preferredAgent = choice.name } label: {
-                            if choice.name == store.taskAgent.name { Label(choice.name, systemImage: "checkmark") }
+                            if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
                             else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
                         }
                     }
@@ -790,9 +790,9 @@ struct NewTaskView: View {
             Text("Return to run · Shift-Return for a new line")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let error = store.runtimeError { AtlasIssueView(detail: error) }
-            if let problem = store.taskAgent.problem {
+            if store.runtimeReady, let problem = store.taskAgent.problem {
                 ToolsProblemView(problem: problem)
-            } else {
+            } else if store.taskAgent.available {
                 Text(store.taskAgent.summary).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
             }
             Text("To run another agent or your own command, save a draft and open it from Drafts.")
