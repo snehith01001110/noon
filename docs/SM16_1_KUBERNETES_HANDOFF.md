@@ -44,7 +44,7 @@ cover Kubernetes and the Skaffold default.
 
 ## Checks
 
-- Rust 288, including behaviour tests:
+- Rust 293 (after the repairs), including behaviour tests:
   - endpoints only through one selected workload and a matching port;
   - unresolved notes;
   - an ingress;
@@ -77,4 +77,54 @@ cover Kubernetes and the Skaffold default.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `88327e4` confirmed every spot-checked oracle fact.
+It reproduced 2 blockers and 4 majors:
+
+- **B1, duplicate context IDs:** two Skaffold files deploying one
+  kustomization, or a repeated `rawYaml`, made duplicate context IDs. That
+  emptied the whole full tier, Compose included. Each scope ID is now admitted
+  once, with a note.
+- **B2, more than 64 inputs:** a kustomization reaching more than 64 files
+  failed the job, because the decoder caps context `inputs` at 64. Such a
+  context is now withheld with an `analysis_budget` note.
+  `validate::exceeds_limits` now also checks per-record bounds (context inputs
+  and profiles, proof steps, conditions, coverage notes), so the worker never
+  writes what a reader rejects.
+- **M1, kinds with one name:** workloads of different kinds with the same
+  name shared one ID slot, giving false endpoint ends and ingress parents.
+  Entity IDs are now held by workload index.
+- **M2, technology from one container:** one catalogued sidecar made a pod
+  that technology. Now every container must run an image of one catalogued
+  technology, and only long-running kinds (Deployment, StatefulSet,
+  DaemonSet, ReplicaSet) get one. A database Job stays an application.
+- **M3, artifact memory:** the artifact map was cloned into every scope (about
+  4.8 GiB). There is now one map per Skaffold file, referenced by index.
+  Configs (64), artifacts (4,096), manifest entries per config (256) and
+  contexts (256) are capped.
+- **M4, hostile time past 120 s:**
+  - repeated resources are read once;
+  - each manifest is parsed once across contexts (memoized);
+  - each Service's selection is computed once through a label index;
+  - shared budgets: 64 MiB parsed, 50,000 objects, 5 million selector
+    candidates, 200,000 addresses, with a note.
+
+**Minors fixed:**
+- the default can be a raw manifest context;
+- a Compose default takes precedence;
+- past 1,024 kustomizations, no roots are guessed;
+- the last value of a repeated env name counts.
+
+**Kept:** duplicate objects in one raw manifest keep the first, with a note.
+
+**Tests:** new unit tests cover B1 (both triggers), B2, M1, M2 and the
+last-value rule.
+
+**After the repairs:**
+- Rust 293, clippy clean.
+- Oracles at SM16.1: 22 pass, 1 skipped.
+- The Swift validator accepts 44/44 dumps.
+- The Online Boutique, FastAPI and Atlas full tiers are unchanged apart from
+  envelope fields.
+- The worker suite.
+
+CONFIRMATION_PENDING

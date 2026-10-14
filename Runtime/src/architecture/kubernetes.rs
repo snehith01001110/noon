@@ -42,6 +42,17 @@ const MAX_CONTAINERS: usize = 64;
 const MAX_ENV: usize = 512;
 /// Kustomization files read in the reference pre-pass.
 const MAX_KUSTOMIZATIONS: usize = 1_024;
+/// Per Skaffold file: configs, artifacts, and manifest entries per config.
+const MAX_CONFIGS: usize = 64;
+const MAX_ARTIFACTS: usize = 4_096;
+const MAX_ENTRIES: usize = 256;
+/// Contexts, and shared work across all of them: bytes parsed (each file once),
+/// objects declared, selector candidates checked and env addresses followed.
+const MAX_SCOPES: usize = 256;
+const MAX_PARSED: usize = 64 * 1024 * 1024;
+const MAX_TOTAL_OBJECTS: usize = 50_000;
+const MAX_MATCHES: usize = 5_000_000;
+const MAX_ADDRESSES: usize = 200_000;
 
 const KUSTOMIZATION_NAMES: [&[u8]; 3] = [
     b"kustomization.yaml",
@@ -59,12 +70,14 @@ struct Site {
     at: usize,
 }
 
+#[derive(Clone)]
 struct Container {
     image: Option<(String, Site)>,
     /// Literal env values: name, value, the name's and the value's sites.
     env: Vec<(String, String, Site, Site)>,
 }
 
+#[derive(Clone)]
 struct Workload {
     kind: String,
     name: String,
@@ -77,6 +90,7 @@ struct Workload {
     init: Vec<Container>,
 }
 
+#[derive(Clone)]
 struct Service {
     name: String,
     namespace: String,
@@ -97,9 +111,39 @@ struct Scope {
     default: bool,
     /// Manifest files, in order.
     files: Vec<Vec<u8>>,
-    /// Skaffold artifacts that build this context's images: image → context dir.
-    artifacts: BTreeMap<String, Vec<u8>>,
-    cite: Site,
+    /// The Skaffold file's artifacts that build this context's images (an index
+    /// into the per-file maps): image → context dir.
+    artifacts: Option<usize>,
+}
+
+/// A manifest file's objects, read once however many contexts include it.
+#[derive(Default)]
+struct Objects {
+    workloads: Vec<Workload>,
+    services: Vec<Service>,
+    /// Why the file was not read, if it was not.
+    failure: Option<String>,
+}
+
+/// Work shared by every context; past a bound, an `analysis_budget` note.
+#[derive(Default)]
+struct Work {
+    parsed: usize,
+    objects: usize,
+    matches: usize,
+    addresses: usize,
+    spent: bool,
+}
+
+impl Work {
+    fn charge(&mut self, what: fn(&mut Work) -> &mut usize, n: usize, limit: usize) -> bool {
+        let counter = what(self);
+        *counter = counter.saturating_add(n);
+        if *counter > limit {
+            self.spent = true;
+        }
+        !self.spent
+    }
 }
 
 fn scalar(node: Option<&Node>) -> Option<&str> {
@@ -197,6 +241,10 @@ fn kustomize(
         if inventory.kept.contains_key(&path)
             && (path.ends_with(b".yaml") || path.ends_with(b".yml"))
         {
+            // A file listed twice is one resource (and read once).
+            if files.contains(&path) {
+                continue;
+            }
             if files.len() >= MAX_FILES {
                 return Err("it lists too many files".into());
             }
@@ -354,15 +402,58 @@ impl Reader<'_> {
     }
 }
 
+/// Admits a scope: each context ID once, at most 64 inputs, at most
+/// [`MAX_SCOPES`] contexts. Returns whether it was admitted.
+fn admit(
+    r: &mut Reader,
+    scopes: &mut Vec<Scope>,
+    ids: &mut BTreeSet<String>,
+    scope: Scope,
+) -> bool {
+    let file = scope.inputs.first().cloned().unwrap_or_default();
+    if ids.contains(&scope.id) {
+        r.b.note(
+            ADAPTER,
+            "unsupported_construct",
+            "This manifest set is deployed more than once; it is shown once.".into(),
+            Some(&file),
+        );
+        return false;
+    }
+    if scope.inputs.len() > MAX_INPUTS {
+        r.b.note(
+            ADAPTER,
+            "analysis_budget",
+            format!("This kustomization has more than {MAX_INPUTS} kustomization files; it is not shown."),
+            Some(&file),
+        );
+        return false;
+    }
+    if scopes.len() >= MAX_SCOPES {
+        r.b.note(
+            ADAPTER,
+            "analysis_budget",
+            "Further Kubernetes contexts are not shown: there are too many.".into(),
+            Some(&file),
+        );
+        return false;
+    }
+    ids.insert(scope.id.clone());
+    scopes.push(scope);
+    true
+}
+
 /// Deployment declarations from Skaffold, Kustomize and Kubernetes manifests.
 pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     let mut r = Reader {
         b: Builder::new(inventory, budget),
     };
     let mut scopes: Vec<Scope> = Vec::new();
+    let mut scope_ids: BTreeSet<String> = BTreeSet::new();
+    let mut artifact_sets: Vec<BTreeMap<String, Vec<u8>>> = Vec::new();
     let mut consumed: BTreeSet<Vec<u8>> = BTreeSet::new();
+    // The first Skaffold file's first config's first admitted manifest context.
     let mut first_default = true;
-    // Skaffold files, in path order.
     let skaffold_files: Vec<Vec<u8>> = inventory
         .kept
         .keys()
@@ -372,7 +463,7 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
         })
         .cloned()
         .collect();
-    for file in &skaffold_files {
+    for (file_index, file) in skaffold_files.iter().enumerate() {
         let source = &inventory.kept[file];
         let documents = match yaml::parse_all(source) {
             Ok(d) => d,
@@ -397,13 +488,17 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
         let Some(first) = configs.first() else {
             continue;
         };
+        if configs.len() > MAX_CONFIGS {
+            r.b.note(
+                ADAPTER,
+                "analysis_budget",
+                format!("Only the first {MAX_CONFIGS} Skaffold configs of this file are read."),
+                Some(file),
+            );
+        }
+        let configs = &configs[..configs.len().min(MAX_CONFIGS)];
         let skaffold_id = context_id("skaffold", file);
         let name = scalar(first.get("metadata").and_then(|m| m.get("name"))).unwrap_or("skaffold");
-        let kind_site = Site {
-            file: file.clone(),
-            at: first.get("kind").map_or(0, |n| n.at),
-        };
-        let cite = r.cite(&kind_site);
         let created = r.b.context(
             ADAPTER,
             Context {
@@ -418,19 +513,27 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                 instantiated_by: None,
             },
         );
-        let _ = cite;
         if !created {
             continue;
         }
-        // Every artifact of the file: image → context directory.
+        // Every artifact of the file, once: image → context directory.
         let mut artifacts: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        for config in &configs {
+        'artifacts: for config in configs {
             for a in config
                 .get("build")
                 .and_then(|b| b.get("artifacts"))
                 .and_then(Node::seq)
                 .unwrap_or(&[])
             {
+                if artifacts.len() >= MAX_ARTIFACTS {
+                    r.b.note(
+                        ADAPTER,
+                        "analysis_budget",
+                        format!("Only the first {MAX_ARTIFACTS} Skaffold artifacts are read."),
+                        Some(file),
+                    );
+                    break 'artifacts;
+                }
                 if let Some(image) = scalar(a.get("image")) {
                     let context = scalar(a.get("context")).unwrap_or(".");
                     if let Some(path) =
@@ -441,7 +544,10 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                 }
             }
         }
-        for config in &configs {
+        artifact_sets.push(artifacts);
+        let set = Some(artifact_sets.len() - 1);
+        for (config_index, config) in configs.iter().enumerate() {
+            let wants_default = file_index == 0 && config_index == 0;
             let manifests = config.get("manifests");
             let deploy = config.get("deploy");
             let kustomize_paths = manifests
@@ -459,7 +565,20 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                 })
                 .and_then(Node::seq)
                 .unwrap_or(&[]);
+            if kustomize_paths.len() + raw.len() > MAX_ENTRIES {
+                r.b.note(
+                    ADAPTER,
+                    "analysis_budget",
+                    format!("Only the first {MAX_ENTRIES} manifest entries of a Skaffold config are read."),
+                    Some(file),
+                );
+            }
+            let mut budget = MAX_ENTRIES;
             for entry in kustomize_paths {
+                if budget == 0 {
+                    break;
+                }
+                budget -= 1;
                 let Some(dir_entry) = entry.str() else {
                     continue;
                 };
@@ -493,133 +612,158 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                 match kustomize(inventory, &kfile, 0, &mut inputs, &mut files) {
                     Ok(()) => {
                         consumed.extend(inputs.iter().cloned());
-                        scopes.push(Scope {
+                        let scope = Scope {
                             id: context_id("kustomize", &kfile),
                             kind: ContextKind::Kustomize,
                             name: text(&String::from_utf8_lossy(&target), 256, "kustomization"),
                             inputs,
                             parent: Some(skaffold_id.clone()),
-                            default: std::mem::take(&mut first_default),
+                            default: wants_default && first_default,
                             files,
-                            artifacts: artifacts.clone(),
-                            cite: Site {
-                                file: file.clone(),
-                                at: entry.at,
-                            },
-                        });
+                            artifacts: set,
+                        };
+                        let default = scope.default;
+                        if admit(&mut r, &mut scopes, &mut scope_ids, scope) && default {
+                            first_default = false;
+                        }
                     }
-                    Err(reason) => {
-                        r.b.note(
-                            ADAPTER,
-                            "unsupported_construct",
-                            format!("This kustomization is not read: {reason}."),
-                            Some(&kfile),
-                        );
-                    }
+                    Err(reason) => r.b.note(
+                        ADAPTER,
+                        "unsupported_construct",
+                        format!("This kustomization is not read: {reason}."),
+                        Some(&kfile),
+                    ),
                 }
             }
             for entry in raw {
+                if budget == 0 {
+                    break;
+                }
+                budget -= 1;
                 let Some(raw_entry) = entry.str() else {
                     continue;
                 };
                 let path = local(&dir, raw_entry)
                     .filter(|p| inventory.kept.contains_key(p) && !raw_entry.contains('*'));
                 let Some(path) = path else {
-                    r.b.note(ADAPTER, "unsupported_construct", format!("Manifest `{}` is not a readable local file (patterns are not expanded); it is not read.", text(raw_entry, 128, "")), Some(file));
+                    r.b.note(
+                        ADAPTER,
+                        "unsupported_construct",
+                        format!("Manifest `{}` is not a readable local file (patterns are not expanded); it is not read.", text(raw_entry, 128, "")),
+                        Some(file),
+                    );
                     continue;
                 };
-                scopes.push(Scope {
+                let scope = Scope {
                     id: context_id("kubernetes", &path),
                     kind: ContextKind::Kubernetes,
                     name: text(&String::from_utf8_lossy(&path), 256, "manifest"),
                     inputs: vec![path.clone()],
                     parent: Some(skaffold_id.clone()),
-                    default: false,
+                    default: wants_default && first_default,
                     files: vec![path],
-                    artifacts: artifacts.clone(),
-                    cite: Site {
-                        file: file.clone(),
-                        at: entry.at,
-                    },
-                });
+                    artifacts: set,
+                };
+                let default = scope.default;
+                if admit(&mut r, &mut scopes, &mut scope_ids, scope) && default {
+                    first_default = false;
+                }
             }
         }
         // Only the first Skaffold file's first config sets the default.
         first_default = false;
     }
-    // Root Kustomizations: those no Kustomization includes and Skaffold does not deploy.
+    // Root Kustomizations: those no Kustomization includes and Skaffold does not
+    // deploy. Past the scan bound, inclusion is unknown, so none are roots.
     let all: Vec<Vec<u8>> = inventory
         .kept
         .keys()
         .filter(|p| is_kustomization(p))
-        .take(MAX_KUSTOMIZATIONS)
         .cloned()
         .collect();
-    let mut included: BTreeSet<Vec<u8>> = BTreeSet::new();
-    let mut components: BTreeSet<Vec<u8>> = BTreeSet::new();
-    for k in &all {
-        let Ok(document) = yaml::parse(&inventory.kept[k]) else {
-            continue;
-        };
-        let Some(root) = document.root else { continue };
-        if scalar(root.get("kind")) == Some("Component") {
-            components.insert(k.clone());
-        }
-        let dir = parent_dir(k);
-        for key in ["resources", "components", "bases"] {
-            for entry in root.get(key).and_then(Node::seq).unwrap_or(&[]) {
-                if let Some(base) = entry
-                    .str()
-                    .and_then(|e| local(&dir, e))
-                    .and_then(|p| kustomization_in(inventory, &p))
-                {
-                    included.insert(base);
+    if all.len() > MAX_KUSTOMIZATIONS {
+        r.b.note(
+            ADAPTER,
+            "analysis_budget",
+            format!("There are more than {MAX_KUSTOMIZATIONS} kustomizations; standalone ones are not shown."),
+            None,
+        );
+    } else {
+        let mut included: BTreeSet<Vec<u8>> = BTreeSet::new();
+        let mut components: BTreeSet<Vec<u8>> = BTreeSet::new();
+        for k in &all {
+            let Ok(document) = yaml::parse(&inventory.kept[k]) else {
+                continue;
+            };
+            let Some(root) = document.root else { continue };
+            if scalar(root.get("kind")) == Some("Component") {
+                components.insert(k.clone());
+            }
+            let dir = parent_dir(k);
+            for key in ["resources", "components", "bases"] {
+                for entry in root.get(key).and_then(Node::seq).unwrap_or(&[]) {
+                    if let Some(base) = entry
+                        .str()
+                        .and_then(|e| local(&dir, e))
+                        .and_then(|p| kustomization_in(inventory, &p))
+                    {
+                        included.insert(base);
+                    }
                 }
             }
         }
-    }
-    for k in &all {
-        if consumed.contains(k) || included.contains(k) || components.contains(k) {
-            continue;
-        }
-        let mut inputs = Vec::new();
-        let mut files = Vec::new();
-        match kustomize(inventory, k, 0, &mut inputs, &mut files) {
-            Ok(()) => {
-                let dir = parent_dir(k);
-                scopes.push(Scope {
-                    id: context_id("kustomize", k),
-                    kind: ContextKind::Kustomize,
-                    name: text(
-                        &String::from_utf8_lossy(if dir.is_empty() { b"." } else { &dir }),
-                        256,
-                        "kustomization",
-                    ),
-                    inputs,
-                    parent: None,
-                    default: false,
-                    files,
-                    artifacts: BTreeMap::new(),
-                    cite: Site {
-                        file: k.clone(),
-                        at: 0,
-                    },
-                })
+        for k in &all {
+            if consumed.contains(k) || included.contains(k) || components.contains(k) {
+                continue;
             }
-            Err(reason) => r.b.note(
-                ADAPTER,
-                "unsupported_construct",
-                format!("This kustomization is not read: {reason}."),
-                Some(k),
-            ),
+            let mut inputs = Vec::new();
+            let mut files = Vec::new();
+            match kustomize(inventory, k, 0, &mut inputs, &mut files) {
+                Ok(()) => {
+                    let dir = parent_dir(k);
+                    let scope = Scope {
+                        id: context_id("kustomize", k),
+                        kind: ContextKind::Kustomize,
+                        name: text(
+                            &String::from_utf8_lossy(if dir.is_empty() { b"." } else { &dir }),
+                            256,
+                            "kustomization",
+                        ),
+                        inputs,
+                        parent: None,
+                        default: false,
+                        files,
+                        artifacts: None,
+                    };
+                    admit(&mut r, &mut scopes, &mut scope_ids, scope);
+                }
+                Err(reason) => r.b.note(
+                    ADAPTER,
+                    "unsupported_construct",
+                    format!("This kustomization is not read: {reason}."),
+                    Some(k),
+                ),
+            }
         }
     }
     let mut entities = 0u64;
     let mut relations = 0u64;
+    let mut cache: BTreeMap<Vec<u8>, std::rc::Rc<Objects>> = BTreeMap::new();
+    let mut work = Work::default();
     for scope in &scopes {
-        let (e, rel) = declare_scope(&mut r, scope);
+        let artifacts = scope.artifacts.and_then(|i| artifact_sets.get(i));
+        let (e, rel) = declare_scope(&mut r, scope, artifacts, &mut cache, &mut work);
         entities += e;
         relations += rel;
+    }
+    if work.spent {
+        r.b.note(
+            ADAPTER,
+            "analysis_budget",
+            "Some Kubernetes objects or addresses are not shown: the analysis budget is spent."
+                .into(),
+            None,
+        );
     }
     if !scopes.is_empty() || !skaffold_files.is_empty() {
         r.b.out.counts.insert(ADAPTER, (entities, relations));
@@ -627,8 +771,104 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     r.b.out
 }
 
+/// A manifest file's workloads and Services.
+fn objects(inventory: &Inventory, file: &[u8]) -> Objects {
+    let documents = match yaml::parse_all(&inventory.kept[file]) {
+        Ok(d) => d,
+        Err(f) => {
+            return Objects {
+                failure: Some(f.reason),
+                ..Objects::default()
+            }
+        }
+    };
+    let mut out = Objects::default();
+    for object in documents.iter().take(MAX_OBJECTS) {
+        let (Some(kind), Some(metadata)) = (scalar(object.get("kind")), object.get("metadata"))
+        else {
+            continue;
+        };
+        let Some(name_node) = metadata.get("name").filter(|n| n.str().is_some()) else {
+            continue;
+        };
+        let name = name_node.str().unwrap_or_default().to_owned();
+        let namespace = scalar(metadata.get("namespace")).unwrap_or("").to_owned();
+        let site = |at: usize| Site {
+            file: file.to_vec(),
+            at,
+        };
+        if kind == "Service" {
+            let spec = object.get("spec");
+            let selector_node = spec.and_then(|s| s.get("selector"));
+            out.services.push(Service {
+                name,
+                namespace,
+                name_site: site(name_node.at),
+                kind: scalar(spec.and_then(|s| s.get("type")))
+                    .unwrap_or("ClusterIP")
+                    .to_owned(),
+                selector: string_map(selector_node).unwrap_or_default(),
+                selector_site: selector_node.map(|n| site(n.at)),
+                ports: spec
+                    .and_then(|s| s.get("ports"))
+                    .and_then(Node::seq)
+                    .unwrap_or(&[])
+                    .iter()
+                    .filter_map(|p| {
+                        let port = p.get("port")?;
+                        Some((port.str()?.parse::<u64>().ok()?, site(port.at)))
+                    })
+                    .collect(),
+            });
+        } else if let Some(template) = pod(kind, object) {
+            let labels_node = template.get("metadata").and_then(|m| m.get("labels"));
+            let spec = template.get("spec");
+            out.workloads.push(Workload {
+                kind: kind.to_owned(),
+                name,
+                namespace,
+                name_site: site(name_node.at),
+                labels: string_map(labels_node).unwrap_or_default(),
+                labels_site: labels_node.map(|n| site(n.at)),
+                containers: containers(file, spec.and_then(|s| s.get("containers"))),
+                init: containers(file, spec.and_then(|s| s.get("initContainers"))),
+            });
+        }
+    }
+    out
+}
+
+/// The catalog technology of a long-running workload whose every container
+/// runs a catalogued image of one technology. A Job, CronJob or Pod running a
+/// database image is a task, not a store.
+fn workload_technology(w: &Workload) -> Option<(Technology, EntityKind)> {
+    if !matches!(
+        w.kind.as_str(),
+        "Deployment" | "StatefulSet" | "DaemonSet" | "ReplicaSet"
+    ) || w.containers.is_empty()
+    {
+        return None;
+    }
+    let mut found: Option<(Technology, EntityKind)> = None;
+    for c in &w.containers {
+        let (t, k) = catalog::technology(&c.image.as_ref()?.0)?;
+        match &found {
+            Some((first, _)) if first.id != t.id => return None,
+            Some(_) => {}
+            None => found = Some((t, k)),
+        }
+    }
+    found
+}
+
 /// Declares one context's objects and endpoints; returns (entities, relations).
-fn declare_scope(r: &mut Reader, scope: &Scope) -> (u64, u64) {
+fn declare_scope(
+    r: &mut Reader,
+    scope: &Scope,
+    artifacts: Option<&BTreeMap<String, Vec<u8>>>,
+    cache: &mut BTreeMap<Vec<u8>, std::rc::Rc<Objects>>,
+    work: &mut Work,
+) -> (u64, u64) {
     let created = r.b.context(
         ADAPTER,
         Context {
@@ -646,106 +886,69 @@ fn declare_scope(r: &mut Reader, scope: &Scope) -> (u64, u64) {
     if !created {
         return (0, 0);
     }
-    let _ = &scope.cite;
     let mut workloads: Vec<Workload> = Vec::new();
     let mut services: Vec<Service> = Vec::new();
     let mut seen: BTreeSet<(String, String, String)> = BTreeSet::new();
     for file in &scope.files {
-        let documents = match yaml::parse_all(&r.b.inventory.kept[file]) {
-            Ok(d) => d,
-            Err(f) => {
-                r.b.note(
-                    ADAPTER,
-                    "unsupported_construct",
-                    format!("This manifest is not read: {}.", f.reason),
-                    Some(file),
-                );
-                continue;
+        let objects = match cache.get(file) {
+            Some(o) => o.clone(),
+            None => {
+                if !work.charge(
+                    |w| &mut w.parsed,
+                    r.b.inventory.kept[file].len(),
+                    MAX_PARSED,
+                ) {
+                    break;
+                }
+                let o = std::rc::Rc::new(objects(r.b.inventory, file));
+                cache.insert(file.clone(), o.clone());
+                o
             }
         };
-        for object in &documents {
-            if workloads.len() + services.len() >= MAX_OBJECTS {
-                r.b.note(
-                    ADAPTER,
-                    "analysis_budget",
-                    "Further Kubernetes objects are not shown: the context has too many.".into(),
-                    Some(file),
-                );
-                break;
-            }
-            let (Some(kind), Some(metadata)) = (scalar(object.get("kind")), object.get("metadata"))
-            else {
-                continue;
-            };
-            let Some(name_node) = metadata.get("name").filter(|n| n.str().is_some()) else {
-                continue;
-            };
-            let name = name_node.str().unwrap_or_default().to_owned();
-            let namespace = scalar(metadata.get("namespace")).unwrap_or("").to_owned();
-            if !seen.insert((kind.to_owned(), namespace.clone(), name.clone())) {
+        if let Some(reason) = &objects.failure {
+            r.b.note(
+                ADAPTER,
+                "unsupported_construct",
+                format!("This manifest is not read: {reason}."),
+                Some(file),
+            );
+            continue;
+        }
+        let count = objects.workloads.len() + objects.services.len();
+        if workloads.len() + services.len() + count > MAX_OBJECTS
+            || !work.charge(|w| &mut w.objects, count, MAX_TOTAL_OBJECTS)
+        {
+            r.b.note(
+                ADAPTER,
+                "analysis_budget",
+                "Further Kubernetes objects are not shown: the context has too many.".into(),
+                Some(file),
+            );
+            break;
+        }
+        let mut keep = |kind: &str, ns: &str, name: &str, r: &mut Reader| {
+            let fresh = seen.insert((kind.to_owned(), ns.to_owned(), name.to_owned()));
+            if !fresh {
                 r.b.note(
                     ADAPTER,
                     "unsupported_construct",
                     format!(
                         "{kind} `{}` is declared twice in this context; the first is used.",
-                        text(&name, 128, "")
+                        text(name, 128, "")
                     ),
                     Some(file),
                 );
-                continue;
             }
-            let name_site = Site {
-                file: file.clone(),
-                at: name_node.at,
-            };
-            if kind == "Service" {
-                let spec = object.get("spec");
-                let selector_node = spec.and_then(|s| s.get("selector"));
-                services.push(Service {
-                    name,
-                    namespace,
-                    name_site,
-                    kind: scalar(spec.and_then(|s| s.get("type")))
-                        .unwrap_or("ClusterIP")
-                        .to_owned(),
-                    selector: string_map(selector_node).unwrap_or_default(),
-                    selector_site: selector_node.map(|n| Site {
-                        file: file.clone(),
-                        at: n.at,
-                    }),
-                    ports: spec
-                        .and_then(|s| s.get("ports"))
-                        .and_then(Node::seq)
-                        .unwrap_or(&[])
-                        .iter()
-                        .filter_map(|p| {
-                            let port = p.get("port")?;
-                            Some((
-                                port.str()?.parse::<u64>().ok()?,
-                                Site {
-                                    file: file.clone(),
-                                    at: port.at,
-                                },
-                            ))
-                        })
-                        .collect(),
-                });
-            } else if let Some(template) = pod(kind, object) {
-                let labels_node = template.get("metadata").and_then(|m| m.get("labels"));
-                let spec = template.get("spec");
-                workloads.push(Workload {
-                    kind: kind.to_owned(),
-                    name,
-                    namespace,
-                    name_site,
-                    labels: string_map(labels_node).unwrap_or_default(),
-                    labels_site: labels_node.map(|n| Site {
-                        file: file.clone(),
-                        at: n.at,
-                    }),
-                    containers: containers(file, spec.and_then(|s| s.get("containers"))),
-                    init: containers(file, spec.and_then(|s| s.get("initContainers"))),
-                });
+            fresh
+        };
+        for w in &objects.workloads {
+            if keep(&w.kind, &w.namespace, &w.name, r) {
+                workloads.push(w.clone());
+            }
+        }
+        for s in &objects.services {
+            if keep("Service", &s.namespace, &s.name, r) {
+                services.push(s.clone());
             }
         }
     }
@@ -759,23 +962,11 @@ fn declare_scope(r: &mut Reader, scope: &Scope) -> (u64, u64) {
         )
     };
     let mut entities = 0u64;
-    let mut ids: BTreeMap<(String, String), String> = BTreeMap::new();
-    for w in &workloads {
+    // Each workload's entity, by its index: kinds never share an entry.
+    let mut ids: Vec<Option<String>> = vec![None; workloads.len()];
+    for (index, w) in workloads.iter().enumerate() {
         let id = record_id(ADAPTER, local_key(&w.kind, &w.namespace, &w.name));
-        let techs: BTreeSet<String> = w
-            .containers
-            .iter()
-            .filter_map(|c| c.image.as_ref())
-            .filter_map(|(image, _)| catalog::technology(image).map(|(t, _)| t.id))
-            .collect();
-        let technology = (techs.len() == 1)
-            .then(|| {
-                w.containers
-                    .iter()
-                    .filter_map(|c| c.image.as_ref())
-                    .find_map(|(i, _)| catalog::technology(i))
-            })
-            .flatten();
+        let technology = workload_technology(w);
         let kind = technology
             .as_ref()
             .map_or(EntityKind::Application, |(_, k)| *k);
@@ -798,7 +989,7 @@ fn declare_scope(r: &mut Reader, scope: &Scope) -> (u64, u64) {
             let (path, span) = r.cite(site);
             r.b.add_proof(&id, (&path, span), Some("image".into()));
         }
-        let built = image.and_then(|(i, _)| scope.artifacts.get(i));
+        let built = image.and_then(|(i, _)| artifacts.and_then(|a| a.get(i)));
         let mut detail = format!("Kubernetes {}", w.kind);
         if let Some((i, _)) = image {
             detail.push_str(&format!(" · image {}", text(i, 96, "")));
@@ -819,30 +1010,50 @@ fn declare_scope(r: &mut Reader, scope: &Scope) -> (u64, u64) {
             e.reference = reference;
         });
         r.b.occurrence(&id, &scope.id);
-        ids.insert((w.namespace.clone(), w.name.clone()), id);
+        ids[index] = Some(id);
     }
-    // The one workload a Service selects, in its namespace.
-    let selects = |s: &Service| -> Option<&Workload> {
-        if s.selector.is_empty() {
-            return None;
+    // Each Service's one selected workload, computed once through a label index.
+    let mut by_label: BTreeMap<(&str, &str, &str), Vec<usize>> = BTreeMap::new();
+    for (index, w) in workloads.iter().enumerate() {
+        for (k, v) in &w.labels {
+            by_label
+                .entry((w.namespace.as_str(), k.as_str(), v.as_str()))
+                .or_default()
+                .push(index);
         }
-        let matched: Vec<&Workload> = workloads
+    }
+    let mut selected: Vec<Option<usize>> = Vec::with_capacity(services.len());
+    for s in &services {
+        let Some((k, v)) = s.selector.iter().next() else {
+            selected.push(None);
+            continue;
+        };
+        let candidates = by_label
+            .get(&(s.namespace.as_str(), k.as_str(), v.as_str()))
+            .map_or(&[][..], Vec::as_slice);
+        if !work.charge(|w| &mut w.matches, candidates.len(), MAX_MATCHES) {
+            selected.push(None);
+            continue;
+        }
+        let matched: Vec<usize> = candidates
             .iter()
-            .filter(|w| {
-                w.namespace == s.namespace
-                    && s.selector.iter().all(|(k, v)| w.labels.get(k) == Some(v))
+            .copied()
+            .filter(|i| {
+                s.selector
+                    .iter()
+                    .all(|(k, v)| workloads[*i].labels.get(k) == Some(v))
             })
             .collect();
-        match matched.as_slice() {
+        selected.push(match matched.as_slice() {
             [one] => Some(*one),
             _ => None,
+        });
+    }
+    for (si, s) in services.iter().enumerate() {
+        if !matches!(s.kind.as_str(), "LoadBalancer" | "NodePort") {
+            continue;
         }
-    };
-    for s in services
-        .iter()
-        .filter(|s| matches!(s.kind.as_str(), "LoadBalancer" | "NodePort"))
-    {
-        let Some(w) = selects(s) else {
+        let Some(parent) = selected[si].and_then(|wi| ids[wi].clone()) else {
             r.b.note(
                 ADAPTER,
                 "unresolved_destination",
@@ -852,9 +1063,6 @@ fn declare_scope(r: &mut Reader, scope: &Scope) -> (u64, u64) {
                 ),
                 Some(&s.name_site.file),
             );
-            continue;
-        };
-        let Some(parent) = ids.get(&(w.namespace.clone(), w.name.clone())).cloned() else {
             continue;
         };
         for (port, site) in &s.ports {
@@ -901,127 +1109,136 @@ fn declare_scope(r: &mut Reader, scope: &Scope) -> (u64, u64) {
         }
     }
     // Configured endpoints through Services.
-    let by_name: BTreeMap<(&str, &str), &Service> = services
+    let by_name: BTreeMap<(&str, &str), usize> = services
         .iter()
-        .map(|s| ((s.namespace.as_str(), s.name.as_str()), s))
+        .enumerate()
+        .map(|(i, s)| ((s.namespace.as_str(), s.name.as_str()), i))
         .collect();
     let mut relations = 0u64;
-    for w in &workloads {
-        let Some(source) = ids.get(&(w.namespace.clone(), w.name.clone())).cloned() else {
+    for (wi, w) in workloads.iter().enumerate() {
+        let Some(source) = ids[wi].clone() else {
             continue;
         };
         let mut done: BTreeSet<(String, String)> = BTreeSet::new();
-        for (env, value, name_site, value_site) in
-            w.containers.iter().chain(&w.init).flat_map(|c| &c.env)
-        {
-            let Some((host, port)) = address(value) else {
-                continue;
-            };
-            let Some((service_name, ns)) = service_host(&host) else {
-                continue;
-            };
-            let ns = ns.unwrap_or(&w.namespace);
-            let Some(service) = by_name.get(&(ns, service_name)) else {
-                r.b.note_about(
-                    ADAPTER,
-                    "unresolved_destination",
-                    format!(
-                        "{} names `{}`, which no Service in this context declares.",
-                        text(env, 128, "An address"),
-                        text(&host, 128, "")
-                    ),
-                    Some(&value_site.file),
-                    &source,
-                );
-                continue;
-            };
-            let Some(target_workload) = selects(service) else {
-                r.b.note_about(
-                    ADAPTER,
-                    "unresolved_destination",
-                    format!(
-                        "{} names Service `{}`, whose selector matches no single workload.",
-                        text(env, 128, "An address"),
-                        text(service_name, 128, "")
-                    ),
-                    Some(&value_site.file),
-                    &source,
-                );
-                continue;
-            };
-            let port_site = match port {
-                Some(p) => match service.ports.iter().find(|(sp, _)| *sp == p) {
-                    Some((_, site)) => Some(site),
-                    None => {
-                        r.b.note_about(
-                            ADAPTER,
-                            "unresolved_destination",
-                            format!(
-                                "{} names port {p}, which Service `{}` does not expose.",
-                                text(env, 128, "An address"),
-                                text(service_name, 128, "")
-                            ),
-                            Some(&value_site.file),
-                            &source,
-                        );
-                        continue;
-                    }
-                },
-                None => None,
-            };
-            let Some(target) = ids
-                .get(&(
-                    target_workload.namespace.clone(),
-                    target_workload.name.clone(),
-                ))
-                .cloned()
-            else {
-                continue;
-            };
-            if target == source || !done.insert((target.clone(), env.clone())) {
-                continue;
+        for container in w.containers.iter().chain(&w.init) {
+            // Kubernetes uses the last value of a repeated name.
+            let mut last: BTreeMap<&str, &(String, String, Site, Site)> = BTreeMap::new();
+            for entry in &container.env {
+                last.insert(entry.0.as_str(), entry);
             }
-            let mut steps: Vec<(Located, String)> = vec![
-                (r.cite(name_site), format!("{env} is set")),
-                (
-                    r.cite(value_site),
-                    format!("to {}", text(value, 128, "an address")),
-                ),
-                (
-                    r.cite(&service.name_site),
-                    format!("Service {}", service.name),
-                ),
-            ];
-            if let Some(site) = &service.selector_site {
-                steps.push((r.cite(site), format!("selects {}", target_workload.name)));
-            }
-            if let Some(site) = port_site {
-                steps.push((r.cite(site), "on this port".into()));
-            }
-            if let Some(site) = &target_workload.labels_site {
-                steps.push((
-                    r.cite(site),
-                    format!("the labels of {}", target_workload.name),
-                ));
-            }
-            let proof: Vec<(Cite, Option<String>)> = steps
+            for (env, value, name_site, value_site) in container
+                .env
                 .iter()
-                .map(|((p, s), c)| ((p.as_slice(), *s), Some(c.clone())))
-                .collect();
-            if r.b.relation_with(
-                ADAPTER,
-                Family::ConfiguredEndpoint,
-                &source,
-                &target,
-                proof,
-                Placement {
-                    context: Some(scope.id.clone()),
-                    label: Some(text(env, 256, "address")),
-                    protocol: None,
-                },
-                Vec::new(),
-            ) {
-                relations += 1;
+                .filter(|e| std::ptr::eq(last[e.0.as_str()], *e))
+            {
+                let Some((host, port)) = address(value) else {
+                    continue;
+                };
+                let Some((service_name, ns)) = service_host(&host) else {
+                    continue;
+                };
+                if !work.charge(|w| &mut w.addresses, 1, MAX_ADDRESSES) {
+                    break;
+                }
+                let ns = ns.unwrap_or(&w.namespace);
+                let Some(&si) = by_name.get(&(ns, service_name)) else {
+                    r.b.note_about(
+                        ADAPTER,
+                        "unresolved_destination",
+                        format!(
+                            "{} names `{}`, which no Service in this context declares.",
+                            text(env, 128, "An address"),
+                            text(&host, 128, "")
+                        ),
+                        Some(&value_site.file),
+                        &source,
+                    );
+                    continue;
+                };
+                let service = &services[si];
+                let Some(ti) = selected[si] else {
+                    r.b.note_about(
+                        ADAPTER,
+                        "unresolved_destination",
+                        format!(
+                            "{} names Service `{}`, whose selector matches no single workload.",
+                            text(env, 128, "An address"),
+                            text(service_name, 128, "")
+                        ),
+                        Some(&value_site.file),
+                        &source,
+                    );
+                    continue;
+                };
+                let target_workload = &workloads[ti];
+                let port_site = match port {
+                    Some(p) => match service.ports.iter().find(|(sp, _)| *sp == p) {
+                        Some((_, site)) => Some(site),
+                        None => {
+                            r.b.note_about(
+                                ADAPTER,
+                                "unresolved_destination",
+                                format!(
+                                    "{} names port {p}, which Service `{}` does not expose.",
+                                    text(env, 128, "An address"),
+                                    text(service_name, 128, "")
+                                ),
+                                Some(&value_site.file),
+                                &source,
+                            );
+                            continue;
+                        }
+                    },
+                    None => None,
+                };
+                let Some(target) = ids[ti].clone() else {
+                    continue;
+                };
+                if target == source || !done.insert((target.clone(), env.clone())) {
+                    continue;
+                }
+                let mut steps: Vec<(Located, String)> = vec![
+                    (r.cite(name_site), format!("{env} is set")),
+                    (
+                        r.cite(value_site),
+                        format!("to {}", text(value, 128, "an address")),
+                    ),
+                    (
+                        r.cite(&service.name_site),
+                        format!("Service {}", service.name),
+                    ),
+                ];
+                if let Some(site) = &service.selector_site {
+                    steps.push((r.cite(site), format!("selects {}", target_workload.name)));
+                }
+                if let Some(site) = port_site {
+                    steps.push((r.cite(site), "on this port".into()));
+                }
+                if let Some(site) = &target_workload.labels_site {
+                    steps.push((
+                        r.cite(site),
+                        format!("the labels of {}", target_workload.name),
+                    ));
+                }
+                let proof: Vec<(Cite, Option<String>)> = steps
+                    .iter()
+                    .map(|((p, s), c)| ((p.as_slice(), *s), Some(c.clone())))
+                    .collect();
+                if r.b.relation_with(
+                    ADAPTER,
+                    Family::ConfiguredEndpoint,
+                    &source,
+                    &target,
+                    proof,
+                    Placement {
+                        context: Some(scope.id.clone()),
+                        label: Some(text(env, 256, "address")),
+                        protocol: None,
+                    },
+                    Vec::new(),
+                ) {
+                    relations += 1;
+                }
             }
         }
     }
@@ -1248,5 +1465,126 @@ mod tests {
         // The Service is in `prod`; the workloads are in the default namespace, so
         // the selector matches no workload there.
         assert!(endpoints(&out).is_empty());
+    }
+
+    #[test]
+    fn a_manifest_set_deployed_twice_is_one_context() {
+        let root = "apiVersion: skaffold/v3\nkind: Config\nmanifests:\n  kustomize:\n    paths:\n    - deploy\n  rawYaml:\n  - k8s/app.yaml\n  - k8s/app.yaml\n";
+        let nested = "apiVersion: skaffold/v3\nkind: Config\nmanifests:\n  kustomize:\n    paths:\n    - .\n";
+        let out = publish(&[
+            ("skaffold.yaml", root),
+            ("deploy/skaffold.yaml", nested),
+            ("deploy/kustomization.yaml", "resources:\n- a.yaml\n"),
+            ("deploy/a.yaml", &workload("a", "a", &[])),
+            ("k8s/app.yaml", &workload("b", "b", &[])),
+        ]);
+        let ids: BTreeSet<&str> = out.contexts.iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(ids.len(), out.contexts.len(), "context IDs are unique");
+        // Two Skaffold files, one kustomization, one raw manifest.
+        assert_eq!(out.contexts.len(), 4);
+        assert!(out.notes[ADAPTER]
+            .iter()
+            .any(|n| n.message.contains("deployed more than once")));
+    }
+
+    #[test]
+    fn a_kustomization_over_the_input_bound_is_withheld() {
+        let mut files: Vec<(String, String)> = Vec::new();
+        let bases: String = (0..MAX_INPUTS).map(|i| format!("- b{i}\n")).collect();
+        files.push(("kustomization.yaml".into(), format!("resources:\n{bases}")));
+        for i in 0..MAX_INPUTS {
+            files.push((
+                format!("b{i}/kustomization.yaml"),
+                "resources:\n- m.yaml\n".into(),
+            ));
+            files.push((format!("b{i}/m.yaml"), workload(&format!("w{i}"), "x", &[])));
+        }
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let out = publish(&refs);
+        assert!(out.contexts.iter().all(|c| c.inputs.len() <= MAX_INPUTS));
+        assert!(out.contexts.is_empty());
+        assert!(out.notes[ADAPTER]
+            .iter()
+            .any(|n| n.code == "analysis_budget"));
+    }
+
+    #[test]
+    fn workloads_of_different_kinds_keep_their_own_identity() {
+        let job = workload("worker", "job", &[])
+            .replace("kind: Deployment", "kind: Job")
+            .replace("image: worker", "image: migrate");
+        let manifests = [
+            workload("worker", "worker", &[("API_ADDR", "api:80")]),
+            job,
+            workload("api", "api", &[]),
+            service("api", "api", 80, "ClusterIP"),
+        ]
+        .join("---\n");
+        let out = publish(&[
+            ("kustomization.yaml", "resources:\n- m.yaml\n"),
+            ("m.yaml", &manifests),
+        ]);
+        let endpoint = out
+            .relations
+            .iter()
+            .find(|r| r.family == Family::ConfiguredEndpoint)
+            .unwrap();
+        let source = out
+            .entities
+            .iter()
+            .find(|e| e.id == endpoint.source)
+            .unwrap();
+        assert!(
+            source
+                .detail
+                .as_deref()
+                .unwrap()
+                .starts_with("Kubernetes Deployment"),
+            "{:?}",
+            source.detail
+        );
+    }
+
+    #[test]
+    fn only_a_pod_of_one_catalogued_technology_is_that_technology() {
+        let sidecar = workload("shop", "shop", &[]).replace(
+            "      containers:\n      - name: main\n        image: shop\n",
+            "      containers:\n      - name: main\n        image: gcr.io/acme/shop:1\n      - name: cache\n        image: redis:7\n",
+        );
+        let redis = workload("cache", "cache", &[]).replace("image: cache", "image: redis:7");
+        let backup = workload("backup", "backup", &[])
+            .replace("kind: Deployment", "kind: Job")
+            .replace("image: backup", "image: postgres:16");
+        let manifests = [sidecar, redis, backup].join("---\n");
+        let out = publish(&[
+            ("kustomization.yaml", "resources:\n- m.yaml\n"),
+            ("m.yaml", &manifests),
+        ]);
+        let kind = |n: &str| out.entities.iter().find(|e| e.name == n).unwrap().kind;
+        assert_eq!(kind("shop"), EntityKind::Application);
+        assert_eq!(kind("cache"), EntityKind::Datastore);
+        assert_eq!(kind("backup"), EntityKind::Application);
+    }
+
+    #[test]
+    fn the_last_value_of_a_repeated_env_name_counts() {
+        let manifests = [
+            workload("web", "web", &[("API", "ghost:80"), ("API", "api:80")]),
+            workload("api", "api", &[]),
+            service("api", "api", 80, "ClusterIP"),
+        ]
+        .join("---\n");
+        let out = publish(&[
+            ("kustomization.yaml", "resources:\n- m.yaml\n"),
+            ("m.yaml", &manifests),
+        ]);
+        assert_eq!(endpoints(&out).len(), 1);
+        assert!(!out
+            .notes
+            .get(ADAPTER)
+            .is_some_and(|n| n.iter().any(|n| n.message.contains("ghost"))));
     }
 }

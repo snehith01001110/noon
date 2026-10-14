@@ -275,7 +275,13 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         relations: budget.relations.saturating_sub(deployment.relations.len()),
         bytes: budget.bytes.saturating_sub(spent(&deployment)),
     };
-    let kube = super::kubernetes::declarations(inventory, kube_budget);
+    let mut kube = super::kubernetes::declarations(inventory, kube_budget);
+    // A Compose default keeps the map opening there.
+    if deployment.contexts.iter().any(|c| c.is_default) {
+        for c in &mut kube.contexts {
+            c.is_default = false;
+        }
+    }
     merge(&mut deployment, kube);
     let spent_deployment = spent(&deployment);
     let code_budget = super::packages::Budget {
