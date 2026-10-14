@@ -1,0 +1,327 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "grpc-guards",
+  "description": "One resolved gRPC chain and the guards that must withhold a call: an unused service, a colliding short name, a namespace that matches no Service, a computed env key, an extra field write and a missing binding.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [
+    {
+      "key": "skaffold",
+      "kind": "skaffold",
+      "name": "guards",
+      "inputs": [
+        "skaffold.yaml"
+      ],
+      "profiles": [],
+      "is_default": false,
+      "cite": [
+        {
+          "path": "skaffold.yaml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "kind: Config"
+        }
+      ]
+    },
+    {
+      "key": "app",
+      "kind": "kustomize",
+      "name": "k8s",
+      "inputs": [
+        "k8s/kustomization.yaml"
+      ],
+      "profiles": [],
+      "is_default": true,
+      "cite": [
+        {
+          "path": "k8s/kustomization.yaml",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "resources:"
+        }
+      ]
+    }
+  ],
+  "entities": [
+    {
+      "key": "repository",
+      "kind": "repository",
+      "name": "grpc-guards",
+      "ticket": "SM06.0"
+    },
+    {
+      "key": "web",
+      "kind": "application",
+      "name": "web",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "k8s/web.yaml",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "  name: web"
+        }
+      ]
+    },
+    {
+      "key": "echo",
+      "kind": "application",
+      "name": "echo",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "k8s/echo.yaml",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "  name: echo"
+        }
+      ]
+    },
+    {
+      "key": "api",
+      "kind": "application",
+      "name": "api",
+      "context": "app",
+      "ticket": "SM16.1",
+      "cite": [
+        {
+          "path": "k8s/api.yaml",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "  name: api"
+        }
+      ]
+    },
+    {
+      "key": "echo-iface",
+      "kind": "interface",
+      "name": "demo.Echo",
+      "context": "app",
+      "parent": "echo",
+      "ticket": "SM16.2",
+      "cite": [
+        {
+          "path": "src/echo/main.go",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "\tpb.RegisterEchoServer(srv, &impl{})"
+        },
+        {
+          "path": "src/echo/genproto/demo_grpc.pb.go",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "\tServiceName: \"demo.Echo\","
+        }
+      ]
+    },
+    {
+      "key": "api-iface",
+      "kind": "interface",
+      "name": "other.Api",
+      "context": "app",
+      "parent": "api",
+      "ticket": "SM16.2",
+      "cite": [
+        {
+          "path": "src/api/main.go",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "\tpb.RegisterApiServer(srv, &impl{})"
+        },
+        {
+          "path": "src/api/genproto/other_grpc.pb.go",
+          "lines": [
+            17,
+            17
+          ],
+          "text": "\tServiceName: \"other.Api\","
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "serves",
+      "source": "echo",
+      "target": "echo-iface",
+      "context": "app",
+      "conditions": [],
+      "ticket": "SM16.2",
+      "cite": [
+        {
+          "path": "src/echo/main.go",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "\tpb.RegisterEchoServer(srv, &impl{})"
+        }
+      ]
+    },
+    {
+      "family": "serves",
+      "source": "api",
+      "target": "api-iface",
+      "context": "app",
+      "conditions": [],
+      "ticket": "SM16.2",
+      "cite": [
+        {
+          "path": "src/api/main.go",
+          "lines": [
+            12,
+            12
+          ],
+          "text": "\tpb.RegisterApiServer(srv, &impl{})"
+        }
+      ]
+    },
+    {
+      "family": "calls",
+      "source": "web",
+      "target": "echo-iface",
+      "context": "app",
+      "label": "Say",
+      "protocol": "grpc",
+      "conditions": [],
+      "ticket": "SM16.2",
+      "cite": [
+        {
+          "path": "src/web/main.go",
+          "lines": [
+            47,
+            47
+          ],
+          "text": "\tpb.NewEchoClient(s.echoConn).Say()"
+        },
+        {
+          "path": "src/web/main.go",
+          "lines": [
+            36,
+            36
+          ],
+          "text": "\tmustConnGRPC(ctx, &s.echoConn, s.echoAddr)"
+        },
+        {
+          "path": "src/web/main.go",
+          "lines": [
+            30,
+            30
+          ],
+          "text": "\tmustMapEnv(&s.echoAddr, \"ECHO_ADDR\")"
+        },
+        {
+          "path": "k8s/web.yaml",
+          "lines": [
+            19,
+            19
+          ],
+          "text": "          value: \"echo:7000\""
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "web",
+      "code": "call_unresolved",
+      "ticket": "SM16.2",
+      "cite": [
+        {
+          "path": "src/web/main.go",
+          "lines": [
+            52,
+            52
+          ],
+          "text": "\tpb.NewApiClient(s.apiConn).Ping()"
+        }
+      ],
+      "note": "Each guarded client gets a call_unresolved note on web."
+    }
+  ],
+  "complete": {
+    "contexts": true,
+    "kinds": [
+      "interface"
+    ],
+    "families": [
+      "calls",
+      "serves"
+    ]
+  },
+  "forbidden": {
+    "entities": [
+      {
+        "kind": "interface",
+        "name": "demo.Unused",
+        "reason": "Generated (in both demo packages) but registered by no server.",
+        "cite": [
+          {
+            "path": "src/web/genproto/demo_grpc.pb.go",
+            "lines": [
+              45,
+              45
+            ],
+            "text": "\tServiceName: \"demo.Unused\","
+          }
+        ]
+      },
+      {
+        "kind": "interface",
+        "name": "demo.Api",
+        "reason": "No server registers demo.Api: api registers other.Api, which shares only the short name Api.",
+        "cite": [
+          {
+            "path": "src/api/genproto/other_grpc.pb.go",
+            "lines": [
+              17,
+              17
+            ],
+            "text": "\tServiceName: \"other.Api\","
+          }
+        ]
+      }
+    ],
+    "relations": [
+      {
+        "source": "web",
+        "target": "api-iface",
+        "families": [
+          "calls"
+        ],
+        "reason": "Colliding short name: web calls demo.Api through API_ADDR, but api registers other.Api.",
+        "cite": [
+          {
+            "path": "src/web/main.go",
+            "lines": [
+              52,
+              52
+            ],
+            "text": "\tpb.NewApiClient(s.apiConn).Ping()"
+          }
+        ]
+      }
+    ],
+    "text": []
+  }
+}

@@ -276,6 +276,7 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         bytes: budget.bytes.saturating_sub(spent(&deployment)),
     };
     let mut kube = super::kubernetes::declarations(inventory, kube_budget);
+    let workloads = std::mem::take(&mut kube.workloads);
     // A Compose default keeps the map opening there.
     if deployment.contexts.iter().any(|c| c.is_default) {
         for c in &mut kube.contexts {
@@ -327,12 +328,19 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     };
     let launch = super::launch::declarations(inventory, launch_budget, structure);
     let spent_launch = spent(&launch);
-    let imports_budget = super::packages::Budget {
+    let grpc_budget = super::packages::Budget {
         entities: launch_budget.entities.saturating_sub(launch.entities.len()),
         relations: launch_budget
             .relations
             .saturating_sub(launch.relations.len()),
         bytes: launch_budget.bytes.saturating_sub(spent_launch),
+    };
+    let grpc = super::grpc::declarations(inventory, grpc_budget, &known, &workloads);
+    let spent_grpc = spent(&grpc);
+    let imports_budget = super::packages::Budget {
+        entities: grpc_budget.entities.saturating_sub(grpc.entities.len()),
+        relations: grpc_budget.relations.saturating_sub(grpc.relations.len()),
+        bytes: grpc_budget.bytes.saturating_sub(spent_grpc),
     };
     // Imports join each file's owner among every entity published so far.
     let owners: Vec<Entity> = known
@@ -355,7 +363,7 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
                     .then(|| format!("the publication would be {size} bytes"))
             })
     };
-    let code = vec![python, web, node, client, launch];
+    let code = vec![python, web, node, client, launch, grpc];
     let mut sets = vec![deployment.clone()];
     sets.extend(code.iter().cloned());
     sets.push(imports);
@@ -441,7 +449,7 @@ fn extend(
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 10] = [
+    let versions: [(&'static str, u64); 11] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
@@ -452,6 +460,7 @@ fn extend(
         (super::webclient::ADAPTER, super::webclient::VERSION),
         (super::webimports::ADAPTER, super::webimports::VERSION),
         (super::launch::ADAPTER, super::launch::VERSION),
+        (super::grpc::ADAPTER, super::grpc::VERSION),
     ];
     let mut known: std::collections::BTreeSet<String> =
         p.evidence.iter().map(|e| e.id.clone()).collect();

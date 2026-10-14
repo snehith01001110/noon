@@ -1539,6 +1539,49 @@ deployment declarations).**
     no such Service; no single selected workload; a port the Service lacks.
     A relation never crosses contexts.
 
+**Go gRPC (SM16.2, adapter `go_grpc`, full tier, code level).** For each
+Kubernetes workload whose image is a Skaffold artifact (SM16.1), the Go package
+at the artifact's context directory (its non-test `.go` files) is read with
+tree-sitter-go.
+- **Generated code:** an aliased import of a module-local package (found
+  through the nearest `go.mod`) is read for:
+  - `NewXClient` constructors;
+  - `RegisterXServer` functions that register `X_ServiceDesc`;
+  - each `X_ServiceDesc`'s literal `ServiceName`.
+- **Servers:** `alias.RegisterXServer(…)` gives an `interface` named by the
+  full `ServiceName`, homed in the workload's context under the workload, with
+  `contains` and `serves` (protocol `grpc`). The proof: the registration, the
+  generated service and the Skaffold artifact lines.
+- **Field flow** (package-scoped; a field is a struct type and a field name):
+  - **Single write:** a field is resolved only when it has exactly one write
+    in the package. A write is an assignment, a keyed composite literal, or
+    `&x.F` passed to a call.
+  - **The address field:** `helper(&x.F, "LITERAL")`, where the helper's
+    syntax tree assigns `*target` once, from `os.Getenv(key)` directly or
+    through a local bound once. Or `x.F = os.Getenv("LITERAL")`.
+  - **The connection field:** `helper(ctx, &x.C, x.F)`, where the helper
+    assigns `*conn, err` once, from `grpc.NewClient(addr…)`, `grpc.Dial(addr…)`
+    or `grpc.DialContext(ctx, addr…)`. Or the same call written directly.
+  - **Receivers and locals:** `x` must have a known struct type: a method
+    receiver, or a local `new(T)`, `&T{…}` bound once.
+- **Clients:** `alias.NewXClient(r.C).Method(…)`, or a local `cl :=
+  alias.NewXClient(r.C)` bound once in its function, then `cl.Method(…)`.
+- **`calls`:** the connection's address field must come from env `LITERAL`.
+  The workload's SM16.1 endpoint for that env name names a target workload,
+  whose code registers the same full service name. The relation runs from the
+  client workload to that interface, in its context, protocol `grpc`,
+  labelled with the methods in byte order.
+  - **The proof:** the client calls, the connection and address writes, the
+    endpoint's env value and Service lines.
+  - **Withheld, with `call_unresolved` notes on the client:** anything else,
+    including servers in other languages and colliding short names (matching is
+    by full name).
+- **Bounds:**
+  - 256 files and 8 MiB per package, 32 MiB in all;
+  - 400,000 nodes per package;
+  - 4,096 client calls;
+  - safety limits of 30 s and 5 s per file.
+
 **Process launches (SM15, adapter `process_launch`, full tier).** A `launches`
 relation needs every link of one chain in Swift source:
 1. **The lookup:** a constant binding of a literal auxiliary-executable lookup,
