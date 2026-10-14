@@ -39,4 +39,15 @@ This is the responsiveness audit's last open item (#10, minor).
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `abdb9c9`: **PASS**, with no blockers or majors.
+- **Swift 6 probe:** the reviewer compiled one of the same pattern.
+  - Typing redrew only the composer.
+  - The root's `startedTask` action cleared the text without subscribing
+    the root.
+  - A clear reached the editor.
+- **Parity:** behavior matches the previous code.
+
+**Its one-line note, applied:** the inbox's doc comment is moved back above
+`AttentionInboxView`.
+
+**Integrated:** merge `MERGE_UI20`.

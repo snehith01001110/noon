@@ -481,7 +481,6 @@ struct ContentView: View {
     private var attentionInbox: some View { AttentionInboxView().environmentObject(store) }
 }
 
-/// A focused list keeps attention actionable without requiring canvas or pointer input.
 /// The composer's text. It outlives the composer (the Tasks list can be hidden) and is
 /// observed only where it is read, so a keystroke redraws the composer, not the window.
 @Observable final class ComposerText { var text = "" }
@@ -556,6 +555,7 @@ private struct QuickTaskComposer: View {
     }
 }
 
+/// A focused list keeps attention actionable without requiring canvas or pointer input.
 private struct AttentionInboxView: View {
     @EnvironmentObject private var store: AtlasStore
     @State private var query = ""
