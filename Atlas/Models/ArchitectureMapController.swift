@@ -98,7 +98,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
-            outlineRows[id] = nil; outlineTargets[id] = nil
+            outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
             Task { await layouts.forget(projectID: id) }
         }
@@ -248,6 +248,11 @@ final class ArchitectureMapController: ObservableObject {
                 if ancestor != request.focus { enter(projectID: projectID, entityID: ancestor); return true }
                 return false
             }
+        }
+        // Inside another system's focus scene, a system of the overview (picked in the
+        // navigator or Find) brings the overview back.
+        if request.focus != nil, overviewSystems(projectID).contains(where: { $0.entityID == entityID }) {
+            home(projectID: projectID); return true
         }
         return false
     }

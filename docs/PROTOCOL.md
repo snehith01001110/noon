@@ -362,8 +362,9 @@ roles: the systems map replaced the area editor. The runtime still serves
 release, so older clients keep working. Stored configuration and declared roles
 stay in the database, and graph areas still carry `declared_role`, which current
 clients ignore. The app still uses these methods for the `swift_semantic` edit
-only: attaching or removing compiler evidence, from the area inspector's
-coverage section. That use stays until compiler evidence moves elsewhere.
+only: attaching or removing compiler evidence, from the map's coverage popover
+(ⓘ; the area inspector's coverage section before UI8). That use stays until
+compiler evidence moves elsewhere.
 
 `hello.capabilities` includes `project_graph_configuration`. Negotiate this before offering edits. Graph areas gain optional `parent_path` (folder context) and `origin` (`source_layout`, `directory_fallback`, `python_package`, `python_module_family`, `supabase_layout`, or `user`). Current graph generations use `grouping_settings: "source-groups-v3/python-packages-module-families/supabase-layout/sql/declared-roles-v1"`; `configuration_revision` is the authoritative decimal configuration revision, initially `"0"`. Historical v2 pages retain their original grouping. V1 pages reject a grouping revision that is no longer current. A captured older configuration cannot replace an already published newer one. A grouping-settings upgrade republishes membership and reaggregates retained extraction without invalidating the language parser caches.
 

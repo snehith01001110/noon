@@ -282,7 +282,10 @@ struct ArchitectureCoverageView: View {
             } else {
                 Text("No map yet.").foregroundStyle(AtlasTheme.muted)
             }
-        }.padding(16).frame(width: 420, height: 460).background(AtlasTheme.sidebar)
+            // Swift compiler evidence (moved here from the legacy area inspector).
+            Divider()
+            CompilerEvidenceControl(projectID: projectID).font(.caption)
+        }.padding(16).frame(width: 420, height: 520).background(AtlasTheme.sidebar)
     }
 }
 

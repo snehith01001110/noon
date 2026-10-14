@@ -432,7 +432,7 @@ struct ContentView: View {
                             if store.projectsNeedingConfirmation.contains(project.id) {
                                 ProjectFolderConfirmation(projectID: project.id).padding(.horizontal, 8)
                             }
-                            if mapState?.publication == nil, let message = mapStatus.message {
+                            if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
                                 Text(message).font(.caption).foregroundStyle(mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
                                     .lineLimit(3).padding(.leading, 24)
                             }

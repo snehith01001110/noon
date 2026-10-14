@@ -13,8 +13,12 @@ selects that system, so its inspector opens, exactly as Find does.
 - **The project's status line** under its name comes from the map's own
   status ("Mapping this project…", "This project hasn’t been mapped yet.",
   failures) rather than the legacy graph's.
-- **Kept:** "Workspace-only changes". The legacy graph still serves New
-  Task's target areas, when the map isn't loaded, and the area inspector.
+- **Kept:**
+  - "Workspace-only changes".
+  - The legacy graph still serves New Task's target areas when the map isn't
+    loaded, and that link's area inspector.
+  - The legacy area inspector's relationship evidence is no longer reachable
+    from the navigator. The map inspector's evidence replaces it.
 
 ## Checks
 
@@ -28,4 +32,25 @@ selects that system, so its inspector opens, exactly as Find does.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `b81575a` found 2 majors, repaired at the stack's
+tip.
+
+1. **The Swift compiler-evidence Attach/Remove control had become
+   unreachable.** It lived only in the area inspector, which the old
+   navigator rows opened.
+   - **Now:** it is in the map's coverage popover (ⓘ), next to the coverage it
+     affects. PROTOCOL says so.
+2. **From a focus scene, a system picked in the navigator (or Find) stayed off
+   the canvas.** The reveal only entered scenes. The probe left 18 of 30, 126
+   of 156 and 40 of 42 focus pairs undrawn.
+   - **Now:** when the entity is a card of the home overview and the canvas is
+     in a focus scene, `reveal` returns to the overview (and the canvas fits).
+
+**Minor findings, also fixed:**
+- The navigator's status line shows only when the runtime can map, so there
+  is no endless "Mapping this project…".
+- Removed projects' cached rows are dropped.
+
+**After:** the private Debug build succeeds; Core 222.
+
+CONFIRMATION_PENDING
