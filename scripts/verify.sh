@@ -35,7 +35,8 @@ python3 scripts/test_architecture_determinism.py
 python3 scripts/run_architecture_oracles.py --ticket SM27
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py
-python3 scripts/test_task_context.py
+ATLAS_PRE_CONTEXT_RUNTIME="${ATLAS_PRE_CONTEXT_RUNTIME:-${PWD}/build/SM12/atlas-runtime-pre-sm12}" python3 scripts/test_task_context.py
+python3 scripts/test_workspace_cleanup_commit.py
 python3 scripts/test_graph.py
 python3 scripts/test_js_graph.py
 python3 scripts/test_web_graph.py

@@ -1,7 +1,8 @@
 # Atlas 0.1.0 — install, use and report problems
 
-These instructions are prepared for the first public release. The candidate is
-currently signed but unnotarized; release acceptance and publication are pending.
+These instructions are prepared for the first public release. The current
+candidate (RC1) is an ad-hoc-signed build. Its Developer ID signing,
+notarization, release acceptance and publication are pending.
 Use only the eventual accepted download, not a preliminary development ZIP.
 
 ## 0.1.0 release notes — draft for publication
@@ -45,11 +46,11 @@ branches and history. It explains each refusal with a next step.
   - a Dockerfile of its own as an image;
   - Supabase functions beside the Postgres database their migrations
     declare.
-- **Larger repositories:** they map with up to 256 MB of text. **Read
-  everything**, in Map coverage (ⓘ), reads up to 512 MB and 250,000 files for
-  one project, and shows what each map took.
-- **Keyboard and VoiceOver:** the outline, Find and inspector can be used
-  with both.
+- **Larger repositories:** they map with up to 256 MiB of text. **Read
+  everything**, in Map coverage (ⓘ), reads up to 512 MiB and 250,000 files
+  for one project, and shows what each map took.
+- **Keyboard and VoiceOver:** the outline, Find and inspector are built to be
+  used with both. Hands-on acceptance is pending.
 
 **At scale:** Atlas stays responsive with many projects, tasks and large
 change sets. It pauses background reads while no window is open.
@@ -70,7 +71,9 @@ Extract it, move Atlas.app to Applications, then open it normally. The accepted
 download must be Developer ID signed, notarized and stapled; development copies
 are not substitutes for this distribution check. Rust and the full Xcode IDE are not required
 to run the downloaded app. A working Apple Git installation is required: Atlas
-invokes `/usr/bin/git` for project and workspace operations. Xcode supplies these
+invokes `/usr/bin/git` for project inspection, review and merges. Workspace
+setup uses the `git` found first on your `PATH`, which is the same Git when
+Atlas is opened from the Finder. Xcode supplies these
 tools on development Macs; otherwise install Apple's Command Line Tools.
 Atlas checks for Git and for Claude Code and Codex when it starts. When
 something is missing, the task composer and New Task say what to install:
@@ -150,6 +153,14 @@ operation records in local application data. Workspace files are local Git
 worktrees; they share the source repository's object store. Removing a task or
 project does not erase those records. Uninstalling the app bundle does not remove
 its application data, source repositories or retained workspaces.
+
+Inside each project's own `.git`, Atlas keeps:
+- for each task, a branch and a locked worktree registration;
+- for the project, an `atlas-iso` folder of workspace state.
+
+These stay after a task or project is removed, and after Atlas is
+uninstalled, as Git metadata of your repository. File → Workspace Cleanup
+removes an eligible workspace's files.
 
 Atlas launches installed coding agents with the task instructions in the
 workspace. Those agents may send prompts, code and other information to their

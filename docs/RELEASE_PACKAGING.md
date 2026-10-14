@@ -101,7 +101,9 @@ content.
 Compilation/signature
 verification does not establish notarization or app UI acceptance.
 
-Use `ditto -c -k --sequesterRsrc --keepParent <app> <zip>` to package. Extract to a
+Use `ditto -c -k --norsrc --keepParent <app> <zip>` to package. `--norsrc`
+keeps extended attributes such as `com.apple.provenance` and
+`com.apple.macl` out of the ZIP. Extract to a
 separate directory with `ditto -x -k`; compare file bytes, modes and links, verify
 the extracted signature, and run focused embedded-runtime checks. Keep the ZIP
 hash/source commit and actual results in the handoff. These CLI checks do not
