@@ -132,3 +132,51 @@ public enum WorkspaceInspectionText {
         }
     }
 }
+
+/// What Workspace Cleanup's check found, in plain words with a next step. The
+/// runtime's own text stays available as technical details.
+public enum WorkspaceCleanupText {
+    public static func explanation(_ preview: WorkspaceCleanupPreview) -> String {
+        explanation(kind: preview.kind, reason: preview.reason, target: preview.targetRef)
+    }
+
+    public static func explanation(kind: WorkspaceCleanupPreview.Kind, reason: String, target: String) -> String {
+        let branch = target.hasPrefix("refs/heads/") ? String(target.dropFirst(11)) : target
+        let yourself = " Atlas won’t delete it. If you no longer need it, remove it yourself, for example with “git worktree remove”."
+        if kind == .ready {
+            return "Ready to clean up: the workspace has nothing uncommitted and its work is merged into \(branch). Close editors and terminals using it, confirm below, then delete its files."
+        }
+        switch reason {
+        case "unmerged_commits":
+            return "Not eligible: this workspace has commits that aren’t merged into \(branch). Merge the task from its Changes tab, or enter the branch you merged it into, then check again."
+        case "workspace_dirty":
+            return "Not eligible: this workspace has uncommitted changes. Commit and merge them, or discard them in the workspace, then check again."
+        case "untracked_content":
+            return "Not eligible: this workspace has untracked or ignored files or folders, such as build output or node_modules (empty folders count too). Delete them in the workspace if you don’t need them, then check again."
+        case "content_uncertain":
+            return "Not eligible: a tracked file is missing or its permissions changed. Restore it, or commit and merge the change, then check again."
+        case "git_operation":
+            return "Not eligible: a Git operation or lock is in progress in this repository. Let it finish, then check again."
+        case "operation_busy":
+            return "Not eligible: a merge of this task is still finishing. Wait for it, then check again."
+        case "target_invalid":
+            return "Enter a local branch name, such as main."
+        case "cleanup_intent_present":
+            return "An earlier cleanup of this workspace didn’t finish, so Atlas won’t start another. Its remaining files are kept."
+        case "content_filter":
+            return "Not eligible: a tracked file uses a Git filter (for example Git LFS), which Atlas can’t check safely." + yourself
+        case "baseline_conflict":
+            return "Not eligible: this workspace’s history was rewritten after Atlas created it." + yourself
+        case "index_uncertain":
+            return "Not eligible: this workspace uses Git features Atlas can’t check for cleanup, such as submodules, symbolic links, or skipped or conflicted files." + yourself
+        case "filesystem_uncertain":
+            return "Not eligible: this workspace contains symbolic links or special files that Atlas can’t check for cleanup." + yourself
+        case "nested_repository":
+            return "Not eligible: this workspace contains another Git repository." + yourself
+        case "retention_lock_uncertain":
+            return "Not eligible: the lock Atlas keeps on this workspace is missing or was changed." + yourself
+        default:
+            return "Atlas couldn’t check this workspace. Check that “\(branch)” is a branch of this project (for example main or master) and that the workspace folder still exists, then check again. Its files are kept."
+        }
+    }
+}

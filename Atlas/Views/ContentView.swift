@@ -305,13 +305,13 @@ struct ContentView: View {
                     Spacer(minLength: 0)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8).contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("\(session.title), \(item.project) · \(session.provider) · \(session.statusLabel)")
+                .accessibilityLabel("\(session.title.prefix(200)), \(item.project) · \(session.provider) · \(session.statusLabel)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(session.title)
             Button { store.removeSession(session) } label: {
                 Image(systemName: "xmark").font(.system(size: 10)).frame(width: 28, height: 32).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).disabled(store.busy || !store.runtimeReady)
-                .accessibilityLabel("Remove \(session.title)")
+                .accessibilityLabel("Remove \(session.title.prefix(200))")
                 .help(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…")
         }
         .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
@@ -446,7 +446,10 @@ struct ContentView: View {
                             if store.projectsNeedingConfirmation.contains(project.id) {
                                 ProjectFolderConfirmation(projectID: project.id).padding(.horizontal, 8)
                             }
-                            if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
+                            if store.inspections.architectureAvailable, ArchitectureMapStatus.folderMissing(mapStatus, path: project.path) {
+                                Text(ArchitectureMapStatus.folderMissingMessage(path: project.path)).font(.caption).foregroundStyle(AtlasTheme.amber)
+                                    .lineLimit(3).padding(.leading, 24).help(project.path)
+                            } else if store.inspections.architectureAvailable, mapState?.publication == nil, let message = mapStatus.message {
                                 Text(message).font(.caption).foregroundStyle(mapStatus.offersRetry ? AtlasTheme.amber : AtlasTheme.muted)
                                     .lineLimit(3).padding(.leading, 24)
                             }

@@ -172,21 +172,27 @@ struct WorkspaceCanvasView: View {
                         }
                     }
                     let origin = viewport.viewPoint(from: block.frame.origin)
-                    if origin.x < geometry.size.width, origin.y < geometry.size.height,
-                       origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, origin.y + 44 > 0 {
+                    // The header sits just above its scene, in the space between projects, so at
+                    // low zoom it never covers the first row of cards.
+                    let sceneTop = origin.y + ArchitectureMapPacking.header * viewport.scale
+                    if origin.x < geometry.size.width, sceneTop - 60 < geometry.size.height,
+                       origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, sceneTop > 0 {
                         // As wide as the block, within the canvas's remaining width; narrow headers
                         // use a compact lens control so the project name and ⓘ stay visible.
                         let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
                                               // From the canvas, not the pan offset, so dragging doesn't flip it.
                                               compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 480,
+                                              // Between projects there is room for the status line only from about 0.4×.
+                                              showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
                                               showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() })
                             .frame(width: headerWidth, alignment: .leading)
-                            .offset(x: max(8, origin.x), y: origin.y)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
                                 ArchitectureCoverageView(projectID: block.projectID)
                             }
+                            .frame(width: headerWidth, height: 160, alignment: .bottomLeading)
+                            .offset(x: max(8, origin.x), y: sceneTop - 160)
                     }
                 }
                 ForEach(agentCards, id: \.id) { card in

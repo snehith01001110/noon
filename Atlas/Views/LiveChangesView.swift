@@ -245,7 +245,7 @@ private struct IntegrationCheckSection: View {
     }
 }
 
-extension IntegrationPreflight: Identifiable {
+extension IntegrationPreflight: @retroactive Identifiable {
     public var id: String { "\(sessionID):\(sourceCommit ?? ""):\(targetCommit ?? ""):\(observedAt)" }
 }
 

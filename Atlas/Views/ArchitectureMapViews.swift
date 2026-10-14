@@ -169,6 +169,8 @@ struct ArchitectureMapHeader: View {
     var outside: ArchitectureNodeBadge? = nil
     /// A narrow header: the lens control shows icons only.
     var compact = false
+    /// The status line; hidden when projects are packed too tightly for it.
+    var showsStatus = true
     let showCoverage: () -> Void
     let fitScene: () -> Void
 
@@ -204,12 +206,17 @@ struct ArchitectureMapHeader: View {
                 }
             }
             let layoutError = map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" })
-            if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
-                HStack(spacing: 6) {
-                    if [.loading, .updating, .mappingConnections].contains(status) { ProgressView().controlSize(.mini) }
-                    Text(message).font(.caption).foregroundStyle(status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(2)
-                    if status.offersRetry {
-                        Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+            let path = store.projects.first { $0.id.uuidString.lowercased() == projectID }?.path
+            if showsStatus {
+                if let path, ArchitectureMapStatus.folderMissing(status, path: path) {
+                    Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber).lineLimit(2).help(path)
+                } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {
+                    HStack(spacing: 6) {
+                        if [.loading, .updating, .mappingConnections].contains(status) { ProgressView().controlSize(.mini) }
+                        Text(message).font(.caption).foregroundStyle(status.offersRetry ? AtlasTheme.amber : AtlasTheme.muted).lineLimit(2)
+                        if status.offersRetry {
+                            Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+                        }
                     }
                 }
             }

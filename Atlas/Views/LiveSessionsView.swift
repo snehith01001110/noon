@@ -34,8 +34,8 @@ struct LaunchSessionView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Run task").font(.title2)
-            Text(draft.title).font(.headline)
+            Text("Run Task").font(.title2)
+            Text(draft.title).font(.headline).lineLimit(3).help(draft.title)
             Text(store.projects.first { $0.id == draft.projectID }?.name ?? "Unavailable project")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let scope = draft.requestedScope {
@@ -128,6 +128,10 @@ struct WorkspaceCleanupView: View {
     private var selected: SessionRecord? { store.liveSessions.first { $0.id == selectedID } }
     private var target: String { branch.hasPrefix("refs/") ? branch : "refs/heads/" + branch }
     private var active: Bool { selected.map { [SessionState.preparing, .running, .stopping].contains($0.state) } ?? false }
+    /// Which project the task belongs to, and whether it was removed from the task list.
+    private func rowDetail(_ session: SessionRecord) -> String {
+        ([store.projectName(for: session), session.provider, session.statusLabel] + (session.isArchived ? ["Removed"] : [])).joined(separator: " · ")
+    }
     private var request: JSONValue? {
         if status["kind"] == .string("requested") { return status["request"] }
         guard let preview, preview.sessionID == selectedID, preview.targetRef == target else { return nil }
@@ -148,23 +152,28 @@ struct WorkspaceCleanupView: View {
                         ForEach(store.liveSessions) { session in
                             Button {
                                 selectedID = session.id; preview = nil; status = .null; message = nil; externalEditorsClosed = false
+                                // The branch Atlas merged this task into, when it did.
+                                if let merged = store.integratedTargets[session.id]?.last { branch = merged }
                                 refresh()
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
                                     Text(session.title).lineLimit(2)
-                                    Text("\(session.provider) · \(session.statusLabel)").font(.caption).foregroundStyle(AtlasTheme.muted)
+                                    Text(rowDetail(session)).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                                 .background(selectedID == session.id ? AtlasTheme.accent.opacity(0.18) : Color.clear)
                                 .contentShape(Rectangle())
                             }.buttonStyle(.plain).disabled(busy)
+                                .accessibilityLabel("\(session.title.prefix(200)), \(rowDetail(session))")
+                                .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
+                                .help(session.title)
                         }
                     }
                 }.frame(width: 240)
                 Divider()
                 VStack(alignment: .leading, spacing: 12) {
                     if let session = selected {
-                        Text(session.title).font(.headline)
+                        Text(session.title).font(.headline).lineLimit(3).help(session.title)
                         Text(session.workspace).font(.caption.monospaced()).textSelection(.enabled)
                         if active { Text("This agent is still active. Stop it before cleanup.").foregroundStyle(AtlasTheme.muted) }
                         if status["kind"] == .string("removed") {
@@ -178,7 +187,12 @@ struct WorkspaceCleanupView: View {
                                 TextField("main", text: $branch).textFieldStyle(.roundedBorder)
                                     .disabled(busy || status["kind"] == .string("requested"))
                             }
-                            if let preview { Text(preview.message).font(.callout) }
+                            if let preview {
+                                Text(WorkspaceCleanupText.explanation(preview)).font(.callout).fixedSize(horizontal: false, vertical: true)
+                                DisclosureGroup("Technical details") {
+                                    Text(preview.message).font(.caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                                }.font(.caption).foregroundStyle(AtlasTheme.muted)
+                            }
                             if status["kind"] == .string("requested") {
                                 Text("Deletion has not started. Retrying rechecks the original confirmation and files.").font(.callout)
                             }

@@ -85,14 +85,17 @@ struct SessionInspector: View {
         Menu {
             Text(session.branch)
             Button("Open Workspace") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
-            if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: sessionID) } }
+            // Requests wait for the task service; while it is busy or disconnected they'd do nothing.
+            let unavailable = store.busy || !store.runtimeReady
+            if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: sessionID) }.disabled(unavailable) }
             if session.state.isActive {
                 Divider()
-                Button("Interrupt") { store.control("session.interrupt", id: sessionID) }.disabled(session.state != .running)
-                Button("Stop Task…", role: .destructive) { store.stopTask(session) }
+                Button("Interrupt") { store.control("session.interrupt", id: sessionID) }.disabled(session.state != .running || unavailable)
+                Button("Stop Task…", role: .destructive) { store.stopTask(session) }.disabled(unavailable)
             }
             Divider()
             Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { store.removeSession(session) }
+                .disabled(unavailable)
         } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Task actions")
     }
@@ -163,7 +166,7 @@ private struct SessionWorkspaceRecoveryButton: View {
             .sheet(item: confirmation) { captured in
                 VStack(alignment: .leading, spacing: 14) {
                     Text(captured.actionTitle + "?").font(.headline)
-                    Text(captured.title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Text(captured.title).font(.subheadline).lineLimit(3).help(captured.title)
                     Text(captured.workspace).font(.caption).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     Label(captured.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
