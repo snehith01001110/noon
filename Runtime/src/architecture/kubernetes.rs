@@ -185,80 +185,140 @@ fn local(dir: &[u8], entry: &str) -> Option<Vec<u8>> {
     normalize(&join(dir, entry.as_bytes()))
 }
 
-/// What a supported Kustomization deploys: its own and its bases' files, and
-/// its manifests. `Err` says why it is not read.
+/// Kustomization steps (resource entries visited) across every walk.
+const MAX_WALK_STEPS: usize = 1_000_000;
+
+/// Walks Kustomizations. Each file is parsed and checked once, whatever
+/// number of walks reach it, and every resource entry visited is charged.
+#[derive(Default)]
+struct Walker {
+    /// A file's `resources` entries after the subset check, or why not.
+    parsed: BTreeMap<Vec<u8>, std::rc::Rc<Result<Vec<String>, String>>>,
+    steps: usize,
+}
+
+impl Walker {
+    fn resources(
+        &mut self,
+        inventory: &Inventory,
+        file: &[u8],
+    ) -> std::rc::Rc<Result<Vec<String>, String>> {
+        if let Some(known) = self.parsed.get(file) {
+            return known.clone();
+        }
+        let result = std::rc::Rc::new(Self::check(inventory, file));
+        self.parsed.insert(file.to_vec(), result.clone());
+        result
+    }
+
+    /// The subset check: only `apiVersion`, `kind: Kustomization`, `metadata`,
+    /// `resources`, and an empty `components`.
+    fn check(inventory: &Inventory, file: &[u8]) -> Result<Vec<String>, String> {
+        let source = inventory
+            .kept
+            .get(file)
+            .ok_or_else(|| "a kustomization file is not available".to_string())?;
+        let document =
+            yaml::parse(source).map_err(|f| format!("it is not valid YAML ({})", f.reason))?;
+        let root = document.root.ok_or_else(|| "it is empty".to_string())?;
+        let entries = root
+            .map()
+            .ok_or_else(|| "it is not a mapping".to_string())?;
+        for (key, value) in entries {
+            match key.str() {
+                Some("apiVersion" | "metadata" | "resources") => {}
+                Some("kind") if value.str() == Some("Kustomization") => {}
+                Some("components")
+                    if value.is_null() || value.seq().is_some_and(|s| s.is_empty()) => {}
+                Some(other) => {
+                    return Err(format!(
+                        "it uses `{}`, which can change the objects",
+                        text(other, 64, "a field")
+                    ))
+                }
+                None => return Err("it has a non-text key".into()),
+            }
+        }
+        let Some(resources) = root.get("resources") else {
+            return Ok(Vec::new());
+        };
+        resources
+            .seq()
+            .ok_or_else(|| "`resources` is not a list".to_string())?
+            .iter()
+            .map(|e| {
+                e.str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| "a resource is not text".to_string())
+            })
+            .collect()
+    }
+
+    /// What a supported Kustomization deploys: its own and its bases' files,
+    /// and its manifests. `Err` says why it is not read.
+    fn walk(
+        &mut self,
+        inventory: &Inventory,
+        file: &[u8],
+        depth: usize,
+        inputs: &mut Vec<Vec<u8>>,
+        files: &mut Vec<Vec<u8>>,
+        listed: &mut BTreeSet<Vec<u8>>,
+    ) -> Result<(), String> {
+        if depth > MAX_DEPTH || inputs.len() >= MAX_FILES {
+            return Err("its bases nest too deep".into());
+        }
+        if inputs.iter().any(|i| i == file) {
+            return Err("its bases form a cycle".into());
+        }
+        inputs.push(file.to_vec());
+        let resources = self.resources(inventory, file);
+        let list = match resources.as_ref() {
+            Ok(list) => list,
+            Err(reason) => return Err(reason.clone()),
+        };
+        let dir = parent_dir(file);
+        for entry in list {
+            self.steps += 1;
+            if self.steps > MAX_WALK_STEPS {
+                return Err("the kustomization budget is spent".into());
+            }
+            let path = local(&dir, entry).ok_or_else(|| {
+                format!("resource `{}` is not a local path", text(entry, 128, ""))
+            })?;
+            if inventory.kept.contains_key(&path)
+                && (path.ends_with(b".yaml") || path.ends_with(b".yml"))
+            {
+                // A file listed twice is one resource (and read once).
+                if !listed.insert(path.clone()) {
+                    continue;
+                }
+                if files.len() >= MAX_FILES {
+                    return Err("it lists too many files".into());
+                }
+                files.push(path);
+            } else if let Some(base) = kustomization_in(inventory, &path) {
+                self.walk(inventory, &base, depth + 1, inputs, files, listed)?;
+            } else {
+                return Err(format!(
+                    "resource `{}` is not a readable file or base",
+                    text(entry, 128, "")
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Walks a Kustomization from its root file.
 fn kustomize(
+    walker: &mut Walker,
     inventory: &Inventory,
     file: &[u8],
-    depth: usize,
     inputs: &mut Vec<Vec<u8>>,
     files: &mut Vec<Vec<u8>>,
 ) -> Result<(), String> {
-    if depth > MAX_DEPTH || inputs.len() >= MAX_FILES {
-        return Err("its bases nest too deep".into());
-    }
-    if inputs.iter().any(|i| i == file) {
-        return Err("its bases form a cycle".into());
-    }
-    inputs.push(file.to_vec());
-    let source = inventory
-        .kept
-        .get(file)
-        .ok_or_else(|| "a kustomization file is not available".to_string())?;
-    let document =
-        yaml::parse(source).map_err(|f| format!("it is not valid YAML ({})", f.reason))?;
-    let root = document.root.ok_or_else(|| "it is empty".to_string())?;
-    let entries = root
-        .map()
-        .ok_or_else(|| "it is not a mapping".to_string())?;
-    for (key, value) in entries {
-        match key.str() {
-            Some("apiVersion" | "metadata" | "resources") => {}
-            Some("kind") if value.str() == Some("Kustomization") => {}
-            Some("components") if value.is_null() || value.seq().is_some_and(|s| s.is_empty()) => {}
-            Some(other) => {
-                return Err(format!(
-                    "it uses `{}`, which can change the objects",
-                    text(other, 64, "a field")
-                ))
-            }
-            None => return Err("it has a non-text key".into()),
-        }
-    }
-    let dir = parent_dir(file);
-    let Some(resources) = root.get("resources") else {
-        return Ok(());
-    };
-    let list = resources
-        .seq()
-        .ok_or_else(|| "`resources` is not a list".to_string())?;
-    for entry in list {
-        let entry = entry
-            .str()
-            .ok_or_else(|| "a resource is not text".to_string())?;
-        let path = local(&dir, entry)
-            .ok_or_else(|| format!("resource `{}` is not a local path", text(entry, 128, "")))?;
-        if inventory.kept.contains_key(&path)
-            && (path.ends_with(b".yaml") || path.ends_with(b".yml"))
-        {
-            // A file listed twice is one resource (and read once).
-            if files.contains(&path) {
-                continue;
-            }
-            if files.len() >= MAX_FILES {
-                return Err("it lists too many files".into());
-            }
-            files.push(path);
-        } else if let Some(base) = kustomization_in(inventory, &path) {
-            kustomize(inventory, &base, depth + 1, inputs, files)?;
-        } else {
-            return Err(format!(
-                "resource `{}` is not a readable file or base",
-                text(entry, 128, "")
-            ));
-        }
-    }
-    Ok(())
+    walker.walk(inventory, file, 0, inputs, files, &mut BTreeSet::new())
 }
 
 fn context_id(kind: &str, path: &[u8]) -> String {
@@ -452,6 +512,8 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
     let mut scope_ids: BTreeSet<String> = BTreeSet::new();
     let mut artifact_sets: Vec<BTreeMap<String, Vec<u8>>> = Vec::new();
     let mut consumed: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut walker = Walker::default();
+    let mut walked: BTreeSet<Vec<u8>> = BTreeSet::new();
     // The first Skaffold file's first config's first admitted manifest context.
     let mut first_default = true;
     let skaffold_files: Vec<Vec<u8>> = inventory
@@ -606,10 +668,20 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
                     );
                     continue;
                 };
+                // A kustomization already walked is a duplicate: no second walk.
+                if !walked.insert(kfile.clone()) {
+                    r.b.note(
+                        ADAPTER,
+                        "unsupported_construct",
+                        "This manifest set is deployed more than once; it is shown once.".into(),
+                        Some(&kfile),
+                    );
+                    continue;
+                }
                 consumed.insert(kfile.clone());
                 let mut inputs = Vec::new();
                 let mut files = Vec::new();
-                match kustomize(inventory, &kfile, 0, &mut inputs, &mut files) {
+                match kustomize(&mut walker, inventory, &kfile, &mut inputs, &mut files) {
                     Ok(()) => {
                         consumed.extend(inputs.iter().cloned());
                         let scope = Scope {
@@ -716,9 +788,19 @@ pub fn declarations(inventory: &Inventory, budget: Budget) -> Declarations {
             if consumed.contains(k) || included.contains(k) || components.contains(k) {
                 continue;
             }
+            // No walk once no further context can be admitted.
+            if scopes.len() >= MAX_SCOPES {
+                r.b.note(
+                    ADAPTER,
+                    "analysis_budget",
+                    "Further Kubernetes contexts are not shown: there are too many.".into(),
+                    None,
+                );
+                break;
+            }
             let mut inputs = Vec::new();
             let mut files = Vec::new();
-            match kustomize(inventory, k, 0, &mut inputs, &mut files) {
+            match kustomize(&mut walker, inventory, k, &mut inputs, &mut files) {
                 Ok(()) => {
                     let dir = parent_dir(k);
                     let scope = Scope {
@@ -1586,5 +1668,68 @@ mod tests {
             .notes
             .get(ADAPTER)
             .is_some_and(|n| n.iter().any(|n| n.message.contains("ghost"))));
+    }
+
+    /// The reviewer's shape: a chain of kustomizations with large metadata,
+    /// listed 3 × 256 times from Skaffold and included by 300 roots.
+    fn repeated_chain(blob: usize) -> Vec<(String, String)> {
+        let mut files: Vec<(String, String)> = Vec::new();
+        let annotation = "x".repeat(blob);
+        for i in 0..16 {
+            let next = if i < 15 {
+                format!("- ../c{}\n", i + 1)
+            } else {
+                "- m.yaml\n".into()
+            };
+            files.push((
+                format!("c{i}/kustomization.yaml"),
+                format!("metadata:\n  annotations:\n    a: \"{annotation}\"\nresources:\n{next}"),
+            ));
+        }
+        files.push(("c15/m.yaml".into(), workload("w", "w", &[])));
+        let paths: String = (0..256).map(|_| "    - c0\n").collect();
+        let config = format!(
+            "apiVersion: skaffold/v3\nkind: Config\nmanifests:\n  kustomize:\n    paths:\n{paths}"
+        );
+        files.push((
+            "skaffold.yaml".into(),
+            [config.clone(), config.clone(), config].join("---\n"),
+        ));
+        for r in 0..300 {
+            files.push((
+                format!("roots/r{r}/kustomization.yaml"),
+                "resources:\n- ../../c0\n".into(),
+            ));
+        }
+        files
+    }
+
+    #[test]
+    fn a_chain_reached_many_times_is_walked_once() {
+        let files = repeated_chain(1024);
+        let refs: Vec<(&str, &str)> = files
+            .iter()
+            .map(|(a, b)| (a.as_str(), b.as_str()))
+            .collect();
+        let started = std::time::Instant::now();
+        let out = publish(&refs);
+        let kustomize: Vec<&Context> = out
+            .contexts
+            .iter()
+            .filter(|c| c.kind == ContextKind::Kustomize)
+            .collect();
+        // The Skaffold-deployed chain, and every root over it (each its own set).
+        assert_eq!(
+            kustomize.iter().filter(|c| c.parent_id.is_some()).count(),
+            1
+        );
+        assert!(out.notes[ADAPTER]
+            .iter()
+            .any(|n| n.message.contains("deployed more than once")));
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(30),
+            "{:?}",
+            started.elapsed()
+        );
     }
 }

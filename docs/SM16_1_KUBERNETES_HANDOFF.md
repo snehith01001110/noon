@@ -44,7 +44,7 @@ cover Kubernetes and the Skaffold default.
 
 ## Checks
 
-- Rust 293 (after the repairs), including behaviour tests:
+- Rust 294 (after the repairs), including behaviour tests:
   - endpoints only through one selected workload and a matching port;
   - unresolved notes;
   - an ingress;
@@ -126,5 +126,25 @@ last-value rule.
 - The Online Boutique, FastAPI and Atlas full tiers are unchanged apart from
   envelope fields.
 - The worker suite.
+
+**Confirmation round 1** (`e9b1a0d`, fresh debug and release builds): B1, B2,
+M1, M2 and M3 are fixed, and so is M4's original shape:
+- 4.8 GiB → negligible memory;
+- 107 s → 0.3 s;
+- 22 s → 1.5 s.
+
+**One shape remained, now repaired:** Kustomize walks were repeated before the
+duplicate check, and every walk re-parsed its chain. A 16 × 1 MiB chain listed
+3 × 256 times timed out at 120 s.
+- **Fix:** a `Walker` parses and checks each kustomization once, dedupes
+  listed files with a set, and charges every resource entry (one million steps
+  in all).
+- A kustomization already walked is not walked again; it gets a note.
+- Root walks stop at the context cap.
+- That shape, at full size, now takes 0.125 s on release.
+- Test: `a_chain_reached_many_times_is_walked_once`.
+
+After the repair: Rust 294; oracles at SM16.1: 22 pass, 1 skipped; Online
+Boutique unchanged; the worker suite.
 
 CONFIRMATION_PENDING
