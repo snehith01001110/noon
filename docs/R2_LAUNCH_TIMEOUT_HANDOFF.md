@@ -1,8 +1,12 @@
 # R2 — task launch timeout containment: handoff
 
-**Result:** a slow task launch no longer stops the runtime, which would take
-every running agent with it. `session.start` now times out locally, as
-inspection, map, activity and workspace requests already did (R2 `2d6b37a`).
+**Result:** a slow or busy runtime no longer gets stopped by the app, which
+would take every running agent with it.
+- `session.start`, the session list and terminal polls, terminal input and
+  every other control request now time out locally, as inspection, map,
+  activity and workspace requests already did (R2 `2d6b37a`).
+- Only a runtime that answers nothing for 120 s, or actually exits, is
+  disconnected.
 
 - **The timeout message:** "Starting the task is taking longer than
   expected. It will appear in Agents when ready; terminal controls remain
@@ -76,5 +80,34 @@ two majors, both repaired:
 - a late launch error is reported.
 
 **After:** Core 214; Terminal 25; the private Debug build succeeds.
+
+**Confirmation round 1** (`fd68e35`): both majors are fixed. The same failure
+remained through the terminal controls: `session.input` and `session.resize`,
+and the merge tracker's `session.integration.status` poll, queued behind a
+slow launch and hit their fatal timeouts.
+
+**Now, systematically:**
+- **No ordinary request timeout stops the runtime.** Every control-loop
+  request except the `hello` handshake times out locally (`local_timeout`).
+  The runtime still applies it, in order, and nothing is resent.
+- **The only hang detector** is the 120 s watchdog. It covers any unanswered
+  control request, not just polls. An actual exit still disconnects at once.
+- **Lanes:** inspections, map reads, workspace operations and activity keep
+  their own lanes. A handshake that doesn't answer still means a failed
+  start.
+- **The merge status** is a polled read per request.
+- **Callers:** the terminal's input and resize continue past a late reply,
+  and the merge tracker keeps tracking.
+- **Remembered launch IDs** are dropped once their session appears in a
+  snapshot (the reviewer's non-blocking note).
+
+**New test:** typing, resizing, stopping and a merge poll sent during a slow
+launch on an in-order runtime all time out locally, and the runtime is still
+the same process afterwards.
+
+**After:**
+- Core 215, also with the live tests against the real runtime and helper.
+- Terminal 25.
+- The private Debug build succeeds.
 
 CONFIRMATION_PENDING

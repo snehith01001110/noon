@@ -251,6 +251,9 @@ final class AtlasStore: ObservableObject {
         guard let client else { return }
         let activityRecovery = inspections.activityRecoveryToken
         let snapshot = try await client.snapshot()
+        // A Claude submission whose session now exists has landed; forget its IDs.
+        let started = Set(snapshot.sessions.map(\.id))
+        launchIDs = launchIDs.filter { !started.contains($0.value.1) }
         let records = try snapshot.projects.map { record in
             guard let id = UUID(uuidString: record.id) else { throw RuntimeFailure("Invalid project identity in storage") }
             return AtlasProject(id: id, name: record.name, path: record.path, isDemo: false)
@@ -314,6 +317,8 @@ final class AtlasStore: ObservableObject {
                     self?.publish(attempt)
                     if !attempt.state.isPending { break }
                     failures = 0
+                } catch where RuntimeClient.isAwaitingReply(error) {
+                    // A busy runtime answers late; keep tracking.
                 } catch { failures += 1 }
                 try? await Task.sleep(for: .milliseconds(500))
             }

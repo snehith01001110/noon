@@ -61,6 +61,10 @@ public final class RuntimeClient: @unchecked Sendable {
     // so polls cannot pile up behind a busy runtime. A poll unanswered for
     // `unresponsiveAfter` means the runtime has hung, and only that disconnects.
     private var pollRequests: [String: (key: String, sent: Date)] = [:]
+    // Every control-loop request but the handshake: an ordinary timeout is local
+    // (the runtime still applies it, in order), so a busy runtime never stops every
+    // session. Only a request left unanswered for `unresponsiveAfter` disconnects.
+    private var controlRequests: [String: Date] = [:]
     var unresponsiveAfter: TimeInterval = 120
     private var lateLaunchFailure: (@Sendable (String) -> Void)?
 
@@ -130,6 +134,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 architectureRequests.removeValue(forKey: response.id)
                 let launch = launchRequests.removeValue(forKey: response.id) != nil
                 pollRequests.removeValue(forKey: response.id)
+                controlRequests.removeValue(forKey: response.id)
                 guard let continuation = pending.removeValue(forKey: response.id) else {
                     if launch, let error = response.error { lateLaunchFailure?(error.message) }
                     continue
@@ -151,6 +156,7 @@ public final class RuntimeClient: @unchecked Sendable {
         architectureRequests.removeAll()
         launchRequests.removeAll()
         pollRequests.removeAll()
+        controlRequests.removeAll()
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
         cleanupPreviewAvailable = false
         cleanupAvailable = false
@@ -166,7 +172,15 @@ public final class RuntimeClient: @unchecked Sendable {
         let admittedInspection = Self.inspectionMethods.contains(method)
         let admittedArchitecture = Self.architectureMethods.contains(method)
         let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
-        let pollKey = method == "snapshot" ? method : method == "session.output" ? "\(method):\(params["id"].string ?? "")" : nil
+        let pollKey: String? = switch method {
+        case "snapshot": method
+        case "session.output": "\(method):\(params["id"].string ?? "")"
+        case "session.integration.status": "\(method):\(params["request_id"].string ?? "")"
+        default: nil
+        }
+        // Inspections, map reads, workspace operations and activity have their own
+        // lanes and timeouts; the handshake must answer or the runtime failed to start.
+        let watched = !(admittedWorkspace || admittedInspection || admittedArchitecture || method == "activity.read" || method == "hello")
         if admittedWorkspace || admittedInspection || admittedArchitecture || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
@@ -203,11 +217,13 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("Two repository inspections are still pending. Terminal controls remain available.")); return
                     }
                 }
-                if let pollKey, let late = pollRequests.first(where: { pending[$0.key] == nil && $0.value.key == pollKey })?.value {
-                    if Date().timeIntervalSince(late.sent) > unresponsiveAfter {
-                        fail(RuntimeFailure("The runtime hasn’t responded for \(Int(unresponsiveAfter)) seconds. Connection closed; workspaces retained."))
-                        continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Restart Atlas to reconnect.")); return
-                    }
+                // The watchdog: a control request unanswered this long means a hung runtime.
+                if let oldest = controlRequests.filter({ pending[$0.key] == nil }).values.min(),
+                   Date().timeIntervalSince(oldest) > unresponsiveAfter {
+                    fail(RuntimeFailure("The runtime hasn’t responded for \(Int(unresponsiveAfter)) seconds. Connection closed; workspaces retained."))
+                    continuation.resume(throwing: RuntimeFailure("Runtime is disconnected. Restart Atlas to reconnect.")); return
+                }
+                if let pollKey, pollRequests.contains(where: { pending[$0.key] == nil && $0.value.key == pollKey }) {
                     continuation.resume(throwing: RuntimeFailure("The previous '\(method)' request is still waiting for the runtime.", code: "pending")); return
                 }
                 if let launchKey {
@@ -243,13 +259,12 @@ public final class RuntimeClient: @unchecked Sendable {
                     }
                     workspaceSession = normalized
                 }
-                let expiredActivity = activityRequestID.map { pending[$0] == nil ? 1 : 0 } ?? 0
-                let expiredWorkspace = workspaceRequestSessions.keys.filter { pending[$0] == nil }.count
-                let expiredInspection = inspectionRequests.keys.filter { pending[$0] == nil }.count
-                let expiredArchitecture = architectureRequests.keys.filter { pending[$0] == nil }.count
-                let expiredLaunch = launchRequests.keys.filter { pending[$0] == nil }.count
-                let expiredPoll = pollRequests.keys.filter { pending[$0] == nil }.count
-                guard pending.count + expiredActivity + expiredWorkspace + expiredInspection + expiredArchitecture + expiredLaunch + expiredPoll < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
+                // Timed-out requests still on the wire count toward the bound.
+                var outstanding = Set(workspaceRequestSessions.keys).union(inspectionRequests.keys).union(architectureRequests.keys)
+                    .union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
+                if let activityRequestID { outstanding.insert(activityRequestID) }
+                let expired = outstanding.filter { pending[$0] == nil }.count
+                guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests")); return }
                 pending[id] = continuation
                 if method == "activity.read" { activityRequestID = id }
                 if let workspaceSession { workspaceRequestSessions[id] = workspaceSession }
@@ -257,6 +272,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if admittedArchitecture, let inspection { architectureRequests[id] = inspection }
                 if let launchKey { launchRequests[id] = launchKey }
                 if let pollKey { pollRequests[id] = (pollKey, Date()) }
+                if watched { controlRequests[id] = Date() }
                 writes.async { [self] in
                     do { try input.fileHandleForWriting.write(contentsOf: frame) }
                     catch { let message = error.localizedDescription; queue.async { [self] in fail(RuntimeFailure("Runtime write failed: \(message)")) } }
@@ -279,6 +295,8 @@ public final class RuntimeClient: @unchecked Sendable {
                             : cleanupCommit ? "Cleanup timed out; its outcome is uncertain. Wait for its response, then refresh cleanup status. Remaining files and session history are retained; terminal controls remain available."
                             : "Workspace recovery timed out; its outcome is uncertain. Wait for its response, then refresh the read-only workspace inspection. Files and history are retained; terminal controls remain available."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message))
+                    } else if watched {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.", code: "local_timeout"))
                     } else {
                         fail(RuntimeFailure("Runtime request '\(method)' timed out; connection closed and workspaces retained."))
                     }

@@ -171,3 +171,31 @@ private actor LaunchReport {
     var message: String?
     func set(_ value: String) { message = value }
 }
+
+@Test func terminalControlsDuringASlowLaunchTimeOutLocally() async throws {
+    try await withSerialFixture { client in
+        let before = try await client.request("ping")
+        let launch = Task { try? await client.request("session.start", params: .object(["draft_id": .string("d"), "delay": .number(1.5)]), timeout: 0.3) }
+        try await Task.sleep(for: .milliseconds(100))
+        // Typing and resizing another agent's terminal, stopping it, and a merge
+        // status poll all queue behind the slow launch.
+        let requests: [(String, JSONValue)] = [
+            ("session.input", .object(["id": .string("other")])), ("session.resize", .object(["id": .string("other")])),
+            ("session.stop", .object(["id": .string("other")])), ("session.integration.status", .object(["request_id": .string("r")])),
+        ]
+        let outcomes = await withTaskGroup(of: (String, Bool).self) { group in
+            for (method, params) in requests {
+                group.addTask {
+                    do { _ = try await client.request(method, params: params, timeout: 0.3); return (method, false) }
+                    catch { return (method, RuntimeClient.isAwaitingReply(error)) }
+                }
+            }
+            return await group.reduce(into: [:]) { $0[$1.0] = $1.1 }
+        }
+        for (method, _) in requests { #expect(outcomes[method] == true, "\(method) timed out locally") }
+        _ = await launch.value
+        try await Task.sleep(for: .milliseconds(1400))
+        let after = try await client.request("ping")
+        #expect(after["pid"] == before["pid"], "every session's runtime is still the same process")
+    }
+}
