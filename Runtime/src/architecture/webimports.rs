@@ -41,7 +41,7 @@ fn rank(kind: EntityKind) -> u8 {
 
 /// The owner of each owned path: on the same path, any other kind beats
 /// `source_group`, which beats `repository`; then the byte-smallest ID.
-fn owners(entities: &[Entity]) -> BTreeMap<Vec<u8>, &Entity> {
+pub(super) fn owners(entities: &[Entity]) -> BTreeMap<Vec<u8>, &Entity> {
     let mut out: BTreeMap<Vec<u8>, &Entity> = BTreeMap::new();
     for entity in entities {
         for owned in &entity.owned_paths {
@@ -65,7 +65,10 @@ fn owners(entities: &[Entity]) -> BTreeMap<Vec<u8>, &Entity> {
 
 /// The owner of `path`: the longest owned path that is the path itself or one of
 /// its directories, then the repository root.
-fn owner_of<'e>(owners: &BTreeMap<Vec<u8>, &'e Entity>, path: &[u8]) -> Option<&'e Entity> {
+pub(super) fn owner_of<'e>(
+    owners: &BTreeMap<Vec<u8>, &'e Entity>,
+    path: &[u8],
+) -> Option<&'e Entity> {
     if let Some(e) = owners.get(path) {
         return Some(e);
     }

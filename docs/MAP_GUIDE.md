@@ -47,7 +47,7 @@ coverage with a reason.
 | --- | --- | --- |
 | Docker Compose | Services and their technology, published ports, configured addresses between services, start order | Values from `.env` or `env_file`; services across separate Compose files |
 | Dockerfile, Traefik | Build stages, files copied between stages and images, Traefik routes | What `RUN` steps produce |
-| Python, FastAPI | Routers and their prefixes, how the app is served, settings used by each service | Outgoing HTTP calls (`requests`, `httpx`) |
+| Python, FastAPI | Routers and their prefixes, how the app is served, settings used by each service, imports between folders | Outgoing HTTP calls (`requests`, `httpx`); imports inside functions or conditions; projects packaged with Poetry, `setup.py` or another backend than Hatch or setuptools |
 | TypeScript, JavaScript | Workspaces, Next.js routes, Express and Fastify routes, generated API-client calls, imports | Dynamic imports, most CommonJS, imports of other projects' packages |
 | Swift, Rust | Swift packages, Xcode targets and Cargo packages with their dependencies, an app launching a bundled program | Imports between individual files |
 | Go, Kubernetes | Skaffold, Kustomize resources, Kubernetes manifests, workloads, ingress, addresses through Services, gRPC calls between Go services | Helm templates, Kustomize patches and overlays, Skaffold profiles, gRPC servers written in other languages |

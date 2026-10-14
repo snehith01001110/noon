@@ -1,0 +1,262 @@
+{
+  "schema": "atlas.architecture-oracle",
+  "schema_version": 1,
+  "case": "python-imports",
+  "description": "A src-layout Python CLI (Hatch packages) with an adapters subpackage and tests: module-level absolute and relative imports between folders, and conditional, function-level and external imports that are not relations.",
+  "corpus": null,
+  "synthetic": "files.json",
+  "scope": "full",
+  "contexts": [],
+  "entities": [
+    {
+      "key": "repo",
+      "kind": "repository",
+      "name": "repo",
+      "ticket": "SM06.0",
+      "note": "The repository entity."
+    },
+    {
+      "key": "pkg",
+      "kind": "application",
+      "name": "solo-cli",
+      "ticket": "SM06.1",
+      "cite": [
+        {
+          "path": "pyproject.toml",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "name = \"solo-cli\""
+        }
+      ]
+    },
+    {
+      "key": "g_pkg",
+      "kind": "source_group",
+      "name": "src/solo_cli",
+      "parent": "pkg",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "src/solo_cli/cli.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import typer"
+        }
+      ]
+    },
+    {
+      "key": "g_adapters",
+      "kind": "source_group",
+      "name": "adapters",
+      "parent": "g_pkg",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "src/solo_cli/adapters/google.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "from solo_cli.models import Record"
+        }
+      ]
+    },
+    {
+      "key": "g_tests",
+      "kind": "source_group",
+      "name": "tests",
+      "parent": "pkg",
+      "ticket": "SM06.0",
+      "cite": [
+        {
+          "path": "tests/test_cli.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "import pytest"
+        }
+      ]
+    }
+  ],
+  "relations": [
+    {
+      "family": "imports",
+      "source": "g_pkg",
+      "target": "g_adapters",
+      "conditions": [],
+      "ticket": "SM22",
+      "cite": [
+        {
+          "path": "src/solo_cli/cli.py",
+          "lines": [
+            4,
+            4
+          ],
+          "text": "from solo_cli.adapters.google import fetch"
+        }
+      ],
+      "note": "cli.py imports the adapters subpackage by its absolute name."
+    },
+    {
+      "family": "imports",
+      "source": "g_adapters",
+      "target": "g_pkg",
+      "conditions": [],
+      "ticket": "SM22",
+      "cite": [
+        {
+          "path": "src/solo_cli/adapters/google.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "from solo_cli.models import Record"
+        },
+        {
+          "path": "src/solo_cli/adapters/osm.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "from ..models import Record"
+        },
+        {
+          "path": "src/solo_cli/adapters/base.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "from solo_cli import models"
+        }
+      ],
+      "note": "Absolute, parent-relative and package-level from-imports of models.py. base.py resolves to the package initializer, so it also notes that from-bindings are unresolved."
+    },
+    {
+      "family": "imports",
+      "source": "g_tests",
+      "target": "g_pkg",
+      "conditions": [],
+      "ticket": "SM22",
+      "cite": [
+        {
+          "path": "tests/test_cli.py",
+          "lines": [
+            3,
+            3
+          ],
+          "text": "from solo_cli.cli import app"
+        },
+        {
+          "path": "tests/test_pipeline.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "from solo_cli import pipeline"
+        },
+        {
+          "path": "tests/test_models.py",
+          "lines": [
+            1,
+            1
+          ],
+          "text": "from solo_cli.models import Record"
+        }
+      ]
+    }
+  ],
+  "coverage": [
+    {
+      "subject": "repo",
+      "code": "python_nested_imports_unsupported",
+      "ticket": "SM22",
+      "note": "json inside fetch() and the settings import inside try are not unconditional relations.",
+      "cite": [
+        {
+          "path": "src/solo_cli/adapters/osm.py",
+          "lines": [
+            5,
+            5
+          ],
+          "text": "    import json"
+        },
+        {
+          "path": "src/solo_cli/adapters/yelp.py",
+          "lines": [
+            2,
+            2
+          ],
+          "text": "    from solo_cli.settings import Settings"
+        }
+      ]
+    }
+  ],
+  "complete": {
+    "kinds": [],
+    "families": [
+      "imports"
+    ]
+  },
+  "forbidden": {
+    "entities": [],
+    "relations": [
+      {
+        "source": "g_tests",
+        "target": "g_adapters",
+        "families": [
+          "imports"
+        ],
+        "reason": "No test imports the adapters.",
+        "cite": [
+          {
+            "path": "tests/test_cli.py",
+            "lines": [
+              3,
+              3
+            ],
+            "text": "from solo_cli.cli import app"
+          }
+        ]
+      },
+      {
+        "source": "g_adapters",
+        "target": "g_pkg",
+        "families": [
+          "references"
+        ],
+        "reason": "Imports are imports, not manifest references.",
+        "cite": [
+          {
+            "path": "src/solo_cli/adapters/google.py",
+            "lines": [
+              1,
+              1
+            ],
+            "text": "from solo_cli.models import Record"
+          }
+        ]
+      }
+    ],
+    "text": [
+      {
+        "value": "SOLO_HOME",
+        "reason": "Settings values and names are not proof text of an import.",
+        "cite": [
+          {
+            "path": "src/solo_cli/settings.py",
+            "lines": [
+              5,
+              5
+            ],
+            "text": "    home = os.environ.get(\"SOLO_HOME\", \"\")"
+          }
+        ]
+      }
+    ]
+  }
+}

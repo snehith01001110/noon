@@ -370,6 +370,17 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
         .cloned()
         .collect();
     let imports = super::webimports::declarations(inventory, imports_budget, &owners);
+    // SM22: Python imports, with what the web imports leave of the budget.
+    let python_imports_budget = super::packages::Budget {
+        entities: imports_budget
+            .entities
+            .saturating_sub(imports.entities.len()),
+        relations: imports_budget
+            .relations
+            .saturating_sub(imports.relations.len()),
+        bytes: imports_budget.bytes.saturating_sub(spent(&imports)),
+    };
+    let python_imports = super::pyimports::declarations(inventory, python_imports_budget, &owners);
     let problem = |full: &Publication| {
         super::validate::validate(full)
             .err()
@@ -385,7 +396,8 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     let mut sets = vec![deployment.clone()];
     sets.extend(code.iter().cloned());
     sets.push(imports);
-    let full = extend(structure, sets, None);
+    sets.push(python_imports);
+    let full = extend(structure, sets, Vec::new());
     let Some(reason) = problem(&full) else {
         return Ok(full);
     };
@@ -395,10 +407,10 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     let without_imports = extend(
         structure,
         sets,
-        Some((
-            super::webimports::ADAPTER,
-            format!("Imports are not shown: {reason}"),
-        )),
+        [super::webimports::ADAPTER, super::pyimports::ADAPTER]
+            .into_iter()
+            .map(|adapter| (adapter, format!("Imports are not shown: {reason}")))
+            .collect(),
     );
     if problem(&without_imports).is_none() {
         return Ok(without_imports);
@@ -406,10 +418,10 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     let without_code = extend(
         structure,
         vec![deployment],
-        Some((
+        vec![(
             super::python::FASTAPI,
             format!("Code-level declarations are not shown: {reason}"),
-        )),
+        )],
     );
     if problem(&without_code).is_none() {
         return Ok(without_code);
@@ -417,10 +429,10 @@ pub fn full_publication(inventory: &Inventory, structure: &Publication) -> Resul
     Ok(extend(
         structure,
         Vec::new(),
-        Some((
+        vec![(
             super::compose::ADAPTER,
             format!("Deployment declarations are not shown: {reason}"),
-        )),
+        )],
     ))
 }
 
@@ -463,11 +475,11 @@ fn sort_notes(notes: &mut Vec<Note>) {
 fn extend(
     structure: &Publication,
     sets: Vec<super::packages::Declarations>,
-    omitted: Option<(&'static str, String)>,
+    omitted: Vec<(&'static str, String)>,
 ) -> Publication {
     let mut p = structure.clone();
     p.tier = Tier::Full;
-    let versions: [(&'static str, u64); 11] = [
+    let versions: [(&'static str, u64); 12] = [
         (super::compose::ADAPTER, super::compose::VERSION),
         (super::kubernetes::ADAPTER, super::kubernetes::VERSION),
         (super::python::FASTAPI, super::python::VERSION),
@@ -477,6 +489,7 @@ fn extend(
         (super::nodehttp::FASTIFY, super::nodehttp::VERSION),
         (super::webclient::ADAPTER, super::webclient::VERSION),
         (super::webimports::ADAPTER, super::webimports::VERSION),
+        (super::pyimports::ADAPTER, super::pyimports::VERSION),
         (super::launch::ADAPTER, super::launch::VERSION),
         (super::grpc::ADAPTER, super::grpc::VERSION),
     ];
@@ -507,7 +520,7 @@ fn extend(
         p.contexts.extend(set.contexts);
         p.occurrences.extend(set.occurrences);
     }
-    if let Some((adapter, reason)) = omitted {
+    for (adapter, reason) in omitted {
         notes.entry(adapter).or_default().push(note(
             "analysis_budget",
             super::packages::text(&reason, 512, "Declarations are not shown."),

@@ -302,7 +302,7 @@ fn config(source: &[u8]) -> Parsed {
     p.roots = Some(roots);
     p
 }
-fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
+fn parse(raw: &[u8], source: &[u8], deadline: Instant, file_time: Duration) -> Result<Parsed> {
     if basename(raw) == b"pyproject.toml" {
         return Ok(config(source));
     }
@@ -351,7 +351,7 @@ fn parse(raw: &[u8], source: &[u8], deadline: Instant) -> Result<Parsed> {
     }
     let mut parser = Parser::new();
     parser.set_language(&tree_sitter_python::LANGUAGE.into())?;
-    let parse_deadline = deadline.min(Instant::now() + Duration::from_millis(100));
+    let parse_deadline = deadline.min(Instant::now() + file_time);
     let mut progress = |_: &tree_sitter::ParseState| {
         if Instant::now() >= parse_deadline {
             ControlFlow::Break(())
@@ -533,6 +533,9 @@ fn import_state_attribute(name: &str) -> bool {
 
 pub struct Analyzer {
     deadline: Instant,
+    /// Parse time per file: 100 ms for the legacy graph; generous in the
+    /// architecture mode, where the deterministic budgets decide (SM22).
+    file_time: Duration,
     remaining: usize,
     candidates: usize,
     records_remaining: usize,
@@ -544,12 +547,24 @@ impl Analyzer {
     pub fn new(deadline: Instant) -> Self {
         Self {
             deadline: deadline.min(Instant::now() + Duration::from_secs(3)),
+            file_time: Duration::from_millis(100),
             remaining: 32 * 1024 * 1024,
             candidates: 0,
             records_remaining: RECORDS,
             parsed: BTreeMap::new(),
             diagnostics: BTreeMap::new(),
             observations: Default::default(),
+        }
+    }
+    /// The systems map's mode (SM22): the caller's deadline and per-file time are
+    /// safety limits far above normal use, so the byte, record, node and
+    /// resolution budgets (deterministic) decide what is read, not the
+    /// machine's speed.
+    pub fn for_architecture(deadline: Instant, file_time: Duration) -> Self {
+        Self {
+            deadline,
+            file_time,
+            ..Self::new(deadline)
         }
     }
     fn diagnostic(&mut self, code: &str) {
@@ -591,7 +606,7 @@ impl Analyzer {
         let mut p = if let Some(p) = retained {
             p
         } else if let Some(source) = source {
-            parse(raw, source, self.deadline)?
+            parse(raw, source, self.deadline, self.file_time)?
         } else {
             self.diagnostic_at(raw, "python_analysis_unavailable");
             return Ok(None);
@@ -1166,7 +1181,7 @@ mod tests {
             b"#!/usr/bin/python\r\n# coding: latin-1\r\nimport target\n".as_slice(),
             b"\xef\xbb\xbf# coding: latin-1\nimport target\n",
         ] {
-            let p = parse(b"main.py", source, deadline).unwrap();
+            let p = parse(b"main.py", source, deadline, Duration::from_millis(100)).unwrap();
             assert!(p.imports.is_empty());
             assert!(p.diagnostics.contains_key("python_encoding_unsupported"));
         }
@@ -1174,6 +1189,7 @@ mod tests {
             b"main.py",
             b"#!/usr/bin/python\r\n# coding: utf-8\r\nimport target\n",
             deadline,
+            Duration::from_millis(100),
         )
         .unwrap();
         assert_eq!(p.imports.len(), 1);
