@@ -48,14 +48,18 @@ import Testing
     #expect(WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).hasPrefix("Ready to clean up"))
     #expect(!WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).contains("does not authorize"))
     #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "unmerged_commits", target: target).contains("merged into main"))
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "untracked_content", target: target).contains("node_modules"))
-    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "nested_repository", target: target).contains("git worktree remove"))
+    // Untracked folders may be the agent's uncommitted work: commit first, then delete the rest.
+    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "untracked_content", target: target).contains("Commit and merge anything you want to keep"))
+    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "filesystem_uncertain", target: target).contains("node_modules"))
+    // Atlas's lock makes a plain remove fail, and Git then suggests forcing; never suggest that.
+    let manual = WorkspaceCleanupText.explanation(kind: .refused, reason: "nested_repository", target: target)
+    #expect(manual.contains("git worktree unlock") && manual.contains("never with --force"))
     // Not a refusal: the branch may not exist (a master repository) or the folder is gone.
     #expect(WorkspaceCleanupText.explanation(kind: .unavailable, reason: "evidence_unavailable", target: "refs/heads/main").contains("main or master"))
     // Every refusal the runtime sends has its own explanation.
     for reason in ["unmerged_commits", "workspace_dirty", "untracked_content", "content_uncertain", "git_operation", "operation_busy",
                    "target_invalid", "cleanup_intent_present", "content_filter", "baseline_conflict", "index_uncertain",
-                   "filesystem_uncertain", "nested_repository", "retention_lock_uncertain"] {
+                   "filesystem_uncertain", "nested_repository", "retention_lock_uncertain", "branch_uncertain"] {
         #expect(!WorkspaceCleanupText.explanation(kind: .refused, reason: reason, target: target).hasPrefix("Atlas couldn’t check"), "\(reason)")
     }
 }

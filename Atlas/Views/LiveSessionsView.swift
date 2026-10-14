@@ -119,6 +119,7 @@ struct WorkspaceCleanupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selectedID: String?
     @State private var branch = "main"
+    @State private var prefilledBranch = false
     @State private var preview: WorkspaceCleanupPreview?
     @State private var status: JSONValue = .null
     @State private var message: String?
@@ -152,8 +153,11 @@ struct WorkspaceCleanupView: View {
                         ForEach(store.liveSessions) { session in
                             Button {
                                 selectedID = session.id; preview = nil; status = .null; message = nil; externalEditorsClosed = false
-                                // The branch Atlas merged this task into, when it did.
-                                if let merged = store.integratedTargets[session.id]?.last { branch = merged }
+                                // The branch Atlas merged this task into, when it did; otherwise a
+                                // branch prefilled for another task goes back to main.
+                                let targets = store.integratedTargets[session.id] ?? []
+                                if let merged = targets.contains(branch) ? branch : targets.first { branch = merged; prefilledBranch = true }
+                                else if prefilledBranch { branch = "main"; prefilledBranch = false }
                                 refresh()
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {

@@ -169,7 +169,8 @@ struct ArchitectureMapHeader: View {
     var outside: ArchitectureNodeBadge? = nil
     /// A narrow header: the lens control shows icons only.
     var compact = false
-    /// The status line; hidden when projects are packed too tightly for it.
+    /// Informational notes on the status line; hidden when projects are packed too
+    /// tightly for them. Failures, Retry and a partial map always show.
     var showsStatus = true
     let showCoverage: () -> Void
     let fitScene: () -> Void
@@ -207,7 +208,8 @@ struct ArchitectureMapHeader: View {
             }
             let layoutError = map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" })
             let path = store.projects.first { $0.id.uuidString.lowercased() == projectID }?.path
-            if showsStatus {
+            // Failures (with their Retry) and a partial map always show; other notes need room.
+            if showsStatus || status.offersRetry || status == .partial {
                 if let path, ArchitectureMapStatus.folderMissing(status, path: path) {
                     Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber).lineLimit(2).help(path)
                 } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {

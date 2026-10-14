@@ -11,23 +11,26 @@ stacked on UI15.
     "…This advisory preview does not authorize removal." above an enabled
     Delete button, and refusals gave no next step.
   - **Now:** `WorkspaceCleanupText.explanation` (AtlasCore) maps each of the
-    runtime's 14 refusal reasons, the ready state and the unavailable case to
+    runtime's 15 refusal reasons, the ready state and the unavailable case to
     a sentence with its next step:
-    - commit and merge, or discard;
+    - commit and merge, or delete or discard;
     - merge first, or enter the branch you merged into;
-    - delete untracked files such as `node_modules`;
+    - commit what you want to keep from untracked folders, then delete the
+      rest;
+    - delete link-containing dependency folders such as `node_modules` or
+      `.venv`;
     - wait for a Git operation;
-    - or, where Atlas can't check safely, remove the workspace yourself with
-      `git worktree remove`.
-  - The unavailable case (for example, a `master` repository checked against
-    `main`) suggests checking the branch name.
+    - or, where Atlas can't check safely, `git worktree unlock` then
+      `git worktree remove`, never with `--force`.
+  - The unavailable case covers workspaces too large to check (over 20,000
+    entries) and a `master` repository checked against `main`.
   - The runtime's text stays under **Technical details**.
 - **The cleanup list:**
   - each row shows the project, agent and status, plus "Removed" for tasks
     removed from the task list;
   - VoiceOver announces the selected row;
-  - selecting a task Atlas merged prefills the branch it merged into, instead
-    of always "main".
+  - selecting a task Atlas merged prefills the branch it merged into. A
+    prefilled branch goes back to "main" for a task that was never merged.
 - **Long titles:** a task's title is its full instructions. These are now
   limited to 3 lines, with the full text in a tooltip:
   - the Run Task sheet;
@@ -47,9 +50,9 @@ stacked on UI15.
 - **All Projects at low zoom:**
   - each project's header now sits just above its scene, in the gap between
     projects, instead of over the first row of cards;
-  - below 0.4× with several projects, the status line is hidden, since there
-    is no room for it. The navigator still shows the status of projects
-    without a map.
+  - below 0.4× with several projects, informational status notes are hidden,
+    since there is no room for them. Failures with Retry, a missing folder
+    and "Partial map" always show.
 - **The `IntegrationPreflight` retroactive-conformance warning** is fixed
   (`@retroactive`).
 
@@ -73,4 +76,34 @@ stacked on UI15.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `9f62ce5` found 3 majors, all repaired.
+
+1. **Dependency and build folders got the wrong advice, and untracked folders
+   were called build output.** The runtime refuses links and hard links first
+   (`filesystem_uncertain`: node_modules' `.bin`, `.venv`, Cargo's `target`,
+   SwiftPM's `.build`). It gives up past 20,000 entries (the unavailable
+   case), and an untracked folder can be the agent's uncommitted work.
+   - **Now:** `untracked_content` says to commit and merge what you want to
+     keep, then delete the rest. `filesystem_uncertain` names those folders.
+     The unavailable text explains the size limit.
+2. **`git worktree remove` fails on Atlas's own retention lock,** and Git's
+   error then suggests `remove -f -f`, which skips its check for modified and
+   untracked files.
+   - **Now:** the manual step is `git worktree unlock` then
+     `git worktree remove`, never with `--force`. A test guards this.
+3. **Below 0.4× the header hid failures, Retry and "Partial map,"** and
+   All Projects usually fits around that zoom.
+   - **Now:** those always show; only informational notes are hidden.
+
+**Its minors, also fixed:**
+- the 15th reason, `branch_uncertain`;
+- `operation_busy` is any Atlas merge;
+- `workspace_dirty` also covers a single untracked or ignored file (`.env`,
+  `.DS_Store`);
+- "Merge its work first", which works for removed tasks too;
+- the branch prefill resets, and prefers the current text when Atlas merged
+  into it.
+
+**After:** Core 225; the private Debug build succeeds.
+
+CONFIRMATION_PENDING
