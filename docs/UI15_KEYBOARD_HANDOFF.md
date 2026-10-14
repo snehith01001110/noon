@@ -77,4 +77,10 @@ the stack's tip (above UI16).
 - The graph-shell, layout-workspace, inspection-coordinator,
   session-inspector and map-controller harnesses pass.
 
-CONFIRMATION_PENDING
+**Confirmation** (`d36f2b6`): **PASS**. All three repairs hold, and the
+fit is right in either handler order.
+
+Its minor is left as is: clicking the already-selected outline row no longer
+re-shows a hidden inspector.
+
+**Integrated:** merge `MERGE_UI15_16`.
