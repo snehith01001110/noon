@@ -751,3 +751,8 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - SM26: review FINDINGS (3 majors), unrepaired.
   - SM27: work in progress, with measurements done.
   - Details are in the worktable's Now. No merge after SM24.
+- 2026-10-14 — SM25 (`8d63a55`) and SM26 (`f5631c9`) integrated:
+  - SM25: 2 blockers and 4 majors fixed; confirmation PASS.
+  - SM26: 3 majors fixed; confirmation PASS.
+  - SM27 implemented and measured, with its review running.
+  - Main: Rust 341. Opus 5.5 / xhigh.

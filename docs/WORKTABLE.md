@@ -294,40 +294,58 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - **Checks:** Rust 325 + 1, the corpus oracles 26 pass and 1 skipped,
       Core 234, the Debug build.
     - [Handoff](SM24_WEB_DEPTH_HANDOFF.md).
-  - **Paused (October 14, usage limit).** Each of SM25–SM27 sits on its own
-    branch in a scratchpad worktree. Nothing is merged after SM24.
-    - **SM25** (`sm25-docker-supabase`):
-      - **The review:** it found 2 blockers and 4 majors
-        (`build/SM25/review.md`).
-      - **The repairs:** all are made, at the tip after `d79a5b9`. Rust 338,
-        Clippy, the corpus oracles (27 pass, 1 skipped), the Swift validator,
-        and the worker and protocol suites pass (`build/SM25/repair.log`).
-      - **Next:** send the confirmation request to a fresh reviewer, then
-        merge.
-    - **SM26** (`sm26-launch-chain`, `5df280d`, based on the unrepaired SM25):
-      - **The review:** 3 majors (`build/SM26/review.md`), none repaired yet:
-        1. `after()` must stop at an early exit (`return`/`throw`/`break`) or
-           a `guard … else`;
-        2. cap and charge the climbs in `deferred_declaration`/`after`;
-        3. the checker must fail on a missing checkout unless
-           `--skip-missing` is given.
+  - **SM25, standalone Dockerfiles and Supabase: integrated `8d63a55`.**
+    - **Standalone Dockerfiles:** a Dockerfile that no Compose service or
+      Skaffold artifact builds is an image in its own context. The image is
+      named after its title or folder, and its detail is "runs <program>" (no
+      arguments). Its stages are components, and it `packages` the packages
+      it copies, honoring `.dockerignore`.
+    - **Supabase:** a `supabase` folder is a context. Its application holds
+      the edge functions and a Postgres datastore whose detail lists the
+      migrations' tables. `reads`/`writes` come only through a client proven
+      to be on the project's own database (postgres.js on
+      `SUPABASE_DB_URL`, supabase-js on `SUPABASE_URL`) and literal
+      statements on migration tables.
+    - **Results:** paloma-data shows its image packaging the Python package
+      and six functions beside Postgres, with 39 tables.
+    - **Review:** 2 blockers (hostile time) and 4 majors:
+      - false links through shadowed names;
+      - secrets in the image detail;
+      - links the build context forbids;
+      - Skaffold-built Dockerfiles shown as images.
 
-        Also its minor note: `tuple_values` should use the `value` fields.
-      - **Next:** repair those, then rebase onto the repaired SM25.
-    - **SM27** (`sm27-limits`, work in progress `450d7c4`):
-      - **Done:** the streamed listings, the `measure`/`everything` profiles,
-        the Read everything setting (runtime, Core and popover), and the
-        measurements (`build/SM27/grid`, `build/SM27/scaling`).
-      - **The plan:** default 50,000 files, 1 MiB per file and 256 MiB in
-        all. Read everything: 250,000 files, 8 MiB per file, 512 MiB in all
-        (the 512 MiB setting isn't measured yet).
-      - **Left:**
-        - set the constants, and bump the default profile to v2;
-        - measure the 512 MiB setting;
-        - the docs and handoff;
-        - the checks and the Debug build;
-        - the review.
-    - Then the release items.
+      All were fixed, and the confirmation was PASS. Two of its minor notes
+      were applied.
+    - [Handoff](SM25_DOCKER_SUPABASE_HANDOFF.md).
+  - **SM26, Atlas's launch arrow is back: integrated `f5631c9`.**
+    - **The chain:** it now follows a constant assigned once into a deferred
+      `let`, directly or through a tuple, then passed on after the
+      assignment.
+    - **The oracle:** the new `atlas-current` case pins Atlas at `02c4af4`,
+      and the old `atlas` case is kept. The oracle tools take `--corpus`
+      more than once.
+    - **Review:** 3 majors:
+      - early exits;
+      - unbounded climbs;
+      - the checker passing with a missing checkout.
+
+      All were fixed, and the confirmation was PASS.
+    - [Handoff](SM26_LAUNCH_CHAIN_HANDOFF.md).
+  - **Checks on main after SM26:** Rust 341, and the synthetic oracles. The
+    full stack's corpus run (28 pass, 1 skipped) and the Swift validator are
+    in `build/SM27/stack.log`.
+  - **SM27, the size limits:** implemented on `sm27-limits`, rebased onto
+    main. Its light review is running.
+    - **The default:** 50,000 files, 1 MiB per file, 256 MiB in all (it was
+      25 MiB).
+    - **Read everything:** a per-project setting of 250,000 files, 8 MiB per
+      file and 512 MiB in all, with the last map's cost in Map coverage.
+    - **Listings:** streamed.
+    - **Measured:** cal.com and Kubernetes map completely.
+    - [Handoff](SM27_LIMITS_HANDOFF.md) on the branch.
+  - **Next:** integrate SM27 after its review, then the release items: a
+    final candidate, a full regression on it, and notarization (ask for the
+    profile name).
     - then SM26–SM27, then the release items: a final candidate, a full
       regression on it, and notarization (ask for the profile name).
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
