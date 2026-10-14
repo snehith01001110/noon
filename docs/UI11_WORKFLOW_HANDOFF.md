@@ -61,4 +61,10 @@ tip (after UI13).
 
 **After:** the private Debug build succeeds.
 
+**Confirmation round 1** (`7afebce`): the original major and all four minors
+are fixed. It found one regression from the Custom repair: closing Advanced
+on an agent choice could hide custom arguments that are still sent.
+- **Now:** choosing an agent resets its arguments to the defaults (`[]`) as
+  well, so what is sent is what is shown.
+
 CONFIRMATION_PENDING

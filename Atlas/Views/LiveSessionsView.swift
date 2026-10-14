@@ -102,7 +102,10 @@ struct LaunchSessionView: View {
                 if let selected = store.providers.first(where: { $0.name == draft.provider }) { provider = selected.name; program = selected.program ?? "" }
             }
             .onChange(of: provider) { _, value in
-                if let selected = store.providers.first(where: { $0.name == value }) { program = selected.program ?? ""; advanced = false }
+                if let selected = store.providers.first(where: { $0.name == value }) {
+                    // An agent starts from its own defaults: no hidden arguments carried over.
+                    program = selected.program ?? ""; arguments = "[]"; advanced = false
+                }
                 // A custom command starts empty, with its fields shown.
                 else if value == "Custom" { program = ""; advanced = true }
             }
