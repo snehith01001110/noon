@@ -42,7 +42,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         switch self {
         case .loading: "Mapping this project…"
         case .notMapped: "This project hasn’t been mapped yet."
-        case .unavailable(let reason): "Couldn’t build the map. \(reason)"
+        case .unavailable(let reason): "Couldn’t build the map. \(AtlasIssue(reason).message)"
         case .mappingConnections: "Structure ready. Mapping supported connections…"
         case .updating: "Updating the map…"
         case .structureOnly: "Source structure ready. Connections for this stack aren’t mapped yet."
@@ -50,7 +50,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .partial: "Partial map: this repository is over the map’s size limit, so some files weren’t read. See Map coverage (ⓘ)."
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
-        case .readFailed(let reason): "Couldn’t refresh the map. \(reason) Showing the last map."
+        case .readFailed(let reason): "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
         case .tooManyFiles(let previous):
             "This repository is too large to map: it has more than 50,000 files." + (previous ? " Showing the last map." : "")
         }

@@ -8,7 +8,7 @@ public struct AtlasIssue: Sendable {
 
     public var message: String {
         if detail.contains("Git inspection timed out") {
-            return "The project map took too long to load. Try Refresh Map. Your files and tasks are unchanged."
+            return "The project map took too long to load. Try Refresh Map from the project’s menu. Your files and tasks are unchanged."
         }
         // A request sent and still to be applied, in order; or a repeated poll.
         if detail.contains("the runtime will still apply it") || detail.contains("still waiting for the runtime") {
@@ -30,6 +30,15 @@ public struct AtlasIssue: Sendable {
         if detail.contains("Runtime disconnected") || detail.contains("Runtime is disconnected")
             || detail.contains("runtime is not connected") {
             return "Atlas lost its connection to the task service. Your files and task history are kept. Click Reconnect when you’re ready, then check existing tasks before starting another."
+        }
+        if detail.contains("not a git repository") {
+            return "That folder isn’t a Git repository. Choose a folder that is one (with at least one commit), or run “git init” there and commit once."
+        }
+        if detail.contains("needs an initial Git commit") {
+            return "That repository has no commits yet. Commit once (for example, “git commit --allow-empty -m Start”), then add it again."
+        }
+        if detail.contains("Repository inspection"), detail.contains("timed out") {
+            return "Reading this task’s changes is taking longer than expected. Atlas will show them when it can; your other tasks keep running."
         }
         if detail.contains("Repository directory is unavailable") {
             return "Atlas can’t find the project folder. Restore it to its original location and try again. To work in a different repository, add it as a new project."
@@ -76,6 +85,41 @@ public enum ArchitectureCoverageText {
         case .partial: "partial"
         case .unsupported: "not analyzed"
         case .excluded: "excluded"
+        }
+    }
+}
+
+extension ArchitectureCoverageText {
+    /// A deployment or build context's kind, as the map's context menu names it.
+    public static func contextKind(_ kind: ArchitectureContextKind) -> String {
+        switch kind {
+        case .compose: "Docker Compose"
+        case .kubernetes: "Kubernetes"
+        case .kustomize: "Kustomize"
+        case .skaffold: "Skaffold"
+        case .cargo: "Cargo workspace"
+        case .swiftpm: "Swift package"
+        case .xcode: "Xcode project"
+        case .npm: "npm workspace"
+        case .python: "Python workspace"
+        case .go: "Go"
+        case .dockerfile: "Dockerfile"
+        case .traefik: "Traefik"
+        }
+    }
+}
+
+/// A stopped task's workspace, as the recovery inspection reports it.
+public enum WorkspaceInspectionText {
+    public static func kind(_ kind: WorkspaceInspection.Kind) -> String {
+        switch kind {
+        case .preparing: "Still being prepared"
+        case .retained: "Kept as it was"
+        case .materialized: "Ready"
+        case .incomplete: "Incomplete"
+        case .legacy: "From an older Atlas"
+        case .conflict: "Needs attention"
+        case .unavailable: "Unavailable"
         }
     }
 }

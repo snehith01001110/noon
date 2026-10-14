@@ -596,7 +596,7 @@ public struct ArchitectureProjection: Sendable {
         return "\(kind) · \(Self.adapterLabel(e.adapter))"
     }
 
-    static func kindLabel(_ kind: ArchitectureEntityKind) -> String {
+    public static func kindLabel(_ kind: ArchitectureEntityKind) -> String {
         switch kind {
         case .repository: "Repository"
         case .application: "Application"

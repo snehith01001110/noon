@@ -246,7 +246,7 @@ struct ArchitectureMapHeader: View {
                 Button("Whole repository") { map.setContext(projectID: projectID, nil); fitScene() }
                 Divider()
                 ForEach(publication.contexts, id: \.id) { context in
-                    Button("\(context.name) (\(context.kind.rawValue))\(context.isDefault ? " · default" : "")") {
+                    Button("\(context.name) (\(ArchitectureCoverageText.contextKind(context.kind)))\(context.isDefault ? " · default" : "")") {
                         map.setContext(projectID: projectID, context.id); fitScene()
                     }
                 }
@@ -454,7 +454,7 @@ struct ArchitectureInspector: View {
 
     @ViewBuilder private func edgeView(_ details: ArchitectureEdgeDetails) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(details.edge.label ?? details.edge.family.rawValue).font(.title3.weight(.semibold))
+            Text(details.edge.label ?? ArchitectureLabelMetrics.text(details.edge.family, labels: [])).font(.title3.weight(.semibold))
             Text(details.meaning).foregroundStyle(AtlasTheme.muted)
         }
         section("Connections (\(details.members.count))") {
@@ -488,7 +488,7 @@ struct ArchitectureInspector: View {
                         if excerpt.stale {
                             HStack {
                                 Text("This file changed after the map was built.").font(.caption).foregroundStyle(AtlasTheme.amber)
-                                Button("Refresh map") { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
+                                Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
                             }
                         } else if let text = excerpt.excerpt {
                             Text(text).font(.system(size: 11, design: .monospaced)).padding(6).frame(maxWidth: .infinity, alignment: .leading)
@@ -513,7 +513,7 @@ struct ArchitectureInspector: View {
             do {
                 excerpts = try await store.inspections.architectureEvidence(projectID: projectID, publicationID: publicationID,
                                                                             entityID: entityID, relationID: relationID)
-            } catch { evidenceError = "Couldn’t read the source. \(error.localizedDescription)" }
+            } catch { evidenceError = "Couldn’t read the source. \(AtlasIssue(error.localizedDescription).message)" }
             loadingEvidence = false
         }
     }

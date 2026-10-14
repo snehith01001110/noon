@@ -23,3 +23,13 @@ import Testing
     #expect(ArchitectureCoverageText.analyzer("future_adapter") == "future_adapter")
     #expect(ArchitectureCoverageText.status(.supported) == "no gaps found" && ArchitectureCoverageText.status(.unsupported) == "not analyzed")
 }
+
+@Test func firstRunAndPaneErrorsReadPlainly() {
+    #expect(AtlasIssue("Git: fatal: not a git repository (or any of the parent directories): .git").message.contains("isn’t a Git repository"))
+    #expect(AtlasIssue("project needs an initial Git commit: Git: fatal: Needed a single revision").message.contains("no commits yet"))
+    #expect(AtlasIssue("Repository inspection 'session.changes' timed out; waiting for its response. Terminal controls remain available.").message.contains("taking longer"))
+    #expect(AtlasIssue("Runtime is disconnected. Click Reconnect.").message.contains("Click Reconnect"))
+    #expect(ArchitectureMapStatus.readFailed("Runtime is disconnected. Click Reconnect.").message?.contains("lost its connection") == true)
+    #expect(ArchitectureCoverageText.contextKind(.compose) == "Docker Compose" && WorkspaceInspectionText.kind(.materialized) == "Ready")
+    #expect(ArchitectureProjection.kindLabel(.sourceGroup) == "Folder")
+}

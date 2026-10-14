@@ -89,7 +89,7 @@ struct ContentView: View {
         }
         .alert("Couldn’t complete the request", isPresented: Binding(get: { store.runtimeError != nil && !store.showNewTask && launchDraft == nil }, set: { if !$0 { store.runtimeError = nil } })) {
             Button("OK") { store.runtimeError = nil }
-            Button("Copy details") {
+            Button("Copy Details") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(store.runtimeError ?? "", forType: .string)
                 store.runtimeError = nil
@@ -125,7 +125,7 @@ struct ContentView: View {
             }.labelsHidden().frame(maxWidth: 230)
         }
         ToolbarItem(placement: .principal) {
-            Button { showSearch = true } label: { Label("Find in workspace", systemImage: "magnifyingglass") }
+            Button { showSearch = true } label: { Label("Find in Workspace", systemImage: "magnifyingglass") }
                 .labelStyle(.titleAndIcon)
                 .help("Find systems, connections and tasks (⌘F)")
         }
@@ -240,7 +240,7 @@ struct ContentView: View {
                                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(9).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .contextMenu {
-                                    Button("Remove draft", role: .destructive) { store.removeDraft(draft.id) }
+                                    Button("Remove Draft", role: .destructive) { store.removeDraft(draft.id) }
                                         .disabled(!store.runtimeReady || store.busy)
                                 }
                         }
@@ -485,15 +485,15 @@ struct ContentView: View {
         Button("Reveal in Finder", systemImage: "folder") {
             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
         }
-        Button("Copy path", systemImage: "doc.on.doc") {
+        Button("Copy Path", systemImage: "doc.on.doc") {
             NSPasteboard.general.clearContents(); NSPasteboard.general.setString(project.path, forType: .string)
         }
         Divider()
         Menu("Map", systemImage: "square.grid.2x2") {
-            Button(collapsed.contains(id) ? "Expand on map" : "Collapse on map") {
+            Button(collapsed.contains(id) ? "Expand on Map" : "Collapse on Map") {
                 if collapsed.contains(id) { collapsed.remove(id) } else { collapsed.insert(id) }
             }
-            Button("Refresh map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
+            Button("Refresh Map") { store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id) }
                 .disabled(!store.runtimeReady)
         }
         Divider()
@@ -621,7 +621,7 @@ struct WorkspaceSearchView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack { Text("Find in workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
+            HStack { Text("Find in Workspace").font(.headline); Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.cancelAction) }
             TextField("Search systems, connections or tasks", text: $query).textFieldStyle(.roundedBorder).focused($focused)
                 .onSubmit { if let first = entries.first(where: { $0.id == selectedID }) ?? entries.first { select(first) } }
                 .onKeyPress(.downArrow) { moveSelection(1); return .handled }
