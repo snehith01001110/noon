@@ -68,6 +68,71 @@ the Service's name, selector and port.
 - an application `shoppingassistantservice`;
 - an application `loadgenerator` in `app`.
 
+## Expected (SM16.2): the Go gRPC chain
+
+**Interfaces (complete, 3), homed in `app` under their server workload:**
+- `hipstershop.ProductCatalogService`, under `productcatalogservice`;
+- `hipstershop.ShippingService`, under `shippingservice`;
+- `hipstershop.CheckoutService`, under `checkoutservice`.
+
+Each is named by the `ServiceName` in its server's own generated
+`genproto/demo_grpc.pb.go`, and cited with the server's
+`pb.Register…ServiceServer(srv, svc)`.
+
+**`serves` (complete, 3):** each server workload → its interface. The proof
+is the registration, the generated service, and the Skaffold artifact whose
+`context` (`src/<service>`) holds that code.
+
+**`calls` (complete, 5),** protocol `grpc`, labelled with the methods called:
+- frontend → ProductCatalogService, `GetProduct, ListProducts`;
+- frontend → ShippingService, `GetQuote`;
+- frontend → CheckoutService, `PlaceOrder`;
+- checkoutservice → ProductCatalogService, `GetProduct` (through
+  `cl := pb.New…Client(cs.productCatalogSvcConn)`, then `cl.GetProduct`);
+- checkoutservice → ShippingService, `GetQuote, ShipOrder`.
+
+**The chain** (frontend → ProductCatalogService):
+1. `kubernetes-manifests/frontend.yaml:70`: `PRODUCT_CATALOG_SERVICE_ADDR =
+   "productcatalogservice:3550"`.
+2. Service `productcatalogservice` selects the Deployment (SM16.1), whose image
+   is the Skaffold artifact built from `src/productcatalogservice`.
+3. There, `server.go:143` registers ProductCatalogService.
+4. In the frontend's code (artifact `src/frontend`), `main.go:132`
+   `mustMapEnv(&svc.productCatalogSvcAddr, "PRODUCT_CATALOG_SERVICE_ADDR")`
+   writes the address field, and `main.go:142` `mustConnGRPC(ctx,
+   &svc.productCatalogSvcConn, svc.productCatalogSvcAddr)` writes the
+   connection field from it. These are the only writes of the two fields in
+   the package.
+5. `rpc.go:46-47` and `:52-53` call `pb.NewProductCatalogServiceClient(
+   fe.productCatalogSvcConn)` → `ListProducts` and `GetProduct`.
+
+**Forbidden:**
+- interfaces `hipstershop.CartService` and `hipstershop.PaymentService`;
+- any `calls` or `serves` in `kroot`.
+
+### Judgment calls (SM16.2)
+
+1. **Go only.** Interfaces come from Go server registrations. Calls to the
+   C#, Node.js, Python and Java servers (cart, currency, payment, email,
+   recommendation, ad) stay unresolved. Generated client code in a Go module is
+   not a server.
+2. **Package-scoped field flow.**
+   - A field (struct type and name) must have exactly one write in its
+     package: `mustMapEnv(&x.F, "LITERAL")` or `mustConnGRPC(ctx, &x.C, x.F)`.
+     These are small local helpers whose bodies are read: `*target =
+     os.Getenv(key)`, and `*conn, err = grpc.NewClient(addr, …)`.
+   - Any other write, a computed key or an unread helper withholds the field.
+3. **Client forms:** `pb.NewXClient(r.C).Method(…)`, or a local `cl :=
+   pb.NewXClient(r.C)` never reassigned, then `cl.Method(…)` in the same
+   function.
+4. **Matching.** The client's generated `NewXClient` names the full service.
+   The call reaches an interface only when its address env:
+   - is a literal in the client workload's manifest;
+   - names a Service that selects a workload (the SM16.1 endpoint);
+   - and that workload's artifact code registers the same full service name.
+5. **SHOPPING_ASSISTANT_SERVICE_ADDR** is mapped (`main.go:139`) but never
+   connected, and no Service of its name exists, so there is no call.
+
 ## Judgment calls
 
 1. **The literal Kustomize subset.** A kustomization is read only when every
