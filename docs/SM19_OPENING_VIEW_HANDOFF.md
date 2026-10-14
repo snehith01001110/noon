@@ -133,6 +133,17 @@ A light fresh review (`build/SM19/review.md`) found one major, now repaired:
 - **Checks after the repair:** Core 232; the projection check (884 files);
   the map harness.
 
+The confirmation found the first repair had added one major:
+- **The defect:** in a chosen workspace context, folders of other packages,
+  which the repair now places in the repository's inside, counted as the
+  repository's loose folders. So ripgrep's `fuzz` workspace and FastAPI's uv
+  workspace opened on the whole repository instead of their package.
+- **The repair:** the opening decision uses the repository's direct children
+  again. The inside still shows everything in scope.
+- **The test:** a new one pins the uv workspace opening on `app`.
+- **Checks after the second repair:** Core 233; the projection check; the map
+  harness.
+
 The rest checked sound: Rust/Swift agreement, count cost (Kubernetes
 unchanged), determinism, navigation, and every opening scene across 46 dumps.
 

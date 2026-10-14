@@ -582,3 +582,16 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let outline = Set(projection.outline(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose")).entityIDs)
     #expect(outline.isSuperset(of: ["test:g.api", "test:g.api.routes", "test:g.web", "test:g.docs", "test:g.scripts", "test:db"]))
 }
+
+@Test func aChosenWorkspaceContextOpensOnItsPackage() throws {
+    // FastAPI's uv workspace holds the Python package `app`; the frontend's folders
+    // are in that scope too (their npm package isn't), but they aren't this
+    // context's loose code, so the view opens on `app`, not the repository.
+    let p = try publication("fastapi-default.full")
+    let projection = ArchitectureProjection(p)
+    let workspace = try #require(p.contexts.first { $0.kind == .python })
+    var navigation = ArchitectureMapNavigation(projection)
+    navigation.setContext(workspace.id, opening: projection)
+    let opened = try #require(navigation.current.focus.flatMap { projection.entities[$0] })
+    #expect(opened.kind == .application && opened.name == "app")
+}

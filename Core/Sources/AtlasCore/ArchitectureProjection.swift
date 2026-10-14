@@ -344,7 +344,9 @@ public struct ArchitectureProjection: Sendable {
         guard cards.count == 1, let only = cards.first else { return nil }
         let sources = { (ids: [String]) in ids.reduce(UInt64(0)) { $0 + (entities[$1]?.sourceFileCount ?? 0) } }
         if let repository = repositoryID, repository != only, scope.members.contains(repository) {
-            let loose = insideMembers(repository, scope)
+            // The repository's own folders: not those of a package another context
+            // holds, which the inside shows but which aren't this view's loose code.
+            let loose = scope.children[repository] ?? []
             if sources(loose) > sources(scope.children[only] ?? []), sceneChildren(repository, scope).count >= 2 { return repository }
         }
         // An Xcode target whose one folder holds everything opens on that folder.
