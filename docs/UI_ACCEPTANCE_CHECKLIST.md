@@ -1,7 +1,7 @@
 # UI acceptance checklist
 
 These are the visual checks that agents can't run here (screenshots and app
-automation are denied). They are gathered from the UI1–UI20 and SM17
+automation are denied). They are gathered from the UI1–UI21 and SM17
 handoffs, grouped by flow. Each item links back to the handoff with the
 details. A pass is about 20–30 minutes. Report anything that looks wrong;
 agents fix it and run the code checks, and you recheck.
@@ -72,6 +72,10 @@ agents fix it and run the code checks, and you recheck.
     the card. Nothing is typed or started in the composer.
   - going back: ⌘[, Back, breadcrumbs, and Back with nothing selected;
   - View → Open Selected System and Fit Map.
+- [ ] **Opened systems are rectangles:** open a system with many unconnected
+  children, such as a structure-only repository's root package. Its cards form
+  a grid, not one tall column. One with connections keeps clear arrows.
+  ([UI21](UI21_FOCUS_GRID_HANDOFF.md))
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
   context menu and ⓘ stay visible, and the lens control shows icons.
 - [ ] **Outline, with VoiceOver on:**

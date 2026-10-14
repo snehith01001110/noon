@@ -116,6 +116,53 @@ private struct Shuffler {
     #expect(geometry.edges.first { $0.id == "e02-inside" }?.label != nil)
 }
 
+@Test func unconnectedCardsInAGroupFormAGridNotAColumn() throws {
+    // An opened system whose children have no connections, as on a structure-only map:
+    // ELK's first layer would stack all sixteen in one column.
+    let cards = (0 ..< 16).map { SceneNode(id: "c\($0 < 10 ? "0" : "")\($0)", kind: .card, sizeBin: $0 == 9 ? .m4More : .s) }
+    let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: .right),
+                                 nodes: cards + [SceneNode(id: "g", kind: .group, children: cards.map(\.id))], edges: [])
+    let host = try makeHost()
+    let geometry = try layOut(host, input)
+    try SceneValidator.validate(geometry, for: input)
+    let frames = Dictionary(uniqueKeysWithValues: geometry.nodes.map { ($0.id, $0.frame) })
+    #expect(Set(cards.map { frames[$0.id]!.minX }).count == 4)
+    #expect(Set(cards.map { frames[$0.id]!.minY }).count == 4)
+    let group = frames["g"]!
+    #expect(group.width / group.height > 1.2 && group.width / group.height < 2.4)
+    // Rows follow the canonical order, so any input order gives the same grid.
+    var shuffler = Shuffler(seed: 21)
+    let reference = try geometry.canonicalJSON()
+    for _ in 0 ..< 5 { #expect(try layOut(host, shuffler.permute(input)).canonicalJSON() == reference) }
+}
+
+@Test func unconnectedCardsBesideConnectedOnesKeepRoutesClear() throws {
+    let isolated = (0 ..< 6).map { SceneNode(id: "i\($0)", kind: .card, sizeBin: .m1) }
+    let nodes = isolated + [
+        SceneNode(id: "a", kind: .card, sizeBin: .m2), SceneNode(id: "b", kind: .card, sizeBin: .s),
+        SceneNode(id: "g", kind: .group, children: ["a", "b"] + isolated.map(\.id),
+                  ports: [ScenePort(id: "g#in", side: .west), ScenePort(id: "g#out", side: .east)]),
+        SceneNode(id: "pin", kind: .port, sizeBin: .port), SceneNode(id: "pout", kind: .port, sizeBin: .port),
+    ]
+    let edges = [
+        SceneEdge(id: "e1", source: "a", target: "b", labelBin: .l80),
+        SceneEdge(id: "e2", source: "pin", target: "g", targetPort: "g#in", labelBin: .l80),
+        SceneEdge(id: "e3", source: "g", target: "a", sourcePort: "g#in"),
+        SceneEdge(id: "e4", source: "b", target: "g", targetPort: "g#out"),
+        SceneEdge(id: "e5", source: "g", target: "pout", sourcePort: "g#out", labelBin: .l80),
+    ]
+    let host = try makeHost()
+    for direction in [SceneDirection.right, .down] {
+        let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: direction), nodes: nodes, edges: edges)
+        // The conversion itself refuses a route through an unrelated card.
+        let geometry = try layOut(host, input)
+        try SceneValidator.validate(geometry, for: input)
+        let frames = Dictionary(uniqueKeysWithValues: geometry.nodes.map { ($0.id, $0.frame) })
+        #expect(Set(isolated.map { frames[$0.id]!.minX }).count == 2)
+        #expect(isolated.allSatisfy { frames["g"]!.contains(frames[$0.id]!) })
+    }
+}
+
 @Test func geometryIsDeterministicAcrossOrderRepeatsAndHosts() throws {
     let first = try makeHost(), second = try makeHost()
     for name in fixtures {

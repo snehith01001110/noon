@@ -2,7 +2,7 @@ import AtlasCore
 import Foundation
 
 /// Converts a validated scene to ELK JSON and ELK's result back to `SceneGeometry`.
-/// ELK sees only generated IDs (`n3`, `p3.1`, `e7`, `l7`) and bin sizes; nothing else
+/// ELK sees only generated IDs (`n3`, `p3.1`, `e7`, `l7`, `k3` for a block) and bin sizes; nothing else
 /// from the input reaches JavaScript.
 public enum ELKGraph {
     public struct ConversionError: Error, CustomStringConvertible {
@@ -79,8 +79,56 @@ public enum ELKGraph {
         return Set(scene.input.nodes.filter { $0.kind == .group }.flatMap { $0.ports.map(\.id) }.filter { !used.contains($0) })
     }
 
+    /// A group's cards that no edge touches, laid out as one grid. ELK's layered algorithm
+    /// puts every such card in its first layer, so an opened system with unconnected children
+    /// became one tall column; ELK sees the grid as a single block instead, and the cards are
+    /// placed inside it after layout. Columns are as wide as the widest card, and the column
+    /// count brings the grid nearest the aspect ratio ELK packs the overview's components to.
+    struct Block {
+        var members: [Int]
+        var offsets: [GraphPoint]
+        var size: GraphSize
+    }
+    static let blockAspectRatio = 1.6
+    static let blockSpacing = 32.0
+
+    static func blocks(_ scene: ValidatedScene) -> [Int: Block] {
+        var touched = Set<Int>()
+        for edge in scene.input.edges {
+            touched.insert(scene.nodeIndex[edge.source]!); touched.insert(scene.nodeIndex[edge.target]!)
+        }
+        var result: [Int: Block] = [:]
+        for (group, node) in scene.input.nodes.enumerated() where node.kind == .group {
+            // Canonical child order, whatever order ELK is given, so the grid never depends on it.
+            // A card with ports keeps them on ELK's side, so it stays out of the grid.
+            let members = scene.children[group].filter {
+                let card = scene.input.nodes[$0]
+                return card.kind == .card && card.sizeBin != nil && card.ports.isEmpty && !touched.contains($0)
+            }
+            guard members.count >= 2 else { continue }
+            let sizes = members.map { SceneBinTable.size(scene.input.nodes[$0].sizeBin!) }
+            let column = sizes.map(\.width).max()!, gap = blockSpacing
+            func grid(_ columns: Int) -> Block {
+                var offsets: [GraphPoint] = [], y = 0.0
+                for row in stride(from: 0, to: members.count, by: columns) {
+                    let cells = row ..< min(row + columns, members.count)
+                    for index in cells { offsets.append(GraphPoint(x: Double(index - row) * (column + gap), y: y)) }
+                    y += cells.map { sizes[$0].height }.max()! + gap
+                }
+                let width = Double(min(columns, members.count)) * (column + gap) - gap
+                return Block(members: members, offsets: offsets, size: GraphSize(width: width, height: y - gap))
+            }
+            let best = (1 ... members.count).map(grid).min { a, b in
+                abs(log(a.size.width / a.size.height / blockAspectRatio)) < abs(log(b.size.width / b.size.height / blockAspectRatio))
+            }!
+            result[group] = best
+        }
+        return result
+    }
+
     public static func json(for scene: ValidatedScene, ordering: Ordering) throws -> Data {
         let input = scene.input
+        let blocks = blocks(scene)
         let placements = scene.edgePlacements()
         let sides = scene.resolvedPortSides()
         let deferred = unconnectedGroupPorts(scene)
@@ -140,7 +188,20 @@ public enum ELKGraph {
                      "layoutOptions": ["elk.port.side": elkSide(sides[index][port])]] as [String: Any]
                 }
             }
-            if !ordering.children[index].isEmpty { object["children"] = ordering.children[index].map(nodeObject) }
+            if let block = blocks[index] {
+                // The block takes the place of its first card; the other cards are inside it.
+                let packed = Set(block.members)
+                var children: [[String: Any]] = [], placed = false
+                for child in ordering.children[index] {
+                    if !packed.contains(child) { children.append(nodeObject(child)); continue }
+                    guard !placed else { continue }
+                    placed = true
+                    children.append(["id": "k\(index)", "width": block.size.width, "height": block.size.height])
+                }
+                object["children"] = children
+            } else if !ordering.children[index].isEmpty {
+                object["children"] = ordering.children[index].map(nodeObject)
+            }
             if !contained[index + 1].isEmpty { object["edges"] = contained[index + 1].map(edgeObject) }
             if !options.isEmpty { object["layoutOptions"] = options }
             return object
@@ -215,6 +276,13 @@ public enum ELKGraph {
             }
         }
         try walk(root, depth: 0)
+        for (group, block) in blocks(scene) {
+            guard let raw = collected.nodes["k\(group)"] else { throw ConversionError("ELK result is missing a block") }
+            for (member, offset) in zip(block.members, block.offsets) {
+                let size = SceneBinTable.size(scene.input.nodes[member].sizeBin!)
+                collected.nodes["n\(member)"] = SceneRect(x: raw.x + offset.x, y: raw.y + offset.y, width: size.width, height: size.height)
+            }
+        }
 
         let input = scene.input
         func q(_ value: Double) -> Double { SceneOrder.quantize(value) }

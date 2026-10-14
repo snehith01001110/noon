@@ -134,9 +134,10 @@ majors and most minors were fixed in three reviewed changes, integrated at
 | UI19 | Polled replies and terminal output decoded off the main actor; background reads paused while no window shows; 5,000-line scrollback | [UI19](UI19_OFF_MAIN_HANDOFF.md) |
 
 | UI20 | The composer is its own view with observed text: typing redraws only it, and its draft survives the Tasks list being hidden (audit #10), integrated at `92e0fad` | [UI20](UI20_COMPOSER_HANDOFF.md) |
+| UI21 | Opened systems lay out unconnected cards as a grid, not one tall column (user report, October 14): ELK layout profile 2 | [UI21](UI21_FOCUS_GRID_HANDOFF.md) |
 
 **For the user:** [UI_ACCEPTANCE_CHECKLIST.md](UI_ACCEPTANCE_CHECKLIST.md)
-gathers every pending visual check from UI1–UI20 and SM17 into one pass of
+gathers every pending visual check from UI1–UI21 and SM17 into one pass of
 about 20–30 minutes.
 
 **Known limit:** Workspace Cleanup refuses every workspace of a project that

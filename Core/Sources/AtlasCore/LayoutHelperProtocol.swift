@@ -9,7 +9,8 @@ import Foundation
 public enum LayoutHelperProtocol {
     public static let engineID = "atlas.elk-layered"
     /// Changing any ELK option, the conversion or the pinned bundle requires a new profile.
-    public static let engineVersion = "elkjs-0.12.0+atlas-profile-1"
+    /// Profile 2: a group's unconnected cards are laid out as one grid block.
+    public static let engineVersion = "elkjs-0.12.0+atlas-profile-2"
     public static let bundleSHA256 = "1222e44f953ce7746af23801e723708f8e6f436b8b377a6a5fc7552f34a307b3"
     public static let maxHeaderBytes = 4_096
     public static let maxDeadlineMilliseconds = 60_000
