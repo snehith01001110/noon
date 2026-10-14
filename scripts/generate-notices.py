@@ -15,6 +15,7 @@ them. `--check` exits 1 when the committed file is out of date.
 """
 import hashlib
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -119,7 +120,7 @@ def render():
                   'them under the MIT license (one of the options where several are offered),',
                   'whose text follows with the copyright holders their manifests name.']
         for c in missing:
-            if 'MIT' not in c['license']:
+            if not re.search(r'\bMIT\b(?!-)', c['license']):
                 sys.exit(f"{c['name']} {c['version']} ({c['license']}) has no license file and does not offer MIT")
             lines += ['', f"### {c['name']} {c['version']} ({c['license']})", '', '```text',
                       f"MIT License\n\nCopyright (c) {c['authors']}\n\n{MIT}", '```']

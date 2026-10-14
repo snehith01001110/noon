@@ -100,4 +100,9 @@ and 3 majors, all repaired:
   bundle.
 - Codesign is OK, and `--check` passes.
 
-CONFIRMATION_PENDING
+**Confirmation:** **PASS**, with no new blockers or majors.
+
+Its one small note, that the MIT check accepted `MIT-0`, was applied
+afterwards: MIT is now matched as a whole word.
+
+**Integrated:** merge `MERGE_UI5`.
