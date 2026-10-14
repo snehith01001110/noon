@@ -41,7 +41,7 @@ final class DiffScrollView: NSScrollView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     private var fontSize: CGFloat = 0
-    func configure(text: String, fontSize: CGFloat, position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
+    func configure(text: String, fontSize: CGFloat = 12, position: CGPoint, onScroll: @escaping (CGPoint) -> Void) {
         self.onScroll = onScroll
         guard textView.string != text || self.fontSize != fontSize else { return }
         self.fontSize = fontSize
