@@ -116,7 +116,7 @@ public struct ActivityPage: Codable, Sendable {
 
 /// One reducer per runtime connection, independent of source graph generations.
 /// Retained records are history; snapshots remain authoritative for live state.
-public struct ActivityTimeline: Sendable {
+public struct ActivityTimeline: Equatable, Sendable {
     public private(set) var cursor: String?
     public private(set) var observations: [ActivityObservation] = []
     public private(set) var recoveryCount = 0

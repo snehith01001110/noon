@@ -16,7 +16,7 @@ struct AtlasProject: Identifiable, Codable, Equatable {
     )
 }
 
-struct TaskDraft: Identifiable, Codable {
+struct TaskDraft: Identifiable, Codable, Equatable {
     let id: UUID
     let projectID: UUID
     let title: String
@@ -312,10 +312,12 @@ final class AtlasStore: ObservableObject {
             return TaskDraft(id: id, projectID: projectID, title: record.title, provider: record.provider, createdAt: Date(timeIntervalSince1970: Double(record.createdAt) / 1000), requestedScope: record.requestedScope,
                              requestedContext: record.requestedContext)
         }
-        projectsNeedingConfirmation = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
-        projects = [.demo] + records
-        projectsLoaded = true
-        drafts = savedDrafts
+        // Assigned only when changed: each assignment redraws the whole window, every second.
+        let confirming = Set(snapshot.projects.filter { $0.requiresFolderConfirmation == true }.compactMap { UUID(uuidString: $0.id) })
+        if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
+        if projects != [.demo] + records { projects = [.demo] + records }
+        if !projectsLoaded { projectsLoaded = true }
+        if drafts != savedDrafts { drafts = savedDrafts }
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         workspaceRecovery.update(sessions: snapshot.sessions)
@@ -400,7 +402,7 @@ final class AtlasStore: ObservableObject {
             }
             if latest[attempt.sessionID].map({ $0.createdAt < attempt.createdAt }) ?? true { latest[attempt.sessionID] = attempt }
         }
-        integratedTargets = targets
+        if integratedTargets != targets { integratedTargets = targets }
         for (sessionID, attempt) in latest {
             let current = mergeAttempts[sessionID]
             // Keep detail/output from status reads for the same unchanged attempt.

@@ -48,12 +48,12 @@ struct SessionChangesContent: View {
                             fileList(changes.files).frame(minWidth: 210, idealWidth: 240, maxWidth: 320)
                             preview.frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
                         }.frame(minWidth: 660)
+                        // Narrow: the same lazy list above the preview (a menu of every file
+                        // was rebuilt on each redraw, 70 ms at 2,000 files).
                         VStack(alignment: .leading, spacing: 12) {
-                            Picker("Changed file", selection: Binding(get: { file?.id ?? "" }, set: { store.workspace.setSelectedFile($0, sessionID: sessionID) })) {
-                                ForEach(changes.files) { item in
-                                    Text("\(item.path) · \(item.statusLabel)\(item.binary ? " · Binary" : "")").tag(item.id)
-                                }
-                            }.labelsHidden().frame(maxWidth: .infinity).accessibilityLabel("Changed file")
+                            fileList(changes.files).frame(maxWidth: .infinity, minHeight: 60, idealHeight: 160, maxHeight: 180)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Divider()
                             preview.frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
@@ -90,6 +90,8 @@ struct SessionChangesContent: View {
                             }.font(.system(size: 10))
                         }.padding(12).background(file?.id == item.id ? AtlasTheme.raised : .clear)
                     }.buttonStyle(.plain)
+                    .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")")
+                    .accessibilityAddTraits(file?.id == item.id ? .isSelected : [])
                 }
             }
         }

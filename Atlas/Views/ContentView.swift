@@ -225,9 +225,10 @@ struct ContentView: View {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     agentSection("Running", sessions: taskSessions.filter { $0.state.isActive })
                     agentSection("Recent", sessions: taskSessions.filter { !$0.state.isActive })
+                    let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in
                         (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)
-                            && WorkspaceQueries.isDraftAvailable(draft.id.uuidString.lowercased(), sessions: store.liveSessions)
+                            && !launched.contains(draft.id.uuidString.lowercased())
                     }
                     let drafts = availableDrafts.filter { draft in
                         agentQuery.isEmpty || draft.title.localizedCaseInsensitiveContains(agentQuery)

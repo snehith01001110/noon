@@ -53,11 +53,14 @@ final class SessionReviewModel: ObservableObject {
     func publishChanges(_ value: WorkspaceChanges, sessionID: String, cost: Int = 0) throws {
         guard value.sessionID == sessionID else { throw RuntimeFailure("Workspace review returned a different session identity.") }
         var record = snapshot(sessionID: sessionID)
+        // A poll that found nothing new publishes nothing, so the window doesn't redraw.
+        if record.changesError == nil, record.changes?.sameContent(as: value) == true { return }
         record.changes = value; record.changesError = nil; record.changesCost = cost
         snapshots[sessionID] = record
     }
     func failChanges(sessionID: String, error: any Error) {
         var record = snapshot(sessionID: sessionID)
+        guard record.changesError != error.localizedDescription else { return }
         record.changesError = error.localizedDescription
         snapshots[sessionID] = record
     }
@@ -74,6 +77,7 @@ final class SessionReviewModel: ObservableObject {
         }
         guard snapshot(sessionID: sessionID).requestedFileID == fileID else { return }
         var record = snapshot(sessionID: sessionID)
+        if record.diffError == nil, record.diff?.sameContent(as: value) == true { return }
         record.diff = value; record.diffError = nil; record.diffCost = cost
         snapshots[sessionID] = record
     }

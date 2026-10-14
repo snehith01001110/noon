@@ -169,13 +169,18 @@ final class InspectionCoordinator: ObservableObject {
         do {
             let page = try await activityLoader.activity(cursor: cursor)
             guard !activityStopped, !Task.isCancelled else { return }
-            if try activity.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
-            activityError = nil
+            // An empty page leaves the timeline as it was: publish (and redraw) only changes.
+            var next = activity
+            if try next.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
+            let changed = next != activity
+            if changed { activity = next }
+            if activityError != nil { activityError = nil }
             adoptArchitectureStatuses(page.architecture)
-            rebuildActivityTargets()
+            if changed { rebuildActivityTargets() }
         } catch {
             guard !activityStopped, !Task.isCancelled else { return }
-            activityError = String(error.localizedDescription.prefix(2048))
+            let message = String(error.localizedDescription.prefix(2048))
+            if activityError != message { activityError = message }
             architectureStatuses = nil
         }
     }

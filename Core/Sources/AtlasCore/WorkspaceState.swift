@@ -115,6 +115,12 @@ public enum WorkspaceQueries {
         !sessions.contains { $0.draftID == id && $0.state != .failed && $0.state != .interrupted }
     }
 
+    /// The drafts a task already started from, for filtering many drafts at once:
+    /// `isDraftAvailable` is `!launchedDraftIDs(sessions).contains(id)`.
+    public static func launchedDraftIDs(_ sessions: [SessionRecord]) -> Set<String> {
+        Set(sessions.compactMap { $0.state != .failed && $0.state != .interrupted ? $0.draftID : nil })
+    }
+
     private static func ordered(_ lhs: SessionRecord, _ rhs: SessionRecord) -> Bool {
         if lhs.attention != rhs.attention { return lhs.attention }
         if lhs.createdAt != rhs.createdAt { return lhs.createdAt < rhs.createdAt }
