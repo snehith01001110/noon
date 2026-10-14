@@ -4,6 +4,9 @@ runtimes and disposable repositories (no app, no provider).
 
 - Cold, warm, cache-wipe, restart, relocated and different-history runs of the
   same content publish identical publications (`publication_id` per tier).
+- So do (SM17) modification-time-only changes, the same files created in the
+  reverse order, and a user's global Git excludes, which hide nothing: only
+  repository-local ignore rules count.
 - A comment-only edit changes proof, not meaning: the semantic revision and the
   layout input of each overview (per context and lens) and of each overview
   card's focus stay byte-identical, so the diagram does not move.
@@ -200,6 +203,52 @@ class ArchitectureDeterminismTests(unittest.TestCase):
         self.assertEqual(sorted(scenes), sorted(moved))
         for name in inputs:
             self.assertEqual(scenes[name], moved[name], f'{name}: the layout input changed')
+
+    def test_mtimes_creation_order_and_global_excludes_change_nothing(self):
+        repo = make_repo(self.root / 'repo', [FILES])
+        project = self.add(repo)
+        tracked = self.ids(project)
+        untracked = {'scratch/notes.log': 'untracked\n', 'frontend/src/extra.ts': 'export const extra = 1;\n'}
+        for name, text in untracked.items():
+            (repo / name).parent.mkdir(parents=True, exist_ok=True)
+            (repo / name).write_text(text)
+        first = self.ids(project)
+        self.assertNotEqual(first, tracked, 'untracked files are part of the map')
+        later = time.time() + 3600
+        for path in repo.rglob('*'):
+            if '.git' not in path.relative_to(repo).parts:
+                os.utime(path, (later, later), follow_symlinks=False)
+        self.assertEqual(self.ids(project), first, 'only modification times changed')
+        # The same content written in the reverse order, in another repository.
+        reverse = make_repo(self.root / 'reverse' / 'repo', [dict(reversed(list(FILES.items())))])
+        for name, text in reversed(list(untracked.items())):
+            (reverse / name).parent.mkdir(parents=True, exist_ok=True)
+            (reverse / name).write_text(text)
+        self.assertEqual(self.ids(self.add(reverse)), first, 'files created in the reverse order')
+        # A user's global excludes hide nothing: only repository-local rules count.
+        home = self.root / 'home'
+        (home / '.config').mkdir(parents=True)
+        (home / 'global-ignore').write_text('backend/\nfrontend/\n*.log\n')
+        (home / '.gitconfig').write_text(f'[core]\n\texcludesFile = {home / "global-ignore"}\n')
+        environment = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+        environment.update(HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'))
+        ignored = subprocess.run(['/usr/bin/git', '-C', str(repo), 'check-ignore', *untracked], env=environment,
+                                 capture_output=True, text=True).stdout.split()
+        self.assertEqual(sorted(ignored), sorted(untracked), 'the global excludes apply to Git itself')
+        saved = dict(os.environ)
+        os.environ.update(HOME=str(home), XDG_CONFIG_HOME=str(home / '.config'))
+        try:
+            other = runtime.Client(self.root / 'state-global')
+        finally:
+            os.environ.clear()
+            os.environ.update(saved)
+        original, self.client = self.client, other
+        try:
+            self.client.call('hello')
+            self.assertEqual(self.ids(self.add(repo)), first, 'with global excludes')
+        finally:
+            self.client = original
+            other.close()
 
     def test_an_older_runtimes_data_survives_the_upgrade_and_a_cache_wipe(self):
         archive = os.environ.get('ATLAS_PRE_SM13_RUNTIME') or str(ROOT / 'build/SM12/atlas-runtime-pre-sm12')

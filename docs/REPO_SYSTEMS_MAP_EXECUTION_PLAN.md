@@ -1158,6 +1158,12 @@ loadgenerator stays outside the Kustomize context; large maps stay navigable.
 
 #### SM17 — Scale, accessibility and capability claims
 
+- **Automated part complete** October 14
+  ([handoff](SM17_MEASUREMENTS_HANDOFF.md),
+  [support matrix](MAP_SUPPORT_MATRIX.md)). The keyboard, VoiceOver,
+  minimum-window, pan and zoom, and 30-second comprehension checks are the
+  user's and pending.
+
 **Result:** measured limits and a truthful support matrix. **Depends on:** the
 checkpoint being qualified.
 

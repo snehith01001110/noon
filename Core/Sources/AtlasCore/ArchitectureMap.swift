@@ -23,6 +23,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case structureOnly
     /// The full tier is shown and analysis is idle.
     case complete
+    /// As `complete`, but the repository is over the analysis budget, so some of
+    /// its files were not read (the structure coverage's `analysis_budget` note).
+    case partial
     /// The last update failed; the previous map is shown.
     case interrupted
     /// Files changed during analysis; the previous map is shown. While the runtime
@@ -30,6 +33,10 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case repositoryChanging(retrying: Bool)
     /// The map could not be read; the last one is shown.
     case readFailed(String)
+    /// The repository lists more files than the analysis admits; any earlier map
+    /// stays shown. Retrying cannot help until files are removed, and a change
+    /// already starts a new run.
+    case tooManyFiles(showingPrevious: Bool)
 
     public var message: String? {
         switch self {
@@ -40,9 +47,12 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .updating: "Updating the map…"
         case .structureOnly: "Source structure ready. Connections for this stack aren’t mapped yet."
         case .complete: nil
+        case .partial: "Partial map: this repository is over the map’s size limit, so some files weren’t read. See Map coverage (ⓘ)."
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
         case .readFailed(let reason): "Couldn’t refresh the map. \(reason) Showing the last map."
+        case .tooManyFiles(let previous):
+            "This repository is too large to map: it has more than 50,000 files." + (previous ? " Showing the last map." : "")
         }
     }
 
@@ -54,11 +64,18 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         }
     }
 
+    /// A note beside a usable map rather than a state to act on: a layout error
+    /// takes the status line's place.
+    public var isInformational: Bool { self == .partial || self == .structureOnly }
+
     /// The action's title when `offersRetry`.
     public var actionTitle: String { self == .notMapped ? "Map Project" : "Retry" }
 
     public static func from(read: ArchitectureRead?, publication: ArchitecturePublication?, error: String?) -> ArchitectureMapStatus {
         let job = read?.job
+        if job?.state == "failed", job?.reason == "too_many_files", error == nil {
+            return .tooManyFiles(showingPrevious: publication != nil)
+        }
         let busy = ["queued", "running", "retrying"].contains(job?.state ?? "")
         guard let publication else {
             if job?.state == "failed" { return .unavailable(Self.reasonText(job?.reason)) }
@@ -70,7 +87,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         if job?.reason == "repository_changing", job?.state == "failed" { return .repositoryChanging(retrying: false) }
         if job?.state == "failed" { return .interrupted }
         if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
-        return publication.tier == .full ? .complete : .structureOnly
+        guard publication.tier == .full else { return .structureOnly }
+        let unread = publication.coverage.contains { $0.adapter == "structure" && $0.notes.contains { $0.code == "analysis_budget" } }
+        return unread ? .partial : .complete
     }
 
     static func reasonText(_ reason: String?) -> String {

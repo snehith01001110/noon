@@ -98,6 +98,27 @@ impl std::fmt::Display for Changing {
 
 impl std::error::Error for Changing {}
 
+/// Bytes of one Git listing the inventory accepts: 50,000 files with paths of
+/// about 280 bytes on average.
+pub(crate) const LISTING_LIMIT: usize = 16 * 1024 * 1024;
+
+/// The repository lists more files than the analysis profile admits, or a file
+/// listing longer than [`LISTING_LIMIT`].
+#[derive(Debug)]
+pub struct TooManyFiles(pub usize);
+
+impl std::fmt::Display for TooManyFiles {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "Project contains more than {} files; the architecture inventory limit is reached",
+            self.0
+        )
+    }
+}
+
+impl std::error::Error for TooManyFiles {}
+
 /// File names whose content adapters read first (SM06/SM10 declarations).
 pub fn is_declaration(path: &[u8]) -> bool {
     let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
@@ -146,6 +167,26 @@ pub fn is_source(path: &[u8]) -> bool {
             .any(|ext| path.ends_with(ext))
 }
 
+/// Whether a file's content can change the map: build and deployment files,
+/// source code other than plain JSON, and YAML (raw Kubernetes manifests), but
+/// no lockfile. Images, fonts, data and the like cannot.
+pub fn content_is_mapped(path: &[u8]) -> bool {
+    let name = path.rsplit(|b| *b == b'/').next().unwrap_or(path);
+    let lower = name.to_ascii_lowercase();
+    const LOCKFILES: &[&[u8]] = &[
+        b"package-lock.json",
+        b"npm-shrinkwrap.json",
+        b"pnpm-lock.yaml",
+    ];
+    if LOCKFILES.contains(&lower.as_slice()) {
+        return false;
+    }
+    is_declaration(path)
+        || (is_source(path) && !lower.ends_with(b".json"))
+        || lower.ends_with(b".yaml")
+        || lower.ends_with(b".yml")
+}
+
 /// Opens `git` for `root` and checks it is the registered repository.
 pub fn reader(root: &Path, common: &Path, deadline: std::time::Instant) -> Result<GitReader> {
     let git = GitReader::until(root, deadline)?;
@@ -174,8 +215,14 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     } else {
         String::from_utf8(head)?.trim().to_owned()
     };
-    let stage = git.bytes(&[NO_EXCLUDES[0], NO_EXCLUDES[1], "ls-files", "--stage", "-z"])?;
-    let others = git.bytes(&[
+    // Room for the file limit at realistic path lengths (a stage record is about
+    // 52 bytes plus its path); a longer listing can only mean too many files.
+    let listing = |args: &[&str]| -> Result<Vec<u8>> {
+        git.bytes_within(args, LISTING_LIMIT)?
+            .ok_or_else(|| TooManyFiles(limits.max_files).into())
+    };
+    let stage = listing(&[NO_EXCLUDES[0], NO_EXCLUDES[1], "ls-files", "--stage", "-z"])?;
+    let others = listing(&[
         NO_EXCLUDES[0],
         NO_EXCLUDES[1],
         "ls-files",
@@ -183,7 +230,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         "--exclude-standard",
         "-z",
     ])?;
-    let deleted = git.bytes(&[
+    let deleted = listing(&[
         NO_EXCLUDES[0],
         NO_EXCLUDES[1],
         "ls-files",
@@ -224,10 +271,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         paths.insert(path.to_vec());
     }
     if paths.len() > limits.max_files {
-        bail!(
-            "Project contains more than {} files; the architecture inventory limit is reached",
-            limits.max_files
-        );
+        return Err(TooManyFiles(limits.max_files).into());
     }
     let index_sha256 = format!("{:x}", Sha256::digest(&stage));
     Ok(Listing {
@@ -623,4 +667,35 @@ pub fn fingerprint(
         }
     }
     format!("sha256:{:x}", hasher.finalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn mapped_content_is_build_files_sources_and_yaml_but_not_data_or_assets() {
+        for mapped in [
+            "package.json",
+            "apps/web/tsconfig.base.json",
+            "Dockerfile",
+            "src/main.rs",
+            "web/page.tsx",
+            "kubernetes-manifests/frontend.yaml",
+            "deploy/values.yml",
+        ] {
+            assert!(content_is_mapped(mapped.as_bytes()), "{mapped}");
+        }
+        for other in [
+            "docs/img/architecture.png",
+            "fonts/Inter.woff2",
+            "src/__snapshots__/app.test.ts.snap",
+            "public/locales/en/common.json",
+            "package-lock.json",
+            "pnpm-lock.yaml",
+            "README.md",
+        ] {
+            assert!(!content_is_mapped(other.as_bytes()), "{other}");
+        }
+    }
 }

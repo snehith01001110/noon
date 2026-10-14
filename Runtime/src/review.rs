@@ -100,6 +100,11 @@ impl GitReader {
         }
         Ok(bytes)
     }
+    /// A listing up to `limit` bytes; `None` when Git printed more.
+    pub fn bytes_within(&self, args: &[&str], limit: usize) -> Result<Option<Vec<u8>>> {
+        let (bytes, truncated) = self.command(args, limit, false)?;
+        Ok((!truncated).then_some(bytes))
+    }
     pub fn text(&self, args: &[&str]) -> Result<String> {
         Ok(String::from_utf8(self.bytes(args)?)?
             .trim_end_matches('\n')

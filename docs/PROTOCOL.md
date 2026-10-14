@@ -809,7 +809,8 @@ accept the `publication_id` of either retained tier.
 **Job:** `{generation, state, tier_running?, reason?}`.
 - `state` is one of `idle`, `queued`, `running`, `retrying`, `failed`.
 - `reason` is one of `repository_changing`, `timeout`, `worker_failed`,
-  `invalid_output`, `superseded`, `budget_exceeded`.
+  `invalid_output`, `superseded`, `budget_exceeded`, `too_many_files` (SM17:
+  the repository lists more files than the profile admits; not retried).
 - `generation` increases per project across restarts and is persisted with the
   publications.
 
@@ -887,11 +888,12 @@ included.
   - It validates its own publication before writing.
 - **Status line:** at most one per tier, structure first, under 16 KiB:
   `{tier, status, output?, sha256?, head?, index_sha256?, stats?}`.
-  - `status` is `ok` (with every field) or `repository_changing` (with no
-    other field).
+  - `status` is `ok` (with every field), or `repository_changing` or
+    `too_many_files` (with no other field).
   - The structure tier holds the repository entity, inventory coverage notes
     (`ignore_rule_repository_local`, `excluded_input`, `oversized_input`,
-    `analysis_budget`), source groups and package declarations (SM06).
+    `analysis_budget` for unread files the map uses, and SM17's `unread_other`
+    for other unread files), source groups and package declarations (SM06).
   - **Full tier (SM10.1):** after the structure line, the worker writes the full
     tier as `<output_dir>/.<generation>.<run_id>.full.pending` and prints its
     line. The full tier holds every structure record plus deployment declarations
