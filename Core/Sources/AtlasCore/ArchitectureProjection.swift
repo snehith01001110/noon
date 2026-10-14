@@ -399,13 +399,27 @@ public struct ArchitectureProjection: Sendable {
             if sources(loose) > sources(scope.children[only] ?? []), sceneChildren(repository, scope).count >= 2 { return repository }
         }
         // An Xcode target whose one folder holds everything opens on that folder.
-        var focus = only, seen: Set<String> = [only]
+        let focus = deepestSingle(only, scope)
+        return sceneChildren(focus, scope).count >= 2 ? focus : nil
+    }
+
+    /// The entity whose inside a request to open `id` shows (SM23): while an
+    /// inside holds exactly one card that has an inside of its own, that card's.
+    public func enterTarget(_ id: String, request: ArchitectureSceneRequest) -> String {
+        let scope = scope(sceneContext(ArchitectureSceneRequest(focus: id, contextID: request.contextID, lens: request.lens)))
+        let deepest = deepestSingle(id, scope)
+        return sceneChildren(deepest, scope).isEmpty ? id : deepest
+    }
+
+    /// Follows a chain of one-card insides from `id`.
+    func deepestSingle(_ id: String, _ scope: Scope) -> String {
+        var focus = id, seen: Set<String> = [id]
         var inside = sceneChildren(focus, scope)
         while inside.count == 1, seen.insert(inside[0]).inserted {
             focus = inside[0]
             inside = sceneChildren(focus, scope)
         }
-        return inside.count >= 2 ? focus : nil
+        return focus
     }
 
     var repositoryID: String? { publication.entities.first { $0.kind == .repository }?.id }

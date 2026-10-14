@@ -553,6 +553,11 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let thin = synthetic([target, group("test:g.app", sources: 9), group("test:g.only", sources: 9)],
                          [relation(.contains, "test:app", "test:g.app"), relation(.contains, "test:g.app", "test:g.only")])
     #expect(thin.openingFocus(ArchitectureSceneRequest()) == nil)
+    // Opening the target by hand goes to the same folder (SM23); a card with
+    // nothing deeper opens as itself.
+    #expect(projection.enterTarget("test:app", request: ArchitectureSceneRequest()) == "test:g.app")
+    #expect(projection.enterTarget("test:g.views", request: ArchitectureSceneRequest()) == "test:g.views")
+    #expect(thin.enterTarget("test:app", request: ArchitectureSceneRequest()) == "test:app", "a one-card chain to a leaf stays")
 }
 
 @Test func theRepositoryInsideKeepsFoldersWhosePackageIsInAnotherContext() throws {

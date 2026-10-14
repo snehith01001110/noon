@@ -28,6 +28,7 @@ pub mod python;
 pub mod store;
 pub mod structure;
 pub mod swift;
+pub mod swiftrefs;
 pub mod text;
 pub mod validate;
 pub mod watch;

@@ -10,6 +10,12 @@
 //!   `application`, `library`, or a test `component`. Shell script phases are
 //!   opaque `build_step` entities under their target, and local Swift package
 //!   products and target dependencies are `references`.
+//! - **Remote packages (SM23):** `.package(url:)` and Xcode's
+//!   `XCRemoteSwiftPackageReference` are `external_endpoint` entities named after
+//!   the repository, with the version requirement as their detail and the URL as
+//!   their reference. `references` come from the targets that link their
+//!   products (labelled with the product), or from the package when no target
+//!   names one.
 
 use super::model::*;
 use super::packages::{b64, join, normalize, parent_dir, record_id, text, Builder, Cite};
@@ -44,6 +50,36 @@ struct Target {
     callee: String,
     span: Span,
     path: Option<String>,
+    /// Literal `.product(name:, package:)` dependencies.
+    products: Vec<(String, String, Span)>,
+}
+
+/// A `.package(url:)` dependency.
+struct Remote {
+    url: String,
+    requirement: Option<String>,
+    span: Span,
+}
+
+/// SwiftPM's package identity: the URL's last path segment, without `.git`, in
+/// lowercase.
+fn package_identity(url: &str) -> String {
+    let last = url.trim_end_matches('/').rsplit('/').next().unwrap_or(url);
+    last.strip_suffix(".git")
+        .unwrap_or(last)
+        .to_ascii_lowercase()
+}
+
+/// The URL a remote package's ID is built from: redacted, so a token in the URL
+/// never reaches an identifier (IDs aren't redacted text).
+fn remote_key(url: &str) -> String {
+    super::text::redact(&super::text::sanitize_text(url.as_bytes(), 1024))
+}
+
+/// The display name of a remote package: the URL's last segment without `.git`.
+fn remote_name(url: &str) -> String {
+    let last = url.trim_end_matches('/').rsplit('/').next().unwrap_or(url);
+    text(last.strip_suffix(".git").unwrap_or(last), 256, "package")
 }
 
 struct Manifest {
@@ -59,6 +95,8 @@ struct Manifest {
     products: BTreeSet<String>,
     /// `.package(path:)` directories and their spans.
     local: Vec<(Vec<u8>, Span)>,
+    /// `.package(url:)` dependencies (SM23).
+    remote: Vec<Remote>,
     /// Why parts of the manifest were withheld.
     withheld: Vec<&'static str>,
 }
@@ -100,6 +138,7 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
         executables: None,
         products: BTreeSet::new(),
         local: Vec::new(),
+        remote: Vec::new(),
         withheld: Vec::new(),
     };
     if std::str::from_utf8(source).is_err() {
@@ -210,8 +249,34 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
                     m.withheld.push("a dependency is computed");
                     continue;
                 }
-                let Some(path) = args(dependency, source).and_then(|a| a.get("path").copied())
-                else {
+                let arguments = args(dependency, source);
+                if let Some(url) = arguments
+                    .as_ref()
+                    .and_then(|a| a.get("url"))
+                    .and_then(|n| literal(*n, source))
+                {
+                    let requirement = arguments.as_ref().and_then(|a| {
+                        [
+                            ("from", "from"),
+                            ("exact", "exactly"),
+                            ("branch", "branch"),
+                            ("revision", "revision"),
+                        ]
+                        .into_iter()
+                        .find_map(|(label, words)| {
+                            a.get(label)
+                                .and_then(|n| literal(*n, source))
+                                .map(|v| format!("{words} {v}"))
+                        })
+                    });
+                    m.remote.push(Remote {
+                        url,
+                        requirement,
+                        span: span(dependency),
+                    });
+                    continue;
+                }
+                let Some(path) = arguments.as_ref().and_then(|a| a.get("path").copied()) else {
                     continue;
                 };
                 match literal(path, source).and_then(|p| normalize(&join(&m.dir, p.as_bytes()))) {
@@ -244,11 +309,34 @@ fn read_manifest(path: &[u8], source: &[u8], deadline: Instant) -> Manifest {
                                 .as_ref()
                                 .and_then(|a| a.get("path"))
                                 .and_then(|n| literal(*n, source));
+                            // `.product(name:, package:)` dependencies, when literal.
+                            let mut products = Vec::new();
+                            if let Some(list) = a
+                                .as_ref()
+                                .and_then(|a| a.get("dependencies"))
+                                .filter(|n| n.kind() == "array_literal")
+                            {
+                                for item in children(*list) {
+                                    if callee(item, source) != ".product" {
+                                        continue;
+                                    }
+                                    let product = args(item, source).and_then(|p| {
+                                        Some((
+                                            literal(*p.get("name")?, source)?,
+                                            literal(*p.get("package")?, source)?,
+                                        ))
+                                    });
+                                    if let Some((product, package)) = product {
+                                        products.push((product, package, span(item)));
+                                    }
+                                }
+                            }
                             m.targets.push(Target {
                                 name,
                                 callee: kind.to_owned(),
                                 span: span(target),
                                 path,
+                                products,
                             });
                         }
                     }
@@ -382,6 +470,89 @@ impl SwiftPm {
         }
     }
 
+    /// SM23: `.package(url:)` dependencies, and the targets that link them.
+    pub(super) fn remote(&self, b: &mut Builder) {
+        for (dir, m) in &self.manifests {
+            let package = swiftpm_package(dir);
+            if !b.entity_ids.contains(&package) {
+                continue;
+            }
+            for remote in &m.remote {
+                let id = record_id(
+                    "swiftpm",
+                    format!("package:{}", b64(remote_key(&remote.url).as_bytes())),
+                );
+                let existed = b.entity_ids.contains(&id);
+                if !b.entity(
+                    "swiftpm",
+                    id.clone(),
+                    EntityKind::ExternalEndpoint,
+                    remote_name(&remote.url),
+                    Vec::new(),
+                    (&m.path, Some(remote.span)),
+                    None,
+                    None,
+                ) {
+                    continue;
+                }
+                // One URL in several manifests is one entity; the first manifest's
+                // requirement (the one its proof cites) is its detail.
+                if !existed {
+                    let detail = match &remote.requirement {
+                        Some(requirement) => format!("Swift package · {requirement}"),
+                        None => "Swift package".to_owned(),
+                    };
+                    b.detail(&id, &detail);
+                    let reference = text(&remote.url, 256, "");
+                    if !reference.is_empty() {
+                        b.update(&id, |e| e.reference = Some(reference));
+                    }
+                }
+                let identity = package_identity(&remote.url);
+                let mut linked = false;
+                for target in &m.targets {
+                    let source = record_id(
+                        "swiftpm",
+                        format!(
+                            "target:{}:{}",
+                            b64(dir),
+                            URL_SAFE_NO_PAD.encode(target.name.as_bytes())
+                        ),
+                    );
+                    for (product, package_name, product_span) in &target.products {
+                        if package_name.to_ascii_lowercase() == identity
+                            && b.entity_ids.contains(&source)
+                        {
+                            linked |= b.relation_with(
+                                "swiftpm",
+                                Family::References,
+                                &source,
+                                &id,
+                                vec![((&m.path, Some(*product_span)), None)],
+                                super::packages::Placement {
+                                    context: None,
+                                    label: Some(text(product, 256, "product")),
+                                    protocol: None,
+                                },
+                                Vec::new(),
+                            );
+                        }
+                    }
+                }
+                if !linked {
+                    b.relation(
+                        "swiftpm",
+                        Family::References,
+                        &package,
+                        &id,
+                        Some((&m.path, Some(remote.span))),
+                        Vec::new(),
+                    );
+                }
+            }
+        }
+    }
+
     /// `.package(path:)` to a package whose manifest is in the repository.
     pub(super) fn references(&self, b: &mut Builder) {
         for (dir, m) in &self.manifests {
@@ -449,6 +620,30 @@ pub(super) fn xcode_target(project: &[u8], target: &str) -> String {
             URL_SAFE_NO_PAD.encode(target.as_bytes())
         ),
     )
+}
+
+/// An Xcode package requirement in words: "exactly 2.14.2", "up to next major
+/// from 1.0.0", "branch main".
+fn requirement(value: &Value) -> String {
+    let field = |key: &str| value[key].as_str().map(|v| text(v, 64, "?"));
+    match (
+        value["kind"].as_str(),
+        field("version"),
+        field("minimumVersion"),
+        field("maximumVersion"),
+    ) {
+        (Some("exactVersion"), Some(v), _, _) => format!("exactly {v}"),
+        (Some("upToNextMajorVersion"), _, Some(v), _) => format!("up to next major from {v}"),
+        (Some("upToNextMinorVersion"), _, Some(v), _) => format!("up to next minor from {v}"),
+        (Some("versionRange"), _, Some(low), Some(high)) => format!("from {low} to before {high}"),
+        (Some("branch"), ..) => {
+            field("branch").map_or("a branch".into(), |b| format!("branch {b}"))
+        }
+        (Some("revision"), ..) => {
+            field("revision").map_or("a revision".into(), |r| format!("revision {r}"))
+        }
+        _ => "version not read".into(),
+    }
 }
 
 /// Kind of a native target from its product type; unknown types are libraries.
@@ -657,6 +852,12 @@ impl Xcode {
     /// Local Swift package products a target uses, and target dependencies.
     pub(super) fn references(&self, b: &mut Builder, swiftpm: &SwiftPm) {
         for project in &self.projects {
+            // A project whose context the cap refused has no targets (`targets`
+            // skipped it), and nothing may occur in a context that isn't declared.
+            let context = xcode_context(&project.path);
+            if !b.out.contexts.iter().any(|c| c.id == context) {
+                continue;
+            }
             let root = project.plist["rootObject"].as_str().unwrap_or("");
             let local: BTreeMap<&str, Vec<u8>> =
                 Project::list(&project.object(root)["packageReferences"])
@@ -686,11 +887,71 @@ impl Xcode {
                         .or_insert(Some(dir));
                 }
             }
+            // SM23: remote packages, keyed by URL.
+            let mut remote: BTreeMap<&str, String> = BTreeMap::new();
+            for reference_id in Project::list(&project.object(root)["packageReferences"]) {
+                let reference = project.object(reference_id);
+                if reference["isa"] != "XCRemoteSwiftPackageReference" {
+                    continue;
+                }
+                let Some(url) = reference["repositoryURL"].as_str() else {
+                    continue;
+                };
+                let id = record_id(
+                    "xcode",
+                    format!("package:{}", b64(remote_key(url).as_bytes())),
+                );
+                let existed = b.entity_ids.contains(&id);
+                if !b.entity(
+                    "xcode",
+                    id.clone(),
+                    EntityKind::ExternalEndpoint,
+                    remote_name(url),
+                    Vec::new(),
+                    project.cite(reference_id),
+                    None,
+                    None,
+                ) {
+                    continue;
+                }
+                if !existed {
+                    b.detail(
+                        &id,
+                        &format!("Swift package · {}", requirement(&reference["requirement"])),
+                    );
+                    let shown = text(url, 256, "");
+                    if !shown.is_empty() {
+                        b.update(&id, |e| e.reference = Some(shown));
+                    }
+                }
+                // In the views of the projects that use it, not every context's.
+                b.occurrence(&id, &xcode_context(&project.path));
+                remote.insert(reference_id, id);
+            }
             for target_id in project.targets() {
                 let source = xcode_target(&project.path, target_id);
                 let target = project.object(target_id);
                 for dependency_id in Project::unique(&target["packageProductDependencies"]) {
                     let dependency = project.object(dependency_id);
+                    if let Some(package) =
+                        dependency["package"].as_str().and_then(|p| remote.get(p))
+                    {
+                        let product = dependency["productName"].as_str().unwrap_or("product");
+                        b.relation_with(
+                            "xcode",
+                            Family::References,
+                            &source,
+                            package,
+                            vec![(project.cite(dependency_id), None)],
+                            super::packages::Placement {
+                                context: None,
+                                label: Some(text(product, 256, "product")),
+                                protocol: None,
+                            },
+                            Vec::new(),
+                        );
+                        continue;
+                    }
                     let dir = match dependency["package"].as_str() {
                         Some(package) => local.get(package),
                         None => dependency["productName"]
@@ -729,4 +990,130 @@ impl Xcode {
             }
         }
     }
+}
+
+#[cfg(test)]
+mod remote_tests {
+    use super::*;
+
+    #[test]
+    fn remote_packages_have_an_identity_a_name_and_a_requirement_in_words() {
+        assert_eq!(
+            package_identity("https://github.com/example/Charts.git"),
+            "charts"
+        );
+        assert_eq!(
+            package_identity("https://github.com/example/swift-collections/"),
+            "swift-collections"
+        );
+        assert_eq!(
+            remote_name("https://github.com/getsentry/sentry-cocoa"),
+            "sentry-cocoa"
+        );
+        // A token in the URL never reaches the identifier.
+        let key = remote_key("https://user:ghp_SECRETTOKEN123@github.com/org/Charts.git");
+        assert!(!key.contains("SECRETTOKEN"), "{key}");
+        let words = |v: serde_json::Value| requirement(&v);
+        assert_eq!(
+            words(serde_json::json!({"kind": "exactVersion", "version": "2.14.2"})),
+            "exactly 2.14.2"
+        );
+        assert_eq!(
+            words(serde_json::json!({"kind": "upToNextMajorVersion", "minimumVersion": "1.0.0"})),
+            "up to next major from 1.0.0"
+        );
+        assert_eq!(
+            words(
+                serde_json::json!({"kind": "versionRange", "minimumVersion": "1.0.0", "maximumVersion": "2.0.0"})
+            ),
+            "from 1.0.0 to before 2.0.0"
+        );
+        assert_eq!(
+            words(serde_json::json!({"kind": "branch", "branch": "main"})),
+            "branch main"
+        );
+        assert_eq!(
+            words(serde_json::json!({"kind": "somethingNew"})),
+            "version not read"
+        );
+    }
+}
+
+#[cfg(test)]
+mod context_cap_tests {
+    use super::*;
+    use crate::architecture::inventory::{Entry, Inventory, Kind, Stats};
+
+    #[test]
+    fn a_project_whose_context_the_cap_refused_declares_no_remote_packages() {
+        let path = b"Demo/Demo.xcodeproj/project.pbxproj".to_vec();
+        let inventory = Inventory {
+            entries: vec![Entry {
+                path: path.clone(),
+                kind: Kind::Regular {
+                    digest: [0; 32],
+                    size: PBX.len() as u64,
+                    executable: false,
+                    oversized: false,
+                },
+            }],
+            kept: [(path, PBX.as_bytes().to_vec())].into_iter().collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+            peripheral: Default::default(),
+            attributes_unread: false,
+        };
+        let budget = super::super::packages::Budget {
+            entities: 40_000,
+            relations: 80_000,
+            bytes: 32 * 1024 * 1024,
+        };
+        for full in [false, true] {
+            let mut b = Builder::new(&inventory, budget);
+            if full {
+                // Earlier adapters (npm, Python, Cargo) have used every context.
+                for i in 0..super::super::packages::MAX_DECLARED_CONTEXTS {
+                    b.context(
+                        "npm",
+                        Context {
+                            id: record_id("npm", format!("ws:{i}")),
+                            kind: ContextKind::Npm,
+                            name: format!("w{i}"),
+                            adapter: "npm".into(),
+                            inputs: Vec::new(),
+                            is_default: false,
+                            profiles: Vec::new(),
+                            parent_id: None,
+                            instantiated_by: None,
+                        },
+                    );
+                }
+            }
+            let swiftpm = SwiftPm::read(&mut b);
+            let xcode = Xcode::read(&mut b);
+            xcode.targets(&mut b);
+            xcode.references(&mut b, &swiftpm);
+            let remote = b
+                .out
+                .entities
+                .iter()
+                .any(|e| e.kind == EntityKind::ExternalEndpoint);
+            let contexts: std::collections::BTreeSet<&str> =
+                b.out.contexts.iter().map(|c| c.id.as_str()).collect();
+            assert!(
+                b.out
+                    .occurrences
+                    .iter()
+                    .all(|o| contexts.contains(o.context_id.as_str())),
+                "every occurrence is in a declared context"
+            );
+            assert_eq!(
+                remote, !full,
+                "the remote package exists only with its project's context"
+            );
+        }
+    }
+
+    const PBX: &str = "// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion = 77;\n\tobjects = {\n\n/* Begin PBXFileSystemSynchronizedRootGroup section */\n\t\tAA0000000000000000000002 /* App */ = {\n\t\t\tisa = PBXFileSystemSynchronizedRootGroup;\n\t\t\tpath = App;\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXFileSystemSynchronizedRootGroup section */\n\n/* Begin PBXGroup section */\n\t\tAA0000000000000000000001 = {\n\t\t\tisa = PBXGroup;\n\t\t\tchildren = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tsourceTree = \"<group>\";\n\t\t};\n/* End PBXGroup section */\n\n/* Begin PBXNativeTarget section */\n\t\tAA0000000000000000000010 /* App */ = {\n\t\t\tisa = PBXNativeTarget;\n\t\t\tbuildPhases = (\n\t\t\t);\n\t\t\tdependencies = (\n\t\t\t);\n\t\t\tfileSystemSynchronizedGroups = (\n\t\t\t\tAA0000000000000000000002 /* App */,\n\t\t\t);\n\t\t\tname = App;\n\t\t\tpackageProductDependencies = (\n\t\t\t\tAA0000000000000000000031 /* Sparkline */,\n\t\t\t);\n\t\t\tproductName = App;\n\t\t\tproductType = \"com.apple.product-type.application\";\n\t\t};\n/* End PBXNativeTarget section */\n\n/* Begin PBXProject section */\n\t\tAA0000000000000000000020 /* Project object */ = {\n\t\t\tisa = PBXProject;\n\t\t\tmainGroup = AA0000000000000000000001;\n\t\t\tpackageReferences = (\n\t\t\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */,\n\t\t\t);\n\t\t\tprojectDirPath = \"\";\n\t\t\tprojectRoot = \"\";\n\t\t\ttargets = (\n\t\t\t\tAA0000000000000000000010 /* App */,\n\t\t\t);\n\t\t};\n/* End PBXProject section */\n\n/* Begin XCRemoteSwiftPackageReference section */\n\t\tAA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */ = {\n\t\t\tisa = XCRemoteSwiftPackageReference;\n\t\t\trepositoryURL = \"https://github.com/example/Sparkline\";\n\t\t\trequirement = {\n\t\t\t\tkind = upToNextMajorVersion;\n\t\t\t\tminimumVersion = 2.0.0;\n\t\t\t};\n\t\t};\n/* End XCRemoteSwiftPackageReference section */\n\n/* Begin XCSwiftPackageProductDependency section */\n\t\tAA0000000000000000000031 /* Sparkline */ = {\n\t\t\tisa = XCSwiftPackageProductDependency;\n\t\t\tpackage = AA0000000000000000000030 /* XCRemoteSwiftPackageReference \"Sparkline\" */;\n\t\t\tproductName = Sparkline;\n\t\t};\n/* End XCSwiftPackageProductDependency section */\n\t};\n\trootObject = AA0000000000000000000020 /* Project object */;\n}\n";
 }

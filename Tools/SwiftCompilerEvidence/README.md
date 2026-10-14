@@ -13,7 +13,9 @@ Tools/SwiftCompilerEvidence/.build/debug/atlas-swift-evidence \
   > /path/outside/the/repository/compiler-evidence.json
 ```
 
-Keep the export outside the repository: adding a nonignored export changes the inventory fingerprint and makes that export stale. In Atlas, select an area, open **Edit areas and membership…**, then **Attach export…**. Choose only an artifact whose provenance you trust. **Remove** clears the attachment; resetting grouping preserves it.
+Keep the export outside the repository: adding a nonignored export changes the inventory fingerprint and makes that export stale.
+
+**Retired in the app (SM23):** Atlas no longer offers an Attach export control. Exports fed only the legacy area graph, which no view draws; the systems map's Swift references (`swift_references`) are syntax evidence. The runtime still accepts the `swift_semantic` configuration edit, and attachments made earlier are left untouched. This tool and its test remain for that path.
 
 The exporter reads Git's tracked/nonignored inventory through descriptor-relative regular-file reads. Symlinks, special files, invalid UTF-8 paths and exceeded limits fail explicitly. It requires compiler occurrence timestamps to be at least as recent as every inventoried file's modification/change time. This intentionally rejects some otherwise usable indexes. Files changed during export fail the final content/HEAD/metadata comparison.
 

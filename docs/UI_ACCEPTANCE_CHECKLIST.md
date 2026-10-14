@@ -105,8 +105,11 @@ agents fix it and run the code checks, and you recheck.
   cover cards. A failing project still shows its Retry.
 - [ ] **Navigator:** expanding a project lists its systems, and choosing one
   focuses it.
-- [ ] **Compiler evidence:** attach and remove a Swift compiler export from
-  the ⓘ popover.
+- [ ] **Swift apps** ([SM23](SM23_SWIFT_REFERENCES_HANDOFF.md)): pixel-pane's
+  overview shows its outside packages (Sentry, Sparkle, SwiftTerm,
+  TelemetryDeck's SwiftSDK). Opening the app goes straight to its folders,
+  with "uses" arrows between them. The ⓘ popover no longer has a
+  compiler-evidence control.
 - [ ] **Large repository:** the "Partial map" line shows, and says why (files
   over 1 MiB, named, or past the 25 MiB in all). Pan and zoom stay smooth, and
   Atlas's CPU use is low at idle. ([SM21](SM21_PARTIAL_MAP_HANDOFF.md))

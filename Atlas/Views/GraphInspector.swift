@@ -64,8 +64,6 @@ struct GraphInspector: View {
                         Divider()
                         DisclosureGroup("Analysis coverage") {
                             GraphCoverageContent(graph: graph)
-                            Divider()
-                            CompilerEvidenceControl(projectID: projectID)
                         }
                     }
                 }.font(.system(size: 12)).padding(16).frame(maxWidth: .infinity, alignment: .leading)
@@ -313,78 +311,5 @@ struct GraphCoverageContent: View {
                 }
             }
         }.font(.system(size: 12)).frame(maxWidth: .infinity, alignment: .leading)
-    }
-}
-
-/// G10-C: attaches or removes an imported Swift compiler-evidence export. Kept when
-/// the area editor was removed (SM13); it uses the graph configuration methods'
-/// `swift_semantic` edit only.
-struct CompilerEvidenceControl: View {
-    @EnvironmentObject private var store: AtlasStore
-    let projectID: String
-    @State private var available = false
-    @State private var revision: String?
-    @State private var attached = false
-    @State private var busy = false
-    @State private var error: String?
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("Swift compiler evidence").fontWeight(.semibold)
-            if available {
-                Text(attached ? "Export attached. Coverage shows whether it is current or stale." : "Optional: attach an export from an existing build.")
-                    .foregroundStyle(AtlasTheme.muted)
-                HStack {
-                    Button("Attach export…") { attach() }
-                    if attached { Button("Remove") { save(.null) } }
-                }.disabled(busy || revision == nil)
-            } else {
-                Text("This copy of Atlas can’t import compiler evidence.").foregroundStyle(AtlasTheme.muted)
-            }
-            if let error { Text(error).foregroundStyle(AtlasTheme.amber) }
-        }
-        .task(id: projectID) { await load() }
-    }
-
-    private func load() async {
-        guard let client = store.client else { return }
-        available = await client.supportsCompilerEvidenceImport()
-        guard available else { return }
-        do {
-            let value = try await client.request("project.graph.configuration", params: .object(["id": .string(projectID)]))
-            revision = value["revision"].string
-            if case .null = value["swift_semantic"] { attached = false } else { attached = true }
-            error = nil
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private func attach() {
-        let panel = NSOpenPanel(); panel.allowedContentTypes = [.json]; panel.allowsMultipleSelection = false
-        panel.message = "Choose an Atlas IndexStoreDB export from an existing compiler build. Only attach evidence from a source you trust."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do {
-            let descriptor = Darwin.open(url.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
-            guard descriptor >= 0 else { throw RuntimeFailure("Choose a readable regular compiler export.") }
-            let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true); defer { try? file.close() }
-            var metadata = stat()
-            guard fstat(descriptor, &metadata) == 0, metadata.st_mode & S_IFMT == S_IFREG else { throw RuntimeFailure("Compiler export must be a regular file.") }
-            let data = try file.read(upToCount: 56 * 1024 + 1) ?? Data()
-            guard data.count <= 56 * 1024 else { throw RuntimeFailure("Compiler evidence export exceeds 56 KiB.") }
-            save(try JSONDecoder().decode(JSONValue.self, from: data))
-        } catch { self.error = error.localizedDescription }
-    }
-
-    private func save(_ snapshot: JSONValue) {
-        guard !busy, let revision, let client = store.client else { return }
-        busy = true
-        Task {
-            defer { busy = false }
-            do {
-                let edit: JSONValue = .object(["op": .string("swift_semantic"), "snapshot": snapshot])
-                _ = try await client.request("project.graph.configure", params: .object(["id": .string(projectID), "expected_revision": .string(revision), "edit": edit]))
-                store.inspections.refreshGraph(projectID: projectID)
-                await load()
-            } catch { self.error = error.localizedDescription; await load() }
-        }
     }
 }

@@ -20,6 +20,7 @@ import Testing
 @Test func coverageUsesNamesPeopleRecognize() {
     #expect(ArchitectureCoverageText.analyzer("web_imports") == "JavaScript and TypeScript imports")
     #expect(ArchitectureCoverageText.analyzer("python_imports") == "Python imports")
+    #expect(ArchitectureCoverageText.analyzer("swift_references") == "Swift type references")
     #expect(ArchitectureCoverageText.analyzer("go_grpc") == "Go gRPC calls")
     #expect(ArchitectureCoverageText.analyzer("future_adapter") == "future_adapter")
     #expect(ArchitectureCoverageText.status(.supported) == "no gaps found" && ArchitectureCoverageText.status(.unsupported) == "not analyzed")
