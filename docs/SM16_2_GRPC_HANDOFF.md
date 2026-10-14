@@ -62,14 +62,16 @@ Model: Claude Opus 5.5 / xhigh (session metadata), matching the plan's Opus
 
 ## Checks
 
-- Rust 300 (after the repairs), including the helper-summary test (near misses not summarized).
+- Rust 300 (after the repairs), including the helper-summary test (near
+  misses not summarized) and the write, nesting and scaling guards.
 - Oracles at SM16.2: 23 pass, 1 skipped. Citations: 24 cases OK.
 - The Swift validator accepts 46/46 dumps. The FastAPI and Atlas outputs are
   unchanged.
 - Core 209: the Boutique test now checks the 5 drawn calls with their labels,
   on the refreshed fixture.
 - The projection check (852 files).
-- Live suites: worker, protocol, determinism and refresh pass. Task context passes, with its opt-in pre-SM12 migration test skipped.
+- Live suites at `877ef83`: worker, protocol, determinism and refresh pass.
+  Task context passes, with its opt-in pre-SM12 migration test skipped.
 
 ## Limits
 
@@ -81,6 +83,12 @@ Model: Claude Opus 5.5 / xhigh (session metadata), matching the plan's Opus
   read.
 - **Two helper forms.** No other helper shapes, wrappers or interface-typed
   connections are followed.
+- **Conservative by name.** A field is withheld when any name it is read
+  through is reassigned anywhere in the package, or when any struct holding
+  it is replaced.
+- **Reflection elsewhere is not seen.** Another package's decoder filling the
+  same struct (`json.Unmarshal`) is not detected. It matters only when the
+  same field is also set with `mustMapEnv`.
 
 ## Review
 
@@ -199,4 +207,20 @@ claim no call. Two more issues, now repaired:
 - Online Boutique byte-identical.
 - The worker suite.
 
-CONFIRMATION_PENDING
+**Confirmation round 3** (`877ef83`, fresh release build): **PASS**, with
+no remaining blockers or majors.
+
+| Probe | Result |
+| --- | --- |
+| 3,000 fields × 3,000 `z = o` | 24 MB peak, 0.3 s (was 1.8 GB) |
+| 12,000 fields × 30,000 `z = o` | 69 MB peak, 0.4 s (projected about 70 GB before) |
+| `c := clients{}`, then `c = fresh()` | no call |
+| The same without the reassignment (control) | still calls `demo.Echo` |
+| 10,000 local clients in one function | 0.4 s, linear |
+
+In both memory cases the base call still resolves. The reviewer noted the
+approach is conservative: a name reassigned anywhere in the package withholds
+calls through every field selected via that name. Online Boutique loses no
+true call.
+
+**Integrated:** merge `MERGE_SM16_2`.
