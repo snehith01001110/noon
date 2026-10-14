@@ -72,10 +72,11 @@ public struct ArchitectureProfileLimits: Sendable, Equatable {
 
     init?(_ value: JSONValue) {
         guard case .number(let files) = value["max_files"], case .number(let file) = value["max_kept_file_bytes"],
-              case .number(let total) = value["max_kept_bytes"], files >= 0, file >= 0, total >= 0 else { return nil }
-        maxFiles = Int(files)
-        maxFileBytes = Int(file)
-        maxBytes = Int(total)
+              case .number(let total) = value["max_kept_bytes"], let files = Int(exactly: files),
+              let file = Int(exactly: file), let total = Int(exactly: total), files >= 0, file >= 0, total >= 0 else { return nil }
+        maxFiles = files
+        maxFileBytes = file
+        maxBytes = total
     }
 }
 
@@ -102,9 +103,10 @@ public struct ArchitectureRunCost: Sendable, Equatable {
 
     public init?(_ value: JSONValue) {
         guard case .number(let ms) = value["milliseconds"], case .number(let peak) = value["peak_memory_bytes"],
-              let profile = value["profile"].string, ms >= 0, peak >= 0 else { return nil }
-        milliseconds = Int(ms)
-        peakMemoryBytes = Int(peak)
+              let profile = value["profile"].string, let ms = Int(exactly: ms), let peak = Int(exactly: peak),
+              ms >= 0, peak >= 0 else { return nil }
+        milliseconds = ms
+        peakMemoryBytes = peak
         self.profile = profile
     }
 }

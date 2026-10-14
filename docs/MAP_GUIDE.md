@@ -68,10 +68,11 @@ Symbolic links are never followed, and only the repository's own ignore rules
 apply. Your global Git excludes don't hide files from the map.
 
 **How fast:** on an Apple Silicon Mac, maps of typical repositories appear in
-under a second. A 7,700-file monorepo takes about 3 seconds, and a
-31,000-file repository about 7, both read completely. The map updates by
-itself a few seconds after files change, and Atlas stays responsive while it
-works.
+under a second. A 7,700-file monorepo is read completely in about 3 to 5
+seconds. A 31,000-file repository (Kubernetes) takes about 7 to 11 seconds,
+with one test file over 1 MiB left unread, so its map says "Partial map" and
+names it; Read everything reads it too. The map updates by itself a few
+seconds after files change, and Atlas stays responsive while it works.
 
 **Read everything:** a per-project choice in Map coverage (ⓘ). It reads up to
 250,000 files and 512 MiB of text. Large projects then take longer to map and

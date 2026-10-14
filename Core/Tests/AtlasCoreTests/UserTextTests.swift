@@ -28,9 +28,11 @@ import Testing
     let settings = ArchitectureSettings(.object(["read_everything": .bool(false), "limits": .object([
         "default": .object(["max_files": .number(50_000), "max_kept_file_bytes": .number(1_048_576), "max_kept_bytes": .number(67_108_864)]),
         "everything": .object(["max_files": .number(250_000), "max_kept_file_bytes": .number(8_388_608), "max_kept_bytes": .number(268_435_456)])])]))!
-    #expect(ArchitectureCoverageText.readEverythingDetail(settings) == "Reads up to 256 MB of text in files up to 8 MB, instead of 64 MB in files up to 1 MB. Large projects then take longer to map and use more memory.")
+    #expect(ArchitectureCoverageText.readEverythingDetail(settings) == "Maps up to 250,000 files and reads up to 256 MB of text in files up to 8 MB, instead of 50,000 files and 64 MB in files up to 1 MB. Large projects then take longer to map and use more memory.")
     let cost = ArchitectureRunCost(.object(["milliseconds": .number(4_250), "peak_memory_bytes": .number(83_886_080), "profile": .string("everything")]))!
-    #expect(ArchitectureCoverageText.lastRun(cost) == "Last map: 4.2 s, 80 MB of memory, reading everything")
+    #expect(ArchitectureCoverageText.lastRun(cost) == "Last full map: 4.2 s, 80 MB of memory, reading everything")
+    // A damaged record is left out rather than trapping.
+    #expect(ArchitectureRunCost(.object(["milliseconds": .number(1e300), "peak_memory_bytes": .number(1), "profile": .string("default")])) == nil)
     // An older runtime reports neither.
     #expect(ArchitectureSettings(.object([:])) == nil)
     #expect(ArchitectureCoverageText.analyzer("future_adapter") == "future_adapter")

@@ -182,6 +182,16 @@ const SETTINGS: &str = "settings.json";
 /// The last full map's run cost and profile (SM27).
 const LAST_RUN: &str = "last_run.json";
 
+/// The last full map's run, as `last_run.json` holds it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct LastRun {
+    generation: u64,
+    profile: String,
+    milliseconds: u64,
+    peak_memory_bytes: u64,
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct Settings {
     /// Read with the `everything` profile instead of the default.
@@ -388,8 +398,11 @@ impl Jobs {
         }
         // SM27: the project's settings, and the last full map's run cost.
         reply["settings"] = settings_reply(&self.data, project_id);
-        if let Some(last) = read_project_file(&self.data, project_id, LAST_RUN) {
-            reply["last_run"] = last;
+        // Only a well-formed record: a damaged file is left out.
+        if let Some(last) = read_project_file(&self.data, project_id, LAST_RUN)
+            .and_then(|v| serde_json::from_value::<LastRun>(v).ok())
+        {
+            reply["last_run"] = json!(last);
         }
         reply
     }
@@ -411,16 +424,20 @@ impl Jobs {
             let next = Settings {
                 read_everything: enabled,
             };
-            write_project_file(&self.data, project_id, SETTINGS, &json!(next))?;
+            // The repository's copy first, then the project's: once the project's is
+            // saved, the call succeeds; a refresh that can't start shows in the job.
             let remembered = files::private_directory(&repository_settings(&self.data))?;
             files::write_plain(
                 &remembered,
                 &repository_key(root),
                 serde_json::to_string(&next)?.as_bytes(),
             )?;
+            write_project_file(&self.data, project_id, SETTINGS, &json!(next))?;
             let target = self.projects.get(project_id).and_then(|p| p.target.clone());
             if let Some(target) = target {
-                self.refresh(target)?;
+                if let Err(error) = self.refresh(target) {
+                    eprintln!("architecture refresh after a settings change failed: {error}");
+                }
             }
         }
         Ok(settings_reply(&self.data, project_id))

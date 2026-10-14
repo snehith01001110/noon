@@ -112,14 +112,14 @@ extension ArchitectureCoverageText {
     /// figures; nil when a runtime doesn't report them.
     public static func readEverythingDetail(_ settings: ArchitectureSettings) -> String? {
         guard let usual = settings.defaultLimits, let all = settings.everythingLimits else { return nil }
-        return "Reads up to \(size(all.maxBytes)) of text in files up to \(size(all.maxFileBytes)), instead of \(size(usual.maxBytes)) in files up to \(size(usual.maxFileBytes)). Large projects then take longer to map and use more memory."
+        return "Maps up to \(ArchitectureMapStatus.grouped(all.maxFiles)) files and reads up to \(size(all.maxBytes)) of text in files up to \(size(all.maxFileBytes)), instead of \(ArchitectureMapStatus.grouped(usual.maxFiles)) files and \(size(usual.maxBytes)) in files up to \(size(usual.maxFileBytes)). Large projects then take longer to map and use more memory."
     }
 
     /// The last full map's cost (SM27): "Last map: 4.2 s, 80 MB of memory".
     public static func lastRun(_ cost: ArchitectureRunCost) -> String {
         let seconds = String(format: "%.1f", Double(cost.milliseconds) / 1000)
         let everything = cost.profile == "everything" ? ", reading everything" : ""
-        return "Last map: \(seconds) s, \(size(cost.peakMemoryBytes)) of memory\(everything)"
+        return "Last full map: \(seconds) s, \(size(cost.peakMemoryBytes)) of memory\(everything)"
     }
 
     /// A deployment or build context's kind, as the map's context menu names it.

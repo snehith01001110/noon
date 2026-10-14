@@ -261,7 +261,12 @@ struct Listing {
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
 
 /// The longest listing record accepted: a stage record's fields and a path.
-const RECORD_LIMIT: usize = 64 * 1024;
+/// The longest listing record accepted: a stage record's fields and a path
+/// (the index's paths are refused past 4,096 bytes anyway).
+const RECORD_LIMIT: usize = 8 * 1024;
+/// Bytes of deleted paths held while listing: deletions alone never make a
+/// repository too large to map (SM27 review).
+const MAX_DELETED_BYTES: usize = 64 * 1024 * 1024;
 /// Time for one listing; the worker's deadline bounds them all.
 const LISTING_SECONDS: u64 = 60;
 
@@ -278,6 +283,7 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
     };
     let too_many = || -> anyhow::Error { TooManyFiles(limits.max_files).into() };
     let mut deleted: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut deleted_bytes = 0usize;
     let complete = git.records(
         &[
             NO_EXCLUDES[0],
@@ -291,9 +297,10 @@ fn list(git: &GitReader, limits: Limits) -> Result<Listing> {
         LISTING_SECONDS,
         &mut |path| {
             if !path.is_empty() {
+                deleted_bytes += path.len();
                 deleted.insert(path.to_vec());
             }
-            deleted.len() <= limits.max_files
+            deleted_bytes <= MAX_DELETED_BYTES
         },
     )?;
     if !complete {

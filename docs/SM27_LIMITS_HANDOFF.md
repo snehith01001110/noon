@@ -68,9 +68,9 @@ would cost.
 The table is in [MAP_SUPPORT_MATRIX.md](MAP_SUPPORT_MATRIX.md) ("Size
 limits"); the reports are under `build/SM27/`. In short:
 - **The default** (1 MiB per file, 256 MiB in all, 50,000 files) reads
-  cal.com and Kubernetes completely: cal.com in 3.4–5.3 s at 170 MiB,
-  Kubernetes in 7.2–11.2 s at 358 MiB. Before, they left 1,429 and 16,390 of
-  their own files unread.
+  cal.com completely, in 3.4–5.3 s at 170 MiB. Kubernetes takes 7.2–11.2 s
+  at 358 MiB, with only one test file over 1 MiB unread (Read everything reads
+  it). Before, they left 1,429 and 16,390 of their own files unread.
 - **The slowest default** is a synthetic repository at both caps (50,000
   files, 277 MiB of text): 14.7 s and 383 MiB.
 - **Read everything** (8 MiB, 512 MiB, 250,000 files) maps the Linux kernel
@@ -103,9 +103,43 @@ Logs: `build/SM27/checks.log` and `build/SM27/stack.log`.
 - **The streamed listing:** it keeps `index_sha256` byte-identical (the
   determinism suite and the preserved upgrade data pass).
 
+## Review
+
+A light fresh review (`build/SM27/review.md`) found one major and no
+blockers.
+- **The major:** the guide, the support matrix and this handoff said
+  Kubernetes is read completely at the new default. One test file over 1 MiB
+  is still unread, so its map says "Partial map", and the times quoted were
+  the low end. The texts now say so, with the measured ranges.
+- **Confirmed sound:**
+  - the streamed listing: a byte-identical digest; records across chunks;
+    early stop with no Git left running; every error path;
+  - persistence, including symlinked paths and malformed files;
+  - the cost units;
+  - profile separation;
+  - Swift with older runtimes.
+
+Its minor notes, applied:
+- **Deleted files** no longer count toward the file limit; their paths are
+  bounded at 64 MiB. Listing records are capped at 8 KiB.
+- **`read_plain`** opens with `O_NONBLOCK` and reads only regular files, so a
+  FIFO can't block.
+- **`last_run`** is decoded to its typed shape in the runtime (a damaged file
+  is left out). Swift uses `Int(exactly:)`, with a test.
+- **The setter** writes the repository's copy, then the project's. After
+  that the call succeeds, and a refresh that can't start shows in the job.
+- **The checkbox text** names the file limits (50,000 → 250,000), and the
+  cost line reads "Last full map".
+- **PROTOCOL** says the larger of the worker's and its largest Git child's
+  peak, and the stale 25 MiB passages are updated.
+
+Left as noted:
+- **The deadline:** it stays 120 s for both settings. The case at both of
+  Read everything's caps at once (250,000 files and 512 MiB) isn't measured,
+  and is estimated at about 55–60 s.
+
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance (pending):**
   - the checkbox and its texts in Map coverage;
   - a re-map after turning it on;

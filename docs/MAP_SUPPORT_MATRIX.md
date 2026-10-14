@@ -40,8 +40,10 @@ and warm runs take as long as cold ones (well within the targets below).
 
 ## Measured
 
-Worker times are the time until each map tier is published; peak memory is the
-worker's maximum resident size. Cold and warm runs agree within 5%.
+Measured at SM17, under the earlier 25 MiB text limit; "Size limits" below
+has the current limits' figures. Worker times are the time until each map
+tier is published; peak memory is the worker's maximum resident size. Cold
+and warm runs agree within 5%.
 
 | Repository | Files | Read | Not read (of which the map uses) | Structure | Full map | Peak memory | Systems / connections |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -114,10 +116,11 @@ during part of the runs, so treat the times as upper figures.
   hashed) more than with the text read. Linux takes 15–17 s at every budget.
 - **Memory:** it grows with the text read, about 1.1 bytes per byte, on top
   of about 3 KiB per file.
-- **The default:** it maps typical large repositories completely, within the
-  plan's 10 s and 512 MiB when the machine is otherwise idle. The synthetic
-  case at both caps (50,000 files and 256 MiB) is the slowest default, at
-  about 15 s.
+- **The default:** it reads cal.com completely. Kubernetes is complete
+  except one test file over 1 MiB ("Partial map" names it; Read everything
+  reads it). Both stay within the plan's 512 MiB, and cal.com within its 10 s.
+  Kubernetes takes 7–11 s depending on load. The synthetic case at both caps
+  (50,000 files and 256 MiB) is the slowest default, at about 15 s.
 - **Read everything:** it is opt-in, and Map coverage shows each map's time
   and memory. It stays within the 120 s deadline at its own caps.
 
@@ -127,12 +130,14 @@ Checked against the real partial and failed states of the runs above:
 
 - **Over the text budget** (SM21 wording): when unread files include the
   project's own code, the status line names the cause.
-  - **cal.com:** "Partial map: 1429 files weren't read because the analysis
-    reads at most 25 MiB in all. See Map coverage (ⓘ)."
-  - **Kubernetes:** "1 file over 1 MiB wasn't read
-    (pkg/apis/core/validation/validation_test.go). 16389 files weren't read
-    because the analysis reads at most 25 MiB in all." Its
-    `linguist-generated` files no longer count.
+  - **Kubernetes, at the SM27 default:** "Partial map: 1 file over 1 MiB
+    wasn't read (pkg/apis/core/validation/validation_test.go). See Map
+    coverage (ⓘ)." Read everything reads it too. Its `linguist-generated`
+    files don't count.
+  - **The total, in words:** "N files weren't read because the analysis
+    reads at most 256 MiB in all." At the old 25 MiB limit, cal.com left
+    1,429 files unread and Kubernetes 16,389; the SM27 default reads cal.com
+    completely.
   - **Coverage** lists up to 16 of the unread files, counts the other unread
     files separately, and states the reading rule once.
   - **Atlas:** its one vendored 1.5 MiB `elk.bundled.js` no longer makes it

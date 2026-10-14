@@ -877,9 +877,10 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   index can name such paths.
 - **Streaming (SM27):** each listing (`--deleted`, `--stage`, `--others`) is
   parsed as Git prints it and stops as soon as it names more files than the
-  profile admits, so no listing is held whole and its length is no limit. The
-  index digest is the SHA-256 of the full `--stage` output, computed as it
-  streams.
+  profile admits, so no listing is held whole and its length is no limit.
+  Deleted files don't count toward the limit (their paths are bounded at 64
+  MiB), and a record over 8 KiB fails the run. The index digest is the
+  SHA-256 of the full `--stage` output, computed as it streams.
 - **Admission:** at most the profile's file limit (50,000 by default). Links
   are classified, never followed:
   symlinks keep their target bytes, and gitlinks and untracked nested
@@ -917,8 +918,8 @@ included.
 - **Status line:** at most one per tier, structure first, under 16 KiB:
   `{tier, status, output?, sha256?, head?, index_sha256?, stats?, run?}`.
   The full tier's line carries `run` (SM27): `{milliseconds,
-  peak_memory_bytes}`, the worker's time since it started and the peak
-  resident memory of the worker and its Git children.
+  peak_memory_bytes}`, the worker's time since it started and the larger of
+  the worker's peak resident memory and its largest Git child's.
   - `status` is `ok` (with every field), or `repository_changing` or
     `too_many_files` (with no other field).
   - The structure tier holds the repository entity, inventory coverage notes
@@ -1781,7 +1782,7 @@ and static local resolution" above) in an architecture mode.
 - **Inventory:** contents are kept in this order: declarations first (now also
   every `tsconfig*`/`jsconfig*` JSON), then source code (web sources and JSON,
   Python, Swift, Rust, Go), then everything else. Large binaries cannot crowd
-  out sources, up to the 25 MiB total.
+  out sources, up to the profile's total (256 MiB by default since SM27).
 
 **Kubernetes, Skaffold and Kustomize (SM16.1, adapter `kubernetes`, full tier,
 deployment declarations).**

@@ -286,21 +286,25 @@ pub fn write_plain(dir: &File, name: &str, body: &[u8]) -> Result<()> {
     result
 }
 
-/// Reads a small plain file relative to `dir`, without following a link; None
-/// when it is missing, a link, or over `limit` bytes.
+/// Reads a small plain file relative to `dir`, without following a link or
+/// blocking on a FIFO; None when it is missing, not a regular file, or over
+/// `limit` bytes.
 pub fn read_plain(dir: &File, name: &str, limit: usize) -> Option<Vec<u8>> {
     let target = CString::new(name).ok()?;
     let fd = unsafe {
         libc::openat(
             dir.as_raw_fd(),
             target.as_ptr(),
-            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
         )
     };
     if fd < 0 {
         return None;
     }
     let file = unsafe { File::from_raw_fd(fd) };
+    if !file.metadata().ok()?.is_file() {
+        return None;
+    }
     let mut bytes = Vec::new();
     file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
     (bytes.len() <= limit).then_some(bytes)
