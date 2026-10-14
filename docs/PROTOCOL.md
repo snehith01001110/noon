@@ -1480,6 +1480,65 @@ and static local resolution" above) in an architecture mode.
   Python, Swift, Rust, Go), then everything else. Large binaries cannot crowd
   out sources, up to the 25 MiB total.
 
+**Kubernetes, Skaffold and Kustomize (SM16.1, adapter `kubernetes`, full tier,
+deployment declarations).**
+- **Contexts:**
+  - **`skaffold`:** one per `skaffold.yaml`/`skaffold.yml`, with its `kind:
+    Config` documents.
+  - **`kustomize`:** one per Kustomization its configs deploy (v3
+    `manifests.kustomize.paths`, v2 `deploy.kustomize.paths`).
+  - **`kubernetes`:** one per raw manifest file (`manifests.rawYaml`,
+    `deploy.kubectl.manifests`; patterns are not expanded).
+
+  Both of the latter have the Skaffold context as `parent_id`.
+- **Root Kustomizations:** a Kustomization no other Kustomization includes
+  (`resources`, `components`, `bases`) and no Skaffold config deploys is its
+  own context, with no parent. `kind: Component` files are never contexts.
+- **The default:** the first Skaffold file's first config's first manifest
+  context is `is_default: true`, so the map opens on what `skaffold run`
+  deploys. Profiles are not evaluated.
+- **The literal Kustomize subset:** a Kustomization is read only when its keys
+  are `apiVersion`, `kind`, `metadata` and `resources`, with `components`
+  absent, null or empty.
+  - `resources` are relative YAML files, or directories holding one
+    Kustomization (a base, read the same way; its file joins `inputs` after its
+    parent's).
+  - Anything else (patches, images, namespace, name prefixes, labels,
+    generators, remote or missing resources, cycles, nesting deeper than 16)
+    withholds the whole context with an `unsupported_construct` note. A file
+    beside a Kustomization is not part of it.
+- **Objects** (multi-document YAML; at most 512 files and 4,096 objects per
+  context):
+  - **Workloads:** Deployment, StatefulSet, DaemonSet, ReplicaSet, Job,
+    CronJob and Pod. Each is an entity homed in its context and named by
+    `metadata.name`.
+    - **Kind and technology:** from the catalog, when the pod's containers
+      have exactly one catalogued image (for example `redis` → `datastore`).
+      Otherwise `application`, with the image as `reference`.
+    - **Detail:** the object kind and image. When the image equals a Skaffold
+      artifact of the same file, it adds that the image is "built by Skaffold
+      from" the artifact's context directory.
+  - **Services:** a LoadBalancer or NodePort Service is an `ingress` per port,
+    named `<service>:<port>`, under the one workload its selector matches. A
+    ClusterIP Service is not an entity.
+  - **Repeats:** an object declared twice in a context keeps the first, with a
+    note.
+- **`configured_endpoint` (context-scoped):**
+  - **The address:** a container env literal `value` (init containers
+    included) that is an address: `host:port`, or a URL, where `http` means
+    port 80 and `https` 443.
+  - **The Service:** the host names a Service (`name`, `name.ns`,
+    `name.ns.svc` or `name.ns.svc.cluster.local`) in the same context and
+    namespace.
+  - **The workload:** the Service's non-empty selector matches exactly one
+    workload's pod labels in its namespace.
+  - **The port:** any port given is one of the Service's ports.
+  - **The relation:** labelled with the env name. Its proof: the env name and
+    value, the Service's name, selector and port, and the workload's labels.
+  - **Withheld, with `unresolved_destination` notes on the source workload:**
+    no such Service; no single selected workload; a port the Service lacks.
+    A relation never crosses contexts.
+
 **Process launches (SM15, adapter `process_launch`, full tier).** A `launches`
 relation needs every link of one chain in Swift source:
 1. **The lookup:** a constant binding of a literal auxiliary-executable lookup,

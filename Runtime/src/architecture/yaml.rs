@@ -178,6 +178,17 @@ impl<'t> Offsets<'t> {
 
 /// Parses the first document of `source` into a bounded tree.
 pub fn parse(source: &[u8]) -> Result<Document, Failure> {
+    stream(source, false).map(|(document, _)| document)
+}
+
+/// Every document of a stream (`---`-separated, as Kubernetes manifests are),
+/// with empty documents left out. The node, alias and depth bounds apply to the
+/// whole stream; anchors belong to their document.
+pub fn parse_all(source: &[u8]) -> Result<Vec<Node>, Failure> {
+    stream(source, true).map(|(_, all)| all)
+}
+
+fn stream(source: &[u8], all: bool) -> Result<(Document, Vec<Node>), Failure> {
     let fail = |line: usize, reason: &str| Failure {
         line,
         reason: reason.into(),
@@ -198,6 +209,7 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
     let mut root: Option<Node> = None;
     let mut duplicate_keys = Vec::new();
     let mut started = false;
+    let mut documents: Vec<Node> = Vec::new();
     loop {
         let (event, mark) = parser
             .next_token()
@@ -210,26 +222,36 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
             Event::StreamStart | Event::Nothing => None,
             Event::StreamEnd => break,
             Event::DocumentStart => {
-                if started {
-                    return Ok(Document {
-                        root,
-                        more_documents: true,
-                        duplicate_keys,
-                    });
+                if started && all {
+                    documents.extend(root.take().filter(|n| !n.is_null()));
+                    anchors.clear();
+                } else if started {
+                    return Ok((
+                        Document {
+                            root,
+                            more_documents: true,
+                            duplicate_keys,
+                        },
+                        documents,
+                    ));
                 }
                 started = true;
                 None
             }
+            Event::DocumentEnd if all => None,
             Event::DocumentEnd => {
                 // Look past the end marker for another document.
                 match parser.peek() {
                     Ok((Event::StreamEnd, _)) | Err(_) => break,
                     Ok(_) => {
-                        return Ok(Document {
-                            root,
-                            more_documents: true,
-                            duplicate_keys,
-                        })
+                        return Ok((
+                            Document {
+                                root,
+                                more_documents: true,
+                                duplicate_keys,
+                            },
+                            documents,
+                        ))
                     }
                 }
             }
@@ -398,11 +420,17 @@ pub fn parse(source: &[u8]) -> Result<Document, Failure> {
             },
         }
     }
-    Ok(Document {
-        root,
-        more_documents: false,
-        duplicate_keys,
-    })
+    if all {
+        documents.extend(root.take().filter(|n| !n.is_null()));
+    }
+    Ok((
+        Document {
+            root,
+            more_documents: false,
+            duplicate_keys,
+        },
+        documents,
+    ))
 }
 
 /// Applies YAML merge keys (`<<: *anchor` or `<<: [*a, *b]`) in every mapping:
@@ -546,5 +574,19 @@ mod tests {
         assert!(root.get("b").unwrap().is_null());
         assert!(root.get("c").unwrap().is_null());
         assert!(!root.get("d").unwrap().is_null());
+    }
+
+    #[test]
+    fn every_document_of_a_stream_is_read() {
+        let source = b"a: 1\n---\nb: &x 2\nc: *x\n---\n---\nd: [1]\n";
+        let all = parse_all(source).unwrap();
+        assert_eq!(all.len(), 3);
+        assert_eq!(all[1].get("c").and_then(Node::str), Some("2"));
+        let key = &all[2].map().unwrap()[0].0;
+        assert_eq!(key.at, source.windows(2).position(|w| w == b"d:").unwrap());
+        // Anchors belong to their document.
+        assert!(parse_all(b"a: &x 1\n---\nb: *x\n").is_err());
+        // The first-document reader is unchanged.
+        assert!(parse(source).unwrap().more_documents);
     }
 }

@@ -228,13 +228,28 @@ Producers and oracles share these naming rules:
   part.
 - **Context records:** `name` and `is_default` are informational; contexts
   match by `(kind, inputs, profiles)`. `is_default` is `true` only for a
-  Compose default context, and `false` for every other kind.
+  Compose default context and for the first Skaffold config's first manifest
+  context (SM16), and `false` for every other kind.
 - **Technology:** the IDs come from the catalog
   (`Runtime/src/architecture/catalog.rs`): `postgresql` for image repository
   `postgres` (as in the shared vector), and `traefik`, `adminer`, `mailpit` and
   `redis`. A
   Compose service whose image is not in the catalog, or that has no image, has
   `technology: null`.
+- **Kubernetes (SM16):**
+  - **Contexts:** a `skaffold` context per Skaffold file. Under it, a
+    `kustomize` context per Kustomization its configs deploy, and a
+    `kubernetes` context per raw manifest. Root Kustomizations are their own
+    contexts. The first Skaffold config's first manifest context is the
+    default.
+  - **Workloads:** named by `metadata.name`, homed in their context. A
+    catalogued image gives `datastore`; anything else is an `application`.
+  - **Services:** a LoadBalancer or NodePort Service is an `ingress`
+    `<service>:<port>` under the workload it selects. Other Services are not
+    entities.
+  - **Endpoints:** a `configured_endpoint` is labelled with the env name, and
+    requires a same-context Service, one selected workload and a matching
+    port.
 - **Unresolvable addresses:** an environment value that names no same-context
   service yields no `configured_endpoint`. At most an unresolved `interface` or
   a coverage note records it (plan §3.1). A bare service name, such as one
