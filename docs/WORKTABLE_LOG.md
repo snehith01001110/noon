@@ -689,7 +689,7 @@ Release follow-up: one real live-session/restart check passed against the exact 
     complete and uncommitted, and most checks pass.
   - **Stopped:** the refresh and task-context live suites.
   - **Not done:** the review.
-- 2026-10-13 — SM16.1 implemented and integrated (merge `MERGE_SM16_1`).
+- 2026-10-13 — SM16.1 implemented and integrated (merge `fd3ea93`).
   - **Built:** Skaffold, Kustomize and Kubernetes, with the oracle written
     first.
   - **Review:** a light review (2 blockers, 4 majors) and confirmation rounds
