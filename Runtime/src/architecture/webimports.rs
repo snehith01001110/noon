@@ -137,6 +137,8 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         .collect();
     let mut analyzer =
         crate::js_index::Analyzer::for_architecture(Instant::now() + DEADLINE, FILE_TIME);
+    // Web sources over the per-file limit, which the file-budget note names (SM21).
+    let mut too_large: Vec<&[u8]> = Vec::new();
     for entry in &inventory.entries {
         let Kind::Regular { digest, size, .. } = &entry.kind else {
             continue;
@@ -150,6 +152,9 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         if source.is_none() && *size <= super::inventory::DEFAULT_LIMITS.max_kept_file_bytes {
             analyzer.observe_unread(&entry.path);
             continue;
+        }
+        if source.is_none() {
+            too_large.push(&entry.path);
         }
         let _ = analyzer.observe_cached(
             &entry.path,
@@ -256,11 +261,38 @@ pub fn declarations(inventory: &Inventory, budget: Budget, known: &[Entity]) -> 
         } else {
             diagnostic.message.clone()
         };
+        let named = diagnostic.code == "javascript_file_budget" && !too_large.is_empty();
+        let message = if named {
+            // Name the files (SM21): up to three, then how many more.
+            let shown: Vec<String> = too_large
+                .iter()
+                .take(3)
+                .map(|p| String::from_utf8_lossy(p).into_owned())
+                .collect();
+            let more = too_large.len().saturating_sub(shown.len());
+            let more = if more > 0 {
+                format!(" and {more} more")
+            } else {
+                String::new()
+            };
+            let (files, verb) = if diagnostic.count == 1 {
+                ("web source", "isn't")
+            } else {
+                ("web sources", "aren't")
+            };
+            format!(
+                "{} × {files} over 1 MiB {verb} parsed: {}{more}.",
+                diagnostic.count,
+                shown.join(", ")
+            )
+        } else {
+            format!("{} × {}", diagnostic.count, message)
+        };
         b.note(
             ADAPTER,
             &diagnostic.code,
-            format!("{} × {}", diagnostic.count, message),
-            None,
+            message,
+            named.then(|| too_large[0]),
         );
     }
     let relations = b
@@ -343,6 +375,8 @@ mod tests {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
+            attributes_unread: false,
         };
         let known = [entity("structure:repo", EntityKind::Repository, "")];
         let out = declarations(
@@ -373,7 +407,7 @@ mod tests {
             "{codes:?}"
         );
         assert!(
-            message("javascript_file_budget").starts_with("1 ×"),
+            message("javascript_file_budget") == "1 × web source over 1 MiB isn't parsed: big.ts.",
             "{codes:?}"
         );
     }

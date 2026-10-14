@@ -8,7 +8,7 @@ use super::canonical;
 use super::files;
 use super::inventory::{self, Inventory, Limits};
 use super::model::*;
-use super::text::{check_text, redact, sanitize_text};
+use super::text::{check_text, encode_path, redact, sanitize_text};
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -617,6 +617,22 @@ pub fn structure_publication(
     }
 }
 
+/// `12345` as `12,345`, for counts in notes the app shows.
+fn thousands(n: usize) -> String {
+    let digits = n.to_string();
+    let mut out = String::new();
+    for (i, c) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// Unread mapped files named in the structure coverage (SM21).
+const UNREAD_PATHS_SHOWN: usize = 16;
+
 /// Canonical bytes allowed per tier (PROTOCOL "Worker files").
 pub const PUBLICATION_BUDGET: usize = 48 * 1024 * 1024;
 
@@ -654,8 +670,9 @@ fn assemble(
         "Only the repository's own ignore rules apply; global and system excludes are not used."
             .into(),
     )];
-    let count =
-        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let count = |n: usize, one: &str, many: &str| {
+        format!("{} {}", thousands(n), if n == 1 { one } else { many })
+    };
     let excluded: Vec<String> = [
         (s.symlinks, "symbolic link", "symbolic links"),
         (
@@ -686,47 +703,109 @@ fn assemble(
             ),
         ));
     }
-    // Unread regular files (oversized ones have their own note): those whose
-    // content the map uses make it partial; the rest are counted apart.
-    let (mut unread_mapped, mut unread_other) = (0usize, 0usize);
+    // Unread regular files (SM21). Those whose content the map would use make it
+    // partial, and the note says why: over the per-file limit, or past the total.
+    // Minified, bundled, vendored and generated code and everything else are
+    // counted apart (oversized ones have their own note).
+    let (mut over_file, mut over_total, mut unread_other) = (0usize, 0usize, 0usize);
+    let mut unread: Vec<(&[u8], bool)> = Vec::new();
+    let mut first_large: Option<&[u8]> = None;
     for entry in &inventory.entries {
-        if let inventory::Kind::Regular {
-            oversized: false, ..
+        let inventory::Kind::Regular {
+            size, oversized, ..
         } = entry.kind
+        else {
+            continue;
+        };
+        if inventory.kept.contains_key(&entry.path) {
+            continue;
+        }
+        if inventory::content_is_mapped(&entry.path) && !inventory.peripheral.contains(&entry.path)
         {
-            if !inventory.kept.contains_key(&entry.path) {
-                if inventory::content_is_mapped(&entry.path) {
-                    unread_mapped += 1;
-                } else {
-                    unread_other += 1;
-                }
+            let large = oversized || size > limits.max_kept_file_bytes;
+            if large {
+                over_file += 1;
+                first_large.get_or_insert(&entry.path);
+            } else {
+                over_total += 1;
             }
+            if unread.len() < UNREAD_PATHS_SHOWN {
+                unread.push((&entry.path, large));
+            }
+        } else if !oversized {
+            unread_other += 1;
         }
     }
-    let rule = format!(
-        "The analysis reads at most {} MiB per file and {} MiB in all: build and deployment files first, then source code, then everything else, each in path order.",
+    let (per_file, in_all) = (
         limits.max_kept_file_bytes >> 20,
-        limits.max_kept_bytes >> 20
+        limits.max_kept_bytes >> 20,
     );
-    if unread_mapped > 0 {
+    let display = |path: &[u8]| String::from_utf8_lossy(path).into_owned();
+    let mut partial = Vec::new();
+    if over_file > 0 {
+        partial.push(match (over_file, first_large) {
+            (1, Some(path)) => format!(
+                "1 file over {per_file} MiB wasn't read ({}).",
+                display(path)
+            ),
+            (n, _) => format!("{} files over {per_file} MiB weren't read.", thousands(n)),
+        });
+    }
+    if over_total > 0 {
+        partial.push(format!(
+            "{} because the analysis reads at most {in_all} MiB in all.",
+            count(over_total, "file wasn't read", "files weren't read")
+        ));
+    }
+    if !partial.is_empty() {
+        // Status-line text: the app shows it after "Partial map:".
         notes.push(note(
             "analysis_budget",
-            format!(
-                "{} not analyzed, so the map is partial. {rule}",
-                count(
-                    unread_mapped,
-                    "source, manifest or YAML file is",
-                    "source, manifest or YAML files are"
-                )
+            super::packages::text(
+                &partial.join(" "),
+                512,
+                "Some source, manifest or YAML files weren't read.",
             ),
         ));
+        for (path, large) in &unread {
+            let why = if *large {
+                format!("over {per_file} MiB")
+            } else {
+                format!("past the {in_all} MiB in all")
+            };
+            notes.push(Note {
+                code: "unread_mapped_file".into(),
+                message: super::packages::text(
+                    &format!("Not read ({why}): {}", display(path)),
+                    512,
+                    "Not read.",
+                ),
+                path: Some(encode_path(path)),
+                subject_id: None,
+                evidence_ids: Vec::new(),
+            });
+        }
     }
     if unread_other > 0 {
         notes.push(note(
             "unread_other",
             format!(
-                "{} not read; the map does not use their content (images, fonts, data or lockfiles, for example). {rule}",
+                "{} not read; the map does not use their content (images, fonts, data, lockfiles, and minified, vendored or generated code, for example).",
                 count(unread_other, "other file is", "other files are")
+            ),
+        ));
+    }
+    if inventory.attributes_unread {
+        notes.push(note(
+            "attributes_unread",
+            "The repository's Git attributes couldn't be read, so code they mark as vendored or generated counts as the project's.".into(),
+        ));
+    }
+    if !partial.is_empty() || unread_other > 0 {
+        notes.push(note(
+            "analysis_limits",
+            format!(
+                "The analysis reads at most {per_file} MiB per file and {in_all} MiB in all: build and deployment files first, then source code, then everything else (minified, vendored and generated code last), each in path order."
             ),
         ));
     }
@@ -3563,6 +3642,122 @@ app.include_router(rh, prefix=h.P)
                     && r.target == entity("other_lib").id),
             "PEP 503 names match"
         );
+    }
+
+    #[test]
+    fn counts_in_notes_have_thousands_separators() {
+        let cases = [
+            (0, "0"),
+            (999, "999"),
+            (1_000, "1,000"),
+            (16_389, "16,389"),
+            (1_234_567, "1,234,567"),
+        ];
+        for (n, text) in cases {
+            assert_eq!(thousands(n), text);
+        }
+    }
+
+    #[test]
+    fn only_project_code_makes_a_map_partial_and_the_note_says_why() {
+        let (_temp, root) = fixture();
+        let lines =
+            |n: usize| "export const value = 1; // a line of ordinary source code\n".repeat(n);
+        let mib = 1024 * 1024;
+        for dir in ["vendor/lib", "gen", "assets", "src/web"] {
+            fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        // Vendored by folder, generated by the repository's attributes, minified
+        // by line length: over 1 MiB, unread, and none of them the project's code.
+        fs::write(root.join("vendor/lib/lib.js"), lines(mib * 3 / 2 / 56)).unwrap();
+        fs::write(root.join("gen/schema.ts"), lines(mib * 3 / 2 / 56)).unwrap();
+        fs::write(
+            root.join(".gitattributes"),
+            "gen/** linguist-generated\nsrc/web/keep.js -linguist-vendored\n",
+        )
+        .unwrap();
+        fs::write(root.join("assets/app.js"), "x".repeat(mib * 3 / 2)).unwrap();
+        fs::write(root.join("src/web/keep.js"), lines(10)).unwrap();
+        // A local attributes file is not the repository's own (like a global one).
+        fs::write(root.join("local-attributes"), "big.js linguist-vendored\n").unwrap();
+        git(
+            &root,
+            &[
+                "config",
+                "core.attributesFile",
+                root.join("local-attributes").to_str().unwrap(),
+            ],
+        );
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "peripheral code"]);
+        let notes = |root: &Path, limits: Limits| {
+            let inventory = capture_with(root, limits, &mut || {}).unwrap();
+            let publication = structure_publication(&input(root), &inventory, limits).unwrap();
+            validate::validate(&publication).unwrap();
+            let structure = publication
+                .coverage
+                .into_iter()
+                .find(|c| c.adapter == "structure")
+                .unwrap();
+            (inventory.peripheral, structure.notes)
+        };
+        let (peripheral, found) = notes(&root, DEFAULT_LIMITS);
+        let names: Vec<String> = peripheral
+            .iter()
+            .map(|p| String::from_utf8_lossy(p).into_owned())
+            .collect();
+        assert_eq!(
+            names,
+            ["assets/app.js", "gen/schema.ts", "vendor/lib/lib.js"]
+        );
+        assert!(
+            !found.iter().any(|n| n.code == "analysis_budget"),
+            "{found:?}"
+        );
+        let other = found.iter().find(|n| n.code == "unread_other").unwrap();
+        assert!(
+            other.message.starts_with("3 other files are not read"),
+            "{}",
+            other.message
+        );
+
+        // Project code over the per-file limit: named, with a note per file.
+        fs::write(root.join("src/web/big.js"), lines(mib * 3 / 2 / 56)).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "big source"]);
+        let (_, found) = notes(&root, DEFAULT_LIMITS);
+        let budget = found.iter().find(|n| n.code == "analysis_budget").unwrap();
+        assert_eq!(
+            budget.message,
+            "1 file over 1 MiB wasn't read (src/web/big.js)."
+        );
+        let file = found
+            .iter()
+            .find(|n| n.code == "unread_mapped_file")
+            .unwrap();
+        assert_eq!(
+            file.path.as_deref(),
+            Some(encode_path(b"src/web/big.js").as_str())
+        );
+        assert_eq!(file.message, "Not read (over 1 MiB): src/web/big.js");
+
+        // Past the total: the other cause, in the same note.
+        let limits = Limits {
+            max_kept_bytes: mib as u64,
+            ..DEFAULT_LIMITS
+        };
+        fs::write(root.join("src/web/half.js"), lines(mib * 3 / 4 / 56)).unwrap();
+        fs::write(root.join("src/web/more.js"), lines(mib * 3 / 4 / 56)).unwrap();
+        git(&root, &["add", "-A"]);
+        git(&root, &["commit", "-q", "-m", "two halves"]);
+        let (_, found) = notes(&root, limits);
+        let budget = found.iter().find(|n| n.code == "analysis_budget").unwrap();
+        assert_eq!(
+            budget.message,
+            "1 file over 1 MiB wasn't read (src/web/big.js). 1 file wasn't read because the analysis reads at most 1 MiB in all."
+        );
+        assert!(found.iter().any(|n| n.code == "unread_mapped_file"
+            && n.message == "Not read (past the 1 MiB in all): src/web/more.js"));
     }
 
     #[test]

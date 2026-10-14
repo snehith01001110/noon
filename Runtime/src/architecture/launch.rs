@@ -1370,6 +1370,8 @@ public final class Client {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
+            attributes_unread: false,
         };
         let manifest_filters =
             |i: &Inventory, dir: &[u8]| manifest_filters(i, dir, &mut BTreeMap::new());

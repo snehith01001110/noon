@@ -14,8 +14,9 @@ use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const ADAPTER: &str = "structure";
-/// 2: source groups carry file counts (SM19).
-pub const VERSION: u64 = 2;
+/// 2: source groups carry file counts (SM19). 3: the coverage names why files
+/// weren't read, and minified, vendored and generated code doesn't count (SM21).
+pub const VERSION: u64 = 3;
 /// Discovery is deterministic and bounded by input size; its wall-clock guard is
 /// not a budget here.
 const NO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);

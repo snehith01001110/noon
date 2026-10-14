@@ -27,6 +27,8 @@ pub struct GitReader {
     original_objects: bool,
     deadline: Instant,
     literal_pathspecs: bool,
+    /// `GIT_ATTR_NOSYSTEM`: attributes from the repository only.
+    repository_attributes: bool,
 }
 impl GitReader {
     pub fn until(root: &Path, deadline: Instant) -> Result<Self> {
@@ -53,6 +55,7 @@ impl GitReader {
             original_objects: false,
             deadline,
             literal_pathspecs: true,
+            repository_attributes: false,
         };
         // --no-textconv does not disable clean filters. Override all configured
         // clean/process filters as well, including required ones such as Git LFS.
@@ -268,6 +271,7 @@ impl GitReader {
             original_objects: self.original_objects,
             deadline: self.deadline,
             literal_pathspecs: false,
+            repository_attributes: false,
         };
         reader
             .execute(
@@ -284,6 +288,70 @@ impl GitReader {
                 Some(paths),
             )
             .map(|(_, output)| output)
+    }
+    /// The NUL-terminated `paths` that `linguist-vendored` or `linguist-generated`
+    /// marks (set or `true`), from the repository's own attributes only: its
+    /// `.gitattributes` files and `info/attributes`, never the global or system
+    /// file. `None` when the reply can't be read (over `limit`, or not one
+    /// record per path and attribute); Git failing to run is an error.
+    pub fn linguist_marked(
+        &self,
+        paths: Vec<u8>,
+        limit: usize,
+    ) -> Result<Option<BTreeSet<Vec<u8>>>> {
+        if paths.is_empty() {
+            return Ok(Some(BTreeSet::new()));
+        }
+        let reader = GitReader {
+            root: self.root.clone(),
+            overrides: self.overrides.clone(),
+            disabled_filters: self.disabled_filters.clone(),
+            preserve_config: self.preserve_config,
+            original_objects: self.original_objects,
+            deadline: self.deadline,
+            literal_pathspecs: self.literal_pathspecs,
+            repository_attributes: true,
+        };
+        let (output, truncated) = reader.command_with_config(
+            &[
+                "-c",
+                "core.attributesFile=/dev/null",
+                // A global `attr.tree` would read another tree's attributes.
+                "-c",
+                "attr.tree=",
+                "check-attr",
+                "-z",
+                "--stdin",
+                "linguist-vendored",
+                "linguist-generated",
+            ],
+            limit,
+            false,
+            self.preserve_config,
+            Some(paths.clone()),
+        )?;
+        let asked = paths
+            .strip_suffix(&[0])
+            .context("Incomplete attribute paths")?
+            .split(|b| *b == 0)
+            .count();
+        let fields: Vec<&[u8]> = match output.strip_suffix(&[0]) {
+            Some(body) => body.split(|b| *b == 0).collect(),
+            None => Vec::new(),
+        };
+        if truncated || fields.len() != asked * 6 {
+            return Ok(None);
+        }
+        let mut marked = BTreeSet::new();
+        for record in fields.chunks_exact(3) {
+            if record[1] != b"linguist-vendored" && record[1] != b"linguist-generated" {
+                return Ok(None);
+            }
+            if record[2] == b"set" || record[2] == b"true" {
+                marked.insert(record[0].to_vec());
+            }
+        }
+        Ok(Some(marked))
     }
     pub fn status_bytes(&self, args: &[&str], limit: usize) -> Result<(bool, Vec<u8>, bool)> {
         let (code, (bytes, truncated)) =
@@ -338,6 +406,9 @@ impl GitReader {
         // After the inherited variables are removed, so a caller cannot unset it.
         if self.literal_pathspecs {
             command.env("GIT_LITERAL_PATHSPECS", "1");
+        }
+        if self.repository_attributes {
+            command.env("GIT_ATTR_NOSYSTEM", "1");
         }
         if self.original_objects {
             command
