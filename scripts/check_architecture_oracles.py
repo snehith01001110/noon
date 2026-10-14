@@ -5,12 +5,13 @@ Shape, unique and resolving keys, protocol vocabularies, and with --corpus every
 citation against the pinned commit (read with `git show`, so the working tree
 cannot mask a stale citation). Synthetic citations are checked against files.json.
 
-Usage: python3 scripts/check_architecture_oracles.py [--corpus DIR]... [--case NAME]
+Usage: python3 scripts/check_architecture_oracles.py [--corpus DIR]... [--skip-missing] [--case NAME]
 
 --corpus may be given more than once: each case's checkout is looked up by name
 in each directory, in order (SM26: the `atlas-current` case is the Atlas
 repository itself, so its directory is the one holding this checkout). A case
-whose checkout is in none of them is checked for shape only, and listed.
+whose checkout is in none of them is an error, unless --skip-missing is given:
+it is then checked for shape only, and listed.
 """
 import base64
 import json
@@ -67,7 +68,10 @@ class Source:
             self.repo = next((d / name for d in corpus if (d / name / ".git").exists()), None)
             self.commit = oracle["corpus"]["commit"]
             if self.repo is None:
-                unchecked.append(case)
+                if SKIP_MISSING:
+                    unchecked.append(case)
+                else:
+                    error(case, f"corpus checkout {name} is missing from {', '.join(map(str, corpus))}")
 
     def read(self, raw_path):
         if self.files is not None:
@@ -259,6 +263,7 @@ def check_case(directory, corpus):
 
 
 unchecked = []
+SKIP_MISSING = "--skip-missing" in sys.argv
 
 
 def main():
@@ -275,9 +280,12 @@ def main():
         print("\n".join(errors))
         print(f"{len(errors)} problems in {len(checked)} oracle cases")
         return 1
-    print(f"{len(checked)} oracle cases OK" + (" (citations checked against the corpus)" if corpus else " (shape only; pass --corpus to check citations)"))
-    if corpus and unchecked:
-        print(f"citations not checked, no checkout in the given corpus directories: {', '.join(unchecked)}")
+    if not corpus:
+        print(f"{len(checked)} oracle cases OK (shape only; pass --corpus to check citations)")
+    elif unchecked:
+        print(f"{len(checked)} oracle cases OK (citations checked against the corpus, except {len(unchecked)} skipped without a checkout: {', '.join(unchecked)})")
+    else:
+        print(f"{len(checked)} oracle cases OK (citations checked against the corpus)")
     return 0
 
 

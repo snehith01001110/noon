@@ -517,12 +517,27 @@ fn assigned_local(node: Node, source: &[u8], bound: &str) -> Option<String> {
     }
 }
 
-/// A tuple's elements; labelled tuples are not followed.
+/// A tuple's elements (its `value` fields, so comments don't shift positions);
+/// labelled tuples are not followed.
 fn tuple_values(tuple: Node) -> Option<Vec<Node>> {
-    tuple
-        .child_by_field_name("name")
-        .is_none()
-        .then(|| children(tuple))
+    if tuple.child_by_field_name("name").is_some() {
+        return None;
+    }
+    let mut cursor = tuple.walk();
+    Some(tuple.children_by_field_name("value", &mut cursor).collect())
+}
+
+/// Enclosing levels the deferred-`let` climbs may take; deeper nesting is
+/// refused (each climb's steps are charged too).
+const MAX_LEVELS: usize = 64;
+
+/// Charges one unit of work; false once the budget is spent.
+fn spend(budget: &mut usize) -> bool {
+    if *budget == 0 {
+        return false;
+    }
+    *budget -= 1;
+    true
 }
 
 /// Every child, named or not.
@@ -538,16 +553,22 @@ fn deferred_declaration<'t>(
     from: Node<'t>,
     local: &str,
     source: &[u8],
+    budget: &mut usize,
 ) -> Option<(Node<'t>, Node<'t>)> {
     let mut child = from;
+    let mut levels = 0;
     while let Some(parent) = child.parent() {
-        if BODIES.contains(&parent.kind()) {
+        levels += 1;
+        if levels > MAX_LEVELS || !spend(budget) || BODIES.contains(&parent.kind()) {
             return None;
         }
         if parent.kind() == "statements" {
             let mut found = Vec::new();
             let mut previous = child.prev_named_sibling();
             while let Some(p) = previous {
+                if !spend(budget) {
+                    return None;
+                }
                 let declares = match p.kind() {
                     "property_declaration" => {
                         p.children_by_field_name("name", &mut p.walk()).any(|n| {
@@ -587,22 +608,38 @@ fn deferred_declaration<'t>(
 }
 
 /// What runs after `node` on its path, up to and including the statement list
-/// `list`: the later statements of each enclosing list. None when a body
-/// boundary comes first (the assignment is in a closure).
-fn after<'t>(node: Node<'t>, list: Node<'t>) -> Option<Vec<Node<'t>>> {
+/// `list`: the later statements of each enclosing list. The climb stops (with
+/// what it has) where the path leaves: after a level whose later statements
+/// hold a `return`, `throw`, `break` or `continue`, and at a `guard`'s `else`,
+/// which must exit. None when a body boundary comes first (the assignment is in
+/// a closure), past 64 levels, or when the work runs out.
+fn after<'t>(node: Node<'t>, list: Node<'t>, budget: &mut usize) -> Option<Vec<Node<'t>>> {
     let mut out = Vec::new();
     let mut child = node;
+    let mut levels = 0;
     loop {
         let parent = child.parent()?;
+        levels += 1;
+        if levels > MAX_LEVELS || !spend(budget) {
+            return None;
+        }
         if parent.kind() == "statements" {
+            let mut exits = false;
             let mut next = child.next_named_sibling();
             while let Some(n) = next {
+                if !spend(budget) {
+                    return None;
+                }
+                exits |= n.kind() == "control_transfer_statement";
                 out.push(n);
                 next = n.next_named_sibling();
             }
-            if parent == list {
+            if parent == list || exits {
                 return Some(out);
             }
+        }
+        if parent.kind() == "guard_statement" {
+            return Some(out);
         }
         if BODIES.contains(&parent.kind()) {
             return None;
@@ -636,7 +673,7 @@ fn deferred_calls(
         return Vec::new();
     };
     let (local, assignment) = (local.clone(), *assignment);
-    let Some((declaration, list)) = deferred_declaration(statement, &local, source) else {
+    let Some((declaration, list)) = deferred_declaration(statement, &local, source, budget) else {
         return Vec::new();
     };
     // Never rebound after its declaration (a shadowing binding, or a walk cut short).
@@ -649,7 +686,7 @@ fn deferred_calls(
     if rest.iter().any(|n| rebinds(*n, source, &local, budget)) {
         return Vec::new();
     }
-    let Some(region) = after(assignment, list) else {
+    let Some(region) = after(assignment, list, budget) else {
         return Vec::new();
     };
     let mut out = Vec::new();
@@ -1652,6 +1689,37 @@ func s(first: Bool) throws {
 }
 "#;
         assert!(chains(&[("a.swift", other), ("c.swift", CLIENT)]).is_empty());
+        // The assigning path leaves before the call: `return`, `throw`, or a
+        // `guard`'s `else`, which must exit.
+        for exit in ["return", "throw Failure(executable)"] {
+            let early = format!(
+                "func s(first: Bool) throws {{\n    let executable: URL\n    if first {{\n        guard let bundled = Bundle.main.url(forAuxiliaryExecutable: \"runtime\") else {{ return }}\n        executable = bundled\n        print(executable)\n        {exit}\n    }} else {{ executable = other }}\n    _ = try Client(executable: executable, dataDirectory: d)\n}}\n"
+            );
+            assert!(
+                chains(&[("a.swift", &early), ("c.swift", CLIENT)]).is_empty(),
+                "{exit}"
+            );
+        }
+        let guarded = r#"
+func t(ok: Bool) throws {
+    let executable: URL
+    guard ok else {
+        guard let bundled = Bundle.main.url(forAuxiliaryExecutable: "runtime") else { return }
+        executable = bundled
+        log(executable)
+        return
+    }
+    executable = other
+    _ = try Client(executable: executable, dataDirectory: d)
+}
+"#;
+        assert!(chains(&[("a.swift", guarded), ("c.swift", CLIENT)]).is_empty());
+        // A comment can't shift a tuple position.
+        let commented = STORE.replace(
+            "(executable, directory, flag) = (bundled, Folder.data, true)",
+            "(// c\n executable, directory, flag) = (other, bundled // c\n, true)",
+        );
+        assert!(chains(&[("a.swift", &commented), ("c.swift", CLIENT)]).is_empty());
         // Declared outside the closure that assigns it.
         let outside = r#"
 func s() throws {
@@ -1771,5 +1839,31 @@ func start() throws {
 "#;
         let f = facts(&[("a.swift", app)]);
         assert_eq!(f.lookups[0].direct.len(), 1);
+    }
+
+    #[test]
+    fn deep_nesting_is_refused_quickly() {
+        // The review's shape: thousands of nested `do` blocks, lookups at the bottom.
+        let depth = 8_000;
+        let mut app =
+            String::from("func s() throws {\n    let e0: URL, e1: URL, e2: URL, e3: URL\n");
+        for _ in 0..depth {
+            app.push_str("do {\n");
+        }
+        for i in 0..4 {
+            app.push_str(&format!("guard let b{i} = Bundle.main.url(forAuxiliaryExecutable: \"runtime\") else {{ return }}\ne{i} = b{i}\n"));
+        }
+        for _ in 0..depth {
+            app.push_str("}\n");
+        }
+        app.push_str("_ = try Client(executable: e0, dataDirectory: d)\n}\n");
+        let started = Instant::now();
+        let found = chains(&[("a.swift", &app), ("c.swift", CLIENT)]);
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(found.is_empty(), "past 64 levels nothing is claimed");
     }
 }

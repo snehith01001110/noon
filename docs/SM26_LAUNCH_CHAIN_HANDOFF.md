@@ -69,8 +69,36 @@ Logs: `build/SM26/final.log`.
   - the whole corpus with both corpus directories, with citations checked.
 - **Not run:** the app build and Core, since no Swift source changed.
 
+## Review
+
+A light fresh review (`build/SM26/review.md`) found three majors, all
+repaired.
+1. **A call the assigning path never reaches was claimed.**
+   - **The defect:** a `return` or `throw` after the assignment, or an
+     assignment inside a `guard`'s `else`, still let the call after the
+     `if/else` count.
+   - **The repair:** `after()` stops climbing after a level whose later
+     statements hold a control transfer, and at a `guard` statement. The
+     three shapes are refusal tests.
+2. **The climbs were unbudgeted and quadratic in depth.**
+   - **The defect:** depth 8,000 took 65.8 s.
+   - **The repair:** both climbs stop at 64 levels and charge each level and
+     each sibling scanned. A test with 8,000 nested `do` blocks runs in
+     about a second in debug.
+3. **The checker reported success with a checkout missing.**
+   - **The repair:** a missing checkout is an error again, unless
+     `--skip-missing` is given. The summary then names the skipped cases
+     instead of saying all citations were checked.
+
+Its minor note on comments is applied too: `tuple_values` reads the `value`
+fields, so a comment can't shift a tuple position (a refusal test).
+
+**Left as noted:**
+- local types in the call region (SM15 has the same gap);
+- `let directory = x, executable: URL` is refused, which is safe;
+- the SM15 path's own linear cost at depth (a backlog note).
+
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance (pending):** Atlas's Interactions lens shows the arrow
   again.

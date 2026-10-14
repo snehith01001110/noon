@@ -1907,8 +1907,15 @@ relation needs every link of one chain in Swift source:
    - **Never rebound:** `e` isn't rebound anywhere after its declaration.
    - **The call:** it runs after the assignment on its path, meaning in the
      statements after the assignment or after each enclosing statement up to
-     the declaration's list. Loops and closures there count. A call in another
-     branch, or an assignment inside a closure, is not followed.
+     the declaration's list. Loops and closures there count. These are not
+     followed:
+     - a call in another branch;
+     - an assignment inside a closure;
+     - a call past the point where the assigning path leaves: after a level
+       whose later statements hold a `return`, `throw`, `break` or
+       `continue`, and anything past a `guard`'s `else`.
+   - **Bounds:** both climbs, to the declaration and through the call region,
+     stop at 64 enclosing levels and are charged to the lookup's work budget.
 
    The other branches may assign `e` something else. `launches` claims that
    the launch exists, not that every path takes it. The proof adds the
