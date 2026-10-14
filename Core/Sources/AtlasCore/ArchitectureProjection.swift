@@ -30,11 +30,14 @@ public enum ArchitectureLens: String, Sendable, CaseIterable {
     }
 
     static let interactionFamilies: [ArchitectureFamily] = [.routes, .configuredEndpoint, .calls, .reads, .writes, .publishes, .receives, .launches]
+    /// Drawn inside focus scenes with interactions, and counted with them.
+    static let registrationFamilies: Set<ArchitectureFamily> = [.registers, .serves]
     static let dependencyFamilies: [ArchitectureFamily] = [.references, .imports, .builds, .packages, .startsAfter]
 }
 
 /// How many connections a view has of each kind (SM20): distinct relations its
-/// scene draws with every family shown.
+/// scene draws with every family shown. Registration (`registers`, `serves`)
+/// counts as an interaction, so every drawn arrow is counted once.
 public struct ArchitectureConnectionCounts: Equatable, Sendable {
     public let interactions: Int
     public let dependencies: Int
@@ -45,8 +48,7 @@ public struct ArchitectureConnectionCounts: Equatable, Sendable {
     public init(_ scene: ArchitectureScene) {
         var interactions = Set<String>(), dependencies = Set<String>()
         for edge in scene.edges {
-            if edge.isDependency { dependencies.formUnion(edge.members) }
-            else if ArchitectureLens.interactionFamilies.contains(edge.family) { interactions.formUnion(edge.members) }
+            if edge.isDependency { dependencies.formUnion(edge.members) } else { interactions.formUnion(edge.members) }
         }
         self.init(interactions: interactions.count, dependencies: dependencies.count)
     }
@@ -550,7 +552,9 @@ public struct ArchitectureProjection: Sendable {
             return owner[x] ?? x
         }
         let lens = Set(request.lens.families)
-        let registration: Set<ArchitectureFamily> = [.registers, .serves]
+        // Registration is part of how running code is wired, so it is shown with
+        // interactions (and All), never under the Dependencies filter.
+        let registration: Set<ArchitectureFamily> = request.lens == .dependency ? [] : ArchitectureLens.registrationFamilies
         var relations: [ArchitectureRelation] = [], external: [String] = []
         for r in publication.relations where (lens.contains(r.family) || registration.contains(r.family)) && relationInContext(r, context) {
             let (s, t) = (inside[r.source] != nil, inside[r.target] != nil)

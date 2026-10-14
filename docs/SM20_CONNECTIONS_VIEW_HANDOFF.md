@@ -24,7 +24,9 @@ interactions), so neither lens can be dropped.
   - **`isDependency`:** marks imports, references, builds, packaging and
     ordering edges.
 - **Header:** the control reads **All · Interactions (n) · Dependencies (n)**.
-  - **Compact width:** icons whose VoiceOver names carry the counts.
+  Registration arrows (`registers`, `serves`) count as interactions.
+  - **Compact width (below 570 pt):** one small Connections menu with the three
+    filters and their counts.
   - **Help:** the tooltip gives both counts.
   - **Empty filter:** choosing a filter with no connections keeps it enabled,
     and the status line says "No interactions mapped in this view." (or
@@ -81,13 +83,41 @@ between packages).
   identical files, now with All scenes) and the map harness.
 - **App:** the private Debug build (`build/SM20/DerivedData`) succeeds. It was
   not launched.
-- **Logs:** `build/SM20/` in the main checkout; the layout report is
-  `layout-report.json` in the session scratchpad.
+- **Logs:** `build/SM20/` in the main checkout, including the layout report
+  `layout-report.json`.
 - **Unaffected:** no Rust change, so the runtime suites from SM19 stand.
+
+## Review
+
+A light fresh review (`build/SM20/review.md`) found two majors, both repaired:
+- **Registration arrows drawn but not counted.**
+  - **The defect:** FastAPI's uv workspace opens on `app` with its 6
+    `registers` arrows, yet read "Interactions (0) · Dependencies (0)" and "No
+    connections mapped in this view." Under Dependencies, the registrations
+    stayed drawn.
+  - **The repair:**
+    - `registers` and `serves` count as interactions, and are drawn only under
+      All and Interactions.
+    - The empty-view line also requires the laid-out scene to have no arrows.
+  - **The test:** it now walks every context's overview and every focus
+    scene. For each, every count equals the distinct relations the filter
+    draws, and a zero count means nothing is drawn.
+- **The wider control at narrow widths.**
+  - **The defect:** with counts, the control is about 90 pt wider, which
+    could bring back UI13's narrow-header overflow.
+  - **The repair:** below 570 pt (was 480), the header shows a small
+    Connections menu instead: one icon, narrower than the old two-icon
+    control. It lists the three filters with their counts. VoiceOver reads
+    "Connections: …" with the chosen filter.
+- **Checks after the repairs:** Core 233; the projection check (1,326 files);
+  the map harness; the Debug build.
+
+The rest checked sound: no stale counts, about 6 ms extra projection per
+relayout on cal.com, no leftover two-lens assumptions, and dropping the lens
+fallback is supported by the measurements.
 
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance:** the UI is the user's to accept (pending):
   - the 30-second comprehension check on the FastAPI template and one
     personal project;

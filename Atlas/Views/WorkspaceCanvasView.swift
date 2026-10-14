@@ -183,7 +183,9 @@ struct WorkspaceCanvasView: View {
                         let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
                                               // From the canvas, not the pan offset, so dragging doesn't flip it.
-                                              compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 480,
+                                              // 570: the three-segment control with counts is about 90 pt wider than
+                                              // the two-lens one UI13 measured at 480 (SM20).
+                                              compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 570,
                                               // Between projects there is room for the status line only from about 0.4×.
                                               showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
                                               showCoverage: { coverageProjectID = block.projectID },
