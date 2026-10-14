@@ -30,8 +30,26 @@ branches and history. It explains each refusal with a next step.
 - View → Bigger Text and Smaller Text size the terminals and diffs.
 - Help → Atlas Help is the in-app guide.
 
-**The map:** the map's outline, Find and inspector can be used with the
-keyboard and VoiceOver.
+**The map:**
+- **Opening:** a project with one system opens on its inside, and folders
+  show how much code they hold.
+- **Connections:** one connections view, with Interactions and Dependencies
+  as filters with counts.
+- **"Partial map":** it says what wasn't read and why. Vendored, minified and
+  generated code never makes a map partial.
+- **Newly mapped:**
+  - imports between Python folders;
+  - type references between the folders of a Swift app, and the outside
+    Swift packages it uses;
+  - lazy JavaScript imports, web pages and Cloudflare Workers;
+  - a Dockerfile of its own as an image;
+  - Supabase functions beside the Postgres database their migrations
+    declare.
+- **Larger repositories:** they map with up to 256 MB of text. **Read
+  everything**, in Map coverage (ⓘ), reads up to 512 MB and 250,000 files for
+  one project, and shows what each map took.
+- **Keyboard and VoiceOver:** the outline, Find and inspector can be used
+  with both.
 
 **At scale:** Atlas stays responsive with many projects, tasks and large
 change sets. It pauses background reads while no window is open.
@@ -144,7 +162,9 @@ Supported activity hooks use a temporary local Unix socket and normalized event
 metadata. Atlas's Claude side channel excludes transcripts, prompt/tool contents
 and credentials; terminal output is still retained separately and can contain
 sensitive information. Source indexing reads supported files locally and does
-not run project package scripts to infer relationships. Explicit merges run the
+not run project package scripts to infer relationships. The map stores names,
+locations and short descriptions, never the values of environment files, and
+an image's command shows only the program it runs. Explicit merges run the
 repository's Git hooks, as your own `git merge` would. Skip hooks skips only
 pre-merge-commit and commit-msg.
 
