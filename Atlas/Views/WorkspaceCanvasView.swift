@@ -183,7 +183,9 @@ struct WorkspaceCanvasView: View {
                         let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
                                               // From the canvas, not the pan offset, so dragging doesn't flip it.
-                                              compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 480,
+                                              // 570: the three-segment control with counts is about 90 pt wider than
+                                              // the two-lens one UI13 measured at 480 (SM20).
+                                              compact: min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - 16) < 570,
                                               // Between projects there is room for the status line only from about 0.4×.
                                               showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
                                               showCoverage: { coverageProjectID = block.projectID },
@@ -331,7 +333,12 @@ struct WorkspaceCanvasView: View {
                 selected.project == block.projectID
                     && (laidOut.entityByNode[edge.sourceNode] == selected.entity || laidOut.entityByNode[edge.targetNode] == selected.entity)
             } ?? false
-            let color = selected ? AtlasTheme.blue : touchesSelection ? AtlasTheme.blue.opacity(0.7) : AtlasTheme.muted.opacity(0.55)
+            // Dependencies are lighter and thinner than interactions (SM20), so both
+            // read apart in the All view.
+            let resting = edge.isDependency ? AtlasTheme.muted.opacity(0.38) : AtlasTheme.muted.opacity(0.55)
+            let color = selected ? AtlasTheme.blue : touchesSelection ? AtlasTheme.blue.opacity(0.7) : resting
+            let width = selected ? 2 : edge.isDependency ? 0.9 : 1.2
+            let head = edge.isDependency ? 5.5 : 7.0
             for section in route.sections {
                 let points = section.map { viewport.viewPoint(from: block.world($0)) }
                 guard let first = points.first, let last = points.last, points.count >= 2 else { continue }
@@ -339,14 +346,14 @@ struct WorkspaceCanvasView: View {
                 path.move(to: CGPoint(x: first.x, y: first.y))
                 for point in points.dropFirst() { path.addLine(to: CGPoint(x: point.x, y: point.y)) }
                 context.stroke(path, with: .color(color),
-                               style: StrokeStyle(lineWidth: selected ? 2 : 1.2, lineCap: .round, lineJoin: .round, dash: edge.dashed ? [6, 4] : []))
+                               style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round, dash: edge.dashed ? [6, 4] : []))
                 // The arrowhead points along the last segment, at the receiver.
                 let before = points[points.count - 2]
                 let angle = atan2(last.y - before.y, last.x - before.x)
                 var arrow = Path()
-                arrow.move(to: CGPoint(x: last.x - 7 * cos(angle - 0.45), y: last.y - 7 * sin(angle - 0.45)))
+                arrow.move(to: CGPoint(x: last.x - head * cos(angle - 0.45), y: last.y - head * sin(angle - 0.45)))
                 arrow.addLine(to: CGPoint(x: last.x, y: last.y))
-                arrow.addLine(to: CGPoint(x: last.x - 7 * cos(angle + 0.45), y: last.y - 7 * sin(angle + 0.45)))
+                arrow.addLine(to: CGPoint(x: last.x - head * cos(angle + 0.45), y: last.y - head * sin(angle + 0.45)))
                 arrow.closeSubpath()
                 context.fill(arrow, with: .color(color))
             }

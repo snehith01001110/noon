@@ -16,9 +16,13 @@ values (for `.env` files it reads the names only).
   - solid arrows are proven in code, such as calls, registrations and
     imports;
   - dashed arrows come from configuration: an address one service is given
-    for another, or a proxy route.
-- **Lenses:** *Interactions* shows how running systems talk to each other.
-  *Dependencies* shows which code imports or references which.
+    for another, or a proxy route;
+  - lighter, thinner arrows are dependencies: which code imports or
+    references which.
+- **All, Interactions, Dependencies:** the map shows every connection it has
+  (All). *Interactions* keeps only how running systems talk to each other,
+  and *Dependencies* only which code imports or references which. The numbers
+  say how many of each this view has.
 - **Opening a system:** double-click a card, click its chevron, or select it
   and press Return. Back (⌘[), the Back button or the breadcrumbs return to
   the previous view.

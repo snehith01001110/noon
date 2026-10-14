@@ -38,6 +38,8 @@ final class ArchitectureMapController: ObservableObject {
     /// previous one on screen.
     @Published private(set) var laidOut: [String: ArchitectureLaidOutScene] = [:]
     @Published private(set) var layoutErrors: [String: String] = [:]
+    /// The current view's connections of each kind (SM20), whatever the lens shows.
+    @Published private(set) var connectionCounts: [String: ArchitectureConnectionCounts] = [:]
     /// The current scene's outline per project, built with its layout off the main
     /// actor, and each row's entity (for selection).
     @Published private(set) var outlineRows: [String: [ArchitectureOutlineRow]] = [:]
@@ -99,6 +101,7 @@ final class ArchitectureMapController: ObservableObject {
             tasks[id]?.cancel(); tasks[id] = nil
             tokens[id] = (tokens[id] ?? 0) &+ 1
             projections[id] = nil; ownership[id] = nil; publicationIDs[id] = nil; navigation[id] = nil; laidOut[id] = nil; layoutErrors[id] = nil
+            connectionCounts[id] = nil
             outlineRows[id] = nil; outlineTargets[id] = nil; overviewCache[id] = nil
             let layouts = self.layouts
             Task { await layouts.forget(projectID: id) }
@@ -134,17 +137,20 @@ final class ArchitectureMapController: ObservableObject {
         tokens[projectID] = token
         let layouts = self.layouts
         tasks[projectID] = Task { [weak self] in
-            let (result, rows, targets) = await Task.detached(priority: .userInitiated) { () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String]) in
+            let (result, rows, targets, counts) = await Task.detached(priority: .userInitiated) {
+                () -> (Result<ArchitectureLaidOutScene, any Error>, [ArchitectureOutlineRow], [String: String], ArchitectureConnectionCounts) in
                 let scene = projection.scene(request)
+                let counts = projection.connectionCounts(request, scene: scene)
                 let (rows, targets) = Self.outline(projection.outline(request, scene: scene), projection: projection, projectID: projectID)
-                do { return (.success(try await layouts.layout(scene, projectID: projectID)), rows, targets) }
-                catch { return (.failure(error), rows, targets) }
+                do { return (.success(try await layouts.layout(scene, projectID: projectID)), rows, targets, counts) }
+                catch { return (.failure(error), rows, targets, counts) }
             }.value
             guard let self, self.tokens[projectID] == token else { return }
             switch result {
             case .success(let scene):
                 self.laidOut[projectID] = scene; self.layoutErrors[projectID] = nil
                 self.outlineRows[projectID] = rows; self.outlineTargets[projectID] = targets
+                self.connectionCounts[projectID] = counts
             case .failure(let error): self.layoutErrors[projectID] = String(describing: error).prefix(512).description
             }
         }

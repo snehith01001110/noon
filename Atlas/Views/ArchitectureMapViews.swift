@@ -167,7 +167,7 @@ struct ArchitectureMapHeader: View {
     @Binding var collapsed: Set<String>
     /// Agent activity on files this view doesn't draw (SM09).
     var outside: ArchitectureNodeBadge? = nil
-    /// A narrow header: the lens control shows icons only.
+    /// A narrow header: the connections control is one small menu.
     var compact = false
     /// Informational notes on the status line; hidden when projects are packed too
     /// tightly for them. Failures, Retry and a partial map always show.
@@ -220,6 +220,8 @@ struct ArchitectureMapHeader: View {
                             Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
                         }
                     }
+                } else if showsStatus, let empty = emptyViewMessage {
+                    Text(empty).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
             }
         }
@@ -245,21 +247,56 @@ struct ArchitectureMapHeader: View {
         }
     }
 
-    private var lensPicker: some View {
-        Picker("View", selection: Binding(get: { map.request(projectID)?.lens ?? .interaction },
-                                          set: { map.setLens(projectID: projectID, $0); fitScene() })) {
-            if compact {
-                // NSImage descriptions are what VoiceOver reads for a segmented control's icons.
-                Image(nsImage: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "Interactions") ?? NSImage())
-                    .tag(ArchitectureLens.interaction)
-                Image(nsImage: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "Dependencies") ?? NSImage())
-                    .tag(ArchitectureLens.dependency)
-            } else {
-                Text("Interactions").tag(ArchitectureLens.interaction)
-                Text("Dependencies").tag(ArchitectureLens.dependency)
-            }
-        }.pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
-            .help("Interactions: routes, configured endpoints and calls. Dependencies: packages, imports and ordering.")
+    private var counts: ArchitectureConnectionCounts? { map.connectionCounts[projectID] }
+
+    /// "Interactions (12)" once the view's counts are known.
+    private func segment(_ name: String, _ lens: ArchitectureLens) -> String {
+        counts.map { "\(name) (\($0.count(lens).formatted()))" } ?? name
+    }
+
+    /// Said on the status line when the chosen filter shows no connection (SM20).
+    private var emptyViewMessage: String? {
+        guard let counts, let scene = map.laidOut[projectID]?.scene, scene.edges.isEmpty,
+              let lens = map.request(projectID)?.lens, counts.count(lens) == 0 else { return nil }
+        switch lens {
+        case .all: return "No connections mapped in this view."
+        case .interaction: return "No interactions mapped in this view."
+        case .dependency: return "No dependencies mapped in this view."
+        }
+    }
+
+    private var lensBinding: Binding<ArchitectureLens> {
+        Binding(get: { map.request(projectID)?.lens ?? .all }, set: { map.setLens(projectID: projectID, $0); fitScene() })
+    }
+
+    private var lensHelp: String {
+        "All: every connection in this view. Interactions (\(counts?.interactions.formatted() ?? "…")): routes, configured endpoints, "
+            + "calls and registrations. Dependencies (\(counts?.dependencies.formatted() ?? "…")): packages, imports and ordering, drawn lighter."
+    }
+
+    @ViewBuilder private var lensPicker: some View {
+        if compact {
+            // A narrow header gets one small menu, narrower than the segmented control.
+            let lens = lensBinding.wrappedValue
+            Menu {
+                Picker("Connections", selection: lensBinding) {
+                    Text("All connections").tag(ArchitectureLens.all)
+                    Text(segment("Interactions", .interaction)).tag(ArchitectureLens.interaction)
+                    Text(segment("Dependencies", .dependency)).tag(ArchitectureLens.dependency)
+                }.pickerStyle(.inline).labelsHidden()
+            } label: {
+                Image(systemName: lens == .all ? "point.3.connected.trianglepath.dotted" : lens == .interaction ? "arrow.left.arrow.right" : "shippingbox")
+            }.menuStyle(.borderlessButton).fixedSize().controlSize(.small)
+                .accessibilityLabel("Connections: \(lens == .all ? "All connections" : lens == .interaction ? segment("Interactions", .interaction) : segment("Dependencies", .dependency))")
+                .help(lensHelp)
+        } else {
+            Picker("Connections", selection: lensBinding) {
+                Text("All").tag(ArchitectureLens.all)
+                Text(segment("Interactions", .interaction)).tag(ArchitectureLens.interaction)
+                Text(segment("Dependencies", .dependency)).tag(ArchitectureLens.dependency)
+            }.pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
+                .help(lensHelp)
+        }
     }
 
     @ViewBuilder private var contextMenu: some View {

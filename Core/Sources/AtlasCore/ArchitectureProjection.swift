@@ -10,17 +10,54 @@ import Foundation
 
 // MARK: - Requests
 
-/// Which relation families a scene draws between cards.
+/// Which relation families a scene draws between cards: a filter over one
+/// connections view (SM20).
 public enum ArchitectureLens: String, Sendable, CaseIterable {
-    /// Configured, routed and code-proven interactions (the default view).
+    /// Every connection the map has: interactions and dependencies together (the
+    /// default view).
+    case all
+    /// Configured, routed and code-proven interactions.
     case interaction
     /// Source and build dependencies and deployment ordering.
     case dependency
 
     public var families: [ArchitectureFamily] {
         switch self {
-        case .interaction: [.routes, .configuredEndpoint, .calls, .reads, .writes, .publishes, .receives, .launches]
-        case .dependency: [.references, .imports, .builds, .packages, .startsAfter]
+        case .all: Self.interactionFamilies + Self.dependencyFamilies
+        case .interaction: Self.interactionFamilies
+        case .dependency: Self.dependencyFamilies
+        }
+    }
+
+    static let interactionFamilies: [ArchitectureFamily] = [.routes, .configuredEndpoint, .calls, .reads, .writes, .publishes, .receives, .launches]
+    /// Drawn inside focus scenes with interactions, and counted with them.
+    static let registrationFamilies: Set<ArchitectureFamily> = [.registers, .serves]
+    static let dependencyFamilies: [ArchitectureFamily] = [.references, .imports, .builds, .packages, .startsAfter]
+}
+
+/// How many connections a view has of each kind (SM20): distinct relations its
+/// scene draws with every family shown. Registration (`registers`, `serves`)
+/// counts as an interaction, so every drawn arrow is counted once.
+public struct ArchitectureConnectionCounts: Equatable, Sendable {
+    public let interactions: Int
+    public let dependencies: Int
+
+    public init(interactions: Int, dependencies: Int) { self.interactions = interactions; self.dependencies = dependencies }
+
+    /// The counts of a scene drawn with `.all`.
+    public init(_ scene: ArchitectureScene) {
+        var interactions = Set<String>(), dependencies = Set<String>()
+        for edge in scene.edges {
+            if edge.isDependency { dependencies.formUnion(edge.members) } else { interactions.formUnion(edge.members) }
+        }
+        self.init(interactions: interactions.count, dependencies: dependencies.count)
+    }
+
+    public func count(_ lens: ArchitectureLens) -> Int {
+        switch lens {
+        case .all: interactions + dependencies
+        case .interaction: interactions
+        case .dependency: dependencies
         }
     }
 }
@@ -32,7 +69,7 @@ public struct ArchitectureSceneRequest: Equatable, Hashable, Sendable {
     public var contextID: String?
     public var lens: ArchitectureLens
 
-    public init(focus: String? = nil, contextID: String? = nil, lens: ArchitectureLens = .interaction) {
+    public init(focus: String? = nil, contextID: String? = nil, lens: ArchitectureLens = .all) {
         self.focus = focus; self.contextID = contextID; self.lens = lens
     }
 
@@ -99,6 +136,10 @@ public struct ArchitectureSceneEdge: Equatable, Sendable {
     public let conditions: [ArchitectureCondition]
     /// Configured and routed arrows are dashed; code-proven ones are solid.
     public let dashed: Bool
+
+    /// Dependencies (imports, references, builds, packaging, ordering) are drawn
+    /// lighter and thinner than interactions, so both read apart in one view.
+    public var isDependency: Bool { ArchitectureLens.dependencyFamilies.contains(family) }
 }
 
 public struct ArchitectureScene: Equatable, Sendable {
@@ -324,6 +365,14 @@ public struct ArchitectureProjection: Sendable {
 
     // MARK: Scenes
 
+    /// The view's connections of each kind, whatever its lens filters.
+    public func connectionCounts(_ request: ArchitectureSceneRequest, scene known: ArchitectureScene? = nil) -> ArchitectureConnectionCounts {
+        if let known, known.request.lens == .all { return ArchitectureConnectionCounts(known) }
+        var all = request
+        all.lens = .all
+        return ArchitectureConnectionCounts(scene(all))
+    }
+
     public func scene(_ request: ArchitectureSceneRequest) -> ArchitectureScene {
         if let focus = request.focus, entities[focus] != nil {
             return focusScene(focus, request)
@@ -503,7 +552,9 @@ public struct ArchitectureProjection: Sendable {
             return owner[x] ?? x
         }
         let lens = Set(request.lens.families)
-        let registration: Set<ArchitectureFamily> = [.registers, .serves]
+        // Registration is part of how running code is wired, so it is shown with
+        // interactions (and All), never under the Dependencies filter.
+        let registration: Set<ArchitectureFamily> = request.lens == .dependency ? [] : ArchitectureLens.registrationFamilies
         var relations: [ArchitectureRelation] = [], external: [String] = []
         for r in publication.relations where (lens.contains(r.family) || registration.contains(r.family)) && relationInContext(r, context) {
             let (s, t) = (inside[r.source] != nil, inside[r.target] != nil)

@@ -77,12 +77,14 @@ agents fix it and run the code checks, and you recheck.
   a grid, not one tall column. One with connections keeps clear arrows.
   ([UI21](UI21_FOCUS_GRID_HANDOFF.md))
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
-  context menu and ⓘ stay visible, and the lens control shows icons.
+  context menu and ⓘ stay visible, and the connections control is a small
+  menu (below 570 pt).
 - [ ] **Outline, with VoiceOver on:**
   - arrowing through it, including into an expanded system, leaves the map
     and the list in place;
   - Return opens the selected system;
-  - the compact lens icons read "Interactions" and "Dependencies".
+  - the compact connections menu reads "Connections: All connections" (or
+    the chosen filter with its count), and its items carry the counts.
 - [ ] **Inspector:**
   - "Open …" fits the opened view;
   - the expand and close buttons work, and so does Escape;
