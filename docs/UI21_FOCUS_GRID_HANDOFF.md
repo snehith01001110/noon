@@ -43,8 +43,17 @@ rectangle. Their example was `paloma-data`, with 16 folders and no connections.
 - **Six unconnected cards beside connected ones,** with boundary ports in both
   directions, form two columns inside the group, with clear routes.
 
-**The focus corpus is unchanged:** 58 of 68, with the same 10
-`hierarchical-ports` ELK failures, which fall back to the native engine.
+**Corpora:**
+- **The mixed corpus** exercises blocks: 138 of its 308 focus scenes have one.
+  ELK lays out 248, against 249 before. Seed 288, a block of two cards, is now
+  refused for a cross-hierarchy elbow and falls back cleanly to native. The
+  test now requires at least 248.
+- **The SM01 focus corpus** is unchanged at 58 of 68, but none of its scenes
+  has a block.
+
+**Review:** a light fresh review passed. Its probe ran 676 focus scenes, 286 of
+them with blocks, and found no overlaps, diagonals or routes through cards,
+and byte-identical output for shuffled input.
 
 **The rest:** Core with the release helper and runtime; the layout fd, layout
 workspace, canonical-scene, projection-fixture, projection and architecture-map

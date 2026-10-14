@@ -250,6 +250,8 @@ func mixedScene(_ seed: UInt64) -> SceneLayoutInput {
     }
     print("ELK mixed corpus: focus \(focusOK)/\(focusTotal), overview \(overviewOK)/\(overviewTotal); failures \(counts)")
     #expect(overviewOK == overviewTotal)
+    // 138 of these focus scenes have unconnected-card blocks (profile 2); the rest fall back to native.
+    #expect(focusOK >= 248)
 }
 
 @Test func deferredPortsFitBesideConnectedPortsOnTheSameSide() throws {

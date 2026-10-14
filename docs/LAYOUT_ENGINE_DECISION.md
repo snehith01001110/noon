@@ -47,8 +47,17 @@ single block in their place:
   overview's components to.
 - **Routes:** ELK routes around the block as around any node, and the existing
   checks still refuse a route through an unrelated card.
-- **The focus corpus is unchanged:** 58 of 68 scenes, with the same 10
-  `hierarchical-ports` failures.
+- **Corpus results:**
+  - **The mixed corpus** is the one that exercises blocks: 138 of its 308
+    focus scenes contain one. ELK lays out 248, against 249 before. The one
+    change, seed 288 with a block of two cards, is refused for a
+    cross-hierarchy elbow and falls back cleanly to native. The test now
+    requires at least 248.
+  - **The SM01 focus corpus** is unchanged at 58 of 68, but none of its scenes
+    contains a block: their cards all carry edges or ports.
+  - **An independent probe from the review** (676 focus scenes, 286 of them
+    with blocks) found no overlaps, diagonals or routes through cards, and
+    byte-identical output for shuffled input.
 
 The native engine already packs unconnected components into shelves 1,600 pt
 wide, so it needed no change. Cached geometry from profile 1 is not reused,
