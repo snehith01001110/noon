@@ -1599,6 +1599,7 @@ mod tests {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
         };
         let package = Entity {
             id: "npm:pkg.".into(),
@@ -1671,6 +1672,7 @@ mod tests {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
         };
         let known: Vec<Entity> = packages
             .iter()

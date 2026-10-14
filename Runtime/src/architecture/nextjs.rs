@@ -836,6 +836,7 @@ mod tests {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
         }
     }
 

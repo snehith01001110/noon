@@ -84,6 +84,12 @@ pub struct Inventory {
     /// SHA-256 (hex) of `git ls-files --stage -z`.
     pub index_sha256: String,
     pub stats: Stats,
+    /// Regular files whose content isn't the project's own code (SM21): minified,
+    /// bundled, vendored or generated, by name or folder (`is_bundled`), by the
+    /// repository's `linguist-vendored`/`linguist-generated` attributes, or by
+    /// lines averaging over 1,000 bytes. They are read last and never make the
+    /// map partial.
+    pub peripheral: BTreeSet<Vec<u8>>,
 }
 
 /// The repository changed while it was being captured; the caller retries.
@@ -166,6 +172,31 @@ pub fn is_source(path: &[u8]) -> bool {
             .iter()
             .any(|ext| path.ends_with(ext))
 }
+
+/// Minified, bundled or vendored code by its name or folder (SM21):
+/// `*.min.js`, `*.min.css`, `*.bundled.js`, `*.bundle.js`, or anything under a
+/// `vendor`, `third_party` or `node_modules` folder.
+pub fn is_bundled(path: &[u8]) -> bool {
+    let lower = path.to_ascii_lowercase();
+    let mut parts = lower.rsplit(|b| *b == b'/');
+    let name = parts.next().unwrap_or(&lower);
+    [
+        b".min.js".as_slice(),
+        b".min.css",
+        b".bundled.js",
+        b".bundle.js",
+    ]
+    .iter()
+    .any(|suffix| name.ends_with(suffix))
+        || parts.any(|folder| matches!(folder, b"vendor" | b"third_party" | b"node_modules"))
+}
+
+/// Lines averaging over this many bytes mark generated or minified code (SM21).
+pub const LONG_LINE_BYTES: u64 = 1_000;
+
+/// Bytes of `git check-attr` output the inventory accepts: two records per file
+/// for 50,000 files of about 280 bytes.
+const ATTRIBUTE_LIMIT: usize = 48 * 1024 * 1024;
 
 /// Whether a file's content can change the map: build and deployment files,
 /// source code other than plain JSON, and YAML (raw Kubernetes manifests), but
@@ -435,14 +466,33 @@ pub fn capture(
         classified.push((listed.clone(), Some(stamp(&stat)), kind));
     }
 
+    // Code that isn't the project's own (SM21): by name or folder, and by the
+    // repository's own linguist attributes, asked for the files that would
+    // otherwise be read early or make the map partial.
+    let mut peripheral: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut ask = Vec::new();
+    for (path, _, kind) in &classified {
+        if let Kind::Regular { .. } = kind {
+            if is_bundled(path) {
+                peripheral.insert(path.clone());
+            } else if is_declaration(path) || is_source(path) || content_is_mapped(path) {
+                ask.extend_from_slice(path);
+                ask.push(0);
+            }
+        }
+    }
+    peripheral.extend(git.linguist_marked(ask, ATTRIBUTE_LIMIT)?);
+
     // Decide which files adapters receive, by size only, declarations first, so the
     // choice is independent of read order.
-    // Then source code adapters parse, then everything else (images and fonts
-    // last), so large binaries cannot crowd out sources.
+    // Then source code adapters parse, then everything else (images, fonts and
+    // the code above last), so large binaries cannot crowd out sources.
     let mut keep: BTreeSet<Vec<u8>> = BTreeSet::new();
     let mut kept_bytes = 0u64;
     let rank = |path: &[u8]| {
-        if is_declaration(path) {
+        if peripheral.contains(path) {
+            2
+        } else if is_declaration(path) {
             0
         } else if is_source(path) {
             1
@@ -506,7 +556,7 @@ pub fn capture(
                 let mut hasher = Sha256::new();
                 let mut content = Vec::new();
                 let mut buffer = vec![0u8; 64 * 1024];
-                let mut total = 0u64;
+                let (mut total, mut lines) = (0u64, 1u64);
                 let mut reader = file.take(*size + 1);
                 loop {
                     let n = reader.read(&mut buffer)?;
@@ -515,6 +565,7 @@ pub fn capture(
                     }
                     total += n as u64;
                     hasher.update(&buffer[..n]);
+                    lines += buffer[..n].iter().filter(|b| **b == b'\n').count() as u64;
                     if keep.contains(path.as_slice()) {
                         content.extend_from_slice(&buffer[..n]);
                     }
@@ -523,6 +574,9 @@ pub fn capture(
                     return Err(changing("a file changed size while it was read"));
                 }
                 digest.copy_from_slice(&hasher.finalize());
+                if total / lines > LONG_LINE_BYTES {
+                    peripheral.insert(path.clone());
+                }
                 if keep.contains(path.as_slice()) {
                     kept.insert(path.clone(), content);
                 }
@@ -612,6 +666,7 @@ pub fn capture(
         head: before.head,
         index_sha256: before.index_sha256,
         stats,
+        peripheral,
     })
 }
 
@@ -665,6 +720,12 @@ pub fn fingerprint(
                 field(b"");
             }
         }
+    }
+    // The repository's linguist attributes decide what is read, and
+    // `info/attributes` is outside the listing.
+    field(b"peripheral");
+    for path in &inventory.peripheral {
+        field(path);
     }
     format!("sha256:{:x}", hasher.finalize())
 }

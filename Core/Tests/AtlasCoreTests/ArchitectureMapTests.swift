@@ -30,12 +30,20 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(tooMany.message == "This repository is too large to map: it has more than 50,000 files.")
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "too_many_files"), publication: full, error: nil)
         == .tooManyFiles(showingPrevious: true))
+    // A publication from before SM21 gets a general sentence, never a false cause.
     let over = try fixture("over-budget.full")
-    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: over, error: nil) == .partial)
-    #expect(ArchitectureMapStatus.partial.message?.hasPrefix("Partial map:") == true && !ArchitectureMapStatus.partial.offersRetry)
+    let older = ArchitectureMapStatus.from(read: try read("idle"), publication: over, error: nil)
+    #expect(older == .partial(nil) && older.message == "Partial map: some of this repository wasn’t read. See Map coverage (ⓘ).")
+    #expect(!older.offersRetry && older.isInformational && older.isPartial && !ArchitectureMapStatus.updating.isInformational)
     // Unread images, fonts and data alone leave the map complete.
     #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("over-budget-assets.full"), error: nil) == .complete)
-    #expect(ArchitectureMapStatus.partial.isInformational && !ArchitectureMapStatus.updating.isInformational)
+    // SM21: minified, vendored and generated code doesn't make a map partial, and
+    // the status line says which files weren't read, and why.
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("partial-none.full"), error: nil) == .complete)
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("partial-large-file.full"), error: nil).message
+        == "Partial map: 1 file over 1 MiB wasn't read (src/big.js). See Map coverage (ⓘ).")
+    #expect(ArchitectureMapStatus.from(read: try read("idle"), publication: try fixture("partial-over-total.full"), error: nil).message
+        == "Partial map: 2 files weren't read because the analysis reads at most 25 MiB in all. See Map coverage (ⓘ).")
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "worker_failed"), publication: full, error: nil) == .interrupted)
     #expect(ArchitectureMapStatus.from(read: try read("retrying", reason: "repository_changing"), publication: full, error: nil) == .repositoryChanging(retrying: true))
     // Every state without progress offers an action.

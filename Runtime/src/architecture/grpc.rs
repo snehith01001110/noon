@@ -1450,6 +1450,7 @@ mod tests {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
         };
         analyze(
             &inventory,
@@ -1537,6 +1538,7 @@ mod tests {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
         };
         let p = analyze(
             &inventory,

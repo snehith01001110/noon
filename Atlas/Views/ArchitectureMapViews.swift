@@ -209,7 +209,7 @@ struct ArchitectureMapHeader: View {
             let layoutError = map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" })
             let path = store.projects.first { $0.id.uuidString.lowercased() == projectID }?.path
             // Failures (with their Retry) and a partial map always show; other notes need room.
-            if showsStatus || status.offersRetry || status == .partial {
+            if showsStatus || status.offersRetry || status.isPartial {
                 if let path, ArchitectureMapStatus.folderMissing(status, path: path) {
                     Text(ArchitectureMapStatus.folderMissingMessage(path: path)).font(.caption).foregroundStyle(AtlasTheme.amber).lineLimit(2).help(path)
                 } else if let message = status.isInformational ? layoutError ?? status.message : status.message ?? layoutError {

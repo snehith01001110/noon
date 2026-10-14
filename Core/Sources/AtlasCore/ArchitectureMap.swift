@@ -23,9 +23,10 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case structureOnly
     /// The full tier is shown and analysis is idle.
     case complete
-    /// As `complete`, but the repository is over the analysis budget, so some of
-    /// its files were not read (the structure coverage's `analysis_budget` note).
-    case partial
+    /// As `complete`, but some of what the map would use wasn't read or shown (the
+    /// structure coverage's `analysis_budget` notes). The reason is the runtime's
+    /// own sentence (SM21: which files, and why); `nil` before it wrote one.
+    case partial(String?)
     /// The last update failed; the previous map is shown.
     case interrupted
     /// Files changed during analysis; the previous map is shown. While the runtime
@@ -47,7 +48,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .updating: "Updating the map…"
         case .structureOnly: "Source structure ready. Connections for this stack aren’t mapped yet."
         case .complete: nil
-        case .partial: "Partial map: this repository is over the map’s size limit, so some files weren’t read. See Map coverage (ⓘ)."
+        case .partial(let reason): "Partial map: \(reason ?? "some of this repository wasn’t read.") See Map coverage (ⓘ)."
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
         case .readFailed(let reason):
@@ -68,7 +69,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
 
     /// A note beside a usable map rather than a state to act on: a layout error
     /// takes the status line's place.
-    public var isInformational: Bool { self == .partial || self == .structureOnly }
+    public var isInformational: Bool { isPartial || self == .structureOnly }
+
+    public var isPartial: Bool { if case .partial = self { true } else { false } }
 
     /// Shown instead of a retryable state when the project's folder is gone: the
     /// runtime only reports that the analysis stopped, and Retry can't help.
@@ -103,8 +106,11 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         if job?.state == "failed" { return .interrupted }
         if busy { return job?.tierRunning == "full" && publication.tier == .structure ? .mappingConnections : .updating }
         guard publication.tier == .full else { return .structureOnly }
-        let unread = publication.coverage.contains { $0.adapter == "structure" && $0.notes.contains { $0.code == "analysis_budget" } }
-        return unread ? .partial : .complete
+        let budget = publication.coverage.filter { $0.adapter == "structure" }.flatMap(\.notes).filter { $0.code == "analysis_budget" }
+        guard !budget.isEmpty else { return .complete }
+        // From `structure` version 3 (SM21) the notes are status-line sentences.
+        let sentences = (publication.adapters.first { $0.id == "structure" }?.version ?? 0) >= 3
+        return .partial(sentences ? budget.map(\.message).joined(separator: " ") : nil)
     }
 
     static func reasonText(_ reason: String?) -> String {

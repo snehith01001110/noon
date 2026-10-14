@@ -1006,6 +1006,7 @@ mod tests {
             head: String::new(),
             index_sha256: String::new(),
             stats: Stats::default(),
+            peripheral: Default::default(),
         };
         // COPY ./web at 10, ARG at 20, the build RUN at 30.
         let stage = |args: Vec<(&str, ArgDefault, usize)>,
