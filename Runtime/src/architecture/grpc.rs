@@ -658,33 +658,15 @@ fn analyze(
             (s.clone(), typed)
         })
         .collect();
-    // Replacing a value of struct `t` writes every field it holds, transitively.
-    let inner = |t: &str| -> Vec<String> {
-        let mut out = Vec::new();
-        let mut seen = BTreeSet::new();
-        let mut stack = vec![t.to_owned()];
-        while let Some(t) = stack.pop() {
-            if !seen.insert(t.clone()) || seen.len() > 64 {
-                continue;
-            }
-            for (f, nested) in fields.get(&t).into_iter().flatten() {
-                out.push(f.clone());
-                if let Some(n) = nested {
-                    stack.push(n.clone());
-                }
+    // The package structs held by fields of each name (by value or pointer).
+    let mut held: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    for list in fields.values() {
+        for (f, nested) in list {
+            if let Some(t) = nested {
+                held.entry(f.clone()).or_default().insert(t.clone());
             }
         }
-        out
-    };
-    // Every field whose own value a write of field `f` replaces.
-    let cascade = |f: &str| -> Vec<String> {
-        fields
-            .values()
-            .flatten()
-            .filter(|(name, nested)| name == f && nested.is_some())
-            .flat_map(|(_, nested)| inner(nested.as_deref().unwrap_or("")))
-            .collect()
-    };
+    }
     // Identifiers declared with a package struct type (by name, package-wide).
     let mut typed_names: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for (path, tree, _) in &trees {
@@ -718,6 +700,12 @@ fn analyze(
             .any(|(p, s, e)| p == path && *s <= at && at < *e)
     };
     let mut budget = MAX_NODES;
+    // Struct types whose whole value is replaced somewhere; names reassigned;
+    // fields selected through each name; one example line for the marks.
+    let mut replaced: BTreeSet<String> = BTreeSet::new();
+    let mut reassigned: BTreeSet<String> = BTreeSet::new();
+    let mut selected: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut example: Option<Step> = None;
     for (path, tree, lines) in &trees {
         let source = &inventory.kept[path];
         let step = |n: Node, claim: String| line_at(path, source, lines, n, claim);
@@ -775,10 +763,9 @@ fn analyze(
                                 }
                                 _ => Write::Other,
                             };
-                            out.writes
-                                .entry(field)
-                                .or_default()
-                                .push((write, step(*n, format!("{callee} writes the field"))));
+                            record(&mut out.writes, field, write, || {
+                                step(*n, format!("{callee} writes the field"))
+                            });
                         }
                     }
                 }
@@ -801,10 +788,17 @@ fn analyze(
                         continue;
                     }
                     if bare(*l).kind() == "identifier" {
-                        // Replacing a struct-typed variable (an assignment, a range
-                        // target, or a redeclaring `:=`) writes all its fields.
+                        // Replacing a variable (an assignment, a range target, or a
+                        // redeclaring `:=`) writes every field selected through its
+                        // name anywhere, and all fields of its struct types.
                         let name = node_text(bare(*l), source);
                         let redeclares = n.kind() != "short_var_declaration" || left.len() > 1;
+                        if redeclares {
+                            reassigned.insert(name.to_owned());
+                            if example.is_none() {
+                                example = Some(step(*n, "a variable is replaced".into()));
+                            }
+                        }
                         let mut types: BTreeSet<String> = if redeclares {
                             typed_names.get(name).cloned().unwrap_or_default()
                         } else {
@@ -824,24 +818,20 @@ fn analyze(
                                 }
                             }
                         }
-                        for t in types {
-                            for f in inner(&t) {
-                                out.writes.entry(f).or_default().push((
-                                    Write::Other,
-                                    step(*n, "a struct value is replaced".into()),
-                                ));
-                            }
+                        if !types.is_empty() && example.is_none() {
+                            example = Some(step(*n, "a struct value is replaced".into()));
                         }
+                        replaced.extend(types);
                         continue;
                     }
                     let Some(field) = field_name(*l, source) else {
                         continue;
                     };
-                    for f in cascade(&field) {
-                        out.writes.entry(f).or_default().push((
-                            Write::Other,
-                            step(*n, "a struct field holding it is replaced".into()),
-                        ));
+                    if let Some(types) = held.get(&field) {
+                        replaced.extend(types.iter().cloned());
+                        if example.is_none() {
+                            example = Some(step(*n, "a struct field is replaced".into()));
+                        }
                     }
                     let write = match right.as_slice() {
                         [r] if i == 0 && n.kind() != "range_clause" => {
@@ -871,10 +861,9 @@ fn analyze(
                         }
                         _ => Write::Other,
                     };
-                    out.writes
-                        .entry(field)
-                        .or_default()
-                        .push((write, step(*n, "writes the field".into())));
+                    record(&mut out.writes, field, write, || {
+                        step(*n, "writes the field".into())
+                    });
                 }
             }
             // Composite literals of a package struct: keyed fields, or all of them.
@@ -886,37 +875,57 @@ fn analyze(
                 if fields.contains_key(&ty) {
                     let elements = n.child_by_field_name("body").map(named).unwrap_or_default();
                     let keyed = elements.iter().all(|e| e.kind() == "keyed_element");
-                    let written: Vec<String> = if keyed {
-                        elements
-                            .iter()
-                            .filter_map(|e| {
+                    if keyed {
+                        for e in &elements {
+                            let Some(key) =
                                 named(*e).first().map(|k| node_text(*k, source).to_owned())
-                            })
-                            .flat_map(|f| {
-                                let mut all = cascade(&f);
-                                all.push(f);
-                                all
-                            })
-                            .collect()
+                            else {
+                                continue;
+                            };
+                            if let Some(types) = held.get(&key) {
+                                replaced.extend(types.iter().cloned());
+                            }
+                            record(&mut out.writes, key, Write::Other, || {
+                                step(*n, "a literal writes the field".into())
+                            });
+                        }
                     } else {
-                        inner(&ty)
-                    };
-                    for field in written {
-                        out.writes
-                            .entry(field)
-                            .or_default()
-                            .push((Write::Other, step(*n, "a literal writes the field".into())));
+                        replaced.insert(ty.clone());
+                    }
+                    if example.is_none() {
+                        example = Some(step(*n, "a literal writes the struct".into()));
                     }
                 }
             }
             // `&x.F` anywhere else may be written through.
             if n.kind() == "unary_expression" && !consumed.contains(&n.start_byte()) {
                 if let Some(field) = address_of(*n, source).and_then(|o| field_name(o, source)) {
-                    for f in cascade(&field).into_iter().chain([field]) {
-                        out.writes
-                            .entry(f)
+                    if let Some(types) = held.get(&field) {
+                        replaced.extend(types.iter().cloned());
+                    }
+                    record(&mut out.writes, field, Write::Other, || {
+                        step(*n, "its address is taken".into())
+                    });
+                }
+            }
+            // Fields selected through each name (`x.F`, `x.c.F`), not method calls.
+            if n.kind() == "selector_expression" {
+                let method = n.parent().is_some_and(|p| {
+                    p.kind() == "call_expression" && p.child_by_field_name("function") == Some(*n)
+                });
+                let mut root = *n;
+                while root.kind() == "selector_expression" {
+                    match root.child_by_field_name("operand") {
+                        Some(o) => root = bare(o),
+                        None => break,
+                    }
+                }
+                if root.kind() == "identifier" && !method {
+                    if let Some(field) = n.child_by_field_name("field") {
+                        selected
+                            .entry(node_text(root, source).to_owned())
                             .or_default()
-                            .push((Write::Other, step(*n, "its address is taken".into())));
+                            .insert(node_text(field, source).to_owned());
                     }
                 }
             }
@@ -1096,6 +1105,31 @@ fn analyze(
             out.calls.truncate(MAX_CALLS);
         }
     }
+    // Expand once: reassigned names write the fields selected through them;
+    // replaced struct values write every field they hold, transitively.
+    if let Some(example) = example {
+        for name in &reassigned {
+            for f in selected.get(name).into_iter().flatten() {
+                poison(&mut out.writes, f, &example);
+                if let Some(types) = held.get(f) {
+                    replaced.extend(types.iter().cloned());
+                }
+            }
+        }
+        let mut seen: BTreeSet<String> = BTreeSet::new();
+        let mut stack: Vec<String> = replaced.into_iter().collect();
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t.clone()) {
+                continue;
+            }
+            for (f, nested) in fields.get(&t).into_iter().flatten() {
+                poison(&mut out.writes, f, &example);
+                if let Some(n) = nested {
+                    stack.push(n.clone());
+                }
+            }
+        }
+    }
     Some(out)
 }
 
@@ -1104,6 +1138,27 @@ fn analyze(
 struct ScopeInfo<'t> {
     bindings: BTreeMap<String, usize>,
     uses: BTreeMap<String, Vec<Node<'t>>>,
+}
+
+/// Keeps at most two writes of a field: one resolves it, two never do.
+fn record(
+    writes: &mut BTreeMap<String, Vec<(Write, Step)>>,
+    field: String,
+    write: Write,
+    step: impl FnOnce() -> Step,
+) {
+    let list = writes.entry(field).or_default();
+    if list.len() < 2 {
+        list.push((write, step()));
+    }
+}
+
+/// Marks a field as written more than once.
+fn poison(writes: &mut BTreeMap<String, Vec<(Write, Step)>>, field: &str, step: &Step) {
+    let list = writes.entry(field.to_owned()).or_default();
+    while list.len() < 2 {
+        list.push((Write::Other, step.clone()));
+    }
 }
 
 /// The one resolved write of a field.
@@ -1517,6 +1572,44 @@ mod tests {
         for (what, extra) in cases {
             assert!(!nested(&format!("{NESTED}{extra}")), "{what}");
         }
+        // A `:=` variable replaced by a function result, its type unknown.
+        let local = NESTED
+            .replace(
+                "s := new(server)\n\tmustMapEnv(&s.c.adAddr",
+                "c := clients{}\n\tmustMapEnv(&c.adAddr",
+            )
+            .replace(
+                "mustConnGRPC(ctx, &s.c.adConn, s.c.adAddr)",
+                "mustConnGRPC(ctx, &c.adConn, c.adAddr)",
+            );
+        assert!(nested(&local), "a local struct written once resolves");
+        assert!(!nested(&format!("{local}func fresh() clients {{ return clients{{}} }}\nfunc r() {{ c := clients{{}}\n c = fresh() }}\n")), "a function result");
+        assert!(
+            !nested(&format!(
+                "{local}func r(cs []clients) {{ var c clients\n for _, c = range cs {{}} }}\n"
+            )),
+            "a range target"
+        );
+    }
+
+    #[test]
+    fn replacing_a_large_struct_often_stays_small() {
+        let fields: String = (0..3_000).map(|i| format!("\tf{i} int\n")).collect();
+        let assigns: String = (0..3_000).map(|_| "\tz = o\n").collect();
+        let extra =
+            format!("type big struct {{\n{fields}}}\nfunc r(z big, o big) {{\n{assigns}}}\n");
+        let started = Instant::now();
+        let p = package(&extra, &[]);
+        assert!(
+            started.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            started.elapsed()
+        );
+        assert!(
+            p.writes.values().all(|w| w.len() <= 2),
+            "writes are bounded per field"
+        );
+        assert!(resolves(&p), "an unrelated struct leaves the base resolved");
     }
 
     #[test]

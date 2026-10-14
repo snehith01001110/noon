@@ -62,7 +62,7 @@ Model: Claude Opus 5.5 / xhigh (session metadata), matching the plan's Opus
 
 ## Checks
 
-- Rust 299 (after the repairs), including the helper-summary test (near misses not summarized).
+- Rust 300 (after the repairs), including the helper-summary test (near misses not summarized).
 - Oracles at SM16.2: 23 pass, 1 skipped. Citations: 24 cases OK.
 - The Swift validator accepts 46/46 dumps. The FastAPI and Atlas outputs are
   unchanged.
@@ -172,6 +172,31 @@ is also set with `mustMapEnv`.
 - Oracles at SM16.2: 23 pass, 1 skipped.
 - The Swift validator accepts 46/46 dumps.
 - Online Boutique unchanged.
+- The worker suite.
+
+**Confirmation round 2** (`88dbd88`, fresh release build): A and B are
+fixed. 10,000 local clients publish in 0.4 s, and both nested-struct repros
+claim no call. Two more issues, now repaired:
+
+- **Memory:** each whole-value replacement pushed one write per field it
+  held. 3,000 fields × 3,000 assignments reached 1.8 GB.
+  - **Now:** each field keeps at most two writes (two never resolve).
+    Replacements only collect struct types, which are expanded once at the
+    end with a visited set.
+  - Test: 3,000 × 3,000 stays bounded and fast.
+- **A `:=` variable replaced through a function result** (`c = fresh()`)
+  was not counted.
+  - **Now:** every field selected through a name (`x.F`, `x.c.F`, method
+    calls excluded) is recorded package-wide. Any reassignment of that name
+    (`=`, a range target, a redeclaring `:=`) writes all of them, and the
+    structs they hold. No type information is needed.
+  - Tests: a function result, and a range target.
+
+**After the repairs:**
+- Rust 300, clippy clean.
+- Oracles at SM16.2: 23 pass, 1 skipped.
+- The Swift validator accepts 46/46 dumps.
+- Online Boutique byte-identical.
 - The worker suite.
 
 CONFIRMATION_PENDING

@@ -1564,6 +1564,9 @@ tree-sitter-go.
       value or pointer, embedded fields included) also writes every field
       inside it, transitively. So does replacing a variable of a package
       struct type.
+    - **Reassigned names:** any reassignment of a name (`=`, a range target,
+      a redeclaring `:=`) writes every field selected through that name
+      anywhere in the package.
   - **The whole package is withheld** when:
     - it writes through a pointer outside a summarized helper;
     - it imports `reflect` or `unsafe`;
