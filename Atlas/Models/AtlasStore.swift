@@ -60,7 +60,7 @@ final class AtlasStore: ObservableObject {
     private var architectureObservation: AnyCancellable?
     /// Projects mapped automatically this session because they had no map yet.
     private var autoMapped: Set<String> = []
-    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews)
+    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true)
     private var workspaceObservation: AnyCancellable?
     private var inspectionObservation: AnyCancellable?
     private var reviewObservation: AnyCancellable?

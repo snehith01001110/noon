@@ -65,11 +65,7 @@ struct SessionChangesContent: View {
     }
 
     /// Files this session shares with another session's changes: potential overlap only.
-    private var overlappingFiles: Int {
-        guard let projectID = store.liveSessions.first(where: { $0.id == sessionID })?.projectID else { return 0 }
-        return store.inspections.attributions[projectID]?.potentialOverlaps.values
-            .filter { $0.contains(sessionID) && $0.count > 1 }.count ?? 0
-    }
+    private var overlappingFiles: Int { store.inspections.overlappingFileCounts[sessionID] ?? 0 }
 
     private func fileList(_ files: [ChangedFile]) -> some View {
         ScrollView {

@@ -846,6 +846,11 @@ struct NewTaskView: View {
                 adoptAreas()
             }
             .onChange(of: usesSystems) { _, _ in adoptAreas() }
+            // The legacy area picker reads its project's area graph only while it shows.
+            .task(id: usesSystems ? nil : projectKey) {
+                guard !usesSystems, let key = projectKey else { return }
+                await store.inspections.holdGraph(projectID: key)
+            }
             .onChange(of: projectID) { old, new in
                 if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
             }

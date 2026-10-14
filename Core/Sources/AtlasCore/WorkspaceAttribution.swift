@@ -65,4 +65,17 @@ public struct WorkspaceAttribution: Equatable, Sendable {
         result.potentialOverlaps = sessionsByFile.filter { $0.value.count > 1 }
         return result
     }
+
+    /// `build(…).potentialOverlaps` without a graph: files (by project and path) that
+    /// more than one session changed.
+    public static func overlaps(projectID: String, changes: [String: WorkspaceChanges]) -> [String: Set<String>] {
+        var sessionsByFile: [String: Set<String>] = [:]
+        for (sessionID, value) in changes where value.sessionID == sessionID {
+            for file in value.files {
+                guard let graphID = WorkspaceFileIdentity.graphFileID(projectID: projectID, reviewFileID: file.id) else { continue }
+                sessionsByFile[graphID, default: []].insert(sessionID)
+            }
+        }
+        return sessionsByFile.filter { $0.value.count > 1 }
+    }
 }
