@@ -69,6 +69,41 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(navigation.current.contextID == ArchitectureSceneRequest.initialOverview(p).contextID, "an unknown context falls back to the initial overview")
 }
 
+@Test func aLoneSystemPathOpensInsideUntilTheUserNavigates() throws {
+    let web = try fixture("solo-web.full"), fastapi = try fixture("fastapi-default.full")
+    let projection = ArchitectureProjection(web)
+    let package = try #require(web.entities.first { $0.kind == .repository })
+    var navigation = ArchitectureMapNavigation(projection)
+    #expect(navigation.stack.count == 2 && navigation.current.focus == package.id && navigation.opening, "the repository's inside")
+    #expect(navigation.stack[0].focus == nil, "Back returns to the one-card overview")
+    // While opening, each publication decides again: a richer map opens on its overview.
+    navigation.reconcile(with: ArchitectureProjection(fastapi))
+    #expect(navigation.stack.count == 1 && navigation.opening)
+    navigation.reconcile(with: projection)
+    #expect(navigation.current.focus == package.id)
+    // Once the user goes back, the overview stays.
+    #expect(navigation.back() && !navigation.opening)
+    navigation.reconcile(with: projection)
+    #expect(navigation.stack.count == 1)
+    // Choosing a context starts again from it, inside its only system.
+    navigation.setContext(nil, opening: projection)
+    #expect(navigation.current.focus == package.id && navigation.opening)
+    navigation.setContext(nil)
+    #expect(navigation.stack.count == 1 && !navigation.opening)
+    // A richer overview opens as it is.
+    #expect(ArchitectureMapNavigation(ArchitectureProjection(fastapi)).stack.count == 1)
+}
+
+@Test func inspectorContainsFollowsThePreviewOrder() throws {
+    let python = try fixture("solo-python.full")
+    let projection = ArchitectureProjection(python)
+    let request = ArchitectureSceneRequest.initialOverview(python)
+    let card = try #require(projection.scene(request).cards.first)
+    let details = try #require(projection.details(entity: card.entityID, request: request))
+    #expect(Array(details.children.prefix(card.previews.count)) == card.previews)
+    #expect(details.children.suffix(4).map(\.name) == ["Project files", "assets", "docs", ".github"], "peripheral folders last, by their counts")
+}
+
 /// Counts layouts; optionally reports itself as the native engine (a fallback).
 private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     let identity = SceneEngineIdentity(id: "test.engine", version: "1")

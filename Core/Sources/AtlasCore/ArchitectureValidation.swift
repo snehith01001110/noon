@@ -46,6 +46,8 @@ enum ArchitectureCanonical {
         }
         f.optional("unresolved", e.unresolved)
         f.optional("legacy_area_key", e.legacyAreaKey)
+        if let n = e.fileCount { f.integer("file_count", n) }
+        if let n = e.sourceFileCount { f.integer("source_file_count", n) }
         return f.done
     }
 
@@ -272,6 +274,11 @@ enum ArchitectureValidator {
         }
         if let key = e.legacyAreaKey, e.kind != .sourceGroup || !T.isLegacyAreaKey(key) {
             throw ArchitectureError(.legacyArea, "\(at) has an invalid legacy_area_key")
+        }
+        switch (e.fileCount, e.sourceFileCount) {
+        case (nil, nil): break
+        case let (files?, source?) where e.kind == .sourceGroup && source <= files: break
+        default: throw invalid("\(at) file counts need a source_group, both counts and source_file_count at most file_count")
         }
         try recordSize(ArchitectureCanonical.entity(e, full: true), at)
     }

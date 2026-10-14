@@ -269,7 +269,7 @@ fn grammar(p: &Publication) -> Result<()> {
     Ok(())
 }
 
-fn entity_grammar(e: &Entity) -> Result<()> {
+pub(super) fn entity_grammar(e: &Entity) -> Result<()> {
     adapter_field(&e.adapter, "entity")?;
     check_record_id(&e.id, Some(&e.adapter), "entity id")?;
     let at = format!("entity {}", clip(&e.id));
@@ -321,6 +321,15 @@ fn entity_grammar(e: &Entity) -> Result<()> {
                 Code::LegacyArea,
                 format!("{at} has an invalid legacy_area_key"),
             );
+        }
+    }
+    match (e.file_count, e.source_file_count) {
+        (None, None) => {}
+        (Some(files), Some(source)) if e.kind == EntityKind::SourceGroup && source <= files => {}
+        _ => {
+            return invalid(format!(
+                "{at} file counts need a source_group, both counts and source_file_count at most file_count"
+            ))
         }
     }
     record_size(canonical::entity(e, true), &at)
@@ -1202,6 +1211,8 @@ mod tests {
             technology: None,
             unresolved: None,
             legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
         };
         let mut owner_paths: Vec<String> = (0..255)
             .map(|i| encode_path(format!("long/{i:03}/{}", "z".repeat(600)).as_bytes()))

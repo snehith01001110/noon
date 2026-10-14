@@ -1614,6 +1614,8 @@ mod tests {
             technology: None,
             unresolved: None,
             legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
         };
         let start = std::time::Instant::now();
         let out = declarations(
@@ -1686,6 +1688,8 @@ mod tests {
                 technology: None,
                 unresolved: None,
                 legacy_area_key: None,
+                file_count: None,
+                source_file_count: None,
             })
             .collect();
         declarations(

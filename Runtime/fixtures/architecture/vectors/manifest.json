@@ -271,6 +271,22 @@
    "expect": "invalid_value"
   },
   {
+   "file": "valid-file-counts.json",
+   "expect": "valid"
+  },
+  {
+   "file": "file-counts-on-application.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "file-count-alone.json",
+   "expect": "invalid_value"
+  },
+  {
+   "file": "source-files-over-files.json",
+   "expect": "invalid_value"
+  },
+  {
    "file": "evidence-empty-range.json",
    "expect": "invalid_value"
   },

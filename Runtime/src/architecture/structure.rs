@@ -11,9 +11,11 @@ use super::model::*;
 use super::text::{check_text, decode_path, encode_path, owns, redact, sanitize_text};
 use anyhow::Result;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 pub const ADAPTER: &str = "structure";
+/// 2: source groups carry file counts (SM19).
+pub const VERSION: u64 = 2;
 /// Discovery is deterministic and bounded by input size; its wall-clock guard is
 /// not a budget here.
 const NO_DEADLINE: std::time::Duration = std::time::Duration::from_secs(24 * 3600);
@@ -44,6 +46,8 @@ fn source_group(id: String, name: &str, owned_paths: Vec<String>, legacy: String
         technology: None,
         unresolved: None,
         legacy_area_key: Some(legacy),
+        file_count: None,
+        source_file_count: None,
     }
 }
 
@@ -338,6 +342,105 @@ pub fn source_groups(
     })
 }
 
+/// Sets each source group's `file_count` and `source_file_count` (SM19): the
+/// files a group stands for on the map. Each file goes to its owner among
+/// `entities` by the publication rule (longest owned path, then declared kinds
+/// over `source_group` over `repository`, then the smallest ID) and counts for
+/// every group on that owner's `contains` chain, so a folder counts its nested
+/// groups' files but not those of a package that claims a folder inside it.
+/// Source files are those `analyzable` accepts. Call it once packages hold
+/// their folders (`packages::reparent_groups`); `files` are the inventory's
+/// regular files, raw repository-relative paths.
+pub fn count_files(entities: &mut [Entity], relations: &[Relation], files: &[&[u8]]) {
+    let rank = |kind: EntityKind| match kind {
+        EntityKind::Repository => 0u8,
+        EntityKind::SourceGroup => 1,
+        _ => 2,
+    };
+    // Owned raw path → the best claimant of exactly that path.
+    let mut claims: HashMap<Vec<u8>, usize> = HashMap::new();
+    for (index, entity) in entities.iter().enumerate() {
+        for path in &entity.owned_paths {
+            let Ok(raw) = decode_path(path, true) else {
+                continue;
+            };
+            let better = |current: usize| {
+                let (a, b) = (&entities[index], &entities[current]);
+                (rank(a.kind), std::cmp::Reverse(a.id.as_bytes()))
+                    > (rank(b.kind), std::cmp::Reverse(b.id.as_bytes()))
+            };
+            match claims.get(&raw) {
+                Some(&current) if !better(current) => {}
+                _ => {
+                    claims.insert(raw, index);
+                }
+            }
+        }
+    }
+    let by_id: HashMap<&str, usize> = entities
+        .iter()
+        .enumerate()
+        .map(|(i, e)| (e.id.as_str(), i))
+        .collect();
+    let mut parent: HashMap<usize, usize> = HashMap::new();
+    for r in relations.iter().filter(|r| r.family == Family::Contains) {
+        if let (Some(&source), Some(&target)) =
+            (by_id.get(r.source.as_str()), by_id.get(r.target.as_str()))
+        {
+            parent.insert(target, source);
+        }
+    }
+    // The groups on each owner's chain, once per owner (bounded against cycles).
+    let mut chains: HashMap<usize, Vec<usize>> = HashMap::new();
+    let mut counts = vec![(0u64, 0u64); entities.len()];
+    for file in files {
+        // The longest claimed path that owns the file: the file itself, then each
+        // parent directory, then the root.
+        let mut owner = claims.get(*file).copied();
+        let mut cut = file.len();
+        while owner.is_none() {
+            match file[..cut].iter().rposition(|b| *b == b'/') {
+                Some(slash) => {
+                    cut = slash;
+                    owner = claims.get(&file[..cut]).copied();
+                }
+                None => {
+                    owner = claims.get(&b""[..]).copied();
+                    break;
+                }
+            }
+        }
+        let Some(owner) = owner else {
+            continue;
+        };
+        let chain = chains.entry(owner).or_insert_with(|| {
+            let (mut chain, mut current, mut steps) = (Vec::new(), Some(owner), 0);
+            while let Some(index) = current {
+                if steps > entities.len() {
+                    break;
+                }
+                if entities[index].kind == EntityKind::SourceGroup {
+                    chain.push(index);
+                }
+                current = parent.get(&index).copied();
+                steps += 1;
+            }
+            chain
+        });
+        let source = u64::from(analyzable(file));
+        for &group in chain.iter() {
+            counts[group].0 += 1;
+            counts[group].1 += source;
+        }
+    }
+    for (entity, (total, source)) in entities.iter_mut().zip(counts) {
+        if entity.kind == EntityKind::SourceGroup {
+            entity.file_count = Some(total);
+            entity.source_file_count = Some(source);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -478,6 +581,110 @@ mod tests {
         assert_eq!(groups.notes.len(), 1);
         assert_eq!(groups.notes[0].code, "analysis_budget");
         assert!(check_text(&groups.notes[0].message, 1, 512, "message").is_ok());
+    }
+
+    #[test]
+    fn groups_count_their_files_and_source_files() {
+        let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44";
+        let list = paths(&[
+            "README.md",
+            "pyproject.toml",
+            "assets/a.png",
+            "assets/b.png",
+            "src/pkg/__init__.py",
+            "src/pkg/cli.py",
+            "src/pkg/adapters/one.py",
+            "src/pkg/adapters/two.py",
+            "src/pkg/adapters/notes.md",
+            "src/pkg0/other.py",
+            "tests/test_cli.py",
+        ]);
+        let mut groups = source_groups(project, "structure:cmVwb3NpdG9yeQ", &list).unwrap();
+        let files: Vec<&[u8]> = list.iter().map(|p| p.as_slice()).collect();
+        count_files(&mut groups.entities, &groups.relations, &files);
+        let counts: BTreeMap<String, (u64, u64)> = groups
+            .entities
+            .iter()
+            .map(|e| {
+                (
+                    e.name.clone(),
+                    (e.file_count.unwrap(), e.source_file_count.unwrap()),
+                )
+            })
+            .collect();
+        assert_eq!(counts["assets"], (2, 0));
+        // A folder counts every file below it; `src/pkg0` is not below `src/pkg`.
+        assert_eq!(counts["src/pkg"], (5, 4));
+        assert_eq!(counts["src/pkg0"], (1, 1));
+        assert_eq!(counts["tests"], (1, 1));
+        // The root group owns its files one by one; `pyproject.toml` is a declaration.
+        assert_eq!(counts["Project files"], (2, 1));
+        for e in &groups.entities {
+            assert!(super::super::validate::entity_grammar(e).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_package_inside_a_folder_takes_its_files_from_the_folder() {
+        let entity = |id: &str, kind: EntityKind, path: &str| Entity {
+            id: id.into(),
+            kind,
+            name: id.into(),
+            adapter: ADAPTER.into(),
+            owned_paths: vec![encode_path(path.as_bytes())],
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
+        };
+        let mut entities = vec![
+            entity("structure:repo", EntityKind::Repository, ""),
+            entity("structure:outer", EntityKind::SourceGroup, "outer"),
+            entity("structure:inner", EntityKind::SourceGroup, "outer/inner"),
+            entity(
+                "structure:deep",
+                EntityKind::SourceGroup,
+                "outer/inner/deep",
+            ),
+            entity("structure:app", EntityKind::Application, "outer/inner"),
+        ];
+        let relations = vec![
+            contains("structure:repo", "structure:outer"),
+            contains("structure:app", "structure:inner"),
+            contains("structure:inner", "structure:deep"),
+        ];
+        let files: Vec<&[u8]> = vec![
+            b"README.md",
+            b"outer/a.py",
+            b"outer/notes.txt",
+            b"outer/inner/main.py",
+            b"outer/inner/deep/c.py",
+            b"outer/inner/deep/d.py",
+        ];
+        count_files(&mut entities, &relations, &files);
+        let counts: Vec<_> = entities
+            .iter()
+            .map(|e| (e.id.as_str(), e.file_count, e.source_file_count))
+            .collect();
+        assert_eq!(
+            counts,
+            [
+                ("structure:repo", None, None),
+                // The package's folder isn't the outer folder's any more.
+                ("structure:outer", Some(2), Some(1)),
+                // Files directly in the package's folder belong to the package;
+                // those of its nested groups count for each group above them.
+                ("structure:inner", Some(2), Some(2)),
+                ("structure:deep", Some(2), Some(2)),
+                ("structure:app", None, None),
+            ]
+        );
     }
 
     #[test]

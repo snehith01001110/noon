@@ -645,6 +645,8 @@ fn assemble(
         technology: None,
         unresolved: None,
         legacy_area_key: None,
+        file_count: None,
+        source_file_count: None,
     };
     let s = inventory.stats;
     let mut notes = vec![note(
@@ -742,7 +744,9 @@ fn assemble(
                 .relations
                 .iter()
                 .map(|r| canonical::relation(r, true).bytes().len())
-                .sum::<usize>();
+                .sum::<usize>()
+            // The file counts set below (SM19).
+            + groups.entities.len() * 64;
         let budget = super::packages::Budget {
             entities: MAX_ENTITIES.saturating_sub(groups.entities.len() + 1),
             relations: MAX_RELATIONS.saturating_sub(groups.relations.len()),
@@ -811,7 +815,7 @@ fn assemble(
             },
             Versioned {
                 id: "structure".into(),
-                version: 1,
+                version: super::structure::VERSION,
             },
         ],
         entities: Vec::new(),
@@ -828,6 +832,13 @@ fn assemble(
     let mut relations = groups.relations;
     relations.extend(declarations.relations);
     super::packages::reparent_groups(&entities, &mut relations, REPOSITORY_ID);
+    let regular: Vec<&[u8]> = inventory
+        .entries
+        .iter()
+        .filter(|e| matches!(e.kind, inventory::Kind::Regular { .. }))
+        .map(|e| e.path.as_slice())
+        .collect();
+    super::structure::count_files(&mut entities, &relations, &regular);
     for adapter in ["npm", "python", "cargo", "swiftpm", "xcode"] {
         let notes = declarations.notes.get(adapter).cloned().unwrap_or_default();
         let counts = declarations.counts.get(adapter).copied();

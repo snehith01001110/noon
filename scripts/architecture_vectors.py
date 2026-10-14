@@ -384,6 +384,11 @@ def vectors():
     out.append(mutate("condition-value-missing", "invalid_value", lambda p: find(p, "relations", family="registers")["conditions"][0].pop("value")))
     out.append(mutate("condition-value-forbidden", "invalid_value", lambda p: find(p, "relations", family="registers")["conditions"][1].update(value="x")))
     out.append(mutate("unresolved-on-application", "invalid_value", set_field("entities", backend, "unresolved", "unresolved_destination")))
+    group = {"kind": "source_group"}
+    out.append(mutate("valid-file-counts", "valid", lambda p: find(p, "entities", **group).update(file_count=12, source_file_count=9)))
+    out.append(mutate("file-counts-on-application", "invalid_value", lambda p: find(p, "entities", **backend).update(file_count=12, source_file_count=9)))
+    out.append(mutate("file-count-alone", "invalid_value", set_field("entities", group, "file_count", 12)))
+    out.append(mutate("source-files-over-files", "invalid_value", lambda p: find(p, "entities", **group).update(file_count=3, source_file_count=4)))
     out.append(mutate("evidence-empty-range", "invalid_value", set_field("evidence", {"line_start": 20}, "end", 600)))
     out.append(mutate("evidence-lines-reversed", "invalid_value", set_field("evidence", {"line_start": 51}, "line_end", 50)))
     out.append(mutate("evidence-count-below-proof", "invalid_value", set_field("entities", {"name": "app.main:app"}, "evidence_count", 1)))

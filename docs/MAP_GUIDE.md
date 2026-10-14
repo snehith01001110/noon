@@ -7,8 +7,11 @@ values (for `.env` files it reads the names only).
 
 ## Reading the map
 
-- **Cards** are systems. A card lists a preview of what it contains; "+N more"
-  means there is more inside.
+- **Cards** are systems. A card lists a preview of what it contains, largest
+  source folders first; "+N more" means there is more inside. A folder's card
+  says how many source files it has.
+- **A project with one system** opens on its inside, so you see its folders
+  and how they connect straight away. Back shows the one card.
 - **Arrows** are connections:
   - solid arrows are proven in code, such as calls, registrations and
     imports;

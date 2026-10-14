@@ -168,9 +168,16 @@ pub fn entity(e: &Entity, full: bool) -> Canon {
                 .done(),
         );
     }
-    f.opt("unresolved", &e.unresolved)
-        .opt("legacy_area_key", &e.legacy_area_key)
-        .done()
+    f = f
+        .opt("unresolved", &e.unresolved)
+        .opt("legacy_area_key", &e.legacy_area_key);
+    if let Some(n) = e.file_count {
+        f = f.int("file_count", n);
+    }
+    if let Some(n) = e.source_file_count {
+        f = f.int("source_file_count", n);
+    }
+    f.done()
 }
 
 pub fn condition(c: &Condition) -> Canon {

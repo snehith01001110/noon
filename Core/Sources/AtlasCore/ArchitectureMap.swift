@@ -123,9 +123,26 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
 /// Presentation state only; scenes are a pure function of the current request.
 public struct ArchitectureMapNavigation: Equatable, Sendable {
     public private(set) var stack: [ArchitectureSceneRequest]
+    /// True until the user navigates. Meanwhile the path is the overview, or the
+    /// inside of its only system (SM19), decided again for each publication.
+    public private(set) var opening = true
 
     public init(overview: ArchitectureSceneRequest = ArchitectureSceneRequest()) {
         stack = [ArchitectureSceneRequest(contextID: overview.contextID, lens: overview.lens)]
+    }
+
+    /// The path a project opens on: its initial overview, or the inside of the
+    /// overview's only system. Back returns to the overview.
+    public init(_ projection: ArchitectureProjection) {
+        self.init(overview: .initialOverview(projection.publication))
+        open(projection)
+    }
+
+    private mutating func open(_ projection: ArchitectureProjection) {
+        stack = [stack[0]]
+        if let focus = projection.openingFocus(stack[0]) {
+            stack.append(ArchitectureSceneRequest(focus: focus, contextID: stack[0].contextID, lens: stack[0].lens))
+        }
     }
 
     public var current: ArchitectureSceneRequest { stack[stack.count - 1] }
@@ -135,25 +152,30 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
     public mutating func enter(_ entityID: String) {
         guard current.focus != entityID else { return }
         stack.append(ArchitectureSceneRequest(focus: entityID, contextID: current.contextID, lens: current.lens))
+        opening = false
     }
 
     @discardableResult public mutating func back() -> Bool {
         guard canGoBack else { return false }
         stack.removeLast()
+        opening = false
         return true
     }
 
     /// Returns to the overview.
-    public mutating func home() { stack = [stack[0]] }
+    public mutating func home() { stack = [stack[0]]; opening = false }
 
     /// A new lens keeps the path; every scene on it switches.
     public mutating func setLens(_ lens: ArchitectureLens) {
         stack = stack.map { ArchitectureSceneRequest(focus: $0.focus, contextID: $0.contextID, lens: lens) }
     }
 
-    /// A new context starts again from its overview.
-    public mutating func setContext(_ contextID: String?) {
+    /// A new context starts again from its overview, or, given the projection, from
+    /// the inside of its only system.
+    public mutating func setContext(_ contextID: String?, opening projection: ArchitectureProjection? = nil) {
         stack = [ArchitectureSceneRequest(contextID: contextID, lens: current.lens)]
+        opening = projection != nil
+        if let projection { open(projection) }
     }
 
     /// Drops focus scenes whose entity is gone, and an unknown context, after a new
@@ -168,6 +190,14 @@ public struct ArchitectureMapNavigation: Equatable, Sendable {
         if let gone = stack.firstIndex(where: { $0.focus.map { !entities.contains($0) } ?? false }) {
             stack.removeSubrange(gone...)
         }
+    }
+
+    /// As `reconcile(with:)` for the projection's publication; until the user
+    /// navigates, the path is then decided again (a project whose structure tier had
+    /// one system may have several once connections are mapped).
+    public mutating func reconcile(with projection: ArchitectureProjection) {
+        reconcile(with: projection.publication)
+        if opening { open(projection) }
     }
 }
 
@@ -484,7 +514,7 @@ public struct ArchitectureEntityDetails: Equatable, Sendable {
     public let identity: [String]
     public let ownedPaths: [String]
     public let unresolved: String?
-    /// "Contains", in canonical order (bounded; `childCount` is the total).
+    /// "Contains", in preview order (bounded; `childCount` is the total).
     public let children: [ArchitecturePreviewRow]
     public let childCount: Int
     /// "Connects".
@@ -569,7 +599,9 @@ extension ArchitectureProjection {
         guard let entity = entities[id] else { return nil }
         let context = sceneContext(request)
         let scope = scope(context)
-        let children = (scope.children[id] ?? []).compactMap { entities[$0] }
+        // The same order as the entity's card previews (SM19).
+        let boundary = boundaryChildren(scope: scope, owner: cardOwners(scope, cards: [id]), context: context)
+        let children = rank(insideMembers(id, scope).compactMap { entities[$0] }, of: id, boundary: boundary)
         let relations = publication.relations
             .filter { $0.family != .contains && ($0.source == id || $0.target == id) && relationInContext($0, context) }
             .map { summary($0, from: id) }

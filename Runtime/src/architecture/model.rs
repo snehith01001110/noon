@@ -181,6 +181,10 @@ pub struct Entity {
     pub technology: Option<Technology>,
     pub unresolved: Option<String>,
     pub legacy_area_key: Option<String>,
+    /// Only on `source_group`, both or neither (SM19): the admitted regular files
+    /// under its owned paths, and those that are source code or declarations.
+    pub file_count: Option<u64>,
+    pub source_file_count: Option<u64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
