@@ -220,6 +220,8 @@ struct ArchitectureMapHeader: View {
                             Button(status.actionTitle) { store.inspections.refreshArchitecture(projectID: projectID) }.controlSize(.small)
                         }
                     }
+                } else if showsStatus, let empty = emptyViewMessage {
+                    Text(empty).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                 }
             }
         }
@@ -245,21 +247,42 @@ struct ArchitectureMapHeader: View {
         }
     }
 
+    private var counts: ArchitectureConnectionCounts? { map.connectionCounts[projectID] }
+
+    /// "Interactions (12)" once the view's counts are known.
+    private func segment(_ name: String, _ lens: ArchitectureLens) -> String {
+        counts.map { "\(name) (\($0.count(lens).formatted()))" } ?? name
+    }
+
+    /// Said on the status line when the chosen filter shows no connection (SM20).
+    private var emptyViewMessage: String? {
+        guard let counts, map.laidOut[projectID] != nil, let lens = map.request(projectID)?.lens, counts.count(lens) == 0 else { return nil }
+        switch lens {
+        case .all: return "No connections mapped in this view."
+        case .interaction: return "No interactions mapped in this view."
+        case .dependency: return "No dependencies mapped in this view."
+        }
+    }
+
     private var lensPicker: some View {
-        Picker("View", selection: Binding(get: { map.request(projectID)?.lens ?? .interaction },
-                                          set: { map.setLens(projectID: projectID, $0); fitScene() })) {
+        Picker("Connections", selection: Binding(get: { map.request(projectID)?.lens ?? .all },
+                                                 set: { map.setLens(projectID: projectID, $0); fitScene() })) {
             if compact {
                 // NSImage descriptions are what VoiceOver reads for a segmented control's icons.
-                Image(nsImage: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: "Interactions") ?? NSImage())
+                Image(nsImage: NSImage(systemSymbolName: "point.3.connected.trianglepath.dotted", accessibilityDescription: "All connections") ?? NSImage())
+                    .tag(ArchitectureLens.all)
+                Image(nsImage: NSImage(systemSymbolName: "arrow.left.arrow.right", accessibilityDescription: segment("Interactions", .interaction)) ?? NSImage())
                     .tag(ArchitectureLens.interaction)
-                Image(nsImage: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: "Dependencies") ?? NSImage())
+                Image(nsImage: NSImage(systemSymbolName: "shippingbox", accessibilityDescription: segment("Dependencies", .dependency)) ?? NSImage())
                     .tag(ArchitectureLens.dependency)
             } else {
-                Text("Interactions").tag(ArchitectureLens.interaction)
-                Text("Dependencies").tag(ArchitectureLens.dependency)
+                Text("All").tag(ArchitectureLens.all)
+                Text(segment("Interactions", .interaction)).tag(ArchitectureLens.interaction)
+                Text(segment("Dependencies", .dependency)).tag(ArchitectureLens.dependency)
             }
         }.pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
-            .help("Interactions: routes, configured endpoints and calls. Dependencies: packages, imports and ordering.")
+            .help("All: every connection in this view. Interactions (\(counts?.interactions.formatted() ?? "…")): routes, configured endpoints and calls. "
+                  + "Dependencies (\(counts?.dependencies.formatted() ?? "…")): packages, imports and ordering, drawn lighter.")
     }
 
     @ViewBuilder private var contextMenu: some View {

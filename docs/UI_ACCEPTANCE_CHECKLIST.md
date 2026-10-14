@@ -82,7 +82,8 @@ agents fix it and run the code checks, and you recheck.
   - arrowing through it, including into an expanded system, leaves the map
     and the list in place;
   - Return opens the selected system;
-  - the compact lens icons read "Interactions" and "Dependencies".
+  - the compact lens icons read "All connections", "Interactions (n)" and
+    "Dependencies (n)".
 - [ ] **Inspector:**
   - "Open …" fits the opened view;
   - the expand and close buttons work, and so does Escape;

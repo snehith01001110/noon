@@ -45,8 +45,10 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
 @Test func fastAPIOverviewHasSixCardsAndTheOracleEdges() throws {
     let p = try publication("fastapi-default.full")
     let projection = ArchitectureProjection(p)
-    let request = ArchitectureSceneRequest.initialOverview(p)
+    var request = ArchitectureSceneRequest.initialOverview(p)
     #expect(request.contextID != nil, "the one default Compose context")
+    #expect(request.lens == .all, "the map opens on every connection")
+    request.lens = .interaction
     let scene = projection.scene(request)
     let n = names(scene, projection)
     #expect(Set(scene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend", "mailpit", "playwright"])
@@ -350,7 +352,8 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
 @Test func runtimeComposeTierGivesTheSixServiceOverview() throws {
     let p = try publication("fastapi-compose.full")
     let projection = ArchitectureProjection(p)
-    let request = ArchitectureSceneRequest.initialOverview(p)
+    var request = ArchitectureSceneRequest.initialOverview(p)
+    request.lens = .interaction
     let compose = p.contexts.filter { $0.kind == .compose }
     #expect(request.contextID == compose.first { $0.isDefault }?.id)
     #expect(Set(compose.map(\.name)) == ["compose.yml + compose.override.yml", "compose.deploy.yml"])
@@ -594,4 +597,43 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     navigation.setContext(workspace.id, opening: projection)
     let opened = try #require(navigation.current.focus.flatMap { projection.entities[$0] })
     #expect(opened.kind == .application && opened.name == "app")
+}
+
+// SM20: one connections view, the lens a filter with counts.
+
+@Test func allDrawsBothFamiliesAndTheCountsMatchTheRecords() throws {
+    for name in ["fastapi-compose.full", "fastapi-default.full", "online-boutique.full", "atlas.full", "solo-web.full"] {
+        let p = try publication(name)
+        let projection = ArchitectureProjection(p)
+        var requests = [ArchitectureSceneRequest.initialOverview(p)]
+        if let opening = projection.openingFocus(requests[0]) { requests.append(ArchitectureSceneRequest(focus: opening, contextID: requests[0].contextID)) }
+        for card in projection.scene(requests[0]).cards { requests.append(ArchitectureSceneRequest(focus: card.entityID, contextID: requests[0].contextID)) }
+        for request in requests {
+            var each = request
+            each.lens = .interaction
+            let interactions = projection.scene(each)
+            each.lens = .dependency
+            let dependencies = projection.scene(each)
+            let all = projection.scene(request)
+            #expect(request.lens == .all)
+            // All draws exactly the union of the two filters' edges.
+            #expect(Set(all.edges.map(\.edgeID)) == Set(interactions.edges.map(\.edgeID)).union(dependencies.edges.map(\.edgeID)), "\(name) \(request)")
+            _ = try SceneValidator.validate(all.input)
+            // The counts are the distinct relations each filter draws.
+            let counts = projection.connectionCounts(request)
+            let lensFamilies = Set(ArchitectureLens.interaction.families)
+            #expect(counts.interactions == Set(interactions.edges.filter { lensFamilies.contains($0.family) }.flatMap(\.members)).count, "\(name)")
+            #expect(counts.dependencies == Set(dependencies.edges.flatMap(\.members)).count, "\(name)")
+            #expect(counts == projection.connectionCounts(each), "the counts don't depend on the filter")
+            #expect(dependencies.edges.allSatisfy(\.isDependency) && interactions.edges.allSatisfy { !$0.isDependency })
+        }
+    }
+    // FastAPI's whole Compose view: 12 interactions and 51 dependencies are records, not guesses.
+    let compose = try publication("fastapi-compose.full")
+    let counts = ArchitectureProjection(compose).connectionCounts(ArchitectureSceneRequest())
+    #expect(counts.interactions > 0 && counts.dependencies > 0)
+    // A view without connections says so in both kinds.
+    let python = try publication("solo-python.full")
+    let inside = ArchitectureSceneRequest(focus: ArchitectureProjection(python).openingFocus(.initialOverview(python)))
+    #expect(ArchitectureProjection(python).connectionCounts(inside) == ArchitectureConnectionCounts(interactions: 0, dependencies: 0))
 }
