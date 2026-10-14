@@ -1485,6 +1485,35 @@ location; claims live in proof steps.
     server or several; another origin; unknown values.
   - **`call_unmatched`:** operations that match no single component.
 
+**Python imports (SM22, adapter `python_imports`, full tier).** The
+dependency lens's `imports` for Python, from the legacy graph's static
+resolution (`python_index`).
+- **What resolves:** module-level `import` and `from` statements to exact
+  repository modules and regular packages. That includes relative imports,
+  the nearest package boundary, and literal Hatch and setuptools roots in
+  `pyproject.toml`.
+- **What is withheld:**
+  - imports inside functions, classes, conditions or `try` blocks;
+  - dynamic loaders (`importlib`, `__import__`);
+  - built-in and installed packages;
+  - packages that change their import paths, or whose initializer wasn't read;
+  - projects configured by `setup.py` or `setup.cfg`.
+
+  Each is counted by code in a note, in plain words.
+- **Owners and relations:** as for web imports, below. Each file belongs to its
+  owner by the ownership rule, and there is one `imports` relation per owner
+  pair, with no conditions. Its proof cites up to 16 statements, each the line
+  of the statement, and `evidence_count` counts all of them.
+- **Architecture mode:**
+  - the 3 s scan and 100 ms per-file parse limits are replaced by safety
+    limits (60 s, 5 s), so the deterministic byte, record, node and resolution
+    budgets decide what is read;
+  - only content that was read is parsed;
+  - an unread module still resolves as a target.
+- **Budget:** it gets what the web imports leave of the full tier's budget.
+  When the publication is too large, both import adapters are left out
+  together, each with an `analysis_budget` note.
+
 **JavaScript and TypeScript imports (SM14.4, adapter `web_imports`, full tier).**
 The dependency lens's `imports`, from the existing web resolution ("Web syntax
 and static local resolution" above) in an architecture mode.

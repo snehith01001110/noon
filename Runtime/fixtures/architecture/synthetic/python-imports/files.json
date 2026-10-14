@@ -1,0 +1,81 @@
+{
+  "schema": "atlas.architecture-synthetic-repo",
+  "schema_version": 1,
+  "entries": [
+    {
+      "path": "UkVBRE1FLm1k",
+      "type": "file",
+      "content": "# solo-cli\n"
+    },
+    {
+      "path": "cHlwcm9qZWN0LnRvbWw",
+      "type": "file",
+      "content": "[project]\nname = \"solo-cli\"\nversion = \"0.1.0\"\ndependencies = [\"typer\"]\n\n[project.scripts]\nsolo = \"solo_cli.cli:app\"\n\n[build-system]\nrequires = [\"hatchling\"]\nbuild-backend = \"hatchling.build\"\n\n[tool.hatch.build.targets.wheel]\npackages = [\"src/solo_cli\"]\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL19faW5pdF9fLnB5",
+      "type": "file",
+      "content": ""
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL2FkYXB0ZXJzL19faW5pdF9fLnB5",
+      "type": "file",
+      "content": ""
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL2FkYXB0ZXJzL2Jhc2UucHk",
+      "type": "file",
+      "content": "from solo_cli import models\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL2FkYXB0ZXJzL2dvb2dsZS5weQ",
+      "type": "file",
+      "content": "from solo_cli.models import Record\n\n\ndef fetch() -> list[Record]:\n    return []\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL2FkYXB0ZXJzL29zbS5weQ",
+      "type": "file",
+      "content": "from ..models import Record\n\n\ndef fetch() -> list[Record]:\n    import json\n    return json.loads(\"[]\")\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL2FkYXB0ZXJzL3llbHAucHk",
+      "type": "file",
+      "content": "try:\n    from solo_cli.settings import Settings\nexcept ImportError:\n    Settings = None\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL2NsaS5weQ",
+      "type": "file",
+      "content": "import typer\n\nfrom solo_cli.pipeline import run\nfrom solo_cli.adapters.google import fetch\n\napp = typer.Typer()\n\n\n@app.command()\ndef main() -> None:\n    run(fetch())\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL21vZGVscy5weQ",
+      "type": "file",
+      "content": "class Record:\n    pass\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL3BpcGVsaW5lLnB5",
+      "type": "file",
+      "content": "from solo_cli.models import Record\nfrom .settings import Settings\n\n\ndef run(records: list[Record]) -> None:\n    Settings()\n"
+    },
+    {
+      "path": "c3JjL3NvbG9fY2xpL3NldHRpbmdzLnB5",
+      "type": "file",
+      "content": "import os\n\n\nclass Settings:\n    home = os.environ.get(\"SOLO_HOME\", \"\")\n"
+    },
+    {
+      "path": "dGVzdHMvdGVzdF9jbGkucHk",
+      "type": "file",
+      "content": "import pytest\n\nfrom solo_cli.cli import app\n"
+    },
+    {
+      "path": "dGVzdHMvdGVzdF9tb2RlbHMucHk",
+      "type": "file",
+      "content": "from solo_cli.models import Record\n"
+    },
+    {
+      "path": "dGVzdHMvdGVzdF9waXBlbGluZS5weQ",
+      "type": "file",
+      "content": "from solo_cli import pipeline\n"
+    }
+  ]
+}

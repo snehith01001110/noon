@@ -17,7 +17,7 @@ guessed.
 | --- | --- | --- |
 | Docker Compose | Contexts per file and profile, services with catalog technology, published ports, configured endpoints on shared networks, `depends_on` ordering | Values from `.env` or `env_file` (names only); services across contexts |
 | Dockerfile, Traefik | Build stages, `COPY --from` packaging, Traefik routes from Docker labels | What `RUN` steps produce |
-| Python / FastAPI | Router registration with literal prefixes, serving through the image, settings bound to services | HTTP client calls (`requests`, `httpx`): after release |
+| Python / FastAPI | Router registration with literal prefixes, serving through the image, settings bound to services, module-level imports between folders (the dependency lens, SM22) | HTTP client calls (`requests`, `httpx`): after release. Imports inside functions or conditions, dynamic imports, `setup.py` projects |
 | TypeScript / JavaScript | npm workspaces, Next.js routes, Express and Fastify registration, generated OpenAPI client calls, the import (dependency) lens | Dynamic imports, most CommonJS forms, bare package imports across projects |
 | Swift / Rust | SwiftPM, Xcode targets and Cargo packages with their references, the app's launch of a bundled binary | File-level imports: package-level only in v1 |
 | Go / Kubernetes | Skaffold, the literal Kustomize `resources` subset, raw manifests, workloads, ingress, endpoints through Service selectors, gRPC calls through the helper chain | Helm templates, Kustomize patches, overlays and components, Skaffold profiles, gRPC servers in other languages |
