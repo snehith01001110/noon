@@ -62,7 +62,7 @@ Model: Claude Opus 5.5 / xhigh (session metadata), matching the plan's Opus
 
 ## Checks
 
-- Rust 295, including the helper-summary test (near misses not summarized).
+- Rust 297 (after the repairs), including the helper-summary test (near misses not summarized).
 - Oracles at SM16.2: 23 pass, 1 skipped. Citations: 24 cases OK.
 - The Swift validator accepts 46/46 dumps. The FastAPI and Atlas outputs are
   unchanged.
@@ -84,4 +84,57 @@ Model: Claude Opus 5.5 / xhigh (session metadata), matching the plan's Opus
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `c153783` confirmed:
+- the 5 Boutique calls and their labels are complete and correct against
+  source;
+- the colliding-name and unused-proto guards hold;
+- the SM16.1 export changes no emitted record.
+
+It reproduced 4 majors, each a false `calls`:
+
+1. **Missed writes.** Only writes through a typed receiver or local counted.
+   Parameters, aliases, `&x.F` held elsewhere, positional literals, range
+   targets, `(*s).F` and package-level closures were missed.
+   - **Now:** writes are counted by field name across every node of every
+     file. That covers assignments, increments, range targets, keyed and
+     positional literals, and `&x.F` anywhere except a recognized helper
+     argument.
+   - A pointer write outside a helper, or a `reflect`/`unsafe` import,
+     withholds the whole package.
+2. **Partly read packages still claimed.**
+   - **Now:** any non-test `.go` file of the directory that was not kept, a
+     parse failure, a spent node budget or too many calls withholds all calls
+     from the package, with a `call_unresolved` note. Interfaces from seen
+     registrations stay.
+3. **Helper inputs rewritten.**
+   - **Now:** a summary requires the key or address parameter and the
+     target or connection parameter never to be reassigned or addressed. Writes
+     to `*target` are matched structurally, through parentheses.
+4. **Another container's env.** Endpoints from an init or sidecar container
+   were credited to the Go container.
+   - **Now:** each endpoint records its container, and only the env of the
+     container that runs the artifact counts.
+
+**Also:**
+- the calls' proof keeps every endpoint step, including the Service
+  selector;
+- line lookups use a per-file newline index (they were quadratic on hostile
+  single-line files).
+
+**New guards:**
+- in `synthetic/grpc-guards`: a field rewritten through a function
+  parameter, and an address set only in an init container;
+- unit tests for aliases, positional literals, package-level closures, range
+  targets, taken addresses, pointer writes, reflection, unread files and
+  rewritten helper inputs.
+
+**After the repairs:**
+- Rust 297, clippy clean.
+- Oracles at SM16.2: 23 pass, 1 skipped. Citations: 24 cases OK.
+- The Swift validator accepts 46/46 dumps.
+- Online Boutique: the same relations; only the calls' proof gained the
+  selector steps.
+- Core 209, on the refreshed fixture.
+- The projection check, and the worker suite.
+
+CONFIRMATION_PENDING

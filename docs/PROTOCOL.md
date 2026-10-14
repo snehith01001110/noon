@@ -1552,18 +1552,29 @@ tree-sitter-go.
   full `ServiceName`, homed in the workload's context under the workload, with
   `contains` and `serves` (protocol `grpc`). The proof: the registration, the
   generated service and the Skaffold artifact lines.
-- **Field flow** (package-scoped; a field is a struct type and a field name):
+- **Field flow** (package-scoped; fields are counted by name, across every
+  struct and every top-level declaration of every file):
   - **Single write:** a field is resolved only when it has exactly one write
-    in the package. A write is an assignment, a keyed composite literal, or
-    `&x.F` passed to a call.
+    in the package. A write is any of:
+    - an assignment, increment or range target;
+    - a keyed field of a package struct literal, or every field for a
+      positional literal;
+    - `&x.F` anywhere except as a recognized helper's argument.
+  - **The whole package is withheld** when:
+    - it writes through a pointer outside a summarized helper;
+    - it imports `reflect` or `unsafe`;
+    - any of its non-test `.go` files is not read;
+    - a file does not parse;
+    - its node budget is spent.
   - **The address field:** `helper(&x.F, "LITERAL")`, where the helper's
     syntax tree assigns `*target` once, from `os.Getenv(key)` directly or
-    through a local bound once. Or `x.F = os.Getenv("LITERAL")`.
+    through a local bound once. Neither `target` nor `key` is reassigned or
+    addressed. Or `x.F = os.Getenv("LITERAL")`.
   - **The connection field:** `helper(ctx, &x.C, x.F)`, where the helper
     assigns `*conn, err` once, from `grpc.NewClient(addr…)`, `grpc.Dial(addr…)`
     or `grpc.DialContext(ctx, addr…)`. Or the same call written directly.
-  - **Receivers and locals:** `x` must have a known struct type: a method
-    receiver, or a local `new(T)`, `&T{…}` bound once.
+  - **Containers:** only the env of the container whose image is the
+    artifact counts. Init and sidecar containers do not.
 - **Clients:** `alias.NewXClient(r.C).Method(…)`, or a local `cl :=
   alias.NewXClient(r.C)` bound once in its function, then `cl.Method(…)`.
 - **`calls`:** the connection's address field must come from env `LITERAL`.

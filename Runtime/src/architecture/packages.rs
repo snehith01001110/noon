@@ -48,8 +48,21 @@ pub struct WorkloadFact {
     pub entity: String,
     pub context: String,
     pub source: Option<Vec<u8>>,
+    /// The index of the container whose image is the artifact.
+    pub source_container: Option<usize>,
     pub source_proof: Vec<Step>,
-    pub endpoints: Vec<(String, String, Vec<Step>)>,
+    pub endpoints: Vec<Endpoint>,
+}
+
+/// A resolved configured endpoint of a workload: the env name, the target
+/// workload entity, its proof, and the container that sets it (`None` for an
+/// init container).
+#[derive(Clone, Debug)]
+pub struct Endpoint {
+    pub env: String,
+    pub target: String,
+    pub steps: Vec<Step>,
+    pub container: Option<usize>,
 }
 
 /// An HTTP route a server answers (SM14.3): the server, the component that

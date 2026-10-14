@@ -104,19 +104,24 @@ fn parse(source: &[u8], deadline: Instant) -> Option<tree_sitter::Tree> {
     (!tree.root_node().has_error()).then_some(tree)
 }
 
-/// The line holding a node.
-fn line_of(path: &[u8], source: &[u8], n: Node, claim: String) -> Step {
+/// Newline offsets of a file, for line lookups in O(log n).
+fn newlines(source: &[u8]) -> Vec<usize> {
+    source
+        .iter()
+        .enumerate()
+        .filter(|(_, b)| **b == b'\n')
+        .map(|(i, _)| i)
+        .collect()
+}
+
+/// The line holding a node, without its leading whitespace.
+fn line_at(path: &[u8], source: &[u8], lines: &[usize], n: Node, claim: String) -> Step {
     let at = n.start_byte();
-    let start = source[..at]
-        .iter()
-        .rposition(|b| *b == b'\n')
-        .map_or(0, |i| i + 1);
-    let end = source[at..]
-        .iter()
-        .position(|b| *b == b'\n')
-        .map_or(source.len(), |i| at + i);
+    let k = lines.partition_point(|&nl| nl < at);
+    let start = if k == 0 { 0 } else { lines[k - 1] + 1 };
+    let end = lines.get(k).copied().unwrap_or(source.len());
     let start = start
-        + source[start..at]
+        + source[start..at.max(start)]
             .iter()
             .take_while(|b| b.is_ascii_whitespace())
             .count();
@@ -145,6 +150,7 @@ fn generated(
         *work = work.checked_sub(source.len())?;
         let tree = parse(source, deadline)?;
         let root = tree.root_node();
+        let lines = newlines(source);
         for top in named(root) {
             match top.kind() {
                 "package_clause" => {
@@ -204,9 +210,10 @@ fn generated(
                                             x.to_owned(),
                                             (
                                                 full,
-                                                line_of(
+                                                line_at(
                                                     &path,
                                                     source,
+                                                    &lines,
                                                     val_node,
                                                     "the generated gRPC service".into(),
                                                 ),
@@ -282,10 +289,9 @@ enum Write {
     Other,
 }
 
-/// A client use: the struct type and connection field, the generated package
-/// directory and short service name, the method, and the lines.
+/// A client use: the connection field, the generated package directory and
+/// short service name, the method, and the lines.
 struct ClientCall {
-    owner: String,
     field: String,
     generated: Vec<u8>,
     service: String,
@@ -295,12 +301,15 @@ struct ClientCall {
 
 #[derive(Default)]
 struct Package {
-    /// Writes of each (struct type, field), with each write's line.
-    writes: BTreeMap<(String, String), Vec<(Write, Step)>>,
+    /// Writes of each field, by field name across every struct and file of the
+    /// package (a name shared by two structs counts the writes of both).
+    writes: BTreeMap<String, Vec<(Write, Step)>>,
     calls: Vec<ClientCall>,
     /// Registrations: generated package directory, short name, the line.
     registers: Vec<(Vec<u8>, String, Step)>,
-    complete: bool,
+    /// Why field flow cannot be trusted in this package, if it cannot: a file
+    /// not read, a pointer write, reflection, or a spent budget.
+    withheld: Option<String>,
 }
 
 /// Summaries of local helper functions.
@@ -331,8 +340,7 @@ fn params(f: Node, source: &[u8]) -> Vec<String> {
     out
 }
 
-/// Whether `n` is the call `function(args…)` with exactly these identifier
-/// arguments at the given positions (others may be anything).
+/// `function(args…)` with the argument identifiers (empty for other forms).
 fn call_of(n: Node, source: &[u8], functions: &[&str]) -> Option<Vec<String>> {
     if n.kind() != "call_expression" {
         return None;
@@ -357,72 +365,139 @@ fn call_of(n: Node, source: &[u8], functions: &[&str]) -> Option<Vec<String>> {
     )
 }
 
-/// A helper's summary, from its syntax tree: the target parameter has exactly
-/// one write in the body, and its value is exactly the recognized source.
-/// - Env: `*target = os.Getenv(key)`, or `*target = v` with `v := os.Getenv(key)`
-///   the only binding of `v`.
+/// Without enclosing parentheses.
+fn bare(mut n: Node) -> Node {
+    while n.kind() == "parenthesized_expression" {
+        match named(n).into_iter().next() {
+            Some(inner) => n = inner,
+            None => break,
+        }
+    }
+    n
+}
+
+/// `*name` (through parentheses): the identifier dereferenced.
+fn deref<'s>(n: Node, source: &'s [u8]) -> Option<&'s str> {
+    let n = bare(n);
+    if n.kind() != "unary_expression" || !node_text(n, source).trim_start().starts_with('*') {
+        return None;
+    }
+    let operand = bare(n.child_by_field_name("operand")?);
+    (operand.kind() == "identifier").then(|| node_text(operand, source))
+}
+
+/// `&expr` (through parentheses): the operand.
+fn address_of<'t>(n: Node<'t>, source: &[u8]) -> Option<Node<'t>> {
+    let n = bare(n);
+    (n.kind() == "unary_expression" && node_text(n, source).trim_start().starts_with('&'))
+        .then(|| n.child_by_field_name("operand").map(bare))
+        .flatten()
+}
+
+/// The left-hand elements of an assignment-like node.
+fn left_of(n: Node) -> Vec<Node> {
+    match n.kind() {
+        "assignment_statement" | "short_var_declaration" => {
+            n.child_by_field_name("left").map(named).unwrap_or_default()
+        }
+        "inc_statement" | "dec_statement" => named(n).into_iter().take(1).collect(),
+        "range_clause" => n.child_by_field_name("left").map(named).unwrap_or_default(),
+        "var_spec" => named(n)
+            .into_iter()
+            .filter(|c| c.kind() == "identifier")
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A helper's summary, from its syntax tree.
+/// - Env: `*target` is written once, with `os.Getenv(key)` or a local bound
+///   once from it; `target` and `key` are never reassigned or addressed.
 /// - Conn: `*conn, err = grpc.NewClient(addr, …)` (or `Dial`, or
-///   `DialContext(ctx, addr, …)`).
+///   `DialContext(ctx, addr, …)`) is `*conn`'s only write; `conn` and `addr`
+///   are never reassigned or addressed.
 fn helper(f: Node, source: &[u8]) -> Option<Helper> {
     let params = params(f, source);
     let body = f.child_by_field_name("body")?;
-    // Every assignment in the body: (left texts, right nodes).
-    let mut assignments: Vec<(Vec<String>, Vec<Node>)> = Vec::new();
+    let mut writes: Vec<(Vec<Node>, Vec<Node>)> = Vec::new();
+    let mut addressed: BTreeSet<String> = BTreeSet::new();
     let mut budget = 20_000;
     each(body, &mut budget, |n| {
-        if matches!(n.kind(), "assignment_statement" | "short_var_declaration") {
-            let left = n.child_by_field_name("left").map(named).unwrap_or_default();
+        let left = left_of(n);
+        if !left.is_empty() {
             let right = n
                 .child_by_field_name("right")
+                .or_else(|| n.child_by_field_name("value"))
                 .map(named)
                 .unwrap_or_default();
-            assignments.push((
-                left.iter()
-                    .map(|l| node_text(*l, source).to_owned())
-                    .collect(),
-                right,
-            ));
+            writes.push((left, right));
+        }
+        if let Some(operand) = address_of(n, source) {
+            if operand.kind() == "identifier" {
+                addressed.insert(node_text(operand, source).to_owned());
+            }
         }
     });
     if budget == 0 {
         return None;
     }
-    let writes = |target: &str| -> Vec<&(Vec<String>, Vec<Node>)> {
-        assignments
+    // Writes of a plain name, and of `*name`.
+    let plain = |name: &str| {
+        writes
             .iter()
-            .filter(|(left, _)| left.iter().any(|l| l == target))
+            .filter(|(l, _)| {
+                l.iter()
+                    .any(|x| bare(*x).kind() == "identifier" && node_text(bare(*x), source) == name)
+            })
+            .count()
+    };
+    let derefs = |name: &str| -> Vec<&(Vec<Node>, Vec<Node>)> {
+        writes
+            .iter()
+            .filter(|(l, _)| l.iter().any(|x| deref(*x, source) == Some(name)))
             .collect()
     };
+    let untouched = |name: &str| plain(name) == 0 && !addressed.contains(name);
     let index = |name: &str| params.iter().position(|p| p == name && !p.is_empty());
     for (ti, target) in params.iter().enumerate().filter(|(_, p)| !p.is_empty()) {
-        let star = format!("*{target}");
-        let [(left, right)] = writes(&star)[..] else {
+        if !untouched(target) {
+            continue;
+        }
+        let [(left, right)] = derefs(target)[..] else {
             continue;
         };
-        // Env: one left, one right.
         if let ([_], [value]) = (left.as_slice(), right.as_slice()) {
-            let source_call = if value.kind() == "identifier" {
+            // Env: the value is os.Getenv(key), or a local bound once from it.
+            let call = if value.kind() == "identifier" {
                 let v = node_text(*value, source);
-                match writes(v)[..] {
-                    [(_, r)] => r.first().copied(),
+                let bindings: Vec<&(Vec<Node>, Vec<Node>)> = writes
+                    .iter()
+                    .filter(|(l, _)| {
+                        l.iter()
+                            .any(|x| x.kind() == "identifier" && node_text(*x, source) == v)
+                    })
+                    .collect();
+                match bindings[..] {
+                    [(l, r)] if l.len() == 1 && !addressed.contains(v) => r.first().copied(),
                     _ => None,
                 }
             } else {
                 Some(*value)
             };
-            if let Some(args) = source_call.and_then(|c| call_of(c, source, &["os.Getenv"])) {
-                if let [key] = args.as_slice() {
-                    if let Some(ki) = index(key) {
-                        return Some(Helper::Env {
-                            target: ti,
-                            key: ki,
-                        });
-                    }
+            if let Some([key]) = call
+                .and_then(|c| call_of(c, source, &["os.Getenv"]))
+                .as_deref()
+            {
+                if let Some(ki) = index(key).filter(|_| untouched(key)) {
+                    return Some(Helper::Env {
+                        target: ti,
+                        key: ki,
+                    });
                 }
             }
         }
         // Conn: `*conn, err = grpc.NewClient(addr, …)`.
-        if left.first() == Some(&star) && left.len() == 2 {
+        if left.len() == 2 && deref(left[0], source) == Some(target.as_str()) {
             if let [value] = right.as_slice() {
                 let addr = call_of(*value, source, &["grpc.NewClient", "grpc.Dial"])
                     .and_then(|a| a.first().cloned())
@@ -430,7 +505,7 @@ fn helper(f: Node, source: &[u8]) -> Option<Helper> {
                         call_of(*value, source, &["grpc.DialContext"])
                             .and_then(|a| a.get(1).cloned())
                     });
-                if let Some(ai) = addr.as_deref().and_then(index) {
+                if let Some(ai) = addr.as_deref().filter(|a| untouched(a)).and_then(index) {
                     return Some(Helper::Conn { conn: ti, addr: ai });
                 }
             }
@@ -439,79 +514,15 @@ fn helper(f: Node, source: &[u8]) -> Option<Helper> {
     None
 }
 
-/// The struct type a selector's operand has, in a function: its receiver, or
-/// a local `x := new(T)`, `x := &T{…}` or `var x T`.
-fn types_in(
-    f: Node,
-    source: &[u8],
-    structs: &BTreeSet<String>,
-    budget: &mut usize,
-) -> BTreeMap<String, String> {
-    let mut out = BTreeMap::new();
-    if let Some(receiver) = f.child_by_field_name("receiver") {
-        for p in named(receiver) {
-            let name = p
-                .child_by_field_name("name")
-                .map(|n| node_text(n, source).to_owned());
-            let ty = p
-                .child_by_field_name("type")
-                .map(|t| node_text(t, source).trim_start_matches('*').to_owned());
-            if let (Some(n), Some(t)) = (name, ty) {
-                if structs.contains(&t) {
-                    out.insert(n, t);
-                }
-            }
-        }
-    }
-    let mut ambiguous = BTreeSet::new();
-    each(f, budget, |n| {
-        if n.kind() == "short_var_declaration" {
-            let left = n.child_by_field_name("left").map(named).unwrap_or_default();
-            let right = n
-                .child_by_field_name("right")
-                .map(named)
-                .unwrap_or_default();
-            if let ([l], [r]) = (left.as_slice(), right.as_slice()) {
-                let t = node_text(*r, source);
-                let ty = t
-                    .strip_prefix("new(")
-                    .and_then(|x| x.strip_suffix(')'))
-                    .or_else(|| t.strip_prefix('&').and_then(|x| x.split('{').next()))
-                    .map(str::trim);
-                let name = node_text(*l, source).to_owned();
-                match ty.filter(|ty| structs.contains(*ty)) {
-                    Some(ty) if !out.contains_key(&name) => {
-                        out.insert(name, ty.to_owned());
-                    }
-                    _ => {
-                        if out.contains_key(&name) {
-                            ambiguous.insert(name);
-                        }
-                    }
-                }
-            }
-        }
-    });
-    for name in ambiguous {
-        out.remove(&name);
-    }
-    out
-}
-
-/// `x.F` as (type of x, F).
-fn field_of(n: Node, source: &[u8], types: &BTreeMap<String, String>) -> Option<(String, String)> {
-    if n.kind() != "selector_expression" {
-        return None;
-    }
-    let operand = n.child_by_field_name("operand")?;
-    let field = n.child_by_field_name("field")?;
-    if operand.kind() != "identifier" {
-        return None;
-    }
-    Some((
-        types.get(node_text(operand, source))?.clone(),
-        node_text(field, source).to_owned(),
-    ))
+/// `x.F`, any operand: the field name.
+fn field_name(n: Node, source: &[u8]) -> Option<String> {
+    let n = bare(n);
+    (n.kind() == "selector_expression")
+        .then(|| {
+            n.child_by_field_name("field")
+                .map(|f| node_text(f, source).to_owned())
+        })
+        .flatten()
 }
 
 fn analyze(
@@ -521,43 +532,89 @@ fn analyze(
     work: &mut usize,
 ) -> Option<Package> {
     let files = go_files(inventory, dir);
-    if files.is_empty() || files.len() > MAX_FILES {
+    if files.is_empty() {
         return None;
+    }
+    let mut out = Package::default();
+    let withhold = |out: &mut Package, why: &str| {
+        if out.withheld.is_none() {
+            out.withheld = Some(why.to_owned());
+        }
+    };
+    // Every non-test Go file of the directory must be read.
+    let prefix = if dir.is_empty() {
+        Vec::new()
+    } else {
+        [dir, b"/"].concat()
+    };
+    let unread = inventory.entries.iter().any(|e| {
+        e.path.starts_with(&prefix)
+            && !e.path[prefix.len()..].contains(&b'/')
+            && e.path.ends_with(b".go")
+            && !e.path.ends_with(b"_test.go")
+            && !inventory.kept.contains_key(&e.path)
+    });
+    if unread {
+        withhold(&mut out, "a Go file of the package is not read");
     }
     let bytes: usize = files.iter().map(|f| inventory.kept[f].len()).sum();
-    if bytes > MAX_PACKAGE_BYTES {
-        return None;
+    if files.len() > MAX_FILES || bytes > MAX_PACKAGE_BYTES || bytes > *work {
+        withhold(&mut out, "the package is too large to read");
+        return Some(out);
     }
-    *work = work.checked_sub(bytes)?;
-    let trees: Vec<(Vec<u8>, tree_sitter::Tree)> = files
-        .iter()
-        .map(|f| parse(&inventory.kept[f], deadline).map(|t| (f.clone(), t)))
-        .collect::<Option<_>>()?;
+    *work -= bytes;
+    let mut trees: Vec<(Vec<u8>, tree_sitter::Tree, Vec<usize>)> = Vec::new();
+    for f in &files {
+        match parse(&inventory.kept[f], deadline) {
+            Some(t) => trees.push((f.clone(), t, newlines(&inventory.kept[f]))),
+            None => withhold(&mut out, "a Go file of the package could not be parsed"),
+        }
+    }
     let mut package_name: Option<String> = None;
-    let mut structs: BTreeSet<String> = BTreeSet::new();
+    let mut fields: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut helpers: BTreeMap<String, Helper> = BTreeMap::new();
-    for (path, tree) in &trees {
+    let mut helper_bodies: Vec<(Vec<u8>, usize, usize)> = Vec::new();
+    for (path, tree, _) in &trees {
         let source = &inventory.kept[path];
         for top in named(tree.root_node()) {
             match top.kind() {
                 "package_clause" => {
                     let name = named(top)
                         .first()
-                        .map(|n| node_text(*n, source).to_owned())?;
+                        .map(|n| node_text(*n, source).to_owned())
+                        .unwrap_or_default();
                     if package_name.get_or_insert(name.clone()) != &name {
-                        return None;
+                        withhold(&mut out, "its files declare different packages");
                     }
                 }
                 "type_declaration" => {
                     for spec in named(top).into_iter().filter(|n| n.kind() == "type_spec") {
-                        if spec
+                        let Some(t) = spec
                             .child_by_field_name("type")
-                            .is_some_and(|t| t.kind() == "struct_type")
-                        {
-                            if let Some(name) = spec.child_by_field_name("name") {
-                                structs.insert(node_text(name, source).to_owned());
+                            .filter(|t| t.kind() == "struct_type")
+                        else {
+                            continue;
+                        };
+                        let Some(name) = spec.child_by_field_name("name") else {
+                            continue;
+                        };
+                        let mut list = Vec::new();
+                        let mut b = 50_000;
+                        each(t, &mut b, |n| {
+                            if n.kind() == "field_identifier"
+                                && n.parent().is_some_and(|p| p.kind() == "field_declaration")
+                            {
+                                list.push(node_text(n, source).to_owned());
                             }
-                        }
+                        });
+                        fields.insert(node_text(name, source).to_owned(), list);
+                    }
+                }
+                "import_declaration" => {
+                    if node_text(top, source).contains("\"reflect\"")
+                        || node_text(top, source).contains("\"unsafe\"")
+                    {
+                        withhold(&mut out, "it imports reflect or unsafe");
                     }
                 }
                 "function_declaration" => {
@@ -565,324 +622,344 @@ fn analyze(
                         (top.child_by_field_name("name"), helper(top, source))
                     {
                         helpers.insert(node_text(name, source).to_owned(), summary);
+                        if let Some(body) = top.child_by_field_name("body") {
+                            helper_bodies.push((path.clone(), body.start_byte(), body.end_byte()));
+                        }
                     }
                 }
                 _ => {}
             }
         }
     }
-    let mut out = Package {
-        complete: true,
-        ..Package::default()
+    let in_helper = |path: &[u8], at: usize| {
+        helper_bodies
+            .iter()
+            .any(|(p, s, e)| p == path && *s <= at && at < *e)
     };
     let mut budget = MAX_NODES;
-    for (path, tree) in &trees {
+    for (path, tree, lines) in &trees {
         let source = &inventory.kept[path];
-        // Imports: alias → local generated package directory.
+        let step = |n: Node, claim: String| line_at(path, source, lines, n, claim);
+        // Imports: alias → local generated package directory (aliased only).
         let mut imports: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        for top in named(tree.root_node())
-            .into_iter()
-            .filter(|n| n.kind() == "import_declaration")
-        {
-            let mut specs = Vec::new();
-            each(top, &mut budget, |n| {
-                if n.kind() == "import_spec" {
-                    specs.push(n);
-                }
-            });
-            for spec in specs {
-                let Some(import) = spec
-                    .child_by_field_name("path")
-                    .and_then(|p| named(p).into_iter().next())
-                    .map(|p| node_text(p, source).to_owned())
-                else {
-                    continue;
-                };
-                let Some(target) = import_dir(inventory, dir, &import) else {
-                    continue;
-                };
-                // Only aliased imports are followed: an unaliased one is named by
-                // the imported package's own clause.
-                if let Some(n) = spec.child_by_field_name("name") {
-                    imports.insert(node_text(n, source).to_owned(), target);
+        let mut nodes: Vec<Node> = Vec::new();
+        if !each(tree.root_node(), &mut budget, |n| nodes.push(n)) {
+            withhold(&mut out, "the package is too large to read");
+            return Some(out);
+        }
+        for n in nodes.iter().filter(|n| n.kind() == "import_spec") {
+            let Some(import) = n
+                .child_by_field_name("path")
+                .and_then(|p| named(p).into_iter().next())
+                .map(|p| node_text(p, source).to_owned())
+            else {
+                continue;
+            };
+            if let (Some(alias), Some(target)) = (
+                n.child_by_field_name("name"),
+                import_dir(inventory, dir, &import),
+            ) {
+                imports.insert(node_text(alias, source).to_owned(), target);
+            }
+        }
+        // `&x.F` arguments a helper call consumes.
+        let mut consumed: BTreeSet<usize> = BTreeSet::new();
+        for n in &nodes {
+            // Helper calls.
+            if n.kind() == "call_expression" {
+                let callee = n
+                    .child_by_field_name("function")
+                    .map(|c| node_text(c, source))
+                    .unwrap_or("");
+                let args = n
+                    .child_by_field_name("arguments")
+                    .map(named)
+                    .unwrap_or_default();
+                if let Some(summary) = helpers.get(callee) {
+                    let (target, value) = match *summary {
+                        Helper::Env { target, key } => (target, key),
+                        Helper::Conn { conn, addr } => (conn, addr),
+                    };
+                    if let Some(arg) = args.get(target) {
+                        if let Some(field) =
+                            address_of(*arg, source).and_then(|o| field_name(o, source))
+                        {
+                            consumed.insert(arg.start_byte());
+                            let write = match (*summary, args.get(value)) {
+                                (Helper::Env { .. }, Some(v)) => {
+                                    literal(*v, source).map_or(Write::Other, Write::Env)
+                                }
+                                (Helper::Conn { .. }, Some(v)) => {
+                                    field_name(*v, source).map_or(Write::Other, Write::Conn)
+                                }
+                                _ => Write::Other,
+                            };
+                            out.writes
+                                .entry(field)
+                                .or_default()
+                                .push((write, step(*n, format!("{callee} writes the field"))));
+                        }
+                    }
                 }
             }
         }
-        for f in named(tree.root_node())
-            .into_iter()
-            .filter(|n| matches!(n.kind(), "function_declaration" | "method_declaration"))
-        {
-            let types = types_in(f, source, &structs, &mut budget);
-            let mut locals: BTreeMap<String, (Vec<u8>, String, String, String, Step)> =
-                BTreeMap::new();
-            let mut local_bindings: BTreeMap<String, usize> = BTreeMap::new();
-            let mut nodes: Vec<Node> = Vec::new();
-            if !each(f, &mut budget, |n| nodes.push(n)) {
-                out.complete = false;
-                return Some(out);
-            }
-            for n in &nodes {
-                // Bindings of identifiers, to know a local client is bound once.
-                if matches!(
-                    n.kind(),
-                    "short_var_declaration" | "assignment_statement" | "var_spec" | "range_clause"
-                ) {
-                    let left = n
-                        .child_by_field_name("left")
-                        .or_else(|| n.child_by_field_name("name"));
-                    for l in left
-                        .map(|l| {
-                            if l.kind() == "expression_list" {
-                                named(l)
-                            } else {
-                                vec![l]
-                            }
-                        })
-                        .unwrap_or_default()
-                    {
-                        if l.kind() == "identifier" {
-                            *local_bindings
-                                .entry(node_text(l, source).to_owned())
-                                .or_default() += 1;
-                        }
-                    }
-                }
-                // Assignments to fields.
-                if matches!(n.kind(), "assignment_statement" | "short_var_declaration") {
-                    let left = n.child_by_field_name("left").map(named).unwrap_or_default();
-                    let right = n
-                        .child_by_field_name("right")
-                        .map(named)
-                        .unwrap_or_default();
-                    for (i, l) in left.iter().enumerate() {
-                        let Some(key) = field_of(*l, source, &types) else {
-                            continue;
-                        };
-                        let write = match right.first().filter(|_| right.len() == 1) {
-                            Some(r) if i == 0 && r.kind() == "call_expression" => {
-                                let callee = r
-                                    .child_by_field_name("function")
-                                    .map(|c| node_text(c, source))
-                                    .unwrap_or("");
-                                let args = r
-                                    .child_by_field_name("arguments")
-                                    .map(named)
-                                    .unwrap_or_default();
-                                match callee {
-                                    "os.Getenv" if left.len() == 1 => args
-                                        .first()
-                                        .and_then(|a| literal(*a, source))
-                                        .map_or(Write::Other, Write::Env),
-                                    "grpc.NewClient" | "grpc.Dial" => args
-                                        .first()
-                                        .and_then(|a| field_of(*a, source, &types))
-                                        .filter(|(t, _)| *t == key.0)
-                                        .map_or(Write::Other, |(_, f)| Write::Conn(f)),
-                                    _ => Write::Other,
-                                }
-                            }
-                            _ => Write::Other,
-                        };
-                        out.writes
-                            .entry(key)
-                            .or_default()
-                            .push((write, line_of(path, source, *n, "writes the field".into())));
-                    }
-                }
-                // Composite literals of a struct type write their keyed fields.
-                if n.kind() == "composite_literal" {
-                    if let Some(ty) = n
-                        .child_by_field_name("type")
-                        .map(|t| node_text(t, source).to_owned())
-                        .filter(|t| structs.contains(t))
-                    {
-                        for element in n.child_by_field_name("body").map(named).unwrap_or_default()
-                        {
-                            if let Some(key) = named(element).first() {
-                                let field = node_text(*key, source).to_owned();
-                                out.writes.entry((ty.clone(), field)).or_default().push((
-                                    Write::Other,
-                                    line_of(path, source, *n, "writes the field".into()),
-                                ));
-                            }
-                        }
-                    }
-                }
-                // `&x.F` passed to a call: a helper write, or an unknown one.
-                if n.kind() == "call_expression" {
-                    let callee = n.child_by_field_name("function");
-                    let args = n
-                        .child_by_field_name("arguments")
-                        .map(named)
-                        .unwrap_or_default();
-                    let callee_name = callee.map(|c| node_text(c, source)).unwrap_or("");
-                    let summary = helpers.get(callee_name).copied();
-                    for (i, a) in args.iter().enumerate() {
-                        if a.kind() != "unary_expression" || !node_text(*a, source).starts_with('&')
-                        {
-                            continue;
-                        }
-                        let Some(key) = a
-                            .child_by_field_name("operand")
-                            .and_then(|o| field_of(o, source, &types))
-                        else {
-                            continue;
-                        };
-                        let write = match summary {
-                            Some(Helper::Env { target, key: k }) if target == i => args
-                                .get(k)
-                                .and_then(|v| literal(*v, source))
-                                .map_or(Write::Other, Write::Env),
-                            Some(Helper::Conn { conn, addr }) if conn == i => args
-                                .get(addr)
-                                .and_then(|v| field_of(*v, source, &types))
-                                .filter(|(t, _)| *t == key.0)
-                                .map_or(Write::Other, |(_, f)| Write::Conn(f)),
-                            _ => Write::Other,
-                        };
-                        out.writes.entry(key).or_default().push((
-                            write,
-                            line_of(path, source, *n, format!("{callee_name} writes the field")),
-                        ));
-                    }
-                    // Generated constructors and registrations: `alias.NewXClient(r.C)`.
-                    if let Some(c) = callee.filter(|c| c.kind() == "selector_expression") {
-                        let alias = c
-                            .child_by_field_name("operand")
-                            .map(|o| node_text(o, source).to_owned())
-                            .unwrap_or_default();
-                        let name = c
-                            .child_by_field_name("field")
-                            .map(|f| node_text(f, source).to_owned())
-                            .unwrap_or_default();
-                        let Some(target) = imports.get(&alias).cloned() else {
-                            continue;
-                        };
-                        if let Some(x) = name
-                            .strip_prefix("Register")
-                            .and_then(|n| n.strip_suffix("Server"))
-                        {
-                            out.registers.push((
-                                target.clone(),
-                                x.to_owned(),
-                                line_of(path, source, *n, format!("registers {x}")),
-                            ));
-                        }
-                        if let Some(x) = name
-                            .strip_prefix("New")
-                            .and_then(|n| n.strip_suffix("Client"))
-                        {
-                            let Some((owner, field)) = args
-                                .first()
-                                .filter(|_| args.len() == 1)
-                                .and_then(|a| field_of(*a, source, &types))
-                            else {
-                                continue;
-                            };
-                            let made =
-                                line_of(path, source, *n, format!("a {x} client on {field}"));
-                            // Chained: `….NewXClient(r.C).Method(…)`.
-                            let chained = n
-                                .parent()
-                                .filter(|p| {
-                                    p.kind() == "selector_expression"
-                                        && p.child_by_field_name("operand") == Some(*n)
-                                })
-                                .and_then(|p| {
-                                    p.parent()
-                                        .filter(|g| g.kind() == "call_expression")
-                                        .map(|g| (p, g))
-                                });
-                            if let Some((sel, call)) = chained {
-                                let method = sel
-                                    .child_by_field_name("field")
-                                    .map(|f| node_text(f, source).to_owned())
-                                    .unwrap_or_default();
-                                let at = sel.child_by_field_name("field").unwrap_or(call);
-                                out.calls.push(ClientCall {
-                                    owner,
-                                    field,
-                                    generated: target,
-                                    service: x.to_owned(),
-                                    method: method.clone(),
-                                    steps: vec![
-                                        made,
-                                        line_of(path, source, at, format!("calls {method}")),
-                                    ],
-                                });
-                                continue;
-                            }
-                            // Local: `cl := ….NewXClient(r.C)`.
-                            let local = n
-                                .parent()
-                                .filter(|p| p.kind() == "expression_list")
-                                .and_then(|p| p.parent())
-                                .filter(|s| s.kind() == "short_var_declaration");
-                            if let Some(decl) = local {
-                                let left = decl
-                                    .child_by_field_name("left")
-                                    .map(named)
-                                    .unwrap_or_default();
-                                if let [l] = left.as_slice() {
-                                    locals.insert(
-                                        node_text(*l, source).to_owned(),
-                                        (target, x.to_owned(), owner, field, made),
-                                    );
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Methods called on a local client bound once in the function.
-            for n in &nodes {
-                if n.kind() != "call_expression" {
-                    continue;
-                }
-                let Some(c) = n
-                    .child_by_field_name("function")
-                    .filter(|c| c.kind() == "selector_expression")
-                else {
-                    continue;
-                };
-                let operand = c
-                    .child_by_field_name("operand")
-                    .map(|o| node_text(o, source).to_owned())
+        for n in &nodes {
+            // Assignment-like writes.
+            let left = left_of(*n);
+            if !left.is_empty() && !in_helper(path, n.start_byte()) {
+                let right = n
+                    .child_by_field_name("right")
+                    .map(named)
                     .unwrap_or_default();
-                let Some((target, x, owner, field, made)) = locals.get(&operand) else {
-                    continue;
-                };
-                if local_bindings.get(&operand) != Some(&1) {
-                    continue;
+                for (i, l) in left.iter().enumerate() {
+                    if deref(*l, source).is_some()
+                        || (bare(*l).kind() == "unary_expression"
+                            && node_text(*l, source).trim_start().starts_with('*'))
+                    {
+                        withhold(&mut out, "it writes through a pointer");
+                        continue;
+                    }
+                    let Some(field) = field_name(*l, source) else {
+                        continue;
+                    };
+                    let write = match right.as_slice() {
+                        [r] if i == 0 && n.kind() != "range_clause" => {
+                            let callee = r
+                                .child_by_field_name("function")
+                                .map(|c| node_text(c, source))
+                                .unwrap_or("");
+                            let args = r
+                                .child_by_field_name("arguments")
+                                .map(named)
+                                .unwrap_or_default();
+                            match (r.kind(), callee) {
+                                ("call_expression", "os.Getenv") if left.len() == 1 => args
+                                    .first()
+                                    .and_then(|a| literal(*a, source))
+                                    .map_or(Write::Other, Write::Env),
+                                ("call_expression", "grpc.NewClient" | "grpc.Dial") => args
+                                    .first()
+                                    .and_then(|a| field_name(*a, source))
+                                    .map_or(Write::Other, Write::Conn),
+                                ("call_expression", "grpc.DialContext") => args
+                                    .get(1)
+                                    .and_then(|a| field_name(*a, source))
+                                    .map_or(Write::Other, Write::Conn),
+                                _ => Write::Other,
+                            }
+                        }
+                        _ => Write::Other,
+                    };
+                    out.writes
+                        .entry(field)
+                        .or_default()
+                        .push((write, step(*n, "writes the field".into())));
                 }
-                let method = c
+            }
+            // Composite literals of a package struct: keyed fields, or all of them.
+            if n.kind() == "composite_literal" {
+                let ty = n
+                    .child_by_field_name("type")
+                    .map(|t| node_text(t, source).to_owned())
+                    .unwrap_or_default();
+                if let Some(all) = fields.get(&ty) {
+                    let elements = n.child_by_field_name("body").map(named).unwrap_or_default();
+                    let keyed = elements.iter().all(|e| e.kind() == "keyed_element");
+                    let written: Vec<String> = if keyed {
+                        elements
+                            .iter()
+                            .filter_map(|e| {
+                                named(*e).first().map(|k| node_text(*k, source).to_owned())
+                            })
+                            .collect()
+                    } else {
+                        all.clone()
+                    };
+                    for field in written {
+                        out.writes
+                            .entry(field)
+                            .or_default()
+                            .push((Write::Other, step(*n, "a literal writes the field".into())));
+                    }
+                }
+            }
+            // `&x.F` anywhere else may be written through.
+            if n.kind() == "unary_expression" && !consumed.contains(&n.start_byte()) {
+                if let Some(field) = address_of(*n, source).and_then(|o| field_name(o, source)) {
+                    out.writes
+                        .entry(field)
+                        .or_default()
+                        .push((Write::Other, step(*n, "its address is taken".into())));
+                }
+            }
+        }
+        // Registrations and clients.
+        for n in &nodes {
+            if n.kind() != "call_expression" {
+                continue;
+            }
+            let Some(c) = n
+                .child_by_field_name("function")
+                .filter(|c| c.kind() == "selector_expression")
+            else {
+                continue;
+            };
+            let alias = c
+                .child_by_field_name("operand")
+                .map(|o| node_text(o, source).to_owned())
+                .unwrap_or_default();
+            let name = c
+                .child_by_field_name("field")
+                .map(|f| node_text(f, source).to_owned())
+                .unwrap_or_default();
+            let Some(target) = imports.get(&alias).cloned() else {
+                continue;
+            };
+            let args = n
+                .child_by_field_name("arguments")
+                .map(named)
+                .unwrap_or_default();
+            if let Some(x) = name
+                .strip_prefix("Register")
+                .and_then(|n| n.strip_suffix("Server"))
+            {
+                out.registers.push((
+                    target.clone(),
+                    x.to_owned(),
+                    step(*n, format!("registers {x}")),
+                ));
+            }
+            let Some(x) = name
+                .strip_prefix("New")
+                .and_then(|n| n.strip_suffix("Client"))
+            else {
+                continue;
+            };
+            let Some(field) = args
+                .first()
+                .filter(|_| args.len() == 1)
+                .and_then(|a| field_name(*a, source))
+            else {
+                continue;
+            };
+            let made = step(*n, format!("a {x} client on {field}"));
+            // Chained: `….NewXClient(r.C).Method(…)`.
+            let chained = n
+                .parent()
+                .filter(|p| {
+                    p.kind() == "selector_expression"
+                        && p.child_by_field_name("operand") == Some(*n)
+                })
+                .and_then(|p| {
+                    p.parent()
+                        .filter(|g| g.kind() == "call_expression")
+                        .map(|g| (p, g))
+                });
+            if let Some((sel, call)) = chained {
+                let method = sel
                     .child_by_field_name("field")
                     .map(|f| node_text(f, source).to_owned())
                     .unwrap_or_default();
+                let at = sel.child_by_field_name("field").unwrap_or(call);
                 out.calls.push(ClientCall {
-                    owner: owner.clone(),
+                    field,
+                    generated: target,
+                    service: x.to_owned(),
+                    method: method.clone(),
+                    steps: vec![made, step(at, format!("calls {method}"))],
+                });
+                continue;
+            }
+            // Local: `cl := ….NewXClient(r.C)`, `cl` bound once in its function.
+            let Some(decl) = n
+                .parent()
+                .filter(|p| p.kind() == "expression_list")
+                .and_then(|p| p.parent())
+                .filter(|s| s.kind() == "short_var_declaration")
+            else {
+                continue;
+            };
+            let left = decl
+                .child_by_field_name("left")
+                .map(named)
+                .unwrap_or_default();
+            let [l] = left.as_slice() else { continue };
+            let local = node_text(*l, source).to_owned();
+            let mut scope = decl.parent();
+            while let Some(sp) = scope {
+                if matches!(
+                    sp.kind(),
+                    "function_declaration" | "method_declaration" | "func_literal"
+                ) {
+                    break;
+                }
+                scope = sp.parent();
+            }
+            let Some(scope) = scope else { continue };
+            let mut bindings = 0;
+            let mut uses: Vec<Node> = Vec::new();
+            let mut b2 = 200_000;
+            each(scope, &mut b2, |m| {
+                bindings += left_of(m)
+                    .iter()
+                    .filter(|x| {
+                        bare(**x).kind() == "identifier" && node_text(bare(**x), source) == local
+                    })
+                    .count();
+                if m.kind() == "parameter_declaration"
+                    && named(m)
+                        .iter()
+                        .any(|x| x.kind() == "identifier" && node_text(*x, source) == local)
+                {
+                    bindings += 1;
+                }
+                if address_of(m, source)
+                    .is_some_and(|o| o.kind() == "identifier" && node_text(o, source) == local)
+                {
+                    bindings += 1;
+                }
+                if m.kind() == "call_expression" {
+                    if let Some(f) = m
+                        .child_by_field_name("function")
+                        .filter(|f| f.kind() == "selector_expression")
+                    {
+                        if f.child_by_field_name("operand").is_some_and(|o| {
+                            o.kind() == "identifier" && node_text(o, source) == local
+                        }) {
+                            uses.push(m);
+                        }
+                    }
+                }
+            });
+            if b2 == 0 || bindings != 1 {
+                continue;
+            }
+            for u in uses {
+                let method = u
+                    .child_by_field_name("function")
+                    .and_then(|f| f.child_by_field_name("field"))
+                    .map(|f| node_text(f, source).to_owned())
+                    .unwrap_or_default();
+                out.calls.push(ClientCall {
                     field: field.clone(),
                     generated: target.clone(),
-                    service: x.clone(),
+                    service: x.to_owned(),
                     method: method.clone(),
-                    steps: vec![
-                        made.clone(),
-                        line_of(path, source, *n, format!("calls {method}")),
-                    ],
+                    steps: vec![made.clone(), step(u, format!("calls {method}"))],
                 });
             }
-            if out.calls.len() > MAX_CALLS {
-                out.complete = false;
-                return Some(out);
-            }
+        }
+        if out.calls.len() > MAX_CALLS {
+            withhold(&mut out, "it has too many client calls");
+            out.calls.truncate(MAX_CALLS);
         }
     }
     Some(out)
 }
 
 /// The one resolved write of a field.
-fn resolved<'p>(package: &'p Package, key: &(String, String)) -> Option<&'p (Write, Step)> {
-    match package.writes.get(key).map(Vec::as_slice) {
+fn resolved<'p>(package: &'p Package, field: &str) -> Option<&'p (Write, Step)> {
+    match package.writes.get(field).map(Vec::as_slice) {
         Some([one]) => Some(one),
         _ => None,
     }
@@ -929,11 +1006,11 @@ pub fn declarations(
                         slot.insert(generated(inventory, &target, deadline, &mut work));
                     }
                 }
-                if !p.complete {
+                if let Some(why) = &p.withheld {
                     b.note(
                         ADAPTER,
-                        "analysis_budget",
-                        "This Go package is not fully read: it is too large.".into(),
+                        "call_unresolved",
+                        format!("Calls from this Go package are not claimed: {why}."),
                         Some(&dir),
                     );
                 }
@@ -1026,7 +1103,9 @@ pub fn declarations(
         };
         let mut grouped: BTreeMap<String, (BTreeSet<String>, Vec<Step>)> = BTreeMap::new();
         let mut unresolved: BTreeSet<String> = BTreeSet::new();
-        for call in &p.calls {
+        // A package whose writes were not all read claims no calls.
+        let calls: &[ClientCall] = if p.withheld.is_some() { &[] } else { &p.calls };
+        for call in calls {
             let Some(Some(g)) = gen.get(&call.generated) else {
                 continue;
             };
@@ -1036,26 +1115,25 @@ pub fn declarations(
             let Some((full, _)) = g.services.get(&call.service) else {
                 continue;
             };
-            let conn = resolved(p, &(call.owner.clone(), call.field.clone()));
+            let conn = resolved(p, &call.field);
             let Some((Write::Conn(addr_field), conn_step)) = conn else {
                 unresolved.insert(format!(
                     "{full}: its connection field has no single resolved write"
                 ));
                 continue;
             };
-            let Some((Write::Env(env), env_step)) =
-                resolved(p, &(call.owner.clone(), addr_field.clone()))
-            else {
+            let Some((Write::Env(env), env_step)) = resolved(p, addr_field) else {
                 unresolved.insert(format!("{full}: its address field has no single env write"));
                 continue;
             };
-            let Some((_, target, endpoint_steps)) =
-                w.endpoints.iter().find(|(name, _, _)| name == env)
-            else {
+            // Only the env of the container that runs the artifact counts.
+            let Some(endpoint) = w.endpoints.iter().find(|e| {
+                &e.env == env && e.container.is_some() && e.container == w.source_container
+            }) else {
                 unresolved.insert(format!("{full}: {env} names no workload in this context"));
                 continue;
             };
-            let Some(interface) = interfaces.get(&(target.clone(), full.clone())) else {
+            let Some(interface) = interfaces.get(&(endpoint.target.clone(), full.clone())) else {
                 unresolved.insert(format!(
                     "{full}: the workload {env} names registers no analyzed server for it"
                 ));
@@ -1068,7 +1146,7 @@ pub fn declarations(
             }
             for s in [conn_step, env_step]
                 .into_iter()
-                .chain(endpoint_steps.iter().take(3))
+                .chain(endpoint.steps.iter())
             {
                 if !entry.1.contains(s) {
                     entry.1.push(s.clone());
@@ -1124,6 +1202,123 @@ mod tests {
             .find(|n| n.kind() == "function_declaration")
             .unwrap();
         helper(f, source.as_bytes())
+    }
+
+    use crate::architecture::inventory::{Entry, Stats};
+
+    const BASE: &str = "package main\nimport (\n\tpb \"example.com/web/genproto\"\n\t\"os\"\n)\ntype server struct {\n\tadAddr string\n\tadConn *grpc.ClientConn\n}\nfunc main() {\n\ts := new(server)\n\tmustMapEnv(&s.adAddr, \"AD_ADDR\")\n\tmustConnGRPC(ctx, &s.adConn, s.adAddr)\n\tpb.NewAdClient(s.adConn).Get()\n}\nfunc mustMapEnv(target *string, key string) { *target = os.Getenv(key) }\nfunc mustConnGRPC(ctx context.Context, conn **grpc.ClientConn, addr string) {\n\tvar err error\n\t*conn, err = grpc.NewClient(addr)\n}\n";
+
+    /// A package's analysis with `extra` appended to `main.go`; `unkept` lists
+    /// package files present but not read.
+    fn package(extra: &str, unkept: &[&str]) -> Package {
+        let main = format!("{BASE}{extra}");
+        let kept: Vec<(&str, String)> = vec![
+            ("web/go.mod", "module example.com/web\n".into()),
+            ("web/main.go", main),
+        ];
+        let mut entries: Vec<Entry> = kept
+            .iter()
+            .map(|(p, t)| Entry {
+                path: p.as_bytes().to_vec(),
+                kind: Kind::Regular {
+                    digest: [1; 32],
+                    size: t.len() as u64,
+                    executable: false,
+                    oversized: false,
+                },
+            })
+            .collect();
+        entries.extend(unkept.iter().map(|p| Entry {
+            path: p.as_bytes().to_vec(),
+            kind: Kind::Regular {
+                digest: [2; 32],
+                size: 2 << 20,
+                executable: false,
+                oversized: false,
+            },
+        }));
+        let inventory = Inventory {
+            entries,
+            kept: kept
+                .into_iter()
+                .map(|(p, t)| (p.as_bytes().to_vec(), t.into_bytes()))
+                .collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+        };
+        analyze(
+            &inventory,
+            b"web",
+            Instant::now() + Duration::from_secs(10),
+            &mut usize::MAX.clone(),
+        )
+        .unwrap()
+    }
+
+    fn resolves(p: &Package) -> bool {
+        p.withheld.is_none()
+            && matches!(resolved(p, "adConn"), Some((Write::Conn(f), _)) if f == "adAddr")
+            && matches!(resolved(p, "adAddr"), Some((Write::Env(e), _)) if e == "AD_ADDR")
+    }
+
+    #[test]
+    fn every_write_of_a_field_counts_wherever_it_is() {
+        assert!(resolves(&package("", &[])), "the base resolves");
+        let cases = [
+            ("a parameter", "func re(t *server) { t.adConn = nil }\n"),
+            (
+                "an alias",
+                "func re2(s *server) { srv := s; srv.adConn = nil }\n",
+            ),
+            (
+                "a positional literal",
+                "func re3() { _ = server{\"x\", nil} }\n",
+            ),
+            (
+                "a package-level closure",
+                "var hook = func(t *server) { t.adAddr = \"x\" }\n",
+            ),
+            (
+                "a range target",
+                "func re4(s *server, cs []*grpc.ClientConn) { for _, s.adConn = range cs {} }\n",
+            ),
+            (
+                "an address taken",
+                "func re5(s *server) { keep(&s.adConn) }\n",
+            ),
+        ];
+        for (what, extra) in cases {
+            assert!(!resolves(&package(extra, &[])), "{what}");
+        }
+        // A pointer write, reflection or an unread file withholds the package.
+        assert!(
+            package("func re6(s *server) { p := &s.adConn; *p = nil }\n", &[])
+                .withheld
+                .is_some()
+        );
+        assert!(package("import \"reflect\"\n", &[]).withheld.is_some());
+        assert!(package("", &["web/zz.go"]).withheld.is_some());
+        assert!(
+            package("", &["web/zz_test.go", "web/sub/x.go"])
+                .withheld
+                .is_none(),
+            "tests and subpackages are other packages"
+        );
+    }
+
+    #[test]
+    fn helpers_whose_inputs_are_rewritten_are_not_summarized() {
+        assert!(summary("func c(conn **grpc.ClientConn, addr string) { if o := os.Getenv(\"O\"); o != \"\" { addr = o }\n *conn, err = grpc.NewClient(addr) }").is_none());
+        assert!(summary("func m(target *string, key string) { key = \"LEGACY_\" + key\n *target = os.Getenv(key) }").is_none());
+        assert!(summary(
+            "func m(target *string, key string) { *target = os.Getenv(key)\n *(target) = \"x\" }"
+        )
+        .is_none());
+        assert!(summary(
+            "func m(target *string, key string) { other(&key)\n *target = os.Getenv(key) }"
+        )
+        .is_none());
     }
 
     #[test]

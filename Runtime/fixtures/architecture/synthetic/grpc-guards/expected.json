@@ -209,24 +209,24 @@
         {
           "path": "src/web/main.go",
           "lines": [
-            47,
-            47
+            60,
+            60
           ],
           "text": "\tpb.NewEchoClient(s.echoConn).Say()"
         },
         {
           "path": "src/web/main.go",
           "lines": [
-            36,
-            36
+            42,
+            42
           ],
           "text": "\tmustConnGRPC(ctx, &s.echoConn, s.echoAddr)"
         },
         {
           "path": "src/web/main.go",
           "lines": [
-            30,
-            30
+            34,
+            34
           ],
           "text": "\tmustMapEnv(&s.echoAddr, \"ECHO_ADDR\")"
         },
@@ -250,8 +250,8 @@
         {
           "path": "src/web/main.go",
           "lines": [
-            52,
-            52
+            67,
+            67
           ],
           "text": "\tpb.NewApiClient(s.apiConn).Ping()"
         }
@@ -314,8 +314,8 @@
           {
             "path": "src/web/main.go",
             "lines": [
-              52,
-              52
+              67,
+              67
             ],
             "text": "\tpb.NewApiClient(s.apiConn).Ping()"
           }

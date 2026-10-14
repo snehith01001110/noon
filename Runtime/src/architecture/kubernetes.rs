@@ -1082,7 +1082,8 @@ fn declare_scope(
             continue;
         }
         entities += 1;
-        let image = w.containers.iter().find_map(|c| c.image.as_ref());
+        let source_container = w.containers.iter().position(|c| c.image.is_some());
+        let image = source_container.and_then(|i| w.containers[i].image.as_ref());
         if let Some((_, site)) = image {
             let (path, span) = r.cite(site);
             r.b.add_proof(&id, (&path, span), Some("image".into()));
@@ -1126,6 +1127,7 @@ fn declare_scope(
             entity: id.clone(),
             context: scope.id.clone(),
             source: artifact.map(|a| a.dir.clone()),
+            source_container: artifact.and(source_container),
             source_proof,
             endpoints: Vec::new(),
         });
@@ -1239,7 +1241,13 @@ fn declare_scope(
             continue;
         };
         let mut done: BTreeSet<(String, String)> = BTreeSet::new();
-        for container in w.containers.iter().chain(&w.init) {
+        let indexed = w
+            .containers
+            .iter()
+            .enumerate()
+            .map(|(i, c)| (Some(i), c))
+            .chain(w.init.iter().map(|c| (None, c)));
+        for (container_index, container) in indexed {
             // Kubernetes uses the last value of a repeated name.
             let mut last: BTreeMap<&str, &(String, String, Site, Site)> = BTreeMap::new();
             for entry in &container.env {
@@ -1364,7 +1372,12 @@ fn declare_scope(
                             .collect();
                         r.b.out.workloads[f]
                             .endpoints
-                            .push((env.clone(), target.clone(), steps));
+                            .push(super::packages::Endpoint {
+                                env: env.clone(),
+                                target: target.clone(),
+                                steps,
+                                container: container_index,
+                            });
                     }
                 }
             }
