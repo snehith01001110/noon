@@ -120,9 +120,24 @@ The results below are for the final state of the branch.
 - **Logs:** `build/SM19/final.log`, `build/SM19/core.log`,
   `build/SM19/xcodebuild.log`.
 
+## Review
+
+A light fresh review (`build/SM19/review.md`) found one major, now repaired:
+- **The defect:** in a context, folders whose package is outside it (npm
+  workspaces whose Compose file declares only a database) were missing from
+  the repository's inside and its outline. That is the view such a repository
+  now opens on.
+- **The repair:** inside the repository, a member whose scene parent is out of
+  scope sits directly under it, in the cards, the focus walk and the outline.
+  The new monorepo test covers it.
+- **Checks after the repair:** Core 232; the projection check (884 files);
+  the map harness.
+
+The rest checked sound: Rust/Swift agreement, count cost (Kubernetes
+unchanged), determinism, navigation, and every opening scene across 46 dumps.
+
 ## Not done
 
-- **Review:** the light fresh review is pending.
 - **User acceptance:** the UI is the user's to accept (pending):
   - opening each personal project;
   - Back to the one card;

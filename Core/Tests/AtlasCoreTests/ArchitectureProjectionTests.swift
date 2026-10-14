@@ -551,3 +551,34 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
                          [relation(.contains, "test:app", "test:g.app"), relation(.contains, "test:g.app", "test:g.only")])
     #expect(thin.openingFocus(ArchitectureSceneRequest()) == nil)
 }
+
+@Test func theRepositoryInsideKeepsFoldersWhosePackageIsInAnotherContext() throws {
+    // npm workspaces whose Compose file declares only a database: the first view is
+    // the Compose context, where the packages (npm context only) are out of scope.
+    func group(_ id: String, sources: UInt64) -> ArchitectureEntity {
+        var e = entity(id, .sourceGroup); e.fileCount = sources; e.sourceFileCount = sources; return e
+    }
+    let compose = ArchitectureContext(id: "test:compose", kind: .compose, name: "compose.yml", adapter: "test", inputs: [], isDefault: true,
+                                      profiles: [], parentID: nil, instantiatedBy: nil)
+    let npm = ArchitectureContext(id: "test:npm", kind: .npm, name: "npm", adapter: "test", inputs: [], isDefault: false,
+                                  profiles: [], parentID: nil, instantiatedBy: nil)
+    let projection = synthetic(
+        [entity("test:api", .application), entity("test:web", .application), entity("test:db", .datastore, home: "test:compose"),
+         group("test:g.api", sources: 30), group("test:g.api.routes", sources: 20), group("test:g.web", sources: 40),
+         group("test:g.docs", sources: 2), group("test:g.scripts", sources: 3)],
+        [relation(.contains, "test:api", "test:g.api"), relation(.contains, "test:g.api", "test:g.api.routes"),
+         relation(.contains, "test:web", "test:g.web"), relation(.contains, "test:repo", "test:g.docs"),
+         relation(.contains, "test:repo", "test:g.scripts")],
+        contexts: [compose, npm],
+        occurrences: [occurrence("test:api", in: "test:npm"), occurrence("test:web", in: "test:npm"), occurrence("test:db", in: "test:compose")])
+    let overview = ArchitectureSceneRequest.initialOverview(projection.publication)
+    #expect(overview.contextID == "test:compose")
+    #expect(projection.scene(overview).cards.map(\.entityID) == ["test:db"])
+    #expect(projection.openingFocus(overview) == "test:repo")
+    let inside = projection.scene(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose"))
+    #expect(Set(inside.cards.map(\.entityID)) == ["test:db", "test:g.api", "test:g.web", "test:g.docs", "test:g.scripts"])
+    #expect(inside.cards.first { $0.entityID == "test:g.api" }?.previews.map(\.entityID) == ["test:g.api.routes"])
+    _ = try SceneValidator.validate(inside.input)
+    let outline = Set(projection.outline(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose")).entityIDs)
+    #expect(outline.isSuperset(of: ["test:g.api", "test:g.api.routes", "test:g.web", "test:g.docs", "test:g.scripts", "test:db"]))
+}

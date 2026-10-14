@@ -344,7 +344,7 @@ public struct ArchitectureProjection: Sendable {
         guard cards.count == 1, let only = cards.first else { return nil }
         let sources = { (ids: [String]) in ids.reduce(UInt64(0)) { $0 + (entities[$1]?.sourceFileCount ?? 0) } }
         if let repository = repositoryID, repository != only, scope.members.contains(repository) {
-            let loose = scope.children[repository] ?? []
+            let loose = insideMembers(repository, scope)
             if sources(loose) > sources(scope.children[only] ?? []), sceneChildren(repository, scope).count >= 2 { return repository }
         }
         // An Xcode target whose one folder holds everything opens on that folder.
@@ -360,11 +360,15 @@ public struct ArchitectureProjection: Sendable {
     var repositoryID: String? { publication.entities.first { $0.kind == .repository }?.id }
 
     /// An entity's scene children, in canonical order. The repository's inside also
-    /// holds every member with no scene parent (its packages and services beside
-    /// its loose folders), so nothing in scope is left out of it.
+    /// holds every member with no scene parent in the scope (its packages and
+    /// services beside its loose folders, and the folders of a package another
+    /// context holds), so nothing in scope is left out of it.
     func insideMembers(_ id: String, _ scope: Scope) -> [String] {
         guard entities[id]?.kind == .repository else { return scope.children[id] ?? [] }
-        return ((scope.children[id] ?? []) + scope.members.filter { $0 != id && scope.parent[$0] == nil }).sorted(by: SceneOrder.precedes)
+        let top = scope.members.filter { member in
+            member != id && scope.parent[member].map { !scope.members.contains($0) } ?? true
+        }
+        return Array(Set(scope.children[id] ?? []).union(top)).sorted(by: SceneOrder.precedes)
     }
 
     /// The cards a focus scene shows: its inside members except ingress (markers).
@@ -460,9 +464,13 @@ public struct ArchitectureProjection: Sendable {
         var inside = [String: String]()
         inside[focus] = focus
         var below = [String: String](), outside = Set<String>()
-        // Inside the repository, a member with no scene parent sits directly under it.
+        // Inside the repository, a member with no scene parent in the scope sits
+        // directly under it (as `insideMembers` lists it).
         let repositoryFocus = entities[focus]?.kind == .repository
-        func parent(_ id: String) -> String? { scope.parent[id] ?? (repositoryFocus && id != focus ? focus : nil) }
+        func parent(_ id: String) -> String? {
+            guard repositoryFocus, id != focus else { return scope.parent[id] }
+            return scope.parent[id].flatMap { scope.members.contains($0) ? $0 : nil } ?? focus
+        }
         for id in scope.members where id != focus {
             var path = [id], current = id, seen: Set<String> = [id], result: String?
             while true {
