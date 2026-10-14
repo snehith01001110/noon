@@ -110,4 +110,4 @@ of the stack (UI9 and UI4 build on this branch).
 - Atlas's original PATH folders keep precedence;
 - `env VAR=1` launchers are read correctly.
 
-**Integrated:** merge `MERGE_UI_STACK`.
+**Integrated:** merge `572bb21`.

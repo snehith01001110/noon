@@ -715,3 +715,10 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - Each had a light review and confirmation, both PASS.
   - The user widened scope to iterative UI improvements overnight.
   - Opus 5.5 / xhigh.
+- 2026-10-14 — The overnight UI stack (UI2–UI4, UI6–UI10) is integrated
+  (merge `572bb21`).
+  - Every change had a light fresh review and confirmation PASS.
+  - `verify.sh` passed.
+  - Codex 0.162.1 is refused by the exact-version gate; this awaits the
+    user's decision.
+  - Opus 5.5 / xhigh.

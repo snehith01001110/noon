@@ -60,4 +60,4 @@ overview card's focus scene and one level of child focus, on five dumps: no
 pick of an overview system stays off the canvas (51, 459, 267, 51 and 754
 pairs now return to the overview).
 
-**Integrated:** merge `MERGE_UI_STACK`.
+**Integrated:** merge `572bb21`.

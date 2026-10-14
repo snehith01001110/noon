@@ -28,4 +28,4 @@ every removed symbol was unreferenced, or written and never read.
 
 One very light fresh review: **PASS**. Every removed symbol was unreferenced, or written and never read. Its nits were applied: the doc comment on `SessionChangesContent` is restored, and the now-unused preview initializer is removed.
 
-**Integrated:** merge `MERGE_UI_STACK`.
+**Integrated:** merge `572bb21`.

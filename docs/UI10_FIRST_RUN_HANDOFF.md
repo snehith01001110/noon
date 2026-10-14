@@ -70,4 +70,4 @@ Its notes were applied afterwards:
 - the "can't map projects" state waits for the projects to load;
 - the welcome's unreachable not-connected branch is removed.
 
-**Integrated:** merge `MERGE_UI_STACK`.
+**Integrated:** merge `572bb21`.

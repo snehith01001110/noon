@@ -53,24 +53,33 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **User-owned (pending):**
     - the icon, About and the Help items;
     - a real launch with a second agent typing meanwhile.
-  - **The stack, unmerged and to be merged in this order once all its reviews
-    pass:**
-    1. `ui2-tools`: UI2 tools check and Rescan, plus UI3 one agent choice.
-       PASS.
-    2. `ui9-cleanup`: dead code. PASS.
-    3. `ui4-copy`: vocabulary and plain copy, plus the UI2 repairs. Both PASS.
-    4. `ui6-keyboard`: UI2 follow-ups, plus text size, menu Back and Fit,
-       themed sheets. UI6 in review.
-    5. `ui7-reconnect`: Reconnect, plus the UI4 repairs. UI7 in review; the
-       UI4 repairs PASS.
-    6. `ui10-first-run`: the welcome screen. In review.
-    7. `ui8-navigator`: map systems in the navigator. In review. This is the
-       tip; merging it into main brings the whole stack.
-  - **Next:**
-    - finish those reviews and repairs, then merge `ui8-navigator` (the tip)
-      into main;
-    - then the release items: a final candidate and a full regression;
-      notarization needs the user's profile name.
+  - **The rest of the plan: integrated `572bb21` (merge of the reviewed stack).**
+    - **UI2 tools check and Rescan, UI3 one way to start a task:** Git and
+      agent checks with plain fixes, Install Command Line Tools, Rescan, and
+      only runnable agents. The Claude Code / Codex picker in the composer and
+      New Task makes Return and Run the same.
+    - **UI4 plain copy:** one vocabulary (tasks and agents), title-case
+      commands, and no developer text.
+    - **UI6:** remembered terminal and diff text size (⌘= / ⌘+ / ⌘−), Back and
+      Fit Map in the View menu, themed sheets, theme colors.
+    - **UI7 Reconnect:** it never stops running agents, and connection
+      attempts are generation-safe.
+    - **UI8:** the navigator lists map systems, and picking one returns from a
+      focus scene. Compiler evidence is in the map's ⓘ popover.
+    - **UI9:** about 600 lines of dead UI removed.
+    - **UI10:** a first-run welcome.
+    - **Checks:**
+      - each change had a light fresh review, repairs, and confirmation PASS;
+      - the full `verify.sh` gate passed on the stack. Its first run stopped at
+        one test harness's old call, which was fixed, and the remaining steps
+        then passed.
+      - The private Debug build succeeds.
+    - [UI plan](UI_PLAN.md) and the per-ticket handoffs.
+  - **User-owned (pending):** the visual checks listed in each handoff.
+    Screenshots and app automation are denied here.
+  - **Next:** the release items: a final candidate, a full regression on it,
+    and notarization (ask for the profile name). The Codex 0.162.1 decision
+    is in "Waiting on the user".
 - **SM17 — measured limits and the support matrix: complete, integrated `581ddd8` (October 14):**
   - **Measured** on nine repositories (the corpus, cal.com with 7,702 files,
     Kubernetes with 31,435):

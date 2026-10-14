@@ -83,4 +83,4 @@ added to the user check.
 
 **Confirmation:** **PASS**. Terminal tests 19/19 in the reviewer's run, including the new hidden-terminal test.
 
-**Integrated:** merge `MERGE_UI_STACK`.
+**Integrated:** merge `572bb21`.

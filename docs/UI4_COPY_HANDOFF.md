@@ -91,4 +91,4 @@ cases); Terminal 25; the private Debug build succeeds.
 
 **Confirmation:** **PASS**. Its two leftovers were fixed in UI10's commit: Add Project while disconnected points to Reconnect, and "Show Tasks" is title-cased.
 
-**Integrated:** merge `MERGE_UI_STACK`.
+**Integrated:** merge `572bb21`.
