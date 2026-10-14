@@ -23,9 +23,10 @@ This change fixes both, and one smaller per-redraw cost.
   - **Every 3 s per task:** the changes and diff reads publish nothing when
     the files and commits are the same, whenever observed
     (`WorkspaceChanges.sameContent`, `FileDiff.sameContent`). A failure
-    message that repeats is not republished. Keeping the older observation
-    can't hide a moved source from a merge check: `sourceMoved` needs a
-    different head, and any head change is published.
+    message that repeats is not republished. After a merge check newer than
+    the stored observation, an unchanged read still publishes once. A branch
+    that moved and came back between polls therefore still shows as moved,
+    because `sourceMoved` needs an observation newer than the check.
 - **The Changes tab:**
   - when the inspector is narrow (the default 440 pt), the file menu is
     replaced by the same lazy list used when wide, about 160 pt tall above
@@ -56,4 +57,17 @@ This change fixes both, and one smaller per-redraw cost.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `391f9dc`: **PASS**, with no blockers or majors.
+
+**Its one-line minor, applied at the stack's tip:**
+- **The case:** a branch that moved and returned to the same commit within
+  one poll kept the older observation. The merge check could then show
+  Merge… for the commit the branch left. The runtime would still refuse that
+  merge (`source_moved`).
+- **Now:** an unchanged read publishes once after a newer check.
+
+**For the user check:** the narrow file list is navigated like the wide one,
+by clicking, or by Tab and Space with Full Keyboard Access. The old menu's
+arrow keys are gone.
+
+**Integrated:** merge `MERGE_UI17_19`.

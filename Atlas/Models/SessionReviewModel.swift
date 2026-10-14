@@ -53,8 +53,10 @@ final class SessionReviewModel: ObservableObject {
     func publishChanges(_ value: WorkspaceChanges, sessionID: String, cost: Int = 0) throws {
         guard value.sessionID == sessionID else { throw RuntimeFailure("Workspace review returned a different session identity.") }
         var record = snapshot(sessionID: sessionID)
-        // A poll that found nothing new publishes nothing, so the window doesn't redraw.
-        if record.changesError == nil, record.changes?.sameContent(as: value) == true { return }
+        // A poll that found nothing new publishes nothing, so the window doesn't redraw;
+        // after a newer merge check, it publishes once so the check can see a moved branch.
+        if record.changesError == nil, record.changes?.sameContent(as: value) == true,
+           (record.integration?.observedAt ?? .min) < (record.changes?.observedAt ?? .min) { return }
         record.changes = value; record.changesError = nil; record.changesCost = cost
         snapshots[sessionID] = record
     }
