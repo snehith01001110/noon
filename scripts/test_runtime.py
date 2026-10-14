@@ -115,6 +115,16 @@ class RuntimeTests(unittest.TestCase):
             for chunk in page['chunks']:
                 chunks.append(base64.b64decode(chunk['data'])); after=chunk['seq']
         return b''.join(chunks)
+    def test_tools_check_reports_git_and_the_same_agents(self):
+        self.assertIn('tools_check_v1', self.client.call('hello')['capabilities'])
+        tools = self.client.call('tools.check')
+        self.assertIsInstance(tools['git']['available'], bool)
+        if tools['git']['available']:
+            self.assertTrue(tools['git']['version'].startswith('git version'))
+        else:
+            self.assertIn(tools['git']['reason'], ('command_line_tools_missing', 'git_unusable'))
+        self.assertEqual([p['name'] for p in tools['providers']], [p['name'] for p in self.client.call('providers')])
+
     def test_protocol_and_validation(self):
         self.assertIn('unsupported protocol',self.client.call('hello',version=99,error=True))
         self.assertIn('unknown method',self.client.call('not.real',error=True))

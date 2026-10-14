@@ -322,12 +322,12 @@ struct ContentView: View {
     }
     private var canSendQuickTask: Bool {
         quickProjectID != nil && !quickPrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !store.busy && store.runtimeReady && store.providers.first(where: { $0.name == "Claude Code" })?.program != nil
+            && !store.busy && store.runtimeReady && store.taskAgent.available
     }
     private func sendQuickTask() {
         guard canSendQuickTask else { return }
         let submitted = quickPrompt
-        store.runClaudeTask(title: submitted, projectID: quickProjectID) {
+        store.runTask(agent: store.taskAgent, title: submitted, projectID: quickProjectID) {
             if quickPrompt == submitted { quickPrompt = "" }
         }
     }
@@ -351,10 +351,19 @@ struct ContentView: View {
                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
             HStack(spacing: 8) {
                 Menu {
-                    Button("Choose agent and task options…") { store.beginTask(projectID: quickProjectID?.uuidString.lowercased(), title: quickPrompt) }
-                } label: { Text("Claude Code").font(.system(size: 12, weight: .medium)) }
-                    .menuStyle(.borderlessButton).fixedSize().help("Choose agent and task options")
-                    .disabled(!store.runtimeReady || realProjects.isEmpty)
+                    ForEach(store.agentChoices) { choice in
+                        Button { store.preferredAgent = choice.name } label: {
+                            if choice.name == store.taskAgent.name { Label(choice.name, systemImage: "checkmark") }
+                            else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
+                        }
+                    }
+                    Divider()
+                    Button("More Options…") { store.beginTask(projectID: quickProjectID?.uuidString.lowercased(), title: quickPrompt) }
+                    Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
+                } label: { Text(store.taskAgent.name).font(.system(size: 12, weight: .medium)) }
+                    .menuStyle(.borderlessButton).fixedSize().help("Choose the agent for this task")
+                    .accessibilityLabel("Agent: \(store.taskAgent.name)")
+                    .disabled(!store.runtimeReady)
                 Spacer(minLength: 0)
                 Button(action: sendQuickTask) {
                     Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 22, height: 24)
@@ -362,9 +371,11 @@ struct ContentView: View {
                     .accessibilityLabel("Start agent").help("Send task (Return). Shift-Return for a new line.")
                     .disabled(!canSendQuickTask)
             }
-            Text(store.providers.first(where: { $0.name == "Claude Code" })?.program == nil
-                 ? "Choose an installed agent from the menu above." : "↵ Send · ⇧↵ New line")
-                .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+            if store.runtimeReady, let problem = store.taskAgent.problem {
+                ToolsProblemView(problem: problem)
+            } else {
+                Text("↵ Send · ⇧↵ New line").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+            }
         }.padding(14).background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AtlasTheme.line))
             .padding(12)
@@ -641,7 +652,6 @@ struct NewTaskView: View {
     @EnvironmentObject private var store: AtlasStore
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
-    @State private var provider = "Claude Code"
     @State private var projectID: UUID?
     @State private var selectedAreas: Set<String> = []
     @State private var areaQuery = ""
@@ -701,13 +711,14 @@ struct NewTaskView: View {
         return (try? context.validate(projectID: context.projectID)) == nil ? "The selected systems are too large to save. Choose fewer." : nil
     }
     private var canSubmit: Bool {
+        canSave && store.taskAgent.available
+    }
+    private var canSave: Bool {
         projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.busy && store.runtimeReady
-            && (provider != "Claude Code" || store.providers.first(where: { $0.name == "Claude Code" })?.program != nil)
     }
     private func submitTask() {
         guard canSubmit else { return }
-        if provider == "Claude Code" { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
-        else { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+        store.runTask(agent: store.taskAgent, title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext)
     }
     private var projects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     var body: some View {
@@ -718,6 +729,11 @@ struct NewTaskView: View {
                 ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
             }
             if let projectID, store.projectsNeedingConfirmation.contains(projectID) { ProjectFolderConfirmation(projectID: projectID) }
+            Picker("Agent", selection: $store.preferredAgent) {
+                ForEach(store.agentChoices) { choice in
+                    Text(choice.available ? choice.name : "\(choice.name) (not available)").tag(choice.name)
+                }
+            }
             if usesSystems {
                 DisclosureGroup(selectedSystems.isEmpty ? "Systems (optional)" : "Systems (\(selectedSystems.count))") {
                     TextField("Find system", text: $systemQuery).textFieldStyle(.roundedBorder)
@@ -771,28 +787,24 @@ struct NewTaskView: View {
             }
             PromptEditor(text: $title, canSubmit: canSubmit, focusOnAppear: true, onSubmit: submitTask)
                 .frame(height: 130).atlasPanel()
-            Text("Return to \(provider == "Claude Code" ? "run" : "save draft") · Shift-Return for a new line")
+            Text("Return to run · Shift-Return for a new line")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let error = store.runtimeError { AtlasIssueView(detail: error) }
-            Picker("Agent", selection: $provider) {
-                ForEach(["Claude Code", "Codex", "Gemini CLI", "OpenCode", "Shell", "Other terminal agent"], id: \.self) { Text($0) }
+            if let problem = store.taskAgent.problem {
+                ToolsProblemView(problem: problem)
+            } else {
+                Text(store.taskAgent.summary).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
             }
-            Text(provider == "Claude Code" ? "Run sends your instructions to installed Claude in an isolated workspace. Questions and approvals stay in its terminal." : "Save a draft, then open it from the Agents sidebar to launch an installed provider in an isolated workspace.")
-                .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
-            if provider == "Claude Code", store.providers.first(where: { $0.name == "Claude Code" })?.program == nil {
-                Label("Claude Code wasn’t found. Save a draft or choose another agent.", systemImage: "info.circle")
-                    .font(.caption).foregroundStyle(AtlasTheme.amber)
-            }
+            Text("To run another agent or your own command, save a draft and open it from Drafts.")
+                .font(.caption).foregroundStyle(AtlasTheme.muted)
             HStack {
                 Spacer()
                 Button("Cancel") { store.runtimeError = nil; dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Save draft") { store.saveDraft(title: title, provider: provider, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
-                    .disabled(projectID == nil || !scopeValid || !contextValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady)
-                if provider == "Claude Code" {
-                    Button("Run with Claude") { store.runClaudeTask(title: title, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
-                        .buttonStyle(.borderedProminent).controlSize(.large)
-                        .disabled(projectID == nil || !scopeValid || !contextValid || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || store.busy || !store.runtimeReady || store.providers.first(where: { $0.name == "Claude Code" })?.program == nil)
-                }
+                Button("Save Draft") { store.saveDraft(title: title, provider: store.taskAgent.name, projectID: projectID, requestedScope: requestedScope, requestedContext: requestedContext) }
+                    .disabled(!canSave)
+                Button("Run with \(store.taskAgent.name)") { submitTask() }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    .disabled(!canSubmit)
             }
         }.padding(28).frame(width: 520).background(AtlasTheme.background).tint(AtlasTheme.accent).preferredColorScheme(.dark)
             .onAppear {
@@ -808,6 +820,25 @@ struct NewTaskView: View {
             .onChange(of: projectID) { old, new in
                 if old != nil && old != new { selectedAreas.removeAll(); areaQuery = ""; selectedSystems.removeAll(); systemQuery = ""; unmatchedAreas = 0 }
             }
+    }
+}
+
+/// Why the chosen agent can't start a task, with the actions that fix it.
+struct ToolsProblemView: View {
+    @EnvironmentObject private var store: AtlasStore
+    let problem: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(problem, systemImage: "exclamationmark.triangle")
+                .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 8) {
+                if AgentLaunch.needsCommandLineTools(store.git) {
+                    Button("Install Command Line Tools") { store.installCommandLineTools() }.controlSize(.small)
+                }
+                Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }
+                    .controlSize(.small).disabled(store.rescanning || !store.runtimeReady)
+            }
+        }
     }
 }
 

@@ -75,6 +75,8 @@ struct LaunchSessionView: View {
                 }
                 Text("Custom executable").tag("Custom")
             }
+            Button(store.rescanning ? "Rescanning…" : "Rescan for Agents") { store.rescanTools() }
+                .controlSize(.small).disabled(store.rescanning || !store.runtimeReady)
             if provider == "Claude Code" && !advanced {
                 Toggle("Send task instructions and observe Claude status", isOn: $observeClaude)
             }

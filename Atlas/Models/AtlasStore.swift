@@ -123,6 +123,15 @@ final class AtlasStore: ObservableObject {
     private var recoveryObservation: AnyCancellable?
     var liveSessions: [SessionRecord] { workspace.sessions }
     @Published var providers: [ProviderDescriptor] = []
+    /// Apple's Git, from the runtime's tools check (nil from an older runtime).
+    @Published var git: GitStatus?
+    @Published var rescanning = false
+    /// The supported agent a new task starts with; remembered across launches.
+    @Published var preferredAgent = UserDefaults.standard.string(forKey: "atlas.preferredAgent.v1") ?? "Claude Code" {
+        didSet { UserDefaults.standard.set(preferredAgent, forKey: "atlas.preferredAgent.v1") }
+    }
+    var agentChoices: [AgentChoice] { AgentLaunch.choices(providers: providers, git: git) }
+    var taskAgent: AgentChoice { agentChoices.first { $0.name == preferredAgent } ?? agentChoices[0] }
     @Published private(set) var terminalFocusRequest: UInt64 = 0
     @Published private(set) var terminalFocusSessionID: String?
     func focusTerminal(sessionID: String) {
@@ -194,7 +203,7 @@ final class AtlasStore: ObservableObject {
                 let client = try RuntimeClient(executable: executable, dataDirectory: directory)
                 self.client = client
                 try await client.handshake()
-                self.providers = try await client.request("providers").decode([ProviderDescriptor].self)
+                try await self.loadTools(client)
                 do { if importPreferences { try await self.importLegacy(using: client) } }
                 catch { self.runtimeError = error.localizedDescription }
                 self.mergeAvailable = await client.supportsIntegrationMerge()
@@ -451,10 +460,37 @@ final class AtlasStore: ObservableObject {
             self.showNewTask = false; self.section = .agents; self.workspace.showTasks()
         }
     }
-    func runClaudeTask(title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
-                       requestedContext: ArchitectureTaskContext? = nil, onStarted: (() -> Void)? = nil) {
+    /// Apple's Git and the installed agents. An older runtime reports agents only.
+    private func loadTools(_ client: RuntimeClient) async throws {
+        if let tools = try await client.checkTools() {
+            providers = tools.providers; git = tools.git
+        } else {
+            providers = try await client.request("providers").decode([ProviderDescriptor].self); git = nil
+        }
+    }
+    /// Looks for Git and the agents again, after the user installs or updates one.
+    func rescanTools() {
+        guard runtimeReady, let client, !rescanning else { return }
+        rescanning = true
+        Task {
+            defer { rescanning = false }
+            do { try await loadTools(client) } catch { runtimeError = error.localizedDescription }
+        }
+    }
+    /// Opens Apple's installer for the Command Line Tools, which provide Git.
+    func installCommandLineTools() {
+        let installer = Process()
+        installer.executableURL = URL(fileURLWithPath: "/usr/bin/xcode-select")
+        installer.arguments = ["--install"]
+        do { try installer.run() } catch { runtimeError = "Couldn’t open Apple’s installer: \(error.localizedDescription)" }
+    }
+    /// Starts a task with a supported agent (Claude Code or Codex): saves its draft,
+    /// then launches it in an isolated workspace with the agent's launch mode.
+    func runTask(agent: AgentChoice, title: String, projectID requestedProjectID: UUID? = nil, requestedScope: TaskScope? = nil,
+                 requestedContext: ArchitectureTaskContext? = nil, onStarted: (() -> Void)? = nil) {
         let destination = requestedProjectID ?? selectedProjectID
-        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo, let program = providers.first(where: { $0.name == "Claude Code" })?.program else { return }
+        guard let project = projects.first(where: { $0.id == destination }), !project.isDemo,
+              agent.available, let program = agent.program, let mode = agent.mode else { return }
         guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
             try requestedScope?.validate(projectID: destination.uuidString.lowercased())
@@ -464,20 +500,20 @@ final class AtlasStore: ObservableObject {
         // The same submission keeps its IDs until it starts or definitively fails, so
         // repeating it while a slow launch is pending cannot start a second agent: the
         // client refuses it, and once the launch lands the runtime returns that session.
-        let submission = [projectID, title, Self.canonical(requestedScope), Self.canonical(requestedContext)].joined(separator: "\u{1F}")
+        let submission = [projectID, agent.name, title, Self.canonical(requestedScope), Self.canonical(requestedContext)].joined(separator: "\u{1F}")
         let ids = launchIDs[submission] ?? (UUID().uuidString.lowercased(), UUID().uuidString.lowercased())
         launchIDs[submission] = ids
         let (draftID, sessionID) = ids
         perform { client in
           do {
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
-            let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: "Claude Code",
+            let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: agent.name,
                                                    scope: requestedScope, context: requestedContext, client: client)
             _ = try await client.request("draft.save", params: .object(draft))
             var start: [String: JSONValue] = [
                 "id": .string(sessionID), "project_id": .string(projectID), "draft_id": .string(draftID),
-                "title": .string(title), "provider": .string("Claude Code"), "program": .string(program),
-                "args": .array([]), "integration": .string("claude_hooks"), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
+                "title": .string(title), "provider": .string(agent.name), "program": .string(program),
+                "args": .array([]), "integration": .string(mode.rawValue), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
             ]
             // The launch carries exactly what the draft saved.
             if let context = draft["requested_context"] { start["requested_context"] = context }
@@ -492,7 +528,7 @@ final class AtlasStore: ObservableObject {
           }
         }
     }
-    /// Draft and session IDs per pending Claude submission (see `runClaudeTask`).
+    /// Draft and session IDs per pending submission (see `runTask`).
     private var launchIDs: [String: (String, String)] = [:]
     private static func canonical<T: Encodable>(_ value: T?) -> String {
         guard let value else { return "" }

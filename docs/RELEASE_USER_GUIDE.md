@@ -40,13 +40,17 @@ are not substitutes for this distribution check. Rust and the full Xcode IDE are
 to run the downloaded app. A working Apple Git installation is required: Atlas
 invokes `/usr/bin/git` for project and workspace operations. Xcode supplies these
 tools on development Macs; otherwise install Apple's Command Line Tools.
-Before adding a project, open Terminal and run `/usr/bin/git --version`. If macOS
-asks to install developer tools, complete the installation. You can also run
-`xcode-select --install` to request the tools through the system installer; see
+Atlas checks for Git and for Claude Code and Codex when it starts. When
+something is missing, the task composer and New Task say what to install:
+- **Install Command Line Tools** opens Apple's installer;
+- **Rescan** looks again after you install or update a tool, so you don't
+  have to restart Atlas.
+
+You can also run `xcode-select --install` yourself; see
 [Apple's installation instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools).
-After installation, verify `/usr/bin/git --version` succeeds and reopen Atlas.
-The release still needs clean-machine acceptance; this guide does not claim that
-missing-tool detection or provider rescanning is implemented.
+Atlas looks for agents in your PATH and in `~/.local/bin`, Homebrew, npm,
+nvm, Volta and bun folders, including when it is opened from the Finder. The
+release still needs a check on a clean Mac.
 
 Install and authenticate Claude Code or Codex separately using the provider's
 instructions. Atlas reuses the installed tools, account and permission settings;

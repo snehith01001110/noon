@@ -22,6 +22,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var integrationMergeAvailable = false
     private var architectureMapAvailable = false
     private var taskContextAvailable = false
+    private var toolsCheckAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -329,6 +330,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 graphVersion = version
                 taskContextAvailable = false
+                toolsCheckAvailable = false
                 compilerEvidenceAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
@@ -346,6 +348,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
                     architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
+                    toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
                 }
                 continuation.resume()
@@ -409,6 +412,15 @@ public final class RuntimeClient: @unchecked Sendable {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: integrationPreflightAvailable) }
         }
+    }
+    /// Apple's Git and the installed agents, checked again (UI2's Rescan). An older
+    /// runtime reports the agents only.
+    public func checkTools() async throws -> ToolsStatus? {
+        let available: Bool = await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: toolsCheckAvailable) }
+        }
+        guard available else { return nil }
+        return try await request("tools.check").decode(ToolsStatus.self)
     }
     /// Whether the runtime accepts selected systems with a task (SM12). Without
     /// it a task carries no systems; they are never turned into a scope.
