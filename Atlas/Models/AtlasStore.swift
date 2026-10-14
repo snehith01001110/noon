@@ -617,6 +617,7 @@ final class AtlasStore: ObservableObject {
     }
     /// Stops a running task after confirmation: its agent's conversation can't be continued.
     func stopTask(_ session: SessionRecord) {
+        guard runtimeReady, !busy else { return }
         let alert = NSAlert()
         alert.messageText = "Stop this task?"
         alert.informativeText = "The agent working on “\(session.title)” stops, and its conversation can’t be continued. Its workspace and changes are kept."

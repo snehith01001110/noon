@@ -311,7 +311,7 @@ struct ContentView: View {
                 Image(systemName: "xmark").font(.system(size: 10)).frame(width: 28, height: 32).contentShape(Rectangle())
             }.buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).disabled(store.busy || !store.runtimeReady)
                 .accessibilityLabel("Remove \(session.title)")
-                .help(session.state.isActive ? "Stop and Remove Task…" : "Remove Task")
+                .help(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…")
         }
         .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contextMenu {
@@ -320,7 +320,7 @@ struct ContentView: View {
             Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
             if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: session.id) } }
             Divider()
-            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
+            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { store.removeSession(session) }
                 .disabled(store.busy || !store.runtimeReady)
         }
     }

@@ -92,7 +92,7 @@ struct SessionInspector: View {
                 Button("Stop Task…", role: .destructive) { store.stopTask(session) }
             }
             Divider()
-            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task", role: .destructive) { store.removeSession(session) }
+            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { store.removeSession(session) }
         } label: { Image(systemName: "ellipsis.circle") }
             .menuStyle(.borderlessButton).fixedSize().accessibilityLabel("Task actions")
     }

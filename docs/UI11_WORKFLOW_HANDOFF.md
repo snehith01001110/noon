@@ -12,8 +12,8 @@ can't go ahead says what to do.
 - **Removing a finished task:** removing a task whose work hasn't been
   merged into a target now asks first. The task can't be reopened in Atlas,
   and its unmerged changes stay on disk but can no longer be reviewed or
-  merged here. A merged task still removes in one click; an active one keeps
-  its existing Stop and Remove alert.
+  merged here. A task merged into a target (by Atlas, in any run) still removes in one
+  click; an active one keeps its existing Stop and Remove alert.
 - **Stop Task…:** asks first ("…its conversation can’t be continued. Its
   workspace and changes are kept."), like Quit and Stop and Remove.
 - **The composer after More Options…:** when New Task starts the composer's
@@ -36,4 +36,29 @@ The private Debug build succeeds.
 
 ## Review
 
-REVIEW_PENDING
+One light fresh review of `928c271` found 1 major, repaired at the stack's
+tip (after UI13).
+
+- **The major:** the commit guidance always said to ask the agent, but every
+  stopped task's agent is gone, and every task from an earlier run is
+  stopped.
+  - **Now:** a running task says "Ask the agent in its terminal to commit…".
+    A stopped one says "Commit the changes in the task’s workspace (task
+    actions → Open Workspace), then click Check Again." The help guide says
+    the same.
+- **Minor findings, also fixed:**
+  - no commit guidance on unavailable results (such as a detached checkout);
+  - Stop Task… checks connection and busy state before its alert, so a
+    confirmed stop is never silently dropped;
+  - "Remove Task…" has its ellipsis, since it may ask;
+  - choosing a provider again after Custom closes Advanced.
+- **Confirmed fine:**
+  - `integratedTargets` is rebuilt from every snapshot's merge journal, so
+    tasks merged in an earlier run don't ask. Tasks merged outside Atlas do
+    ask, which is conservative.
+  - There is no other unconfirmed Stop.
+  - `startedTask` can't clear a prompt that wasn't started.
+
+**After:** the private Debug build succeeds.
+
+CONFIRMATION_PENDING
