@@ -30,6 +30,18 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(tooMany.message == "This repository is too large to map: it has more than 50,000 files.")
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "too_many_files"), publication: full, error: nil)
         == .tooManyFiles(showingPrevious: true))
+    // SM27: the runtime's own limit, and Read everything when it admits more.
+    let limits: JSONValue = .object([
+        "default": .object(["max_files": .number(100_000), "max_kept_file_bytes": .number(1_048_576), "max_kept_bytes": .number(134_217_728)]),
+        "everything": .object(["max_files": .number(250_000), "max_kept_file_bytes": .number(8_388_608), "max_kept_bytes": .number(268_435_456)])])
+    let withSettings = { (everything: Bool) in
+        try ArchitectureRead(.object(["job": .object(["generation": .number(1), "state": .string("failed"), "reason": .string("too_many_files")]),
+                                      "settings": .object(["read_everything": .bool(everything), "limits": limits])]))
+    }
+    #expect(ArchitectureMapStatus.from(read: try withSettings(false), publication: nil, error: nil).message
+        == "This repository is too large to map: it has more than 100,000 files. Turn on Read everything in Map coverage (ⓘ) to map up to 250,000 files.")
+    #expect(ArchitectureMapStatus.from(read: try withSettings(true), publication: full, error: nil).message
+        == "This repository is too large to map: it has more than 250,000 files. Showing the last map.")
     // A publication from before SM21 gets a general sentence, never a false cause.
     let over = try fixture("over-budget.full")
     let older = ArchitectureMapStatus.from(read: try read("idle"), publication: over, error: nil)

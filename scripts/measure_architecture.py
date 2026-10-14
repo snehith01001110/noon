@@ -58,16 +58,17 @@ def percentile(values, q):
     return ordered[min(len(ordered) - 1, int(round(q / 100 * (len(ordered) - 1))))]
 
 
-def worker_run(repo, cache, output):
-    """One `atlas-runtime analyze` run, as the runtime would start it."""
+def worker_run(repo, cache, output, profile=None, deadline_ms=120_000):
+    """One `atlas-runtime analyze` run, as the runtime would start it (SM27: or
+    with another profile, such as `measure` with explicit limits)."""
     root = Path(git(repo, 'rev-parse', '--show-toplevel')).resolve()
     common = Path(git(repo, 'rev-parse', '--git-common-dir'))
     common = (common if common.is_absolute() else root / common).resolve()
     request = {
         'project_id': str(uuid.uuid4()), 'generation': 1, 'run_id': str(uuid.uuid4()), 'name': root.name,
         'repository_identity': {'version': 1, 'root': directory(root), 'common': directory(common)},
-        'profile': {'id': 'default', 'version': 1}, 'output_dir': str(output), 'cache_dir': str(cache),
-        'deadline_ms': 120_000,
+        'profile': profile or {'id': 'default', 'version': 2}, 'output_dir': str(output), 'cache_dir': str(cache),
+        'deadline_ms': deadline_ms,
     }
     environment = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
     started = time.monotonic()

@@ -28,10 +28,10 @@ guessed.
 
 | Limit | Value | Beyond it |
 | --- | --- | --- |
-| Files listed | 50,000, and 16 MiB per Git file listing (about 280-byte paths on average at the limit) | No map is built. The app says "This repository is too large to map: it has more than 50,000 files." An earlier map stays shown (job reason `too_many_files`). |
-| Text read | 1 MiB per file, 25 MiB in all: build and deployment files first, then source code, then everything else (minified, vendored and generated code last), each in path order | Unread files are counted. When any is the project's own source, build or deployment file or YAML, the status line says **"Partial map"** and why: "1 file over 1 MiB wasn't read (path)" or "N files weren't read because the analysis reads at most 25 MiB in all". Coverage names up to 16 of them. Images, fonts, data, lockfiles, and minified, vendored or generated code (by name, folder, `linguist-vendored`/`linguist-generated` or line length) are only counted, under Map coverage (ⓘ). |
+| Files listed | 50,000 by default; 250,000 with **Read everything** (SM27). Listings are streamed, so their length is no limit. | No map is built. The app says "This repository is too large to map: it has more than 50,000 files", and, when Read everything would admit it, how to turn it on in Map coverage (ⓘ). An earlier map stays shown (job reason `too_many_files`). |
+| Text read | By default 1 MiB per file and 256 MiB in all (SM27; was 25 MiB). With **Read everything**, 8 MiB per file and 512 MiB in all. Build and deployment files first, then source code, then everything else (minified, vendored and generated code last), each in path order. | Unread files are counted. When any is the project's own source, build or deployment file or YAML, the status line says **"Partial map"** and why: "1 file over 1 MiB wasn't read (path)" or "N files weren't read because the analysis reads at most 256 MiB in all". Coverage names up to 16 of them. Images, fonts, data, lockfiles, and minified, vendored or generated code (by name, folder, `linguist-vendored`/`linguist-generated` or line length) are only counted, under Map coverage (ⓘ). |
 | Files hashed | 16 MiB per file | Identified by size only, with a note. |
-| Analysis time | 120 s per run | The run fails, and the previous map stays. |
+| Analysis time | 120 s per run, for both settings | The run fails, and the previous map stays. |
 | Layout | 5 s per view, 15 s at 500 nodes or more | Atlas's built-in layout is used, and labelled "Basic layout". |
 | Web import resolution | 2 million operations per run | Further references are omitted, with a note. |
 
@@ -83,6 +83,43 @@ the slowest at 85 ms.
 
 Reproduce with `scripts/measure_architecture.py` (it signs a copy of the helper
 the way `build-layout-helper.sh` does).
+
+### Size limits (SM27)
+
+Measured with `scripts/measure_limits.py`: the release worker, cold, on this Mac
+(Apple Silicon, macOS 27.0.1), one run per setting. Other builds were running
+during part of the runs, so treat the times as upper figures.
+- **Repositories:** cal.com (7,702 files), Kubernetes (31,435), a shallow Linux
+  kernel (96,080).
+- **Synthetic** (`scripts/architecture_scale_fixture.py`):
+  - 50,000 files with about 277 MiB of source text;
+  - 50,000, 100,000 and 250,000 small files.
+- **Reports:** `build/SM27/grid`, `build/SM27/scaling` and `build/SM27/chosen`.
+
+| Setting | Repository | Files | Text read | Mapped files unread | Full map | Peak memory |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 25 MiB (v1, before) | cal.com | 7,702 | 25 MiB | 1,429 | 4.2 s | 80 MiB |
+| 25 MiB (v1, before) | Kubernetes | 31,435 | 25 MiB | 16,390 | 10.1 s | 116 MiB |
+| **Default: 1 MiB per file, 256 MiB** | cal.com | 7,702 | 104 MiB | 0 | 3.4–5.3 s | 170 MiB |
+| **Default** | Kubernetes | 31,435 | 234 MiB | 1 (over 1 MiB) | 7.2–11.2 s | 358 MiB |
+| **Default** | 50,000 files, 277 MiB of text | 50,000 | 256 MiB | 3,709 | 14.7 s | 383 MiB |
+| **Default** | 50,000 small files | 50,000 | 5 MiB | 0 | 6.9 s | 149 MiB |
+| **Read everything: 8 MiB per file, 512 MiB** | Kubernetes | 31,435 | 264 MiB | 0 | 8.4 s | 391 MiB |
+| **Read everything** | 50,000 files, 277 MiB of text | 50,000 | 277 MiB | 0 | 12.8 s | 410 MiB |
+| **Read everything** | Linux | 96,080 | 512 MiB | 38 | 17.2 s | 807 MiB |
+| **Read everything** | 100,000 small files | 100,000 | 11 MiB | 0 | 13.4 s | 279 MiB |
+| **Read everything** | 250,000 small files | 250,000 | 27 MiB | 0 | 51 s | 749 MiB |
+
+- **Time:** it grows with the number of files (every file is listed and
+  hashed) more than with the text read. Linux takes 15–17 s at every budget.
+- **Memory:** it grows with the text read, about 1.1 bytes per byte, on top
+  of about 3 KiB per file.
+- **The default:** it maps typical large repositories completely, within the
+  plan's 10 s and 512 MiB when the machine is otherwise idle. The synthetic
+  case at both caps (50,000 files and 256 MiB) is the slowest default, at
+  about 15 s.
+- **Read everything:** it is opt-in, and Map coverage shows each map's time
+  and memory. It stays within the 120 s deadline at its own caps.
 
 ## What the map says when it is incomplete
 

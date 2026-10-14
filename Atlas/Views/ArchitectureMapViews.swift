@@ -201,7 +201,8 @@ struct ArchitectureMapHeader: View {
                 }
                 lensPicker
                 contextMenu
-                if state?.publication != nil {
+                // SM27: also without a map, so a project too large to map reaches Read everything.
+                if state?.publication != nil || state?.read?.settings != nil {
                     Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("What Atlas mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
                 }
@@ -326,6 +327,7 @@ struct ArchitectureCoverageView: View {
             if let publication = store.inspections.architecture[projectID]?.publication {
                 Text("\(publication.tier == .full ? "Full map" : "Folders and packages only") · \(publication.entities.count) items, \(publication.relations.count) connections")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
+                readEverything
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(publication.coverage, id: \.id) { coverage in
@@ -342,8 +344,30 @@ struct ArchitectureCoverageView: View {
                 }
             } else {
                 Text("No map yet.").foregroundStyle(AtlasTheme.muted)
+                readEverything
+                Spacer()
             }
         }.padding(16).frame(width: 420, height: 520).background(AtlasTheme.sidebar)
+    }
+
+    /// SM27: the per-project choice to read all of the project's text, with what
+    /// it changes and what the last map took.
+    @ViewBuilder private var readEverything: some View {
+        if store.inspections.architectureSettingsAvailable, let read = store.inspections.architecture[projectID]?.read,
+           let settings = read.settings {
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Read everything for this project", isOn: Binding(
+                    get: { settings.readEverything },
+                    set: { store.inspections.setReadEverything(projectID: projectID, enabled: $0) }))
+                    .toggleStyle(.checkbox).font(.system(size: 12, weight: .semibold))
+                if let detail = ArchitectureCoverageText.readEverythingDetail(settings) {
+                    Text(detail).font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                }
+                if let cost = read.lastRun {
+                    Text(ArchitectureCoverageText.lastRun(cost)).font(.caption).foregroundStyle(AtlasTheme.muted)
+                }
+            }
+        }
     }
 }
 

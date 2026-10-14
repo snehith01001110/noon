@@ -64,10 +64,58 @@ public struct ArchitectureHeader: Sendable, Equatable {
     }
 }
 
+/// A profile's admission bounds, as the runtime reports them (SM27).
+public struct ArchitectureProfileLimits: Sendable, Equatable {
+    public let maxFiles: Int
+    public let maxFileBytes: Int
+    public let maxBytes: Int
+
+    init?(_ value: JSONValue) {
+        guard case .number(let files) = value["max_files"], case .number(let file) = value["max_kept_file_bytes"],
+              case .number(let total) = value["max_kept_bytes"], files >= 0, file >= 0, total >= 0 else { return nil }
+        maxFiles = Int(files)
+        maxFileBytes = Int(file)
+        maxBytes = Int(total)
+    }
+}
+
+/// A project's map settings (SM27): "Read everything", and what each choice reads.
+public struct ArchitectureSettings: Sendable, Equatable {
+    public let readEverything: Bool
+    public let defaultLimits: ArchitectureProfileLimits?
+    public let everythingLimits: ArchitectureProfileLimits?
+
+    public init?(_ value: JSONValue) {
+        guard case .bool(let readEverything) = value["read_everything"] else { return nil }
+        self.readEverything = readEverything
+        defaultLimits = ArchitectureProfileLimits(value["limits"]["default"])
+        everythingLimits = ArchitectureProfileLimits(value["limits"]["everything"])
+    }
+}
+
+/// What the run behind the current full map took (SM27).
+public struct ArchitectureRunCost: Sendable, Equatable {
+    public let milliseconds: Int
+    public let peakMemoryBytes: Int
+    /// The analysis profile: `default` or `everything`.
+    public let profile: String
+
+    public init?(_ value: JSONValue) {
+        guard case .number(let ms) = value["milliseconds"], case .number(let peak) = value["peak_memory_bytes"],
+              let profile = value["profile"].string, ms >= 0, peak >= 0 else { return nil }
+        milliseconds = Int(ms)
+        peakMemoryBytes = Int(peak)
+        self.profile = profile
+    }
+}
+
 public struct ArchitectureRead: Sendable, Equatable {
     public let job: ArchitectureJob
     public let structure: ArchitectureHeader?
     public let full: ArchitectureHeader?
+    /// Absent from runtimes before SM27.
+    public let settings: ArchitectureSettings?
+    public let lastRun: ArchitectureRunCost?
 
     /// The contract's default tier: `full` if its generation is at least the
     /// structure tier's, otherwise `structure`.
@@ -81,6 +129,8 @@ public struct ArchitectureRead: Sendable, Equatable {
         job = try ArchitectureJob(value["job"])
         structure = value["structure"] == .null ? nil : try ArchitectureHeader(value["structure"])
         full = value["full"] == .null ? nil : try ArchitectureHeader(value["full"])
+        settings = ArchitectureSettings(value["settings"])
+        lastRun = ArchitectureRunCost(value["last_run"])
     }
 }
 
@@ -130,6 +180,14 @@ extension ArchitecturePublication {
 extension RuntimeClient {
     public func refreshArchitecture(projectID: String, timeout: TimeInterval = 15) async throws -> ArchitectureJob {
         try ArchitectureJob(try await request("project.architecture.refresh", params: .object(["id": .string(projectID)]), timeout: timeout)["job"])
+    }
+
+    /// Turns "Read everything" on or off for a project (SM27); a change starts a run.
+    public func setArchitectureReadEverything(projectID: String, enabled: Bool, timeout: TimeInterval = 15) async throws -> ArchitectureSettings {
+        let reply = try await request("project.architecture.settings",
+                                      params: .object(["id": .string(projectID), "read_everything": .bool(enabled)]), timeout: timeout)
+        guard let settings = ArchitectureSettings(reply) else { throw ArchitectureError(.invalidValue, "invalid architecture settings") }
+        return settings
     }
 
     public func readArchitecture(projectID: String, timeout: TimeInterval = 15) async throws -> ArchitectureRead {

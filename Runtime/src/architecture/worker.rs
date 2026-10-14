@@ -21,6 +21,19 @@ use std::time::{Duration, Instant};
 pub struct ProfileInput {
     pub id: String,
     pub version: u64,
+    /// Explicit bounds, only for the `measure` profile (SM27's measurement
+    /// script runs the worker directly; the runtime never sends it).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub limits: Option<LimitsInput>,
+}
+
+/// The `measure` profile's bounds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct LimitsInput {
+    pub max_files: usize,
+    pub max_kept_file_bytes: u64,
+    pub max_kept_bytes: u64,
 }
 
 /// The single stdin line.
@@ -71,22 +84,62 @@ pub struct Status {
     pub index_sha256: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stats: Option<StatusStats>,
+    /// The run's cost, on the full tier's line (SM27).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<RunCost>,
 }
 
-pub const DEFAULT_PROFILE: (&str, u64) = ("default", 1);
+/// What a run took (SM27): wall time from the worker's start, and the peak
+/// resident memory of the worker and of its Git children.
+#[derive(Debug, Default, Serialize, Deserialize, PartialEq, Eq, Clone, Copy)]
+#[serde(deny_unknown_fields)]
+pub struct RunCost {
+    pub milliseconds: u64,
+    pub peak_memory_bytes: u64,
+}
+
+/// Peak resident memory of this process and of its reaped children, in bytes
+/// (`ru_maxrss` is bytes on macOS).
+fn peak_memory() -> u64 {
+    let peak = |who| unsafe {
+        let mut usage: libc::rusage = std::mem::zeroed();
+        if libc::getrusage(who, &mut usage) == 0 {
+            usage.ru_maxrss.max(0) as u64
+        } else {
+            0
+        }
+    };
+    peak(libc::RUSAGE_SELF).max(peak(libc::RUSAGE_CHILDREN))
+}
+
+/// Version 2 (SM27): 256 MiB of text in all (was 25 MiB).
+pub const DEFAULT_PROFILE: (&str, u64) = ("default", 2);
 pub const STATUS_LIMIT: usize = 16 * 1024;
 const INPUT_LIMIT: usize = 64 * 1024;
 
+/// SM27's measurement profile: bounds given in the input.
+pub const MEASURE_PROFILE: (&str, u64) = ("measure", 1);
+/// SM27's "Read everything" profile, and its run deadline.
+pub const EVERYTHING_PROFILE: (&str, u64) = ("everything", 1);
+pub const EVERYTHING_DEADLINE: Duration = Duration::from_secs(120);
+
 /// The analysis profile's admission bounds.
 pub fn limits(profile: &ProfileInput) -> Result<Limits> {
-    if (profile.id.as_str(), profile.version) != DEFAULT_PROFILE {
-        bail!(
+    match ((profile.id.as_str(), profile.version), profile.limits) {
+        (key, None) if key == DEFAULT_PROFILE => Ok(inventory::DEFAULT_LIMITS),
+        (key, None) if key == EVERYTHING_PROFILE => Ok(inventory::EVERYTHING_LIMITS),
+        (key, Some(given)) if key == MEASURE_PROFILE => Ok(Limits {
+            max_files: given.max_files.clamp(1, 1_000_000),
+            max_kept_file_bytes: given.max_kept_file_bytes.clamp(1, 64 * 1024 * 1024),
+            max_kept_bytes: given.max_kept_bytes.clamp(1, 1024 * 1024 * 1024),
+            max_hashed_file_bytes: inventory::DEFAULT_LIMITS.max_hashed_file_bytes,
+        }),
+        _ => bail!(
             "unknown analysis profile {} v{}",
             profile.id,
             profile.version
-        );
+        ),
     }
-    Ok(inventory::DEFAULT_LIMITS)
 }
 
 /// "a", "a and b", "a, b and c".
@@ -154,7 +207,8 @@ pub fn run() -> Result<()> {
             }
         })?;
     hook("start");
-    let deadline = Instant::now() + Duration::from_millis(input.deadline_ms.clamp(1_000, 600_000));
+    let started = Instant::now();
+    let deadline = started + Duration::from_millis(input.deadline_ms.clamp(1_000, 600_000));
     let limits = limits(&input.profile)?;
     if !super::text::is_uuid(&input.project_id)
         || !super::text::is_uuid(&input.run_id)
@@ -195,6 +249,7 @@ pub fn run() -> Result<()> {
                 head: None,
                 index_sha256: None,
                 stats: None,
+                run: None,
             };
             writeln!(stdout, "{}", serde_json::to_string(&status)?)?;
             return Ok(());
@@ -232,6 +287,7 @@ pub fn run() -> Result<()> {
             gitlinks: s.gitlinks,
             other: s.other,
         }),
+        run: None,
     };
     // Two lines share the 16 KiB status budget; each is far smaller.
     let line = serde_json::to_string(&status(Tier::Structure, name, sha256))?;
@@ -247,7 +303,12 @@ pub fn run() -> Result<()> {
         .map_err(|error| anyhow::anyhow!("worker produced an invalid full publication: {error}"))?;
     let name = files::pending_tier_name(input.generation, &input.run_id, Tier::Full);
     let sha256 = files::write(&output, &name, &super::validate::encode_publication(&full))?;
-    let line = serde_json::to_string(&status(Tier::Full, name, sha256))?;
+    let mut full_status = status(Tier::Full, name, sha256);
+    full_status.run = Some(RunCost {
+        milliseconds: started.elapsed().as_millis() as u64,
+        peak_memory_bytes: peak_memory(),
+    });
+    let line = serde_json::to_string(&full_status)?;
     if line.len() >= STATUS_LIMIT / 2 {
         bail!("status line exceeds 8 KiB");
     }
@@ -1126,6 +1187,7 @@ mod tests {
             profile: ProfileInput {
                 id: DEFAULT_PROFILE.0.into(),
                 version: DEFAULT_PROFILE.1,
+                limits: None,
             },
             output_dir: PathBuf::from("/nonexistent/output"),
             cache_dir: PathBuf::from("/nonexistent/cache"),

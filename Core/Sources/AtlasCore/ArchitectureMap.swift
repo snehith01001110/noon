@@ -36,8 +36,9 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case readFailed(String)
     /// The repository lists more files than the analysis admits; any earlier map
     /// stays shown. Retrying cannot help until files are removed, and a change
-    /// already starts a new run.
-    case tooManyFiles(showingPrevious: Bool)
+    /// already starts a new run. SM27: `limit` is the profile's file limit, and
+    /// `everything` the larger one "Read everything" would admit (when it's off).
+    case tooManyFiles(showingPrevious: Bool, limit: Int? = nil, everything: Int? = nil)
 
     public var message: String? {
         switch self {
@@ -54,9 +55,22 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .readFailed(let reason):
             AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Atlas lost its connection to its task service. Showing the last map."
                 : "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
-        case .tooManyFiles(let previous):
-            "This repository is too large to map: it has more than 50,000 files." + (previous ? " Showing the last map." : "")
+        case .tooManyFiles(let previous, let limit, let everything):
+            "This repository is too large to map: it has more than \(Self.grouped(limit ?? 50_000)) files."
+                + (everything.map { " Turn on Read everything in Map coverage (ⓘ) to map up to \(Self.grouped($0)) files." } ?? "")
+                + (previous ? " Showing the last map." : "")
         }
+    }
+
+    /// "50,000": grouped the same way whatever the locale.
+    static func grouped(_ count: Int) -> String {
+        let formatter = NumberFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.numberStyle = .decimal
+        formatter.usesGroupingSeparator = true
+        formatter.groupingSeparator = ","
+        formatter.groupingSize = 3
+        return formatter.string(from: NSNumber(value: count)) ?? String(count)
     }
 
     public var offersRetry: Bool {
@@ -92,7 +106,13 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     public static func from(read: ArchitectureRead?, publication: ArchitecturePublication?, error: String?) -> ArchitectureMapStatus {
         let job = read?.job
         if job?.state == "failed", job?.reason == "too_many_files", error == nil {
-            return .tooManyFiles(showingPrevious: publication != nil)
+            let settings = read?.settings
+            let limit = settings.flatMap { ($0.readEverything ? $0.everythingLimits : $0.defaultLimits)?.maxFiles }
+            let everything = settings.flatMap { s -> Int? in
+                guard !s.readEverything, let more = s.everythingLimits?.maxFiles, more > (s.defaultLimits?.maxFiles ?? 0) else { return nil }
+                return more
+            }
+            return .tooManyFiles(showingPrevious: publication != nil, limit: limit, everything: everything)
         }
         let busy = ["queued", "running", "retrying"].contains(job?.state ?? "")
         guard let publication else {

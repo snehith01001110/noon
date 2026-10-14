@@ -20,6 +20,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var integrationPreflightAvailable = false
     private var integrationMergeAvailable = false
     private var architectureMapAvailable = false
+    private var architectureSettingsAvailable = false
     private var taskContextAvailable = false
     private var toolsCheckAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
@@ -50,6 +51,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private static let architectureMethods: Set<String> = [
         "project.architecture.refresh", "project.architecture.read",
         "project.architecture.records", "project.architecture.children",
+        "project.architecture.settings",
     ]
     private var architectureRequests: [String: InspectionRequest] = [:]
     // Task launches: a slow `session.start` fails locally and keeps its wire slot
@@ -342,6 +344,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
                     integrationMergeAvailable = capabilities.contains(.string("integration_merge_v1"))
                     architectureMapAvailable = capabilities.contains(.string("architecture_map_v1"))
+                    architectureSettingsAvailable = capabilities.contains(.string("architecture_settings_v1"))
                     taskContextAvailable = capabilities.contains(.string(ArchitectureTaskContext.capability))
                     toolsCheckAvailable = capabilities.contains(.string("tools_check_v1"))
                     graphCoverageAvailable = version == 2 && capabilities.contains(.string("project_graph_scope_coverage_v1"))
@@ -429,6 +432,12 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsTaskContext() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: taskContextAvailable) }
+        }
+    }
+    /// "Read everything" per project (SM27).
+    public func supportsArchitectureSettings() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: architectureSettingsAvailable) }
         }
     }
     public func supportsArchitectureMap() async -> Bool {
