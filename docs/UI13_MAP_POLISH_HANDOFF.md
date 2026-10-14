@@ -81,4 +81,8 @@ right arrows", "Box").
 - the compact choice follows the canvas width, not the pan offset, so dragging
   doesn't flip it.
 
-CONFIRMATION_PENDING
+**Confirmation round 3** (`4a29fae`): **PASS**. VoiceOver announces
+"Interactions" and "Dependencies", and the compact choice doesn't follow
+panning.
+
+**Integrated:** merge `MERGE_UI_AUDIT`.
