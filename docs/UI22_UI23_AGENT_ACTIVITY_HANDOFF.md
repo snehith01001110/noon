@@ -72,9 +72,15 @@ system being read.
   - Codex `read`/`search` are valid;
   - the card summary and timeline titles name the provider.
 - **`ArchitectureCardView`:** when `lastTouch` grows, an accent ring fades in
-  and out over about 2 s. It is event-driven, with no timer or idle redraw,
-  and history never lights up on first display. Activity is polled every
-  500 ms.
+  and out over about 2 s. It is event-driven, with no timer or idle redraw.
+  Activity is polled every 500 ms.
+  - Touches are live only: recorded by the runtime within 5 s
+    (`ArchitectureTouch.isLive`).
+  - History paged in at launch, after a reset or after a hidden window, and
+    a finished task's reads when it is selected, never light up.
+  - A card appearing never lights up for what it already had.
+- **The agent card:** it shows the file summary once a read, search or edit
+  is observed, and the latest tool before then.
 - **Docs:**
   - the provider contract (rules and limits);
   - the user guide's privacy paragraph (the command is never sent or stored);
@@ -119,6 +125,42 @@ system being read.
   for `echo atlas-hooks-check; cat README.md`. All 10 checks pass:
   - the `ShellRead` of README.md reaches the socket after the tool's return;
   - the runtime stores `read` README.md before "review".
+
+## Review
+
+**Round 1 of `f086297`: FAIL, with 2 majors.**
+- **M1, short-circuited commands:** in `false && cat a` or `true || cat a`,
+  `a` was credited though `cat` never ran. Codex's `tool_response` for a
+  command is plain output, so it never reports failure.
+- **M2, history lit up:** selecting a finished task, or the launch replay
+  (128 events every 500 ms), raised `lastTouch` for old reads.
+
+**Repairs:**
+- **M1:** `paths` follows control flow, so a file counts only when its
+  command certainly ran. That means nothing after `||`, `exit` or `exec`. After
+  `&&`, or `;` under `set -e`, a command counts only when everything before it
+  certainly succeeded. Atlas knows that only for a `cd` into an existing
+  directory, `true`, `:`, `echo`, `pwd`, and `cat`/`nl`/`head`/`tail` of
+  existing files.
+- **M2:** touches are live only, within 5 s of the runtime's timestamp.
+
+**Minor notes, applied:**
+- any `cd`, `pushd` or `popd` word makes the directory unknown, for example
+  `then cd sub`;
+- the Codex hook sends its event before reading the command;
+- BSD `sed -I` is refused;
+- the agent card shows the latest tool until a file is observed.
+
+**Tests:** the parser gains the reviewer's inputs and a control-flow test.
+Core gains `onlyRecentObservationsAreLive` and the card-summary check. The
+Codex live test gains `false &&`, `true ||` and `rg -q … &&` (only the search
+counts). The rerun, with logs in `build/UI23/r1/`, passes:
+- Rust 348 + 1, with Clippy and fmt clean;
+- Core 236;
+- the Codex live suite 15, plus the archive skip;
+- the runtime suite 57;
+- the real Codex check, 10 of 10;
+- the Debug build, with no warnings from Atlas's code.
 
 ## Not done
 

@@ -49,7 +49,7 @@ struct Simple {
 pub fn files(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<(Access, String)> {
     let mut result: Vec<(Access, String)> = Vec::new();
     // Each candidate costs a few file-system checks in the hook's short time.
-    for (access, path) in paths(command, cwd).into_iter().take(4 * FILE_LIMIT) {
+    for (access, path) in paths(command, cwd, &kind).into_iter().take(4 * FILE_LIMIT) {
         if result.len() == FILE_LIMIT {
             break;
         }
@@ -62,70 +62,127 @@ pub fn files(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<(Access
     result
 }
 
-/// Candidate paths, before the workspace checks. Relative paths resolve against `cwd`
-/// only while the directory is known: a hook may report the directory from before or
-/// after the command, so in a command that changes directory a relative path counts
-/// only after a `cd` to an absolute path.
-fn paths(command: &str, cwd: Option<&Path>) -> Vec<(Access, PathBuf)> {
+/// What is at a path, as far as knowing that a `cd` or a plain read succeeded.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Kind {
+    File,
+    Directory,
+    Other,
+}
+fn kind(path: &Path) -> Kind {
+    match std::fs::metadata(path) {
+        Ok(m) if m.is_file() => Kind::File,
+        Ok(m) if m.is_dir() => Kind::Directory,
+        _ => Kind::Other,
+    }
+}
+
+/// Candidate paths, before the workspace checks.
+///
+/// Neither agent reports a command's exit status, so a command counts only when it
+/// certainly ran: never after `||`, `exit` or `exec`, and after `&&` (or `;` under
+/// `set -e`) only when everything before it certainly succeeded. Atlas knows that only
+/// for a `cd` into an existing directory, `true`, `:`, `echo`, `pwd`, and
+/// `cat`/`nl`/`head`/`tail` of existing files.
+///
+/// Relative paths resolve against `cwd` only while the directory is known: a hook may
+/// report the directory from before or after the command, so in a command with any
+/// `cd`, `pushd` or `popd` a relative path counts only after a `cd` to an absolute path.
+fn paths(
+    command: &str,
+    cwd: Option<&Path>,
+    kind: &dyn Fn(&Path) -> Kind,
+) -> Vec<(Access, PathBuf)> {
     if command.len() > COMMAND_LIMIT {
         return Vec::new();
     }
     let Some(commands) = parse(command) else {
         return Vec::new();
     };
-    let changes_directory = commands.iter().any(|c| {
-        matches!(
-            c.words
-                .iter()
-                .find(|w| !w.assignment)
-                .map(|w| w.text.as_str()),
-            Some("cd" | "pushd" | "popd")
-        )
-    });
+    let changes = |w: &Word| w.literal && matches!(w.text.as_str(), "cd" | "pushd" | "popd");
+    let changes_directory = commands.iter().flat_map(|c| &c.words).any(changes);
     let mut base = cwd
         .filter(|p| p.is_absolute() && !changes_directory)
         .map(Path::to_path_buf);
-    let mut result = Vec::new();
-    for simple in &commands {
-        let words: Vec<&Word> = simple.words.iter().skip_while(|w| w.assignment).collect();
-        let Some(name) = words.first().filter(|w| w.literal) else {
-            continue;
-        };
-        let args = &words[1..];
-        if matches!(name.text.as_str(), "cd" | "pushd" | "popd") {
-            let standalone = simple.after != Separator::Pipe && !simple.piped;
-            base = match args {
-                [target]
-                    if name.text == "cd" && standalone && target.literal && target.text != "-" =>
-                {
-                    let path = Path::new(&target.text);
-                    if path.is_absolute() {
-                        normal(path)
-                    } else {
-                        base.and_then(|b| normal(&b.join(path)))
-                    }
-                }
-                _ => None,
-            };
-            continue;
+    let resolve = |base: &Option<PathBuf>, text: &str| {
+        let path = Path::new(text);
+        if path.is_absolute() {
+            normal(path)
+        } else {
+            base.as_ref().and_then(|b| normal(&b.join(path)))
         }
-        let Some((access, operands)) = operands(&name.text, args) else {
+    };
+    let mut result = Vec::new();
+    // Whether the current command certainly runs, whether the previous pipeline
+    // certainly succeeded, and whether `set -e` may be on.
+    let (mut runs, mut succeeded, mut errexit) = (true, true, false);
+    for simple in &commands {
+        runs = match simple.after {
+            Separator::Sequence if errexit => runs && succeeded,
+            Separator::Sequence => true,
+            Separator::And => runs && succeeded,
+            Separator::Or => false,
+            Separator::Pipe => runs,
+        };
+        let alone = simple.after != Separator::Pipe && !simple.piped;
+        succeeded = false;
+        let words: Vec<&Word> = simple.words.iter().skip_while(|w| w.assignment).collect();
+        let Some(first) = words.first() else {
+            // Literal assignments only.
+            succeeded = runs && alone;
             continue;
         };
-        for word in operands {
-            if !word.literal || word.text.is_empty() || word.text == "-" {
+        let name = first.literal.then_some(first.text.as_str());
+        let args = &words[1..];
+        match name {
+            Some("exit" | "return" | "exec" | "logout") => break,
+            Some("cd") if runs && alone => {
+                base = match args {
+                    [target] if target.literal && target.text != "-" => {
+                        resolve(&base, &target.text)
+                    }
+                    _ => None,
+                };
+                succeeded = base.as_deref().is_some_and(|b| kind(b) == Kind::Directory);
                 continue;
             }
-            let path = Path::new(&word.text);
-            let full = if path.is_absolute() {
-                normal(path)
-            } else {
-                base.as_ref().and_then(|b| normal(&b.join(path)))
-            };
-            if let Some(full) = full {
+            Some("set") => {
+                errexit |= args.iter().any(|a| {
+                    a.literal
+                        && ((a.text.starts_with('-')
+                            && !a.text.starts_with("--")
+                            && a.text.contains('e'))
+                            || a.text == "errexit")
+                });
+                succeeded = runs && alone;
+                continue;
+            }
+            Some("true" | ":" | "echo" | "pwd") => {
+                succeeded = runs && alone;
+                continue;
+            }
+            _ => {}
+        }
+        // A change of directory Atlas can't follow: piped, conditional, or not
+        // the command itself (`then cd sub`, `command cd sub`).
+        if words.iter().any(|w| changes(w)) {
+            base = None;
+        }
+        let Some((access, operands)) = name.and_then(|name| operands(name, args)) else {
+            continue;
+        };
+        let mut all_files = !operands.is_empty();
+        for word in operands {
+            let full = (word.literal && !word.text.is_empty() && word.text != "-")
+                .then(|| resolve(&base, &word.text))
+                .flatten();
+            all_files &= full.as_deref().is_some_and(|p| kind(p) == Kind::File);
+            if let (true, Some(full)) = (runs, full) {
                 result.push((access, full));
             }
         }
+        succeeded =
+            runs && alone && all_files && matches!(name, Some("cat" | "nl" | "head" | "tail"));
     }
     result
 }
@@ -177,7 +234,8 @@ const READERS: [(&str, Access, Spec); 11] = [
         Spec {
             value_short: "efl",
             value_long: &["expression", "file", "line-length"],
-            refuse_short: "i",
+            // `-i` (GNU and BSD) and BSD `-I` edit in place.
+            refuse_short: "iI",
             refuse_long: &["in-place"],
             pattern_short: "ef",
             pattern_long: &["expression", "file"],
@@ -538,8 +596,20 @@ fn is_name(text: &str) -> bool {
 mod tests {
     use super::*;
 
+    /// A stand-in file system: these are directories, a path naming "missing" is
+    /// absent, and anything else is a file.
+    fn fake(path: &Path) -> Kind {
+        let text = path.to_string_lossy();
+        if ["/w", "/w/sub", "/w/sub/inner"].contains(&text.as_ref()) {
+            Kind::Directory
+        } else if text.contains("missing") {
+            Kind::Other
+        } else {
+            Kind::File
+        }
+    }
     fn found(command: &str, cwd: Option<&str>) -> Vec<(Access, String)> {
-        paths(command, cwd.map(Path::new))
+        paths(command, cwd.map(Path::new), &fake)
             .into_iter()
             .map(|(a, p)| (a, p.to_string_lossy().into_owned()))
             .collect()
@@ -610,6 +680,7 @@ mod tests {
             "sed -i 's/a/b/' a.rs",
             "sed -ni 's/a/b/p' a.rs",
             "sed --in-place=.bak 1d a.rs",
+            "sed -I .bak 1d a.rs",
             "git show HEAD:a.rs",
             "xargs cat < list",
             "ls src",
@@ -636,21 +707,55 @@ mod tests {
     fn a_changed_directory_is_followed_only_when_known() {
         // The hook's directory may be from before or after the command.
         assert_eq!(
-            found("cat a && cd /w/sub && cat b", Some("/w")),
-            reads(&["/w/sub/b"])
+            found("cat /w/a && cd /w/sub && cat b", Some("/w")),
+            reads(&["/w/a", "/w/sub/b"])
         );
-        assert!(found("cd sub && cat b", Some("/w")).is_empty());
-        assert!(found("cd /w && cd - && cat b", Some("/w")).is_empty());
-        assert!(found("cd /x | cat b", Some("/w")).is_empty());
         assert_eq!(
             found("cd /w/sub && cd inner && cat b /abs", Some("/w")),
             reads(&["/w/sub/inner/b", "/abs"])
         );
+        assert!(found("cd sub && cat b", Some("/w")).is_empty());
+        assert!(found("cd /w && cd - && cat b", Some("/w")).is_empty());
+        assert!(found("cd /x | cat b", Some("/w")).is_empty());
+        assert!(found("cat a", Some("relative")).is_empty());
+        // A `cd` that may fail ends what is known to run after it.
+        assert!(found("cd \"$D\" && cat b /abs", Some("/w")).is_empty());
+        assert!(found("cd /w/missing && cat /w/a", Some("/w")).is_empty());
+        // A `cd` Atlas can't follow makes the directory unknown, wherever it is.
+        assert!(found("if [ -d sub ]; then cd sub; fi; cat a", Some("/w")).is_empty());
         assert_eq!(
-            found("cd \"$D\" && cat b /abs", Some("/w")),
+            found("cd /w/sub; command cd inner; cat b /abs", Some("/w")),
             reads(&["/abs"])
         );
-        assert!(found("cat a", Some("relative")).is_empty());
+    }
+
+    #[test]
+    fn only_commands_that_certainly_ran_count() {
+        let cwd = Some("/w");
+        // No exit status is known, so nothing after `||`, and after `&&` only
+        // what follows certain success.
+        assert!(found("false && cat a", cwd).is_empty());
+        assert!(found("true || cat a", cwd).is_empty());
+        assert!(found("cat a || cat b && cat c", cwd) == reads(&["/w/a"]));
+        assert_eq!(
+            found("rg -q x a.rs && sed -n 1,50p b.rs", cwd),
+            vec![(Access::Search, "/w/a.rs".into())]
+        );
+        assert_eq!(
+            found("cat a && echo --- && head -5 b && sed -n 1p c", cwd),
+            reads(&["/w/a", "/w/b", "/w/c"])
+        );
+        assert_eq!(found("cat missing && cat b", cwd), reads(&["/w/missing"]));
+        assert_eq!(found("cat a | head -1 && cat b", cwd), reads(&["/w/a"]));
+        assert_eq!(
+            found("A=1 && cat a; false; cat b", cwd),
+            reads(&["/w/a", "/w/b"])
+        );
+        // `set -e` makes `;` conditional, and nothing runs after `exit` or `exec`.
+        assert!(found("set -euo pipefail; false; cat a", cwd).is_empty());
+        assert_eq!(found("set -e; cat a; cat b", cwd), reads(&["/w/a", "/w/b"]));
+        assert_eq!(found("cat a; exit 0; cat b", cwd), reads(&["/w/a"]));
+        assert_eq!(found("cat a; exec sh; cat b", cwd), reads(&["/w/a"]));
     }
 
     #[test]

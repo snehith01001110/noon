@@ -28,12 +28,27 @@ searched (`grep`, `rg`). This is
   here-document gives no files.
 - Each path must be a regular file inside the task's workspace, with no
   symlinks, and at most 64 files are reported per command.
+- Neither agent reports a command's exit status, so a file counts only when
+  its command certainly ran:
+  - never after `||`, `exit` or `exec`;
+  - after `&&`, or `;` under `set -e`, only when everything before it
+    certainly succeeded. Atlas knows that only for a `cd` into an existing
+    folder, `true`, `echo`, `pwd`, and `cat`/`nl`/`head`/`tail` of existing
+    files.
+
+  A command Claude reports as failed counts nothing. A command that ran but
+  failed before reading (a bad `sed` script) still counts.
 - A relative path resolves from the directory the hook reports. In a command
-  that changes directory, it counts only after a `cd` to an absolute path.
+  with any `cd`, `pushd` or `popd`, it counts only after a `cd` to an absolute
+  path.
 - Codex doesn't report a command's own `workdir`, so its relative paths
-  resolve from the task's folder.
+  resolve from the task's folder. In a subfolder, such as a monorepo package,
+  a same-named file at the task's root can be credited instead.
 - The command itself is never sent or stored, only the files' workspace
-  paths. A failed command reports nothing.
+  paths.
+- On the map, only activity recorded in the last 5 seconds lights up.
+  History replayed at launch, or a finished task's reads when it is selected,
+  never does.
 
 **Latest versions (user decision, October 14):** Atlas always supports the
 latest Claude Code and Codex. Version checks are minimums, not exact lists:

@@ -61,6 +61,13 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
     #expect(searchOnly.badges[coreNode]?.lastTouch == 7 && searchOnly.badges[coreNode]?.isEmpty == true)
 }
 
+@Test func onlyRecentObservationsAreLive() {
+    let now: Int64 = 1_800_000_000_000
+    #expect(ArchitectureTouch.isLive(at: now, now: now) && ArchitectureTouch.isLive(at: now - 4_999, now: now))
+    #expect(!ArchitectureTouch.isLive(at: now - 5_000, now: now), "history replayed at launch or a finished session's reads")
+    #expect(!ArchitectureTouch.isLive(at: now + 60_000, now: now) && !ArchitectureTouch.isLive(at: 0, now: now))
+}
+
 @Test func requestedContextAnchorsTheSessionToItsSystem() throws {
     let p = try atlasPublication()
     let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)

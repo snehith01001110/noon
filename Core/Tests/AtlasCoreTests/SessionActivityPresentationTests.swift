@@ -29,6 +29,7 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     let value = SessionActivityPresentation(session: owner, observations: events)
     #expect(value.rows.map(\.id) == [1])
     #expect(value.providerSummary.contains("apply_patch finished"))
+    #expect(!value.fileActivityObserved, "the card shows the latest tool instead")
     #expect(value.fileSummary == "No file activity observed", "Codex never claims an edit; Claude's belongs to another integration")
     #expect(owner.agentState == nil && !owner.attention)
     #expect(AgentMapActivity.observed(events.prefix(1).map { $0 }, sessions: [owner]).editedFiles.isEmpty)

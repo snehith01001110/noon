@@ -5,12 +5,22 @@ import Foundation
 // requested context names, and where session cards sit. Badges and cards are drawn
 // over the scene; they never change its geometry. Pure: reads only.
 
-/// A file a session was observed reading, searching or editing, with the
+/// A file a session was just observed reading, searching or editing, with the
 /// observation's sequence number.
 public struct ArchitectureTouch: Equatable, Sendable {
     public let path: [UInt8]
     public let seq: Int64
     public init(path: [UInt8], seq: Int64) { self.path = path; self.seq = seq }
+
+    /// How long after the runtime recorded it (ms) an observation still counts as
+    /// happening now. Older ones are history, never highlighted: replayed at launch
+    /// or after a restart, or a finished session's, shown again when selected.
+    public static let liveWindow: Int64 = 5_000
+    /// Whether an observation recorded at `at` (Unix ms, the runtime's clock on this
+    /// Mac) is live at `now`.
+    public static func isLive(at: Int64, now: Int64) -> Bool {
+        at > now - liveWindow && at <= now + liveWindow
+    }
 }
 
 /// One session's files, by raw repository-relative path bytes.
@@ -19,6 +29,7 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
     public let changedFiles: [[UInt8]]
     public let readFiles: [[UInt8]]
     public let editedFiles: [[UInt8]]
+    /// Live observations only (`ArchitectureTouch.isLive`).
     public let touches: [ArchitectureTouch]
     /// Requested context as legacy area keys (`dir:<suffix>`, without the project).
     public let requestedAreaKeys: [String]
@@ -62,8 +73,8 @@ public struct ArchitectureNodeBadge: Equatable, Sendable {
     /// Sessions whose requested context is this node, in ID order.
     public var requestedBy: [String] = []
     public var attention = false
-    /// The newest observed read, search or edit of a file here; a new one is
-    /// shown as a brief highlight. Not part of `isEmpty`: it draws no badge.
+    /// The newest live read, search or edit of a file here; a new one is shown as a
+    /// brief highlight. Not part of `isEmpty`: it draws no badge.
     public var lastTouch: Int64?
     public init() {}
     public var isEmpty: Bool { changedFiles == 0 && readFiles == 0 && editedFiles == 0 && requestedBy.isEmpty }

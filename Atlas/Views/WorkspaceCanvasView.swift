@@ -36,13 +36,14 @@ struct WorkspaceCanvasView: View {
     /// Each shown session's changed and observed files and requested context.
     private func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
         let observations = Dictionary(grouping: store.inspections.activity.observations, by: \.sessionID)
+        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         return mapSessions.filter { $0.projectID == projectID }.map { session in
             var read: [[UInt8]] = [], edited: [[UInt8]] = [], touches: [ArchitectureTouch] = []
             for event in observations[session.id] ?? [] where event.belongs(to: session) {
                 guard let id = event.fileID, let path = ArchitectureOverlaySession.path(fileID: id),
                       ["read", "search", "edit"].contains(event.kind) else { continue }
                 if event.kind == "read" { read.append(path) } else if event.kind == "edit" { edited.append(path) }
-                touches.append(ArchitectureTouch(path: path, seq: event.seq))
+                if ArchitectureTouch.isLive(at: event.at, now: now) { touches.append(ArchitectureTouch(path: path, seq: event.seq)) }
             }
             let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
@@ -433,7 +434,7 @@ struct WorkspaceCanvasView: View {
             let activity = SessionActivityPresentation(session: session, observations: store.inspections.activity.observations,
                 historyTruncated: store.inspections.activity.historyTruncated, hasMore: store.inspections.activity.hasMore,
                 feedError: store.inspections.activityError)
-            let summary = ["claude_hooks", "codex_hooks"].contains(session.integration) ? activity.fileSummary : activity.providerSummary
+            let summary = activity.fileActivityObserved ? activity.fileSummary : activity.providerSummary
             let review = store.sessionReviews.snapshot(sessionID: session.id)
             VStack(alignment: .leading, spacing: 7) {
                 Label("Agent workspace", systemImage: "terminal").font(.system(size: 10, weight: .medium)).foregroundStyle(AtlasTheme.muted)

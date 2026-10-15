@@ -94,7 +94,8 @@ struct ArchitectureCardView: View {
                     .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        // Only a newer observation highlights: never history on first display.
+        // Only a newer live observation highlights (overlay touches are live only),
+        // and never on first display.
         .onChange(of: badge?.lastTouch) { old, new in
             guard let new, new > (old ?? .min) else { return }
             touchFade?.cancel()

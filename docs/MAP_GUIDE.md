@@ -40,7 +40,8 @@ values (for `.env` files it reads the names only).
   searches or edits a file, the system holding it lights up briefly, and its
   badge counts the files read (an eye) or edited (a pencil). Reads made with
   shell commands count when the command plainly names the file, as in
-  `cat`, `sed -n` or `rg`.
+  `cat`, `sed -n` or `rg`, and certainly ran. Only reads from the last few
+  seconds light up; earlier ones are counted, not highlighted.
 
 ## What the map understands
 

@@ -184,9 +184,14 @@ exec python3 BODY \"$0\" \"$@\"
             (workspace/name).write_text('x')
         self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='many',
                   tool_input={'command':'sed -n 1p ' + ' '.join(names) + ' | rg SECRET_PATTERN'})
-        # A shell command that names nothing plainly, and a failed one, read nothing.
+        # A shell command that names nothing plainly reads nothing. Codex reports no
+        # exit status, so a read that may have been skipped by `&&`/`||` doesn't count.
         self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='opaque',
                   tool_input={'command':'cat $(git ls-files) "$F" *.md ../outside'})
+        for index, command in enumerate(['false && cat README.md', 'true || cat README.md',
+                                         'rg -q SECRET_PATTERN README.md && sed -n 1p read-0.txt']):
+            self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id=f'chain-{index}',
+                      tool_input={'command': command}, tool_response='Process exited with code 1')
         self.emit(session, 'PostToolUse', tool_name='Bash', tool_use_id='failed',
                   tool_input={'command':'cat README.md'}, tool_response={'isError': True})
         events = self.events()
@@ -194,8 +199,9 @@ exec python3 BODY \"$0\" \"$@\"
         # Only a finished shell command's plain reads name files: never a patch's
         # paths, an edit, or anything outside the workspace.
         files = [(e['kind'], e['call_id'], base64.b64decode(e['file_id']).decode()) for e in observed if 'file_id' in e]
-        self.assertEqual(files, [('read', 'shell', 'README.md')] + [('read', 'many', name) for name in names])
-        self.assertFalse(any(e['kind'] in {'search','edit'} for e in observed))
+        self.assertEqual(files, [('read', 'shell', 'README.md')] + [('read', 'many', name) for name in names]
+                         + [('search', 'chain-2', 'README.md')])
+        self.assertFalse(any(e['kind'] == 'edit' for e in observed))
         # The command itself is never stored.
         self.assertNotIn('SECRET_', json.dumps(events))
         self.assertEqual(len([e for e in observed if e.get('call_id')=='shell' and e['kind']=='tool_finished']), 1)

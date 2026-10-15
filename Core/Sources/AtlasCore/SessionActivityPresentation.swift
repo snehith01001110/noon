@@ -12,6 +12,9 @@ public struct SessionActivityPresentation: Equatable, Sendable {
 
     public let providerSummary: String
     public let fileSummary: String
+    /// Whether any read, search or edit was observed (then `fileSummary` says more
+    /// than `providerSummary`).
+    public let fileActivityObserved: Bool
     public let gitSummary: String
     public let gitStatusSummary: String
     public let gitCommandSummary: String
@@ -26,9 +29,10 @@ public struct SessionActivityPresentation: Equatable, Sendable {
             !session.isArchived && $0.belongs(to: session) && (try? $0.validate()) != nil
         }.sorted { $0.seq < $1.seq }
         let provider = events.filter { ["claude_hooks", "codex_hooks"].contains($0.source) }
-        fileSummary = ["claude_hooks", "codex_hooks"].contains(session.integration)
-            ? AgentMapActivity.observed(provider, sessions: [session]).summary
-            : "File activity unavailable"
+        let hooks = ["claude_hooks", "codex_hooks"].contains(session.integration)
+        let files = AgentMapActivity.observed(provider, sessions: [session])
+        fileSummary = hooks ? files.summary : "File activity unavailable"
+        fileActivityObserved = hooks && files.latest != nil
         let latestTool = provider.last { ["tool_started", "tool_finished", "tool_failed", "approval_requested", "input_requested", "turn_failed"].contains($0.kind) }
         providerSummary = latestTool.map { "Observed: " + Self.title($0) } ?? fileSummary
 

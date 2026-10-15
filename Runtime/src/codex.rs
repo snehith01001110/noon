@@ -725,24 +725,30 @@ pub fn forward_hook() -> Result<()> {
         return Ok(());
     };
     let socket = UnixDatagram::unbound()?;
-    // The event first, then its files, within one budget; a dropped file never
-    // affects the task's state.
+    // The event first, then its files, within one budget. The command is read only
+    // after the event is sent, and a dropped file never affects the task's state.
     let deadline = Instant::now() + Duration::from_millis(100);
-    for packet in std::iter::once(&hook.packet).chain(&hook.reads(&workspace)) {
+    let send = |packet: &Packet| -> Result<bool> {
         let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
-            break;
+            return Ok(false);
         };
         let bytes = serde_json::to_vec(packet)?;
         if bytes.len() > PACKET_BYTES {
-            continue;
+            return Ok(true);
         }
         socket.set_write_timeout(Some(
             remaining.clamp(Duration::from_millis(1), Duration::from_millis(50)),
         ))?;
-        if !matches!(
+        Ok(matches!(
             crate::provider::send_by(deadline, || socket.send_to(&bytes, &endpoint)),
             Ok(true)
-        ) {
+        ))
+    };
+    if !send(&hook.packet)? {
+        return Ok(());
+    }
+    for packet in hook.reads(&workspace) {
+        if !send(&packet)? {
             break;
         }
     }
