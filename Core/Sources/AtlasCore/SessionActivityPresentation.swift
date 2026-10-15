@@ -26,7 +26,7 @@ public struct SessionActivityPresentation: Equatable, Sendable {
             !session.isArchived && $0.belongs(to: session) && (try? $0.validate()) != nil
         }.sorted { $0.seq < $1.seq }
         let provider = events.filter { ["claude_hooks", "codex_hooks"].contains($0.source) }
-        fileSummary = session.integration == "claude_hooks"
+        fileSummary = ["claude_hooks", "codex_hooks"].contains(session.integration)
             ? AgentMapActivity.observed(provider, sessions: [session]).summary
             : "File activity unavailable"
         let latestTool = provider.last { ["tool_started", "tool_finished", "tool_failed", "approval_requested", "input_requested", "turn_failed"].contains($0.kind) }
@@ -89,9 +89,9 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         case "input_requested": return "\(event.value) requested input"
         case "turn_failed": return "\(name) turn failed: \(event.value)"
         case "provider_state": return "\(name) reported \(event.value)"
-        case "read": return "Claude read a file"
-        case "edit": return "Claude edited a file"
-        case "search": return "Claude searched"
+        case "read": return "\(name) read a file"
+        case "edit": return "\(name) edited a file"
+        case "search": return "\(name) searched"
         case "observer_gap":
             let reason = switch event.value {
             case "tracking_limit": "more activity than Atlas can track"

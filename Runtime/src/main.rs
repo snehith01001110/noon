@@ -23,6 +23,7 @@ mod repository_identity;
 mod review;
 mod rust_index;
 mod server;
+mod shell_reads;
 mod supervisor;
 mod swift_index;
 mod swift_modules;

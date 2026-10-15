@@ -88,6 +88,16 @@ agents fix it and run the code checks, and you recheck.
   children, such as a structure-only repository's root package. Its cards form
   a grid, not one tall column. One with connections keeps clear arrows.
   ([UI21](UI21_FOCUS_GRID_HANDOFF.md))
+- [ ] **Agents on the map** ([UI22/UI23](UI22_UI23_AGENT_ACTIVITY_HANDOFF.md)):
+  - two running tasks with no selected systems show two cards in the lane,
+    oldest on top, each with its own line; clicking one opens its terminal;
+  - with a few agents in one project, the cards and lines stay readable and
+    Fit frames them;
+  - ask Claude Code and Codex to read a few files: the system holding each
+    file lights up briefly within about a second of the command finishing,
+    and its eye count goes up. The agent card says "Read N";
+  - an old read never lights up when the map first appears or a card scrolls
+    into view.
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
   context menu and ⓘ stay visible, and the connections control is a small
   menu (below 570 pt).

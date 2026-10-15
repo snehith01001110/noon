@@ -955,6 +955,18 @@ for count,line in enumerate(sys.stdin,1):
         emit('PostToolUse',tool_name='Bash',tool_use_id='bash',tool_input={'command':'cat README.md; git status; SECRET_COMMAND'})
         self.assertEqual(completed('bash')[0]['kind'],'tool_finished')
         self.assertNotIn('file_id',completed('bash')[0])
+        # With its directory known, a finished command's plain reads and searches
+        # name workspace files (never a symlink or an outside file, or the command).
+        emit('PostToolUse',tool_name='Bash',tool_use_id='bash-reads',cwd=str(workspace),
+             tool_input={'command':'sed -n 1,5p README.md alias new.txt; rg -n SECRET_PATTERN README.md; cat '+str(outside)+'; echo SECRET_COMMAND'})
+        deadline=time.monotonic()+5
+        while len(completed('bash-reads'))<4 and time.monotonic()<deadline:time.sleep(.02)
+        self.assertEqual([(e['kind'],base64.b64decode(e['file_id']).decode() if 'file_id' in e else None) for e in completed('bash-reads')],
+                         [('tool_finished',None),('read','README.md'),('read','new.txt'),('search','README.md')])
+        emit('PostToolUse',tool_name='Bash',tool_use_id='bash-failed',cwd=str(workspace),
+             tool_input={'command':'cat README.md'},tool_response={'is_error':True})
+        time.sleep(.1)
+        self.assertEqual([e['kind'] for e in completed('bash-failed')],['tool_failed'])
         emit('PreToolUse',tool_name='Read',tool_use_id='approve')
         emit('PermissionRequest',tool_name='Read',tool_input={'file_path':str(owned)})
         deadline=time.monotonic()+5

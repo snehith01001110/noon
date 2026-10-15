@@ -11,15 +11,18 @@ model provider is a stand-in server on 127.0.0.1, in a throwaway repository.
    started afterwards: the definitions are identical for every task.
 3. In a turn that asks to approve a shell command, Atlas's hook delivers
    session start, the prompt, the tool's start, the approval request, its
-   return and the finished turn to the task's socket, from the environment.
+   return, the file the command read (README.md) and the finished turn to the
+   task's socket, from the environment.
 4. A task started through Atlas's runtime (`integration: codex_hooks`) is
-   observed: ready, working, the tool's start and return, and review.
+   observed: ready, working, the tool's start and return, the read of
+   README.md, and review.
 
     check_codex_hooks_installed.py [--codex PATH]
 
 Uses Runtime/target/debug/atlas-runtime, or ATLAS_RUNTIME. Exit 0 when every
 step passes, 1 otherwise."""
 import argparse
+import base64
 import http.server
 import json
 import os
@@ -41,7 +44,8 @@ EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
 
 
 class StandInModel(http.server.BaseHTTPRequestHandler):
-    """Asks for one shell command, then answers; never reads the request."""
+    """Asks for one shell command that reads README.md, then answers; never
+    reads the request."""
     requests = 0
 
     def log_message(self, *args):
@@ -56,7 +60,7 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
         StandInModel.requests += 1
         number = StandInModel.requests
         item = ({'type': 'function_call', 'call_id': 'atlas-check-call', 'name': 'exec_command',
-                 'arguments': json.dumps({'cmd': 'echo atlas-hooks-check'})} if number == 1 else
+                 'arguments': json.dumps({'cmd': 'echo atlas-hooks-check; cat README.md'})} if number == 1 else
                 {'type': 'message', 'role': 'assistant', 'id': 'atlas-check-message',
                  'content': [{'type': 'output_text', 'text': 'done'}]})
         usage = {'input_tokens': 0, 'input_tokens_details': None, 'output_tokens': 0,
@@ -222,9 +226,11 @@ trust_level = "trusted"
         delivered = [(p['event'], p['tool']) for p in packets if p['owner'] == 'later-task']
         print(f'  delivered: {delivered}')
         check(delivered == [('SessionStart', ''), ('UserPromptSubmit', ''), ('PreToolUse', 'Bash'),
-                            ('PermissionRequest', 'Bash'), ('PostToolUse', 'Bash'), ('Stop', '')]
+                            ('PermissionRequest', 'Bash'), ('PostToolUse', 'Bash'), ('ShellRead', 'Bash'), ('Stop', '')]
               and later.approvals == 1 and packets[0]['root_start'] and packets[1]['root_start'],
               'every hook Atlas reads reaches the task’s socket, including the approval request')
+        read_files = [base64.b64decode(p['file']).decode() for p in packets if p['event'] == 'ShellRead']
+        check(read_files == ['README.md'], 'the file the shell command read follows its return', json.dumps(read_files))
         StandInModel.requests = 0
 
         os.environ.update(CODEX_HOME=str(home))
@@ -248,15 +254,18 @@ trust_level = "trusted"
                 if agent == 'review' or current['state'] in ('exited', 'stopped'):
                     break
                 time.sleep(.1)
-            events = [(e['kind'], e['value']) for e in client.call('activity.read')['events']
-                      if e.get('session_id') == session and e.get('source') == 'codex_hooks']
+            observed = [e for e in client.call('activity.read')['events']
+                        if e.get('session_id') == session and e.get('source') == 'codex_hooks']
+            events = [(e['kind'], e['value']) for e in observed]
             print(f'  observed: {events}')
             check(states[-1:] == ['review'], 'the task reaches “review” from Codex’s own hooks', json.dumps(states))
             expected = [('provider_state', 'ready'), ('provider_state', 'working'), ('tool_started', 'Bash'),
-                        ('tool_finished', 'Bash'), ('provider_state', 'review')]
+                        ('tool_finished', 'Bash'), ('read', 'Bash'), ('provider_state', 'review')]
             remaining = iter(events)
             check(all(any(step == event for event in remaining) for step in expected),
-                  'ready, working, the tool and the finished turn are observed in order')
+                  'ready, working, the tool, its read and the finished turn are observed in order')
+            reads = [base64.b64decode(e['file_id']).decode() for e in observed if e['kind'] == 'read']
+            check(reads == ['README.md'], 'the read names the workspace’s README.md', json.dumps(reads))
             client.call('session.stop', {'id': session})
         finally:
             client.close()

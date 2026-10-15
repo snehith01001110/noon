@@ -42,7 +42,8 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
         case ("claude_hooks", "observer_gap"): valid = value == "tracking_limit"
         case ("codex_hooks", "observer_gap"): valid = ["tracking_limit", "correlation_conflict", "unreadable_event"].contains(value)
         case ("claude_hooks", "attention_notification"): valid = value == "permission_prompt"
-        case ("claude_hooks", "read"), ("claude_hooks", "search"), ("claude_hooks", "edit"): valid = true
+        case ("claude_hooks", "read"), ("claude_hooks", "search"), ("claude_hooks", "edit"),
+             ("codex_hooks", "read"), ("codex_hooks", "search"): valid = true
         case ("git_status", "file_state"):
             valid = ["clean", "??", "D.+??"].contains(value) || (value.utf8.count == 2 && value != ".." && value.utf8.allSatisfy { ".MADTU".utf8.contains($0) })
         case ("git_trace2", "git_operation"):

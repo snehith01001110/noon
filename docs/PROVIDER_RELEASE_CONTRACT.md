@@ -5,8 +5,8 @@ checks do not establish that a paid task succeeds with a user's account.
 
 | Provider/version | Atlas launch and observation contract | Current evidence |
 | --- | --- | --- |
-| Claude Code, any version (installed 2.1.299; earlier 2.1.296) | Literal prompt, isolated CWD, session-only hook plugin, existing login/permissions. Base hook observations remain; PostToolBatch is enabled from the inspected 2.1.289 contract onward. | Installed version checked, and the installed 2.1.299 binary names the PostToolBatch event; base prompt, attention, privacy and concurrent terminal fixtures pass. Real authenticated task pending. |
-| Codex 0.160.0 and later with stable hooks (installed 0.162.1) | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, no file read/edit attribution. Hook definitions are identical for every task, so the user trusts them once. | Adapter regression fixtures pass, including identical definitions across tasks. Version/help/features admission; installed 0.162.1 discovery checked. Upstream hook files compared between 0.160.0 and 0.162.1. Real trust prompt and authenticated task pending. |
+| Claude Code, any version (installed 2.1.299; earlier 2.1.296) | Literal prompt, isolated CWD, session-only hook plugin, existing login/permissions. Base hook observations remain; PostToolBatch is enabled from the inspected 2.1.289 contract onward. Files: Read/Edit/Write/Grep/Glob, and the files a finished Bash command plainly read or searched. | Installed version checked, and the installed 2.1.299 binary names the PostToolBatch event; base prompt, attention, privacy and concurrent terminal fixtures pass. Real authenticated task pending. |
+| Codex 0.160.0 and later with stable hooks (installed 0.162.1) | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, and the files a finished shell command plainly read or searched (never edits). Hook definitions are identical for every task, so the user trusts them once. | Adapter regression fixtures pass, including identical definitions across tasks. Version/help/features admission; installed 0.162.1 discovery checked. Upstream hook files compared between 0.160.0 and 0.162.1. Real trust prompt and authenticated task pending. |
 | Codex 0.160.0 and later whose hooks aren't stable | `codex_terminal`: `--no-daemon -- <literal prompt>`, isolated CWD, terminal replies/approvals and process status. No hook/config/permission override is added. | Disposable launch/input/stop/restart/scope fixtures pass, including a newer fixture version. |
 | Codex older than 0.160.0 or without the options, custom commands, Gemini/OpenCode | Manual terminal/process fallback; no inferred structured activity. User supplies instructions/options. Background/daemon behavior of arbitrary commands is outside the managed provider contract. | Experimental; no exhaustive version compatibility claim. |
 
@@ -16,6 +16,24 @@ grant permissions, infer tests passed from a finished turn, or attach to an
 existing provider conversation. The task's requested areas are context, not an
 access sandbox. Source repository files, session identity, creation baselines and
 retained workspaces remain subject to the existing preservation rules.
+
+**Shell reads (user decision, October 14):** agents often read code with shell
+commands rather than a file tool, so Atlas reads the command a finished `Bash`
+call reports (`tool_input.command`, both providers) and attributes the files it
+plainly read (`cat`, `nl`, `head`, `tail`, `sed` without `-i`, `awk`) or
+searched (`grep`, `rg`). This is
+`Runtime/src/shell_reads.rs`:
+- Only literal words count. A variable, glob, `~` or `..` is never a file, and
+  a command with command substitution, subshells, process substitution or a
+  here-document gives no files.
+- Each path must be a regular file inside the task's workspace, with no
+  symlinks, and at most 64 files are reported per command.
+- A relative path resolves from the directory the hook reports. In a command
+  that changes directory, it counts only after a `cd` to an absolute path.
+- Codex doesn't report a command's own `workdir`, so its relative paths
+  resolve from the task's folder.
+- The command itself is never sent or stored, only the files' workspace
+  paths. A failed command reports nothing.
 
 **Latest versions (user decision, October 14):** Atlas always supports the
 latest Claude Code and Codex. Version checks are minimums, not exact lists:
