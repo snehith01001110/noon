@@ -385,6 +385,10 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
       suite 15; the runtime suite 57; identity 16; the real Codex 0.162.1
       check (10 of 10, a real `cat` read through the runtime); the Debug build.
       Logs: `build/UI23/` and `r1`–`r3`.
+    - **Merged into main at `c21eb6d`,** beside the map-header change. The
+      combined checks pass: Rust 355 + 1, Clippy, Core 237, the Codex and
+      runtime suites, and the Debug build (`build/UI23/merged/`). The Xcode
+      Play folder is on that main.
     - **User-owned (pending):** the checklist's "Agents on the map".
     - **RC1 predates these changes**, so the final candidate must be
       rebuilt from current main.
