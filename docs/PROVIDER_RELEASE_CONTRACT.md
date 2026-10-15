@@ -30,13 +30,18 @@ searched (`grep`, `rg`). This is
   symlinks, and at most 64 files are reported per command.
 - Neither agent reports a command's exit status, so a file counts only when
   its command certainly ran:
-  - never after `||`, `exit` or `exec`;
+  - never after `||`;
+  - nothing from the first `if`, loop or `{ …; }`, or `exit`, `exec`, `eval`
+    or `source`, onward;
   - after `&&`, or `;` under `set -e`, only when everything before it
-    certainly succeeded. Atlas knows that only for a `cd` into an existing
-    folder, `true`, `echo`, `pwd`, and `cat`/`nl`/`head`/`tail` of existing
-    files.
+    certainly succeeded. Atlas knows that only for a whole pipeline run in this
+    shell with no redirection: a `cd` into an existing folder, `true`, `:`,
+    `echo`, `pwd`, valid `set` options, and `cat`/`nl`/`head`/`tail` of
+    existing files with option forms macOS accepts. A GNU-only option, such as
+    `head -n -5`, fails on macOS.
 
-  A command Claude reports as failed counts nothing. A command that ran but
+  A line break after `&&` or `||` continues the command, as in the shell. A
+  command Claude reports as failed counts nothing. A command that ran but
   failed before reading (a bad `sed` script) still counts.
 - A relative path resolves from the directory the hook reports. In a command
   with any `cd`, `pushd` or `popd`, it counts only after a `cd` to an absolute

@@ -162,6 +162,40 @@ counts). The rerun, with logs in `build/UI23/r1/`, passes:
 - the real Codex check, 10 of 10;
 - the Debug build, with no warnings from Atlas's code.
 
+**Round 2 (confirmation of `14a9f5a`): FAIL.** M2 was confirmed resolved,
+with no other regressions. Three ways remained for a counted read to follow a
+command that may not have run:
+- a line break after `&&`, `||` or `|` lost the operator (`false &&⏎cat a`);
+- commands inside `if`/loops/`{ …; }` counted as top-level sequences, so
+  both branches of an if/else were counted;
+- the success list ignored options and redirections: `head -n -5 a && cat b`
+  and `cat -A a && cat b` fail on macOS, and so does `true > /missing/x && cat a`.
+
+The minor notes covered:
+- a backgrounded `cd`, and `eval`/`source`;
+- stats outside the workspace;
+- `:` missing from the contract's list.
+
+**Repairs:**
+- **The tokenizer:** a line break with an empty command continues the list,
+  and an empty command before `;`, `&`, `&&`, `||` or `|` makes the whole
+  command name nothing (the shell reports a syntax error). Commands record a
+  redirection and `&`.
+- **`paths`:** counting stops at the first compound command, or `exit`,
+  `exec`, `eval`, `source` or `.`. Certain success needs a whole pipeline in
+  this shell with no redirection. `cat`/`nl`/`head`/`tail` options must be
+  BSD-valid (`plain_read`), `set` options must be valid (`valid_set`), and
+  `pwd` takes no arguments. `kind` is never asked about paths outside the
+  workspace, nor about operands of commands that don't run.
+- **Checked on this Mac:**
+  - bash: each accepted form exits 0, and `head -n -5` and `cat -A` exit 1;
+  - zsh: an unmatched glob fails only its own command, and a line break
+    after `&&` continues the list.
+- **Rerun** (`build/UI23/r2/`, Rust and docs only, so Core and the app build
+  from round 1 still apply): Rust 351 + 1, with Clippy and fmt clean; the
+  Codex live suite 15, plus the skip; the runtime suite 57; the real Codex
+  check, 10 of 10.
+
 ## Not done
 
 - **Visual acceptance:** user-owned; see the checklist.

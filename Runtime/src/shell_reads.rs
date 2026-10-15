@@ -41,6 +41,10 @@ struct Simple {
     after: Separator,
     /// Whether a pipe joins it to the next command.
     piped: bool,
+    /// Whether `&` runs it in the background (in a subshell).
+    background: bool,
+    /// Whether it has a redirection, which can fail.
+    redirected: bool,
     words: Vec<Word>,
 }
 
@@ -48,8 +52,21 @@ struct Simple {
 /// at most `FILE_LIMIT`, in order of first appearance.
 pub fn files(command: &str, cwd: Option<&Path>, workspace: &Path) -> Vec<(Access, String)> {
     let mut result: Vec<(Access, String)> = Vec::new();
+    // Nothing outside the workspace is looked at (it may be a slow volume), so a
+    // `cd` or read there is never a certain success.
+    let root = workspace.canonicalize().ok();
+    let inside = |p: &Path| {
+        if p.starts_with(workspace) || root.as_deref().is_some_and(|r| p.starts_with(r)) {
+            kind(p)
+        } else {
+            Kind::Other
+        }
+    };
     // Each candidate costs a few file-system checks in the hook's short time.
-    for (access, path) in paths(command, cwd, &kind).into_iter().take(4 * FILE_LIMIT) {
+    for (access, path) in paths(command, cwd, &inside)
+        .into_iter()
+        .take(4 * FILE_LIMIT)
+    {
         if result.len() == FILE_LIMIT {
             break;
         }
@@ -80,10 +97,14 @@ fn kind(path: &Path) -> Kind {
 /// Candidate paths, before the workspace checks.
 ///
 /// Neither agent reports a command's exit status, so a command counts only when it
-/// certainly ran: never after `||`, `exit` or `exec`, and after `&&` (or `;` under
-/// `set -e`) only when everything before it certainly succeeded. Atlas knows that only
-/// for a `cd` into an existing directory, `true`, `:`, `echo`, `pwd`, and
-/// `cat`/`nl`/`head`/`tail` of existing files.
+/// certainly ran:
+/// - never after `||`, and nothing from the first compound command (`if`, a loop,
+///   `{ …; }`) or `exit`, `exec`, `eval` or `source` on;
+/// - after `&&` (or `;` under `set -e`) only when everything before it certainly
+///   succeeded. Atlas knows that only for a whole pipeline, in this shell, with no
+///   redirection: a `cd` into an existing directory, `true`, `:`, `echo`, `pwd`,
+///   valid `set` options, and `cat`/`nl`/`head`/`tail` of existing files with
+///   option forms macOS's tools accept.
 ///
 /// Relative paths resolve against `cwd` only while the directory is known: a hook may
 /// report the directory from before or after the command, so in a command with any
@@ -124,7 +145,11 @@ fn paths(
             Separator::Or => false,
             Separator::Pipe => runs,
         };
-        let alone = simple.after != Separator::Pipe && !simple.piped;
+        // Alone: a whole pipeline, run in this shell, with no redirection to fail.
+        let alone = simple.after != Separator::Pipe
+            && !simple.piped
+            && !simple.background
+            && !simple.redirected;
         succeeded = false;
         let words: Vec<&Word> = simple.words.iter().skip_while(|w| w.assignment).collect();
         let Some(first) = words.first() else {
@@ -132,10 +157,40 @@ fn paths(
             succeeded = runs && alone;
             continue;
         };
+        // Compound commands (`if`, loops, `{ …; }`) run their parts conditionally,
+        // and `exit`, `exec`, `eval` and `source` may end or change anything after
+        // them: nothing from here on is known to run.
+        if matches!(
+            first.text.as_str(),
+            "if" | "then"
+                | "elif"
+                | "else"
+                | "fi"
+                | "while"
+                | "until"
+                | "for"
+                | "do"
+                | "done"
+                | "select"
+                | "case"
+                | "esac"
+                | "function"
+                | "coproc"
+                | "{"
+                | "}"
+                | "exit"
+                | "return"
+                | "exec"
+                | "logout"
+                | "eval"
+                | "source"
+                | "."
+        ) {
+            break;
+        }
         let name = first.literal.then_some(first.text.as_str());
         let args = &words[1..];
         match name {
-            Some("exit" | "return" | "exec" | "logout") => break,
             Some("cd") if runs && alone => {
                 base = match args {
                     [target] if target.literal && target.text != "-" => {
@@ -154,37 +209,117 @@ fn paths(
                             && a.text.contains('e'))
                             || a.text == "errexit")
                 });
+                succeeded = runs && alone && valid_set(args);
+                continue;
+            }
+            Some("true" | ":" | "echo") => {
                 succeeded = runs && alone;
                 continue;
             }
-            Some("true" | ":" | "echo" | "pwd") => {
-                succeeded = runs && alone;
+            Some("pwd") => {
+                succeeded = runs && alone && args.is_empty();
                 continue;
             }
             _ => {}
         }
-        // A change of directory Atlas can't follow: piped, conditional, or not
-        // the command itself (`then cd sub`, `command cd sub`).
+        // A change of directory Atlas can't follow: piped, conditional, in the
+        // background, or not the command itself (`command cd sub`).
         if words.iter().any(|w| changes(w)) {
             base = None;
         }
         let Some((access, operands)) = name.and_then(|name| operands(name, args)) else {
             continue;
         };
+        if !runs {
+            continue;
+        }
         let mut all_files = !operands.is_empty();
         for word in operands {
             let full = (word.literal && !word.text.is_empty() && word.text != "-")
                 .then(|| resolve(&base, &word.text))
                 .flatten();
             all_files &= full.as_deref().is_some_and(|p| kind(p) == Kind::File);
-            if let (true, Some(full)) = (runs, full) {
+            if let Some(full) = full {
                 result.push((access, full));
             }
         }
-        succeeded =
-            runs && alone && all_files && matches!(name, Some("cat" | "nl" | "head" | "tail"));
+        succeeded = alone && all_files && name.is_some_and(|name| plain_read(name, args));
     }
     result
+}
+
+/// Whether a read of existing files certainly succeeds: `cat`, `nl`, `head` and
+/// `tail` with only option forms macOS's tools accept. A GNU-only option (`cat -A`,
+/// `head -n -5`) fails there, so it never counts as success.
+fn plain_read(name: &str, args: &[&Word]) -> bool {
+    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    let mut i = 0;
+    while i < args.len() {
+        let (word, text) = (args[i], args[i].text.as_str());
+        i += 1;
+        if !word.literal {
+            return false;
+        }
+        if !text.starts_with('-') || text == "-" {
+            continue;
+        }
+        let valid = match name {
+            "cat" => text.len() > 1 && text[1..].bytes().all(|b| b"bensuv".contains(&b)),
+            "nl" => text == "-ba",
+            "head" | "tail" => {
+                if text == "-n" || text == "-c" {
+                    i += 1;
+                    args.get(i - 1).is_some_and(|v| {
+                        v.literal
+                            && (digits(&v.text)
+                                || (name == "tail" && v.text.strip_prefix('+').is_some_and(digits)))
+                    })
+                } else {
+                    digits(&text[1..])
+                        || ((text.starts_with("-n") || text.starts_with("-c"))
+                            && digits(&text[2..]))
+                }
+            }
+            _ => false,
+        };
+        if !valid {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether `set`'s arguments are all valid shell options (then it succeeds).
+fn valid_set(args: &[&Word]) -> bool {
+    let name = |w: Option<&&Word>| {
+        w.is_some_and(|w| {
+            w.literal
+                && ["errexit", "pipefail", "nounset", "xtrace", "verbose"]
+                    .contains(&w.text.as_str())
+        })
+    };
+    let mut i = 0;
+    while i < args.len() {
+        let text = args[i].text.as_str();
+        let flags = text.strip_prefix('-').or_else(|| text.strip_prefix('+'));
+        match flags {
+            Some(flags)
+                if args[i].literal
+                    && !flags.is_empty()
+                    && flags.bytes().all(|b| b"euxvo".contains(&b)) =>
+            {
+                if flags.contains('o') {
+                    i += 1;
+                    if !name(args.get(i)) {
+                        return false;
+                    }
+                }
+            }
+            _ => return false,
+        }
+        i += 1;
+    }
+    true
 }
 
 /// `.` components dropped; `..` refused (a symlinked parent would change its meaning).
@@ -410,6 +545,8 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
     let mut current = Simple {
         after: Separator::Sequence,
         piped: false,
+        background: false,
+        redirected: false,
         words: Vec::new(),
     };
     let mut word: Option<Word> = None;
@@ -431,6 +568,8 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
             Simple {
                 after: next,
                 piped: false,
+                background: false,
+                redirected: false,
                 words: Vec::new(),
             },
         );
@@ -446,6 +585,11 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                 if redirect {
                     return None;
                 }
+                // A line break after an operator continues its list, as does a
+                // blank line.
+                if c == '\n' && current.words.is_empty() && !current.redirected {
+                    continue;
+                }
                 let next = match c {
                     '&' if chars.peek() == Some(&'&') => {
                         chars.next();
@@ -458,6 +602,7 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                             chars.next();
                         }
                         redirect = true;
+                        current.redirected = true;
                         continue;
                     }
                     '|' if chars.peek() == Some(&'|') => {
@@ -471,9 +616,15 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                         current.piped = true;
                         Separator::Pipe
                     }
+                    '&' => {
+                        current.background = true;
+                        Separator::Sequence
+                    }
                     _ => Separator::Sequence,
                 };
-                if next != Separator::Sequence && current.words.is_empty() {
+                // An empty command before `;`, `&`, `&&`, `||` or `|` is a syntax
+                // error: the shell runs nothing.
+                if current.words.is_empty() {
                     return None;
                 }
                 separate(&mut current, &mut commands, next);
@@ -495,6 +646,7 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                 if redirect {
                     return None;
                 }
+                current.redirected = true;
                 match (c, chars.peek()) {
                     ('<', Some('<' | '(')) | ('>', Some('(')) => return None,
                     (_, Some('>' | '&' | '|')) => {
@@ -756,6 +908,84 @@ mod tests {
         assert_eq!(found("set -e; cat a; cat b", cwd), reads(&["/w/a", "/w/b"]));
         assert_eq!(found("cat a; exit 0; cat b", cwd), reads(&["/w/a"]));
         assert_eq!(found("cat a; exec sh; cat b", cwd), reads(&["/w/a"]));
+    }
+
+    #[test]
+    fn a_line_break_keeps_the_operator_before_it() {
+        let cwd = Some("/w");
+        assert!(found("false &&\ncat a", cwd).is_empty());
+        assert!(found("true ||\n  cat a", cwd).is_empty());
+        assert!(found("false &&  # comment\ncat a", cwd).is_empty());
+        assert_eq!(
+            found("rg -q x a.rs &&\n  sed -n 1,40p b.rs", cwd),
+            vec![(Access::Search, "/w/a.rs".into())]
+        );
+        assert_eq!(found("cat a &&\n\n  cat b", cwd), reads(&["/w/a", "/w/b"]));
+        assert_eq!(found("cat a\n\ncat b\n", cwd), reads(&["/w/a", "/w/b"]));
+        // An empty command before an operator is a syntax error: nothing runs.
+        for command in [
+            "false && ;cat a",
+            "cat a;; cat b",
+            "cat a\n;cat b",
+            "cat a &&",
+            "cat a & & cat b",
+        ] {
+            assert!(found(command, cwd).is_empty(), "{command:?}");
+        }
+    }
+
+    #[test]
+    fn nothing_counts_from_a_compound_command_on() {
+        let cwd = Some("/w");
+        for command in [
+            "false && { echo x; cat a; }",
+            "true || { echo; cat a; }",
+            "if rg -q foo a.rs; then\n  sed -n 1,40p b.rs\nelse\n  sed -n 1,40p c.rs\nfi",
+            "while false; do\n  cat a\ndone",
+            "for f in a b; do cat \"$f\"; done",
+            "if [ -f a ]; then exit 0; fi; cat b",
+            "if true; then set -e; fi; false; cat a",
+            "eval 'cd /x'; cat /w/a",
+            "source env.sh; cat /w/a",
+            ". env.sh; cat /w/a",
+        ] {
+            assert!(found(command, cwd).is_empty(), "{command:?}");
+        }
+        assert_eq!(
+            found("cat a; if x; then cat b; fi; cat c", cwd),
+            reads(&["/w/a"])
+        );
+    }
+
+    #[test]
+    fn only_forms_macos_accepts_are_certain_success() {
+        let cwd = Some("/w");
+        // GNU-only options fail on macOS, so what follows `&&` may not run.
+        for command in [
+            "head -n -5 a && cat b",
+            "cat -A a && cat b",
+            "cat --number a && cat b",
+        ] {
+            assert_eq!(found(command, cwd), reads(&["/w/a"]), "{command}");
+        }
+        assert!(found("pwd -Z && cat b", cwd).is_empty());
+        // A redirection can fail; a backgrounded command runs in a subshell.
+        assert!(found("true > /w/missing/x && cat a", cwd).is_empty());
+        assert!(found("cat a 2>/dev/null && cat b", cwd) == reads(&["/w/a"]));
+        assert!(found("cd /w/sub & cat b", cwd).is_empty());
+        assert_eq!(
+            found(
+                "cat -n a && tail -n +3 b && head -20 c && nl -ba d && pwd && cat e",
+                cwd
+            ),
+            reads(&["/w/a", "/w/b", "/w/c", "/w/d", "/w/e"])
+        );
+        // `set` succeeds only with valid options; under `set -e`, `;` is conditional.
+        assert_eq!(
+            found("set -euo pipefail; cat a; cat b", cwd),
+            reads(&["/w/a", "/w/b"])
+        );
+        assert!(found("set -e -o bogus; cat a", cwd).is_empty());
     }
 
     #[test]
