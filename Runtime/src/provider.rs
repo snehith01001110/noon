@@ -220,12 +220,15 @@ impl ClaudeObserver {
                     if let Ok(event) = serde_json::from_slice::<HookEvent>(&bytes[..n]) {
                         if event.session_id != self.id
                             || !valid_packet(&event)
-                            || self.duplicate(&event)
+                            || (!shell_event(&event) && self.duplicate(&event))
                         {
                             continue;
                         }
                         if let Some(activity) = activity_for(&event) {
                             updates.push(Update::Activity(activity));
+                        }
+                        if shell_event(&event) {
+                            continue;
                         }
                         let previous = self.state.clone();
                         let had_gap = self.tracking_gap;
@@ -498,6 +501,8 @@ fn valid_packet(event: &HookEvent) -> bool {
             | "PostToolUse"
             | "PostToolUseFailure"
             | "PostToolBatch"
+            | "ShellRead"
+            | "ShellSearch"
             | "Stop"
             | "StopFailure"
             | "permission_prompt"
@@ -508,19 +513,32 @@ fn valid_packet(event: &HookEvent) -> bool {
         event.tool == failure_kind(&event.tool)
     } else if matches!(
         event.event.as_str(),
-        "PreToolUse" | "PermissionRequest" | "PostToolUse" | "PostToolUseFailure" | "PostToolBatch"
+        "PreToolUse"
+            | "PermissionRequest"
+            | "PostToolUse"
+            | "PostToolUseFailure"
+            | "PostToolBatch"
+            | "ShellRead"
+            | "ShellSearch"
     ) {
         safe_tool(&event.tool)
     } else {
         event.tool.is_empty() || safe_tool(&event.tool)
     }) && (event.event != "PostToolBatch"
         || (event.call_id.is_some() && event.file_id.is_none() && !event.successful))
+        && (!shell_event(event) || (event.file_id.is_some() && event.successful))
         && (event.actor.is_empty() || safe_id(&event.actor, 256))
         && event.call_id.as_ref().is_none_or(|id| safe_id(id, 512))
         && event
             .file_id
             .as_ref()
             .is_none_or(|id| crate::activity::safe_file_id(id))
+}
+
+/// A file a finished shell command read or searched (`shell_reads`); it follows the
+/// command's own PostToolUse and never changes the session's state.
+fn shell_event(event: &HookEvent) -> bool {
+    matches!(event.event.as_str(), "ShellRead" | "ShellSearch")
 }
 
 fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
@@ -540,6 +558,8 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
             "Grep" | "Glob" => "search",
             _ => "tool_finished",
         },
+        "ShellRead" => "read",
+        "ShellSearch" => "search",
         _ => return None,
     };
     Some(ClaudeActivity {
@@ -563,7 +583,7 @@ fn activity_for(event: &HookEvent) -> Option<ClaudeActivity> {
 
 /// Only exact regular files, with no symlink components, establish file attribution.
 /// Search directories, absent files and paths outside the ISO workspace stay unscoped.
-fn file_identity(workspace: &Path, path: &Path) -> Option<String> {
+pub(crate) fn file_identity(workspace: &Path, path: &Path) -> Option<String> {
     if !path.is_absolute()
         || path.as_os_str().as_bytes().len() > 4096
         || path
@@ -682,7 +702,28 @@ pub fn forward_hook() -> Result<()> {
         successful,
         file_id: path.and_then(|p| file_identity(Path::new(&args[4]), Path::new(p))),
     };
-    send_packets(&args[2], [packet])
+    let mut packets = vec![packet];
+    if successful && tool == "Bash" {
+        if let Some(command) = value["tool_input"]["command"].as_str() {
+            let cwd = value["cwd"].as_str().map(Path::new);
+            for (access, file) in crate::shell_reads::files(command, cwd, Path::new(&args[4])) {
+                packets.push(HookEvent {
+                    session_id: args[3].clone(),
+                    event: match access {
+                        crate::shell_reads::Access::Read => "ShellRead",
+                        crate::shell_reads::Access::Search => "ShellSearch",
+                    }
+                    .into(),
+                    tool: tool.into(),
+                    actor: agent.into(),
+                    call_id: call_id.map(str::to_owned),
+                    successful: true,
+                    file_id: Some(file),
+                });
+            }
+        }
+    }
+    send_packets(&args[2], packets)
 }
 
 fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec<HookEvent> {
@@ -726,8 +767,8 @@ fn send_packets(endpoint: &str, packets: impl IntoIterator<Item = HookEvent>) ->
             packet.file_id = None;
             bytes = serde_json::to_vec(&packet)?;
         }
-        if bytes.len() <= PACKET_BYTES {
-            socket.send(&bytes)?;
+        if bytes.len() <= PACKET_BYTES && !send_by(deadline, || socket.send(&bytes))? {
+            break;
         }
     }
     // No stdout and always exit 0 in main: the observer cannot approve, deny,
@@ -735,10 +776,106 @@ fn send_packets(endpoint: &str, packets: impl IntoIterator<Item = HookEvent>) ->
     Ok(())
 }
 
+/// Sends one hook datagram before `deadline`, or reports that the time ran out.
+/// macOS refuses a datagram (ENOBUFS) instead of waiting when the receiver's
+/// 4 KiB buffer is full; the supervisor drains it every 10 ms, so wait briefly.
+pub(crate) fn send_by(
+    deadline: Instant,
+    send: impl Fn() -> std::io::Result<usize>,
+) -> std::io::Result<bool> {
+    loop {
+        match send() {
+            Ok(_) => return Ok(true),
+            Err(e)
+                if e.raw_os_error() == Some(libc::ENOBUFS)
+                    || matches!(
+                        e.kind(),
+                        std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                    ) =>
+            {
+                if Instant::now() >= deadline {
+                    return Ok(false);
+                }
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Err(e) => return Err(e),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn shell_reads_reach_the_observer_as_files_without_changing_state() {
+        use base64::Engine;
+        let mut observer = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        let endpoint = observer
+            .directory
+            .path()
+            .join("events.sock")
+            .to_string_lossy()
+            .into_owned();
+        let id =
+            |i: usize| base64::engine::general_purpose::STANDARD.encode(format!("src/f{i}.rs"));
+        let shell = move |i: usize| HookEvent {
+            session_id: "fixture".into(),
+            event: "ShellRead".into(),
+            tool: "Bash".into(),
+            actor: String::new(),
+            call_id: Some("call".into()),
+            successful: true,
+            file_id: Some(id(i)),
+        };
+        // The command's own return, then a file per packet: more than the socket's
+        // 4 KiB buffer holds, drained as the supervisor does, every 10 ms.
+        let mut packets = vec![HookEvent {
+            event: "PostToolUse".into(),
+            file_id: None,
+            ..shell(0)
+        }];
+        packets.extend((0..crate::shell_reads::FILE_LIMIT).map(shell));
+        let sender = std::thread::spawn(move || send_packets(&endpoint, packets));
+        let mut seen = Vec::new();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while seen.len() <= crate::shell_reads::FILE_LIMIT && Instant::now() < deadline {
+            for update in observer.poll() {
+                if let Update::Activity(a) = update {
+                    seen.push((a.kind, a.file_id));
+                }
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        sender.join().unwrap().unwrap();
+        assert_eq!(seen.len(), crate::shell_reads::FILE_LIMIT + 1);
+        assert_eq!(seen[0], ("tool_finished".to_string(), None));
+        for (i, (kind, file)) in seen[1..].iter().enumerate() {
+            assert!(kind == "read" && *file == Some(id(i)));
+        }
+        assert_eq!(observer.state, "working");
+        assert!(observer.active_tools.is_empty());
+        // A shell packet needs a file and a finished command.
+        assert!(!valid_packet(&HookEvent {
+            file_id: None,
+            ..shell(0)
+        }));
+        assert!(!valid_packet(&HookEvent {
+            successful: false,
+            ..shell(0)
+        }));
+        assert_eq!(
+            activity_for(&HookEvent {
+                event: "ShellSearch".into(),
+                ..shell(0)
+            })
+            .unwrap()
+            .kind,
+            "search"
+        );
+    }
 
     #[test]
     fn failed_root_turn_needs_attention_until_new_prompt_without_stopping_terminal() {

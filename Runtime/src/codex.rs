@@ -1,5 +1,6 @@
 //! Codex structured metadata through hooks, and the terminal launch contract,
-//! for 0.160.0 and later. No transcript, shell or patch inference.
+//! for 0.160.0 and later. No transcript or patch inference; the files a finished
+//! shell command plainly read come from its literal command (`shell_reads`).
 use crate::provider::{safe_id, safe_tool, ClaudeActivity, Update};
 use anyhow::{bail, Result};
 use serde::{Deserialize, Serialize};
@@ -31,6 +32,9 @@ const EVENTS: [&str; 7] = [
     "Stop",
     "Interrupt",
 ];
+/// Packets the hook adds after a finished shell command, one per file it read or
+/// searched. They are not Codex events: no hook is registered for them.
+const SHELL_EVENTS: [&str; 2] = ["ShellRead", "ShellSearch"];
 
 // The structured hook contract needs a Codex of 0.160.0 or later whose help
 // still offers the options Atlas passes and whose hooks feature is stable, so
@@ -272,6 +276,9 @@ struct Packet {
     /// Left out when false, so ordinary packets match earlier Atlas versions' format.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unreadable: bool,
+    /// The workspace file of a shell read or search. Left out otherwise, like `unreadable`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    file: Option<String>,
 }
 impl Packet {
     /// Carries only the owner and, when readable, the thread.
@@ -291,6 +298,7 @@ impl Packet {
             root_start: false,
             failed: false,
             unreadable: true,
+            file: None,
         }
     }
     fn valid(&self) -> bool {
@@ -303,18 +311,30 @@ impl Packet {
                 && self.call.is_none()
                 && self.turn.is_none()
                 && !self.root_start
-                && !self.failed;
+                && !self.failed
+                && self.file.is_none();
+        }
+        let shell = SHELL_EVENTS.contains(&self.event.as_str());
+        if shell
+            != self
+                .file
+                .as_ref()
+                .is_some_and(|f| crate::activity::safe_file_id(f))
+            || (shell && (self.call.is_none() || self.root_start || self.failed))
+        {
+            return false;
         }
         safe_id(&self.owner, 128)
             && safe_id(&self.thread, 128)
-            && EVENTS.contains(&self.event.as_str())
+            && (shell || EVENTS.contains(&self.event.as_str()))
             && (self.actor.is_empty() || safe_id(&self.actor, 256))
             && self.call.as_ref().is_none_or(|s| safe_id(s, 512))
             && self.turn.as_ref().is_none_or(|s| safe_id(s, 128))
-            && (if matches!(
-                self.event.as_str(),
-                "PreToolUse" | "PermissionRequest" | "PostToolUse"
-            ) {
+            && (if shell
+                || matches!(
+                    self.event.as_str(),
+                    "PreToolUse" | "PermissionRequest" | "PostToolUse"
+                ) {
                 safe_tool(&self.tool)
             } else {
                 self.tool.is_empty()
@@ -524,6 +544,21 @@ impl Observer {
         } else if self.turn.as_ref() != Some(turn) || self.closed {
             return vec![];
         }
+        if let Some(file) = p.file {
+            // Attribution only: no tool tracking, duplicate key or state.
+            return vec![Update::Activity(ClaudeActivity {
+                kind: if p.event == "ShellRead" {
+                    "read"
+                } else {
+                    "search"
+                }
+                .into(),
+                value: p.tool,
+                file_id: Some(file),
+                actor_id: (!p.actor.is_empty()).then_some(p.actor),
+                call_id: p.call,
+            })];
+        }
         let mut out = Vec::new();
         if let Some(call) = &p.call {
             let key = (
@@ -686,17 +721,87 @@ pub fn forward_hook() -> Result<()> {
         let _ = std::io::copy(&mut std::io::stdin().lock(), &mut std::io::sink());
         return Ok(());
     };
-    let Some(packet) = read_hook(std::io::stdin().lock(), PAYLOAD_LIMIT, &owner, &workspace) else {
+    let Some(hook) = read_hook(std::io::stdin().lock(), PAYLOAD_LIMIT, &owner, &workspace) else {
         return Ok(());
     };
-    let bytes = serde_json::to_vec(&packet)?;
-    if bytes.len() > PACKET_BYTES {
+    let socket = UnixDatagram::unbound()?;
+    // The event first, then its files, within one budget. The command is read only
+    // after the event is sent, and a dropped file never affects the task's state.
+    let deadline = Instant::now() + Duration::from_millis(100);
+    let send = |packet: &Packet| -> Result<bool> {
+        let Some(remaining) = deadline.checked_duration_since(Instant::now()) else {
+            return Ok(false);
+        };
+        let bytes = serde_json::to_vec(packet)?;
+        if bytes.len() > PACKET_BYTES {
+            return Ok(true);
+        }
+        socket.set_write_timeout(Some(
+            remaining.clamp(Duration::from_millis(1), Duration::from_millis(50)),
+        ))?;
+        Ok(matches!(
+            crate::provider::send_by(deadline, || socket.send_to(&bytes, &endpoint)),
+            Ok(true)
+        ))
+    };
+    if !send(&hook.packet)? {
         return Ok(());
     }
-    let socket = UnixDatagram::unbound()?;
-    socket.set_write_timeout(Some(Duration::from_millis(50)))?;
-    let _ = socket.send_to(&bytes, &endpoint);
+    for packet in hook.reads(&workspace) {
+        if !send(&packet)? {
+            break;
+        }
+    }
     Ok(())
+}
+
+/// A readable hook payload: its packet and, for a finished shell command, the
+/// command and the directory Codex reported.
+struct Hook {
+    packet: Packet,
+    command: Option<String>,
+    cwd: Option<String>,
+}
+impl Hook {
+    /// One packet per workspace file the command read or searched. Codex reports the
+    /// turn's directory, not a command's own `workdir`, so relative paths resolve
+    /// against the turn's directory.
+    fn reads(&self, workspace: &str) -> Vec<Packet> {
+        let p = &self.packet;
+        let Some(command) = self.command.as_deref() else {
+            return Vec::new();
+        };
+        if p.unreadable
+            || p.event != "PostToolUse"
+            || p.tool != "Bash"
+            || p.failed
+            || p.call.is_none()
+        {
+            return Vec::new();
+        }
+        let cwd = self.cwd.as_deref().map(Path::new);
+        crate::shell_reads::files(command, cwd, Path::new(workspace))
+            .into_iter()
+            .map(|(access, file)| Packet {
+                owner: p.owner.clone(),
+                thread: p.thread.clone(),
+                event: match access {
+                    crate::shell_reads::Access::Read => "ShellRead",
+                    crate::shell_reads::Access::Search => "ShellSearch",
+                }
+                .into(),
+                tool: p.tool.clone(),
+                actor: p.actor.clone(),
+                call: p.call.clone(),
+                turn: p.turn.clone(),
+                root_start: false,
+                failed: false,
+                unreadable: false,
+                file: Some(file),
+            })
+            .filter(Packet::valid)
+            .collect()
+    }
 }
 
 /// A hook payload is read as a stream up to this size; larger ones are dropped.
@@ -890,6 +995,71 @@ struct Payload {
     tool_name: Field,
     #[serde(default)]
     tool_response: ResponseFlags,
+    #[serde(default)]
+    tool_input: CommandInput,
+}
+
+/// `tool_input`: only a string `command` in an object is kept, and only up to the
+/// length `shell_reads` reads; any other form or size is skipped, never unreadable.
+#[derive(Default)]
+struct CommandInput(Option<String>);
+impl<'de> Deserialize<'de> for CommandInput {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct Visitor;
+        impl<'de> serde::de::Visitor<'de> for Visitor {
+            type Value = CommandInput;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("any JSON value")
+            }
+            fn visit_map<A: serde::de::MapAccess<'de>>(
+                self,
+                mut map: A,
+            ) -> Result<CommandInput, A::Error> {
+                let mut command = None;
+                while let Some(key) = map.next_key::<String>()? {
+                    if key == "command" {
+                        command = match map.next_value::<Field>()? {
+                            Field::Text(text)
+                                if text.len() <= crate::shell_reads::COMMAND_LIMIT =>
+                            {
+                                Some(text)
+                            }
+                            _ => None,
+                        };
+                    } else {
+                        map.next_value::<serde::de::IgnoredAny>()?;
+                    }
+                }
+                Ok(CommandInput(command))
+            }
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<CommandInput, A::Error> {
+                while seq.next_element::<serde::de::IgnoredAny>()?.is_some() {}
+                Ok(CommandInput(None))
+            }
+            fn visit_str<E>(self, _: &str) -> Result<CommandInput, E> {
+                Ok(CommandInput(None))
+            }
+            fn visit_bool<E>(self, _: bool) -> Result<CommandInput, E> {
+                Ok(CommandInput(None))
+            }
+            fn visit_i64<E>(self, _: i64) -> Result<CommandInput, E> {
+                Ok(CommandInput(None))
+            }
+            fn visit_u64<E>(self, _: u64) -> Result<CommandInput, E> {
+                Ok(CommandInput(None))
+            }
+            fn visit_f64<E>(self, _: f64) -> Result<CommandInput, E> {
+                Ok(CommandInput(None))
+            }
+            fn visit_unit<E>(self) -> Result<CommandInput, E> {
+                Ok(CommandInput(None))
+            }
+        }
+        deserializer.deserialize_any(Visitor)
+    }
 }
 
 /// Counts what has been read, to tell a payload over the limit from a malformed one.
@@ -911,7 +1081,7 @@ impl<R: Read> Read for Counted<R> {
 /// Size alone is never a change of form: large fields Atlas doesn't read are skipped,
 /// and a payload over `limit` is dropped. Values outside Atlas's bounds (overlong or
 /// unusual IDs and tool names) are dropped too, as they always were.
-fn read_hook(input: impl Read, limit: u64, owner: &str, workspace: &str) -> Option<Packet> {
+fn read_hook(input: impl Read, limit: u64, owner: &str, workspace: &str) -> Option<Hook> {
     let mut reader = Counted {
         inner: std::io::BufReader::with_capacity(64 * 1024, input.take(limit + 1)),
         count: 0,
@@ -924,14 +1094,21 @@ fn read_hook(input: impl Read, limit: u64, owner: &str, workspace: &str) -> Opti
     if reader.count > limit {
         return None;
     }
+    let unreadable = |thread: &str| {
+        Some(Hook {
+            packet: Packet::unreadable(owner, thread),
+            command: None,
+            cwd: None,
+        })
+    };
     let Ok(payload) = parsed else {
-        return Some(Packet::unreadable(owner, ""));
+        return unreadable("");
     };
     let thread = match &payload.session_id {
         Field::Text(thread) => thread.as_str(),
-        _ => return Some(Packet::unreadable(owner, "")),
+        _ => return unreadable(""),
     };
-    let lost = || Some(Packet::unreadable(owner, thread));
+    let lost = || unreadable(thread);
     let event = match &payload.hook_event_name {
         Field::Text(event) if EVENTS.contains(&event.as_str()) => event.as_str(),
         _ => return lost(),
@@ -980,8 +1157,13 @@ fn read_hook(input: impl Read, limit: u64, owner: &str, workspace: &str) -> Opti
         root_start,
         failed: event == "PostToolUse" && payload.tool_response.error,
         unreadable: false,
+        file: None,
     };
-    packet.valid().then_some(packet)
+    packet.valid().then(|| Hook {
+        packet,
+        command: payload.tool_input.0,
+        cwd: text(&payload.cwd),
+    })
 }
 
 #[cfg(test)]
@@ -1007,6 +1189,7 @@ mod tests {
             root_start: actor.is_empty(),
             failed: false,
             unreadable: false,
+            file: None,
         }
     }
     fn observer() -> (tempfile::TempDir, Observer) {
@@ -1030,11 +1213,94 @@ mod tests {
     }
 
     #[test]
+    fn finished_shell_commands_report_the_workspace_files_they_read() {
+        use base64::Engine;
+        use serde_json::json;
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/a.rs"), "").unwrap();
+        std::fs::write(root.join("b.md"), "").unwrap();
+        let root_text = root.to_string_lossy().into_owned();
+        let hook = |fields: Value| {
+            let mut base = json!({"session_id":"provider-thread","turn_id":"turn-one","hook_event_name":"PostToolUse",
+                                  "tool_name":"Bash","tool_use_id":"call","cwd":root_text,"tool_response":"output"});
+            base.as_object_mut()
+                .unwrap()
+                .extend(fields.as_object().unwrap().clone());
+            read_hook(
+                base.to_string().as_bytes(),
+                PAYLOAD_LIMIT,
+                "atlas-owner",
+                &root_text,
+            )
+            .unwrap()
+        };
+        let finished =
+            hook(json!({"tool_input":{"command":"sed -n '1,20p' src/a.rs; rg -n x b.md missing"}}));
+        let packets = finished.reads(&root_text);
+        assert_eq!(
+            packets.iter().map(|p| p.event.as_str()).collect::<Vec<_>>(),
+            ["ShellRead", "ShellSearch"]
+        );
+        assert!(packets.iter().all(|p| p.valid()
+            && p.call.as_deref() == Some("call")
+            && p.turn.as_deref() == Some("turn-one")));
+        // Other forms of the input are skipped, never unreadable; other tools and
+        // events, and failed commands, read nothing.
+        for input in [
+            json!("cat b.md"),
+            json!({"command": 3}),
+            json!({"command": format!("cat b.md {}", "x".repeat(20_000))}),
+        ] {
+            let other = hook(json!({ "tool_input": input }));
+            assert!(!other.packet.unreadable && other.reads(&root_text).is_empty());
+        }
+        for fields in [
+            json!({"hook_event_name":"PreToolUse","tool_input":{"command":"cat b.md"}}),
+            json!({"tool_name":"apply_patch","tool_input":{"command":"cat b.md"}}),
+            json!({"tool_response":{"isError":true},"tool_input":{"command":"cat b.md"}}),
+        ] {
+            assert!(hook(fields).reads(&root_text).is_empty());
+        }
+
+        // The observer reports each file, without tracking or a change of state.
+        let (_w, mut o) = working();
+        let before = o.state.clone();
+        let id = base64::engine::general_purpose::STANDARD.encode("src/a.rs");
+        let shell = |event: &str, file: Option<&str>, call: Option<&str>| Packet {
+            tool: "Bash".into(),
+            file: file.map(str::to_owned),
+            root_start: false,
+            ..packet(event, "", call)
+        };
+        let updates = o.accept(shell("ShellRead", Some(&id), Some("call")));
+        assert_eq!(activities(&updates), ["read"]);
+        assert!(updates.iter().all(
+            |u| matches!(u, Update::Activity(a) if a.file_id.as_deref() == Some(id.as_str()) && a.value == "Bash")
+        ));
+        assert_eq!(o.state, before);
+        assert!(o.active.is_empty() && o.recent.is_empty());
+        assert!(!shell("PostToolUse", Some(&id), Some("call")).valid());
+        assert!(!shell("ShellRead", None, Some("call")).valid());
+        assert!(!shell("ShellRead", Some(&id), None).valid());
+        assert!(
+            !shell("ShellRead", Some("Li4veA=="), Some("call")).valid(),
+            "../x"
+        );
+        o.accept(packet("Stop", "", None));
+        assert!(o
+            .accept(shell("ShellSearch", Some(&id), Some("call")))
+            .is_empty());
+    }
+
+    #[test]
     fn hook_payloads_are_read_as_a_stream_and_size_is_never_a_change_of_form() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path().to_string_lossy().into_owned();
-        let read =
-            |payload: &str, limit: u64| read_hook(payload.as_bytes(), limit, "atlas-owner", &root);
+        let read = |payload: &str, limit: u64| {
+            read_hook(payload.as_bytes(), limit, "atlas-owner", &root).map(|h| h.packet)
+        };
         let event = |fields: serde_json::Value| {
             let mut base = serde_json::json!({"session_id":"thread","turn_id":"turn","hook_event_name":"PostToolUse",
                                               "tool_name":"mcp__browser__screenshot","tool_use_id":"call","cwd":root});

@@ -170,8 +170,9 @@ map are context, not an operating-system access sandbox. Review provider approva
 granting access.
 
 Supported activity hooks use a temporary local Unix socket and normalized event
-metadata. Atlas's Claude side channel excludes transcripts, prompt/tool contents
-and credentials; terminal output is still retained separately and can contain
+metadata. Atlas's side channel excludes transcripts, prompt/tool contents and
+credentials: the hook reads a finished shell command only to find the workspace
+files it read, and sends just those paths; terminal output is still retained separately and can contain
 sensitive information. Source indexing reads supported files locally and does
 not run project package scripts to infer relationships. The map stores names,
 locations and short descriptions, never the values of environment files, and

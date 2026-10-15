@@ -19,6 +19,7 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 | macOS | Q8 A + future versions: current Mac baseline, observed `27.0.1` via `sw_vers`; maintain compatibility with future versions as they become available. Older releases are deferred. Future versions are not pre-verified. |
 | Responsibilities | Agent owns backend development/builds. October 12 user authorized a bounded agent release/UI test pass, handing blocked checks to them; no GUI test-framework work or production interruption. |
 | UI quality (overnight) | October 14, later: the user asked to "make sure the entire UI for the application is as good as it can be". Agents review the application and keep making iterative improvements and fixes that do not need immediate oversight. This widens the earlier blockers-only choice to include UI polish. Each change is still bounded, tested, built and given one light fresh review. Screenshots and app automation are denied in this environment, so visual acceptance stays with the user. No push, publication, production launch or notarization. Plan: [UI_PLAN.md](UI_PLAN.md). |
+| Agent activity on the map | October 14, after the user's own test run: show reads made with shell commands for **both** Claude Code and Codex, and briefly highlight the system being read ("Commands + live highlight"). Only plain, literal commands count; the command is never stored. One card per agent. Rules: [provider contract](PROVIDER_RELEASE_CONTRACT.md). |
 | Release polish | October 14: **blockers only** before the final build. That means the task-start timeout, missing Git, Claude and Codex detection with Rescan, replacing developer-only error text, license notices, curated bundled docs and a simple app icon. A unified provider picker, terminal text size, a first-run checklist, support diagnostics and About/Help wait until after release. |
 | Systems map | October 12 second review: the map is redesigned in place (no old/new toggle); the legacy area editor and declared roles are removed at SM13 after confirmation; agent overlay ships in Checkpoint A; priority stacks are Python + Compose, TypeScript/Node and Swift + Rust; **v1 release waits for map Checkpoint C**; SM tickets are implemented and independently reviewed by Claude Opus 5.5 / high. |
 
@@ -351,6 +352,42 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     - [Handoff](SM27_LIMITS_HANDOFF.md).
   - **Stage 8 (SM19–SM27) is done.** The user's acceptance of the map
     changes is pending, in the UI checklist.
+  - **UI22–UI23, agents on the map (October 14): see
+    [handoff](UI22_UI23_AGENT_ACTIVITY_HANDOFF.md).** From the user's own
+    test run:
+    - **UI22 (`e01d939`):** one map card per agent; two tasks used to share
+      one card with a menu. Light fresh review PASS.
+    - **UI23:** both agents read code with `cat`/`sed` through Bash, so the
+      map never showed a read. Following the user's decision, the hooks now
+      attribute the files a finished shell command plainly read or searched,
+      for Claude and Codex, and a system lights up briefly when an agent
+      reads in it. A burst test found that macOS refuses datagrams to a full
+      4 KiB socket buffer, which also affected Claude's batch hook; senders
+      now retry within their budget.
+    - **UI23 integrated:** `f086297` plus three review repairs (`14a9f5a`,
+      `3cd9058`, `7ef4c44`).
+      - **Rounds 1–3 found false claims:**
+        - reads after `&&`/`||`;
+        - line breaks;
+        - compound commands;
+        - options that fail on macOS;
+        - searches counted as certain success;
+        - zsh's glob and `=word` rules.
+
+        They also found history lighting up.
+      - **The fixes:** a file counts only when its command certainly ran, and
+        only activity from the last 5 s lights up. A differential test runs
+        300 generated chains in the real bash and zsh.
+      - **Round 4: PASS.** The reviewer's own shim-based test made 1,275
+        claims with no false claim. Two rare gaps are left for a follow-up,
+        listed in the contract's "Known gaps".
+    - **Checks:** Rust 355 + 1, Clippy and fmt; Core 236; the Codex live
+      suite 15; the runtime suite 57; identity 16; the real Codex 0.162.1
+      check (10 of 10, a real `cat` read through the runtime); the Debug build.
+      Logs: `build/UI23/` and `r1`–`r3`.
+    - **User-owned (pending):** the checklist's "Agents on the map".
+    - **RC1 predates these changes**, so the final candidate must be
+      rebuilt from current main.
   - **Release candidate 1 (SM18, R4–R5): built from `f6f189f`; independent
     release review PASS.** [Evidence](RC1_CANDIDATE_HANDOFF.md).
     - **Regression:** the full `verify.sh` passed once a stale FastAPI

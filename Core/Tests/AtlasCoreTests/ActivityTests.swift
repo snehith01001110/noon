@@ -29,7 +29,7 @@ private func member(_ path: Data) throws -> GraphFile {
                           "path": .string("not an identity"), "kind": .string("regular")]).decode(GraphFile.self)
 }
 
-@Test func codexMetadataRequiresExactIntegrationAndNeverEstablishesFileActivity() throws {
+@Test func codexMetadataRequiresExactIntegrationAndNeverEstablishesEdits() throws {
     var fields: [String: JSONValue] = ["seq": .number(1), "session_id": .string("s"), "project_id": .string("p"),
         "at": .number(1), "source": .string("codex_hooks"), "kind": .string("tool_finished"),
         "value": .string("apply_patch"), "actor_id": .string("child"), "call_id": .string("call-one")]
@@ -46,7 +46,16 @@ private func member(_ path: Data) throws -> GraphFile {
     try timeline.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
     #expect(timeline.observations.first?.actorID == "child")
     #expect(timeline.observations.first?.callID == "call-one")
-    for kind in ["read", "search", "edit", "input_requested", "turn_failed"] {
+    // Files Codex read or searched come from its shell commands; it never claims an edit.
+    for kind in ["read", "search"] {
+        var read = fields
+        read["kind"] = .string(kind); read["value"] = .string("Bash")
+        read["file_id"] = .string(Data("README.md".utf8).base64EncodedString())
+        var accepted = ActivityTimeline()
+        try accepted.apply(activityPage([.object(read)], position: 1), requestedCursor: nil)
+        #expect(accepted.observations.first?.fileID != nil)
+    }
+    for kind in ["edit", "input_requested", "turn_failed"] {
         fields["kind"] = .string(kind)
         #expect(throws: RuntimeFailure.self) {
             var invalid = ActivityTimeline()

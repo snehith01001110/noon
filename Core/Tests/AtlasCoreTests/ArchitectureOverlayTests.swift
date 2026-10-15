@@ -40,6 +40,34 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
     #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions.reversed()) == result)
 }
 
+@Test func theNewestObservedFileActivityIsKeptPerDrawnSystem() throws {
+    let p = try atlasPublication()
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let core = try #require(p.entities.first { $0.adapter == "swiftpm" && $0.name == "AtlasCore" && $0.kind == .library })
+    let overview = try laidOut(projection, ArchitectureSceneRequest())
+    let coreNode = try #require(overview.scene.cards.first { $0.entityID == core.id }?.nodeID)
+    let sessions = [
+        // A search only: no count, but still the newest activity on the card.
+        ArchitectureOverlaySession(sessionID: "s1", touches: [ArchitectureTouch(path: raw("Core/Package.swift"), seq: 7),
+                                                              ArchitectureTouch(path: raw("docs/WORKTABLE.md"), seq: 9)]),
+        ArchitectureOverlaySession(sessionID: "s2", readFiles: [raw("Core/Sources/AtlasCore/ArchitectureMap.swift")],
+                                   touches: [ArchitectureTouch(path: raw("Core/Sources/AtlasCore/ArchitectureMap.swift"), seq: 4)]),
+    ]
+    let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions)
+    let badge = try #require(result.badges[coreNode])
+    #expect(badge.lastTouch == 7 && badge.readFiles == 1, "the newest of both sessions' files under the package")
+    #expect(result.outside.lastTouch == nil, "the project header never highlights")
+    let searchOnly = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: [sessions[0]])
+    #expect(searchOnly.badges[coreNode]?.lastTouch == 7 && searchOnly.badges[coreNode]?.isEmpty == true)
+}
+
+@Test func onlyRecentObservationsAreLive() {
+    let now: Int64 = 1_800_000_000_000
+    #expect(ArchitectureTouch.isLive(at: now, now: now) && ArchitectureTouch.isLive(at: now - 4_999, now: now))
+    #expect(!ArchitectureTouch.isLive(at: now - 5_000, now: now), "history replayed at launch or a finished session's reads")
+    #expect(!ArchitectureTouch.isLive(at: now + 60_000, now: now) && !ArchitectureTouch.isLive(at: 0, now: now))
+}
+
 @Test func requestedContextAnchorsTheSessionToItsSystem() throws {
     let p = try atlasPublication()
     let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)

@@ -5,12 +5,32 @@ import Foundation
 // requested context names, and where session cards sit. Badges and cards are drawn
 // over the scene; they never change its geometry. Pure: reads only.
 
+/// A file a session was just observed reading, searching or editing, with the
+/// observation's sequence number.
+public struct ArchitectureTouch: Equatable, Sendable {
+    public let path: [UInt8]
+    public let seq: Int64
+    public init(path: [UInt8], seq: Int64) { self.path = path; self.seq = seq }
+
+    /// How long after the runtime recorded it (ms) an observation still counts as
+    /// happening now. Older ones are history, never highlighted: replayed at launch
+    /// or after a restart, or a finished session's, shown again when selected.
+    public static let liveWindow: Int64 = 5_000
+    /// Whether an observation recorded at `at` (Unix ms, the runtime's clock on this
+    /// Mac) is live at `now`.
+    public static func isLive(at: Int64, now: Int64) -> Bool {
+        at > now - liveWindow && at <= now + liveWindow
+    }
+}
+
 /// One session's files, by raw repository-relative path bytes.
 public struct ArchitectureOverlaySession: Equatable, Sendable {
     public let sessionID: String
     public let changedFiles: [[UInt8]]
     public let readFiles: [[UInt8]]
     public let editedFiles: [[UInt8]]
+    /// Live observations only (`ArchitectureTouch.isLive`).
+    public let touches: [ArchitectureTouch]
     /// Requested context as legacy area keys (`dir:<suffix>`, without the project).
     public let requestedAreaKeys: [String]
     /// Systems selected with the task (SM12), by entity ID; they anchor first.
@@ -18,8 +38,10 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
     public let attention: Bool
 
     public init(sessionID: String, changedFiles: [[UInt8]] = [], readFiles: [[UInt8]] = [], editedFiles: [[UInt8]] = [],
-                requestedAreaKeys: [String] = [], requestedEntityIDs: [String] = [], attention: Bool = false) {
+                touches: [ArchitectureTouch] = [], requestedAreaKeys: [String] = [], requestedEntityIDs: [String] = [],
+                attention: Bool = false) {
         self.sessionID = sessionID; self.changedFiles = changedFiles; self.readFiles = readFiles; self.editedFiles = editedFiles
+        self.touches = touches
         self.requestedAreaKeys = requestedAreaKeys; self.requestedEntityIDs = requestedEntityIDs; self.attention = attention
     }
 
@@ -51,6 +73,9 @@ public struct ArchitectureNodeBadge: Equatable, Sendable {
     /// Sessions whose requested context is this node, in ID order.
     public var requestedBy: [String] = []
     public var attention = false
+    /// The newest live read, search or edit of a file here; a new one is shown as a
+    /// brief highlight. Not part of `isEmpty`: it draws no badge.
+    public var lastTouch: Int64?
     public init() {}
     public var isEmpty: Bool { changedFiles == 0 && readFiles == 0 && editedFiles == 0 && requestedBy.isEmpty }
 }
@@ -98,6 +123,13 @@ public struct ArchitectureOverlay: Equatable, Sendable {
                 }
             }
         }
+        var latest = [String: Int64]()
+        for session in sessions {
+            for touch in session.touches {
+                guard let n = node(touch.path) else { continue }
+                latest[n] = max(latest[n] ?? touch.seq, touch.seq)
+            }
+        }
         // Requested context: the drawn node of the first requested area that resolves.
         var keys = [String: String]()
         for entity in projection.publication.entities {
@@ -123,11 +155,12 @@ public struct ArchitectureOverlay: Equatable, Sendable {
             if let n {
                 badge.requestedBy = (requested[n] ?? []).sorted(by: SceneOrder.precedes)
                 badge.attention = attention.contains(n)
+                badge.lastTouch = latest[n]
             }
             return badge
         }
         var badges = [String: ArchitectureNodeBadge]()
-        for n in Set(members.keys.compactMap { $0 }).union(requested.keys) { badges[n] = badge(n) }
+        for n in Set(members.keys.compactMap { $0 }).union(requested.keys).union(latest.keys) { badges[n] = badge(n) }
         return ArchitectureOverlay(badges: badges, outside: badge(nil), anchors: anchors)
     }
 }

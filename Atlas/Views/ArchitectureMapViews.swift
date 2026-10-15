@@ -38,6 +38,9 @@ struct ArchitectureCardView: View {
     /// Dragging a card pans the map (cards never move).
     let pan: (GraphPoint) -> Void
     @State private var dragged = CGSize.zero
+    /// Briefly highlighted when an agent is observed reading, searching or editing here.
+    @State private var touched = false
+    @State private var touchFade: Task<Void, Never>?
 
     private var canEnter: Bool { !card.previews.isEmpty || !card.hidden.isEmpty }
 
@@ -84,6 +87,26 @@ struct ArchitectureCardView: View {
         .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: card.kind == .datastore ? 14 : 10))
         .overlay(RoundedRectangle(cornerRadius: card.kind == .datastore ? 14 : 10)
             .stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: card.kind == .externalEndpoint ? [5, 3] : [])))
+        .overlay {
+            if touched {
+                RoundedRectangle(cornerRadius: card.kind == .datastore ? 14 : 10).stroke(AtlasTheme.accent, lineWidth: 2.5)
+                    .shadow(color: AtlasTheme.accent.opacity(0.7), radius: 8)
+                    .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+        // Only a newer live observation highlights (overlay touches are live only),
+        // and never on first display.
+        .onChange(of: badge?.lastTouch) { old, new in
+            guard let new, new > (old ?? .min) else { return }
+            touchFade?.cancel()
+            withAnimation(.easeOut(duration: 0.2)) { touched = true }
+            touchFade = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(1200))
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeIn(duration: 0.8)) { touched = false }
+            }
+        }
+        .onDisappear { touchFade?.cancel() }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if canEnter { enter() } }
         .onTapGesture {

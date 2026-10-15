@@ -122,8 +122,9 @@ fn validate(event: &Observation) -> Result<()> {
             "tracking_limit" | "correlation_conflict" | "unreadable_event"
         ),
         ("claude_hooks", "attention_notification") => event.value == "permission_prompt",
-        // Only Claude has a verified structured file-attribution contract.
+        // Claude's file tools, and both providers' plainly read shell commands.
         ("claude_hooks", "read" | "search" | "edit") => true,
+        ("codex_hooks", "read" | "search") => true,
         (source @ ("git_status" | "git_trace2"), kind) => {
             crate::git_activity::valid(source, kind, &event.value)
         }
