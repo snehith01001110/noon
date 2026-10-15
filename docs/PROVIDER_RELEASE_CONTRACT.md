@@ -57,7 +57,13 @@ searched (`grep`, `rg`). This is
   A line break after `&&` or `||` continues the command, as in the shell. A
   command Claude reports as failed counts nothing. A differential test runs
   generated command chains in the real bash and zsh and checks that every
-  credited file belongs to a command that ran. A command that ran but
+  credited file belongs to a command that ran.
+- **Known gaps** (from the final review, left for a follow-up):
+  - A `cd` inside a list sent to the background with `&` (`cd sub && npm run
+    dev & …`) is followed under bash, which runs the list in a subshell, so a
+    later relative read can be credited to the wrong folder.
+  - A read whose redirection fails, such as a write outside Codex's sandbox,
+    never runs, but its files are still credited. A command that ran but
   failed before reading (a bad `sed` script) still counts.
 - A relative path resolves from the directory the hook reports. In a command
   with any `cd`, `pushd` or `popd`, it counts only after a `cd` to an absolute

@@ -772,3 +772,11 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - the docs were corrected;
   - the cleanup suite was added to verify.sh.
   - Waiting on the user: the Developer ID build, the notarization profile name, acceptance and publication.
+- 2026-10-15 — UI22–UI23, agents on the map (from the user's own test run):
+  - UI22 `e01d939`: one card per agent; review PASS.
+  - UI23: shell-command reads credited for Claude and Codex, with a live
+    highlight. Review rounds 1–3 found false claims; they were fixed in
+    `14a9f5a`, `3cd9058` and `7ef4c44`. Round 4 PASS. Two rare gaps are left
+    for a follow-up.
+  - Rust 355 + 1, Core 236, live suites 15/57, the real Codex 10/10, Debug
+    build. RC1 predates this; the final candidate must be rebuilt.

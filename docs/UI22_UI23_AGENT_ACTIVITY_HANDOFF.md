@@ -230,6 +230,22 @@ The minor notes covered zsh `=word` and unmatched globs, `ERR_EXIT` and
   and fmt clean; the Codex live suite 15, plus the skip; the runtime suite 57;
   the real Codex check, 10 of 10.
 
+**Round 4 (confirmation of `7ef4c44`): PASS**, with no blockers or majors.
+- **Round 3, confirmed fixed:** the reviewer checked each finding with
+  PATH shims that log the directory and arguments of every reader that
+  actually starts.
+- **Its own differential test:** 96 kinds of part and 10 joiners, including
+  `cd`, redirections, assignments, `set` and subfolders. 1,600 chains made
+  1,275 claims, with no false claim.
+- **Its minor notes,** left for a follow-up (in the contract's "Known gaps"):
+  1. a `cd` inside a list sent to the background with `&` is followed under
+     bash, though bash runs the list in a subshell;
+  2. a reader whose redirection fails never runs, but is credited. Under
+     `set -u`, a variable in a redirection target isn't seen;
+  3. the repository's differential test checks file names through xtrace.
+     Logging shims comparing full paths, with `cd` and redirection parts,
+     would be stronger.
+
 ## Not done
 
 - **Visual acceptance:** user-owned; see the checklist.

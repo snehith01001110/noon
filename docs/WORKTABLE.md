@@ -362,9 +362,27 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
       reads in it. A burst test found that macOS refuses datagrams to a full
       4 KiB socket buffer, which also affected Claude's batch hook; senders
       now retry within their budget.
-    - **Checks:** Rust 347 + 1, Clippy; Core 235; the Codex live suite 15;
-      the runtime suite 57, including the Claude activity test; identity 16; the real Codex 0.162.1 check (10 of 10,
-      a real `cat` read through the runtime); the Debug build.
+    - **UI23 integrated:** `f086297` plus three review repairs (`14a9f5a`,
+      `3cd9058`, `7ef4c44`).
+      - **Rounds 1–3 found false claims:**
+        - reads after `&&`/`||`;
+        - line breaks;
+        - compound commands;
+        - options that fail on macOS;
+        - searches counted as certain success;
+        - zsh's glob and `=word` rules.
+
+        They also found history lighting up.
+      - **The fixes:** a file counts only when its command certainly ran, and
+        only activity from the last 5 s lights up. A differential test runs
+        300 generated chains in the real bash and zsh.
+      - **Round 4: PASS.** The reviewer's own shim-based test made 1,275
+        claims with no false claim. Two rare gaps are left for a follow-up,
+        listed in the contract's "Known gaps".
+    - **Checks:** Rust 355 + 1, Clippy and fmt; Core 236; the Codex live
+      suite 15; the runtime suite 57; identity 16; the real Codex 0.162.1
+      check (10 of 10, a real `cat` read through the runtime); the Debug build.
+      Logs: `build/UI23/` and `r1`–`r3`.
     - **User-owned (pending):** the checklist's "Agents on the map".
     - **RC1 predates these changes**, so the final candidate must be
       rebuilt from current main.
