@@ -772,3 +772,11 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - the docs were corrected;
   - the cleanup suite was added to verify.sh.
   - Waiting on the user: the Developer ID build, the notarization profile name, acceptance and publication.
+
+- 2026-10-14 — Map header simplified (`73bb170`; UI22 preserved in `313b41e`):
+  all connections across the whole repository, automatic larger reading, no
+  tabs/context menu/checkbox. Core235, Rust341+1, protocol7, refresh6, map
+  controller, worker lifecycle8 plus corrected boundary1, Clippy and private
+  combined Debug build pass. Fresh independent review PASS. Parent selection
+  unknown; user explicit "continue here" override. Visual acceptance pending;
+  no launch, push or publication.
