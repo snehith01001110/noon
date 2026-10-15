@@ -73,11 +73,9 @@ public struct ArchitectureSceneRequest: Equatable, Hashable, Sendable {
         self.focus = focus; self.contextID = contextID; self.lens = lens
     }
 
-    /// The overview a project opens on: the one default context when there is
-    /// exactly one, otherwise everything.
+    /// Every project opens on all connections across the whole repository.
     public static func initialOverview(_ publication: ArchitecturePublication) -> ArchitectureSceneRequest {
-        let defaults = publication.contexts.filter(\.isDefault)
-        return ArchitectureSceneRequest(contextID: defaults.count == 1 ? defaults[0].id : nil)
+        ArchitectureSceneRequest()
     }
 }
 

@@ -19,10 +19,9 @@ values (for `.env` files it reads the names only).
     for another, or a proxy route;
   - lighter, thinner arrows are dependencies: which code imports or
     references which.
-- **All, Interactions, Dependencies:** the map shows every connection it has
-  (All). *Interactions* keeps only how running systems talk to each other,
-  and *Dependencies* only which code imports or references which. The numbers
-  say how many of each this view has.
+- **Whole repository:** every project shows all mapped connections across its
+  build and deployment contexts. The header keeps navigation, activity and
+  Map coverage (ⓘ) together, without filters to configure.
 - **Opening a system:** double-click a card, click its chevron, or select it
   and press Return. Back (⌘[), the Back button or the breadcrumbs return to
   the previous view.
@@ -58,8 +57,8 @@ coverage with a reason.
 
 | Limit | What happens |
 | --- | --- |
-| More than 50,000 files | No map is built. Atlas says the repository is too large to map, and keeps any earlier map. Turning on **Read everything** in Map coverage (ⓘ) maps up to 250,000 files. |
-| More than 256 MiB of text, or files over 1 MiB | Atlas reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. **Read everything** raises this to 512 MiB, and to 8 MiB per file. |
+| More than 250,000 files | No map is built. Atlas says the repository is too large to map, and keeps any earlier map. |
+| More than 512 MiB of text, or files over 8 MiB | Atlas reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. Individual analyzers may have smaller parsing limits, reported in coverage. |
 | Files over 16 MiB | Identified by size only, not read. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. |
 | A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |
@@ -67,25 +66,22 @@ coverage with a reason.
 Symbolic links are never followed, and only the repository's own ignore rules
 apply. Your global Git excludes don't hide files from the map.
 
-**How fast:** on an Apple Silicon Mac, maps of typical repositories appear in
-under a second. A 7,700-file monorepo is read completely in about 3 to 5
-seconds. A 31,000-file repository (Kubernetes) takes about 7 to 11 seconds,
-with one test file over 1 MiB left unread, so its map says "Partial map" and
-names it; Read everything reads it too. The map updates by itself a few
-seconds after files change, and Atlas stays responsive while it works.
+**Automatic reading:** every project uses the larger reading budget, including
+projects added in older Atlas versions. No checkbox is needed. Repository ignore
+rules and the limits above still apply; reading a file does not mean every
+language feature in it can be analyzed.
 
-**Read everything:** a per-project choice in Map coverage (ⓘ). It reads up to
-250,000 files and 512 MiB of text. Large projects then take longer to map and
-use more memory: about 15 seconds for a 96,000-file kernel, and about 50
-seconds for 250,000 files. Map coverage shows what the last map took. The
-choice is kept when Atlas restarts, and when the folder is removed and added
-again.
+**How fast:** large projects take longer to map and use more memory. Prior
+measurements of this reading profile took about 8 seconds for Kubernetes,
+17 seconds for a 96,000-file kernel, and 51 seconds for 250,000 small files.
+Map coverage shows the last map's time and memory. The map updates by itself
+a few seconds after files change.
 
 ## When a map is incomplete
 
-- **"Partial map":** some of your code wasn't read, either a file over 1 MiB
-  (named) or files past the 256 MiB Atlas reads in all. Coverage lists them
-  and gives the reading order. Read everything reads more.
+- **"Partial map":** some of your code wasn't read, either a file over 8 MiB
+  (named) or files past the 512 MiB Atlas reads in all. Coverage lists them
+  and gives the reading order.
 - **"Structure ready. Mapping supported connections…":** the folder structure
   is shown while connections are still being worked out.
 - **"Source structure ready. Connections for this stack aren't mapped

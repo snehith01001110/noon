@@ -36,8 +36,8 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     case readFailed(String)
     /// The repository lists more files than the analysis admits; any earlier map
     /// stays shown. Retrying cannot help until files are removed, and a change
-    /// already starts a new run. SM27: `limit` is the profile's file limit, and
-    /// `everything` the larger one "Read everything" would admit (when it's off).
+    /// already starts a new run. `limit` comes from the active runtime profile;
+    /// `everything` is retained for compatibility with older callers.
     case tooManyFiles(showingPrevious: Bool, limit: Int? = nil, everything: Int? = nil)
 
     public var message: String? {
@@ -55,9 +55,8 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .readFailed(let reason):
             AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Atlas lost its connection to its task service. Showing the last map."
                 : "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
-        case .tooManyFiles(let previous, let limit, let everything):
-            "This repository is too large to map: it has more than \(Self.grouped(limit ?? 50_000)) files."
-                + (everything.map { " Turn on Read everything in Map coverage (ⓘ) to map up to \(Self.grouped($0)) files." } ?? "")
+        case .tooManyFiles(let previous, let limit, _):
+            "This repository is too large to map: it has more than \(Self.grouped(limit ?? 250_000)) files."
                 + (previous ? " Showing the last map." : "")
         }
     }

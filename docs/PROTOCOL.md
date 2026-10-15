@@ -747,7 +747,7 @@ return fewer items to stay under the cap. A `cursor` is opaque and bound to its
 | --- | --- | --- |
 | `project.architecture.refresh` | `id` | `{generation, job}`. Idempotent: while a generation is queued, a refresh returns it. |
 | `project.architecture.read` | `id` | `{structure?, full?, job, settings, last_run?}`. Each present tier is a Publication header (every field except the record arrays). SM27: `settings` as below, and `last_run` `{generation, profile, milliseconds, peak_memory_bytes}`, the cost of the run behind the newest full tier. |
-| `project.architecture.settings` | `id`, optional `read_everything` (bool) | SM27, capability `architecture_settings_v1`. `{read_everything, limits: {default, everything}}`, each limit `{max_files, max_kept_file_bytes, max_kept_bytes}`. With `read_everything`, sets it first. A change starts a run with the other profile, if the project was refreshed in this runtime; otherwise the next refresh uses it. |
+| `project.architecture.settings` | `id`, optional `read_everything` (bool) | SM27, capability `architecture_settings_v1`. `{read_everything, limits: {default, everything}}`, each limit `{max_files, max_kept_file_bytes, max_kept_bytes}`. Compatibility method: always reports `read_everything: true`, with both limits set to the automatic larger budget. An optional boolean is accepted as a no-op; it neither changes limits nor starts a run. |
 | `project.architecture.records` | `id`, `publication_id`, `collection`, optional `cursor` | `{records, next_cursor?}`. `collection` is one of `entities`, `relations`, `evidence`, `contexts`, `coverage`, `occurrences`. Pages are canonical records in canonical order, cut at ≤ 768 KiB of canonical bytes and never empty. The client reassembles the publication, recomputes both hashes and checks them against the header. |
 | `project.architecture.children` | `id`, `publication_id`, `entity_id`, optional `context_id`, optional `cursor`, `limit` (1–500) | `{entities, relations, boundary, next_cursor?}`. The children are the entities in the scene whose scene parent (see "Context scope" below) is `entity_id`. That parent is their `contains` container, or, for entities without one, their occurrence parent in the scene context. Returns those children, every relation into, out of or among them, and the far-end entity records of those relations (`boundary`), all within one reply budget (896 KiB of records). A page ends before a child whose relations do not fit. Only a single child too large on its own is returned with as many relations as fit and `relations_truncated: true`. This is for focus scenes. |
 | `project.architecture.evidence` | `id`, `publication_id`, exactly one of `relation_id`/`entity_id`, optional `cursor`, `limit` (1–30) | `{items: [{evidence, claim?, stale, excerpt?, truncated}], next_cursor?}`, in the record's proof order. |
@@ -851,7 +851,7 @@ KiB:
 - **`profile`:** `{id, version, limits?}` (SM27). These exist:
   - **`default` v2:** 50,000 files, 1 MiB per file, 256 MiB in all. v1 (25
     MiB) is retired.
-  - **`everything` v1** ("Read everything"): 250,000 files, 8 MiB per file,
+  - **`everything` v1** (automatic runtime profile): 250,000 files, 8 MiB per file,
     512 MiB in all.
   - **`measure` v1:** explicit `limits`
     `{max_files, max_kept_file_bytes, max_kept_bytes}`, for the measurement
@@ -859,11 +859,11 @@ KiB:
 
   The figures are measured (MAP_SUPPORT_MATRIX). A file over 16 MiB is never
   read, in every profile.
-- **The setting (SM27):** "Read everything" is per project, in
-  `<data>/architecture-v1/<project_id>/settings.json`. It is also kept by the
-  repository's root path (`architecture-v1/repositories/<sha256>.json`), so a
-  project removed without history and added again, with a new ID, keeps it.
-  The last run's cost is `last_run.json` beside it.
+- **Automatic reading:** the runtime always selects `everything` v1. The
+  smaller `default` v2 profile remains available to standalone workers for
+  fixtures and historical reproducibility. Old per-project and per-repository
+  `settings.json` files are left intact but no longer used, so a saved false
+  value cannot reduce coverage. The last run's cost remains in `last_run.json`.
 
 The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
 `publications/` and `cache/`, both private (0700).
@@ -882,7 +882,7 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
   64 MiB (about 900,000 deletions); past that the run reports
   `too_many_files`. A record over 8 KiB fails the run. The index digest is the
   SHA-256 of the full `--stage` output, computed as it streams.
-- **Admission:** at most the profile's file limit (50,000 by default). Links
+- **Admission:** at most the profile's file limit (250,000 in the app). Links
   are classified, never followed:
   symlinks keep their target bytes, and gitlinks and untracked nested
   repositories are not entered.
@@ -894,7 +894,7 @@ The runtime keeps the files under `<data>/architecture-v1/<project_id>/`, in
 - **Hashing:** a file larger than 16 MiB is not read; its digest covers its size
   only.
 - **Handed to adapters:** files up to the profile's per-file limit, and up to
-  its total (by default 1 MiB and 256 MiB),
+  its total (in the app 8 MiB and 512 MiB),
   chosen by size before any read: declarations first, then source code (SM14.4),
   then everything else.
 - **Re-check after reading:** HEAD, the `ls-files --stage` digest, the path list
@@ -1783,7 +1783,7 @@ and static local resolution" above) in an architecture mode.
 - **Inventory:** contents are kept in this order: declarations first (now also
   every `tsconfig*`/`jsconfig*` JSON), then source code (web sources and JSON,
   Python, Swift, Rust, Go), then everything else. Large binaries cannot crowd
-  out sources, up to the profile's total (256 MiB by default since SM27).
+  out sources, up to the profile's total (512 MiB in the app).
 
 **Kubernetes, Skaffold and Kustomize (SM16.1, adapter `kubernetes`, full tier,
 deployment declarations).**

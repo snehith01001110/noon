@@ -45,8 +45,7 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
 @Test func fastAPIOverviewHasSixCardsAndTheOracleEdges() throws {
     let p = try publication("fastapi-default.full")
     let projection = ArchitectureProjection(p)
-    var request = ArchitectureSceneRequest.initialOverview(p)
-    #expect(request.contextID != nil, "the one default Compose context")
+    var request = ArchitectureSceneRequest(contextID: try #require(p.contexts.first { $0.isDefault }).id)
     #expect(request.lens == .all, "the map opens on every connection")
     request.lens = .interaction
     let scene = projection.scene(request)
@@ -84,7 +83,7 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
 @Test func focusScenesUseBoundaryPortsAndKeepRegistrationInside() throws {
     let p = try publication("fastapi-default.full")
     let projection = ArchitectureProjection(p)
-    let context = ArchitectureSceneRequest.initialOverview(p).contextID
+    let context = try #require(p.contexts.first { $0.isDefault }).id
     let backend = try #require(p.entities.first { $0.name == "backend" && $0.kind == .application })
     let scene = projection.scene(ArchitectureSceneRequest(focus: backend.id, contextID: context))
     _ = try SceneValidator.validate(scene.input)
@@ -352,7 +351,7 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
 @Test func runtimeComposeTierGivesTheSixServiceOverview() throws {
     let p = try publication("fastapi-compose.full")
     let projection = ArchitectureProjection(p)
-    var request = ArchitectureSceneRequest.initialOverview(p)
+    var request = ArchitectureSceneRequest(contextID: try #require(p.contexts.first { $0.isDefault }).id)
     request.lens = .interaction
     let compose = p.contexts.filter { $0.kind == .compose }
     #expect(request.contextID == compose.first { $0.isDefault }?.id)
@@ -453,14 +452,14 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(p.coverage.contains { $0.notes.contains { $0.code == "scripted_build_unresolved" && $0.subjectID == phase.id } })
 }
 
-/// SM16.1: Online Boutique opens on what `skaffold run` deploys: the
+/// SM16.1: The explicit deployment context shows what `skaffold run` deploys: the
 /// Kustomization of the first Skaffold config, with its workloads and the
 /// configured endpoints Service selectors resolve.
-@Test func boutiqueOpensOnTheSkaffoldKustomization() throws {
+@Test func boutiqueDeploymentContextShowsTheSkaffoldKustomization() throws {
     let p = try publication("online-boutique.full")
     let projection = ArchitectureProjection(p)
-    let request = ArchitectureSceneRequest.initialOverview(p)
-    let context = try #require(p.contexts.first { $0.id == request.contextID })
+    let context = try #require(p.contexts.first { $0.isDefault })
+    let request = ArchitectureSceneRequest(contextID: context.id)
     #expect(context.kind == .kustomize && context.parentID != nil)
     let scene = projection.scene(request)
     _ = try SceneValidator.validate(scene.input)
@@ -579,8 +578,7 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
          relation(.contains, "test:repo", "test:g.scripts")],
         contexts: [compose, npm],
         occurrences: [occurrence("test:api", in: "test:npm"), occurrence("test:web", in: "test:npm"), occurrence("test:db", in: "test:compose")])
-    let overview = ArchitectureSceneRequest.initialOverview(projection.publication)
-    #expect(overview.contextID == "test:compose")
+    let overview = ArchitectureSceneRequest(contextID: "test:compose")
     #expect(projection.scene(overview).cards.map(\.entityID) == ["test:db"])
     #expect(projection.openingFocus(overview) == "test:repo")
     let inside = projection.scene(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose"))
@@ -663,4 +661,17 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let python = try publication("solo-python.full")
     let inside = ArchitectureSceneRequest(focus: ArchitectureProjection(python).openingFocus(.initialOverview(python)))
     #expect(ArchitectureProjection(python).connectionCounts(inside) == ArchitectureConnectionCounts(interactions: 0, dependencies: 0))
+}
+
+@Test func projectsAlwaysOpenOnAllConnectionsAcrossTheWholeRepository() throws {
+    for name in ["fastapi-default.full", "fastapi-compose.full", "online-boutique.full", "atlas.structure"] {
+        let p = try publication(name)
+        let request = ArchitectureSceneRequest.initialOverview(p)
+        #expect(request.contextID == nil, "\(name) must not silently select its default build or deployment context")
+        #expect(request.lens == .all)
+        let projection = ArchitectureProjection(p)
+        let scene = projection.scene(request)
+        _ = try SceneValidator.validate(scene.input)
+        #expect(scene.request == request)
+    }
 }

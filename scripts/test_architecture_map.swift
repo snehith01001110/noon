@@ -35,20 +35,28 @@ struct ArchitectureMapFixtures {
         map.update(publications: ["p-fastapi": fastapi, "p-atlas": atlas])
         await map.settle()
 
-        // Overview first, in the publication's initial context.
-        let overview = try requireScene(map, "p-fastapi")
-        try check(overview.scene.request.focus == nil && overview.scene.cards.count == 6, "FastAPI opens on its six-card overview")
+        // Overview first, across the whole repository with all connections.
+        var overview = try requireScene(map, "p-fastapi")
+        try check(overview.scene.request.focus == nil && overview.scene.cards.count >= 6, "FastAPI opens on every system, across contexts")
         try check(map.request("p-fastapi")?.contextID == ArchitectureSceneRequest.initialOverview(fastapi).contextID, "initial context")
+
+        try check(map.request("p-fastapi")?.lens == .all && map.request("p-fastapi")?.contextID == nil,
+                  "the headerless filters cannot hide connections or build contexts")
+        // Keep the existing context-specific controller probes explicit.
+        let fixtureContext = fastapi.contexts.first { $0.isDefault }?.id
+        map.setContext(projectID: "p-fastapi", fixtureContext)
+        await map.settle()
+        overview = try requireScene(map, "p-fastapi")
 
         // The outline is built with the layout, and every row selects an entity.
         let outline = try unwrap(map.outlineRows["p-fastapi"], "outline rows")
-        try check(outline.contains { $0.title == "backend" }, "the outline lists the overview's systems")
+        try check(outline.contains { row in map.outlineTarget(row.id).flatMap { map.projection("p-fastapi")?.entities[$0.entityID]?.name } == "backend" }, "the outline lists the overview's systems")
         func all(_ rows: [ArchitectureOutlineRow]) -> [ArchitectureOutlineRow] { rows.flatMap { [$0] + all($0.children ?? []) } }
         try check(all(outline).allSatisfy { map.outlineTarget($0.id)?.projectID == "p-fastapi" }, "every outline row maps to an entity")
         try check(Set(all(outline).map(\.id)).count == all(outline).count, "outline row IDs are unique")
 
         // Navigation: enter, Back, lens.
-        let backend = try unwrap(overview.scene.cards.first { $0.title == "backend" }, "backend card")
+        let backend = try unwrap(overview.scene.cards.first { map.projection("p-fastapi")?.entities[$0.entityID]?.name == "backend" }, "backend card")
         map.enter(projectID: "p-fastapi", entityID: backend.entityID)
         await map.settle()
         try check(try requireScene(map, "p-fastapi").scene.group?.entityID == backend.entityID, "entering shows the focus scene")
@@ -106,7 +114,7 @@ struct ArchitectureMapFixtures {
         await map.settle()
         try check(map.laidOut["p-fastapi"] == before && map.layoutErrors["p-fastapi"] != nil, "a failed layout keeps the previous scene")
         engine.failing = false
-        map.setContext(projectID: "p-fastapi", ArchitectureSceneRequest.initialOverview(fastapi).contextID)
+        map.setContext(projectID: "p-fastapi", fixtureContext)
         await map.settle()
         try check(map.layoutErrors["p-fastapi"] == nil, "a later layout clears the error")
 

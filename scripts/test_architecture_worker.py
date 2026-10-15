@@ -176,7 +176,7 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.client = runtime.Client(self.directory)
 
     def test_a_repository_over_the_file_limit_fails_with_its_own_reason(self):
-        """SM17: realistic path lengths fit the listing up to the 50,000-file
+        """SM17: realistic path lengths fit the listing up to the automatic 250,000-file
         limit; past it the run fails as `too_many_files`, not as an unexplained
         worker failure, and publishes nothing new."""
         crowd = self.repo / 'services/payments/src/main/java/com/example/payments/generated'
@@ -198,7 +198,8 @@ class ArchitectureWorkerTests(unittest.TestCase):
         self.git('add', '-A')
         self.assertEqual(run()['state'], 'idle', 'tracked: a large repository under the file limit is mapped')
         published = self.publications()
-        add(range(40, 51))
+        limit = self.client.call('project.architecture.settings', {'id': self.project})['limits']['everything']['max_files']
+        add(range(40, limit // 1000 + 1))
         job = run()
         self.assertEqual((job['state'], job.get('reason')), ('failed', 'too_many_files'))
         self.assertEqual(self.publications(), published)

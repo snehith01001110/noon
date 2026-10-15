@@ -142,7 +142,7 @@ impl Server {
                         identity,
                     })
             }
-            // SM27: per-project map settings ("Read everything").
+            // Compatibility with the former per-project reading toggle.
             "project.architecture.settings" => {
                 #[derive(Deserialize)]
                 #[serde(deny_unknown_fields)]
@@ -250,7 +250,6 @@ impl Server {
                     [format!("removed_project:{id}")],
                 )?;
                 // SM27: a re-added folder keeps its map settings.
-                crate::architecture::jobs::adopt_settings(self.architecture.data(), &id, &root);
                 Ok(json!({"id":id}))
             }
             "project.remove" => {

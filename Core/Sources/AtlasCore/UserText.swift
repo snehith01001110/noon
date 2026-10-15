@@ -108,18 +108,16 @@ extension ArchitectureCoverageText {
         ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .memory)
     }
 
-    /// What "Read everything for this project" changes (SM27), in the runtime's own
-    /// figures; nil when a runtime doesn't report them.
-    public static func readEverythingDetail(_ settings: ArchitectureSettings) -> String? {
-        guard let usual = settings.defaultLimits, let all = settings.everythingLimits else { return nil }
-        return "Maps up to \(ArchitectureMapStatus.grouped(all.maxFiles)) files and reads up to \(size(all.maxBytes)) of text in files up to \(size(all.maxFileBytes)), instead of \(ArchitectureMapStatus.grouped(usual.maxFiles)) files and \(size(usual.maxBytes)) in files up to \(size(usual.maxFileBytes)). Large projects then take longer to map and use more memory."
+    /// The active reading limits, reported by the runtime rather than hard-coded.
+    public static func readingDetail(_ settings: ArchitectureSettings) -> String? {
+        guard let limits = settings.readEverything ? settings.everythingLimits : settings.defaultLimits else { return nil }
+        return "Automatically reads repository files, up to \(ArchitectureMapStatus.grouped(limits.maxFiles)) files and \(size(limits.maxBytes)) of text, with up to \(size(limits.maxFileBytes)) per file. Ignored files stay excluded."
     }
 
     /// The last full map's cost (SM27): "Last map: 4.2 s, 80 MB of memory".
     public static func lastRun(_ cost: ArchitectureRunCost) -> String {
         let seconds = String(format: "%.1f", Double(cost.milliseconds) / 1000)
-        let everything = cost.profile == "everything" ? ", reading everything" : ""
-        return "Last full map: \(seconds) s, \(size(cost.peakMemoryBytes)) of memory\(everything)"
+        return "Last full map: \(seconds) s, \(size(cost.peakMemoryBytes)) of memory"
     }
 
     /// A deployment or build context's kind, as the map's context menu names it.

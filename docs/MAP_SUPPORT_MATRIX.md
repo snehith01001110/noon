@@ -88,6 +88,12 @@ the way `build-layout-helper.sh` does).
 
 ### Size limits (SM27)
 
+**October 14 header simplification:** the app now always uses the measured
+`everything` profile (250,000 files, 8 MiB per file, 512 MiB total text). The
+profile names and default/opt-in descriptions below describe the historical
+SM27 measurements, not a current user setting. Parsing limits remain
+analyzer-specific.
+
 Measured with `scripts/measure_limits.py`: the release worker, cold, on this Mac
 (Apple Silicon, macOS 27.0.1), one run per setting. Other builds were running
 during part of the runs, so treat the times as upper figures.

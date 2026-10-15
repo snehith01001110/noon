@@ -105,44 +105,39 @@ class ArchitectureProtocolTests(unittest.TestCase):
         # A new run after restart continues the generation sequence.
         self.assertEqual(self.client.call('project.architecture.refresh', {'id': self.project})['generation'], 2)
 
-    def test_read_everything_is_kept_and_switches_the_profile(self):
-        """SM27: the per-project setting survives a restart and a removal and re-add,
-        a change starts a run with the other profile, and each full map records
-        its run's cost."""
+    def test_repository_reading_is_automatic_despite_legacy_opt_out(self):
+        """The larger profile is automatic, including old saved false values,
+        restarts and re-adds. Legacy setters cannot silently reduce coverage."""
         self.assertIn('architecture_settings_v1', self.client.call('hello')['capabilities'])
+        saved = self.directory / 'architecture-v1' / self.project / 'settings.json'
+        saved.parent.mkdir(parents=True, exist_ok=True)
+        saved.write_text('{"read_everything":false}')
         reply = self.client.call('project.architecture.settings', {'id': self.project})
-        self.assertEqual(reply['read_everything'], False)
-        self.assertEqual(sorted(reply['limits']), ['default', 'everything'])
-        self.assertGreater(reply['limits']['everything']['max_kept_bytes'], reply['limits']['default']['max_kept_bytes'])
+        self.assertTrue(reply['read_everything'])
+        self.assertEqual(reply['limits']['default'], reply['limits']['everything'])
+        self.assertEqual(reply['limits']['default'], dict(max_files=250_000, max_kept_file_bytes=8*1024*1024, max_kept_bytes=512*1024*1024))
         self.assertEqual(self.read()['settings'], reply)
         self.assertNotIn('last_run', self.read())
         self.client.call('project.architecture.refresh', {'id': self.project})
         state = self.wait_read(lambda s: 'full' in s and s['job']['state'] == 'idle', message='full publication')
-        self.assertEqual(state['full']['profile']['id'], 'default')
+        self.assertEqual(state['full']['profile']['id'], 'everything')
         last = state['last_run']
-        self.assertEqual((last['profile'], last['generation']), ('default', state['full']['generation']))
+        self.assertEqual((last['profile'], last['generation']), ('everything', state['full']['generation']))
         self.assertGreater(last['milliseconds'], 0)
         self.assertGreater(last['peak_memory_bytes'], 1024 * 1024)
-        first = state['full']['generation']
-        # Turning it on starts a run with the `everything` profile.
-        self.assertTrue(self.client.call('project.architecture.settings', {'id': self.project, 'read_everything': True})['read_everything'])
-        state = self.wait_read(lambda s: s.get('full', {}).get('generation', 0) > first and s['job']['state'] == 'idle', message='everything run')
-        self.assertEqual((state['full']['profile']['id'], state['last_run']['profile']), ('everything', 'everything'))
-        # Setting the same value again starts nothing.
-        generation = self.read()['job']['generation']
-        self.client.call('project.architecture.settings', {'id': self.project, 'read_everything': True})
-        self.assertEqual(self.read()['job']['generation'], generation)
-        # Kept across a restart, and across removal and re-add of the same folder.
+        generation = state['job']['generation']
+        for enabled in (False, True):
+            self.assertTrue(self.client.call('project.architecture.settings', {'id': self.project, 'read_everything': enabled})['read_everything'])
+            self.assertEqual(self.read()['job']['generation'], generation)
         self.restart()
         self.assertTrue(self.read()['settings']['read_everything'])
-        # Without history, a removed project's ID is forgotten: the re-added folder
-        # gets a new one, and the setting kept by its path.
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        state = self.wait_read(lambda s: s.get('full', {}).get('generation', 0) > generation and s['job']['state'] == 'idle')
+        self.assertEqual(state['full']['profile']['id'], 'everything')
+        self.assertEqual(saved.read_text(), '{"read_everything":false}', 'legacy data is left intact')
         self.client.call('project.remove', {'id': self.project})
-        readded = self.client.call('project.add', {'path': str(self.repo)})['id']
-        self.assertNotEqual(readded, self.project)
-        self.project = readded
-        self.assertTrue(self.client.call('project.architecture.settings', {'id': self.project})['read_everything'])
-        # Another folder doesn't inherit it.
+        self.project = self.client.call('project.add', {'path': str(self.repo)})['id']
+        self.assertTrue(self.read()['settings']['read_everything'])
         other = self.root / 'other'
         other.mkdir()
         subprocess.run(['/usr/bin/git', 'init', '-q', '-b', 'main', str(other)], check=True)
@@ -150,11 +145,9 @@ class ArchitectureProtocolTests(unittest.TestCase):
         subprocess.run(['/usr/bin/git', '-C', str(other), 'add', '-A'], check=True)
         subprocess.run(['/usr/bin/git', '-C', str(other), '-c', 'user.email=t@atlas.invalid', '-c', 'user.name=T', 'commit', '-qm', 'a'], check=True)
         second = self.client.call('project.add', {'path': str(other)})['id']
-        self.assertFalse(self.client.call('project.architecture.settings', {'id': second})['read_everything'])
-        # A wrong type or field is refused; turning it off works.
+        self.assertTrue(self.client.call('project.architecture.settings', {'id': second})['read_everything'])
         self.assertEqual(self.call_error('project.architecture.settings', {'id': self.project, 'read_everything': 'yes'}), 'operation_failed')
         self.assertEqual(self.call_error('project.architecture.settings', {'id': self.project, 'other': 1}), 'operation_failed')
-        self.assertFalse(self.client.call('project.architecture.settings', {'id': self.project, 'read_everything': False})['read_everything'])
 
     def test_cold_warm_and_wiped_cache_runs_publish_the_same_identity(self):
         identities = []

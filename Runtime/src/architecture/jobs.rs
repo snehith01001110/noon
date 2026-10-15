@@ -19,7 +19,6 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-pub const DEFAULT_DEADLINE: Duration = Duration::from_secs(120);
 const MAX_ATTEMPTS: u32 = 3;
 const RETRY_DELAY: Duration = Duration::from_millis(250);
 const KEEP_GENERATIONS: usize = 2;
@@ -176,9 +175,6 @@ pub fn project_directory(data: &Path, project_id: &str) -> PathBuf {
     data.join("architecture-v1").join(project_id)
 }
 
-/// A project's map settings (SM27), stored with its map, so a restart and a
-/// removal and re-add keep them.
-const SETTINGS: &str = "settings.json";
 /// The last full map's run cost and profile (SM27).
 const LAST_RUN: &str = "last_run.json";
 
@@ -190,13 +186,6 @@ struct LastRun {
     profile: String,
     milliseconds: u64,
     peak_memory_bytes: u64,
-}
-
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Settings {
-    /// Read with the `everything` profile instead of the default.
-    #[serde(default)]
-    pub read_everything: bool,
 }
 
 fn read_project_file(data: &Path, project_id: &str, name: &str) -> Option<Value> {
@@ -214,48 +203,9 @@ fn write_project_file(data: &Path, project_id: &str, name: &str, value: &Value) 
     files::write_plain(&dir, name, serde_json::to_string(value)?.as_bytes())
 }
 
-/// SM27: settings are also kept by the repository's root path, so a project
-/// removed without history (its ID is then forgotten) and added again keeps them.
-fn repository_settings(data: &Path) -> PathBuf {
-    data.join("architecture-v1").join("repositories")
-}
-
-fn repository_key(root: &Path) -> String {
-    use std::os::unix::ffi::OsStrExt;
-    format!(
-        "{:x}.json",
-        <sha2::Sha256 as sha2::Digest>::digest(root.as_os_str().as_bytes())
-    )
-}
-
-/// Gives a newly added project its repository's remembered settings, unless it
-/// has its own.
-pub fn adopt_settings(data: &Path, project_id: &str, root: &Path) {
-    if !super::text::is_uuid(project_id)
-        || read_project_file(data, project_id, SETTINGS).is_some()
-        || !repository_settings(data).is_dir()
-    {
-        return;
-    }
-    let Ok(dir) = files::private_directory(&repository_settings(data)) else {
-        return;
-    };
-    let remembered = files::read_plain(&dir, &repository_key(root), 4096)
-        .and_then(|bytes| serde_json::from_slice::<Settings>(&bytes).ok());
-    if let Some(remembered) = remembered {
-        let _ = write_project_file(data, project_id, SETTINGS, &json!(remembered));
-    }
-}
-
-pub fn settings(data: &Path, project_id: &str) -> Settings {
-    read_project_file(data, project_id, SETTINGS)
-        .and_then(|v| serde_json::from_value(v).ok())
-        .unwrap_or_default()
-}
-
-/// The settings as the protocol reports them, with both profiles' limits so the
-/// app can say what "Read everything" changes.
-pub fn settings_reply(data: &Path, project_id: &str) -> Value {
+/// Compatibility reply for older clients. Repository reading is always automatic;
+/// saved opt-outs from earlier versions no longer reduce its limits.
+pub fn settings_reply(_data: &Path, _project_id: &str) -> Value {
     let limits = |l: super::inventory::Limits| {
         json!({
             "max_files": l.max_files,
@@ -264,9 +214,9 @@ pub fn settings_reply(data: &Path, project_id: &str) -> Value {
         })
     };
     json!({
-        "read_everything": settings(data, project_id).read_everything,
+        "read_everything": true,
         "limits": {
-            "default": limits(super::inventory::DEFAULT_LIMITS),
+            "default": limits(super::inventory::EVERYTHING_LIMITS),
             "everything": limits(super::inventory::EVERYTHING_LIMITS),
         },
     })
@@ -407,38 +357,15 @@ impl Jobs {
         reply
     }
 
-    /// Sets "Read everything" for a project (SM27). A change starts a run with the
-    /// new profile when the project has been refreshed in this runtime; otherwise
-    /// the next refresh uses it.
+    /// Compatibility with older clients: the former toggle is now a no-op.
     pub fn set_read_everything(
         &mut self,
         project_id: &str,
-        root: &Path,
-        enabled: bool,
+        _root: &Path,
+        _enabled: bool,
     ) -> Result<Value> {
         if !super::text::is_uuid(project_id) {
             bail!("invalid project ID");
-        }
-        let current = settings(&self.data, project_id);
-        if current.read_everything != enabled {
-            let next = Settings {
-                read_everything: enabled,
-            };
-            // The repository's copy first, then the project's: once the project's is
-            // saved, the call succeeds; a refresh that can't start shows in the job.
-            let remembered = files::private_directory(&repository_settings(&self.data))?;
-            files::write_plain(
-                &remembered,
-                &repository_key(root),
-                serde_json::to_string(&next)?.as_bytes(),
-            )?;
-            write_project_file(&self.data, project_id, SETTINGS, &json!(next))?;
-            let target = self.projects.get(project_id).and_then(|p| p.target.clone());
-            if let Some(target) = target {
-                if let Err(error) = self.refresh(target) {
-                    eprintln!("architecture refresh after a settings change failed: {error}");
-                }
-            }
         }
         Ok(settings_reply(&self.data, project_id))
     }
@@ -500,12 +427,8 @@ impl Jobs {
             watch.run_started();
         }
         let directory = project_directory(data, &target.project_id);
-        let (profile, deadline) = if settings(data, &target.project_id).read_everything {
-            (worker::EVERYTHING_PROFILE, worker::EVERYTHING_DEADLINE)
-        } else {
-            (worker::DEFAULT_PROFILE, DEFAULT_DEADLINE)
-        };
-        let deadline = Self::deadline(deadline);
+        let profile = worker::EVERYTHING_PROFILE;
+        let deadline = Self::deadline(worker::EVERYTHING_DEADLINE);
         let input = worker::Input {
             project_id: target.project_id.clone(),
             generation,

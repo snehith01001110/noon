@@ -27,10 +27,10 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     // A full map of a repository over the analysis budget says it is partial.
     let tooMany = ArchitectureMapStatus.from(read: try read("failed", reason: "too_many_files"), publication: nil, error: nil)
     #expect(tooMany == .tooManyFiles(showingPrevious: false) && !tooMany.offersRetry)
-    #expect(tooMany.message == "This repository is too large to map: it has more than 50,000 files.")
+    #expect(tooMany.message == "This repository is too large to map: it has more than 250,000 files.")
     #expect(ArchitectureMapStatus.from(read: try read("failed", reason: "too_many_files"), publication: full, error: nil)
         == .tooManyFiles(showingPrevious: true))
-    // SM27: the runtime's own limit, and Read everything when it admits more.
+    // Report the active runtime's limit without suggesting a removed setting.
     let limits: JSONValue = .object([
         "default": .object(["max_files": .number(100_000), "max_kept_file_bytes": .number(1_048_576), "max_kept_bytes": .number(134_217_728)]),
         "everything": .object(["max_files": .number(250_000), "max_kept_file_bytes": .number(8_388_608), "max_kept_bytes": .number(268_435_456)])])
@@ -39,7 +39,7 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
                                       "settings": .object(["read_everything": .bool(everything), "limits": limits])]))
     }
     #expect(ArchitectureMapStatus.from(read: try withSettings(false), publication: nil, error: nil).message
-        == "This repository is too large to map: it has more than 100,000 files. Turn on Read everything in Map coverage (ⓘ) to map up to 250,000 files.")
+        == "This repository is too large to map: it has more than 100,000 files.")
     #expect(ArchitectureMapStatus.from(read: try withSettings(true), publication: full, error: nil).message
         == "This repository is too large to map: it has more than 250,000 files. Showing the last map.")
     // A publication from before SM21 gets a general sentence, never a false cause.
@@ -77,7 +77,7 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     var navigation = ArchitectureMapNavigation(overview: .initialOverview(p))
     navigation.enter(backend.id)
     navigation.enter(backend.id)
-    #expect(navigation.stack.count == 2 && navigation.current.focus == backend.id && navigation.current.contextID == p.contexts.first { $0.isDefault }?.id)
+    #expect(navigation.stack.count == 2 && navigation.current.focus == backend.id && navigation.current.contextID == nil)
     navigation.setLens(.dependency)
     #expect(navigation.stack.allSatisfy { $0.lens == .dependency } && navigation.canGoBack)
     #expect(navigation.back() && !navigation.back())

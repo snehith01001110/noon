@@ -73,12 +73,10 @@ agents fix it and run the code checks, and you recheck.
   - tigermonkey opens on the repository's inside, with its package beside
     the folders;
   - Back shows the one card, and folder cards say "N source files".
-- [ ] **All, Interactions, Dependencies** ([SM20](SM20_CONNECTIONS_VIEW_HANDOFF.md)):
-  - the map opens on All with both kinds of arrows, and the counts match what
-    is drawn;
-  - dependency arrows read lighter;
-  - choosing an empty filter says so;
-  - in a narrow header the control is a small menu.
+- [ ] **Simplified map header:** all connections show across the whole
+  repository. No All/Interactions/Dependencies tabs or context selector appear;
+  dependency arrows still read lighter. A default build/deployment context
+  must not hide other systems.
 - [ ] **Navigation:**
   - opening a system: double-click, the chevron, or Return after clicking
     the card. Nothing is typed or started in the composer.
@@ -89,14 +87,12 @@ agents fix it and run the code checks, and you recheck.
   a grid, not one tall column. One with connections keeps clear arrows.
   ([UI21](UI21_FOCUS_GRID_HANDOFF.md))
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
-  context menu and ⓘ stay visible, and the connections control is a small
-  menu (below 570 pt).
+  Back, breadcrumbs, activity and ⓘ stay readable without crowding.
 - [ ] **Outline, with VoiceOver on:**
   - arrowing through it, including into an expanded system, leaves the map
     and the list in place;
   - Return opens the selected system;
-  - the compact connections menu reads "Connections: All connections" (or
-    the chosen filter with its count), and its items carry the counts.
+  - the header navigation and Map coverage button have clear spoken labels.
 - [ ] **Inspector:**
   - "Open …" fits the opened view;
   - the expand and close buttons work, and so does Escape;
@@ -106,7 +102,7 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **Navigator:** expanding a project lists its systems, and choosing one
   focuses it.
 - [ ] **Atlas's own launch arrow** ([SM26](SM26_LAUNCH_CHAIN_HANDOFF.md)):
-  Atlas's map shows `atlas → atlas-runtime` under Interactions again, and its
+  Atlas's map shows `atlas → atlas-runtime` among all connections, and its
   inspector evidence walks the lookup, the tuple assignment, the `let`
   declaration and the `RuntimeClient(executable:)` call.
 - [ ] **A data tool with Supabase** ([SM25](SM25_DOCKER_SUPABASE_HANDOFF.md)):
@@ -114,12 +110,10 @@ agents fix it and run the code checks, and you recheck.
   package, labelled `/app/src`) and its Supabase project. Opening Supabase
   shows six functions beside Postgres, and the inspector lists Postgres's
   tables.
-- [ ] **Read everything** ([SM27](SM27_LIMITS_HANDOFF.md)): Map coverage (ⓘ)
-  shows the checkbox, what it changes, and the last map's time and memory.
-  Turning it on maps the project again. The choice is kept after quitting
-  Atlas, and after removing and re-adding the folder. A repository with more
-  than 50,000 files says how to turn it on, and its ⓘ button shows even
-  without a map.
+- [ ] **Automatic reading:** Map coverage (ⓘ) shows the reading limits and
+  the last map's time and memory, with no checkbox. New and existing projects
+  automatically use the larger budget. The ⓘ button remains available if a
+  repository exceeds 250,000 files and has no map yet.
 - [ ] **A site with a Worker** ([SM24](SM24_WEB_DEPTH_HANDOFF.md)):
   tigermonkey's overview shows the site and its Worker
   (`tigermonkey-multiplayer`). The Worker's inside shows `GameRoom`, and the

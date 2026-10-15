@@ -12,7 +12,7 @@ private let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44"
 @Test func capturesSelectedSystemsInOrderFromThePublication() throws {
     let p = try fastAPI()
     let projection = ArchitectureProjection(p)
-    let scene = projection.scene(ArchitectureSceneRequest.initialOverview(p))
+    let scene = projection.scene(ArchitectureSceneRequest(contextID: try #require(p.contexts.first { $0.isDefault }).id))
     let db = try #require(scene.cards.first { $0.title == "db" }?.entityID)
     let backend = try #require(scene.cards.first { $0.title == "backend" }?.entityID)
     let context = try #require(ArchitectureTaskContext.capture(projectID: project, publication: p, entityIDs: [db, backend, "compose:unknown", db]))
@@ -57,7 +57,7 @@ private let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44"
 @Test func selectedSystemsAnchorSessionsAndPrefillNewTasks() throws {
     let p = try fastAPI()
     let projection = ArchitectureProjection(p)
-    let request = ArchitectureSceneRequest.initialOverview(p)
+    let request = ArchitectureSceneRequest(contextID: try #require(p.contexts.first { $0.isDefault }).id)
     let scene = projection.scene(request)
     let backend = try #require(scene.cards.first { $0.title == "backend" })
     let placed = ArchitectureLaidOutScene(scene: scene, geometry: try NativeSceneLayout.layout(scene.input))

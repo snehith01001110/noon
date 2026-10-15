@@ -160,15 +160,13 @@ struct ArchitecturePortView: View {
     }
 }
 
-/// A project's header above its scene: name, path back, lens, context and status.
+/// A project's header above its scene: navigation, activity, coverage and status.
 struct ArchitectureMapHeader: View {
     @EnvironmentObject private var store: AtlasStore
     let projectID: String
     @Binding var collapsed: Set<String>
     /// Agent activity on files this view doesn't draw (SM09).
     var outside: ArchitectureNodeBadge? = nil
-    /// A narrow header: the connections control is one small menu.
-    var compact = false
     /// Informational notes on the status line; hidden when projects are packed too
     /// tightly for them. Failures, Retry and a partial map always show.
     var showsStatus = true
@@ -199,9 +197,7 @@ struct ArchitectureMapHeader: View {
                     Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
                         .help("Atlas couldn’t use its usual layout for this view, so it shows a simpler one.")
                 }
-                lensPicker
-                contextMenu
-                // SM27: also without a map, so a project too large to map reaches Read everything.
+                // Coverage stays available even when the repository exceeds the reading limits.
                 if state?.publication != nil || state?.read?.settings != nil {
                     Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("What Atlas mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
@@ -248,72 +244,11 @@ struct ArchitectureMapHeader: View {
         }
     }
 
-    private var counts: ArchitectureConnectionCounts? { map.connectionCounts[projectID] }
-
-    /// "Interactions (12)" once the view's counts are known.
-    private func segment(_ name: String, _ lens: ArchitectureLens) -> String {
-        counts.map { "\(name) (\($0.count(lens).formatted()))" } ?? name
-    }
-
-    /// Said on the status line when the chosen filter shows no connection (SM20).
     private var emptyViewMessage: String? {
-        guard let counts, let scene = map.laidOut[projectID]?.scene, scene.edges.isEmpty,
-              let lens = map.request(projectID)?.lens, counts.count(lens) == 0 else { return nil }
-        switch lens {
-        case .all: return "No connections mapped in this view."
-        case .interaction: return "No interactions mapped in this view."
-        case .dependency: return "No dependencies mapped in this view."
-        }
-    }
-
-    private var lensBinding: Binding<ArchitectureLens> {
-        Binding(get: { map.request(projectID)?.lens ?? .all }, set: { map.setLens(projectID: projectID, $0); fitScene() })
-    }
-
-    private var lensHelp: String {
-        "All: every connection in this view. Interactions (\(counts?.interactions.formatted() ?? "…")): routes, configured endpoints, "
-            + "calls and registrations. Dependencies (\(counts?.dependencies.formatted() ?? "…")): packages, imports and ordering, drawn lighter."
-    }
-
-    @ViewBuilder private var lensPicker: some View {
-        if compact {
-            // A narrow header gets one small menu, narrower than the segmented control.
-            let lens = lensBinding.wrappedValue
-            Menu {
-                Picker("Connections", selection: lensBinding) {
-                    Text("All connections").tag(ArchitectureLens.all)
-                    Text(segment("Interactions", .interaction)).tag(ArchitectureLens.interaction)
-                    Text(segment("Dependencies", .dependency)).tag(ArchitectureLens.dependency)
-                }.pickerStyle(.inline).labelsHidden()
-            } label: {
-                Image(systemName: lens == .all ? "point.3.connected.trianglepath.dotted" : lens == .interaction ? "arrow.left.arrow.right" : "shippingbox")
-            }.menuStyle(.borderlessButton).fixedSize().controlSize(.small)
-                .accessibilityLabel("Connections: \(lens == .all ? "All connections" : lens == .interaction ? segment("Interactions", .interaction) : segment("Dependencies", .dependency))")
-                .help(lensHelp)
-        } else {
-            Picker("Connections", selection: lensBinding) {
-                Text("All").tag(ArchitectureLens.all)
-                Text(segment("Interactions", .interaction)).tag(ArchitectureLens.interaction)
-                Text(segment("Dependencies", .dependency)).tag(ArchitectureLens.dependency)
-            }.pickerStyle(.segmented).labelsHidden().fixedSize().controlSize(.small)
-                .help(lensHelp)
-        }
-    }
-
-    @ViewBuilder private var contextMenu: some View {
-        if let publication = state?.publication, !publication.contexts.isEmpty {
-            let current = map.request(projectID)?.contextID
-            Menu(current.flatMap { id in publication.contexts.first { $0.id == id }?.name } ?? "Whole repository") {
-                Button("Whole repository") { map.setContext(projectID: projectID, nil); fitScene() }
-                Divider()
-                ForEach(publication.contexts, id: \.id) { context in
-                    Button("\(context.name) (\(ArchitectureCoverageText.contextKind(context.kind)))\(context.isDefault ? " · default" : "")") {
-                        map.setContext(projectID: projectID, context.id); fitScene()
-                    }
-                }
-            }.menuStyle(.borderlessButton).lineLimit(1).frame(minWidth: 80, maxWidth: 170).controlSize(.small)
-                .help("Show one deployment or workspace context")
-        }
+        guard let counts = map.connectionCounts[projectID],
+              let scene = map.laidOut[projectID]?.scene,
+              scene.edges.isEmpty, counts.count(.all) == 0 else { return nil }
+        return "No connections mapped in this view."
     }
 }
 
@@ -327,7 +262,7 @@ struct ArchitectureCoverageView: View {
             if let publication = store.inspections.architecture[projectID]?.publication {
                 Text("\(publication.tier == .full ? "Full map" : "Folders and packages only") · \(publication.entities.count) items, \(publication.relations.count) connections")
                     .font(.caption).foregroundStyle(AtlasTheme.muted)
-                readEverything
+                readingSummary
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         ForEach(publication.coverage, id: \.id) { coverage in
@@ -344,23 +279,18 @@ struct ArchitectureCoverageView: View {
                 }
             } else {
                 Text("No map yet.").foregroundStyle(AtlasTheme.muted)
-                readEverything
+                readingSummary
                 Spacer()
             }
         }.padding(16).frame(width: 420, height: 520).background(AtlasTheme.sidebar)
     }
 
-    /// SM27: the per-project choice to read all of the project's text, with what
-    /// it changes and what the last map took.
-    @ViewBuilder private var readEverything: some View {
+    /// Automatic repository reading limits and the last map's cost.
+    @ViewBuilder private var readingSummary: some View {
         if store.inspections.architectureSettingsAvailable, let read = store.inspections.architecture[projectID]?.read,
            let settings = read.settings {
             VStack(alignment: .leading, spacing: 4) {
-                Toggle("Read everything for this project", isOn: Binding(
-                    get: { settings.readEverything },
-                    set: { store.inspections.setReadEverything(projectID: projectID, enabled: $0) }))
-                    .toggleStyle(.checkbox).font(.system(size: 12, weight: .semibold))
-                if let detail = ArchitectureCoverageText.readEverythingDetail(settings) {
+                if let detail = ArchitectureCoverageText.readingDetail(settings) {
                     Text(detail).font(.caption).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 }
                 if let cost = read.lastRun {
