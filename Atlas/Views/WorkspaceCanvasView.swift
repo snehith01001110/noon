@@ -57,33 +57,35 @@ struct WorkspaceCanvasView: View {
         return result
     }
 
-    /// Session cards: one per project and anchor (the system owning the tasks'
-    /// requested context, else the project), in a lane right of every project at
-    /// the anchor's height, never overlapping the map or each other (SM09).
+    /// Session cards: one per session, in a lane right of every project at the height
+    /// of its anchor (the system owning the task's requested context, else the
+    /// project), never overlapping the map or each other (SM09).
     private struct AgentCardPlacement {
         let id: String
         let projectID: String
-        let sessionIDs: [String]
+        let sessionID: String
         let rect: GraphRect
         let anchor: GraphPoint
     }
     private func agentCards(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> [AgentCardPlacement] {
         guard let right = blocks.map(\.frame.maxX).max() else { return [] }
-        var groups: [String: (projectID: String, sessions: [String], anchor: GraphPoint)] = [:]
+        var cards: [String: (projectID: String, sessionID: String, anchor: GraphPoint)] = [:]
         for block in blocks {
             for session in mapSessions where session.projectID == block.projectID {
-                var anchor = GraphPoint(x: block.frame.maxX, y: block.frame.minY + 22), key = "\(block.projectID)|project"
+                var anchor = GraphPoint(x: block.frame.maxX, y: block.frame.minY + 22)
                 if let node = overlays[block.projectID]?.anchors[session.id], let frame = block.laidOut?.frames[node] {
                     let world = block.world(frame)
                     anchor = GraphPoint(x: world.maxX, y: world.minY + 22)
-                    key = "\(block.projectID)|\(node)"
                 }
-                groups[key, default: (block.projectID, [], anchor)].sessions.append(session.id)
+                // The lane breaks ties by ID: cards sharing an anchor stack oldest first,
+                // so a new task never moves the cards already there.
+                let id = "\(block.projectID)|\(String(format: "%020lld", max(0, session.createdAt)))|\(session.id)"
+                cards[id] = (block.projectID, session.id, anchor)
             }
         }
-        let placed = ArchitectureAgentLane.place(groups.map { (id: $0.key, top: $0.value.anchor.y - 22) }, laneX: right + 28)
-        return groups.compactMap { id, group in
-            placed[id].map { AgentCardPlacement(id: id, projectID: group.projectID, sessionIDs: group.sessions, rect: $0, anchor: group.anchor) }
+        let placed = ArchitectureAgentLane.place(cards.map { (id: $0.key, top: $0.value.anchor.y - 22) }, laneX: right + 28)
+        return cards.compactMap { id, card in
+            placed[id].map { AgentCardPlacement(id: id, projectID: card.projectID, sessionID: card.sessionID, rect: $0, anchor: card.anchor) }
         }.sorted { $0.id < $1.id }
     }
     private func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
@@ -199,7 +201,7 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 ForEach(agentCards, id: \.id) { card in
-                    agentCard(projectID: card.projectID, sessionIDs: card.sessionIDs)
+                    agentCard(projectID: card.projectID, sessionID: card.sessionID)
                         .frame(width: card.rect.size.width, height: card.rect.size.height)
                         .scaleEffect(viewport.scale, anchor: .topLeading)
                         .offset(x: viewport.viewPoint(from: card.rect.origin).x, y: viewport.viewPoint(from: card.rect.origin).y)
@@ -424,28 +426,15 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Agent cards
 
-    @ViewBuilder private func agentCard(projectID: String, sessionIDs: [String]) -> some View {
-        let sessions = mapSessions.filter { $0.projectID == projectID && sessionIDs.contains($0.id) }.sorted {
-            if ($0.id == store.selectedLiveSessionID) != ($1.id == store.selectedLiveSessionID) { return $0.id == store.selectedLiveSessionID }
-            if $0.attention != $1.attention { return $0.attention }
-            return $0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt > $1.createdAt
-        }
-        if let session = sessions.first {
+    @ViewBuilder private func agentCard(projectID: String, sessionID: String) -> some View {
+        if let session = mapSessions.first(where: { $0.id == sessionID }) {
             let activity = SessionActivityPresentation(session: session, observations: store.inspections.activity.observations,
                 historyTruncated: store.inspections.activity.historyTruncated, hasMore: store.inspections.activity.hasMore,
                 feedError: store.inspections.activityError)
             let summary = session.integration == "claude_hooks" ? activity.fileSummary : activity.providerSummary
             let review = store.sessionReviews.snapshot(sessionID: session.id)
             VStack(alignment: .leading, spacing: 7) {
-                HStack {
-                    Label("Agent workspace", systemImage: "terminal").font(.system(size: 10, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                    Spacer(minLength: 2)
-                    if sessions.count > 1 {
-                        Menu("\(sessions.count) agents") {
-                            ForEach(sessions) { item in Button("\(item.title) · \(item.statusLabel)") { store.selectLiveSession(item) } }
-                        }.menuStyle(.borderlessButton).fixedSize().font(.system(size: 10))
-                    }
-                }
+                Label("Agent workspace", systemImage: "terminal").font(.system(size: 10, weight: .medium)).foregroundStyle(AtlasTheme.muted)
                 Button { store.selectLiveSession(session) } label: {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(session.title).font(.system(size: 12, weight: .semibold)).lineLimit(2)
