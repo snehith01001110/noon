@@ -24,6 +24,13 @@ struct Word {
     text: String,
     literal: bool,
     assignment: bool,
+    /// Starts with an unquoted `=`: zsh replaces it with a command's path and, when
+    /// there is none, stops the whole command string.
+    equals: bool,
+    /// Has an unquoted `*`, `?` or `[`: in zsh, one that matches nothing fails.
+    glob: bool,
+    /// Has a `$` expansion: under `set -u`, an unset one stops the shell.
+    variable: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -136,7 +143,7 @@ fn paths(
     let mut result = Vec::new();
     // Whether the current command certainly runs, whether the previous pipeline
     // certainly succeeded, and whether `set -e` may be on.
-    let (mut runs, mut succeeded, mut errexit) = (true, true, false);
+    let (mut runs, mut succeeded, mut errexit, mut nounset) = (true, true, false, false);
     for simple in &commands {
         runs = match simple.after {
             Separator::Sequence if errexit => runs && succeeded,
@@ -145,6 +152,15 @@ fn paths(
             Separator::Or => false,
             Separator::Pipe => runs,
         };
+        // zsh stops the whole command string at an `=word` it can't expand, and
+        // under `set -u` an unset variable stops the shell.
+        if simple
+            .words
+            .iter()
+            .any(|w| w.equals || (nounset && w.variable))
+        {
+            break;
+        }
         // Alone: a whole pipeline, run in this shell, with no redirection to fail.
         let alone = simple.after != Separator::Pipe
             && !simple.piped
@@ -178,6 +194,7 @@ fn paths(
                 | "coproc"
                 | "{"
                 | "}"
+                | "repeat"
                 | "exit"
                 | "return"
                 | "exec"
@@ -190,6 +207,13 @@ fn paths(
         }
         let name = first.literal.then_some(first.text.as_str());
         let args = &words[1..];
+        // In zsh a glob that matches nothing stops the whole command string at a
+        // builtin, and keeps any other command from running at all.
+        let glob = simple.words.iter().any(|w| w.glob);
+        let reader = name.is_some_and(|n| READERS.iter().any(|(r, _, _)| *r == n));
+        if glob && !reader {
+            break;
+        }
         match name {
             Some("cd") if runs && alone => {
                 base = match args {
@@ -202,18 +226,30 @@ fn paths(
                 continue;
             }
             Some("set") => {
-                errexit |= args.iter().any(|a| {
-                    a.literal
-                        && ((a.text.starts_with('-')
-                            && !a.text.starts_with("--")
-                            && a.text.contains('e'))
-                            || a.text == "errexit")
-                });
+                // zsh option names ignore case and underscores (`ERR_EXIT`).
+                let sets = |flag: char, option: &str| {
+                    args.iter().any(|a| {
+                        !a.literal
+                            || (a.text.starts_with('-')
+                                && !a.text.starts_with("--")
+                                && a.text.contains(flag))
+                            || a.text.to_ascii_lowercase().replace('_', "") == option
+                    })
+                };
+                errexit |= sets('e', "errexit");
+                nounset |= sets('u', "nounset");
                 succeeded = runs && alone && valid_set(args);
                 continue;
             }
+            // zsh's `setopt` may turn on `ERR_EXIT` under any spelling.
+            Some("setopt" | "unsetopt") => {
+                errexit = true;
+                nounset = true;
+                continue;
+            }
+            // A glob that matches nothing fails the command in zsh.
             Some("true" | ":" | "echo") => {
-                succeeded = runs && alone;
+                succeeded = runs && alone && args.iter().all(|a| a.literal);
                 continue;
             }
             Some("pwd") => {
@@ -230,7 +266,8 @@ fn paths(
         let Some((access, operands)) = name.and_then(|name| operands(name, args)) else {
             continue;
         };
-        if !runs {
+        // A reader with a glob may not run at all (zsh), so none of its files count.
+        if !runs || glob {
             continue;
         }
         let mut all_files = !operands.is_empty();
@@ -252,8 +289,17 @@ fn paths(
 /// `tail` with only option forms macOS's tools accept. A GNU-only option (`cat -A`,
 /// `head -n -5`) fails there, so it never counts as success.
 fn plain_read(name: &str, args: &[&Word]) -> bool {
-    let digits = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !matches!(name, "cat" | "nl" | "head" | "tail") {
+        return false;
+    }
+    // `head` fails on a count of 0; `tail` doesn't.
+    let digits = |t: &str| {
+        !t.is_empty()
+            && t.bytes().all(|b| b.is_ascii_digit())
+            && (name == "tail" || t.bytes().any(|b| b != b'0'))
+    };
     let mut i = 0;
+    let mut operand_seen = false;
     while i < args.len() {
         let (word, text) = (args[i], args[i].text.as_str());
         i += 1;
@@ -261,7 +307,13 @@ fn plain_read(name: &str, args: &[&Word]) -> bool {
             return false;
         }
         if !text.starts_with('-') || text == "-" {
+            operand_seen = true;
             continue;
+        }
+        // macOS's tools take options only before the first operand; a later one
+        // is a missing file, and the command fails.
+        if operand_seen {
+            return false;
         }
         let valid = match name {
             "cat" => text.len() > 1 && text[1..].bytes().all(|b| b"bensuv".contains(&b)),
@@ -662,13 +714,26 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                     chars.next();
                 }
             }
+            // A line continuation joins lines without starting or ending a word.
+            '\\' if chars.peek() == Some(&'\n') => {
+                chars.next();
+            }
             _ => {
+                let starting = word.is_none();
                 let w = word.get_or_insert_with(|| Word {
                     text: String::new(),
                     literal: true,
                     assignment: false,
+                    equals: false,
+                    glob: false,
+                    variable: false,
                 });
                 match c {
+                    '=' if starting => {
+                        w.equals = true;
+                        w.literal = false;
+                        w.text.push(c);
+                    }
                     '\'' => loop {
                         match chars.next()? {
                             '\'' => break,
@@ -684,6 +749,7 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                                     return None;
                                 }
                                 w.literal = false;
+                                w.variable = true;
                             }
                             '\\' => match chars.next()? {
                                 c @ ('$' | '`' | '"' | '\\') => w.text.push(c),
@@ -706,6 +772,7 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                             return None;
                         }
                         w.literal = false;
+                        w.variable = true;
                     }
                     '=' if w.literal
                         && !w.assignment
@@ -715,7 +782,12 @@ fn parse(command: &str) -> Option<Vec<Simple>> {
                         w.assignment = true;
                         w.text.push(c);
                     }
-                    '*' | '?' | '[' | '{' | '}' => {
+                    '*' | '?' | '[' => {
+                        w.literal = false;
+                        w.glob = true;
+                        w.text.push(c);
+                    }
+                    '{' | '}' => {
                         w.literal = false;
                         w.text.push(c);
                     }
@@ -986,6 +1058,165 @@ mod tests {
             reads(&["/w/a", "/w/b"])
         );
         assert!(found("set -e -o bogus; cat a", cwd).is_empty());
+    }
+
+    #[test]
+    fn searches_and_scripts_are_never_certain_success() {
+        let cwd = Some("/w");
+        // They fail on no match or a bad script, so what follows `&&` may not run.
+        assert_eq!(
+            found("rg foo a.rs && sed -n 1,50p b.rs", cwd),
+            vec![(Access::Search, "/w/a.rs".into())]
+        );
+        assert_eq!(
+            found("grep foo a && cat b", cwd),
+            vec![(Access::Search, "/w/a".into())]
+        );
+        assert_eq!(found("sed 's/x/' a && cat b", cwd), reads(&["/w/a"]));
+        assert_eq!(found("awk 1 a && cat b", cwd), reads(&["/w/a"]));
+        assert_eq!(
+            found("set -e; grep foo a; cat b", cwd),
+            vec![(Access::Search, "/w/a".into())]
+        );
+        // Options after an operand are missing files on macOS.
+        assert_eq!(found("head a -n 5 && cat b", cwd), reads(&["/w/a"]));
+        assert_eq!(
+            found("tail a.log -n 20 && cat b", cwd),
+            reads(&["/w/a.log"])
+        );
+        assert_eq!(found("cat a -n && cat b", cwd), reads(&["/w/a"]));
+        // `head` fails on a count of 0; `tail` doesn't.
+        assert_eq!(found("head -n 0 a && cat b", cwd), reads(&["/w/a"]));
+        assert_eq!(found("tail -n 0 a && cat b", cwd), reads(&["/w/a", "/w/b"]));
+    }
+
+    #[test]
+    fn zsh_stops_and_fails_where_bash_would_not() {
+        let cwd = Some("/w");
+        // An unquoted `=word` zsh can't expand stops the whole command string.
+        assert_eq!(found("cat a; echo ===; cat b", cwd), reads(&["/w/a"]));
+        assert!(found("echo ==== && cat b", cwd).is_empty());
+        assert_eq!(
+            found("cat a; echo '==='; cat b", cwd),
+            reads(&["/w/a", "/w/b"])
+        );
+        assert_eq!(
+            found("cat a; echo x=y && cat b", cwd),
+            reads(&["/w/a", "/w/b"])
+        );
+        // A glob that matches nothing fails `echo`.
+        assert!(found("echo *.md && cat b", cwd).is_empty());
+        // `ERR_EXIT` under any spelling, and zsh's `repeat` loop.
+        assert!(found("set -o ERR_EXIT; false; cat b", cwd).is_empty());
+        assert!(found("setopt err_exit; false; cat b", cwd).is_empty());
+        assert!(found("repeat 3 cat a; cat b", cwd).is_empty());
+    }
+
+    #[test]
+    fn a_line_continuation_joins_lines() {
+        let cwd = Some("/w");
+        assert_eq!(found("cat a && \\\n  cat b", cwd), reads(&["/w/a", "/w/b"]));
+        assert_eq!(found("cat a \\\n  && cat b", cwd), reads(&["/w/a", "/w/b"]));
+        assert_eq!(found("cat \\\n  a", cwd), reads(&["/w/a"]));
+        assert_eq!(found("cat sr\\\nc/a", cwd), reads(&["/w/src/a"]));
+    }
+
+    /// Generated command chains, run by the real bash and zsh with tracing: every
+    /// file the parser credits must belong to a command that ran in both shells.
+    #[test]
+    fn claims_match_what_bash_and_zsh_actually_ran() {
+        let shells = ["/bin/bash", "/bin/zsh"];
+        if !shells.iter().all(|s| Path::new(s).exists()) {
+            return;
+        }
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        for k in 0..8 {
+            std::fs::write(root.join(format!("f{k}")), "alpha\nbeta\n").unwrap();
+        }
+        // `{k}` is replaced by a file number unique within the chain.
+        let atoms = [
+            "cat f{k}",
+            "cat -n f{k}",
+            "head -n 1 f{k}",
+            "tail -n +2 f{k}",
+            "nl -ba f{k}",
+            "sed -n 1p f{k}",
+            "grep -q alpha f{k}",
+            "grep zzz f{k}",
+            "rg -q zzz f{k}",
+            "cat m{k}",
+            "false",
+            "true",
+            "echo x",
+            "echo ===",
+            "echo *.nomatch",
+            "exit 0",
+            "set -e",
+            "{ cat f{k}; }",
+            "if true; then cat f{k}; fi",
+            "cat f{k} | head -1",
+            "awk 'NR==1' f{k}",
+            "cat f{k} *.nomatch",
+            "set -u",
+            "echo $NOPE",
+            "cat \"$NOPE\" f{k}",
+            "head -n 0 f{k}",
+            "cat f{k} -n",
+            "cat f{k} \\\n f{k}",
+        ];
+        let joiners = [" && ", " || ", "; ", "\n", " &&\n", " | ", " & "];
+        let mut seed: u64 = 0x5eed;
+        let mut next = |n: usize| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            ((seed >> 33) as usize) % n
+        };
+        let mut claimed_total = 0;
+        for _ in 0..300 {
+            let mut command = String::new();
+            for k in 0..2 + next(4) {
+                if k > 0 {
+                    command.push_str(joiners[next(joiners.len())]);
+                }
+                command.push_str(&atoms[next(atoms.len())].replace("{k}", &k.to_string()));
+            }
+            let claims: Vec<String> = paths(&command, Some(&root), &kind)
+                .into_iter()
+                .filter(|(_, p)| p.exists())
+                .map(|(_, p)| p.file_name().unwrap().to_string_lossy().into_owned())
+                .collect();
+            claimed_total += claims.len();
+            for shell in shells {
+                // No startup files: only the command's own behaviour is compared.
+                let quiet = if shell.ends_with("zsh") {
+                    "-f"
+                } else {
+                    "--norc"
+                };
+                let output = std::process::Command::new(shell)
+                    .args([quiet, "-x", "-c", &command])
+                    .current_dir(&root)
+                    .env("PS4", "+ ")
+                    .env_remove("BASH_ENV")
+                    .env_remove("ENV")
+                    .stdin(std::process::Stdio::null())
+                    .output()
+                    .unwrap();
+                let trace = String::from_utf8_lossy(&output.stderr);
+                for file in &claims {
+                    assert!(
+                        trace
+                            .lines()
+                            .any(|l| l.starts_with('+') && l.split_whitespace().any(|w| w == file)),
+                        "{shell} never ran the command reading {file}:\n{command}\n{trace}"
+                    );
+                }
+            }
+        }
+        // The chains do credit files: the check isn't vacuous.
+        assert!(claimed_total > 100, "{claimed_total}");
     }
 
     #[test]

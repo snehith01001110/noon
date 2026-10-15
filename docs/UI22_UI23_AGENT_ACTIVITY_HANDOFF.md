@@ -196,6 +196,40 @@ The minor notes covered:
   Codex live suite 15, plus the skip; the runtime suite 57; the real Codex
   check, 10 of 10.
 
+**Round 3 (confirmation of `3cd9058`): FAIL.** Round 2's line-break and
+compound-command findings were confirmed resolved. Two majors remained:
+- **A regression:** `plain_read` accepted any command name when there were no
+  options, so `rg foo a.rs && sed -n 1,50p b.rs` credited `b.rs`.
+- **Late options:** an option after a file (`head a -n 5`) fails on macOS.
+
+The minor notes covered zsh `=word` and unmatched globs, `ERR_EXIT` and
+`repeat`, `head -n 0`, and a line continuation that made an empty word.
+
+**Repairs:**
+- **`plain_read`:** it now checks the command name first, takes options only
+  before the first file, and refuses a `head` count of 0.
+- **`Word`:** it gains the flags `equals`, `glob` and `variable`.
+- **zsh and `set -u`:** an unquoted `=word` stops the count. A glob stops it
+  at any command but a known reader, and makes a reader count nothing, since
+  in zsh it may not run at all. Under `set -u`, a variable stops it.
+  `ERR_EXIT` is matched in any spelling; `setopt` counts as possibly
+  `ERR_EXIT` and `nounset`, and `repeat` is a loop.
+- **Line continuations:** a continuation never starts a word.
+- **A new differential test,** `claims_match_what_bash_and_zsh_actually_ran`:
+  - it builds 300 seeded chains of 2 to 5 parts, from 28 kinds of part and
+    7 joiners;
+  - it runs each in `bash --norc -x` and `zsh -f -x`;
+  - it requires every credited file to appear in both traces.
+- **What the test found and checked:**
+  - on its first run, it found the zsh rule that an unmatched glob at a
+    builtin stops the whole string;
+  - with the reader-name check or the glob skip removed, it fails;
+  - with the line-continuation rule removed, it passes, because the
+    empty-command check then counts nothing.
+- **Rerun** (`build/UI23/r3/`, Rust and docs only): Rust 355 + 1, with Clippy
+  and fmt clean; the Codex live suite 15, plus the skip; the runtime suite 57;
+  the real Codex check, 10 of 10.
+
 ## Not done
 
 - **Visual acceptance:** user-owned; see the checklist.

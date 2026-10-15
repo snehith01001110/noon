@@ -35,13 +35,29 @@ searched (`grep`, `rg`). This is
     or `source`, onward;
   - after `&&`, or `;` under `set -e`, only when everything before it
     certainly succeeded. Atlas knows that only for a whole pipeline run in this
-    shell with no redirection: a `cd` into an existing folder, `true`, `:`,
-    `echo`, `pwd`, valid `set` options, and `cat`/`nl`/`head`/`tail` of
-    existing files with option forms macOS accepts. A GNU-only option, such as
-    `head -n -5`, fails on macOS.
+    shell with no redirection:
+    - a `cd` into an existing folder;
+    - `true`, `:` or `echo` with literal arguments, and `pwd`;
+    - valid `set` options;
+    - `cat`/`nl`/`head`/`tail` of existing files, with option forms macOS
+      accepts, before the first file. A GNU-only option such as `head -n -5`,
+      an option after a file, and `head -n 0` all fail on macOS.
+
+    A search or script (`grep`, `rg`, `sed`, `awk`) can fail, so it never
+    counts as succeeded.
+  - **zsh**, the macOS default shell, stops at more:
+    - a glob that matches nothing stops the whole command at a builtin, and
+      keeps any other command from running, so a command with a glob counts
+      nothing;
+    - an unquoted `=word` stops the whole command;
+    - `ERR_EXIT` may be spelled any way.
+
+    Under `set -u`, a variable stops the count.
 
   A line break after `&&` or `||` continues the command, as in the shell. A
-  command Claude reports as failed counts nothing. A command that ran but
+  command Claude reports as failed counts nothing. A differential test runs
+  generated command chains in the real bash and zsh and checks that every
+  credited file belongs to a command that ran. A command that ran but
   failed before reading (a bad `sed` script) still counts.
 - A relative path resolves from the directory the hook reports. In a command
   with any `cd`, `pushd` or `popd`, it counts only after a `cd` to an absolute
