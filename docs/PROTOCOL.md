@@ -7,7 +7,7 @@ Launch `atlas-runtime serve --data-dir /absolute/private/directory`. Only one ow
 {"version":1,"id":"request-uuid","result":{"protocol_version":1}}
 ```
 
-Failures have `error: {"code":"operation_failed","message":"..."}` instead of a result. Unknown protocol versions and methods are rejected. Malformed JSON receives an error with an empty ID; oversized/truncated frames close the connection and trigger cleanup. The app treats an unexpected disconnect or deadline as a failure and retains local data.
+Failures have `error: {"code":"operation_failed","message":"..."}` instead of a result. Code `busy` means the request was refused before doing anything (for example both repository inspection slots were in use) and may be repeated. Unknown protocol versions and methods are rejected. Malformed JSON receives an error with an empty ID; oversized/truncated frames close the connection and trigger cleanup. The app treats an unexpected disconnect or deadline as a failure and retains local data.
 
 Removed retained projects reject `draft.save` and `session.start` until explicitly re-added. `project.remove` is presentation/registration removal, not filesystem cleanup. Existing archived session records remain in snapshots for ownership/history; the app excludes them from chat, search and attention presentation.
 
@@ -739,7 +739,9 @@ against the cleaned HEAD (hooks disabled) when that ref still names it, it is
 a direct ref, the HEAD is an ancestor of the target today and no worktree has
 it checked out. Otherwise the branch is kept and the reason recorded. The
 outcome is `Completed {RemovedAll {removed_file_bytes,branch_retained}}`; the
-result adds `branch_deleted`. An interrupted Forgetting has status `finishing`
+result adds `branch_deleted`. A completed version 1 cleanup has status
+`files_removed` (its registration and branch remain). An interrupted
+Forgetting has status `finishing`
 and finishes on an explicit commit with the original request; it never deletes
 files. Version 1 requests keep the R1 behavior exactly.
 
@@ -755,23 +757,27 @@ When the cleaned task's project was removed and no Atlas workspace remains
 registered (`atlas-iso` state lists no worktree or lease and holds only
 `state.json`/`state.lock`), the runtime removes `<common>/atlas-iso` and
 `<common>/atlas-operation.lock` under the lock (CL3). `project.remove` does the
-same when nothing is registered. Waiters on the removed lock fail its identity
+same when nothing is registered. Neither runs while any task of the project has
+a cleanup journal that hasn't completed; retrying an interrupted Forgetting
+recreates the lock if it is gone. Waiters on the removed lock fail its identity
 check; a later Atlas recreates both.
 
 ## Task deletion and erasing Atlas's data (CL5, CL6)
 
 `session.delete {id}` (capability `session_delete_v1`) deletes a stopped task's
-record, events, output, activity, merge history and per-task metadata for
-good, only after a full-trace cleanup completed (`RemovedAll`) and with no
+record, events, output, activity, merge history, per-task metadata and the
+draft it was started from (unless another task uses it) for good, only after a full-trace cleanup completed (`RemovedAll`) and with no
 runner, merge or workspace operation in progress. A removed project whose last
 task it was leaves the database too.
 
 `atlas.erase {}` (capability `atlas_erase_v1`) is the runtime step of Remove
-All Atlas Data. With anything running it errors. If any task's workspace is not
-fully cleaned up (and was created), it returns `{erased:false, blocking:[{id,
-title}]}` and changes nothing. Otherwise it removes `atlas-iso` and the
+All Atlas Data. With anything running it errors. `{check:true}` only returns
+`{pending:[{id,title,folder_missing}]}`: every task whose workspace was
+created and isn't fully cleaned up. Otherwise, if any task is pending, it
+returns `{erased:false, blocking:[…]}` and changes nothing. Otherwise it removes `atlas-iso` and the
 operation lock from every registered project's `.git` where nothing is
-registered and returns `{erased:true, repositories_kept:[{path,reason}]}`. The
+registered and returns `{erased:true, repositories_kept:[{path,reason}]}`
+(including a repository another Atlas still has workspaces in). The
 app then shuts the runtime down, deletes its data folder and preferences, and
 quits.
 

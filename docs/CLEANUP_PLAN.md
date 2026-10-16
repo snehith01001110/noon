@@ -265,13 +265,13 @@ Implemented on the task branch, one light fresh review per ticket; see
 | Ticket | Commit | Result |
 | --- | --- | --- |
 | CL0 | `357e1cc`, `4b4ae0b` | Review PASS after a test-name repair. 20 leaked folders swept on this Mac by the first test runtime; live ones kept. |
-| CL1 | `265b410`, `fa5142a` | Review FAIL (own branch as target could delete unmerged work; >2,300 tracked files ran out of time), both repaired; confirmation pending. |
-| CL2 | `06fb113` | Batch window, sizes, Check Older Tasks. |
-| CL3 | `6f0501a` | Offers on remove; `atlas-iso`/lock leave `.git` when no workspace is left. |
-| CL4 | `c2d3d49` | Removed projects' maps deleted; startup sweep. |
-| CL5 | `9ba1705` | `session.delete` after full cleanup. |
-| CL6 | `9ba1705` | Atlas → Remove All Atlas Data…, runtime `atlas.erase`. |
-| CL7 | this commit | Guide (Uninstalling Atlas), checklist, ISO, README, PROTOCOL. |
+| CL1 | `265b410`, `fa5142a` | Review FAIL (own branch as target could delete unmerged work; >2,300 tracked files ran out of time); repaired; confirmation PASS. |
+| CL2 | `06fb113`, `1e1fc6e` | Review FAIL (confirmation not bound to what it showed; an interrupted-before-deletion cleanup treated as file-less; checks outliving the window); repaired; confirmation PASS. |
+| CL3 | `6f0501a`, `a2ca7d6` | Review FAIL (a sibling cleanup could strand an interrupted one by removing its lock; offers didn't list ignored files or ask for closed editors); repaired; confirmation PASS. |
+| CL4 | `c2d3d49`, `73d09db` | Review PASS; its minor notes applied. |
+| CL5 | `9ba1705`, `1e1fc6e` | Review FAIL (draft left behind); repaired; confirmation PASS. |
+| CL6 | `9ba1705`, `1e1fc6e` | Review FAIL (app and runtime disagreed on what blocks erasing); check-only erase added; confirmation PASS. Limit: a workspace folder deleted by hand keeps blocking erase. |
+| CL7 | `061afd3` and the closing docs commit | Guide (Uninstalling Atlas), checklist, ISO, README, PROTOCOL. Link and diff checks only. |
 
 Found during implementation, outside the app: about 80
 `~/Library/Preferences/dev.thenoonlight.atlas.<fixture>.plist` files and 17
