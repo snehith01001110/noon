@@ -3,8 +3,8 @@
 The resume point: release scope, current state, what's next and what waits on
 the user. [AGENTS.md](../AGENTS.md) has the working rules. Keep this file
 short. Finished work goes in a commit message, not here; `git log` is the
-history. Older handoffs, reviews and logs were removed on October 16, 2026 and
-remain in git history (before `docs/cleanup`).
+history. Older handoffs, reviews and logs were removed on October 16, 2026
+(`fe706e8`); read them with `git show fe706e8^:docs/<file>`.
 
 ## Release scope (settled with the user)
 
