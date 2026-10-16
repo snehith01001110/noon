@@ -67,6 +67,14 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **Not done / limits:** a workspace folder deleted by hand (outside
     Atlas) can't be cleaned and keeps blocking Remove All Atlas Data. RC1
     predates this work.
+  - **Pre-existing flakes seen while verifying (not caused by this work):**
+    - `test_workspace_cleanup_preview.py`
+      `test_significant_source_path_whitespace…`: several previews take
+      6–12.5 s on this Mac against the test client's 12 s limit, with
+      `main`'s runtime too, so it fails intermittently.
+    - Terminal `controlsRacingAnObservedExitReconcileWithoutGlobalErrors`
+      fails 4 of 5 filtered runs against `main`'s runtime after the terminal
+      panel change (`93dbf4d`); the full Terminal suite passes 2 of 3.
   - **User-owned (pending):** the checklist's "Workspace Cleanup", then
     cleaning up this Mac's stopped workspaces from the app. Two tigermonkey
     workspaces hold real work (`2d8221f5` unmerged commit, `2ea34982`
