@@ -32,8 +32,9 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **IS1 (by the Atlas agent, checked here):** ISO `cargo test --workspace`
     296 pass (4 ignored), clippy `-D warnings` and fmt clean. Its source
     differs from the vendored copy only by the planned renames
-    (`create_atlas` → `create_owned`), feature gates and three reworded
-    messages that nothing in Atlas matches. Pushed `owned-worktrees-0.2.0`
+    (`create_atlas` → `create_owned`), feature gates and about 13 reworded
+    error messages that nothing in Atlas matches; some can surface as
+    runtime errors (for example "Owned worktree branch already exists…"). Pushed `owned-worktrees-0.2.0`
     and tag `v0.2.0` to github.com/snehith01001110/ISO-Framework.
   - **IS2:** `Runtime/Cargo.toml` pins
     `rev = "f93cdd16939094baab5fb91669ce5744b4adc26d"` with default features
@@ -43,10 +44,13 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     (iso-code 0.2.0). The agent's uncommitted attempt pointed at a local path
     and was redone; its docs were kept.
   - **Model check:** Opus 5.5 (session metadata), effort not reported. No tag.
-  - **Checks:** Rust 366 (`--locked`), clippy, fmt, `cargo build --locked
-    --offline`; runtime 58, ownership 15, reconciliation 47, adoption 58,
+  - **Checks:** Rust 365 + 1 before the merge with main and 368 + 1 after
+    (`--locked --offline`), clippy, fmt; runtime 58, ownership 15, reconciliation 47, adoption 58,
     incomplete 39, cleanup preview 29, commit 8, full 15, integration 41,
-    operation lock 2 (skips as before). Logs: `build/IS2/logs/`.
+    operation lock 2 (skips as before), run before the merge with main;
+    the Debug build and codesign after it. Logs: `build/IS2/logs/`.
+  - **Review:** one fresh light review: PASS (`build/IS2/review.md`). A
+    first build on a new machine fetches iso-code from GitHub.
   - **Waiting on the user:** merge ISO's `owned-worktrees-0.2.0` into ISO's
     `main` (merge commit or fast-forward, not squash), so the pinned commit
     stays reachable if the branch is ever deleted.
