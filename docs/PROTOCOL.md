@@ -2085,8 +2085,12 @@ through PBXGroups, so without this their targets owned nothing.
   the root, and `.xcodeproj` or `.xcworkspace` segments, give no folder.
 - **Ambiguity:** a folder that another target of the same project also
   compiles from (test bundles included), or that holds, equals or lies in any
-  target's synchronized folder, belongs to no target. Test bundles and other
-  non-system targets never take folders, so their folders keep their own cards.
+  target's synchronized folder, belongs to no target. A localized file (a
+  `PBXVariantGroup`, which has no path of its own) counts in the folders of its
+  variants' files. Test bundles and other non-system targets never take
+  Sources-phase folders (they keep their synchronized ones), so their folders
+  keep their own cards. The rule is per project: two projects may each claim
+  a folder (the owner rule then picks the smallest ID).
 - **Bounds:** 500,000 steps per project. Past them, targets keep only their
   synchronized folders and the project gets an `analysis_budget` note. Nothing
   is derived when the project sets its own directory (`projectDirPath` or

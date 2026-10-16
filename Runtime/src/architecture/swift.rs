@@ -648,7 +648,19 @@ impl Project {
                     let Some(reference) = self.object(file_id)["fileRef"].as_str() else {
                         continue;
                     };
-                    if let Some(Some(file)) = self.locations.get(reference) {
+                    let object = self.object(reference);
+                    if object["isa"] == "PBXVariantGroup" {
+                        // A localized file has no path of its own (its location is its
+                        // group's folder): its variants' files say where it is.
+                        for child in Self::unique(&object["children"]) {
+                            if !charge() {
+                                return None;
+                            }
+                            if let Some(Some(file)) = self.locations.get(child) {
+                                folders.extend(self.top_folder(file));
+                            }
+                        }
+                    } else if let Some(Some(file)) = self.locations.get(reference) {
                         folders.extend(self.top_folder(file));
                     }
                 }
@@ -880,19 +892,8 @@ impl Xcode {
                     .collect::<BTreeSet<_>>()
                     .into_iter()
                     .collect();
-                if paths.len() > MAX_OWNED_PATHS {
-                    b.note_about(
-                        "xcode",
-                        "owned_paths_truncated",
-                        format!(
-                            "{} folders of this target are owned by an enclosing group or the repository instead.",
-                            paths.len() - MAX_OWNED_PATHS
-                        ),
-                        Some(&project.path),
-                        &xcode_target(&project.path, target_id),
-                    );
-                    paths.truncate(MAX_OWNED_PATHS);
-                }
+                let truncated = paths.len().saturating_sub(MAX_OWNED_PATHS);
+                paths.truncate(MAX_OWNED_PATHS);
                 let owned: Vec<String> = paths.iter().map(|path| encode_path(path)).collect();
                 let unresolved =
                     (kind == EntityKind::BuildStep).then_some("scripted_build_unresolved");
@@ -913,6 +914,18 @@ impl Xcode {
                     unresolved,
                 ) {
                     b.occurrence(&id, &context);
+                    // The note names the entity, so only once it was accepted.
+                    if truncated > 0 {
+                        b.note_about(
+                            "xcode",
+                            "owned_paths_truncated",
+                            format!(
+                                "{truncated} folders of this target are owned by an enclosing group or the repository instead."
+                            ),
+                            Some(&project.path),
+                            &id,
+                        );
+                    }
                 }
             }
         }
@@ -1259,6 +1272,61 @@ mod classic_tests {
         assert!(owned.values().flatten().all(|p| !p.contains(".xcodeproj")));
         assert!(!notes.contains(&"analysis_budget".to_string()));
     }
+
+    #[test]
+    fn a_localized_file_two_targets_compile_makes_its_folder_ambiguous() {
+        // Widget compiles `Widget/W.swift` and the localized `Intents.intentdefinition`
+        // in `App/` (a variant group without a path of its own), as App does.
+        let inventory = inventory(b"Demo.xcodeproj/project.pbxproj", LOCALIZED);
+        let mut b = Builder::new(
+            &inventory,
+            super::super::packages::Budget {
+                entities: 40_000,
+                relations: 80_000,
+                bytes: 32 * 1024 * 1024,
+            },
+        );
+        Xcode::read(&mut b).targets(&mut b);
+        let owned = |name: &str| {
+            b.out
+                .entities
+                .iter()
+                .find(|e| e.adapter == "xcode" && e.name == name)
+                .unwrap()
+                .owned_paths
+                .clone()
+        };
+        assert!(owned("App").is_empty(), "{:?}", owned("App"));
+        assert_eq!(owned("Widget"), [encode_path(b"Widget")]);
+    }
+
+    const LOCALIZED: &str = r#"// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		DD0000000000000000000001 = {isa = PBXGroup; children = (DD0000000000000000000002, DD0000000000000000000003); sourceTree = "<group>"; };
+		DD0000000000000000000002 = {isa = PBXGroup; children = (DD0000000000000000000011, DD0000000000000000000012); path = App; sourceTree = "<group>"; };
+		DD0000000000000000000003 = {isa = PBXGroup; children = (DD0000000000000000000013); path = Widget; sourceTree = "<group>"; };
+		DD0000000000000000000011 = {isa = PBXFileReference; path = A.swift; sourceTree = "<group>"; };
+		DD0000000000000000000012 = {isa = PBXVariantGroup; children = (DD0000000000000000000014); name = Intents.intentdefinition; sourceTree = "<group>"; };
+		DD0000000000000000000014 = {isa = PBXFileReference; name = Base; path = Base.lproj/Intents.intentdefinition; sourceTree = "<group>"; };
+		DD0000000000000000000013 = {isa = PBXFileReference; path = W.swift; sourceTree = "<group>"; };
+		DD0000000000000000000021 = {isa = PBXBuildFile; fileRef = DD0000000000000000000011; };
+		DD0000000000000000000022 = {isa = PBXBuildFile; fileRef = DD0000000000000000000012; };
+		DD0000000000000000000023 = {isa = PBXBuildFile; fileRef = DD0000000000000000000013; };
+		DD0000000000000000000024 = {isa = PBXBuildFile; fileRef = DD0000000000000000000012; };
+		DD0000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DD0000000000000000000021, DD0000000000000000000022); runOnlyForDeploymentPostprocessing = 0; };
+		DD0000000000000000000032 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (DD0000000000000000000023, DD0000000000000000000024); runOnlyForDeploymentPostprocessing = 0; };
+		DD0000000000000000000041 = {isa = PBXNativeTarget; buildPhases = (DD0000000000000000000031); name = App; productName = App; productType = "com.apple.product-type.application"; };
+		DD0000000000000000000042 = {isa = PBXNativeTarget; buildPhases = (DD0000000000000000000032); name = Widget; productName = Widget; productType = "com.apple.product-type.framework"; };
+		DD0000000000000000000051 = {isa = PBXProject; mainGroup = DD0000000000000000000001; projectDirPath = ""; projectRoot = ""; targets = (DD0000000000000000000041, DD0000000000000000000042); };
+	};
+	rootObject = DD0000000000000000000051;
+}
+"#;
 
     #[test]
     fn past_the_budget_a_target_keeps_only_its_synchronized_folders() {
