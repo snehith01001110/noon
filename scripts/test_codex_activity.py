@@ -107,7 +107,14 @@ exec python3 BODY \"$0\" \"$@\"
         self.fail('hook fixture did not acknowledge: ' + name)
 
     def events(self):
-        return self.client.call('activity.read')['events']
+        # Every page: workspace writes (AM4) share the journal.
+        records, cursor = [], None
+        while True:
+            page = self.client.call('activity.read', {'cursor': cursor})
+            records.extend(page['events'])
+            if not page['has_more']:
+                return records
+            cursor = page['next_cursor']
 
     def test_literal_launch_trust_configuration_and_idempotency(self):
         session, args = self.start_codex()
@@ -217,7 +224,7 @@ exec python3 BODY \"$0\" \"$@\"
             self.emit(session, 'PermissionRequest', tool_name='Bash', **fields)
         self.assertEqual(self.state(session['id'])['agent_state'], 'connecting')
         self.assertFalse(any(e['kind']=='approval_requested' for e in self.events() if e.get('session_id')==session['id']))
-        self.assertEqual([e['value'] for e in self.events() if e['kind']=='observer_gap'], ['unreadable_event'])
+        self.assertEqual([e['value'] for e in self.events() if e['kind']=='observer_gap' and e['source']=='codex_hooks'], ['unreadable_event'])
 
     def test_live_shell_retains_unsent_input_pid_identity_and_marker_across_inspection(self):
         shell, _ = self.launch('marker=second-live-shell; printf "SECOND_PID:%s\\n" "$$"; while IFS= read -r line; do printf "SECOND:%s:%s:%s\\n" "$$" "$marker" "$line"; done')
@@ -286,7 +293,7 @@ exec python3 BODY \"$0\" \"$@\"
         self.assertEqual(self.state(session['id'])['agent_state'], 'working')
         self.emit(session, 'Stop')
         self.wait_agent(session, 'review')
-        self.assertFalse(any(e['kind']=='observer_gap' for e in self.events()))
+        self.assertFalse(any(e['kind']=='observer_gap' and e['source']=='codex_hooks' for e in self.events()))
         self.assertIn(('tool_finished','mcp__browser__screenshot'), [(e['kind'], e['value']) for e in self.events()])
 
     def test_an_unreadable_stop_does_not_leave_the_task_working(self):
@@ -295,7 +302,7 @@ exec python3 BODY \"$0\" \"$@\"
         self.emit(session, 'Stop', turn_id=123)
         state = self.wait_agent(session, 'connecting')
         self.assertTrue(state['attention'])
-        gaps = [e for e in self.events() if e['kind']=='observer_gap']
+        gaps = [e for e in self.events() if e['kind']=='observer_gap' and e['source']=='codex_hooks']
         self.assertEqual([e['value'] for e in gaps], ['unreadable_event'])
         # The rest of that turn isn't followed; the next prompt resumes observation.
         self.emit(session, 'PreToolUse', tool_name='Bash', tool_use_id='late')
@@ -557,7 +564,7 @@ exec python3 BODY \"$0\" \"$@\"
             self.assertTrue(self.wait_agent(session, 'approval')['attention'])
             self.emit(session, 'Stop', turn_id=turn)
             self.wait_agent(session, 'review')
-        gaps = [e for e in self.events() if e['kind']=='observer_gap']
+        gaps = [e for e in self.events() if e['kind']=='observer_gap' and e['source']=='codex_hooks']
         self.assertEqual([e['value'] for e in gaps], ['correlation_conflict'])
         self.emit(session, 'UserPromptSubmit', turn_id='recovered')
         for call in ['unrelated','approved']:

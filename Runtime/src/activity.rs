@@ -128,6 +128,11 @@ fn validate(event: &Observation) -> Result<()> {
         (source @ ("git_status" | "git_trace2"), kind) => {
             crate::git_activity::valid(source, kind, &event.value)
         }
+        // Any program's writes in the workspace, for every integration (AM4).
+        (crate::workspace_watch::SOURCE, kind) => {
+            crate::workspace_watch::valid(kind, &event.value)
+                && (kind == "edit") == event.file_id.is_some()
+        }
         _ => false,
     };
     if !valid || event.at < 0 {
@@ -375,6 +380,43 @@ mod tests {
             .is_err());
         }
         assert_eq!(db.session("s").unwrap().state, "preparing");
+    }
+    #[test]
+    fn workspace_writes_are_valid_for_any_integration_and_nothing_else() {
+        let (_dir, db, mut session) = fixture();
+        let file = Some(base64::engine::general_purpose::STANDARD.encode(b"README.md"));
+        let write = |kind: &str, value: &str, file_id: Option<String>| Observation {
+            source: "workspace_watch".into(),
+            kind: kind.into(),
+            value: value.into(),
+            file_id,
+            ..observation()
+        };
+        for integration in [None, Some("claude_hooks"), Some("codex_terminal")] {
+            session.integration = integration.map(str::to_owned);
+            db.save_session(&session).unwrap();
+            let tx = db.0.unchecked_transaction().unwrap();
+            append(&tx, &write("edit", "write", file.clone())).unwrap();
+            append(&tx, &write("observer_state", "available", None)).unwrap();
+            append(&tx, &write("observer_gap", "tracking_limit", None)).unwrap();
+            append(&tx, &write("observer_gap", "queue_pressure", None)).unwrap();
+            tx.commit().unwrap();
+        }
+        let tx = db.0.unchecked_transaction().unwrap();
+        for bad in [
+            write("read", "write", file.clone()),
+            write("search", "write", file.clone()),
+            write("edit", "read", file.clone()),
+            write("edit", "write", None),
+            write("observer_state", "available", file.clone()),
+            write("observer_gap", "packet_limit", None),
+            Observation {
+                actor_id: Some("agent".into()),
+                ..write("edit", "write", file.clone())
+            },
+        ] {
+            assert!(append(&tx, &bad).is_err(), "{bad:?}");
+        }
     }
     #[test]
     fn provider_source_and_stored_payload_must_match_the_owning_session() {

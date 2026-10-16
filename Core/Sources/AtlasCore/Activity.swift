@@ -52,6 +52,10 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
         case ("git_status", "observer_state"): valid = ["available", "unavailable"].contains(value)
         case ("git_trace2", "observer_state"): valid = ["enabled", "preserved_target", "unavailable"].contains(value)
         case ("git_status", "observer_gap"), ("git_trace2", "observer_gap"): valid = ["tracking_limit", "queue_pressure", "packet_limit"].contains(value)
+        // Any program's writes in the workspace, for every integration (AM4).
+        case ("workspace_watch", "edit"): valid = value == "write" && fileID != nil
+        case ("workspace_watch", "observer_state"): valid = ["available", "unavailable"].contains(value)
+        case ("workspace_watch", "observer_gap"): valid = ["tracking_limit", "queue_pressure"].contains(value)
         default: valid = false
         }
         guard valid else { throw RuntimeFailure("Unsupported activity source or kind") }

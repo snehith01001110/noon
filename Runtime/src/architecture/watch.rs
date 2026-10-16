@@ -104,9 +104,9 @@ impl Shared {
 }
 
 /// Where hints come from: the worktree, the common Git directory, and a linked
-/// worktree's own Git directory.
+/// worktree's own Git directory. Shared with the workspace write watcher (AM4).
 #[derive(Clone)]
-struct Places {
+pub(crate) struct Places {
     root: PathBuf,
     common: PathBuf,
     own: Option<PathBuf>,
@@ -125,7 +125,7 @@ impl Places {
         Some(text.strip_prefix(b"ref: ")?.trim_ascii().to_vec())
     }
 
-    fn new(root: &Path, common: &Path) -> Places {
+    pub(crate) fn new(root: &Path, common: &Path) -> Places {
         Places {
             root: root.to_path_buf(),
             common: common.to_path_buf(),
@@ -140,7 +140,7 @@ pub struct Watch {
 }
 
 /// Whether one of `raw`'s parent directories is in `set`.
-fn below_any(set: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
+pub(crate) fn below_any(set: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
     !set.is_empty()
         && raw
             .iter()
@@ -148,13 +148,13 @@ fn below_any(set: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
             .any(|(i, b)| *b == b'/' && set.contains(&raw[..i]))
 }
 
-fn under_ignored(ignored: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
+pub(crate) fn under_ignored(ignored: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
     below_any(ignored, raw) || ignored.contains(raw)
 }
 
 /// The nested repository `raw` is inside (a parent directory holding `.git`),
 /// memoizing both answers per batch.
-fn nested_root(
+pub(crate) fn nested_root(
     root: &Path,
     raw: &[u8],
     nested: &mut BTreeSet<Vec<u8>>,
@@ -181,11 +181,11 @@ fn nested_root(
     false
 }
 
-fn under(directory: &[u8], path: &[u8]) -> bool {
+pub(crate) fn under(directory: &[u8], path: &[u8]) -> bool {
     path.starts_with(directory) && path.get(directory.len()) == Some(&b'/')
 }
 
-fn file_name(raw: &[u8]) -> &[u8] {
+pub(crate) fn file_name(raw: &[u8]) -> &[u8] {
     raw.rsplit(|b| *b == b'/').next().unwrap_or(raw)
 }
 
@@ -276,7 +276,7 @@ fn observe(shared: &Shared, places: &Places, result: notify::Result<Event>) {
 
 /// `paths` and their parent directories, shallowest first, within the query
 /// budget. Paths left out are returned separately (they count as changes).
-fn query(paths: &BTreeSet<Vec<u8>>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+pub(crate) fn query(paths: &BTreeSet<Vec<u8>>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let mut wanted = BTreeSet::new();
     for path in paths {
         for (i, b) in path.iter().enumerate() {
@@ -303,17 +303,17 @@ fn query(paths: &BTreeSet<Vec<u8>>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     (asked, rest)
 }
 
-type Classified = (BTreeSet<Vec<u8>>, Vec<Vec<u8>>);
+pub(crate) type Classified = (BTreeSet<Vec<u8>>, Vec<Vec<u8>>);
 
 /// The ignored paths among `asked`, and the ignored directories that hold no
 /// tracked file (only those are learned: a force-added file inside an ignored
-/// directory is in the inventory).
-fn classify(places: &Places, asked: &[Vec<u8>]) -> anyhow::Result<Classified> {
-    let git = super::inventory::reader(
-        &places.root,
-        &places.common,
-        Instant::now() + CLASSIFY_DEADLINE,
-    )?;
+/// directory is in the inventory). Git gets `deadline` for the whole answer.
+pub(crate) fn classify(
+    places: &Places,
+    asked: &[Vec<u8>],
+    deadline: Duration,
+) -> anyhow::Result<Classified> {
+    let git = super::inventory::reader(&places.root, &places.common, Instant::now() + deadline)?;
     let input = asked
         .iter()
         .flat_map(|p| p.iter().copied().chain([0]))
@@ -421,7 +421,7 @@ fn classifier(shared: Arc<Shared>, places: Places) {
         let result = if asked.is_empty() {
             Ok((BTreeSet::new(), vec![]))
         } else {
-            classify(&places, &asked)
+            classify(&places, &asked, CLASSIFY_DEADLINE)
         };
         let mut state = shared.lock();
         state.classifying = false;

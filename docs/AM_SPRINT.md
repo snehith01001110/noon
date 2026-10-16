@@ -273,135 +273,20 @@ cards before → after: atlas 306 → 341, wikipedia-ios 0 → 73 (its `Wikipedi
 is compiled by several targets, so it stays a folder), firefox-ios 131 → 565,
 ios-oss 0 → 482, flutter-samples 47 → 770 (`build/AM3/before`, `after`).
 
-### AM4 — Provider-independent workspace write watcher (runtime and validators)
+### AM4 — Provider-independent workspace write watcher: done
 
-**Result:** while a task's agent runs, every write to an existing regular
-file inside its workspace (by any program: Claude's `sed -i`, Codex's
-`apply_patch`, Gemini CLI, OpenCode, a custom command, a formatter) produces
-an activity observation `workspace_watch / edit / write` with the file's
-`file_id`, within about 250 ms, coalesced per file per window, rate-capped,
-with gaps and availability reported like the Git observers, for every
-integration (null, `claude_hooks`, `codex_hooks`, `codex_terminal`). The Core
-validator accepts the new source so the app's activity feed never stalls;
-the inspector labels it "Workspace".
-
-**Design:**
-
-- Vocabulary (`Runtime/src/activity.rs` `validate` 97-157 and
-  `Core/Sources/AtlasCore/Activity.swift:32-56`, same change):
-  `("workspace_watch", "edit")` value `write` with `file_id`;
-  `("workspace_watch", "observer_state")` `available|unavailable`;
-  `("workspace_watch", "observer_gap")` `tracking_limit|queue_pressure`.
-  `validate_owner` unchanged (valid for any integration); `actor_id`/`call_id`
-  stay rejected for non-hook sources.
-- New module `Runtime/src/workspace_watch.rs` (`mod workspace_watch;` in
-  `main.rs`), `pub struct Watcher`, created in `supervisor::run_owned` right
-  after `git_observer` (`supervisor.rs:277-283`) from the canonical
-  `session.workspace` (a non-symlink directory) and `git_common_dir`; failure
-  → one `observer_state=unavailable`; success → `observer_state=available`
-  first. Polled beside the Git observer only while `stopping.is_none() &&
-  exit_code.is_none()` (461-467), at most once per 50 ms, at most 16 events
-  per poll (the `git_activity.rs:652-688` pattern).
-- Native watcher: `notify::recommended_watcher` (FSEvents) recursive on the
-  workspace. Callback (mirror `watch.rs:192-275`): `Err` → failed;
-  `need_rescan()` → lost; drop `Access`, `Modify(Metadata)`, `Remove`, `Other`;
-  keep `Create`, `Modify(Data|Name|Any)`, `Any`. Per path: skip empty, `.git`,
-  `.git/…`, learned-ignored directories, nested repositories; a `.gitignore`
-  write forgets learned rules. Insert into `pending` (MAX_PENDING 1024; past
-  it set `overflow`).
-- Ignore classification: factor `watch.rs`'s `query`, `classify`,
-  `nested_root`, `under`, `below_any`, `file_name`, `own_git_dir`, `Places`
-  into a `pub(crate) struct IgnoreClassifier` (bounded as today) and reuse it
-  from both watchers; the existing test
-  `ignored_output_is_never_a_change_and_source_always_is` guards the refactor.
-  `classify` uses `inventory::reader(root, common, deadline)` (`git
-  check-ignore`, repository-local rules, `core.excludesFile=/dev/null`) with a
-  2 s deadline; a linked worktree is accepted. No name heuristics
-  (`node_modules` counts if the repository doesn't ignore it; the rate cap
-  bounds it). A failed classification drops the batch (never emits
-  unverified edits) and reports `queue_pressure` once.
-- Worker thread `atlas-workspace-watch`: condvar wait; `DEBOUNCE` 250 ms
-  window (all paths pending at the window's end form one batch, so a file
-  saved every 50 ms yields one edit per 250 ms); classify;
-  `file_identity(workspace, path)` per kept path (`provider.rs:628-674`: so
-  deletions, directories, symlinks and outside paths never count); emit
-  through `mpsc::sync_channel(256)` (full → `queue_pressure` in `poll()`).
-  `RATE_LIMIT` 16 edits per rolling second per session; beyond it drop the
-  rest of the batch and emit `observer_gap=tracking_limit` once per episode
-  (an episode ends after a full second under the cap); `overflow` likewise.
-  `lost` → `unavailable` before the next batch, then `available` with it; a
-  watcher `Err` → `unavailable` for the rest of the session (git_status still
-  covers changes). Debug-only env overrides `ATLAS_WORKSPACE_WATCH_DEBOUNCE_MS`
-  and `ATLAS_WORKSPACE_WATCH_RATE_LIMIT` (pattern `watch.rs:41-48`).
-- Lifecycle: `Drop` sets stopped, notifies, drops the native watcher on a
-  detached thread (`retire_watcher` pattern), never joins the worker (it may
-  be inside `git check-ignore`); stop stays under the existing 0.7 s budget.
-- Plumbing: `supervisor::Event::Workspace { observation: git_activity::Metadata }`
-  (the struct is already generic); server `event()` handles `Event::Git |
-  Event::Workspace` in one arm (stored for any running session, `at` stamped
-  by the server). Supervisor and server are one executable, so no skew.
-- Duplicates with hook edits: accept both, newest wins (same path → the token
-  doesn't move; badges count distinct files; the card flash restarts within
-  250 ms and reads as one flash). No cross-source deduplication.
-- `append`'s prune cost: at most 16 appends per second per session after the
-  cap, below what git_status bursts already produce; leave `append` alone,
-  assert terminal responsiveness in the rate-cap test; a follow-up may replace
-  the window query if AM6 measures pressure. The 4,096-record window fills
-  sooner ("Only part of this session's history is retained" appears earlier):
-  document it.
-- Minimal presentation: `SessionActivityPresentation.title`
-  (`SessionActivityPresentation.swift:87`) names `workspace_watch`
-  "Workspace" so rows never read "Git edited a file" (full wording in AM5).
-
-**Tests:** new `scripts/test_workspace_watch.py` (copy `setUp`, `start_shell`,
-paginated `events`, `wait_event`, `command` from
-`scripts/test_git_activity.py:25-78`; register in `scripts/verify.sh` after
-`test_git_activity.py`):
-
-1. saves become edits and repeated saves repeat (write `README.md` → an edit
-   with the base64 file_id; write again after 0.5 s → a second edit; ten
-   writes in 100 ms → 1–2 edits after 1 s);
-2. ignored outputs, symlinks, nested repositories, `.git` internals, outside
-   paths and deletions produce no edit while a control write does;
-3. two sessions keep their own workspaces;
-4. rate cap: 200 distinct files in about 0.3 s → `observer_gap/tracking_limit`,
-   edits ≤ 16 × seconds + 16, a later single write still arrives, and
-   `command(session, "printf ok")` is acknowledged within 5 s;
-5. stop is prompt (under 0.7 s) while a background loop writes;
-6. a `claude_hooks` fake (the `test_runtime.py:1018-1040` fixture) whose
-   `Write` yields both `claude_hooks/edit` and `workspace_watch/edit`;
-7. privacy: serialized events never contain the workspace path.
-
-Adjust `scripts/test_codex_activity.py` and `scripts/test_runtime.py` helpers
-that read one 128-event page: paginate (as `test_git_activity.events` does)
-or filter by source where counts matter; `test_codex_activity.py:204` stays
-(it filters `codex_hooks`). Rust unit tests in `workspace_watch.rs` via a
-`detached` constructor feeding `observe()` directly: coalescing,
-metadata/access/remove never edit, ignored/nested/`.git` never edit, symlinks
-and missing files have no identity, one gap per episode and recovery, pending
-overflow is a tracking limit, drops flip availability, stop doesn't wait for
-classification; an `activity.rs` vocabulary test (valid for `integration:
-null`, `read`/`search` and `actor_id` rejected). Swift `ActivityTests`:
-`workspaceWatchObservationsValidateForAnyIntegration` (and a page containing
-them is accepted by `ActivityTimeline.apply`). **Checks:** `cargo fmt
---check`, clippy `-D warnings`, `cargo test --locked`, the new suite plus
-`test_runtime.py`, `test_codex_activity.py`, `test_git_activity.py`,
-`test_terminal_shutdown.py`, `test_architecture_refresh.py` (the classifier
-refactor), Core `swift test`, private Debug build; run the app with the new
-runtime (start a Shell task in a fixture repository under
-`ATLAS_TEST_DATA_DIR`, write a file, see the `Workspace` row in the
-inspector). Include the interruption case: kill the supervisor mid-burst and
-confirm the session's later restart observes again. **Docs:** PROTOCOL.md
-producers paragraph (about 267) and a new `### Workspace writes (AM4)` after
-the Git observations section (about 284): vocabulary, file identity rule,
-window, cap, gaps, availability, repository-local ignore rules, "whoever
-writes counts", a partial observation and not an audit;
-[ARCHITECTURE.md](ARCHITECTURE.md) "Agent observation" (105-128) bullet;
-[PROVIDER_RELEASE_CONTRACT.md](PROVIDER_RELEASE_CONTRACT.md) table rows for
-`codex_terminal` and the fallback tier ("files the agent writes are observed
-from its workspace; reads need hooks"). **Review:** fresh subagent; ask about
-data preservation (the watcher never writes to the workspace), stop latency,
-the rate cap's starvation behavior, and the validator pairing.
+`Runtime/src/workspace_watch.rs` (FSEvents on the workspace, 250 ms windows,
+`git check-ignore` through the map watcher's shared helpers in `watch.rs`
+rather than a new struct, `provider::file_identity`, 16 edits a second, gaps
+and availability as specified), created in the supervisor beside the Git
+observer, `supervisor::Event::Workspace` stored by the server's Git arm.
+Rust and Swift validators accept `workspace_watch/edit|observer_state|
+observer_gap` for every integration; the inspector says "Workspace: file
+written" and "Workspace writes observed/unavailable". `scripts/test_workspace_watch.py`
+(8 tests, registered in `verify.sh`) includes the crash-then-resume case;
+`test_codex_activity.py` reads every page and counts only Codex's gaps.
+For AM5: the canvas already turns any source's `edit` with a file into an
+edit touch (`WorkspaceCanvasView.overlaySessions`).
 
 ### AM5 — Any agent looks busy while it writes, and its edits move its token
 

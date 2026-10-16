@@ -121,6 +121,41 @@ private func member(_ path: Data) throws -> GraphFile {
         revision: "r1", membership: ["src": [try member(file)]], membershipComplete: true).isEmpty)
 }
 
+@Test func workspaceWatchObservationsValidateForAnyIntegration() throws {
+    let file = Data("README.md".utf8).base64EncodedString()
+    let records: [JSONValue] = [("observer_state", "available", nil), ("edit", "write", file), ("observer_gap", "tracking_limit", nil),
+                                ("observer_gap", "queue_pressure", nil)].enumerated().map { index, triple in
+        var fields: [String: JSONValue] = ["seq": .number(Double(index + 1)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string("workspace_watch"), "kind": .string(triple.0), "value": .string(triple.1)]
+        if let file = triple.2 { fields["file_id"] = .string(file) }
+        return .object(fields)
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage(records, position: 4), requestedCursor: nil)
+    #expect(timeline.observations.count == 4)
+    for integration in [nil, "claude_hooks", "codex_hooks", "codex_terminal"] {
+        let session = try owner(integration: integration)
+        #expect(timeline.observations.allSatisfy { $0.belongs(to: session) }, "\(integration ?? "terminal")")
+        let presentation = SessionActivityPresentation(session: session, observations: timeline.observations)
+        #expect(presentation.rows.contains { $0.title == "Workspace: file written" && $0.detail == "\"README.md\"" })
+        #expect(!presentation.rows.contains { $0.title.hasPrefix("Git") })
+    }
+    // The vocabulary is closed: no reads, no other values, no file on state, no correlation.
+    let bad: [(String, String, String?, String?)] = [("read", "write", file, nil), ("edit", "read", file, nil), ("edit", "write", nil, nil),
+                                                    ("observer_state", "available", file, nil), ("observer_gap", "packet_limit", nil, nil),
+                                                    ("edit", "write", file, "actor")]
+    for (kind, value, file, actor) in bad {
+        var fields: [String: JSONValue] = ["seq": .number(1), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string("workspace_watch"), "kind": .string(kind), "value": .string(value)]
+        if let file { fields["file_id"] = .string(file) }
+        if let actor { fields["actor_id"] = .string(actor) }
+        #expect(throws: RuntimeFailure.self) {
+            var rejected = ActivityTimeline()
+            try rejected.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
+        }
+    }
+}
+
 @Test func gitObservationsRejectArgumentsWrongSourcesAndToolCorrelation() throws {
     let cases: [(String, String, String, String?)] = [("git_trace2", "git_operation", "commit -m secret", nil),
         ("git_status", "file_state", "..", nil), ("git_status", "file_state", "?? secret", nil),

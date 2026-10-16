@@ -41,6 +41,7 @@ mod workspace_cleanup_preview;
 mod workspace_incomplete;
 mod workspace_lifecycle;
 mod workspace_reconciliation;
+mod workspace_watch;
 
 fn main() {
     // Private state, SQLite sidecars, and terminal output may contain credentials.

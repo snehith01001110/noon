@@ -47,6 +47,10 @@ pub enum Event {
     Git {
         observation: crate::git_activity::Metadata,
     },
+    /// A workspace write observation (AM4), stored like Git's.
+    Workspace {
+        observation: crate::git_activity::Metadata,
+    },
 }
 
 struct ChildState {
@@ -281,6 +285,14 @@ fn run_owned() -> Result<()> {
         )
         .ok()
     });
+    // Writes by any program in the workspace, whatever the provider (AM4).
+    let mut workspace_watch = spec["git_common_dir"].as_str().and_then(|common| {
+        crate::workspace_watch::Watcher::new(
+            std::path::Path::new(&session.workspace),
+            std::path::Path::new(common),
+        )
+        .ok()
+    });
     let mut observer = if session.integration.as_deref() == Some("claude_hooks") {
         Some(Observer::Claude(crate::provider::ClaudeObserver::new(
             &session.id,
@@ -436,6 +448,16 @@ fn run_owned() -> Result<()> {
         }
     });
     emit(Event::Started)?;
+    if workspace_watch.is_none() {
+        emit(Event::Workspace {
+            observation: crate::git_activity::Metadata {
+                source: crate::workspace_watch::SOURCE.into(),
+                kind: "observer_state".into(),
+                value: "unavailable".into(),
+                file_id: None,
+            },
+        })?;
+    }
     if git_observer.is_none() {
         emit(Event::Git {
             observation: crate::git_activity::Metadata {
@@ -462,6 +484,11 @@ fn run_owned() -> Result<()> {
             if let Some(observer) = &mut git_observer {
                 for observation in observer.poll() {
                     emit(Event::Git { observation })?;
+                }
+            }
+            if let Some(watcher) = &mut workspace_watch {
+                for observation in watcher.poll() {
+                    emit(Event::Workspace { observation })?;
                 }
             }
         }

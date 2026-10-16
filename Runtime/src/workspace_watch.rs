@@ -1,0 +1,721 @@
+//! AM4: writes to a running agent's workspace, whatever program makes them.
+//!
+//! A native watcher (FSEvents) on the ISO workspace collects changed paths. A
+//! worker thread takes every path pending at the end of a 250 ms window as one
+//! batch, drops those the repository's own ignore rules ignore (the
+//! classification the map's watcher uses: `git check-ignore` with
+//! repository-local rules), keeps existing regular files inside the workspace
+//! (`provider::file_identity`), and emits one `workspace_watch/edit/write` per
+//! file per window, at most [`RATE_LIMIT`] a second. Whoever writes counts: the
+//! agent, a formatter, a script. A partial observation, not an audit: it never
+//! reads file contents, never writes to the workspace and never runs anything
+//! but Git's read-only ignore check.
+use crate::architecture::watch::{
+    below_any, classify, file_name, nested_root, query, under, under_ignored, Places,
+};
+use crate::git_activity::Metadata;
+use notify::event::ModifyKind;
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher as _};
+use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::os::unix::ffi::OsStrExt;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc, Condvar, Mutex};
+use std::time::{Duration, Instant};
+
+pub const SOURCE: &str = "workspace_watch";
+/// Paths pending at the end of this window form one batch: a file saved every
+/// 50 ms yields one edit per window.
+const DEBOUNCE: Duration = Duration::from_millis(250);
+/// Edits per rolling second per session; beyond it a batch's rest is dropped.
+const RATE_LIMIT: usize = 16;
+/// Bounds: unclassified paths waiting, cached answers, learned directories, the
+/// queue to the supervisor, and one poll's events.
+const MAX_PENDING: usize = 1024;
+const MAX_CACHE: usize = 16_384;
+const MAX_LEARNED: usize = 4096;
+const QUEUE: usize = 256;
+const POLL_EVENTS: usize = 16;
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
+const CLASSIFY_DEADLINE: Duration = Duration::from_secs(2);
+
+/// The vocabulary: `edit` (`write`, with a file), `observer_state` and `observer_gap`.
+pub fn valid(kind: &str, value: &str) -> bool {
+    match kind {
+        "edit" => value == "write",
+        "observer_state" => ["available", "unavailable"].contains(&value),
+        "observer_gap" => ["tracking_limit", "queue_pressure"].contains(&value),
+        _ => false,
+    }
+}
+
+fn metadata(kind: &str, value: &str, file_id: Option<String>) -> Metadata {
+    Metadata {
+        source: SOURCE.into(),
+        kind: kind.into(),
+        value: value.into(),
+        file_id,
+    }
+}
+
+/// Debug-only overrides for the live tests (pattern of the map's watcher).
+fn tuned(name: &str, default: u64) -> u64 {
+    #[cfg(debug_assertions)]
+    if let Some(value) = std::env::var(name).ok().and_then(|v| v.parse::<u64>().ok()) {
+        return value.max(1);
+    }
+    let _ = name;
+    default
+}
+
+#[derive(Default)]
+struct State {
+    pending: BTreeSet<Vec<u8>>,
+    /// More paths arrived than [`MAX_PENDING`]: a tracking limit.
+    overflow: bool,
+    /// The native watcher dropped events (a rescan): availability flips.
+    lost: bool,
+    /// The native watcher failed: unavailable for the rest of the session.
+    failed: bool,
+    stopped: bool,
+    /// Exact path → ignored, and learned directories, as the map's watcher keeps
+    /// them; bumped and cleared when ignore rules may have changed.
+    cache: HashMap<Vec<u8>, bool>,
+    ignored_dirs: BTreeSet<Vec<u8>>,
+    nested_dirs: BTreeSet<Vec<u8>>,
+    epoch: u64,
+}
+
+impl State {
+    fn forget_rules(&mut self) {
+        self.cache.clear();
+        self.ignored_dirs.clear();
+        self.nested_dirs.clear();
+        self.epoch += 1;
+    }
+}
+
+struct Shared {
+    state: Mutex<State>,
+    wake: Condvar,
+}
+
+impl Shared {
+    fn lock(&self) -> std::sync::MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|p| p.into_inner())
+    }
+}
+
+pub struct Watcher {
+    shared: Arc<Shared>,
+    native: Option<RecommendedWatcher>,
+    events: mpsc::Receiver<Metadata>,
+    pressure: Arc<AtomicBool>,
+    initial: VecDeque<Metadata>,
+    next_poll: Instant,
+}
+
+impl Watcher {
+    /// Watches `workspace` (a canonical, non-symlink directory: the session's ISO
+    /// worktree) whose common Git directory is `common`. An error means no
+    /// observation; the caller reports it unavailable.
+    pub fn new(workspace: &Path, common: &Path) -> anyhow::Result<Watcher> {
+        let meta = std::fs::symlink_metadata(workspace)?;
+        anyhow::ensure!(
+            meta.is_dir() && !meta.file_type().is_symlink(),
+            "Workspace is not a directory"
+        );
+        let root = workspace.canonicalize()?;
+        anyhow::ensure!(root == workspace, "Noncanonical workspace");
+        let mut watcher = Self::detached(&root, common);
+        let shared = Arc::clone(&watcher.shared);
+        let watched = root.clone();
+        let mut native = notify::recommended_watcher(move |result| {
+            observe(&shared, &watched, result);
+        })?;
+        native.watch(&root, RecursiveMode::Recursive)?;
+        watcher.native = Some(native);
+        Ok(watcher)
+    }
+
+    /// The worker without a native watcher: tests feed [`observe`] directly.
+    fn detached(root: &Path, common: &Path) -> Watcher {
+        let shared = Arc::new(Shared {
+            state: Mutex::new(State::default()),
+            wake: Condvar::new(),
+        });
+        let (sender, events) = mpsc::sync_channel(QUEUE);
+        let pressure = Arc::new(AtomicBool::new(false));
+        let worker = Worker {
+            shared: Arc::clone(&shared),
+            places: Places::new(root, common),
+            root: root.to_path_buf(),
+            sender,
+            pressure: Arc::clone(&pressure),
+            window: Duration::from_millis(tuned(
+                "ATLAS_WORKSPACE_WATCH_DEBOUNCE_MS",
+                DEBOUNCE.as_millis() as u64,
+            )),
+            limit: tuned("ATLAS_WORKSPACE_WATCH_RATE_LIMIT", RATE_LIMIT as u64) as usize,
+            emitted: VecDeque::new(),
+            limited_at: None,
+            classify_failed: false,
+        };
+        // Never joined: the worker may be inside `git check-ignore` when the
+        // session stops, and stopping must not wait for it.
+        let _ = std::thread::Builder::new()
+            .name("atlas-workspace-watch".into())
+            .spawn(move || worker.run());
+        Watcher {
+            shared,
+            native: None,
+            events,
+            pressure,
+            initial: [metadata("observer_state", "available", None)].into(),
+            next_poll: Instant::now(),
+        }
+    }
+
+    /// At most [`POLL_EVENTS`] observations, at most every [`POLL_INTERVAL`].
+    pub fn poll(&mut self) -> Vec<Metadata> {
+        let now = Instant::now();
+        if now < self.next_poll {
+            return vec![];
+        }
+        self.next_poll = now + POLL_INTERVAL;
+        let mut out = Vec::new();
+        if self.pressure.swap(false, Ordering::Relaxed) {
+            out.push(metadata("observer_gap", "queue_pressure", None));
+        }
+        while out.len() < POLL_EVENTS {
+            if let Some(event) = self.initial.pop_front() {
+                out.push(event);
+            } else if let Ok(event) = self.events.try_recv() {
+                out.push(event);
+            } else {
+                break;
+            }
+        }
+        out
+    }
+}
+
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        self.shared.lock().stopped = true;
+        self.shared.wake.notify_all();
+        // FSEvents teardown can take a moment: off the supervisor's loop.
+        if let Some(native) = self.native.take() {
+            let _ = std::thread::Builder::new()
+                .name("atlas-workspace-unwatch".into())
+                .spawn(move || drop(native));
+        }
+    }
+}
+
+/// The native watcher's callback: queues changed paths under `root`.
+fn observe(shared: &Shared, root: &Path, result: notify::Result<Event>) {
+    let mut state = shared.lock();
+    let event = match result {
+        Ok(event) => event,
+        Err(_) => {
+            state.failed = true;
+            shared.wake.notify_one();
+            return;
+        }
+    };
+    if event.need_rescan() {
+        state.lost = true;
+    }
+    // Writes, creations and renames; never reads, metadata or deletions.
+    let wanted = matches!(
+        event.kind,
+        EventKind::Create(_)
+            | EventKind::Modify(ModifyKind::Data(_) | ModifyKind::Name(_) | ModifyKind::Any)
+            | EventKind::Any
+    );
+    if wanted {
+        for path in &event.paths {
+            let Ok(relative) = path.strip_prefix(root) else {
+                continue;
+            };
+            let raw = relative.as_os_str().as_bytes();
+            if raw.is_empty() || raw == b".git" || raw.starts_with(b".git/") {
+                continue;
+            }
+            if under_ignored(&state.ignored_dirs, raw) || below_any(&state.nested_dirs, raw) {
+                continue;
+            }
+            if file_name(raw) == b".gitignore" {
+                state.forget_rules();
+            }
+            if state.pending.len() >= MAX_PENDING && !state.pending.contains(raw) {
+                state.overflow = true;
+            } else {
+                state.pending.insert(raw.to_vec());
+            }
+        }
+    }
+    shared.wake.notify_one();
+}
+
+struct Worker {
+    shared: Arc<Shared>,
+    places: Places,
+    root: PathBuf,
+    sender: mpsc::SyncSender<Metadata>,
+    pressure: Arc<AtomicBool>,
+    window: Duration,
+    limit: usize,
+    /// When recent edits were emitted (the rolling second).
+    emitted: VecDeque<Instant>,
+    /// When the current tracking-limit episode last dropped an edit.
+    limited_at: Option<Instant>,
+    classify_failed: bool,
+}
+
+impl Worker {
+    fn send(&self, event: Metadata) {
+        if self.sender.try_send(event).is_err() {
+            self.pressure.store(true, Ordering::Relaxed);
+        }
+    }
+
+    fn run(mut self) {
+        loop {
+            {
+                let mut state = self.shared.lock();
+                while state.pending.is_empty()
+                    && !state.overflow
+                    && !state.lost
+                    && !state.failed
+                    && !state.stopped
+                {
+                    state = self
+                        .shared
+                        .wake
+                        .wait(state)
+                        .unwrap_or_else(|p| p.into_inner());
+                }
+                if state.stopped {
+                    return;
+                }
+                if state.failed {
+                    drop(state);
+                    self.send(metadata("observer_state", "unavailable", None));
+                    return;
+                }
+            }
+            std::thread::sleep(self.window);
+            let (batch, overflow, lost, epoch, mut nested) = {
+                let mut state = self.shared.lock();
+                if state.stopped {
+                    return;
+                }
+                (
+                    std::mem::take(&mut state.pending),
+                    std::mem::take(&mut state.overflow),
+                    std::mem::take(&mut state.lost),
+                    state.epoch,
+                    state.nested_dirs.clone(),
+                )
+            };
+            if lost {
+                self.send(metadata("observer_state", "unavailable", None));
+            }
+            let edits = self.edits(batch, epoch, &mut nested);
+            self.emit(edits, overflow);
+            if lost {
+                self.send(metadata("observer_state", "available", None));
+            }
+        }
+    }
+
+    /// The batch's files that count: not in a nested repository, not ignored by
+    /// repository-local rules, existing regular files with an identity.
+    fn edits(
+        &mut self,
+        batch: BTreeSet<Vec<u8>>,
+        epoch: u64,
+        nested: &mut BTreeSet<Vec<u8>>,
+    ) -> Vec<String> {
+        let mut plain = BTreeSet::new();
+        let batch: BTreeSet<Vec<u8>> = batch
+            .into_iter()
+            .filter(|p| !nested_root(&self.root, p, nested, &mut plain))
+            .collect();
+        let (known, unknown): (Vec<_>, Vec<_>) = {
+            let state = self.shared.lock();
+            batch
+                .iter()
+                .cloned()
+                .partition(|p| state.cache.contains_key(p))
+        };
+        let mut ignored: BTreeSet<Vec<u8>> = {
+            let state = self.shared.lock();
+            known
+                .into_iter()
+                .filter(|p| state.cache.get(p) == Some(&true))
+                .collect()
+        };
+        if !unknown.is_empty() {
+            let unknown: BTreeSet<Vec<u8>> = unknown.into_iter().collect();
+            let (asked, rest) = query(&unknown);
+            let answer = if asked.is_empty() {
+                Ok((BTreeSet::new(), vec![]))
+            } else {
+                classify(&self.places, &asked, CLASSIFY_DEADLINE)
+            };
+            match answer {
+                // Never emit unverified edits: a failed classification drops the batch.
+                Err(_) => {
+                    if !self.classify_failed {
+                        self.send(metadata("observer_gap", "queue_pressure", None));
+                    }
+                    self.classify_failed = true;
+                    return vec![];
+                }
+                Ok((answer, learned)) => {
+                    self.classify_failed = false;
+                    let mut state = self.shared.lock();
+                    for path in &unknown {
+                        let is_ignored = answer.contains(path)
+                            || learned.iter().any(|d| under(d, path))
+                            // Over the query budget: unverified, so not an edit.
+                            || rest.contains(path);
+                        if is_ignored {
+                            ignored.insert(path.clone());
+                        }
+                        // Answers computed before a rules change are used once, not kept.
+                        if state.epoch == epoch && !rest.contains(path) {
+                            if state.cache.len() >= MAX_CACHE {
+                                state.cache.clear();
+                            }
+                            state.cache.insert(path.clone(), is_ignored);
+                        }
+                    }
+                    if state.epoch == epoch {
+                        for directory in learned {
+                            if state.ignored_dirs.len() < MAX_LEARNED {
+                                state.ignored_dirs.insert(directory);
+                            }
+                        }
+                        for root in nested.iter() {
+                            if state.nested_dirs.len() < MAX_LEARNED {
+                                state.nested_dirs.insert(root.clone());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        batch
+            .iter()
+            .filter(|p| !ignored.contains(*p))
+            .filter_map(|p| {
+                crate::provider::file_identity(
+                    &self.root,
+                    &self.root.join(std::ffi::OsStr::from_bytes(p)),
+                )
+            })
+            .collect()
+    }
+
+    /// Emits edits under the rate cap, with one tracking-limit gap per episode (an
+    /// episode ends after a full second under the cap).
+    fn emit(&mut self, edits: Vec<String>, overflow: bool) {
+        let mut limited = overflow;
+        for file in edits {
+            let now = Instant::now();
+            while self
+                .emitted
+                .front()
+                .is_some_and(|t| now.duration_since(*t) >= Duration::from_secs(1))
+            {
+                self.emitted.pop_front();
+            }
+            if self.emitted.len() >= self.limit {
+                limited = true;
+                break;
+            }
+            self.emitted.push_back(now);
+            self.send(metadata("edit", "write", Some(file)));
+        }
+        let now = Instant::now();
+        if limited {
+            if self.limited_at.is_none() {
+                self.send(metadata("observer_gap", "tracking_limit", None));
+            }
+            self.limited_at = Some(now);
+        } else if self
+            .limited_at
+            .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(1))
+        {
+            self.limited_at = None;
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{AccessKind, CreateKind, DataChange, MetadataKind, RemoveKind};
+    use std::process::Command;
+
+    fn git(dir: &Path, args: &[&str]) {
+        let status = Command::new("/usr/bin/git")
+            .args(args)
+            .current_dir(dir)
+            .env_remove("GIT_DIR")
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+
+    /// A repository with an ignored `build/`, `*.log`, and one tracked file.
+    fn repository() -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        git(&root, &["init", "-q"]);
+        std::fs::write(root.join(".gitignore"), "build/\n*.log\n").unwrap();
+        std::fs::write(root.join("README.md"), "hello\n").unwrap();
+        git(&root, &["add", "-A"]);
+        git(
+            &root,
+            &[
+                "-c",
+                "user.email=a@b",
+                "-c",
+                "user.name=t",
+                "commit",
+                "-qm",
+                "x",
+            ],
+        );
+        (dir, root)
+    }
+
+    fn event(kind: EventKind, root: &Path, paths: &[&str]) -> notify::Result<Event> {
+        let mut event = Event::new(kind);
+        for path in paths {
+            event = event.add_path(root.join(path));
+        }
+        Ok(event)
+    }
+
+    fn write() -> EventKind {
+        EventKind::Modify(ModifyKind::Data(DataChange::Content))
+    }
+
+    /// Polls until `until` holds for the observations so far, or `seconds` pass.
+    fn collect(
+        watcher: &mut Watcher,
+        seconds: u64,
+        until: impl Fn(&[Metadata]) -> bool,
+    ) -> Vec<Metadata> {
+        let deadline = Instant::now() + Duration::from_secs(seconds);
+        let mut out = vec![];
+        while Instant::now() < deadline && !until(&out) {
+            out.extend(watcher.poll());
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        out
+    }
+
+    fn edits(events: &[Metadata]) -> Vec<String> {
+        events
+            .iter()
+            .filter(|e| e.kind == "edit")
+            .map(|e| {
+                let raw = base64::Engine::decode(
+                    &base64::engine::general_purpose::STANDARD,
+                    e.file_id.as_ref().unwrap(),
+                )
+                .unwrap();
+                String::from_utf8(raw).unwrap()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn writes_coalesce_per_window_and_only_files_that_count_are_edits() {
+        let (_dir, root) = repository();
+        std::fs::create_dir_all(root.join("build")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("vendor/inner/.git")).unwrap();
+        for file in ["src/a.rs", "build/out.o", "app.log", "vendor/inner/x.rs"] {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
+        std::os::unix::fs::symlink(root.join("README.md"), root.join("link.md")).unwrap();
+        let common = root.join(".git");
+        let mut watcher = Watcher::detached(&root, &common);
+        let shared = Arc::clone(&watcher.shared);
+        // Three writes to one file and the rest in one window.
+        for _ in 0..3 {
+            observe(&shared, &root, event(write(), &root, &["src/a.rs"]));
+        }
+        observe(
+            &shared,
+            &root,
+            event(
+                EventKind::Create(CreateKind::File),
+                &root,
+                &[
+                    "build/out.o",
+                    "app.log",
+                    "vendor/inner/x.rs",
+                    "link.md",
+                    "gone.txt",
+                    ".git/index",
+                ],
+            ),
+        );
+        observe(
+            &shared,
+            &root,
+            event(EventKind::Access(AccessKind::Any), &root, &["README.md"]),
+        );
+        observe(
+            &shared,
+            &root,
+            event(
+                EventKind::Modify(ModifyKind::Metadata(MetadataKind::Any)),
+                &root,
+                &["README.md"],
+            ),
+        );
+        observe(
+            &shared,
+            &root,
+            event(EventKind::Remove(RemoveKind::File), &root, &["README.md"]),
+        );
+        let seen = collect(&mut watcher, 5, |e| !edits(e).is_empty());
+        std::thread::sleep(Duration::from_millis(600));
+        let seen: Vec<Metadata> = seen.into_iter().chain(watcher.poll()).collect();
+        assert_eq!(seen[0].kind, "observer_state");
+        assert_eq!(seen[0].value, "available");
+        assert_eq!(edits(&seen), ["src/a.rs"], "{seen:?}");
+        // A later write in a new window is a new edit.
+        observe(
+            &shared,
+            &root,
+            event(write(), &root, &["src/a.rs", "README.md"]),
+        );
+        let again = collect(&mut watcher, 5, |e| edits(e).len() >= 2);
+        assert_eq!(edits(&again), ["README.md", "src/a.rs"]);
+    }
+
+    #[test]
+    fn the_rate_cap_reports_one_gap_per_episode_and_recovers() {
+        let (_dir, root) = repository();
+        let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.txt")).collect();
+        for name in &names {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        observe(&shared, &root, event(write(), &root, &refs));
+        let seen = collect(&mut watcher, 5, |e| {
+            e.iter().any(|m| m.kind == "observer_gap")
+        });
+        std::thread::sleep(Duration::from_millis(400));
+        let seen: Vec<Metadata> = seen.into_iter().chain(watcher.poll()).collect();
+        assert_eq!(edits(&seen).len(), RATE_LIMIT);
+        assert_eq!(
+            seen.iter()
+                .filter(|m| m.kind == "observer_gap" && m.value == "tracking_limit")
+                .count(),
+            1
+        );
+        // After a full second under the cap, a single write arrives.
+        std::thread::sleep(Duration::from_millis(1200));
+        observe(&shared, &root, event(write(), &root, &["f00.txt"]));
+        let later = collect(&mut watcher, 5, |e| !edits(e).is_empty());
+        assert_eq!(edits(&later), ["f00.txt"]);
+        assert!(!later.iter().any(|m| m.kind == "observer_gap"));
+    }
+
+    #[test]
+    fn pending_overflow_is_a_tracking_limit_and_errors_end_availability() {
+        let (_dir, root) = repository();
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        let names: Vec<String> = (0..MAX_PENDING + 5)
+            .map(|i| format!("missing/{i}"))
+            .collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        observe(&shared, &root, event(write(), &root, &refs));
+        let seen = collect(&mut watcher, 5, |e| {
+            e.iter().any(|m| m.kind == "observer_gap")
+        });
+        assert!(seen.iter().any(|m| m.value == "tracking_limit"), "{seen:?}");
+        assert!(edits(&seen).is_empty(), "missing files have no identity");
+        // A rescan flips availability around the next batch.
+        observe(
+            &shared,
+            &root,
+            Ok(Event::new(EventKind::Any).set_flag(notify::event::Flag::Rescan)),
+        );
+        let flipped = collect(&mut watcher, 5, |e| {
+            e.iter().filter(|m| m.kind == "observer_state").count() >= 2
+        });
+        let states: Vec<&str> = flipped
+            .iter()
+            .filter(|m| m.kind == "observer_state")
+            .map(|m| m.value.as_str())
+            .collect();
+        assert_eq!(states, ["unavailable", "available"]);
+        // A watcher error: unavailable for good.
+        observe(&shared, &root, Err(notify::Error::generic("boom")));
+        let failed = collect(&mut watcher, 5, |e| {
+            e.iter().any(|m| m.value == "unavailable")
+        });
+        assert!(failed
+            .iter()
+            .any(|m| m.kind == "observer_state" && m.value == "unavailable"));
+        std::fs::write(root.join("README.md"), "later").unwrap();
+        observe(&shared, &root, event(write(), &root, &["README.md"]));
+        std::thread::sleep(Duration::from_millis(600));
+        assert!(edits(&watcher.poll()).is_empty(), "nothing after a failure");
+    }
+
+    #[test]
+    fn a_failed_classification_drops_its_batch_once_noted() {
+        let (_dir, root) = repository();
+        std::fs::write(root.join("new.txt"), "x").unwrap();
+        // The wrong common directory: check-ignore's identity check fails.
+        let other = tempfile::tempdir().unwrap();
+        let mut watcher = Watcher::detached(&root, other.path());
+        let shared = Arc::clone(&watcher.shared);
+        observe(&shared, &root, event(write(), &root, &["new.txt"]));
+        let seen = collect(&mut watcher, 5, |e| {
+            e.iter().any(|m| m.kind == "observer_gap")
+        });
+        assert!(seen.iter().any(|m| m.value == "queue_pressure"), "{seen:?}");
+        assert!(edits(&seen).is_empty());
+    }
+
+    #[test]
+    fn stopping_never_waits_for_the_worker() {
+        let (_dir, root) = repository();
+        let watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        observe(&shared, &root, event(write(), &root, &["README.md"]));
+        let started = Instant::now();
+        drop(watcher);
+        assert!(started.elapsed() < Duration::from_millis(100));
+    }
+
+    #[test]
+    fn the_vocabulary_is_closed() {
+        assert!(valid("edit", "write") && !valid("edit", "read"));
+        assert!(valid("observer_state", "available") && valid("observer_state", "unavailable"));
+        assert!(valid("observer_gap", "tracking_limit") && valid("observer_gap", "queue_pressure"));
+        assert!(
+            !valid("observer_gap", "packet_limit")
+                && !valid("read", "write")
+                && !valid("search", "write")
+        );
+    }
+}
