@@ -31,7 +31,7 @@ Atlas exposes restricted workspace creation and independently reviewed runtime r
 6. Disables ecosystem hooks, port allocation, attach, deletion, and GC.
 7. Runs preparation in a separate process with a 45-second deadline and preserves files on failure/cancellation.
 
-iso-code 0.2.0 removes recursive path deletion after failed `git worktree add`, propagate Creating/Active persistence errors, stop list from falling back to raw Git on unreadable state, preserve corrupt JSON unchanged, and fsync the containing directory after atomic state rename. The G13-B follow-up also preserves permanent lock I/O errors, retrying only actual contention so recovery cannot stall on an unwritable operation-lock file. Atlas takes `atlas-operation.lock` with `acquire_existing`, which never creates a missing repository directory (G13B-R10). Tests cover the retained corruption contract and actual Atlas failure paths.
+iso-code 0.2.0 carries the safety fixes Atlas used to vendor: it removes recursive path deletion after failed `git worktree add`, propagates Creating/Active persistence errors, stops list from falling back to raw Git on unreadable state, preserves corrupt JSON unchanged, and fsyncs the containing directory after atomic state rename. The G13-B follow-up also preserves permanent lock I/O errors, retrying only actual contention so recovery cannot stall on an unwritable operation-lock file. Atlas takes `atlas-operation.lock` with `acquire_existing`, which never creates a missing repository directory (G13B-R10). Tests cover the retained corruption contract and actual Atlas failure paths.
 
 ## Reviewed recovery boundaries
 

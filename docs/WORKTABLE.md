@@ -26,6 +26,31 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, iso-code is a pinned dependency on the ISO repository (IS1–IS3, IS5): integrated.**
+  - **The user's request:** finish the iso-code agent's unfinished work and
+    put everything on origin/main; the user chose "Push ISO, finish IS2".
+  - **IS1 (by the Atlas agent, checked here):** ISO `cargo test --workspace`
+    296 pass (4 ignored), clippy `-D warnings` and fmt clean. Its source
+    differs from the vendored copy only by the planned renames
+    (`create_atlas` → `create_owned`), feature gates and three reworded
+    messages that nothing in Atlas matches. Pushed `owned-worktrees-0.2.0`
+    and tag `v0.2.0` to github.com/snehith01001110/ISO-Framework.
+  - **IS2:** `Runtime/Cargo.toml` pins
+    `rev = "f93cdd16939094baab5fb91669ce5744b4adc26d"` with default features
+    off; the lock records the Git source. `Runtime/vendor/iso-code` and
+    `Runtime/vendor/provenance` are deleted; two call sites renamed;
+    `verify.sh` no longer tests the vendored crate; notices regenerated
+    (iso-code 0.2.0). The agent's uncommitted attempt pointed at a local path
+    and was redone; its docs were kept.
+  - **Model check:** Opus 5.5 (session metadata), effort not reported. No tag.
+  - **Checks:** Rust 366 (`--locked`), clippy, fmt, `cargo build --locked
+    --offline`; runtime 58, ownership 15, reconciliation 47, adoption 58,
+    incomplete 39, cleanup preview 29, commit 8, full 15, integration 41,
+    operation lock 2 (skips as before). Logs: `build/IS2/logs/`.
+  - **Waiting on the user:** merge ISO's `owned-worktrees-0.2.0` into ISO's
+    `main` (merge commit or fast-forward, not squash), so the pinned commit
+    stays reachable if the branch is ever deleted.
+  - **RC1 must be rebuilt:** the runtime's dependency changed.
 - **October 16, terminals stay responsive with several agents: integrated.**
   - **The user's report:** with four agents running, no terminal took typing,
     though the rest of the app worked. They want several agents on different
@@ -1603,11 +1628,11 @@ each is one session with one light fresh review.
 
 | Task | Status | Result |
 | --- | --- | --- |
-| IS1 | Open | Atlas's iso-code changes (safety fixes, owned-worktree profile, tests) become commits in `~/Documents/ISO`; 0.2.0 tagged locally. |
-| IS2 | Blocked on the user pushing IS1 | Atlas depends on the pinned Git commit; the vendored copy and provenance patches are deleted; notices and docs updated; full ISO-touching regression passes. |
-| IS3 | After IS2 | `docs/ISO.md` describes the edit-in-ISO, bump-in-Atlas workflow. Docs only. |
+| IS1 | Done | Atlas's iso-code changes (safety fixes, owned-worktree profile, tests) are commits in `~/Documents/ISO`, branch `owned-worktrees-0.2.0`, tag `v0.2.0`; pushed to GitHub October 16 at the user's request. |
+| IS2 | Done | Atlas depends on commit `f93cdd1` (Git, default features off); the vendored copy and provenance patches are deleted; notices and docs updated; full ISO-touching regression passes. |
+| IS3 | Done (with IS2) | `docs/ISO.md` describes the edit-in-ISO, bump-in-Atlas workflow. |
 | IS4 | Optional, later | Publish 0.2.0 to crates.io (user runs `cargo publish`); Atlas depends on the crate. |
-| IS5 | Optional, later | Feature-gate the parts Atlas never uses in ISO. |
+| IS5 | Done in ISO `f93cdd1` | `attach`/`delete`/`gc` and the built-in adapters are default-on features; Atlas builds without them. |
 
 ### R1 — cleanup: three bounded deliverables
 
