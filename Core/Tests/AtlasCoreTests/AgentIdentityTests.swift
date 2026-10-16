@@ -31,6 +31,19 @@ import Testing
     let unknown = roster.rename(sessionID: "missing", to: "x")
     #expect(!unknown)
     #expect(AgentRoster.cleanedName("a\u{0}b\u{7}c") == "a b c")
+    for raw in ["a\u{2028}\u{301}", "x\u{2029}\u{FE0F}y", "e" + String(repeating: "\u{301}", count: 400)] {
+        let once = AgentRoster.cleanedName(raw)
+        #expect(once.map { AgentRoster.cleanedName($0) == $0 } ?? true, "cleaning is idempotent")
+        #expect((once?.utf8.count ?? 0) <= AgentRoster.maximumNameBytes)
+    }
+}
+
+@Test func aSavedNameIsCleanedOnLoad() throws {
+    let directory = try identityDirectory(); defer { try? FileManager.default.removeItem(at: directory) }
+    let storage = AgentIdentityStorage(dataDirectory: directory)
+    try Data(#"{"schemaVersion":1,"agents":[{"sessionID":"a","slot":3,"name":" padded "}]}"#.utf8).write(to: storage.fileURL)
+    let roster = try storage.load()
+    #expect(roster["a"]?.slot == 3 && roster["a"]?.name == "padded", "the agents keep their numbers")
 }
 
 private func identityDirectory() throws -> URL {
@@ -62,7 +75,6 @@ private func identityDirectory() throws -> URL {
         #"{"schemaVersion":1,"agents":[{"sessionID":"a","slot":1},{"sessionID":"a","slot":2}]}"#,
         #"{"schemaVersion":1,"agents":[{"sessionID":"a","slot":0}]}"#,
         #"{"schemaVersion":1,"agents":[{"sessionID":"","slot":1}]}"#,
-        #"{"schemaVersion":1,"agents":[{"sessionID":"a","slot":1,"name":" padded "}]}"#,
     ]
     for text in bad {
         try Data(text.utf8).write(to: storage.fileURL)

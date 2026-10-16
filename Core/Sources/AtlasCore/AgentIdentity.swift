@@ -16,10 +16,12 @@ public struct AgentIdentity: Codable, Equatable, Sendable {
 
 /// Every listed task's identity. A task keeps its slot until it is removed; a new task
 /// takes the lowest free slot, so numbers stay small and an agent's color never changes
-/// while it exists. Slots are shared by all projects, so two agents never share a name
-/// or a color on one map.
+/// while it exists. Slots are shared by all projects, so two listed agents never share
+/// a number (names are the user's, and colors repeat after 12 slots).
 public struct AgentRoster: Equatable, Sendable {
     public static let maximumNameLength = 40
+    /// Also a byte bound: one letter with many combining marks is a single Character.
+    public static let maximumNameBytes = 160
     public private(set) var identities: [String: AgentIdentity] = [:]
 
     public init(_ identities: [AgentIdentity] = []) {
@@ -59,11 +61,21 @@ public struct AgentRoster: Equatable, Sendable {
         return true
     }
 
-    /// One line, trimmed, at most `maximumNameLength` characters; nil when empty.
+    /// One line, trimmed, at most `maximumNameLength` characters and `maximumNameBytes`
+    /// bytes; nil when empty. Cleaning a clean name changes nothing.
     public static func cleanedName(_ raw: String) -> String? {
-        let line = String(raw.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) })
-            .split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        let name = String(line.prefix(maximumNameLength)).trimmingCharacters(in: .whitespaces)
+        var name = raw
+        // A line separator before a combining mark becomes a space the mark then joins,
+        // so one pass can leave work for the next: repeat until nothing changes.
+        for _ in 0..<8 {
+            let line = String(name.unicodeScalars.map { CharacterSet.controlCharacters.contains($0) ? " " : Character($0) })
+                .split(whereSeparator: \.isWhitespace).joined(separator: " ")
+            var next = String(line.prefix(maximumNameLength)).trimmingCharacters(in: .whitespaces)
+            while next.utf8.count > maximumNameBytes { next.removeLast() }
+            next = next.trimmingCharacters(in: .whitespaces)
+            if next == name { break }
+            name = next
+        }
         return name.isEmpty ? nil : name
     }
 }
@@ -99,10 +111,13 @@ public struct AgentIdentityStorage: Sendable {
         var sessions = Set<String>(), slots = Set<Int>()
         for agent in document.agents {
             guard !agent.sessionID.isEmpty, agent.sessionID.utf8.count <= 128, sessions.insert(agent.sessionID).inserted,
-                  agent.slot >= 1, agent.slot <= 1_000_000, slots.insert(agent.slot).inserted,
-                  agent.name.map({ AgentRoster.cleanedName($0) == $0 }) ?? true else { throw AgentIdentityStorageError.invalidFile }
+                  agent.slot >= 1, agent.slot <= 1_000_000, slots.insert(agent.slot).inserted else { throw AgentIdentityStorageError.invalidFile }
         }
-        return AgentRoster(document.agents)
+        // A name this version would write differently is cleaned, never a reason to
+        // renumber every agent.
+        return AgentRoster(document.agents.map {
+            AgentIdentity(sessionID: $0.sessionID, slot: $0.slot, name: $0.name.flatMap(AgentRoster.cleanedName))
+        })
     }
 
     public func save(_ roster: AgentRoster) throws {
