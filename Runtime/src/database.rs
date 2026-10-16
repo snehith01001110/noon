@@ -508,6 +508,24 @@ impl Database {
             )?;
         }
         tx.execute("DELETE FROM sessions WHERE id=?1", [id])?;
+        // The draft it was started from goes too, unless another task still
+        // refers to it; otherwise the task would come back as a draft.
+        if let Some(draft) = &session.draft_id {
+            let shared = self
+                .sessions()?
+                .iter()
+                .any(|other| other.id != session.id && other.draft_id.as_ref() == Some(draft));
+            if !shared {
+                tx.execute("DELETE FROM drafts WHERE id=?1", [draft])?;
+                tx.execute(
+                    "DELETE FROM metadata WHERE key IN (?1,?2)",
+                    [
+                        format!("draft_scope:{draft}"),
+                        format!("draft_context:{draft}"),
+                    ],
+                )?;
+            }
+        }
         let project = &session.project_id;
         let retired: bool = tx.query_row(
             "SELECT EXISTS(SELECT 1 FROM metadata WHERE key=?1) \

@@ -485,6 +485,9 @@ impl Server {
                 // Every task must be stopped and its workspace cleaned up (or
                 // never created); then Atlas's folder and lock leave each
                 // repository's .git. Nothing is changed while anything blocks.
+                // `check: true` only reports which tasks still have a workspace
+                // or Git bookkeeping; the app cleans those it can before erasing.
+                let check = request.params["check"].as_bool() == Some(true);
                 if !self.runners.is_empty() || self.merging || !self.reconciling.is_empty() {
                     bail!("Stop running tasks and wait for workspace operations before removing Atlas's data");
                 }
@@ -510,8 +513,12 @@ impl Server {
                             })
                             .is_none_or(|entry| entry.is_none());
                     if !never_created {
-                        blocking.push(json!({"id":session.id,"title":session.title}));
+                        blocking.push(json!({"id":session.id,"title":session.title,
+                            "folder_missing":!std::path::Path::new(&session.workspace).exists()}));
                     }
+                }
+                if check {
+                    return Ok(json!({"pending":blocking}));
                 }
                 if !blocking.is_empty() {
                     return Ok(json!({"erased":false,"blocking":blocking}));
@@ -524,10 +531,17 @@ impl Server {
                     .collect::<rusqlite::Result<_>>()?;
                 let mut kept = vec![];
                 for id in projects {
-                    if let Ok(repository) = crate::repository_identity::load_record(&self.db.0, &id) {
-                        match crate::workspace_cleanup_journal::forget_repository(&repository, None) {
-                            Ok(_) => {}
-                            Err(error) => kept.push(json!({"path":repository.root(),"reason":format!("{error:#}")})),
+                    if let Ok(repository) = crate::repository_identity::load_record(&self.db.0, &id)
+                    {
+                        match crate::workspace_cleanup_journal::forget_repository(&repository, None)
+                        {
+                            Ok(true) => {}
+                            Ok(false) if !repository.common().join("atlas-iso").exists() => {}
+                            Ok(false) => kept.push(json!({"path":repository.root(),
+                                "reason":"Another copy of Atlas still has workspaces in this project"})),
+                            Err(error) => kept.push(
+                                json!({"path":repository.root(),"reason":format!("{error:#}")}),
+                            ),
                         }
                     }
                 }
@@ -943,7 +957,10 @@ impl Server {
         }
         protocol::nonempty(&request.id, "request id", 128)?;
         if self.inspections.len() >= 2 {
-            bail!("Two repository inspections are already in progress; refresh shortly");
+            return Err(protocol::Busy(
+                "Two repository inspections are already in progress; refresh shortly",
+            )
+            .into());
         }
         if request.method == "session.workspace.cleanup.commit" {
             #[derive(Deserialize)]

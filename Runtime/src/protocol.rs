@@ -30,6 +30,16 @@ pub struct RpcError {
     pub code: String,
     pub message: String,
 }
+/// Refused before any effect because the runtime is busy; safe to repeat.
+#[derive(Debug)]
+pub struct Busy(pub &'static str);
+impl std::fmt::Display for Busy {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(self.0)
+    }
+}
+impl std::error::Error for Busy {}
+
 impl Response {
     pub fn new(id: String, result: Result<Value>) -> Self {
         let (result, error) = match result {
@@ -37,11 +47,15 @@ impl Response {
             Err(e) => (
                 None,
                 Some(RpcError {
-                    // Architecture methods report stable codes; everything else is generic.
-                    code: e
-                        .downcast_ref::<crate::architecture::store::MethodError>()
-                        .map_or("operation_failed", |m| m.code())
-                        .into(),
+                    // Architecture methods report stable codes; a request refused
+                    // before doing anything is `busy`; everything else is generic.
+                    code: if e.downcast_ref::<Busy>().is_some() {
+                        "busy"
+                    } else {
+                        e.downcast_ref::<crate::architecture::store::MethodError>()
+                            .map_or("operation_failed", |m| m.code())
+                    }
+                    .into(),
                     message: format!("{e:#}"),
                 }),
             ),

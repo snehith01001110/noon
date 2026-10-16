@@ -1580,7 +1580,9 @@ pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> 
         Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:None,..}}=>("removed","Workspace removed, with its branch and Git registration. Task history is kept.".to_owned()),
         Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:Some(reason),..}}=>("removed",format!("Workspace and its Git registration removed. Its branch was kept: {reason}.")),
         Phase::Uncertain{reason}=>("needs_attention",reason),
-        Phase::Completed{outcome:CompletedOutcome::Removed}=>("removed","Workspace files removed; branches and session history retained.".to_owned()),
+        // An R1 (version 1) cleanup kept the Git registration, ISO entry and
+        // branch: the task isn't fully cleaned up, so it can't be deleted.
+        Phase::Completed{outcome:CompletedOutcome::Removed}=>("files_removed","Workspace files were removed by an earlier Atlas; its Git registration and branch remain.".to_owned()),
         Phase::Completed{outcome:CompletedOutcome::Retained{reason}}=>("retained",reason),
     };
     Ok(

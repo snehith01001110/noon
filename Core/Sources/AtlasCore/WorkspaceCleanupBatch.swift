@@ -13,9 +13,13 @@ public struct WorkspaceCleanupItem: Sendable, Equatable, Identifiable {
         case kept(WorkspaceCleanupPreview)
         /// A task from an older Atlas: its ownership must be recorded first.
         case needsSetup(WorkspaceRecoveryOperation)
-        /// An earlier cleanup stopped before finishing; its original request
-        /// can be sent again (it never removes files that are still needed).
+        /// The files are gone but removing the Git bookkeeping didn't finish;
+        /// sending the original request again finishes it.
         case resumable(request: JSONValue, message: String)
+        /// An earlier cleanup was confirmed but stopped before deleting
+        /// anything: every file is still there. Retrying deletes them all, so
+        /// it is confirmed on its own, never in a batch.
+        case requested(request: JSONValue, message: String)
         case cleaning
         case removed(String)
         /// An earlier cleanup was interrupted while deleting; files are kept.
@@ -40,10 +44,13 @@ public struct WorkspaceCleanupItem: Sendable, Equatable, Identifiable {
         let message = status["message"].string ?? ""
         switch status["kind"].string {
         case "removed": return .removed(message.isEmpty ? "Workspace removed." : message)
-        case "finishing", "requested":
+        case "finishing":
             guard case .object = status["request"] else { return .attention(message) }
             return .resumable(request: status["request"], message: message)
-        case "needs_attention", "retained": return .attention(message)
+        case "requested":
+            guard case .object = status["request"] else { return .attention(message) }
+            return .requested(request: status["request"], message: message)
+        case "needs_attention", "retained", "files_removed": return .attention(message)
         default: return nil
         }
     }
@@ -56,22 +63,36 @@ public struct WorkspaceCleanupSummary: Sendable, Equatable {
     public let bytes: UInt64
     public let ignoredBytes: UInt64
     public let needsSetup: Int
+    /// Ready workspaces whose size couldn't be measured.
+    public let unknownSizes: Int
 
     public init(_ items: [WorkspaceCleanupItem]) {
-        var count = 0, bytes: UInt64 = 0, ignored: UInt64 = 0, setup = 0
+        var count = 0, bytes: UInt64 = 0, ignored: UInt64 = 0, setup = 0, unknown = 0
         for item in items {
             switch item.state {
             case .ready(let preview):
                 count += 1
-                bytes += item.bytes ?? preview.workspaceBytes ?? 0
+                if let size = item.bytes ?? preview.workspaceBytes { bytes += size } else { unknown += 1 }
                 ignored += preview.disposableBytes
             case .resumable: count += 1
             case .needsSetup: setup += 1
             default: break
             }
         }
-        self.count = count; self.bytes = bytes; ignoredBytes = ignored; needsSetup = setup
+        self.count = count; self.bytes = bytes; ignoredBytes = ignored; needsSetup = setup; unknownSizes = unknown
     }
+
+    /// "1.7 GB", or "at least 1.7 GB" when some sizes are unknown.
+    public var sizeText: String {
+        if unknownSizes == count, count > 0 { return "an unknown amount" }
+        return (unknownSizes > 0 ? "at least " : "") + WorkspaceCleanupFormat.size(bytes)
+    }
+}
+
+public extension RuntimeFailure {
+    /// Refused before anything happened (the runtime was busy, or the client
+    /// never sent it), so the same request can safely be sent again.
+    var safeToRepeat: Bool { code == "busy" || code == "not_sent" }
 }
 
 public enum WorkspaceCleanupFormat {

@@ -870,15 +870,34 @@ final class AtlasStore: ObservableObject {
     /// The last step of Remove All Atlas Data (CL6), after the runtime removed
     /// Atlas's folder and lock from each repository: stop the runtime, delete
     /// Atlas's data folder and preferences, and quit without saving anything.
+    /// Returns only if the runtime didn't stop; then nothing was deleted.
     func eraseAllDataAndQuit() async {
         erasing = true
+        let client = self.client
         await shutdown()
+        // The runtime owns the database; never delete it under a live process.
+        if let client, await client.isConnected() {
+            erasing = false
+            let alert = NSAlert()
+            alert.messageText = "Atlas couldn’t stop its background process"
+            alert.informativeText = "Nothing was deleted. Quit Atlas, open it again and try Remove All Atlas Data again."
+            alert.runModal()
+            return
+        }
+        var failure: String?
         if let directory = runtimeLocation?.directory {
-            try? FileManager.default.removeItem(at: directory)
+            do { try FileManager.default.removeItem(at: directory) }
+            catch { failure = "\(directory.path)\n\(error.localizedDescription)" }
         }
         if let identifier = Bundle.main.bundleIdentifier {
             UserDefaults.standard.removePersistentDomain(forName: identifier)
             UserDefaults.standard.synchronize()
+        }
+        if let failure {
+            let alert = NSAlert()
+            alert.messageText = "Some of Atlas’s data couldn’t be deleted"
+            alert.informativeText = "Delete this folder yourself after Atlas quits:\n" + failure
+            alert.runModal()
         }
         exit(0)
     }

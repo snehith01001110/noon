@@ -182,6 +182,30 @@ class FullCleanupTests(unittest.TestCase):
         self.assertEqual(self.git('worktree','list','--porcelain').count('worktree '),1)
         self.assertEqual((self.repo/'README.md').read_text(),'fixture\n')
 
+    def test_deleting_history_takes_the_tasks_draft_and_then_its_removed_project(self):
+        draft={'id':str(uuid.uuid4()),'project_id':self.project,'title':'Drafted task','provider':'Shell'}
+        self.client.call('draft.save',draft)
+        started=self.client.call('session.start',dict(id=str(uuid.uuid4()),project_id=self.project,title='Drafted task',
+            provider='Shell',program='/bin/sh',args=['-c','printf X'],draft_id=draft['id']))
+        s=self.wait_state(started['id'],{'exited'});self.assertEqual(s['draft_id'],draft['id'])
+        _,r=self.request_for(s);self.assertEqual(self.call_commit(r)['kind'],'removed')
+        self.client.call('project.remove',{'id':self.project})
+        self.client.call('session.delete',{'id':s['id']})
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM drafts').fetchone()[0],0)
+            self.assertEqual(db.execute('SELECT count(*) FROM projects').fetchone()[0],0)
+            self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE 'draft_%' OR key LIKE '%'||?",(self.project,)).fetchone()[0],0)
+
+    def test_a_workspace_folder_deleted_by_hand_or_a_version_one_cleanup_still_blocks_erase(self):
+        gone=self.ended();import shutil;shutil.rmtree(gone['workspace'])
+        old=self.ended();_,r=self.request_for(old);r['version']=1;self.assertEqual(self.call_commit(r)['kind'],'removed')
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':old['id']})['kind'],'files_removed')
+        self.assertIn('Clean up',self.client.call('session.delete',{'id':old['id']},error=True))
+        check=self.client.call('atlas.erase',{'check':True})
+        pending={p['id']:p for p in check['pending']}
+        self.assertEqual(set(pending),{gone['id'],old['id']});self.assertTrue(pending[gone['id']]['folder_missing'])
+        before=self.bookkeeping();self.assertFalse(self.client.call('atlas.erase',{})['erased']);self.assertEqual(self.bookkeeping(),before)
+
     def bookkeeping(self):
         return [p.name for p in (self.repo/'.git').iterdir() if p.name.startswith('atlas-')]
 

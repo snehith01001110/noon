@@ -217,10 +217,10 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 if admittedInspection, let inspection {
                     guard !inspectionRequests.values.contains(inspection) else {
-                        continuation.resume(throwing: RuntimeFailure("Previous repository inspection is still pending. Wait for its response before refreshing.")); return
+                        continuation.resume(throwing: RuntimeFailure("Previous repository inspection is still pending. Wait for its response before refreshing.", code: "not_sent")); return
                     }
                     guard inspectionRequests.count < 2 else {
-                        continuation.resume(throwing: RuntimeFailure("Two repository inspections are still pending. Terminal controls remain available.")); return
+                        continuation.resume(throwing: RuntimeFailure("Two repository inspections are still pending. Terminal controls remain available.", code: "not_sent")); return
                     }
                 }
                 // The watchdog: a control request unanswered this long means a hung runtime.
@@ -262,10 +262,10 @@ public final class RuntimeClient: @unchecked Sendable {
                     }
                     let normalized = uuid.uuidString.lowercased()
                     guard !workspaceRequestSessions.values.contains(normalized) else {
-                        continuation.resume(throwing: RuntimeFailure("Previous workspace request for this session is still pending. Wait for its response before refreshing.")); return
+                        continuation.resume(throwing: RuntimeFailure("Previous workspace request for this session is still pending. Wait for its response before refreshing.", code: "not_sent")); return
                     }
                     guard workspaceRequestSessions.count < 2 else {
-                        continuation.resume(throwing: RuntimeFailure("Two workspace requests are still pending. Terminal controls remain available.")); return
+                        continuation.resume(throwing: RuntimeFailure("Two workspace requests are still pending. Terminal controls remain available.", code: "not_sent")); return
                     }
                     workspaceSession = normalized
                 }

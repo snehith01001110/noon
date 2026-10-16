@@ -280,6 +280,11 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("removed"), "message": .string("Gone.")])) == .removed("Gone."))
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("finishing"), "message": .string("m"), "request": request])) == .resumable(request: request, message: "m"))
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("needs_attention"), "message": .string("x")])) == .attention("x"))
+    // Requested: nothing was deleted yet, so it is never part of a batch.
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("requested"), "message": .string("r"), "request": request])) == .requested(request: request, message: "r"))
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("files_removed"), "message": .string("v1")])) == .attention("v1"))
+    #expect(RuntimeFailure("x", code: "busy").safeToRepeat && RuntimeFailure("x", code: "not_sent").safeToRepeat)
+    #expect(!RuntimeFailure("Two workspace requests are still pending", code: nil).safeToRepeat && !RuntimeFailure("x", code: "local_timeout").safeToRepeat)
     var fields = cleanupFields(); fields["workspace_bytes"] = .number(3000); fields["disposable_bytes"] = .number(1000)
     let ready = try WorkspaceCleanupPreview(response: .object(fields), sessionID: cleanupA, targetRef: cleanupTarget)
     var keptFields = cleanupFields(cleanupB); keptFields["kind"] = .string("refused"); keptFields["eligible"] = .bool(false); keptFields["reason"] = .string("unmerged_commits")
@@ -288,8 +293,13 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
         WorkspaceCleanupItem(id: cleanupA, state: .ready(ready), bytes: 3000),
         WorkspaceCleanupItem(id: cleanupB, state: .kept(kept), bytes: 9000),
         WorkspaceCleanupItem(id: cleanupC, state: .resumable(request: request, message: "")),
+        WorkspaceCleanupItem(id: UUID().uuidString, state: .requested(request: request, message: "")),
         WorkspaceCleanupItem(id: UUID().uuidString, state: .needsSetup(.adopt)),
         WorkspaceCleanupItem(id: UUID().uuidString, state: .running)])
     #expect(summary.count == 2 && summary.bytes == 3000 && summary.ignoredBytes == 1000 && summary.needsSetup == 1)
+    #expect(summary.unknownSizes == 0 && summary.sizeText == WorkspaceCleanupFormat.size(3000))
+    let unmeasured = WorkspaceCleanupSummary([WorkspaceCleanupItem(id: cleanupA, state: .ready(ready), bytes: 3000),
+                                              WorkspaceCleanupItem(id: cleanupB, state: .ready(try WorkspaceCleanupPreview(response: .object(cleanupFields(cleanupB)), sessionID: cleanupB, targetRef: cleanupTarget)))])
+    #expect(unmeasured.unknownSizes == 1 && unmeasured.sizeText.hasPrefix("at least"))
     #expect(WorkspaceCleanupFormat.size(10) == "under 1 KB" && !WorkspaceCleanupFormat.size(1_700_000_000).isEmpty)
 }
