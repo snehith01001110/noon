@@ -98,9 +98,35 @@ struct Server {
     merging: bool,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
     architecture: crate::architecture::jobs::Jobs,
+    /// Terminal output not yet stored, per session, with when it began
+    /// (see `OUTPUT_BATCH_DELAY`).
+    pending_output: HashMap<String, (Vec<u8>, Instant)>,
 }
+/// How long terminal output may wait to be stored with what follows it. A
+/// busy agent's many small redraws become a few writes a second, so several
+/// agents can stream at once while typing is handled at once.
+const OUTPUT_BATCH_DELAY: Duration = Duration::from_millis(40);
+/// Stored at once beyond this much.
+const OUTPUT_BATCH_BYTES: usize = 64 * 1024;
 impl Server {
     fn handle(&mut self, request: &Request) -> Result<Value> {
+        // Reads see every byte received. Requests that change or remove tasks
+        // see it stored first; frequent controls don't wait for it.
+        match request.method.as_str() {
+            "session.output" => {
+                if let Some(id) = request.params["id"].as_str() {
+                    self.flush_output(id)?;
+                }
+            }
+            "hello"
+            | "snapshot"
+            | "activity.read"
+            | "session.input"
+            | "session.resize"
+            | "session.interrupt"
+            | "session.integration.status" => {}
+            _ => self.flush_all_output()?,
+        }
         if request.version != protocol::VERSION {
             bail!(
                 "unsupported protocol version {}; expected 1",
@@ -931,6 +957,7 @@ impl Server {
             owner_record,
             true,
         ) {
+            self.flush_output(&id)?;
             self.runners.remove(&id);
             // Interrupted, not failed, so Resume can be tried again.
             let mut ended = self.db.session(&id)?;
@@ -1448,10 +1475,19 @@ impl Server {
             return Ok(());
         }
         if let Event::Output { data } = event {
-            return self
-                .db
-                .append_output(id, &base64::engine::general_purpose::STANDARD.decode(data)?);
+            let bytes = base64::engine::general_purpose::STANDARD.decode(data)?;
+            let (pending, _) = self
+                .pending_output
+                .entry(id.to_owned())
+                .or_insert_with(|| (Vec::new(), Instant::now()));
+            pending.extend_from_slice(&bytes);
+            if pending.len() >= OUTPUT_BATCH_BYTES {
+                self.flush_output(id)?;
+            }
+            return Ok(());
         }
+        // Output before an exit or state change is stored before it.
+        self.flush_output(id)?;
         let mut session = self.db.session(id)?;
         match event {
             Event::Started => {
@@ -1551,7 +1587,39 @@ impl Server {
         }
         self.db.save_session(&session)
     }
+    fn flush_output(&mut self, id: &str) -> Result<()> {
+        if let Some((bytes, _)) = self.pending_output.remove(id) {
+            self.db.append_output(id, &bytes)?;
+        }
+        Ok(())
+    }
+    fn flush_all_output(&mut self) -> Result<()> {
+        let ids: Vec<_> = self.pending_output.keys().cloned().collect();
+        for id in ids {
+            self.flush_output(&id)?;
+        }
+        Ok(())
+    }
+    /// Stores output that has waited `OUTPUT_BATCH_DELAY`; returns how long
+    /// until the next batch is due.
+    fn flush_due_output(&mut self) -> Result<Option<Duration>> {
+        let due: Vec<_> = self
+            .pending_output
+            .iter()
+            .filter(|(_, (_, since))| since.elapsed() >= OUTPUT_BATCH_DELAY)
+            .map(|(id, _)| id.clone())
+            .collect();
+        for id in due {
+            self.flush_output(&id)?;
+        }
+        Ok(self
+            .pending_output
+            .values()
+            .map(|(_, since)| OUTPUT_BATCH_DELAY.saturating_sub(since.elapsed()))
+            .min())
+    }
     fn fail(&mut self, id: &str, error: String) -> Result<()> {
+        self.flush_output(id)?;
         self.runners.remove(id);
         let mut session = self.db.session(id)?;
         session.state = "failed".into();
@@ -1600,6 +1668,7 @@ impl Server {
         self.shutdown_fallback()
     }
     fn shutdown_fallback(&mut self) -> Result<()> {
+        self.flush_all_output()?;
         self.architecture.shutdown();
         for job in self.inspections.values() {
             job.cancel();
@@ -1914,6 +1983,7 @@ pub fn run() -> Result<()> {
         next_inspection: 0,
         reconciling: HashMap::new(),
         merging: false,
+        pending_output: HashMap::new(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
             move |completion| {
@@ -1951,8 +2021,9 @@ pub fn run() -> Result<()> {
             let _ = tx.send(Message::Merged);
         });
     }
+    let mut wait = Duration::from_millis(50);
     while !disconnected.load(Ordering::SeqCst) && !TERMINATING.load(Ordering::SeqCst) {
-        match rx.recv_timeout(Duration::from_millis(50)) {
+        match rx.recv_timeout(wait) {
             Ok(Message::Request(request)) => {
                 if matches!(
                     request.method.as_str(),
@@ -2039,6 +2110,11 @@ pub fn run() -> Result<()> {
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
             Err(mpsc::RecvTimeoutError::Timeout) => {}
         }
+        wait = server
+            .flush_due_output()?
+            .map_or(Duration::from_millis(50), |due| {
+                due.clamp(Duration::from_millis(1), Duration::from_millis(50))
+            });
         server.architecture.tick();
         let timed_out: Vec<_> = server
             .runners

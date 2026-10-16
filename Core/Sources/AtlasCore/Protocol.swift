@@ -475,5 +475,9 @@ public struct ProviderDescriptor: Decodable, Identifiable, Sendable {
 public struct OutputPage: Decodable, Sendable {
     public struct Chunk: Decodable, Sendable { public let seq: Int64; public let data: String }
     public let chunks: [Chunk]; public let firstAvailable: Int64?; public let retentionBytes: Int; public let truncated: Bool
-    enum CodingKeys: String, CodingKey { case chunks, truncated; case firstAvailable = "first_available", retentionBytes = "retention_bytes" }
+    /// Whether later output is already stored. Older runtimes send at most 32
+    /// chunks a page and no flag, so a full page means there may be more.
+    public let more: Bool?
+    public var hasMore: Bool { more ?? (chunks.count >= 32) }
+    enum CodingKeys: String, CodingKey { case chunks, truncated, more; case firstAvailable = "first_available", retentionBytes = "retention_bytes" }
 }

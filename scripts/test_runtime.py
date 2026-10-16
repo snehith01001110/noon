@@ -316,6 +316,44 @@ class RuntimeTests(unittest.TestCase):
         self.assertLess(time.monotonic()-start,4)
         self.assertLessEqual(len(self.output(session['id'])),1024*1024)
         self.assertTrue(self.client.call('session.output',{'id':session['id'],'after':0})['truncated'])
+    def test_typing_stays_responsive_while_several_agents_stream(self):
+        # Two floods and two TUI-like redraw loops (many tiny writes, like
+        # Codex's animated status), with a fifth task that echoes typing.
+        redraw = "perl -e '$|=1; for(;;){print \"\\e[2K\\rWorking \".$i++; select(undef,undef,undef,0.003)}'"
+        noisy = [self.launch('yes terminal-output')[0], self.launch('yes terminal-output')[0],
+                 self.launch(redraw)[0], self.launch(redraw)[0]]
+        echo, _ = self.launch('stty -echo; cat')
+        for session in noisy + [echo]:
+            self.wait_state(session['id'], {'running'})
+        time.sleep(4)
+        latencies = []
+        deadline = time.monotonic() + 6
+        index = 0
+        while time.monotonic() < deadline:
+            start = time.monotonic()
+            self.client.call('session.input', {'id':echo['id'],'data':base64.b64encode(f'typed-{index}\n'.encode()).decode()})
+            self.client.call('snapshot')
+            latencies.append(time.monotonic() - start)
+            index += 1
+            time.sleep(.05)
+        latencies.sort()
+        p95 = latencies[int(len(latencies) * .95)]
+        self.assertLess(p95, .15, f'p95 {p95:.3f}s, max {latencies[-1]:.3f}s over {len(latencies)}')
+        self.assertLess(latencies[-1], 1, f'max {latencies[-1]:.3f}s')
+        deadline = time.monotonic() + 5
+        while f'typed-{index-1}'.encode() not in self.output(echo['id']) and time.monotonic() < deadline:
+            time.sleep(.1)
+        typed = self.output(echo['id'])
+        for n in range(index):
+            self.assertIn(f'typed-{n}\r\n'.encode(), typed)
+        for session in noisy + [echo]:
+            self.client.call('session.stop', {'id':session['id']})
+        for session in noisy + [echo]:
+            self.wait_state(session['id'], {'exited','stopped'})
+        for session in noisy:
+            retained = self.output(session['id'])
+            self.assertGreater(len(retained), 0)
+            self.assertLessEqual(len(retained), 1024*1024)
     def test_existing_workspace_path_is_never_removed(self):
         identity=str(uuid.uuid4())
         target=self.directory/'workspaces'/identity
