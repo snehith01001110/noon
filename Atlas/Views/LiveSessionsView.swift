@@ -344,13 +344,16 @@ struct WorkspaceCleanupView: View {
 
     private var headline: String {
         if summary.count > 0 {
-            return summary.unknownSizes == summary.count
+            return sizeUnknown
                 ? "\(summary.count) workspace\(summary.count == 1 ? "" : "s") can be freed"
                 : "\(summary.sizeText.prefix(1).uppercased() + summary.sizeText.dropFirst()) can be freed"
         }
         if model.checking { return "Checking workspaces…" }
         return model.items.isEmpty ? "No stored workspaces" : "Nothing to free right now"
     }
+
+    /// No size to show: unmeasured, or only unfinished cleanups (no files left).
+    private var sizeUnknown: Bool { summary.unknownSizes == summary.count || summary.bytes == 0 }
 
     private var subtitle: String {
         let checking = checkingRows.count
@@ -365,7 +368,7 @@ struct WorkspaceCleanupView: View {
     private var freeTitle: String {
         if model.checking && summary.count > 0 { return "Checking…" }
         guard summary.count > 0 else { return "Free Space…" }
-        return summary.unknownSizes == summary.count ? "Clean Up \(summary.count)…" : "Free \(summary.sizeText)…"
+        return sizeUnknown ? "Clean Up \(summary.count)…" : "Free \(summary.sizeText)…"
     }
 
     private var header: some View {
@@ -411,7 +414,7 @@ struct WorkspaceCleanupView: View {
         let chosen = WorkspaceCleanupSummary(selected)
         let previews = selected.compactMap { item -> WorkspaceCleanupPreview? in if case .ready(let preview) = item.state { preview } else { nil } }
         let alert = NSAlert()
-        alert.messageText = chosen.unknownSizes == chosen.count ? "Clean up \(chosen.count) workspace\(chosen.count == 1 ? "" : "s")?" : "Free \(chosen.sizeText)?"
+        alert.messageText = chosen.unknownSizes == chosen.count || chosen.bytes == 0 ? "Clean up \(chosen.count) workspace\(chosen.count == 1 ? "" : "s")?" : "Free \(chosen.sizeText)?"
         alert.informativeText = "This permanently deletes \(chosen.count) finished workspace\(chosen.count == 1 ? "" : "s")"
             + (WorkspaceCleanupFormat.ignoredList(previews).map { ", including build output such as \($0)" } ?? "")
             + ". Their work is merged, so their merged branches are deleted too. There is no recovery copy; task history is kept."
