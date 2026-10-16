@@ -24,8 +24,19 @@ extension ArchitectureEntityKind {
     }
 }
 
-/// A system card at scene coordinates (the canvas scales it). The disclosure chevron
-/// enters the system's focus scene.
+/// Keep label spacing in the same coordinate system as the map's fonts and frames.
+struct ArchitectureMapLabelStyle: LabelStyle {
+    let scale: Double
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 4 * scale) {
+            configuration.icon
+            configuration.title
+        }
+    }
+}
+
+/// A system card rendered at its displayed size, so zoom never stretches text.
+/// The disclosure chevron enters the system's focus scene.
 struct ArchitectureCardView: View {
     @EnvironmentObject private var store: AtlasStore
     let card: ArchitectureCard
@@ -45,52 +56,53 @@ struct ArchitectureCardView: View {
     private var canEnter: Bool { !card.previews.isEmpty || !card.hidden.isEmpty }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: card.kind.symbol).font(.system(size: 12)).foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
-                Text(card.title).font(.system(size: SceneTypography.namePointSize, weight: .semibold)).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 2)
+        VStack(alignment: .leading, spacing: 4 * scale) {
+            HStack(spacing: 6 * scale) {
+                Image(systemName: card.kind.symbol).font(.system(size: 12 * scale)).foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
+                Text(card.title).font(.system(size: SceneTypography.namePointSize * scale, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 2 * scale)
                 if canEnter {
-                    Button(action: enter) { Image(systemName: "chevron.right.circle").font(.system(size: 13)) }
+                    Button(action: enter) { Image(systemName: "chevron.right.circle").font(.system(size: 13 * scale)) }
                         .buttonStyle(.plain).help("Open \(card.title)").accessibilityLabel("Open \(card.title)")
                 }
             }
-            Text(card.basis).font(.system(size: SceneTypography.basisPointSize)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge) } }
+            Text(card.basis).font(.system(size: SceneTypography.basisPointSize * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge, scale: scale) } }
             if !card.markers.isEmpty {
-                HStack(spacing: 4) {
+                HStack(spacing: 4 * scale) {
                     ForEach(card.markers.prefix(3), id: \.entityID) { marker in
-                        Label(marker.name, systemImage: "arrow.down.to.line").font(.system(size: 10)).lineLimit(1)
-                            .padding(.horizontal, 5).padding(.vertical, 1).background(AtlasTheme.raised, in: Capsule())
+                        Label(marker.name, systemImage: "arrow.down.to.line").font(.system(size: 10 * scale)).lineLimit(1)
+                            .padding(.horizontal, 5 * scale).padding(.vertical, scale).background(AtlasTheme.raised, in: Capsule())
                     }
-                    if card.markers.count > 3 { Text("+\(card.markers.count - 3)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted) }
+                    if card.markers.count > 3 { Text("+\(card.markers.count - 3)").font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted) }
                 }.help("Published entrypoints: " + card.markers.map(\.name).joined(separator: ", "))
             }
             if !card.previews.isEmpty {
-                Divider().padding(.vertical, 2)
+                Rectangle().fill(AtlasTheme.line).frame(height: scale).padding(.vertical, 2 * scale)
                 ForEach(card.previews, id: \.entityID) { row in
                     Button { store.workspace.select(.entity(projectID: projectID, entityID: row.entityID)); store.mapKeyFocusRequest += 1 } label: {
-                        Label(row.name, systemImage: row.kind.symbol).font(.system(size: SceneTypography.previewPointSize)).lineLimit(1)
-                            .truncationMode(.middle).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading).contentShape(Rectangle())
+                        Label(row.name, systemImage: row.kind.symbol).font(.system(size: SceneTypography.previewPointSize * scale)).lineLimit(1)
+                            .truncationMode(.middle).frame(maxWidth: .infinity, minHeight: 22 * scale, alignment: .leading).contentShape(Rectangle())
                     }.buttonStyle(.plain).accessibilityLabel("\(row.name), \(row.kind.rawValue.replacingOccurrences(of: "_", with: " "))")
                 }
             }
             if !card.hidden.isEmpty {
                 Button(action: enter) {
-                    Text("+\(card.hidden.count) more").font(.system(size: 11)).foregroundStyle(AtlasTheme.accent)
+                    Text("+\(card.hidden.count) more").font(.system(size: 11 * scale)).foregroundStyle(AtlasTheme.accent)
                 }.buttonStyle(.plain).help("Open \(card.title) to see all of its parts").accessibilityLabel("\(card.hidden.count) more in \(card.title)")
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 12).padding(.vertical, 10)
+        .labelStyle(ArchitectureMapLabelStyle(scale: scale))
+        .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: card.kind == .datastore ? 14 : 10))
-        .overlay(RoundedRectangle(cornerRadius: card.kind == .datastore ? 14 : 10)
-            .stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: selected ? 2 : 1, dash: card.kind == .externalEndpoint ? [5, 3] : [])))
+        .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
+        .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale)
+            .stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: (selected ? 2 : 1) * scale, dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
         .overlay {
             if touched {
-                RoundedRectangle(cornerRadius: card.kind == .datastore ? 14 : 10).stroke(AtlasTheme.accent, lineWidth: 2.5)
-                    .shadow(color: AtlasTheme.accent.opacity(0.7), radius: 8)
+                RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale).stroke(AtlasTheme.accent, lineWidth: 2.5 * scale)
+                    .shadow(color: AtlasTheme.accent.opacity(0.7), radius: 8 * scale)
                     .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
@@ -134,15 +146,17 @@ struct ArchitectureCardView: View {
 /// sessions whose requested context it is.
 struct ArchitectureAgentBadge: View {
     let badge: ArchitectureNodeBadge
+    var scale: Double = 1
     var body: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 4 * scale) {
             if badge.changedFiles > 0 { Label("\(badge.changedFiles)", systemImage: "pencil.line") }
             if badge.readFiles > 0 || badge.editedFiles > 0 {
                 Label("\(badge.readFiles + badge.editedFiles)", systemImage: badge.editedFiles > 0 ? "pencil" : "eye")
             }
             if !badge.requestedBy.isEmpty { Image(systemName: "scope").accessibilityLabel("Requested context") }
         }
-        .font(.system(size: 10, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2)
+        .labelStyle(ArchitectureMapLabelStyle(scale: scale))
+        .font(.system(size: 10 * scale, weight: .medium)).padding(.horizontal, 6 * scale).padding(.vertical, 2 * scale)
         .foregroundStyle(badge.attention ? AtlasTheme.amber : AtlasTheme.accent)
         .background(AtlasTheme.background.opacity(0.9), in: Capsule())
         .help(text).accessibilityElement(children: .ignore).accessibilityLabel(text)
@@ -162,6 +176,7 @@ struct ArchitectureAgentBadge: View {
 /// An external system in a focus scene.
 struct ArchitecturePortView: View {
     let port: ArchitectureBoundaryPort
+    let scale: Double
     let selected: Bool
     let select: () -> Void
     let pan: (GraphPoint) -> Void
@@ -169,10 +184,11 @@ struct ArchitecturePortView: View {
     var body: some View {
         Button(action: select) {
             Label(port.title, systemImage: port.side == .west ? "arrow.right.to.line" : "arrow.right.circle")
-                .font(.system(size: 12)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8)
+                .labelStyle(ArchitectureMapLabelStyle(scale: scale))
+                .font(.system(size: 12 * scale)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8 * scale)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8))
-                .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
+                .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: scale, dash: [4 * scale, 3 * scale])))
         }.buttonStyle(.plain).accessibilityLabel("Outside system \(port.title)").help("\(port.title), outside this view. Select for details.")
             .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
                 .onChanged { value in

@@ -116,20 +116,34 @@ struct ContentView: View {
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store).atlasSheet() }
     }
 
+    private var projectScopeTitle: String {
+        if case .project(let id) = store.workspace.state.canvasScope {
+            return realProjects.first { $0.id.uuidString.lowercased() == id }?.name ?? "All projects"
+        }
+        return "All projects"
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .navigation) {
             Button(action: store.workspace.toggleNavigator) { Image(systemName: "sidebar.left") }
                 .help("Toggle sidebar (⌘0)").accessibilityLabel("Toggle sidebar")
         }
         ToolbarItem(placement: .navigation) {
-            Picker("Project scope", selection: Binding(get: { store.workspace.state.canvasScope }, set: { store.workspace.focus($0) })) {
-                Text("All projects").tag(CanvasScope.allProjects)
-                ForEach(realProjects) { project in Text(project.name).tag(CanvasScope.project(project.id.uuidString.lowercased())) }
-            }.labelsHidden().frame(maxWidth: 230)
+            Menu {
+                Picker("Project scope", selection: Binding(get: { store.workspace.state.canvasScope }, set: { store.workspace.focus($0) })) {
+                    Text("All projects").tag(CanvasScope.allProjects)
+                    ForEach(realProjects) { project in Text(project.name).tag(CanvasScope.project(project.id.uuidString.lowercased())) }
+                }.pickerStyle(.inline)
+            } label: {
+                AtlasToolbarLabel(title: projectScopeTitle, showsMenuIndicator: true)
+            }
+            .menuStyle(.button).menuIndicator(.hidden).controlSize(.regular).frame(maxWidth: 230)
+            .accessibilityLabel("Project scope").accessibilityValue(projectScopeTitle)
+            .help("Choose which projects to show on the map")
         }
         ToolbarItem(placement: .principal) {
-            Button { showSearch = true } label: { Label("Find in Workspace", systemImage: "magnifyingglass") }
-                .labelStyle(.titleAndIcon)
+            Button { showSearch = true } label: { AtlasToolbarLabel(title: "Find in Workspace", systemImage: "magnifyingglass") }
+                .controlSize(.regular)
                 .help("Find systems, connections and tasks (⌘F)")
         }
         ToolbarItemGroup(placement: .primaryAction) {
@@ -163,9 +177,8 @@ struct ContentView: View {
                 }
                 Button("Atlas Help") { store.openDocumentation() }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions")
-            Button { store.beginTask() } label: { Label("New Task", systemImage: "plus") }
-                .labelStyle(.titleAndIcon)
-                .buttonStyle(.borderedProminent).controlSize(.large).tint(AtlasTheme.blue)
+            Button { store.beginTask() } label: { AtlasToolbarLabel(title: "New Task", systemImage: "plus") }
+                .buttonStyle(.borderedProminent).controlSize(.regular).tint(AtlasTheme.blue)
                 .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
         }
     }

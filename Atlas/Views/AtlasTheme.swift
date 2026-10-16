@@ -70,6 +70,31 @@ extension View {
     func atlasPanel() -> some View { modifier(PanelStyle()) }
 }
 
+/// Use one centered content box inside the native toolbar button chrome.
+struct AtlasToolbarLabel: View {
+    let title: String
+    var systemImage: String? = nil
+    var showsMenuIndicator = false
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 6) {
+            if let systemImage {
+                Image(systemName: systemImage)
+                    .frame(width: 16, height: 16).accessibilityHidden(true)
+            }
+            Text(title).lineLimit(1).truncationMode(.middle)
+            if showsMenuIndicator {
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9, weight: .semibold))
+                    .frame(width: 12, height: 16).padding(.leading, 4).accessibilityHidden(true)
+            }
+        }
+        .font(.system(size: 13, weight: .medium))
+        .frame(height: 20, alignment: .center)
+        .accessibilityElement(children: .combine)
+    }
+}
+
 
 /// Consistent inset controls; padding belongs inside the hit target.
 struct AtlasIconButtonStyle: ButtonStyle {

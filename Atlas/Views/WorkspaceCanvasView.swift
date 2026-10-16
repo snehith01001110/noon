@@ -156,8 +156,7 @@ struct WorkspaceCanvasView: View {
                                                          badge: overlays[block.projectID]?.badges[card.nodeID],
                                                          enter: { enter(block.projectID, card.entityID) },
                                                          pan: { delta in setViewport(viewport.panned(by: delta)) })
-                                        .frame(width: rect.size.width, height: rect.size.height)
-                                        .scaleEffect(viewport.scale, anchor: .topLeading)
+                                        .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale)
                                         .offset(x: viewport.viewPoint(from: rect.origin).x, y: viewport.viewPoint(from: rect.origin).y)
                                 }
                             }
@@ -166,12 +165,11 @@ struct WorkspaceCanvasView: View {
                             if let frame = laidOut.frames[port.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
-                                    ArchitecturePortView(port: port, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false) {
+                                    ArchitecturePortView(port: port, scale: viewport.scale, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false) {
                                         store.workspace.select(.entity(projectID: block.projectID, entityID: port.entityID))
                                         store.mapKeyFocusRequest += 1
                                     } pan: { delta in setViewport(viewport.panned(by: delta)) }
-                                    .frame(width: rect.size.width, height: rect.size.height)
-                                    .scaleEffect(viewport.scale, anchor: .topLeading)
+                                    .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale)
                                     .offset(x: viewport.viewPoint(from: rect.origin).x, y: viewport.viewPoint(from: rect.origin).y)
                                 }
                             }
@@ -200,8 +198,7 @@ struct WorkspaceCanvasView: View {
                 }
                 ForEach(agentCards, id: \.id) { card in
                     agentCard(projectID: card.projectID, sessionID: card.sessionID)
-                        .frame(width: card.rect.size.width, height: card.rect.size.height)
-                        .scaleEffect(viewport.scale, anchor: .topLeading)
+                        .frame(width: card.rect.size.width * viewport.scale, height: card.rect.size.height * viewport.scale)
                         .offset(x: viewport.viewPoint(from: card.rect.origin).x, y: viewport.viewPoint(from: card.rect.origin).y)
                 }
                 ForEach(blocks, id: \.projectID) { block in
@@ -426,31 +423,33 @@ struct WorkspaceCanvasView: View {
 
     @ViewBuilder private func agentCard(projectID: String, sessionID: String) -> some View {
         if let session = mapSessions.first(where: { $0.id == sessionID }) {
+            let scale = viewport.scale
             let activity = SessionActivityPresentation(session: session, observations: store.inspections.activity.observations,
                 historyTruncated: store.inspections.activity.historyTruncated, hasMore: store.inspections.activity.hasMore,
                 feedError: store.inspections.activityError)
             let summary = activity.fileActivityObserved ? activity.fileSummary : activity.providerSummary
             let review = store.sessionReviews.snapshot(sessionID: session.id)
-            VStack(alignment: .leading, spacing: 7) {
-                Label("Agent workspace", systemImage: "terminal").font(.system(size: 10, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+            VStack(alignment: .leading, spacing: 7 * scale) {
+                Label("Agent workspace", systemImage: "terminal").font(.system(size: 10 * scale, weight: .medium)).foregroundStyle(AtlasTheme.muted)
                 Button { store.selectLiveSession(session) } label: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(session.title).font(.system(size: 12, weight: .semibold)).lineLimit(2)
+                    VStack(alignment: .leading, spacing: 6 * scale) {
+                        Text(session.title).font(.system(size: 12 * scale, weight: .semibold)).lineLimit(2)
                         Label(session.statusLabel, systemImage: session.agentState == "working" ? "arrow.triangle.2.circlepath" : session.attention ? "exclamationmark.circle" : "terminal")
-                            .font(.system(size: 11)).foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.accent)
-                        Text(summary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                        Text(activity.gitSummary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                        if let scope = session.requestedScope { Text(scope.summary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(scope.summary) }
-                        if let context = session.requestedContext { Text(context.summary).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(context.summary) }
+                            .font(.system(size: 11 * scale)).foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.accent)
+                        Text(summary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                        Text(activity.gitSummary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                        if let scope = session.requestedScope { Text(scope.summary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(scope.summary) }
+                        if let context = session.requestedContext { Text(context.summary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(context.summary) }
                         if let changes = review.changes {
                             Text("\(changes.files.count) \(changes.files.count == 1 ? "file" : "files") since start\(review.changesError == nil ? "" : " · stale")")
-                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)
+                                .font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted)
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityLabel("\(projectName(projectID)), \(session.title), \(session.statusLabel), \(summary), \(activity.gitSummary)")
-            }.padding(12).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(session.id == store.selectedLiveSessionID ? AtlasTheme.blue : AtlasTheme.accent.opacity(0.45), lineWidth: 1.5))
+            }.labelStyle(ArchitectureMapLabelStyle(scale: scale))
+                .padding(12 * scale).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 10 * scale))
+                .overlay(RoundedRectangle(cornerRadius: 10 * scale).stroke(session.id == store.selectedLiveSessionID ? AtlasTheme.blue : AtlasTheme.accent.opacity(0.45), lineWidth: 1.5 * scale))
                 .help("\(projectName(projectID)) · \(session.provider). \(activity.providerSummary). \(activity.gitCommandSummary). \(activity.gitStatusSummary). Observations cover retained history only; Git file transitions do not describe the whole worktree. Changes since start use the creation commit. Select to open the terminal.")
         }
     }
