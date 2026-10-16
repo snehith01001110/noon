@@ -34,13 +34,31 @@ values (for `.env` files it reads the names only).
   "Show source" shows those lines, with secret values redacted.
 - **Map coverage (ⓘ):** what Atlas mapped for each technology, and every
   place it chose not to guess, with the reason.
-- **Agents on the map:** each running task has its own card beside the map,
-  joined to the system it's working on. When Claude Code or Codex reads,
-  searches or edits a file, the system holding it lights up briefly, and its
-  badge counts the files read (an eye) or edited (a pencil). Reads made with
-  shell commands count when the command plainly names the file, as in
-  `cat`, `sed -n` or `rg`, and certainly ran. Only reads from the last few
-  seconds light up; earlier ones are counted, not highlighted.
+- **Agents on the map:** each task is an agent with a number and a color,
+  "Agent 1", "Agent 2" and so on, in the order they start. Its small token
+  stands on the system holding the file it last read, searched, edited or
+  changed, shows that file's name while the task runs, and moves, with a
+  short trail, when the agent moves. Before any activity it waits on the
+  system you selected for the task, or beside its project, as it does when
+  its file is outside the current view. When several agents work in one
+  system, the latest shows its name and the others their numbered colors.
+  - A system lights up briefly, in the agent's color, when an agent reads,
+    searches or edits a file in it; its badge shows the agents with work
+    there and counts files read (an eye) or edited (a pencil). Only activity
+    from the last few seconds lights up.
+  - Reads made with shell commands count when the command plainly names the
+    file, as in `cat`, `sed -n` or `rg`, and certainly ran. Files that newly
+    appear among a task's changes also move its agent, so Codex's edits show.
+  - **Agents** (bottom left) lists each agent with what it last did, how many
+    files it changed, and whose changes share its files; Locate shows it on
+    the map. Click a token or a row to open the task.
+  - **Rename an agent** by clicking its name at the top of the task, or with
+    Rename Agent… in its menu. Leave the name empty to go back to "Agent N".
+    A removed task's number goes to the next new one.
+  - **Shared files:** when two agents change the same file, both Changes
+    lists say so by name, the merge check names them, and the system's badge
+    shows their two colors overlapping. That's a possible conflict, not a
+    confirmed one: merge one task, then check the other.
 
 ## What the map understands
 

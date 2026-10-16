@@ -26,6 +26,36 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 15 parallel agents on the map (T1–T8):**
+  - **The user's request:** see what each agent is looking at, with the agents
+    in their own colors from the Noonlight theme. The old agent panel becomes
+    much smaller, numbered "Agent 1, 2, 3" and renameable, and a colored token
+    moves as each agent reads and edits.
+  - **User decisions:** remove the lane; number agents across all projects;
+    include the roster, overlap warnings and colors everywhere.
+  - **Model check:** matched. The user switched to Opus 5.5, with effort
+    xhigh.
+  - **Result: integrated.** Each task is a numbered, colored "Agent N" in the
+    Noonlight palette, renameable and saved in `agent-identities-v1.json`.
+    - **On the map:** a small token stands on the system holding the file it
+      last read, searched, edited or changed, names the file, and springs with
+      a trail when a live touch moves it. The lane cards are gone.
+    - **The roster** shows each agent's activity, its changes, its overlaps
+      and Locate.
+    - **Shared files** are named by agent in Changes, the merge check and the
+      badges.
+  - **Reviews:**
+    - T1–T2 PASS; T3 PASS;
+    - T4 FAIL (a drag opened the task; scene changes animated);
+    - T5 FAIL (a rename could land on another task);
+    - T6–T7 PASS;
+    - the repairs' confirmation PASS. All notes were applied.
+  - **Checks:** the full Core suite (251), the focused Core tests (26), the
+    map, coordinator and inspector harnesses, and the Debug build with
+    codesign. [Handoff](AGENT_PRESENCE_HANDOFF.md).
+  - **Not affected:** the runtime and protocol are unchanged. RC1 predates
+    this work.
+  - **User-owned (pending):** the checklist's "Agents on the map".
 - **October 15 text rendering refinement — complete, reviewed and pushed:** implementation `eea4c2f` and repair `761ac2b` render system/port/agent text at displayed zoom; the project picker, Find and New Task share centered labels and regular control sizing. User explicitly overrode the unknown parent model/effort check ("override. use this model and effort. make the fix") and will test the UI. Core viewport/scene 3 and map/navigation harness pass; private Debug build and signature pass. Fresh GPT-6.1 Sol / High review found one P2 (enlarged cards expanding canvas layout/input); pane-sized stack/native-input frames and a hit-test shape repair it. Incremental Debug rebuild and independent repair confirmation PASS. Integrated local main and pushed `origin/main` through `761ac2b` (exit 0) per the user's request, including the previously integrated local-main history. Parent model/effort remain unverified; the user's override covers this fix/review. Visual acceptance pending; rebuild from main for the user's test. No app launch, session interruption or release publication. [Handoff](TEXT_RENDERING_REFINEMENT_HANDOFF.md).
 - **October 15 map text blur — source diagnosis:** user reports some text softens during map zoom. System cards, boundary ports and agent cards use fixed-size text inside whole-view `scaleEffect(viewport.scale)` transforms (`WorkspaceCanvasView.swift`); project headers remain unscaled, while Canvas group/edge labels explicitly size fonts with zoom. This makes transformed text the leading explanation for uneven sharpness; 10–13 pt card text also becomes very small when zoomed out. No explicit `drawingGroup`/rasterization setting was found in app sources. Proposed follow-up: render card text/layout at the displayed scale and assess display-pixel alignment; visual reproduction and acceptance remain pending. Investigation only; no implementation, build, app launch or release-queue change.
 - **October 14 map-header simplification — complete, reviewed:** implementation `73bb170`; concurrent UI22 agent cards preserved by merge `313b41e`. The header now keeps navigation, activity and coverage; all connection tabs and the build/deployment selector are removed. Projects open across the whole repository and always use the larger reading profile, ignoring saved opt-outs; the checkbox is replaced by reading limits. Core 235, Rust 341 + 1, protocol 7, refresh 6, map controller, Clippy, formatting and both private Debug builds pass. Worker lifecycle checks passed (8); the outdated file-limit assertion was repaired and its 250,000-file-boundary rerun passed. Fresh GPT-6.1 Sol / High independent source review PASS. User explicitly overrode the unknown parent model/effort check with "continue here". Local main integration includes the reviewed change and UI22; existing release candidate predates this source. Visual acceptance remains user-owned; no app launch, push or publication. [Handoff](MAP_HEADER_SIMPLIFICATION_HANDOFF.md).

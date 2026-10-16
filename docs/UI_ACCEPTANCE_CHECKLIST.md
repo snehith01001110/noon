@@ -86,16 +86,35 @@ agents fix it and run the code checks, and you recheck.
   children, such as a structure-only repository's root package. Its cards form
   a grid, not one tall column. One with connections keeps clear arrows.
   ([UI21](UI21_FOCUS_GRID_HANDOFF.md))
-- [ ] **Agents on the map** ([UI22/UI23](UI22_UI23_AGENT_ACTIVITY_HANDOFF.md)):
-  - two running tasks with no selected systems show two cards in the lane,
-    oldest on top, each with its own line; clicking one opens its terminal;
-  - with a few agents in one project, the cards and lines stay readable and
-    Fit frames them;
-  - ask Claude Code and Codex to read a few files: the system holding each
-    file lights up briefly within about a second of the command finishing,
-    and its eye count goes up. The agent card says "Read N";
-  - an old read never lights up when the map first appears or a card scrolls
-    into view.
+- [ ] **Agents on the map** ([UI22/UI23](UI22_UI23_AGENT_ACTIVITY_HANDOFF.md),
+  [parallel agents](AGENT_PRESENCE_HANDOFF.md)):
+  - start a Claude Code task and a Codex task: they become "Agent 1" and
+    "Agent 2", with two different colors, in the navigator, the task header,
+    the attention inbox and Find. Before any activity, each token waits
+    beside its project (or on the system selected for the task);
+  - ask each to read files in different packages with `cat`: within about a
+    second, each token moves to the card holding its file, with a short
+    trail, and shows the file's name; the card lights up in that agent's
+    color and its eye count goes up;
+  - ask both to read in one package: the latest shows its name, the other a
+    numbered disc; with four or more, the strip ends in "+N";
+  - a token never covers a card's title or its Open chevron, and clicking it
+    opens the task's terminal; dragging it pans the map;
+  - Codex edits a file: its token moves to that file's card (changes appear
+    within a few seconds);
+  - the Agents list at the bottom left: each agent's last activity, files
+    changed, and Locate; it collapses to the colored dots;
+  - rename an agent in the task header, then quit and reopen Atlas: the name
+    stays. Clear it: "Agent N" returns. Remove Agent 1's task and start a new
+    one: the new task is Agent 1;
+  - both agents change one file: each Changes list says "Also changed by
+    Agent N", the merge check names the other agent, and the card's badge
+    shows two overlapping colors;
+  - zoomed far out, tokens shrink to colored marks; an old read never lights
+    up when the map first appears;
+  - VoiceOver reads a token as the agent's name, state and last activity.
+    Tokens are not in the Tab order; with the keyboard, open a task from the
+    navigator or the Agents list.
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
   Back, breadcrumbs, activity and ⓘ stay readable without crowding.
 - [ ] **Outline, with VoiceOver on:**

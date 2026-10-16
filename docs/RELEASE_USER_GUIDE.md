@@ -29,6 +29,10 @@ branches and history. It explains each refusal with a next step.
 - Reconnect restores a lost connection to Atlas's task service without
   stopping running agents.
 - View → Bigger Text and Smaller Text size the terminals and diffs.
+- **Parallel agents:** each task is a numbered, colored agent ("Agent 1") you
+  can rename. On the map its token moves to the system it's working in and
+  names the file; the Agents list shows what each one is doing, and files two
+  agents both changed are named before you merge.
 - Help → Atlas Help is the in-app guide.
 
 **The map:**
@@ -148,8 +152,8 @@ Help → Third-Party Notices lists the open-source components Atlas includes.
 
 ## Data and privacy
 
-Atlas stores project/session metadata, drafts, baselines, terminal output and
-operation records in local application data. Workspace files are local Git
+Atlas stores project/session metadata, drafts, baselines, terminal output,
+operation records and agent names in local application data. Workspace files are local Git
 worktrees; they share the source repository's object store. Removing a task or
 project does not erase those records. Uninstalling the app bundle does not remove
 its application data, source repositories or retained workspaces.

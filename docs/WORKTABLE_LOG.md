@@ -788,3 +788,10 @@ Release follow-up: one real live-session/restart check passed against the exact 
     for a follow-up.
   - Rust 355 + 1, Core 236, live suites 15/57, the real Codex 10/10, Debug
     build. RC1 predates this; the final candidate must be rebuilt.
+- 2026-10-15 — Parallel agents on the map (T1–T8, the user's request):
+  - numbered, colored, renameable agents;
+  - tokens that move to the system an agent works in and name its file;
+  - a roster with Locate;
+  - shared files named by agent.
+  - Five fresh reviews plus one confirmation: two FAILs repaired and
+    confirmed. Core 251, harnesses, Debug build. The runtime is unchanged.

@@ -22,7 +22,7 @@ Quitting with running agents asks whether to keep Atlas running or stop them.
 ┌──────────── toolbar: ☰ · scope picker · Find · status · Attention · Layout · … · New task ────────────┐
 │ Navigator (256)        │ Systems map canvas                         │ Inspector (440)                  │
 │  [Projects | Agents]   │  header: back · breadcrumbs · lens · ⓘ     │  map selection: what it is,      │
-│  projects + areas      │  cards, ports, edges, agent lane           │  contains, connects, evidence    │
+│  projects + areas      │  cards, ports, edges, agent tokens         │  contains, connects, evidence    │
 │  or chats (Running,    │  outline panel (300) · zoom/fit            │  or a session: Terminal | Changes│
 │  Recent, Drafts)       │                                            │  (diff, merge check, merge)      │
 │  quick composer        │                                            │                                  │

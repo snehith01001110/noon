@@ -103,7 +103,7 @@ struct WorkspaceCanvasView: View {
     /// Opening a system, Back, collapsing, a relayout or re-packing change it.
     private func sceneKey(_ block: ArchitectureMapBlock) -> String {
         let key = block.laidOut?.geometry.viewKey
-        return "\(key?.inputDigest ?? "none")|\(key?.engineID ?? "")|\(block.frame.minX),\(block.frame.minY)"
+        return "\(key.map { String(describing: $0) } ?? "none")|\(block.frame.minX),\(block.frame.minY)"
     }
     /// Agents on the map (`ArchitectureTokenPlacement`): each stands on the drawn
     /// system owning the file it last touched; before any activity, on its task's
@@ -190,6 +190,8 @@ struct WorkspaceCanvasView: View {
     /// same scene, and fades it out. A new scene, or history arriving, is no move.
     private func trace(from old: [String: AgentSpot], to new: [String: AgentSpot]) {
         for (id, spot) in new {
+            // A trail belongs to its scene: drop it when the agent's scene changes.
+            if let before = old[id], before.scene != spot.scene { trails[id] = nil }
             guard let before = old[id], before.host != spot.host, before.scene == spot.scene, spot.live else { continue }
             let trail = AgentTrail(from: before.point, to: spot.point, slot: store.agent(id)?.slot, id: UUID())
             trails[id] = trail
