@@ -243,11 +243,19 @@ public struct ArchitectureLaidOutScene: Equatable, Sendable {
         self.scene = scene
         self.geometry = geometry
         frames = Dictionary(geometry.nodes.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
+        entityByNode = scene.entityByNode
+    }
+}
+
+extension ArchitectureScene {
+    /// The entity each card, port or group node stands for. It follows from the
+    /// scene's content alone, so it needs no layout.
+    public var entityByNode: [String: String] {
         var entities = [String: String]()
-        for card in scene.cards { entities[card.nodeID] = card.entityID }
-        for port in scene.ports { entities[port.nodeID] = port.entityID }
-        if let group = scene.group { entities[group.nodeID] = group.entityID }
-        entityByNode = entities
+        for card in cards { entities[card.nodeID] = card.entityID }
+        for port in ports { entities[port.nodeID] = port.entityID }
+        if let group { entities[group.nodeID] = group.entityID }
+        return entities
     }
 }
 

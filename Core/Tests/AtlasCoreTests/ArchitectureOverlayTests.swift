@@ -190,3 +190,48 @@ private func publication(_ name: String) throws -> ArchitecturePublication {
     #expect(ArchitectureOverlaySession.path(fileID: id) == Array("Core/Sources/AtlasCore/New.swift".utf8))
     #expect(ArchitectureOverlaySession.path(fileID: "untracked:" + Data("../x".utf8).base64EncodedString()) == nil)
 }
+
+// MARK: - Drawn homes (AM1)
+
+private func fixture(_ name: String) throws -> ArchitecturePublication {
+    let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures/Architecture"))
+    return try ArchitecturePublication.decode(Data(contentsOf: url))
+}
+
+@Test func atlasLooseFoldersAndRootFilesHaveNoDrawnHomeOnTheOverview() throws {
+    let p = try fixture("atlas.full")
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let overview = projection.scene(.initialOverview(p))
+    var homes = ArchitectureDrawnHomes(overview, projection: projection, ownership: ownership)
+    // Loose folders under the repository aren't overview cards, and the Xcode target
+    // owns no folders: these agents wait beside the project.
+    for path in ["Atlas/Views/WorkspaceCanvasView.swift", "docs/WORKTABLE.md", "scripts/verify.sh", "AGENTS.md"] {
+        #expect(homes.node(of: raw(path)) == nil, "\(path) has no drawn home")
+    }
+    for path in ["Core/Sources/AtlasCore/ArchitectureMap.swift", "Runtime/src/main.rs"] {
+        #expect(homes.node(of: raw(path)) != nil, "\(path) stands on a system card")
+    }
+    // The overlay places agents by the same rule.
+    let sessions = [ArchitectureOverlaySession(sessionID: "s1", touches: [touch("docs/WORKTABLE.md", seq: 1, ago: 10, .edit)]),
+                    ArchitectureOverlaySession(sessionID: "s2", touches: [touch("Runtime/src/main.rs", seq: 2, ago: 10, .edit)])]
+    let laid = ArchitectureLaidOutScene(scene: overview, geometry: try NativeSceneLayout.layout(overview.input))
+    let overlay = ArchitectureOverlay.build(laid, projection: projection, ownership: ownership, sessions: sessions, now: now)
+    #expect(overlay.presence["s1"]?.node == nil)
+    #expect(overlay.presence["s2"]?.node == homes.node(of: raw("Runtime/src/main.rs")))
+}
+
+@Test func everyOwnerHasADrawnHomeWhereSystemsCoverTheRepository() throws {
+    for name in ["ripgrep.structure", "solo-python.full", "taxonomy.structure"] {
+        let p = try fixture(name)
+        let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+        var homes = ArchitectureDrawnHomes(projection.scene(.initialOverview(p)), projection: projection, ownership: ownership)
+        // Each owned path resolves to the entity that owns files through it, so this
+        // covers every owner a file can have.
+        for entity in p.entities {
+            for path in entity.ownedPaths {
+                let decoded = try ArchitectureText.decodePath(path, allowRoot: true)
+                #expect(homes.node(of: decoded) != nil, "\(name): \(String(decoding: decoded, as: UTF8.self)) has a drawn home")
+            }
+        }
+    }
+}

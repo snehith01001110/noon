@@ -74,6 +74,25 @@ declared in `scripts/repository_corpus.py`. Pass `--report-dir DIR` for a JSON
 and Markdown report. `scripts/measure_architecture.py` measures map time and
 memory on real repositories (see the [support matrix](MAP_SUPPORT_MATRIX.md)).
 
+`scripts/measure_map_coverage.py` (AM1) reports, for each repository in
+`scripts/map_corpus.json` at its pinned commit, how many files have a drawn
+home on the map (the support matrix's "Drawn homes"). It needs the release
+runtime (`cargo build --locked --release --manifest-path Runtime/Cargo.toml`).
+
+```sh
+python3 scripts/measure_map_coverage.py --out build/AM1/baseline --fetch \
+  --corpus /Users/nayak/Documents/helpatlas/repo-map-research-2026-10-12/repos \
+  --corpus build/SM17/repos --corpus /Users/nayak/Documents
+```
+
+- `--corpus DIR` folders hold existing clones by name; `--fetch` fetches the
+  others at their pinned commit into `build/Corpus/repos` (ignored by Git,
+  about 3 GB for the whole manifest). A checkout that isn't clean at the pinned
+  commit is cloned locally at it; sources are never written.
+- `--only NAME` measures part of the manifest. `--publications DIR` measures
+  publication bodies on disk instead, such as the checked-in fixtures.
+- `--gate N` exits 1 when a repository's whole-overview share is below N%.
+
 ## Testing beside a running Atlas
 
 Build with a separate bundle identifier, or give a Debug build an absolute

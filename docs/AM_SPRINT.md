@@ -222,67 +222,23 @@ Order: AM1 → AM2 → AM3 → AM4 → AM5 → AM6. AM2 (Swift) and AM3 (Rust) t
 disjoint trees and may run in parallel on two task branches. AM4 and AM5 are
 sequential. Ticket tag for commits and oracle facts: `AMn`.
 
-### AM1 — Map corpus and the "drawn home" metric (baseline first)
+### AM1 — Map corpus and the "drawn home" metric: done
 
-**Result:** `python3 scripts/measure_map_coverage.py --out build/AM1/baseline
---corpus <dir> [--corpus <dir>…] [--manifest scripts/map_corpus.json]` writes
-`report.json` and `report.md` with one row per repository: files
-(`git ls-files` at the pinned commit), overview cards, loose folders
-(`source_group`s in `scope.children[repository]`), **the percentage of files
-whose owner chain reaches a drawn node** on (a) the whole-repository overview
-and (b) the opening scene the app would show, the count of repository-owned
-files (the `MAX_OWNED_PATHS` truncation case), analysis and projection times.
-The baseline is recorded in [MAP_SUPPORT_MATRIX.md](MAP_SUPPORT_MATRIX.md)
-under a new "Drawn homes" table before AM2 lands.
-
-**Design:**
-
-- Runtime side: reuse `scripts/measure_architecture.py`'s `worker_run`
-  plumbing (`atlas-runtime analyze`, release binary, explicit
-  `profile={'id': 'everything', 'version': 1}`); keep the header-stripped
-  publication bodies under `--out/publications/<name>.full.json` (not in a
-  deleted tempdir).
-- Projection side: a Swift harness `scripts/measure_map_coverage.swift`
-  compiled against AtlasCore exactly like
-  `scripts/test_architecture_projection.sh:7-11`. Per publication:
-  `ArchitectureProjection`, `ArchitectureSceneRequest.initialOverview`, the
-  opening scene through `openingFocus` (the rule the app applies in
-  `ArchitectureMap.swift:161-171`), `ArchitectureOwnershipIndex.owner(of:)`
-  for every path from a `files.txt` the Python side writes from
-  `git ls-files -z`, and `drawn(owner)` = owner or nearest ancestor present in
-  the scene's `entityByNode`. Expose a small public helper in
-  `ArchitectureOverlay` for that rule and call it from both the app and the
-  harness, so the metric and the app agree by construction. Output JSON; no
-  layout needed (`entityByNode` follows from the scene's cards, ports and
-  group without ELK: cards → `nodeID`, ports → `nodeID`, group → `nodeID`).
-- Corpus: a new in-repo manifest `scripts/map_corpus.json` listing every
-  repository with `name, origin, commit (40 hex), license, stacks, notes`.
-  Existing clones (the helpatlas corpus and `build/SM17/repos/`) are
-  referenced by name; new ones are fetched at the pinned commit into
-  `build/Corpus/repos/<name>` (gitignored) with `git init && git remote add
-  origin <url> && git fetch --depth 1 origin <sha> && git checkout FETCH_HEAD`
-  (a `--fetch` option; never modifies the helpatlas folder). Add, pinned at
-  the commit current on the day AM1 runs: `wikimedia/wikipedia-ios`,
-  `mozilla-mobile/firefox-ios`, `kickstarter/ios-oss` (classic Xcode;
-  first-user stack), `wagtail/wagtail`, `zulip/zulip`, `ytdl-org/youtube-dl`
-  (Python layouts the matrix lists as unsupported), `immich-app/immich`,
-  `nestjs/nest` (TS monorepos), `android/nowinandroid`, `redis/redis`,
-  `flutter/samples`, `terraform-aws-modules/terraform-aws-vpc` (breadth).
-  Record each license in the manifest (analysis only, nothing redistributed).
-  Also the current checkout as `atlas` (corpus dir `/Users/nayak/Documents`,
-  as the `atlas-current` oracle does). Disk use about 3 GB.
-- Report columns as above and a `--gate N` option that exits 1 when any
-  repository's whole-overview drawn-home percentage is below N (AM6 sets it).
-
-**Checks:** the script on the full corpus (exit 0, logs under `build/AM1/`); a
-unit test for the drawn-home computation on the checked-in fixtures
-(`atlas.full` must report `Atlas/`, `docs/`, `scripts/` and root files as
-homeless today; `fastapi-default.full` 100%); `cargo build --locked --release`
-unchanged; `swift build` of the harness. No app change, so no Debug build.
-**Docs:** MAP_SUPPORT_MATRIX.md ("Drawn homes" table with the baseline, and
-how to rerun), [DEVELOPMENT.md](DEVELOPMENT.md) (the command, the corpus
-folder, disk use). **Review:** fresh subagent on the metric's correctness
-against `ArchitectureOverlay.build` and the manifest's pins.
+`scripts/measure_map_coverage.py` with `scripts/measure_map_coverage.swift`
+and the manifest `scripts/map_corpus.json` (25 repositories, pinned). The
+rule is `ArchitectureDrawnHomes` in `ArchitectureOverlay.swift`, used by the
+overlay and the harness; `ArchitectureScene.entityByNode` needs no layout.
+Baseline in [MAP_SUPPORT_MATRIX.md](MAP_SUPPORT_MATRIX.md) "Drawn homes"
+(report `build/AM1/baseline`; new clones in `build/Corpus/repos`). Facts
+for the next tickets:
+- No corpus repository has repository-owned files: the structure map gives
+  every file a folder, root files included.
+- `fastapi-default.full` is built from oracle facts: only the repository owns
+  paths (0% today). The 100% unit test uses ripgrep, solo-python and
+  taxonomy instead. AM2's every-fixture invariant must treat it (no
+  structure groups) separately or draw the repository card for it.
+- `--publications DIR` measures the checked-in fixtures ("owners" mode: every
+  owned path stands for the files it owns), for AM6's gate.
 
 ### AM2 — Loose folders and the repository card on the overview
 

@@ -130,6 +130,64 @@ during part of the runs, so treat the times as upper figures.
 - **Read everything:** it is opt-in, and Map coverage shows each map's time
   and memory. It stays within the 120 s deadline at its own caps.
 
+## Drawn homes (AM1)
+
+An agent's token stands on the card drawn for the file it last touched: the
+file's owner, or the owner's nearest drawn ancestor. A file with no drawn home
+parks its token beside the project. `scripts/measure_map_coverage.py` counts,
+for each repository in `scripts/map_corpus.json` at its pinned commit, the
+share of its files (`git ls-files`, gitlinks excluded) with a drawn home on the
+whole-repository overview and on the scene the app opens on, by the rule the
+app uses (`ArchitectureDrawnHomes`). Baseline before sprint AM changed the map,
+measured October 16, 2026 at `932db41` with the release runtime and the
+`everything` profile (report `build/AM1/baseline`):
+
+| Repository | Stacks | Files | Overview cards | Loose folders | Drawn on overview | Opening scene | Largest homeless folders |
+| --- | --- | ---: | ---: | ---: | ---: | --- | --- |
+| atlas | swift-xcode-classic, swiftpm, rust | 654 | 9 | 7 | 79.0% | overview: 79.0% | scripts/ 78, Atlas/ 35, docs/ 15 |
+| atlas-snapshot | swift-xcode-classic, swiftpm, rust | 382 | 8 | 7 | 61.3% | overview: 61.3% | docs/ 69, scripts/ 47, Atlas/ 24 |
+| eShopOnWeb | dotnet | 459 | 3 | 15 | 0.0% | overview: 0.0% | src/ 378, tests/ 50, (root files) 15 |
+| excalidraw | typescript, npm-workspaces | 1,315 | 12 | 8 | 92.4% | overview: 92.4% | (root files) 27, public/ 26, scripts/ 20 |
+| full-stack-fastapi-template | python, typescript, compose | 252 | 13 | 8 | 74.2% | overview: 74.2% | (root files) 21, .github/ 19, img/ 9 |
+| laravel | php | 66 | 1 | 11 | 1.5% | inside laravel: 100.0% | (root files) 14, storage/ 11, config/ 10 |
+| microservices-demo | go, python, csharp, java, node, kubernetes | 364 | 26 | 21 | 6.0% | overview: 6.0% | src/ 166, kustomize/ 71, .github/ 32 |
+| node-express-realworld-example-app | typescript, node | 67 | 2 | 0 | 100.0% | overview: 100.0% | — |
+| ripgrep | rust | 237 | 12 | 0 | 100.0% | overview: 100.0% | — |
+| spring-petclinic | java, maven | 132 | 2 | 9 | 0.0% | overview: 0.0% | src/ 107, (root files) 14, .github/ 4 |
+| taxonomy | typescript, nextjs | 188 | 1 | 0 | 100.0% | inside taxonomy: 100.0% | — |
+| calcom | typescript, npm-workspaces | 7,702 | 128 | 20 | 92.5% | overview: 92.5% | .yarn/ 240, agents/ 104, .github/ 66 |
+| kubernetes | go | 31,435 | 12 | 17 | 0.0% | overview: 0.0% | staging/ 16,839, vendor/ 5,211, test/ 3,945 |
+| wikipedia-ios | swift-xcode-classic | 4,610 | 17 | 20 | 22.6% | overview: 22.6% | Wikipedia/ 2,655, WikipediaUnitTests/ 313, WMF Framework/ 309 |
+| firefox-ios | swift-xcode-classic, swiftpm | 13,876 | 52 | 0 | 99.3% | overview: 99.3% | firefox-ios/ 97 |
+| ios-oss | swift-xcode-classic | 5,410 | 43 | 12 | 83.8% | overview: 83.8% | Kickstarter-iOS/ 480, LibraryTests/ 238, graphql/ 100 |
+| wagtail | python, django | 5,243 | 4 | 0 | 100.0% | overview: 100.0% | — |
+| zulip | python, django, node | 9,019 | 6 | 0 | 100.0% | overview: 100.0% | — |
+| youtube-dl | python, setup.py | 981 | 1 | 7 | 100.0% | inside youtube-dl: 100.0% | — |
+| immich | typescript, dart, compose | 3,518 | 53 | 13 | 59.2% | overview: 59.2% | mobile/ 1,227, i18n/ 89, deployment/ 20 |
+| nest | typescript, npm-workspaces | 2,584 | 71 | 0 | 100.0% | overview: 100.0% | — |
+| nowinandroid | kotlin, gradle | 715 | 1 | 47 | 100.0% | inside nowinandroid: 100.0% | — |
+| redis | c, make | 1,938 | 1 | 11 | 0.1% | inside redis: 100.0% | deps/ 770, src/ 702, tests/ 305 |
+| flutter-samples | dart, flutter | 2,944 | 41 | 32 | 1.6% | overview: 1.6% | add_to_app/ 483, compass_app/ 325, desktop_photo_search/ 202 |
+| terraform-aws-vpc | terraform | 111 | 1 | 6 | 100.0% | inside terraform-aws-vpc: 100.0% | — |
+
+What the baseline shows:
+- **Loose folders.** On an overview with at least one system, folders
+  directly under the repository (and the root's own files) are not cards, so
+  every file in them is homeless: Atlas's `scripts/`, `Atlas/` and `docs/`,
+  eShopOnWeb's `src/` (its .NET projects aren't read), Kubernetes' `staging/`
+  and `pkg/`. A repository whose only card is the repository itself draws
+  everything (youtube-dl, nowinandroid, terraform-aws-vpc).
+- **Classic Xcode targets.** A target that lists its files through PBXGroups
+  owns no folders, so its code is homeless (Atlas's `Atlas/`, wikipedia-ios'
+  `Wikipedia/`, ios-oss' `Kickstarter-iOS/`).
+- **The opening scene** rescues single-system repositories (laravel, redis)
+  by opening inside the repository, but not richer overviews.
+- No file in the corpus is owned by the repository itself: the structure map
+  gives every file a folder (root files go to "Project files").
+
+Rerun with the command in [DEVELOPMENT.md](DEVELOPMENT.md); `--publications
+DIR` measures the checked-in fixtures instead.
+
 ## What the map says when it is incomplete
 
 Checked against the real partial and failed states of the runs above:

@@ -1,0 +1,284 @@
+{
+ "schema": "atlas.map-corpus",
+ "schema_version": 1,
+ "description": "Real repositories the map coverage metric (scripts/measure_map_coverage.py, AM1) measures. Used for analysis only: nothing is redistributed. Each is pinned at a commit; existing clones are found by name in the --corpus folders, others are fetched into build/Corpus/repos with --fetch.",
+ "repositories": [
+  {
+   "name": "atlas",
+   "origin": "local checkout (/Users/nayak/Documents/atlas)",
+   "commit": "932db4178f79f61b317b92871cf36fe16c8553dd",
+   "license": "proprietary-test-corpus",
+   "stacks": [
+    "swift-xcode-classic",
+    "swiftpm",
+    "rust"
+   ],
+   "notes": "Atlas at main on October 16 (sprint AM start): a classic PBXGroup Xcode target beside SwiftPM and Cargo packages; corpus dir /Users/nayak/Documents, as the atlas-current oracle."
+  },
+  {
+   "name": "atlas-snapshot",
+   "origin": "Atlas local snapshot of 77b9c18",
+   "commit": "ca220b95247971541fcb0daff75e16a067fae5b5",
+   "license": "proprietary-test-corpus",
+   "stacks": [
+    "swift-xcode-classic",
+    "swiftpm",
+    "rust"
+   ],
+   "notes": "helpatlas corpus (October 12)."
+  },
+  {
+   "name": "eShopOnWeb",
+   "origin": "https://github.com/dotnet-architecture/eShopOnWeb.git",
+   "commit": "4da8212117e87d808d4bbc7da6286fd2147ce606",
+   "license": "MIT",
+   "stacks": [
+    "dotnet"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "excalidraw",
+   "origin": "https://github.com/excalidraw/excalidraw.git",
+   "commit": "541653c7c9d587d463a47daacff9fb30e45a52e7",
+   "license": "MIT",
+   "stacks": [
+    "typescript",
+    "npm-workspaces"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "full-stack-fastapi-template",
+   "origin": "https://github.com/fastapi/full-stack-fastapi-template.git",
+   "commit": "7257e606cb94eada1dca40173e2b7f99dd549bc6",
+   "license": "MIT",
+   "stacks": [
+    "python",
+    "typescript",
+    "compose"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "laravel",
+   "origin": "https://github.com/laravel/laravel.git",
+   "commit": "f4000aeb018fcbf71d4a13e3ee4b80c7e2d45be5",
+   "license": "MIT (composer.json)",
+   "stacks": [
+    "php"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "microservices-demo",
+   "origin": "https://github.com/GoogleCloudPlatform/microservices-demo.git",
+   "commit": "38e7348eb289eb5b87c0c6e8cb19ced0449dc389",
+   "license": "Apache-2.0",
+   "stacks": [
+    "go",
+    "python",
+    "csharp",
+    "java",
+    "node",
+    "kubernetes"
+   ],
+   "notes": "helpatlas corpus (online boutique)."
+  },
+  {
+   "name": "node-express-realworld-example-app",
+   "origin": "https://github.com/gothinkster/node-express-realworld-example-app.git",
+   "commit": "30b68e1e881462b2f4164ea09ab4c4f5699c7b0b",
+   "license": "MIT (package.json)",
+   "stacks": [
+    "typescript",
+    "node"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "ripgrep",
+   "origin": "https://github.com/BurntSushi/ripgrep.git",
+   "commit": "3fce3b5bb0236da2df6d99672afb8a719642eca7",
+   "license": "MIT OR Unlicense",
+   "stacks": [
+    "rust"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "spring-petclinic",
+   "origin": "https://github.com/spring-projects/spring-petclinic.git",
+   "commit": "500158f732419217507c7656904b8e6aa1bcc0d6",
+   "license": "Apache-2.0",
+   "stacks": [
+    "java",
+    "maven"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "taxonomy",
+   "origin": "https://github.com/shadcn-ui/taxonomy.git",
+   "commit": "298a8857c7128a0d121e7f699dfd729f23b3966d",
+   "license": "MIT",
+   "stacks": [
+    "typescript",
+    "nextjs"
+   ],
+   "notes": "helpatlas corpus."
+  },
+  {
+   "name": "calcom",
+   "origin": "https://github.com/calcom/cal.com.git",
+   "commit": "54343aa685ae8f33159d2f485ec4a57bad5c574a",
+   "license": "MIT (root LICENSE; see its LICENSE notes)",
+   "stacks": [
+    "typescript",
+    "npm-workspaces"
+   ],
+   "notes": "SM17 scale case (build/SM17/repos)."
+  },
+  {
+   "name": "kubernetes",
+   "origin": "https://github.com/kubernetes/kubernetes.git",
+   "commit": "a8b7c6042103448ba1bb9ec01b052b88d2c4c675",
+   "license": "Apache-2.0",
+   "stacks": [
+    "go"
+   ],
+   "notes": "SM17 scale case (build/SM17/repos); over 31,000 files."
+  },
+  {
+   "name": "wikipedia-ios",
+   "origin": "https://github.com/wikimedia/wikipedia-ios.git",
+   "commit": "d45fc158ad18e24a5968c76c0d3d35500793c7e7",
+   "license": "MIT",
+   "stacks": [
+    "swift-xcode-classic"
+   ],
+   "notes": "Classic PBXGroup Xcode project (first-user stack)."
+  },
+  {
+   "name": "firefox-ios",
+   "origin": "https://github.com/mozilla-mobile/firefox-ios.git",
+   "commit": "c85f365a939e2077f7809c94b764d249c7cc1545",
+   "license": "MPL-2.0",
+   "stacks": [
+    "swift-xcode-classic",
+    "swiftpm"
+   ],
+   "notes": "Classic PBXGroup Xcode project with several targets (first-user stack)."
+  },
+  {
+   "name": "ios-oss",
+   "origin": "https://github.com/kickstarter/ios-oss.git",
+   "commit": "5f5463cfb830413d253efed45bfcec0322c9f152",
+   "license": "Apache-2.0",
+   "stacks": [
+    "swift-xcode-classic"
+   ],
+   "notes": "Classic PBXGroup Xcode project (first-user stack)."
+  },
+  {
+   "name": "wagtail",
+   "origin": "https://github.com/wagtail/wagtail.git",
+   "commit": "2031ca0ea38d4b6439452f47bf91fc0ca794dd1e",
+   "license": "BSD-3-Clause",
+   "stacks": [
+    "python",
+    "django"
+   ],
+   "notes": "Python layout the support matrix lists as unsupported."
+  },
+  {
+   "name": "zulip",
+   "origin": "https://github.com/zulip/zulip.git",
+   "commit": "e45560dfcfc40c786c689b454ef6f4e7dc0f3eaf",
+   "license": "Apache-2.0",
+   "stacks": [
+    "python",
+    "django",
+    "node"
+   ],
+   "notes": "Python and node layout the support matrix lists as unsupported."
+  },
+  {
+   "name": "youtube-dl",
+   "origin": "https://github.com/ytdl-org/youtube-dl.git",
+   "commit": "956b8c585591b401a543e409accb163eeaaa1193",
+   "license": "Unlicense",
+   "stacks": [
+    "python",
+    "setup.py"
+   ],
+   "notes": "Python declared by setup.py only."
+  },
+  {
+   "name": "immich",
+   "origin": "https://github.com/immich-app/immich.git",
+   "commit": "188d64e4359259252358b49853890b3204ea72d2",
+   "license": "AGPL-3.0",
+   "stacks": [
+    "typescript",
+    "dart",
+    "compose"
+   ],
+   "notes": "TypeScript monorepo with a Flutter app."
+  },
+  {
+   "name": "nest",
+   "origin": "https://github.com/nestjs/nest.git",
+   "commit": "c215fd9b4f583486c6ce39a3c43f257dc67e8329",
+   "license": "MIT",
+   "stacks": [
+    "typescript",
+    "npm-workspaces"
+   ],
+   "notes": "TypeScript monorepo."
+  },
+  {
+   "name": "nowinandroid",
+   "origin": "https://github.com/android/nowinandroid.git",
+   "commit": "a49ed253d75e61a2b6ab80a8da677b57437b08eb",
+   "license": "Apache-2.0",
+   "stacks": [
+    "kotlin",
+    "gradle"
+   ],
+   "notes": "Breadth: Gradle (Kotlin)."
+  },
+  {
+   "name": "redis",
+   "origin": "https://github.com/redis/redis.git",
+   "commit": "e0bb9316848db7950c2b18cdc59c2058f62b8a3d",
+   "license": "RSALv2 / SSPLv1 / AGPLv3 (Redis 8 tri-license)",
+   "stacks": [
+    "c",
+    "make"
+   ],
+   "notes": "Breadth: C with Makefiles."
+  },
+  {
+   "name": "flutter-samples",
+   "origin": "https://github.com/flutter/samples.git",
+   "commit": "5541c59ab8e9d7e74c1a35ef22bd43a487fc596c",
+   "license": "BSD-3-Clause",
+   "stacks": [
+    "dart",
+    "flutter"
+   ],
+   "notes": "Breadth: many Flutter apps."
+  },
+  {
+   "name": "terraform-aws-vpc",
+   "origin": "https://github.com/terraform-aws-modules/terraform-aws-vpc.git",
+   "commit": "b3abd6df2ecf052451a361ed55b8f06f8742a795",
+   "license": "Apache-2.0",
+   "stacks": [
+    "terraform"
+   ],
+   "notes": "Breadth: Terraform module."
+  }
+ ]
+}

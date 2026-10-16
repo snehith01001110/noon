@@ -123,6 +123,43 @@ public struct ArchitectureNodeBadge: Equatable, Sendable {
     public var isEmpty: Bool { changedFiles == 0 && readFiles == 0 && editedFiles == 0 && requestedBy.isEmpty }
 }
 
+/// Where a scene draws a file (AM1): on the node of the file's owner, or of the
+/// owner's nearest drawn scene ancestor. A file with no home in the scene (`nil`):
+/// owned by the repository itself, owned by no entity, or under a system the scene
+/// doesn't draw. Its agent waits beside the project. The overlay and the map coverage
+/// metric (`scripts/measure_map_coverage.swift`) both use this rule.
+public struct ArchitectureDrawnHomes {
+    private let scope: ArchitectureProjection.Scope
+    private let ownership: ArchitectureOwnershipIndex
+    private let nodeByEntity: [String: String]
+    /// Answers by entity: walking ancestors once per owner (this runs every redraw).
+    private var drawnFor = [String: String?]()
+
+    public init(_ scene: ArchitectureScene, projection: ArchitectureProjection, ownership: ArchitectureOwnershipIndex) {
+        // One scope for every answer: walking ancestors must not rebuild it per owner.
+        scope = projection.scope(projection.sceneContext(scene.request))
+        self.ownership = ownership
+        var nodeByEntity = [String: String]()
+        for (node, entity) in scene.entityByNode { nodeByEntity[entity] = node }
+        self.nodeByEntity = nodeByEntity
+    }
+
+    /// The drawn node of an entity or of its nearest drawn scene ancestor.
+    public mutating func node(ofEntity entity: String) -> String? {
+        if let known = drawnFor[entity] { return known }
+        let nodes = nodeByEntity
+        let found = ([entity] + scope.ancestors(entity)).lazy.compactMap { nodes[$0] }.first
+        drawnFor[entity] = found
+        return found
+    }
+
+    /// The drawn node a file (raw repository-relative path bytes) stands on.
+    public mutating func node(of path: [UInt8]) -> String? {
+        guard let owner = ownership.owner(of: path), owner.kind != .repository else { return nil }
+        return node(ofEntity: owner.id)
+    }
+}
+
 public struct ArchitectureOverlay: Equatable, Sendable {
     /// Badges by scene node (card, port or focus group).
     public let badges: [String: ArchitectureNodeBadge]
@@ -140,22 +177,9 @@ public struct ArchitectureOverlay: Equatable, Sendable {
     /// scene, count on the project. `now` (Unix ms) decides which touches are live.
     public static func build(_ laidOut: ArchitectureLaidOutScene, projection: ArchitectureProjection,
                              ownership: ArchitectureOwnershipIndex, sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay {
-        let request = laidOut.scene.request
-        // One scope for the whole build: walking ancestors must not rebuild it per owner.
-        let scope = projection.scope(projection.sceneContext(request))
-        var nodeByEntity = [String: String]()
-        for (node, entity) in laidOut.entityByNode { nodeByEntity[entity] = node }
-        var drawnFor = [String: String?]()
-        func drawn(_ entity: String) -> String? {
-            if let known = drawnFor[entity] { return known }
-            let found = ([entity] + scope.ancestors(entity)).lazy.compactMap { nodeByEntity[$0] }.first
-            drawnFor[entity] = found
-            return found
-        }
-        func node(_ path: [UInt8]) -> String? {
-            guard let owner = ownership.owner(of: path), owner.kind != .repository else { return nil }
-            return drawn(owner.id)
-        }
+        var homes = ArchitectureDrawnHomes(laidOut.scene, projection: projection, ownership: ownership)
+        func drawn(_ entity: String) -> String? { homes.node(ofEntity: entity) }
+        func node(_ path: [UInt8]) -> String? { homes.node(of: path) }
         // Per node, and for the project (key nil): distinct files of each kind.
         var files: [Int: [String?: Set<[UInt8]>]] = [0: [:], 1: [:], 2: [:]]
         var members = [String?: Set<String>](), attention = Set<String>()
