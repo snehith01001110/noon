@@ -223,6 +223,11 @@ struct ContentView: View {
                 if let value = live.wrappedValue { setWidth(value) }
                 live.wrappedValue = nil; start.wrappedValue = nil
             })
+            // A pane hidden mid-drag ends the drag (its gesture never ends).
+            .onDisappear {
+                if let value = live.wrappedValue { setWidth(value) }
+                live.wrappedValue = nil; start.wrappedValue = nil
+            }
             .accessibilityLabel(label)
             .accessibilityValue("\(Int(width)) points; preferred \(Int(preferred)) points")
             .help("Drag or focus and use Left/Right arrows to resize. Double-click to restore the default width.")

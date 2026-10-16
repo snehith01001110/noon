@@ -72,6 +72,9 @@ final class AtlasStore: ObservableObject {
     /// Locate on Map from the Tasks list: the map centers on the agent's token.
     struct LocateRequest: Equatable { let serial: Int; let sessionID: String }
     @Published private(set) var mapLocateRequest: LocateRequest?
+    /// The last request a map acted on, so a map created afterwards (shown again after
+    /// Focus Details) acts on a newer one only.
+    var handledLocateSerial = 0
     /// Shows the map and centers it on a task's agent, opening its project when the map
     /// shows another one.
     func locateAgent(_ session: SessionRecord) {
@@ -196,6 +199,7 @@ final class AtlasStore: ObservableObject {
             DispatchQueue.main.async { self?.acknowledgeViewed() }
         }
         activationObservation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification))
             .sink { [weak self] _ in self?.acknowledgeViewed() }
         connect(firstLaunch: true)
     }
@@ -389,9 +393,12 @@ final class AtlasStore: ObservableObject {
 
     // MARK: Attention
 
-    /// The task whose details are on screen in the active window.
+    /// The task whose details are on screen: Atlas is active, its window is on screen
+    /// (not closed, minimized or hidden), and the details pane shows the task.
     var viewedSessionID: String? {
-        guard NSApp.isActive, workspace.detailsVisible, let id = workspace.state.selection.sessionID else { return nil }
+        guard NSApp.isActive, workspace.detailsVisible, let id = workspace.state.selection.sessionID,
+              NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain && !$0.isMiniaturized && $0.occlusionState.contains(.visible) })
+        else { return nil }
         return id
     }
 

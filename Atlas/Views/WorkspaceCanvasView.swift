@@ -382,14 +382,23 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
             .onChange(of: agents.spots) { old, new in
                 trace(from: old, to: new)
-                if let id = pendingLocate, let rect = agents.located[id] { pendingLocate = nil; locateNow(rect) }
+                if let id = pendingLocate, let rect = agents.located[id] { locateAfterUpdate(id, rect) }
             }
             .onChange(of: agents.activity, initial: true) { _, activity in
                 if store.agentBoard.activity != activity { store.agentBoard.activity = activity }
             }
-            .onChange(of: store.mapLocateRequest) { _, request in
-                guard let id = request?.sessionID else { return }
-                if let rect = agents.located[id] { pendingLocate = nil; locateNow(rect) } else { pendingLocate = id }
+            // Initially too: Locate from Focus Details brings this map back, new.
+            .onChange(of: store.mapLocateRequest, initial: true) { _, request in
+                guard let request, request.serial > store.handledLocateSerial else { return }
+                store.handledLocateSerial = request.serial
+                let id = request.sessionID
+                pendingLocate = id
+                if let rect = agents.located[id] { locateAfterUpdate(id, rect) }
+                // A token that never appears (its task left the map) is not located later.
+                Task { @MainActor in
+                    try? await Task.sleep(for: .seconds(3))
+                    if pendingLocate == id { pendingLocate = nil }
+                }
             }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
@@ -577,10 +586,15 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Agents
 
-    /// Locate on Map: wins over a fit still pending from switching projects.
-    private func locateNow(_ rect: GraphRect) {
-        pendingFit?.cancel(); autoFitScopes.remove(scope); fitPending = false
-        locate(rect)
+    /// Locate on Map, once this update's other handlers have run: switching projects in
+    /// the same update fits the map (and schedules another fit), which must not undo it.
+    private func locateAfterUpdate(_ id: String, _ rect: GraphRect) {
+        Task { @MainActor in
+            guard pendingLocate == id else { return }
+            pendingLocate = nil
+            pendingFit?.cancel(); autoFitScopes.remove(scope); fitPending = false
+            locate(rect)
+        }
     }
 
     /// Centers the map on an agent, zooming in enough to read its token.

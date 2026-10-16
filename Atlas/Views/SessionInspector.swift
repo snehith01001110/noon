@@ -28,10 +28,12 @@ struct SessionInspector: View {
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(8).background(AtlasTheme.background)
                     } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
-                    statusBar(session)
                 } else {
                     SessionChangesContent(sessionID: sessionID, review: store.sessionReviews).id(sessionID)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
+                Rectangle().fill(AtlasTheme.line).frame(height: 1)
+                statusBar(session)
             } else {
                 EmptyState(icon: "terminal", title: "Task unavailable", detail: "Choose a task from the Tasks list.")
             }
