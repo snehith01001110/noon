@@ -24,7 +24,8 @@ struct SessionInspector: View {
                 if tab == .terminal {
                     if let client = store.client {
                         ManagedTerminal(registry: store.terminalRegistry, client: client, sessionID: sessionID, state: session.state,
-                            focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil)
+                            focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil,
+                            startingText: session.state == .preparing ? "Setting up the workspace…" : "Starting \(session.provider)…")
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(8).background(AtlasTheme.background)
                     } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }

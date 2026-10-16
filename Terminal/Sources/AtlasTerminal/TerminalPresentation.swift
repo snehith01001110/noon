@@ -65,6 +65,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private var outputFailed = false
     private var disposed = false
     private var gapReportedThrough: Int64 = -1
+    /// Whether the emulator has ever shown text. Latched, so the host's "starting" notice
+    /// shows only while a new agent has printed nothing yet, never over a cleared screen.
+    private(set) var hasContent = false
     private var pendingSize: Size?
     private var sentSize: Size?
     private struct Size: Equatable { let columns: Int; let rows: Int }
@@ -112,6 +115,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         let wasRunning = self.state == .running
         self.state = state
         if state.isActive { finishedOutput = false }
+        host?.updateStartingNotice()
         startOutputIfNeeded()
         if !wasRunning && state == .running { requestVisibleResize() }
     }
@@ -190,6 +194,22 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             terminalView.selection.selectNone()
         }
         host?.updateLatestButton()
+        noteContent()
+    }
+
+    /// Latches `hasContent` once any visible row holds text. Checked only until it is set,
+    /// so a busy terminal pays nothing.
+    func noteContent() {
+        guard !hasContent else { return }
+        let terminal = terminalView.getTerminal()
+        for row in 0..<terminal.rows {
+            guard let line = terminal.getLine(row: row) else { continue }
+            if line.translateToString(trimRight: true).contains(where: { !$0.isWhitespace }) {
+                hasContent = true
+                host?.updateStartingNotice()
+                return
+            }
+        }
     }
 
     /// The grid this terminal would have in a host of the given size (for the size shown

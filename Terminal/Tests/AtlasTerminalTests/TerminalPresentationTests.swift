@@ -271,6 +271,48 @@ struct TerminalPresentationTests {
         #expect(transport.inputs.isEmpty)
     }
 
+    @Test func startingNoticeShowsOnlyUntilTheAgentPrintsText() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        host.startingText = "Starting Claude Code…"
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "notice", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        #expect(host.showsStartingNotice)
+        // Escape sequences and blank lines draw nothing: still starting.
+        transport.append("\u{1b}[?25l\r\n  \r\n")
+        try await eventually { value.outputCursor == 1 }
+        #expect(host.showsStartingNotice)
+        transport.append("Welcome")
+        try await eventually { value.outputCursor == 2 }
+        #expect(!host.showsStartingNotice)
+        // Clearing the screen later doesn't bring it back.
+        transport.append("\u{1b}[2J\u{1b}[H")
+        try await eventually { value.outputCursor == 3 }
+        #expect(!host.showsStartingNotice)
+        #expect(transport.inputs.isEmpty)
+    }
+
+    @Test func startingNoticeNeedsALiveTaskAndAText() async throws {
+        let transport = FixtureTransport()
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let ended = registry.presentation(identity: transport, transport: transport, sessionID: "ended-notice", state: .exited)
+        host.startingText = "Starting Claude Code…"
+        host.bind(ended)
+        #expect(!host.showsStartingNotice)
+        let live = registry.presentation(identity: transport, transport: transport, sessionID: "live-notice", state: .running)
+        host.bind(live)
+        #expect(host.showsStartingNotice)
+        host.startingText = nil
+        #expect(!host.showsStartingNotice)
+        // The task ends before printing anything: the notice goes.
+        host.startingText = "Starting Claude Code…"
+        #expect(host.showsStartingNotice)
+        live.update(state: .exited)
+        #expect(!host.showsStartingNotice)
+    }
+
     @Test func endedSessionDrainsOutputAfterAnOlderRequestFinishes() async throws {
         let transport = FixtureTransport(); transport.append("first")
         let registry = TerminalRegistry(); defer { transport.releaseOutput(); registry.dispose() }

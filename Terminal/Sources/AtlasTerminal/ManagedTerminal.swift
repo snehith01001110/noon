@@ -9,19 +9,26 @@ public struct ManagedTerminal: NSViewRepresentable {
     public let sessionID: String
     public let state: SessionState
     public let focusRequest: UInt64?
+    /// Shown over the terminal while its agent has printed nothing yet ("Starting Claude
+    /// Code…"), so a new task doesn't look hung. Nil shows no notice.
+    public let startingText: String?
 
-    public init(registry: TerminalRegistry, client: RuntimeClient, sessionID: String, state: SessionState, focusRequest: UInt64? = nil) {
+    public init(registry: TerminalRegistry, client: RuntimeClient, sessionID: String, state: SessionState, focusRequest: UInt64? = nil,
+                startingText: String? = nil) {
         self.registry = registry; self.client = client; self.sessionID = sessionID; self.state = state; self.focusRequest = focusRequest
+        self.startingText = startingText
     }
 
     public func makeNSView(context: Context) -> TerminalHostView {
         let host = TerminalHostView(frame: .zero)
+        host.startingText = startingText
         host.bind(registry.presentation(client: client, sessionID: sessionID, state: state))
         host.requestFocus(focusRequest)
         return host
     }
 
     public func updateNSView(_ host: TerminalHostView, context: Context) {
+        host.startingText = startingText
         host.bind(registry.presentation(client: client, sessionID: sessionID, state: state))
         host.requestFocus(focusRequest)
     }
@@ -51,9 +58,17 @@ public final class TerminalHostView: NSView {
     private var badgeHide: Task<Void, Never>?
     private var badgeGeneration = 0
     private let latestButton = NSButton()
+    private let startingNotice = TerminalStartingNotice()
+
+    /// The text of the "starting" notice (see `ManagedTerminal.startingText`).
+    var startingText: String? {
+        didSet { if startingText != oldValue { updateStartingNotice() } }
+    }
+    var showsStartingNotice: Bool { !startingNotice.isHidden }
 
     public override init(frame: NSRect) {
         super.init(frame: frame)
+        startingNotice.isHidden = true
         wantsLayer = true
         clipsToBounds = true
         layer?.cornerRadius = 6
@@ -98,6 +113,7 @@ public final class TerminalHostView: NSView {
         presentation = value
         addSubview(value.terminalView)
         // Above the emulator.
+        addSubview(startingNotice)
         addSubview(latestButton)
         addSubview(sizeBadge)
         (value.terminalView as? AccessibleTerminalView)?.onFocusChange = { [weak self] focused in self?.showFocus(focused) }
@@ -106,6 +122,8 @@ public final class TerminalHostView: NSView {
         lastSizeChange = 0
         needsLayout = true
         updateLatestButton()
+        value.noteContent()
+        updateStartingNotice()
     }
 
     func remove(_ value: TerminalPresentation) {
@@ -113,9 +131,20 @@ public final class TerminalHostView: NSView {
         settleTask?.cancel(); settleTask = nil; isHoldingSize = false
         (value.terminalView as? AccessibleTerminalView)?.onFocusChange = nil
         value.terminalView.removeFromSuperview()
-        latestButton.removeFromSuperview(); sizeBadge.removeFromSuperview()
+        latestButton.removeFromSuperview(); sizeBadge.removeFromSuperview(); startingNotice.removeFromSuperview()
         presentation = nil
         showFocus(false)
+        updateStartingNotice()
+    }
+
+    /// Shows the notice only for a live task whose agent hasn't printed anything yet.
+    func updateStartingNotice() {
+        let show = startingText != nil && presentation.map { $0.state.isActive && !$0.hasContent } == true
+        if show, let text = startingText { startingNotice.text = text }
+        guard startingNotice.isHidden == show else { return }
+        startingNotice.isHidden = !show
+        startingNotice.setAnimating(show)
+        needsLayout = true
     }
 
     var isVisibleHost: Bool { window?.isVisible == true && !isHiddenOrHasHiddenAncestor && bounds.width > 0 && bounds.height > 0 }
@@ -199,6 +228,10 @@ public final class TerminalHostView: NSView {
     // MARK: Accessories
 
     private func layoutAccessories() {
+        let notice = startingNotice.fittingSize
+        let noticeWidth = min(notice.width, max(0, bounds.width - 32))
+        startingNotice.frame = NSRect(x: (bounds.width - noticeWidth) / 2, y: (bounds.height - notice.height) / 2,
+                                      width: noticeWidth, height: notice.height).integral
         let badge = sizeBadge.fittingSize
         sizeBadge.frame = NSRect(x: (bounds.width - badge.width) / 2, y: (bounds.height - badge.height) / 2,
                                  width: badge.width, height: badge.height).integral
@@ -251,6 +284,62 @@ public final class TerminalHostView: NSView {
     @objc private func scrollToLatest() {
         presentation?.terminalView.scroll(toPosition: 1)
         updateLatestButton()
+    }
+}
+
+/// "Starting Claude Code…" with a spinner, centered over a terminal that is still empty.
+/// Clicks pass through to the terminal, so typing and focus work as before.
+@MainActor
+final class TerminalStartingNotice: NSView {
+    private let spinner = NSProgressIndicator()
+    private let title = NSTextField(labelWithString: "")
+    private let detail = NSTextField(wrappingLabelWithString: "Its terminal appears here as soon as it starts.")
+    var text: String {
+        get { title.stringValue }
+        set { title.stringValue = newValue; setAccessibilityLabel(newValue); invalidateIntrinsicContentSize() }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        spinner.style = .spinning
+        spinner.controlSize = .regular
+        spinner.isIndeterminate = true
+        spinner.isDisplayedWhenStopped = false
+        title.font = .systemFont(ofSize: 14, weight: .medium)
+        title.textColor = NSColor(calibratedWhite: 0.92, alpha: 1)
+        title.alignment = .center
+        title.lineBreakMode = .byTruncatingTail
+        detail.font = .systemFont(ofSize: 12)
+        detail.textColor = NSColor(calibratedWhite: 0.62, alpha: 1)
+        detail.alignment = .center
+        detail.maximumNumberOfLines = 2
+        for view in [spinner, title, detail] { addSubview(view) }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func setAnimating(_ on: Bool) { if on { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) } }
+
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    private static let textWidth: CGFloat = 240
+    override var fittingSize: NSSize {
+        NSSize(width: Self.textWidth, height: 32 + 12 + title.fittingSize.height + 4 + detailHeight)
+    }
+    private var detailHeight: CGFloat {
+        detail.preferredMaxLayoutWidth = max(40, min(Self.textWidth, bounds.width > 0 ? bounds.width : Self.textWidth))
+        return detail.sizeThatFits(NSSize(width: detail.preferredMaxLayoutWidth, height: .greatestFiniteMagnitude)).height
+    }
+
+    override func layout() {
+        super.layout()
+        let width = bounds.width
+        spinner.frame = NSRect(x: (width - 32) / 2, y: bounds.height - 32, width: 32, height: 32)
+        let titleHeight = title.fittingSize.height
+        title.frame = NSRect(x: 0, y: spinner.frame.minY - 12 - titleHeight, width: width, height: titleHeight)
+        let height = detailHeight
+        detail.frame = NSRect(x: 0, y: title.frame.minY - 4 - height, width: width, height: height)
     }
 }
 
