@@ -24,6 +24,12 @@ struct WorkspaceCanvasView: View {
     /// Locate on Map for an agent whose token isn't placed yet (its project's scene is
     /// still being laid out after switching to it).
     @State private var pendingLocate: String?
+    /// The camera move being drawn (open, back, Fit): the stored viewport is already
+    /// its end, and the canvas draws the way there.
+    @State private var camera: CameraMove?
+    /// Opening a system or going back: the box acted on, handed to the next scene.
+    @State private var handoff: SceneHandoff?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// What the pointer rests on: a system (its connections light up) or a connection.
     @State private var hover: MapHover?
     /// The card of the connection under the pointer, once it has rested there.
@@ -41,7 +47,14 @@ struct WorkspaceCanvasView: View {
 
     private var map: ArchitectureMapController { store.architectureMap }
     private var scope: CanvasScope { store.workspace.state.canvasScope }
-    private var viewport: WorkspaceViewport { store.workspace.state.viewportByScope[scope] ?? WorkspaceViewport() }
+    /// What the canvas draws: the stored viewport, or the camera's way to it.
+    private var viewport: WorkspaceViewport {
+        let stored = store.workspace.state.viewportByScope[scope] ?? WorkspaceViewport()
+        guard let camera, camera.scope == scope else { return stored }
+        let t = min(1, max(0, Date().timeIntervalSince(camera.start) / camera.duration))
+        let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+        return camera.from.interpolated(to: camera.to, fraction: eased, viewSize: GraphSize(width: size.width, height: size.height))
+    }
     private var mapSessions: [SessionRecord] {
         store.liveSessions.filter { !$0.isArchived && ($0.state.isActive || $0.attention || $0.id == store.selectedLiveSessionID) }
     }
@@ -190,6 +203,27 @@ struct WorkspaceCanvasView: View {
     private func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
         (blocks.map(\.frame) + agentTokens(blocks, overlays(blocks)).rects).reduce(nil) { $0?.union($1) ?? $1 }
     }
+    struct CameraMove {
+        let scope: CanvasScope
+        let from: WorkspaceViewport
+        let to: WorkspaceViewport
+        let start: Date
+        let duration: Double
+        let id = UUID()
+    }
+    /// The box a navigation starts from: opening, the card that becomes the next scene's
+    /// group; going back, the group that becomes a card of the scene above.
+    struct SceneHandoff {
+        let projectID: String
+        let entityID: String
+        /// Where the box is drawn, in world coordinates.
+        let world: GraphRect
+        let opening: Bool
+        /// The scene it leaves: a relayout of that request isn't the next scene.
+        let request: ArchitectureSceneRequest?
+        let start = Date()
+        let id = UUID()
+    }
     /// A line from where an agent was to where it went, fading out.
     struct AgentTrail: Equatable {
         let from: GraphPoint
@@ -265,6 +299,8 @@ struct WorkspaceCanvasView: View {
     }
 
     private var canvas: some View {
+        // Redrawn every frame only while the camera moves.
+        TimelineView(.animation(paused: camera == nil)) { _ in
         GeometryReader { geometry in
             let blocks = self.blocks
             let overlays = self.overlays(blocks)
@@ -340,7 +376,7 @@ struct WorkspaceCanvasView: View {
                                               showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
                                               compact: viewport.scale < 0.75,
                                               showCoverage: { coverageProjectID = block.projectID },
-                                              fitScene: { navigated() })
+                                              fitScene: { navigated() }, goBack: { back(block.projectID) })
                             .frame(width: headerWidth, alignment: .leading)
                             .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
                                 ArchitectureCoverageView(projectID: block.projectID)
@@ -472,7 +508,7 @@ struct WorkspaceCanvasView: View {
                     if let bounds = worldBounds(blocks), visible.minX <= bounds.minX, visible.maxX >= bounds.maxX, visible.minY <= bounds.minY, visible.maxY >= bounds.maxY {
                         applyFit()
                     } else {
-                        store.workspace.setViewport(WorkspaceViewport(x: viewport.x + (old.width - value.width) / (2 * viewport.scale), y: viewport.y + (old.height - value.height) / (2 * viewport.scale), scale: viewport.scale), scope: scope)
+                        move(to: WorkspaceViewport(x: viewport.x + (old.width - value.width) / (2 * viewport.scale), y: viewport.y + (old.height - value.height) / (2 * viewport.scale), scale: viewport.scale), animated: false)
                     }
                 }
                 fitInitially()
@@ -484,6 +520,7 @@ struct WorkspaceCanvasView: View {
                 fittedScopes.removeAll(); autoFitScopes.removeAll(); fitInitially()
             }
             .onChange(of: sceneSignature) { _, _ in
+                if let handoff, completeHandoff(handoff) { return }
                 if fitPending { autoFitScopes.insert(scope) }
                 fitInitially()
             }
@@ -503,6 +540,7 @@ struct WorkspaceCanvasView: View {
                 default: break
                 }
             }
+        }
         }.background(AtlasTheme.background)
             .overlay(alignment: .bottomTrailing) { canvasControls }
             .onDisappear { pendingFit?.cancel() }
@@ -697,7 +735,9 @@ struct WorkspaceCanvasView: View {
     private func enter(_ project: String, _ entity: String) {
         store.mapKeyFocusRequest += 1
         navigated()
+        beginHandoff(project, entity, opening: true)
         map.open(projectID: project, entityID: entity)
+        settleIfDrawn(project)
         store.workspace.select(.entity(projectID: project, entityID: entity))
     }
 
@@ -705,6 +745,14 @@ struct WorkspaceCanvasView: View {
     private func navigated() {
         fitPending = true
         autoFitScopes.insert(scope)
+    }
+
+    private func back(_ project: String) {
+        guard map.navigation[project]?.canGoBack == true else { return }
+        navigated()
+        if let group = map.laidOut[project]?.scene.group?.entityID { beginHandoff(project, group, opening: false) } else { handoff = nil }
+        map.back(projectID: project)
+        settleIfDrawn(project)
     }
 
     private func back() {
@@ -716,9 +764,89 @@ struct WorkspaceCanvasView: View {
             let back = map.navigation.filter { $0.value.canGoBack }.map(\.key)
             project = back.count == 1 ? back[0] : nil
         }
-        guard let project, map.navigation[project]?.canGoBack == true else { return }
-        navigated()
-        map.back(projectID: project)
+        if let project { back(project) }
+    }
+
+    /// Where a project's scene draws an entity (a card, or its focus group), in world
+    /// coordinates.
+    private func drawnRect(_ project: String, _ entity: String) -> GraphRect? {
+        guard let block = blocks.first(where: { $0.projectID == project }), let laidOut = block.laidOut else { return nil }
+        let node = laidOut.scene.cards.first { $0.entityID == entity }?.nodeID
+            ?? laidOut.scene.group.flatMap { $0.entityID == entity ? $0.nodeID : nil }
+        return node.flatMap { laidOut.frames[$0] }.map { block.world($0) }
+    }
+
+    /// Starts the zoom of an open or a back while the next scene is laid out: into the
+    /// card being opened, or a little out of the group being left.
+    private func beginHandoff(_ project: String, _ entity: String, opening: Bool) {
+        guard size.width > 0, let world = drawnRect(project, entity) else { handoff = nil; return }
+        let next = SceneHandoff(projectID: project, entityID: entity, world: world, opening: opening, request: map.request(project))
+        handoff = next
+        // A scene that never arrives (a failed layout) still ends the move.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            if handoff?.id == next.id { endHandoff() }
+        }
+        let center = GraphPoint(x: size.width / 2, y: size.height / 2)
+        if opening {
+            let middle = GraphRect(origin: GraphPoint(x: size.width * 0.2, y: size.height * 0.2),
+                                   size: GraphSize(width: size.width * 0.6, height: size.height * 0.6))
+            let placed = WorkspaceViewport.placing(world, in: middle)
+            move(to: placed.zoom(to: min(placed.scale, 3), anchoredAt: center), animated: true, duration: 0.3)
+        } else {
+            move(to: viewport.zoom(to: viewport.scale * 0.85, anchoredAt: viewport.viewPoint(from: world.center)), animated: true, duration: 0.3)
+        }
+    }
+
+    /// The next scene arrived: draw its box where the old one is on screen (opening, the
+    /// new group where the card was; back, the card where the group was), then glide to
+    /// fit. Returns true while the handoff owns the camera, so no other fit runs.
+    private func completeHandoff(_ handoff: SceneHandoff) -> Bool {
+        guard Date().timeIntervalSince(handoff.start) < 3, handoff.projectID == scopeProject ?? handoff.projectID else {
+            self.handoff = nil; return false
+        }
+        guard let block = blocks.first(where: { $0.projectID == handoff.projectID }), let laidOut = block.laidOut else { return true }
+        // Still the scene the handoff left (another project changed): keep waiting.
+        if laidOut.scene.request == handoff.request { return true }
+        self.handoff = nil
+        pendingFit?.cancel(); fitPending = false; autoFitScopes.insert(scope)
+        let scene = laidOut.scene
+        let node: String?
+        if handoff.opening {
+            node = scene.group?.nodeID
+        } else {
+            // The group left, or the nearest ancestor of it this scene draws.
+            let lineage = [handoff.entityID] + (map.projection(handoff.projectID)?.ancestors(of: handoff.entityID, request: scene.request) ?? [])
+            node = lineage.lazy.compactMap { id in scene.cards.first { $0.entityID == id }?.nodeID }.first
+        }
+        if let node, let frame = laidOut.frames[node] {
+            let now = viewport, origin = now.viewPoint(from: handoff.world.origin)
+            let onScreen = GraphRect(origin: origin, size: GraphSize(width: handoff.world.size.width * now.scale, height: handoff.world.size.height * now.scale))
+            move(to: .placing(block.world(frame), in: onScreen), animated: false)
+        }
+        applyFit(animated: true)
+        return true
+    }
+
+    /// Navigation back to the scene already drawn (Back before an opened scene arrived)
+    /// lays out the same scene, so no new one arrives: end the handoff now.
+    private func settleIfDrawn(_ project: String) {
+        guard let request = map.request(project),
+              request == map.laidOut[project]?.scene.request else { return }
+        endHandoff()
+    }
+
+    /// Ends a handoff with no scene to hand to: glide to fit what is drawn.
+    private func endHandoff() {
+        handoff = nil
+        pendingFit?.cancel(); fitPending = false
+        applyFit(animated: true)
+    }
+
+    /// The project this canvas is focused on, if any.
+    private var scopeProject: String? {
+        if case .project(let id) = scope { return id }
+        return nil
     }
 
     // MARK: Agents
@@ -758,17 +886,34 @@ struct WorkspaceCanvasView: View {
     }
     private func projectName(_ id: String) -> String { store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Unavailable project" }
     private func setViewport(_ value: WorkspaceViewport) {
-        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; pendingLocate = nil
-        store.workspace.setViewport(value, scope: scope)
+        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; pendingLocate = nil; handoff = nil
+        move(to: value, animated: false)
+    }
+    /// Moves the camera. Animated, the stored viewport becomes `target` at once and the
+    /// canvas draws the way there; otherwise it jumps, stopping any move.
+    private func move(to target: WorkspaceViewport, animated: Bool, duration: Double = 0.4) {
+        let from = viewport, target = target.normalized
+        if animated, !reduceMotion, size.width > 0, from != target {
+            let next = CameraMove(scope: scope, from: from, to: target, start: Date(), duration: duration)
+            camera = next
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(duration))
+                if camera?.id == next.id { camera = nil }
+            }
+        } else {
+            camera = nil
+        }
+        store.workspace.setViewport(target, scope: scope)
     }
     private func zoom(_ factor: Double) { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))) }
     private func fit() {
-        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; applyFit()
+        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; handoff = nil; applyFit(animated: true)
     }
-    private func applyFit() {
+    private var fitted: WorkspaceViewport {
         let fitted = WorkspaceViewport.fitting(worldBounds(blocks), in: GraphSize(width: size.width, height: size.height), padding: 56)
-        store.workspace.setViewport(fitted.zoom(to: min(1, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2)), scope: scope)
+        return fitted.zoom(to: min(1, fitted.scale), anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))
     }
+    private func applyFit(animated: Bool = false) { move(to: fitted, animated: animated) }
     private func fitInitially() {
         guard worldBounds(blocks) != nil, size.width > 0 else { return }
         if !fittedScopes.contains(scope) {
@@ -781,7 +926,8 @@ struct WorkspaceCanvasView: View {
         pendingFit = Task { @MainActor in
             do { try await Task.sleep(for: .milliseconds(150)) } catch { return }
             guard requestedScope == scope, autoFitScopes.contains(scope) else { return }
-            applyFit()
+            // Navigation glides to the new scene; first appearance and new content jump.
+            applyFit(animated: fitPending)
             fitPending = false
         }
     }

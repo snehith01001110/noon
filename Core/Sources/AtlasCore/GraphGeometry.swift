@@ -93,4 +93,29 @@ public extension WorkspaceViewport {
         return WorkspaceViewport(x: bounds.center.x - viewSize.width / (2 * scale),
                                  y: bounds.center.y - viewSize.height / (2 * scale), scale: scale)
     }
+
+    /// The viewport that draws `world` as large as fits inside the view rect `view`,
+    /// centered on it: a box handed from one scene to the next stays where it was.
+    static func placing(_ world: GraphRect, in view: GraphRect) -> WorkspaceViewport {
+        guard world.origin.isFinite, world.size.isUsable, view.origin.isFinite, view.size.isUsable else { return WorkspaceViewport() }
+        let scale = min(max(min(view.size.width / world.size.width, view.size.height / world.size.height),
+                            scaleRange.lowerBound), scaleRange.upperBound)
+        return WorkspaceViewport(x: world.center.x - view.center.x / scale, y: world.center.y - view.center.y / scale, scale: scale)
+    }
+
+    /// A camera `fraction` (0...1) of the way to `target` in a view of `viewSize`: the
+    /// scale moves geometrically and the view's center linearly, so zooming and panning
+    /// together read as one move.
+    func interpolated(to target: WorkspaceViewport, fraction: Double, viewSize: GraphSize) -> WorkspaceViewport {
+        let from = normalized, to = target.normalized
+        guard fraction.isFinite, viewSize.isUsable else { return to }
+        let t = min(max(fraction, 0), 1)
+        if t == 0 { return from }
+        if t == 1 { return to }
+        let scale = from.scale * pow(to.scale / from.scale, t)
+        let start = from.worldPoint(from: GraphPoint(x: viewSize.width / 2, y: viewSize.height / 2))
+        let end = to.worldPoint(from: GraphPoint(x: viewSize.width / 2, y: viewSize.height / 2))
+        let center = GraphPoint(x: start.x + (end.x - start.x) * t, y: start.y + (end.y - start.y) * t)
+        return WorkspaceViewport(x: center.x - viewSize.width / (2 * scale), y: center.y - viewSize.height / (2 * scale), scale: scale)
+    }
 }

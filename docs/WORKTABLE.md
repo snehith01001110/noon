@@ -67,6 +67,12 @@ Local `main` contains:
   review found the bottom gap fill covering the incoming row, fixed, PASS
   (`build/SmoothScroll/`). Pushed to `origin/main` (`015a23a`) at the
   user's request. Visual check pending.
+- **Zooming into a system on the map:** opening a card zooms into it and
+  its outer box takes the card's place, then the view glides to fit; Back
+  and ⌘[ reverse it; Fit glides; Reduce Motion jumps. Cards draw their parts
+  as small boxes instead of a list. Core 269, Debug build; review found a
+  stuck zoom on Back before the inside arrived, fixed, PASS
+  (`build/ZoomDrill/`). Visual check pending.
 
 **Documentation audit (October 16):** corrected stale ISO vendoring and test
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
@@ -129,6 +135,9 @@ Not release blockers unless the user says otherwise.
   workspace. A late "lost" message from an old supervisor isn't tagged by
   generation. An ended task's old output reflows at a new width; only a
   resumed agent redraws.
+- **Map zoom:** cards and edges of the new scene appear at once (no fade),
+  and an inside that takes over 3 s to lay out jumps to fit when it arrives.
+  Breadcrumb jumps glide to fit without the box handoff.
 - **Workspace Cleanup:** "Free This Workspace…" still shows after that
   workspace was cleaned; an always-visible "N GB can be freed" notice needs
   background previews. A workspace folder deleted outside Atlas can't be

@@ -307,3 +307,37 @@ private func verifyNonoverlap(_ layout: GraphLayout) {
     #expect(Set(packed.positions.keys) == Set(saved.positions.keys))
     #expect(GraphLayoutEngine.compactProjects(GraphLayout()).positions.isEmpty)
 }
+
+@Test func viewportPlacesAWorldRectInsideAViewRect() {
+    let world = GraphRect(origin: GraphPoint(x: 100, y: 40), size: GraphSize(width: 400, height: 200))
+    let view = GraphRect(origin: GraphPoint(x: 30, y: 60), size: GraphSize(width: 280, height: 260))
+    let placed = WorkspaceViewport.placing(world, in: view)
+    // Width limits: 280 / 400.
+    #expect(abs(placed.scale - 0.7) < 1e-9)
+    let topLeft = placed.viewPoint(from: world.origin)
+    let bottomRight = placed.viewPoint(from: GraphPoint(x: world.maxX, y: world.maxY))
+    #expect(abs(topLeft.x - view.minX) < 1e-9 && abs(bottomRight.x - view.maxX) < 1e-9)
+    // Centered vertically in the taller view rect.
+    #expect(abs((topLeft.y + bottomRight.y) / 2 - view.center.y) < 1e-9)
+    let empty = GraphRect(origin: GraphPoint(x: 0, y: 0), size: GraphSize(width: 0, height: 10))
+    #expect(WorkspaceViewport.placing(empty, in: view) == WorkspaceViewport())
+}
+
+@Test func viewportInterpolationZoomsGeometricallyAndEndsOnTarget() {
+    let size = GraphSize(width: 800, height: 600)
+    let from = WorkspaceViewport(x: 0, y: 0, scale: 0.5), to = WorkspaceViewport(x: 300, y: 200, scale: 2)
+    #expect(from.interpolated(to: to, fraction: 0, viewSize: size) == from)
+    #expect(from.interpolated(to: to, fraction: 1, viewSize: size) == to)
+    #expect(from.interpolated(to: to, fraction: 1.4, viewSize: size) == to)
+    let half = from.interpolated(to: to, fraction: 0.5, viewSize: size)
+    #expect(abs(half.scale - 1) < 1e-9)
+    // The view's center moves halfway between the two centers.
+    let center = half.worldPoint(from: GraphPoint(x: 400, y: 300))
+    let a = from.worldPoint(from: GraphPoint(x: 400, y: 300)), b = to.worldPoint(from: GraphPoint(x: 400, y: 300))
+    #expect(abs(center.x - (a.x + b.x) / 2) < 1e-9 && abs(center.y - (a.y + b.y) / 2) < 1e-9)
+    var last = from.scale
+    for step in 1...10 {
+        let scale = from.interpolated(to: to, fraction: Double(step) / 10, viewSize: size).scale
+        #expect(scale >= last); last = scale
+    }
+}
