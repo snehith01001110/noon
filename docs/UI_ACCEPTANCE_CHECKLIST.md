@@ -268,7 +268,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   another branch" are under Details.
 - [ ] **Free:** the confirmation names the size and build output, and its
   Delete Workspaces button stays disabled until "Editors and terminals using
-  these folders are closed" is ticked. Afterwards the window reports the space
+  these folders are closed" (the checkbox under the message) is ticked, then
+  becomes clickable. Removing a merged task offers Remove Only and Remove and
+  Delete Workspace, the second enabled by the same kind of checkbox. Afterwards the window reports the space
   freed; in the project, `git worktree list` and `git branch` no longer show
   those tasks. Kept ones keep their files.
 - [ ] **… menu:** Check Older Tasks… asks once, then they are checked; Delete

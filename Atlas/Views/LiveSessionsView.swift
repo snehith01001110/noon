@@ -422,8 +422,7 @@ struct WorkspaceCleanupView: View {
         let delete = alert.addButton(withTitle: "Delete Workspaces")
         delete.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
-        let acknowledgement = AlertAcknowledgement(enabling: delete, title: "Editors and terminals using these folders are closed")
-        alert.accessoryView = acknowledgement.view
+        let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete, title: "Editors and terminals using these folders are closed")
         guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return }
         Task { await model.cleanAll(selected, client: client) }
     }
@@ -438,8 +437,7 @@ struct WorkspaceCleanupView: View {
         let delete = alert.addButton(withTitle: "Delete Its Files")
         delete.hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
-        let acknowledgement = AlertAcknowledgement(enabling: delete, title: "Editors and terminals using this folder are closed")
-        alert.accessoryView = acknowledgement.view
+        let acknowledgement = AlertAcknowledgement(alert: alert, enabling: delete, title: "Editors and terminals using this folder are closed")
         guard alert.runModal() == .alertFirstButtonReturn, acknowledgement.checked else { return }
         Task { await model.cleanAll([item], client: client) }
     }
