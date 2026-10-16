@@ -356,7 +356,22 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await observe(changes("s0", head: "c1", target: "t3", ahead: 0))
         try await observe(changes("s0", head: "c2"))
         count = await checks(); try check(count == 2, "a branch with nothing to merge was checked")
-        print("PASS the Changes tab checks the merge by itself, once per pair of commits")
+        // A merge attempt that didn't complete clears the answer: checked again at once.
+        try await observe(changes("s0", head: "c3", target: "t4", ahead: 1))
+        count = await checks(); try check(count == 3, "new commits were not checked")
+        reviews.clearIntegration(sessionID: "s0")
+        for _ in 0..<2 { try await settle(coordinator) }
+        count = await checks(); try check(count == 4 && reviews.snapshot(sessionID: "s0").integration != nil, "a cleared check was not run again")
+        // A failed check: retried after the delay, not on every tick.
+        await loader.fail(.integration("s0"))
+        reviews.clearIntegration(sessionID: "s0")
+        for _ in 0..<2 { try await settle(coordinator) }
+        count = await checks(); try check(count == 5 && reviews.snapshot(sessionID: "s0").integrationError != nil, "cleared check did not run")
+        for _ in 0..<3 { try await settle(coordinator) }
+        count = await checks(); try check(count == 5, "a failed check was retried on every tick")
+        coordinator.tick(now: Date().addingTimeInterval(InspectionCoordinator.mergeCheckRetry + 1)); try await idle(coordinator.queue)
+        count = await checks(); try check(count == 6, "a failed check was never retried")
+        print("PASS the Changes tab checks the merge by itself, once per pair of commits, again when cleared, and retries failures")
     }
 
     @MainActor static func queueFixtures() async throws {

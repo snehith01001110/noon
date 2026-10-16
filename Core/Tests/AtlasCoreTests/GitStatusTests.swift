@@ -39,7 +39,7 @@ private func file(_ path: String, status: String = "M", head: String? = nil, ind
     ])
     #expect(value.hasStatusDetail)
     #expect(!value.workingTreeClean)
-    #expect(value.sections.map(\.title) == ["Unmerged paths", "Changes to be committed", "Changes not staged for commit", "Untracked files", "Committed"])
+    #expect(value.sections.map(\.title) == ["Unmerged paths", "Changes to be committed", "Changes not staged for commit", "Untracked files", "Ahead of 'main'"])
     #expect(value.sections.map { $0.files.map(\.path) } == [["conflict.txt"], ["staged.swift"], ["both.swift"], ["new.txt"], ["committed.swift", "both.swift"]])
     #expect(value.sections.last?.committed == true)
     #expect(value.listedCount == 5)

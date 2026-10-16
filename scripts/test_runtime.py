@@ -627,6 +627,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(review['target_ref'], self.git('symbolic-ref', 'HEAD'))
         self.assertEqual(review['target_commit'], base)
         self.assertEqual((review['ahead'], review['behind']), (1, 0))
+        self.assertEqual(review['compare_commit'], base)
         self.assertEqual(index.read_bytes(), index_bytes)
         self.assertEqual(self.workgit(workspace, 'status', '--porcelain=v1'), before)
         self.assertEqual(self.git('status','--porcelain'), '')
@@ -638,7 +639,20 @@ class RuntimeTests(unittest.TestCase):
         self.git('merge', '-q', '--no-edit', 'refs/heads/' + session['branch'])
         review = self.changes(session)
         self.assertEqual((review['ahead'], review['behind']), (0, 2))
-        self.assertEqual({f['path'] for f in review['files']}, {'README.md', 'staged.txt', 'new.txt'})
+        # Merged work isn't listed again: only what git status still shows.
+        self.assertEqual(review['compare_commit'], review['head_commit'])
+        files = {f['path']:f for f in review['files']}
+        self.assertEqual(set(files), {'README.md', 'staged.txt', 'new.txt'})
+        self.assertEqual((files['README.md']['head_status'], files['README.md']['worktree_status']), (None, 'M'))
+        self.assertNotIn('+committed edit', self.diff(session, files['README.md'])['patch'])
+        self.assertIn('+unstaged edit', self.diff(session, files['README.md'])['patch'])
+        # One more commit after the merge: only that commit's files are ahead.
+        self.workgit(workspace, 'commit', '-qm', 'after merge', '--', 'README.md')
+        review = self.changes(session)
+        self.assertEqual((review['ahead'], review['behind']), (1, 2))
+        files = {f['path']:f for f in review['files']}
+        self.assertEqual(files['README.md']['head_status'], 'M')
+        self.assertEqual(review['base_commit'], base)
         # Detached, or on the task's own branch: nothing to compare with.
         self.git('checkout', '-q', '--detach')
         review = self.changes(session)

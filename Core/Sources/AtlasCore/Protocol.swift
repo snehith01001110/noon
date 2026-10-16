@@ -235,7 +235,7 @@ public struct WorkspaceChanges: Decodable, Sendable {
     /// Distinct files in `sections`: what the Changes tab counts.
     public var listedCount: Int { Set(sections.flatMap { $0.files.map(\.id) }).count }
     public struct Section: Equatable, Sendable {
-        /// `git status`'s own heading, or "Committed" for the branch's commits.
+        /// `git status`'s own heading, or "Ahead of '<target>'" for the branch's commits.
         public let title: String
         public let files: [ChangedFile]
         /// Which column's letter to show: `shortStatus` for the working tree, `headStatus` for commits.
@@ -252,14 +252,17 @@ public struct WorkspaceChanges: Decodable, Sendable {
         let staged = files.filter { $0.status != "U" && $0.indexStatus != nil }
         let unstaged = files.filter { $0.status != "U" && $0.status != "?" && $0.worktreeStatus != nil }
         let untracked = files.filter { $0.status == "?" }
-        // Commits the project's branch already has aren't anything to merge; git status
-        // wouldn't list them either.
+        // The runtime lists commits against the merge base with the target, so these are
+        // what it lacks; with nothing ahead there's nothing to list.
         let committed = ahead == 0 ? [] : files.filter { $0.headStatus != nil }
         if !unmerged.isEmpty { result.append(Section(title: "Unmerged paths", files: unmerged, committed: false)) }
         if !staged.isEmpty { result.append(Section(title: "Changes to be committed", files: staged, committed: false)) }
         if !unstaged.isEmpty { result.append(Section(title: "Changes not staged for commit", files: unstaged, committed: false)) }
         if !untracked.isEmpty { result.append(Section(title: "Untracked files", files: untracked, committed: false)) }
-        if !committed.isEmpty { result.append(Section(title: "Committed", files: committed, committed: true)) }
+        // git status's own words: "Your branch is ahead of 'main' by …".
+        if !committed.isEmpty {
+            result.append(Section(title: targetName.map { "Ahead of '\($0)'" } ?? "Committed", files: committed, committed: true))
+        }
         return result
     }
 }

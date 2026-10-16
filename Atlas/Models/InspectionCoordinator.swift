@@ -105,8 +105,9 @@ final class InspectionCoordinator: ObservableObject {
     private var attributionRevision: [String: String] = [:]
     private var selectedSessionID: String?
     private var selectedDiff: ReviewFileKey?
-    /// Per session, the "HEAD:target" commits the last automatic merge check was sent for.
-    private var mergeCheckedPairs: [String: String] = [:]
+    /// Per session, the "HEAD:target" commits the last automatic merge check was sent for, and when.
+    private var mergeCheckedPairs: [String: (pair: String, at: Date)] = [:]
+    static let mergeCheckRetry: TimeInterval = 10
     private var focusedProjectID: String?
     private var expandedAreas: [String: Set<String>] = [:]
     private var finishedAt: [InspectionKey: Date] = [:]
@@ -451,7 +452,7 @@ final class InspectionCoordinator: ObservableObject {
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
-        if presented { scheduleMergeCheck() }
+        if presented { scheduleMergeCheck(now: now) }
         if let id = focusedProjectID, projectIDs.contains(id) {
             if graphDemand == nil { schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now) }
             if architectureAvailable, polledArchitecture(id) {
@@ -491,17 +492,25 @@ final class InspectionCoordinator: ObservableObject {
     }
 
     /// While the Changes tab shows a task whose branch is ahead of the project's branch, the
-    /// merge check runs by itself: once for each pair of commits, never on an interval, so a
-    /// moved branch on either side is checked again and an unchanged one is not.
-    private func scheduleMergeCheck() {
+    /// merge check runs by itself: once for each pair of commits, so a moved branch on either
+    /// side is checked again and an unchanged one is not. With no answer for the pair (a merge
+    /// attempt cleared it, or the cache evicted it) it runs again at once; after a failed or
+    /// stale check, again after `mergeCheckRetry`.
+    private func scheduleMergeCheck(now: Date) {
         guard integrationAvailable, workspace.detailsVisible, let id = selectedSessionID,
               workspace.state.detailTabBySessionID[id] == .changes,
               let session = sessions.first(where: { $0.id == id }), session.state != .preparing,
               let changes = reviews.snapshot(sessionID: id).changes, changes.sessionID == id,
               let target = changes.targetCommit, (changes.ahead ?? 0) > 0 else { return }
         let pair = changes.headCommit + ":" + target
-        guard mergeCheckedPairs[id] != pair, !queue.contains(.integration(id)) else { return }
-        mergeCheckedPairs[id] = pair
+        let snapshot = reviews.snapshot(sessionID: id)
+        guard !queue.contains(.integration(id)), !snapshot.integrationChecking else { return }
+        if let last = mergeCheckedPairs[id], last.pair == pair {
+            let retry = snapshot.integrationError != nil || snapshot.integration?.result == .stale
+            if snapshot.integration != nil, !retry { return }
+            if retry, now.timeIntervalSince(last.at) < Self.mergeCheckRetry { return }
+        }
+        mergeCheckedPairs[id] = (pair, now)
         checkIntegration(sessionID: id)
     }
 

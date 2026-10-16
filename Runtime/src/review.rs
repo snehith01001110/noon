@@ -715,7 +715,8 @@ pub struct ChangedFile {
     pub additions: Option<u64>,
     pub deletions: Option<u64>,
     pub binary: bool,
-    /// `git diff <base> HEAD`: committed on the branch since the task started.
+    /// `git diff <compare> HEAD`: committed on the branch and not yet on the target
+    /// (`git diff <target>...HEAD`), or since the task started without a target.
     pub head_status: Option<String>,
     /// `git diff --cached`: changes to be committed.
     pub index_status: Option<String>,
@@ -729,6 +730,13 @@ pub struct Review {
     common: PathBuf,
     project_root: PathBuf,
     deadline: Instant,
+    /// What the files are listed against: the merge base with the target when it
+    /// descends from the starting commit (work already on the target isn't listed),
+    /// otherwise the starting commit.
+    compare: String,
+    head: Option<String>,
+    target: Option<(String, String)>,
+    counts: Option<(u64, u64)>,
 }
 /// Fails closed unless `root` is its own top level and shares the registered common directory.
 pub fn verify_identity(git: &GitReader, common: &Path) -> Result<()> {
@@ -763,14 +771,40 @@ impl Review {
     pub fn new(session: Session, common: &Path, project_root: &Path) -> Result<Self> {
         let deadline = Instant::now() + Duration::from_secs(15);
         let (git, base) = owned_workspace(&session, common, deadline)?;
-        Ok(Self {
+        let mut review = Self {
             git,
+            compare: base.clone(),
             base,
             session,
             common: common.to_path_buf(),
             project_root: project_root.to_path_buf(),
             deadline,
-        })
+            head: None,
+            target: None,
+            counts: None,
+        };
+        review.head = review.git.text(&["rev-parse", "HEAD"]).ok();
+        // The comparison is extra: a project folder that moved or changed identity
+        // leaves it out (the fields null) instead of failing the review.
+        if let (Some(head), Some((name, commit))) =
+            (review.head.clone(), review.target().ok().flatten())
+        {
+            if let Ok(Some((counts, merge_base))) = review.ahead_behind(&head, &commit) {
+                let not_ancestor = review
+                    .git
+                    .status_bytes(
+                        &["merge-base", "--is-ancestor", &review.base, &merge_base],
+                        0,
+                    )
+                    .map_or(true, |(not_ancestor, _, _)| not_ancestor);
+                if !not_ancestor {
+                    review.compare = merge_base;
+                }
+                review.counts = Some(counts);
+                review.target = Some((name, commit));
+            }
+        }
+        Ok(review)
     }
     /// `git diff --name-status` of one comparison, by raw path.
     fn name_status(&self, extra: &[&str], commits: &[&str]) -> Result<BTreeMap<Vec<u8>, String>> {
@@ -815,13 +849,14 @@ impl Review {
         }
         Ok(crate::integration::commit(&project, &name)?.map(|commit| (name, commit)))
     }
-    /// `git rev-list --left-right --count <head>...<target>`: (ahead, behind), or None
-    /// when the two share no history.
-    fn ahead_behind(&self, head: &str, target: &str) -> Result<Option<(u64, u64)>> {
-        let (none, _, _) = self.git.status_bytes(&["merge-base", head, target], 4096)?;
+    /// `git rev-list --left-right --count <head>...<target>`: (ahead, behind) and the
+    /// merge base, or None when the two share no history.
+    fn ahead_behind(&self, head: &str, target: &str) -> Result<Option<((u64, u64), String)>> {
+        let (none, merge_base, _) = self.git.status_bytes(&["merge-base", head, target], 4096)?;
         if none {
             return Ok(None);
         }
+        let merge_base = validate_oid(String::from_utf8(merge_base)?.trim_end())?;
         let counts = self.git.text(&[
             "rev-list",
             "--left-right",
@@ -832,7 +867,7 @@ impl Review {
         let (Some(ahead), Some(behind)) = (fields.next(), fields.next()) else {
             bail!("Unexpected rev-list output");
         };
-        Ok(Some((ahead.parse()?, behind.parse()?)))
+        Ok(Some(((ahead.parse()?, behind.parse()?), merge_base)))
     }
     fn diff_args<'a>(&'a self, format: &'a str) -> Vec<&'a str> {
         vec![
@@ -843,7 +878,7 @@ impl Review {
             "--no-color",
             "--no-renames",
             "--ignore-submodules=none",
-            &self.base,
+            &self.compare,
             "--",
         ]
     }
@@ -906,7 +941,7 @@ impl Review {
         }
         // Where each change stands, as `git status` reports it. A file committed and
         // then changed back in the working tree is listed by its commit alone.
-        let head = self.name_status(&[], &[&self.base, "HEAD"])?;
+        let head = self.name_status(&[], &[&self.compare, "HEAD"])?;
         let index = self.name_status(&["--cached"], &["HEAD"])?;
         let worktree = self.name_status(&[], &[])?;
         for (listing, pick) in [(&head, 0usize), (&index, 1), (&worktree, 2)] {
@@ -927,18 +962,14 @@ impl Review {
         Ok(files.into_values().collect())
     }
     pub fn summary(&self) -> Result<Value> {
-        let head = self.git.text(&["rev-parse", "HEAD"])?;
-        // The comparison is extra: a project folder that moved or changed identity
-        // leaves it out (all four fields null) instead of failing the review.
-        let target = self.target().ok().flatten();
-        let counts = match &target {
-            Some((_, commit)) => self.ahead_behind(&head, commit).ok().flatten(),
-            None => None,
+        let head = match &self.head {
+            Some(head) => head.clone(),
+            None => self.git.text(&["rev-parse", "HEAD"])?,
         };
-        let target = target.filter(|_| counts.is_some());
+        let (target, counts) = (&self.target, self.counts);
         Ok(
             json!({"session_id":self.session.id, "base_commit":self.base,
-            "head_commit":head,
+            "compare_commit":self.compare, "head_commit":head,
             "target_ref":target.as_ref().map(|t| t.0.clone()),
             "target_commit":target.as_ref().map(|t| t.1.clone()),
             "ahead":counts.map(|c| c.0), "behind":counts.map(|c| c.1),
