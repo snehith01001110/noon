@@ -31,6 +31,13 @@ struct TaskDraft: Identifiable, Codable, Equatable {
     }
 }
 
+/// What each agent on the map last did and where ("Read Map.swift in AtlasCore"), as
+/// the map places it, for the Tasks list. Observed only where it is read, so the map
+/// publishing it doesn't redraw the window.
+@MainActor @Observable final class AgentActivityBoard {
+    var activity: [String: String] = [:]
+}
+
 @MainActor
 final class AtlasStore: ObservableObject {
     @Published var selectedProjectID = AtlasProject.demo.id {
@@ -62,6 +69,23 @@ final class AtlasStore: ObservableObject {
     @Published private(set) var agents = AgentRoster()
     /// The task whose agent the Rename Agent dialog is renaming.
     @Published var agentRenameRequest: String?
+    let agentBoard = AgentActivityBoard()
+    /// Locate on Map from the Tasks list: the map centers on the agent's token.
+    struct LocateRequest: Equatable { let serial: Int; let sessionID: String }
+    @Published private(set) var mapLocateRequest: LocateRequest?
+    /// The last request a map acted on, so a map created afterwards (shown again after
+    /// Focus Details) acts on a newer one only.
+    var handledLocateSerial = 0
+    /// Shows the map and centers it on a task's agent, opening its project when the map
+    /// shows another one.
+    func locateAgent(_ session: SessionRecord) {
+        if !workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection) { workspace.restoreWorkspace() }
+        let serial = (mapLocateRequest?.serial ?? 0) + 1
+        if case .project(let shown) = workspace.state.canvasScope, shown != session.projectID {
+            workspace.focus(.project(session.projectID))
+        }
+        mapLocateRequest = LocateRequest(serial: serial, sessionID: session.id)
+    }
     /// Set once when the saved names couldn't be read or saved.
     @Published private(set) var agentIdentityError: String?
     private var agentStorage: AgentIdentityStorage?
@@ -80,6 +104,13 @@ final class AtlasStore: ObservableObject {
     private var inspectionObservation: AnyCancellable?
     private var reviewObservation: AnyCancellable?
     private var recoveryObservation: AnyCancellable?
+    private var paneObservation: AnyCancellable?
+    private var activationObservation: AnyCancellable?
+    /// Acknowledgements sent but perhaps not yet in a snapshot (`acknowledgeViewed`).
+    private var acknowledgements = AttentionAcknowledgements()
+    /// When a refused acknowledgement may be sent again.
+    private var acknowledgeRetryAt: [String: Date] = [:]
+    private var dockBadgeCount = 0
     var liveSessions: [SessionRecord] { workspace.sessions }
     @Published var providers: [ProviderDescriptor] = []
     /// Apple's Git, from the runtime's tools check (nil from an older runtime).
@@ -164,7 +195,15 @@ final class AtlasStore: ObservableObject {
         workspace.onPresentationChange = { [weak self] in
             self?.inspections.syncSelection()
             self?.workspaceRecovery.select(sessionID: self?.workspace.state.selection.sessionID)
+            self?.acknowledgeViewed()
         }
+        // Showing or hiding the details pane, and returning to Atlas, can put a task on screen.
+        paneObservation = workspace.$panes.removeDuplicates().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.acknowledgeViewed() }
+        }
+        activationObservation = NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+            .merge(with: NotificationCenter.default.publisher(for: NSWindow.didChangeOcclusionStateNotification))
+            .sink { [weak self] _ in self?.acknowledgeViewed() }
         connect(firstLaunch: true)
     }
 
@@ -307,6 +346,9 @@ final class AtlasStore: ObservableObject {
     var dockSessions: [SessionRecord] { workspace.dockSessions }
     var historySessions: [SessionRecord] { workspace.historySessions }
     var attentionSessions: [SessionRecord] { liveSessions.filter { $0.attention && !$0.isArchived } }
+    /// The bell's list: new attention, and agents still waiting for an answer after
+    /// their attention was seen.
+    var inboxSessions: [SessionRecord] { liveSessions.filter { !$0.isArchived && ($0.attention || $0.awaitsUser) } }
     var activeSessionCount: Int { liveSessions.filter { $0.state.isActive }.count }
 
     func projectName(for session: SessionRecord) -> String {
@@ -319,7 +361,9 @@ final class AtlasStore: ObservableObject {
     func refresh() async throws {
         guard let client else { return }
         let activityRecovery = inspections.activityRecoveryToken
+        let serial = acknowledgements.beginRefresh()
         let snapshot = try await client.snapshot()
+        let sessions = acknowledgements.apply(snapshot.sessions, serial: serial)
         // A Claude submission whose session now exists has landed; forget its IDs.
         let started = Set(snapshot.sessions.map(\.id))
         launchIDs = launchIDs.filter { !started.contains($0.value.1) }
@@ -339,14 +383,57 @@ final class AtlasStore: ObservableObject {
         if !projectsLoaded { projectsLoaded = true }
         architectureMap.pruneStoredGeometry(keeping: Set(records.map { $0.id.uuidString.lowercased() }))
         if drafts != savedDrafts { drafts = savedDrafts }
-        workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
-        reconcileAgents(snapshot.sessions)
-        inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
-        workspaceRecovery.update(sessions: snapshot.sessions)
+        workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
+        reconcileAgents(sessions)
+        inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
+        workspaceRecovery.update(sessions: sessions)
         workspaceRecovery.select(sessionID: workspace.state.selection.sessionID)
         if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
-        terminalRegistry.update(client: client, sessions: snapshot.sessions)
+        terminalRegistry.update(client: client, sessions: sessions)
         absorb(snapshot.integrations, integrated: snapshot.integrated)
+        updateDockBadge()
+        acknowledgeViewed()
+    }
+
+    // MARK: Attention
+
+    /// The task whose details are on screen: Atlas is active, its window is on screen
+    /// (not closed, minimized or hidden), and the details pane shows the task.
+    var viewedSessionID: String? {
+        guard NSApp.isActive, workspace.detailsVisible, let id = workspace.state.selection.sessionID,
+              NSApp.windows.contains(where: { $0.isVisible && $0.canBecomeMain && !$0.isMiniaturized && $0.occlusionState.contains(.visible) })
+        else { return nil }
+        return id
+    }
+
+    /// Acknowledges the attention of the task on screen, as opening a message marks it
+    /// read: its badge clears everywhere (the task list, the map, the bell and the Dock).
+    /// An agent still waiting for an answer keeps saying so (`awaitsUser`).
+    func acknowledgeViewed() {
+        guard runtimeReady, let client, let id = viewedSessionID,
+              liveSessions.contains(where: { $0.id == id && $0.attention && !$0.isArchived }),
+              !acknowledgements.isPending(id), acknowledgeRetryAt[id].map({ $0 <= Date() }) ?? true else { return }
+        acknowledgements.sent(id)
+        workspace.acknowledgeLocally(id)
+        updateDockBadge()
+        Task {
+            do {
+                _ = try await client.request("session.acknowledge", params: .object(["id": .string(id)]))
+                acknowledgements.confirmed(id); acknowledgeRetryAt[id] = nil
+            } catch {
+                // The next snapshot shows it again (the runtime refuses during a workspace
+                // operation); try again after a pause rather than on every poll.
+                acknowledgements.failed(id); acknowledgeRetryAt[id] = Date().addingTimeInterval(5)
+            }
+        }
+    }
+
+    /// The number of tasks with new attention, on Atlas's Dock icon.
+    private func updateDockBadge() {
+        let count = attentionSessions.count
+        guard count != dockBadgeCount else { return }
+        dockBadgeCount = count
+        NSApp.dockTile.badgeLabel = count > 0 ? "\(count)" : nil
     }
 
     // MARK: Agents

@@ -141,3 +141,43 @@ private func session(_ id: String, project: String, state: SessionState = .runni
     #expect(WorkspaceQueries.selectedSession(.session("retained"), in: [removed])?.id == "retained")
     #expect(!WorkspaceQueries.isDraftAvailable("draft", sessions: [removed]))
 }
+
+@Test func acknowledgedRecordClearsOnlyAttention() throws {
+    let record = try session("a", project: "p", attention: true, created: 7, draft: "d", agentState: "approval")
+    let cleared = record.acknowledged()
+    #expect(!cleared.attention)
+    #expect(cleared.id == record.id && cleared.state == record.state && cleared.agentState == "approval")
+    #expect(cleared.createdAt == 7 && cleared.draftID == "d" && cleared.branch == record.branch)
+    // Still waiting for an answer after the attention is seen.
+    #expect(cleared.awaitsUser && record.awaitsUser)
+    #expect(try !session("b", project: "p", agentState: "review").awaitsUser)
+    #expect(try !session("c", project: "p", state: .stopped, agentState: "approval").awaitsUser)
+    #expect(try session("d", project: "p", agentState: "working").isWorking)
+}
+
+@Test func acknowledgementsHideAttentionUntilAnAuthoritativeSnapshot() throws {
+    var acks = AttentionAcknowledgements()
+    let attended = try session("a", project: "p", attention: true)
+    let other = try session("b", project: "p", attention: true)
+    // A refresh started before the acknowledgement was confirmed still shows it cleared.
+    let early = acks.beginRefresh()
+    acks.sent("a")
+    #expect(acks.isPending("a"))
+    #expect(acks.apply([attended, other], serial: early).map(\.attention) == [false, true])
+    let inFlight = acks.beginRefresh()
+    acks.confirmed("a")
+    #expect(!acks.isPending("a"))
+    #expect(acks.apply([attended], serial: inFlight).map(\.attention) == [false])
+    // A refresh started after the confirmation is authoritative: new attention shows.
+    let later = acks.beginRefresh()
+    #expect(acks.apply([attended], serial: later).map(\.attention) == [true])
+    #expect(acks.apply([attended], serial: acks.beginRefresh()).map(\.attention) == [true])
+    // A refused acknowledgement shows the attention again at once.
+    acks.sent("b")
+    acks.failed("b")
+    #expect(acks.apply([other], serial: acks.beginRefresh()).map(\.attention) == [true])
+    // A removed task is forgotten.
+    acks.sent("gone")
+    _ = acks.apply([other], serial: acks.beginRefresh())
+    #expect(!acks.isPending("gone"))
+}

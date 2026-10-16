@@ -1,10 +1,14 @@
+import AppKit
 import AtlasCore
 import SwiftUI
 
-/// An agent's color mark. Slots 7–12 are hollow; an unknown agent is gray.
+/// An agent's color mark. Slots 7–12 are hollow; an unknown agent is gray. While the
+/// agent works, a soft glow of its color swells from the mark and fades, once every two
+/// seconds or so (`WorkingPulse`).
 struct AgentDot: View {
     let slot: Int?
     var size: CGFloat = 8
+    var working = false
     var body: some View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
         Group {
@@ -14,13 +18,57 @@ struct AgentDot: View {
                 Circle().fill(color)
             }
         }
-        .frame(width: size, height: size).accessibilityHidden(true)
+        .frame(width: size, height: size)
+        .background { if working { WorkingPulse(color: color, size: size) } }
+        .accessibilityHidden(true)
     }
 }
 
-/// A glyph for a task's state beside its agent's name, or nil while it works (the
-/// token's moves show that).
+/// "Working", without words: a disc of the agent's color grows from its mark to about
+/// twice its size while fading out, then rests, about once every two seconds. It moves
+/// only while the agent works, never changes layout, and with Reduce Motion is a still
+/// faint ring instead.
+struct WorkingPulse: View {
+    let color: Color
+    let size: CGFloat
+    /// How far the glow grows, in mark diameters.
+    var reach: CGFloat = 2.3
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Phase { var scale: CGFloat = 1; var opacity: Double = 0 }
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Circle().strokeBorder(color.opacity(0.5), lineWidth: max(1, size / 8))
+                    .frame(width: size * (1 + (reach - 1) / 2), height: size * (1 + (reach - 1) / 2))
+            } else {
+                Circle().fill(color).frame(width: size, height: size)
+                    .keyframeAnimator(initialValue: Phase(), repeating: true) { content, phase in
+                        content.scaleEffect(phase.scale).opacity(phase.opacity)
+                    } keyframes: { _ in
+                        KeyframeTrack(\.scale) {
+                            CubicKeyframe(reach, duration: 1.3)
+                            LinearKeyframe(reach, duration: 0.6)
+                        }
+                        KeyframeTrack(\.opacity) {
+                            LinearKeyframe(0.42, duration: 0.12)
+                            CubicKeyframe(0, duration: 1.18)
+                            LinearKeyframe(0, duration: 0.6)
+                        }
+                    }
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// A glyph for a task's state beside its agent's name, or nil while it works (its dot
+/// pulses). An agent waiting for an answer keeps its raised hand after its attention is
+/// seen; other new attention is the amber mark until the task is opened.
 func agentStateGlyph(_ session: SessionRecord) -> (symbol: String, color: Color)? {
+    if session.awaitsUser { return ("hand.raised.fill", AtlasTheme.amber) }
+    if session.state == .running && session.agentState == "error" { return ("exclamationmark.triangle.fill", AtlasTheme.danger) }
     if session.attention { return ("exclamationmark.circle.fill", AtlasTheme.amber) }
     switch session.state {
     case .preparing: return ("hourglass", AtlasTheme.muted)
@@ -28,7 +76,6 @@ func agentStateGlyph(_ session: SessionRecord) -> (symbol: String, color: Color)
         switch session.agentState {
         case "working": return nil
         case "connecting": return ("hourglass", AtlasTheme.muted)
-        case "error": return ("exclamationmark.triangle.fill", AtlasTheme.danger)
         default: return ("checkmark.circle", AtlasTheme.muted)
         }
     case .stopping, .stopped, .exited: return ("stop.circle", AtlasTheme.muted)
@@ -118,11 +165,11 @@ struct AgentTokenView: View {
     @ViewBuilder private var label: some View {
         switch form {
         case .disc:
-            AgentNumberDisc(slot: identity?.slot, scale: scale, selected: selected)
+            AgentNumberDisc(slot: identity?.slot, scale: scale, selected: selected, working: session.isWorking)
         case .full:
             let glyph = agentStateGlyph(session)
             HStack(spacing: 5 * scale) {
-                AgentDot(slot: identity?.slot, size: 8 * scale)
+                AgentDot(slot: identity?.slot, size: 8 * scale, working: session.isWorking)
                 if scale >= 0.45 {
                     Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                         .lineLimit(1).layoutPriority(1)
@@ -155,10 +202,12 @@ struct AgentNumberDisc: View {
     let slot: Int?
     let scale: Double
     var selected = false
+    var working = false
     var body: some View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
         let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
         ZStack {
+            if working { WorkingPulse(color: color, size: ArchitectureTokenPlacement.disc * scale, reach: 1.5) }
             Circle().fill(hollow ? AtlasTheme.background : color)
             // Inside the separating ring drawn over the edge.
             if hollow { Circle().inset(by: 1.5 * scale).strokeBorder(color, lineWidth: 2 * scale) }
@@ -207,7 +256,8 @@ struct AgentNameLabel: View {
     var body: some View {
         if let identity = store.agent(sessionID) {
             HStack(spacing: 5) {
-                AgentDot(slot: identity.slot, size: max(7, size * 0.62))
+                AgentDot(slot: identity.slot, size: max(7, size * 0.62),
+                         working: store.liveSessions.first { $0.id == sessionID }?.isWorking ?? false)
                 Text(identity.displayName).font(.system(size: size, weight: .semibold)).lineLimit(1)
             }
         }
@@ -228,7 +278,7 @@ struct AgentNameField: View {
     var body: some View {
         let identity = store.agent(sessionID)
         HStack(spacing: 6) {
-            AgentDot(slot: identity?.slot, size: 10)
+            AgentDot(slot: identity?.slot, size: 10, working: store.liveSessions.first { $0.id == sessionID }?.isWorking ?? false)
             if editing != nil {
                 TextField(identity.map { "Agent \($0.slot)" } ?? "Agent", text: $text)
                     .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold)).focused($focused)
@@ -265,100 +315,132 @@ struct AgentNameField: View {
     }
 }
 
-/// One agent in the map's roster.
-struct AgentRosterEntry: Identifiable {
-    let session: SessionRecord
-    let activity: String
-    var id: String { session.id }
+/// What a task's agent is doing, in a few words and the color that goes with it: a
+/// waiting agent in amber, a provider error in red, a working one in the accent.
+func agentStatus(_ session: SessionRecord) -> (text: String, color: Color) {
+    if session.awaitsUser { return (session.statusLabel, AtlasTheme.amber) }
+    if session.state == .running && session.agentState == "error" { return (session.statusLabel, AtlasTheme.danger) }
+    if session.state == .failed || session.state == .interrupted { return (session.statusLabel, AtlasTheme.danger) }
+    if session.isWorking { return (session.statusLabel, AtlasTheme.accent) }
+    return (session.statusLabel, AtlasTheme.muted)
 }
 
-/// The agents on the map, at its bottom left: who each is, what it last did and where,
-/// how much it changed and whose changes it meets. Click a row to open the task;
-/// Locate moves the map to the agent. Collapses to its colored dots.
-struct AgentRosterView: View {
+/// A task in the Tasks list, led by its agent: its color (pulsing while it works) and
+/// name, the task, what it is doing now ("Read Map.swift in AtlasCore", as the map
+/// places it) and its changes and overlaps. New attention is an amber dot until the task
+/// is opened; an agent waiting for an answer keeps saying so. Locate and Remove show on
+/// hover, and are always in the context menu and accessibility actions.
+struct AgentTaskRow: View {
     @EnvironmentObject private var store: AtlasStore
-    let entries: [AgentRosterEntry]
-    let locate: (String) -> Void
-    @AppStorage("atlas.agentRoster.expanded.v1") private var expanded = true
+    let session: SessionRecord
+    /// Whether to name the project (the list shows more than one).
+    let showsProject: Bool
+    @State private var hovering = false
+
+    private var name: String { store.agent(session.id)?.displayName ?? "Agent" }
+    /// On the map: a running or attention task, or the selected one (`mapSessions`).
+    private var onMap: Bool { session.state.isActive || session.attention || store.selectedLiveSessionID == session.id }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { expanded.toggle() } label: {
-                HStack(spacing: 6) {
-                    Text("Agents").font(.system(size: 11, weight: .semibold))
-                    if !expanded {
-                        HStack(spacing: 3) { ForEach(entries.prefix(8)) { AgentDot(slot: store.agent($0.id)?.slot, size: 8) } }
-                    } else {
-                        Text("\(entries.count)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
-                    }
-                    Spacer(minLength: 0)
-                    Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold)).foregroundStyle(AtlasTheme.muted)
-                }.padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
-            }
-            .buttonStyle(.plain).help(expanded ? "Hide the agent list" : "Show the agent list")
-            .accessibilityLabel(expanded ? "Agents, \(entries.count), hide list" : "Agents, \(entries.count), show list")
-            if expanded {
-                Divider()
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 2) { ForEach(entries) { row($0) } }.padding(4)
-                }.frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
-            }
-            if let error = store.agentIdentityError {
-                Divider()
-                HStack(alignment: .top, spacing: 6) {
-                    Text(error).font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
-                    Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(AtlasTheme.accent)
-                }.padding(8)
-            }
-        }
-        .frame(width: 270)
-        .accessibilityElement(children: .contain).accessibilityLabel("Agents")
-        .background(AtlasTheme.raised.opacity(0.96), in: RoundedRectangle(cornerRadius: 9))
-        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
-    }
-
-    private func row(_ entry: AgentRosterEntry) -> some View {
-        let session = entry.session, identity = store.agent(session.id)
+        let selected = store.selectedLiveSessionID == session.id
         let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.count
         let partners = store.overlapPartners(of: session.id)
         let shared = store.inspections.overlapPartners[session.id]?.count ?? 0
-        let glyph = agentStateGlyph(session)
-        let selected = store.selectedLiveSessionID == session.id
-        return HStack(alignment: .top, spacing: 8) {
+        let status = agentStatus(session)
+        // What it is doing while it works (or runs unobserved); otherwise its state.
+        let activity = session.isWorking || (session.state == .running && session.agentState == nil)
+            ? store.agentBoard.activity[session.id] : nil
+        HStack(alignment: .top, spacing: 0) {
             Button { store.selectLiveSession(session) } label: {
-                HStack(alignment: .top, spacing: 7) {
-                    AgentDot(slot: identity?.slot, size: 9).padding(.top, 3)
-                    VStack(alignment: .leading, spacing: 2) {
-                        HStack(spacing: 5) {
-                            Text(identity?.displayName ?? "Agent").font(.system(size: 12, weight: .semibold)).lineLimit(1)
-                            if let glyph { Image(systemName: glyph.symbol).font(.system(size: 10)).foregroundStyle(glyph.color) }
+                HStack(alignment: .top, spacing: 9) {
+                    AgentDot(slot: store.agent(session.id)?.slot, size: 9, working: session.isWorking).padding(.top, 4)
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 6) {
+                            Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                            if session.awaitsUser {
+                                Image(systemName: "hand.raised.fill").font(.system(size: 10)).foregroundStyle(AtlasTheme.amber)
+                            }
+                            Spacer(minLength: 0)
                         }
-                        Text(session.state.isActive ? entry.activity : session.statusLabel)
-                            .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
-                        if let changed {
-                            Text("\(changed) \(changed == 1 ? "file" : "files") changed").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)
+                        Text(session.title).font(.system(size: 12)).foregroundStyle(AtlasTheme.text.opacity(0.88)).lineLimit(2)
+                        Text(activity ?? status.text)
+                            .font(.system(size: 11)).foregroundStyle(activity == nil ? status.color : AtlasTheme.muted)
+                            .lineLimit(1).truncationMode(.middle)
+                        Text(meta(changed: changed)).font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+                        if let integrated = store.integratedTargets[session.id] {
+                            Label("Merged into \(integrated.joined(separator: ", "))", systemImage: "checkmark.circle")
+                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.success).lineLimit(1)
                         }
                         if !partners.isEmpty {
-                            Label("\(shared) shared with \(store.agentNames(partners))", systemImage: "square.on.square")
+                            Label("\(shared) \(shared == 1 ? "file" : "files") shared with \(store.agentNames(partners))", systemImage: "square.on.square")
                                 .font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(2)
                         }
                     }
-                    Spacer(minLength: 0)
-                }.contentShape(Rectangle())
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.vertical, 8).padding(.leading, 9).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("\(session.title) · \(session.provider) · \(session.statusLabel). Click to open its terminal.")
+            .help("\(session.title)\n\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel([identity?.displayName ?? "Agent", session.statusLabel, entry.activity,
-                                 changed.map { "\($0) files changed" }, partners.isEmpty ? nil : "\(shared) files shared with \(store.agentNames(partners))"]
-                .compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel(accessibility(status: status.text, activity: activity, changed: changed, partners: partners, shared: shared))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction(.default) { store.selectLiveSession(session) }
-            Button { locate(session.id) } label: { Image(systemName: "scope").font(.system(size: 11)) }
-                .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help("Show \(identity?.displayName ?? "this agent") on the map")
-                .accessibilityLabel("Locate \(identity?.displayName ?? "agent")")
+            .accessibilityAction(named: Text("Locate on Map")) { store.locateAgent(session) }
+            .accessibilityAction(named: Text(session.state.isActive ? "Stop and Remove" : "Remove")) { store.removeSession(session) }
+            // Trailing: the hover actions, or the new-attention dot.
+            ZStack(alignment: .topTrailing) {
+                if hovering {
+                    VStack(spacing: 2) {
+                        if onMap {
+                            rowButton("scope", help: "Show \(name) on the map") { store.locateAgent(session) }
+                        }
+                        rowButton("xmark", help: session.state.isActive ? "Stop and Remove Task…" : "Remove Task…") { store.removeSession(session) }
+                            .disabled(store.busy || !store.runtimeReady)
+                    }
+                } else if session.attention {
+                    Circle().fill(AtlasTheme.amber).frame(width: 8, height: 8).padding(.top, 11).padding(.trailing, 9)
+                        .help("New since you last opened this task").accessibilityHidden(true)
+                }
+            }
+            .frame(width: 30, alignment: .topTrailing).padding(.top, 4).padding(.trailing, 2)
         }
-        .padding(.horizontal, 6).padding(.vertical, 5)
-        .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
+        .background(selected ? AtlasTheme.blue.opacity(0.16) : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
+                    in: RoundedRectangle(cornerRadius: 7))
+        .onHover { hovering = $0 }
+        .contextMenu {
+            Button("Open Task") { store.selectLiveSession(session) }
+            Button("Show Changes") {
+                store.selectLiveSession(session); store.workspace.setDetailTab(.changes, sessionID: session.id)
+            }
+            Button("Locate on Map") { store.locateAgent(session) }.disabled(!onMap)
+            Button("Rename Agent…") { store.agentRenameRequest = session.id }.disabled(store.agent(session.id) == nil)
+            Divider()
+            Button("Show Project on Map") { store.workspace.focus(.project(session.projectID)) }
+            Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
+            Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
+            Divider()
+            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { store.removeSession(session) }
+                .disabled(store.busy || !store.runtimeReady)
+        }
+    }
+
+    /// "atlas · Claude Code · 3 files changed"; the project only when several are listed.
+    private func meta(changed: Int?) -> String {
+        ((showsProject ? [store.projectName(for: session)] : []) + [session.provider]
+            + (changed.map { [$0 == 0 ? "No changes" : "\($0) \($0 == 1 ? "file" : "files") changed"] } ?? []))
+            .joined(separator: " · ")
+    }
+
+    private func accessibility(status: String, activity: String?, changed: Int?, partners: [String], shared: Int) -> String {
+        [name, session.attention ? "new" : nil, session.title, activity ?? status, store.projectName(for: session), session.provider,
+         changed.map { "\($0) files changed" }, partners.isEmpty ? nil : "\(shared) files shared with \(store.agentNames(partners))"]
+            .compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func rowButton(_ symbol: String, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 22).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help(help).accessibilityHidden(true)
     }
 }

@@ -16,11 +16,22 @@ struct ContentView: View {
     @State private var launchDraft: TaskDraft?
     @State private var railResizeStart: Double?
     @State private var detailResizeStart: Double?
+    /// A pane width while its divider is dragged: kept here, so the drag neither saves
+    /// preferences nor redraws every view of the store on each step. Saved on release.
+    @State private var liveNavigatorWidth: Double?
+    @State private var liveDetailWidth: Double?
     @State private var agentRenameText = ""
     @FocusState private var focusedDivider: String?
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     private var hasDetail: Bool { store.workspace.hasDetailSelection }
     private var paneState: WorkspacePaneState { store.workspace.panes }
+    /// The panes as shown: the saved arrangement with any width being dragged.
+    private var displayedPanes: WorkspacePaneState {
+        var state = paneState
+        if let width = liveNavigatorWidth { state.preferences.navigatorWidth = min(max(200, width), 400) }
+        if let width = liveDetailWidth { state.preferences.detailWidth = min(max(340, width), 1600) }
+        return state
+    }
     private var taskSessions: [SessionRecord] { WorkspaceQueries.projectSessions(agentProjectID, in: store.liveSessions).filter { !$0.isArchived } }
     private var taskProject: AtlasProject? { realProjects.first { $0.id.uuidString.lowercased() == agentProjectID } }
 
@@ -35,12 +46,12 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).background(AtlasTheme.sidebar)
             }
             GeometryReader { geometry in
-                let widths = WorkspacePaneWidths(available: geometry.size.width, state: paneState, hasSelection: hasDetail)
+                let widths = WorkspacePaneWidths(available: geometry.size.width, state: displayedPanes, hasSelection: hasDetail)
                 HStack(spacing: 0) {
                     if paneState.navigatorVisible {
                         navigator.frame(width: widths.navigator)
                         paneDivider(label: "Resize project navigator", width: widths.navigator,
-                                    preferred: paneState.preferences.navigatorWidth, start: $railResizeStart,
+                                    preferred: paneState.preferences.navigatorWidth, start: $railResizeStart, live: $liveNavigatorWidth,
                                     reversed: false, defaultWidth: 256, setWidth: store.workspace.setNavigatorWidth)
                     }
                     if paneState.mapVisible(hasSelection: hasDetail) {
@@ -50,7 +61,7 @@ struct ContentView: View {
                     if store.workspace.detailsVisible {
                         if paneState.mapVisible(hasSelection: hasDetail) {
                             paneDivider(label: "Resize detail pane", width: widths.details,
-                                        preferred: paneState.preferences.detailWidth, start: $detailResizeStart,
+                                        preferred: paneState.preferences.detailWidth, start: $detailResizeStart, live: $liveDetailWidth,
                                         reversed: true, defaultWidth: 440, setWidth: store.workspace.setDetailWidth)
                         }
                         inspector.frame(width: widths.details).frame(maxHeight: .infinity)
@@ -79,7 +90,8 @@ struct ContentView: View {
             mapVisible: paneState.mapVisible(hasSelection: hasDetail),
             mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
             canOpenSystem: canOpenSelectedSystem, openSystem: { store.mapOpenRequest += 1 },
-            changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize }))
+            changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize },
+            hasTasks: !taskSessions.isEmpty, selectAdjacentTask: selectAdjacentTask))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
         // so Return can't start the same task twice. Read here only in this action, so the
@@ -193,17 +205,30 @@ struct ContentView: View {
                 .disabled(realProjects.isEmpty || !store.runtimeReady).help("Create a task (⌘N)")
         }
     }
-    private func paneDivider(label: String, width: Double, preferred: Double, start: Binding<Double?>,
+    private func paneDivider(label: String, width: Double, preferred: Double, start: Binding<Double?>, live: Binding<Double?>,
                              reversed: Bool, defaultWidth: Double, setWidth: @escaping (Double) -> Void) -> some View {
-        Rectangle().fill(AtlasTheme.line).frame(width: WorkspacePaneWidths.divider)
-            .overlay { Capsule().fill(focusedDivider == label ? AtlasTheme.blue : AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
+        let active = focusedDivider == label || start.wrappedValue != nil
+        return Rectangle().fill(AtlasTheme.line).frame(width: WorkspacePaneWidths.divider)
+            .overlay { Capsule().fill(active ? AtlasTheme.blue : AtlasTheme.muted.opacity(0.4)).frame(width: 2, height: 30) }
             .contentShape(Rectangle())
+            .modifier(ColumnResizePointer())
             .focusable().focused($focusedDivider, equals: label)
             .onTapGesture { focusedDivider = label }
-            .gesture(DragGesture().onChanged { value in
+            // In window coordinates: the divider moves with the drag, so its own coordinates
+            // would shift under the pointer and make the width jitter. Follows from the
+            // first point (the default waits 10 points, then jumps).
+            .gesture(DragGesture(minimumDistance: 1, coordinateSpace: .global).onChanged { value in
                 if start.wrappedValue == nil { start.wrappedValue = width }
-                setWidth((start.wrappedValue ?? width) + value.translation.width * (reversed ? -1 : 1))
-            }.onEnded { _ in start.wrappedValue = nil })
+                live.wrappedValue = (start.wrappedValue ?? width) + value.translation.width * (reversed ? -1 : 1)
+            }.onEnded { _ in
+                if let value = live.wrappedValue { setWidth(value) }
+                live.wrappedValue = nil; start.wrappedValue = nil
+            })
+            // A pane hidden mid-drag ends the drag (its gesture never ends).
+            .onDisappear {
+                if let value = live.wrappedValue { setWidth(value) }
+                live.wrappedValue = nil; start.wrappedValue = nil
+            }
             .accessibilityLabel(label)
             .accessibilityValue("\(Int(width)) points; preferred \(Int(preferred)) points")
             .help("Drag or focus and use Left/Right arrows to resize. Double-click to restore the default width.")
@@ -222,8 +247,11 @@ struct ContentView: View {
         VStack(spacing: 0) {
             Picker("Sidebar", selection: Binding(get: { paneState.preferences.navigatorTab }, set: store.workspace.setNavigatorTab)) {
                 Label("Projects", systemImage: "folder").tag(WorkspaceNavigatorTab.projects)
-                Label("Tasks", systemImage: "terminal").tag(WorkspaceNavigatorTab.agents)
+                // How many agents run, so the count shows from the Projects tab too.
+                Label(store.activeSessionCount > 0 ? "Tasks \(store.activeSessionCount)" : "Tasks", systemImage: "terminal")
+                    .tag(WorkspaceNavigatorTab.agents)
             }.pickerStyle(.segmented).labelsHidden().padding(12)
+                .accessibilityValue(store.activeSessionCount > 0 ? "\(store.activeSessionCount) running" : "")
             if paneState.preferences.navigatorTab == .agents { agentsRail } else { projectRail }
         }.background(AtlasTheme.sidebar)
     }
@@ -247,10 +275,20 @@ struct ContentView: View {
                         .accessibilityLabel("Show tasks from all projects")
                 }.font(.caption).padding(.horizontal, 14)
             }
+            if let error = store.agentIdentityError {
+                HStack(alignment: .top, spacing: 6) {
+                    Text(error).font(.system(size: 11)).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: 11)).buttonStyle(.plain).foregroundStyle(AtlasTheme.accent)
+                }.padding(.horizontal, 14)
+            }
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    agentSection("Running", sessions: taskSessions.filter { $0.state.isActive })
-                    agentSection("Recent", sessions: taskSessions.filter { !$0.state.isActive })
+                LazyVStack(alignment: .leading, spacing: 4) {
+                    // Running agents in their number order, so a row stays where it is as
+                    // its state changes; finished tasks newest first.
+                    let tasks = orderedTasks
+                    agentSection("Running", sessions: tasks.filter { $0.state.isActive })
+                    agentSection("Recent", sessions: tasks.filter { !$0.state.isActive })
                     let launched = WorkspaceQueries.launchedDraftIDs(store.liveSessions)
                     let availableDrafts = store.drafts.filter { draft in
                         (agentProjectID == nil || draft.projectID.uuidString.lowercased() == agentProjectID)
@@ -274,15 +312,7 @@ struct ContentView: View {
                         }
                     }
                     if agentQuery.isEmpty && taskSessions.isEmpty && availableDrafts.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Start a new task").font(.callout.weight(.medium))
-                            if realProjects.isEmpty {
-                                Text("Add a project to start a task.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                                Button("Add Project…") { store.addProject() }.buttonStyle(.borderedProminent)
-                            } else {
-                                Text("Describe a task below to start an agent.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                            }
-                        }.padding(.vertical, 12)
+                        TaskListWelcome(hasProjects: !realProjects.isEmpty, suggest: { composerText.text = $0; composerText.focusRequest += 1 })
                     }
                     if !agentQuery.isEmpty && drafts.isEmpty && !taskSessions.contains(where: matchesAgentQuery) {
                         Text("No matching tasks.")
@@ -294,15 +324,34 @@ struct ContentView: View {
                               selectProject: { quickProjectSelection = $0; agentProjectID = nil })
         }
     }
+    /// The tasks as the Tasks list orders them: running agents by number, then finished
+    /// tasks newest first.
+    private var orderedTasks: [SessionRecord] {
+        taskSessions.filter { $0.state.isActive }
+            .sorted { (store.agent($0.id)?.slot ?? .max, $0.createdAt) < (store.agent($1.id)?.slot ?? .max, $1.createdAt) }
+            + taskSessions.filter { !$0.state.isActive }.sorted { $0.createdAt > $1.createdAt }
+    }
+    /// Next Task / Previous Task (⌥⌘↓ / ⌥⌘↑), wrapping around.
+    private func selectAdjacentTask(_ offset: Int) {
+        let tasks = orderedTasks
+        guard !tasks.isEmpty else { return }
+        let index = tasks.firstIndex { $0.id == store.selectedLiveSessionID }.map { ($0 + offset + tasks.count) % tasks.count }
+            ?? (offset > 0 ? 0 : tasks.count - 1)
+        store.selectLiveSession(tasks[index])
+    }
     @ViewBuilder private func agentSection(_ title: String, sessions: [SessionRecord]) -> some View {
         let filtered = sessions.filter { agentQuery.isEmpty || matchesAgentQuery($0) }
-            .sorted { $0.attention != $1.attention ? $0.attention : $0.createdAt > $1.createdAt }
         if !filtered.isEmpty {
-            if !title.isEmpty { Text("\(title) · \(filtered.count)").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.top, 6) }
+            if !title.isEmpty {
+                Text("\(title) · \(filtered.count)").font(.system(size: 11, weight: .medium)).foregroundStyle(AtlasTheme.muted)
+                    .padding(.top, 8).padding(.leading, 4)
+            }
             // LazyVStack flattens these sections. A session moving from Live
             // to History must not reuse a row carrying its old status/actions.
             // Terminal presentation identity remains owned by TerminalRegistry.
-            ForEach(filtered) { session in agentRow(session).id("\(title):\(session.id)") }
+            ForEach(filtered) { session in
+                AgentTaskRow(session: session, showsProject: agentProjectID == nil && realProjects.count > 1).id("\(title):\(session.id)")
+            }
         }
     }
     /// The Tasks filter: a task's prompt, project or agent name.
@@ -311,55 +360,6 @@ struct ContentView: View {
             || (store.agent(session.id)?.displayName.localizedCaseInsensitiveContains(agentQuery) ?? false)
     }
     private var renameDefault: String { store.agentRenameRequest.flatMap { store.agent($0) }.map { "Agent \($0.slot)" } ?? "Agent" }
-    /// Derived from the merge journal; the session record itself never changes.
-    private func integratedLabel(_ session: SessionRecord) -> String? {
-        store.integratedTargets[session.id].map { "Integrated into \($0.joined(separator: ", "))" }
-    }
-    private func agentRow(_ session: SessionRecord) -> some View {
-        let item = dockItem(session)
-        let selected = store.selectedLiveSessionID == session.id
-        return HStack(spacing: 0) {
-            Button { store.selectLiveSession(session) } label: {
-                HStack(alignment: .top, spacing: 8) {
-                    Image(systemName: session.state.isActive ? item.symbol : "bubble.left")
-                        .foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
-                        .frame(width: 16).padding(.top, 2)
-                    VStack(alignment: .leading, spacing: 4) {
-                        AgentNameLabel(sessionID: session.id, size: 13)
-                        Text(session.title).font(.system(size: 12)).lineLimit(1)
-                        Text("\(item.project) · \(session.provider)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                        if session.state.isActive || session.attention {
-                            Text(session.statusLabel).font(.system(size: 10)).foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.accent)
-                        }
-                        if let integrated = integratedLabel(session) {
-                            Text(integrated).font(.system(size: 10)).foregroundStyle(AtlasTheme.success).lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(8).contentShape(Rectangle())
-            }.buttonStyle(.plain)
-                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.title.prefix(200)), \(item.project) · \(session.provider) · \(session.statusLabel)")
-                .accessibilityAddTraits(selected ? .isSelected : [])
-                .help(session.title)
-            Button { store.removeSession(session) } label: {
-                Image(systemName: "xmark").font(.system(size: 10)).frame(width: 28, height: 32).contentShape(Rectangle())
-            }.buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).disabled(store.busy || !store.runtimeReady)
-                .accessibilityLabel("Remove \(session.title.prefix(200))")
-                .help(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…")
-        }
-        .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
-        .contextMenu {
-            Button("Open Task") { store.selectLiveSession(session) }
-            Button("Rename Agent…") { store.agentRenameRequest = session.id }.disabled(store.agent(session.id) == nil)
-            Button("Show Project on Map") { store.workspace.focus(.project(session.projectID)) }
-            Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
-            if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: session.id) } }
-            Divider()
-            Button(session.state.isActive ? "Stop and Remove Task…" : "Remove Task…", role: .destructive) { store.removeSession(session) }
-                .disabled(store.busy || !store.runtimeReady)
-        }
-    }
-
     private var quickProjectID: UUID? {
         if let project = taskProject { return project.id }
         if let id = quickProjectSelection, realProjects.contains(where: { $0.id == id }) { return id }
@@ -501,28 +501,37 @@ struct ContentView: View {
         case .declaredRelationship, .none: EmptyView()
         }
     }
-    private func dockItem(_ session: SessionRecord) -> GlobalAgentDockItem {
-        let outside: Bool
-        if case .project(let id) = store.workspace.state.canvasScope { outside = id != session.projectID } else { outside = false }
-        let review = store.sessionReviews.snapshot(sessionID: session.id)
-        return GlobalAgentDockItem(session: session, project: store.projectName(for: session), outsideFocusedProject: outside,
-                                   changedFileCount: review.changes?.files.count, changesStale: review.changesError != nil)
-    }
     private var attentionInbox: some View { AttentionInboxView().environmentObject(store) }
+}
+
+/// The resize pointer over a pane divider (macOS 15 and later).
+private struct ColumnResizePointer: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15.0, *) { content.pointerStyle(.columnResize) } else { content }
+    }
 }
 
 /// The composer's text. It outlives the composer (the Tasks list can be hidden) and is
 /// observed only where it is read, so a keystroke redraws the composer, not the window.
-@Observable final class ComposerText { var text = "" }
+@Observable final class ComposerText {
+    var text = ""
+    /// Changing it focuses the composer (a suggestion was picked).
+    var focusRequest = 0
+}
 
-/// The New Task box at the bottom of the Tasks list.
+/// The New Task box at the bottom of the Tasks list: one field that grows with the
+/// instructions, with the project and the agent as chips beneath and a round send
+/// button. Return sends; Shift-Return adds a line.
 private struct QuickTaskComposer: View {
     @EnvironmentObject private var store: AtlasStore
     @Bindable var draft: ComposerText
     let projectID: UUID?
     let projects: [AtlasProject]
     let selectProject: (UUID?) -> Void
+    @State private var editorHeight: CGFloat = 40
+    @State private var focused = false
 
+    private var project: AtlasProject? { projects.first { $0.id == projectID } }
     private var canSendQuickTask: Bool {
         projectID != nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             && !store.busy && store.runtimeReady && store.taskAgent.available
@@ -534,54 +543,141 @@ private struct QuickTaskComposer: View {
             if draft.text == submitted { draft.text = "" }
         }
     }
+    private var placeholder: String {
+        if projects.isEmpty { return "Add a project to start a task" }
+        return project.map { "Describe a task for \($0.name)…" } ?? "Choose a project, then describe a task…"
+    }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Label("New Task", systemImage: "square.and.pencil").font(.system(size: 13, weight: .semibold))
-                Spacer(minLength: 0)
-                if store.busy { ProgressView().controlSize(.small) }
-            }
-            Picker("Project", selection: Binding(get: { projectID }, set: { selectProject($0) })) {
-                Text("Choose a project").tag(nil as UUID?)
-                ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
-            }.labelsHidden().accessibilityLabel("Project for the new task").frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 8) {
             if let id = projectID, store.projectsNeedingConfirmation.contains(id) {
                 ProjectFolderConfirmation(projectID: id)
             }
-            PromptEditor(text: $draft.text, canSubmit: canSendQuickTask, onSubmit: sendQuickTask)
-                .frame(height: 100)
-                .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: 9))
-                .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
-            HStack(spacing: 8) {
-                Menu {
-                    ForEach(store.agentChoices) { choice in
-                        Button { store.preferredAgent = choice.name } label: {
-                            if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
-                            else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
-                        }
-                    }
-                    Divider()
-                    Button("More Options…") { store.beginTask(projectID: projectID?.uuidString.lowercased(), title: draft.text) }
-                    Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
-                } label: { Text(store.taskAgent.name).font(.system(size: 12, weight: .medium)) }
-                    .menuStyle(.borderlessButton).fixedSize().help("Choose the agent for this task")
-                    .accessibilityLabel("Agent: \(store.taskAgent.name)")
-                    .disabled(!store.runtimeReady)
-                Spacer(minLength: 0)
-                Button(action: sendQuickTask) {
-                    Image(systemName: "arrow.up").font(.system(size: 14, weight: .bold)).frame(width: 22, height: 24)
-                }.buttonStyle(.borderedProminent).controlSize(.large)
-                    .accessibilityLabel("Start agent").help("Send task (Return). Shift-Return for a new line.")
-                    .disabled(!canSendQuickTask)
+            VStack(alignment: .leading, spacing: 0) {
+                PromptEditor(text: $draft.text, placeholder: placeholder, canSubmit: canSendQuickTask, focusRequest: draft.focusRequest,
+                             onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 })
+                    .frame(height: min(max(editorHeight, 40), 168))
+                HStack(spacing: 6) {
+                    projectChip
+                    agentChip
+                    Spacer(minLength: 4)
+                    sendButton
+                }.padding(.horizontal, 8).padding(.bottom, 8)
             }
+            .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: 12))
+            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? AtlasTheme.accent.opacity(0.55) : AtlasTheme.line))
             if store.runtimeReady, let problem = store.taskAgent.problem {
                 ToolsProblemView(problem: problem)
-            } else {
-                Text("↵ Send · ⇧↵ New line").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
             }
-        }.padding(14).background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(AtlasTheme.line))
-            .padding(12)
+        }.padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 10)
+    }
+
+    private var projectChip: some View {
+        Menu {
+            Picker("Project", selection: Binding(get: { projectID }, set: { selectProject($0) })) {
+                ForEach(projects) { Text($0.name).tag(Optional($0.id)) }
+            }.pickerStyle(.inline).labelsHidden()
+            Divider()
+            Button("Add Project…") { store.addProject() }
+        } label: {
+            ComposerChip(symbol: "folder", title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help(project.map { "Project: \($0.path)" } ?? "Choose the project for this task")
+        .accessibilityLabel("Project for the new task: \(project?.name ?? "none chosen")")
+    }
+
+    private var agentChip: some View {
+        Menu {
+            ForEach(store.agentChoices) { choice in
+                Button { store.preferredAgent = choice.name } label: {
+                    if choice.name == store.taskAgent.name { Label(choice.available ? choice.name : "\(choice.name) (not available)", systemImage: "checkmark") }
+                    else { Text(choice.available ? choice.name : "\(choice.name) (not available)") }
+                }
+            }
+            Divider()
+            Button("More Options…") { store.beginTask(projectID: projectID?.uuidString.lowercased(), title: draft.text) }
+            Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
+        } label: {
+            ComposerChip(symbol: "sparkle", title: store.taskAgent.name, attention: !store.taskAgent.available)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .help("Choose the agent for this task, or More Options for map systems and drafts")
+        .accessibilityLabel("Agent: \(store.taskAgent.name)")
+        .disabled(!store.runtimeReady)
+    }
+
+    private var sendButton: some View {
+        Button(action: sendQuickTask) {
+            ZStack {
+                Circle().fill(canSendQuickTask ? AtlasTheme.accent : AtlasTheme.raised)
+                if store.busy {
+                    ProgressView().controlSize(.mini)
+                } else {
+                    Image(systemName: "arrow.up").font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(canSendQuickTask ? Color.white : AtlasTheme.muted)
+                }
+            }.frame(width: 28, height: 28).contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Start agent").help("Start the task (Return). Shift-Return adds a line.")
+        .disabled(!canSendQuickTask)
+    }
+}
+
+/// A small rounded control under the composer's field (project, agent).
+private struct ComposerChip: View {
+    let symbol: String
+    let title: String
+    /// Amber: nothing chosen yet, or the choice can't run.
+    var attention = false
+    var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
+            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.7)
+        }
+        .foregroundStyle(attention ? AtlasTheme.amber : AtlasTheme.muted)
+        .padding(.horizontal, 8).frame(height: 24).frame(maxWidth: 150)
+        .background(AtlasTheme.raised.opacity(0.7), in: Capsule())
+        .contentShape(Capsule())
+    }
+}
+
+/// The empty Tasks list: what appears here, and a few tasks to start from. Picking one
+/// fills the composer (it doesn't start anything).
+private struct TaskListWelcome: View {
+    @EnvironmentObject private var store: AtlasStore
+    let hasProjects: Bool
+    let suggest: (String) -> Void
+    private static let suggestions = [
+        "Explain how this project is organized",
+        "Find and fix a failing test",
+        "Review recent changes for bugs",
+    ]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Image(systemName: "sparkles").font(.system(size: 20, weight: .light)).foregroundStyle(AtlasTheme.accent)
+            Text("Your agents work here").font(.system(size: 13, weight: .semibold))
+            if hasProjects {
+                Text("Each task runs in its own workspace. Describe one below, or start from an idea:")
+                    .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Self.suggestions, id: \.self) { suggestion in
+                        Button { suggest(suggestion) } label: {
+                            Text(suggestion).font(.system(size: 12)).multilineTextAlignment(.leading)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10).padding(.vertical, 7)
+                                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 8))
+                                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(AtlasTheme.line))
+                                .contentShape(Rectangle())
+                        }.buttonStyle(.plain).help("Put this in the composer")
+                    }
+                }
+            } else {
+                Text("Add a Git project to start a task.").font(.system(size: 12)).foregroundStyle(AtlasTheme.muted)
+                Button("Add Project…") { store.addProject() }.buttonStyle(.borderedProminent).disabled(!store.runtimeReady)
+            }
+        }.padding(.horizontal, 6).padding(.vertical, 14)
     }
 }
 
@@ -592,7 +688,7 @@ private struct AttentionInboxView: View {
     @State private var selectedID: String?
     @FocusState private var focused: Bool
     private var sessions: [SessionRecord] {
-        store.attentionSessions.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
+        store.inboxSessions.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
             || store.projectName(for: $0).localizedCaseInsensitiveContains(query)
             || (store.agent($0.id)?.displayName.localizedCaseInsensitiveContains(query) ?? false) }
     }
@@ -607,20 +703,25 @@ private struct AttentionInboxView: View {
                 .onSubmit { if let session = sessions.first(where: { $0.id == selectedID }) ?? sessions.first { open(session) } }
                 .onKeyPress(.downArrow) { move(1); return .handled }
                 .onKeyPress(.upArrow) { move(-1); return .handled }
-            if sessions.isEmpty { Text(store.attentionSessions.isEmpty ? "No observed attention requests." : "No matching attention requests.").foregroundStyle(AtlasTheme.muted) }
+            if sessions.isEmpty { Text(store.inboxSessions.isEmpty ? "Nothing needs you right now." : "No matching attention requests.").foregroundStyle(AtlasTheme.muted) }
             ScrollViewReader { proxy in
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(sessions) { session in
                             Button { open(session) } label: {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    AgentNameLabel(sessionID: session.id)
+                                    HStack(spacing: 6) {
+                                        AgentNameLabel(sessionID: session.id)
+                                        Spacer(minLength: 4)
+                                        // New until opened; a waiting agent stays listed after.
+                                        if session.attention { Circle().fill(AtlasTheme.amber).frame(width: 7, height: 7).accessibilityHidden(true) }
+                                    }
                                     Text(session.title)
-                                    Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(AtlasTheme.muted)
+                                    Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(session.awaitsUser ? AtlasTheme.amber : AtlasTheme.muted)
                                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(selectedID == session.id ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                             }.buttonStyle(.plain).id(session.id)
-                                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.title), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
+                                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.attention ? "new, " : "")\(session.title), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
                         }
                     }

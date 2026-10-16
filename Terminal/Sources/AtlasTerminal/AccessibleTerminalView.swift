@@ -4,6 +4,13 @@ import SwiftTerm
 /// Accessibility observes the retained emulator; it never replaces text or sends input.
 @MainActor
 final class AccessibleTerminalView: TerminalView {
+    /// Told when the terminal takes or loses keyboard focus (its host shows a focus ring).
+    var onFocusChange: ((Bool) -> Void)?
+    override var hasFocus: Bool {
+        get { super.hasFocus }
+        set { super.hasFocus = newValue; onFocusChange?(newValue) }
+    }
+
     private var visibleText: TerminalAccessibleText {
         let terminal = getTerminal()
         let dims = terminal.getDims()

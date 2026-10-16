@@ -120,6 +120,49 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     }
     enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt" }
 }
+extension SessionRecord {
+    /// The same record with its attention cleared, so an acknowledgement shows at once,
+    /// before the runtime's next snapshot confirms it.
+    public func acknowledged() -> SessionRecord {
+        SessionRecord(id: id, projectID: projectID, title: title, provider: provider, program: program, args: args,
+                      workspace: workspace, branch: branch, state: state, createdAt: createdAt, exitCode: exitCode,
+                      error: error, attention: false, baseCommit: baseCommit, draftID: draftID, integration: integration,
+                      agentState: agentState, archived: archived, requestedScope: requestedScope,
+                      requestedContext: requestedContext, effectivePrompt: effectivePrompt)
+    }
+    /// The agent waits for an answer in its terminal (an approval or input), whether or
+    /// not its attention was acknowledged.
+    public var awaitsUser: Bool { state == .running && (agentState == "approval" || agentState == "input") }
+    /// The agent is working on a turn (observed agents only).
+    public var isWorking: Bool { state == .running && agentState == "working" }
+}
+
+/// Acknowledgements the app sent that a snapshot may not show yet. A snapshot requested
+/// before the runtime confirmed one still shows that task's attention as cleared; a
+/// snapshot requested after it is authoritative (new attention shows again).
+public struct AttentionAcknowledgements: Sendable {
+    /// Per task, the first refresh that reflects its acknowledgement (`Int.max` while
+    /// the request is in flight).
+    private var floors: [String: Int] = [:]
+    private var serial = 0
+    public init() {}
+    /// A refresh is about to request a snapshot; its serial goes to `apply`.
+    public mutating func beginRefresh() -> Int { serial += 1; return serial }
+    public mutating func sent(_ sessionID: String) { floors[sessionID] = .max }
+    public mutating func confirmed(_ sessionID: String) { floors[sessionID] = serial + 1 }
+    /// The runtime refused it: the next snapshot shows the attention again.
+    public mutating func failed(_ sessionID: String) { floors[sessionID] = nil }
+    public func isPending(_ sessionID: String) -> Bool { floors[sessionID] == .max }
+    /// A refresh's sessions, with attention its snapshot may predate cleared.
+    public mutating func apply(_ sessions: [SessionRecord], serial: Int) -> [SessionRecord] {
+        let result = sessions.map { session in
+            session.attention && (floors[session.id].map { serial < $0 } ?? false) ? session.acknowledged() : session
+        }
+        let present = Set(sessions.map(\.id))
+        floors = floors.filter { serial < $0.value && present.contains($0.key) }
+        return result
+    }
+}
 public struct ChangedFile: Decodable, Identifiable, Equatable, Sendable {
     public let id: String; public let path: String; public let status: String
     public let additions: Int?; public let deletions: Int?; public let binary: Bool

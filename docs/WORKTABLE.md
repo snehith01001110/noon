@@ -74,6 +74,31 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **Found outside the app:** about 80 preference files and 17
     Application Support folders from earlier agents' private test builds
     (`dev.thenoonlight.atlas.<fixture>`); deleting them is the user's call.
+- **October 16, terminal panel, one agent list, composer and notifications:
+  integrated.**
+  - **The user's request:**
+    - a more responsive terminal on the right (resizing glitched);
+    - a new task composer;
+    - one list instead of the map roster beside the Tasks list;
+    - notifications that clear when a task is opened;
+    - a minimal "working" animation on the agent token;
+    - anything else the app needs.
+  - **Model check:** the effort couldn't be verified; the user chose
+    "Continue (override)".
+  - **What changed:** see the [handoff](TERMINAL_PANEL_HANDOFF.md).
+    - **Notifications:** opening a task acknowledges it everywhere, including
+      a new Dock badge. Waiting agents keep their state.
+    - **Resizing:** the dividers save on release; the terminal holds its grid
+      while resizing and settles once into grid and PTY, with a size badge.
+    - **Tasks rows:** the map roster is merged into them.
+    - **The panel:** a compact header, tabs, banners and a status bar.
+    - **The composer:** it grows with the text and has chips.
+    - **Also:** a working pulse; Next and Previous Task.
+  - **Checks:** Terminal 28 and Core 253; the session-inspector,
+    prompt-editor, map and coordinator harnesses; the Debug build and
+    codesign, also on the merge with `main`.
+  - **Review:** round 1 FAIL (1 major: Locate); repaired and confirmed PASS.
+  - **User-owned (pending):** the checklist's "Terminal, Tasks and composer".
 - **October 15 parallel agents on the map (T1–T8):**
   - **The user's request:** see what each agent is looking at, with the agents
     in their own colors from the Noonlight theme. The old agent panel becomes

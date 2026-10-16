@@ -69,6 +69,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     private var sentSize: Size?
     private struct Size: Equatable { let columns: Int; let rows: Int }
 
+    /// The emulator's background, also behind it in its host.
+    static let backgroundColor = NSColor(calibratedRed: 0.075, green: 0.082, blue: 0.098, alpha: 1)
+
     var isAttached: Bool { host != nil }
     var canEvict: Bool { !state.isActive && host == nil && inputTask == nil && outputTask == nil }
 
@@ -78,7 +81,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         self.onError = onError; self.onIdle = onIdle
         terminalView = AccessibleTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400), font: .monospacedSystemFont(ofSize: 13, weight: .regular))
         super.init()
-        terminalView.nativeBackgroundColor = NSColor(calibratedRed: 0.075, green: 0.082, blue: 0.098, alpha: 1)
+        terminalView.nativeBackgroundColor = Self.backgroundColor
         terminalView.nativeForegroundColor = NSColor(calibratedWhite: 0.94, alpha: 1)
         // Keep ANSI color meanings while making blue/purple and dim output legible
         // on Atlas's graphite background. True-color provider output stays provider-owned.
@@ -186,6 +189,21 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         if alternate != terminalView.getTerminal().isCurrentBufferAlternate {
             terminalView.selection.selectNone()
         }
+        host?.updateLatestButton()
+    }
+
+    /// The grid this terminal would have in a host of the given size (for the size shown
+    /// while resizing), from its cell size and scroller, as SwiftTerm computes it.
+    func grid(fitting size: CGSize) -> (columns: Int, rows: Int)? {
+        let terminal = terminalView.getTerminal()
+        guard terminal.cols > 0, terminal.rows > 0 else { return nil }
+        let optimal = terminalView.getOptimalFrameSize()
+        let font = terminalView.font
+        let cellWidth = font.advancement(forGlyph: font.glyph(withName: "W")).width
+        let cellHeight = optimal.height / CGFloat(terminal.rows)
+        guard cellWidth > 0, cellHeight > 0 else { return nil }
+        let scroller = max(0, optimal.width - cellWidth * CGFloat(terminal.cols))
+        return (max(1, Int((size.width - scroller) / cellWidth)), max(1, Int(size.height / cellHeight)))
     }
 
     public func send(source: TerminalView, data: ArraySlice<UInt8>) {
@@ -232,6 +250,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         terminalView.setFrameSize(terminalView.frame.size)
     }
 
+    /// Forgets a PTY size not yet sent (its host is resizing again).
+    func cancelPendingResize() { pendingSize = nil }
+
     func requestVisibleResize() {
         let size = terminalView.getTerminal()
         sizeChanged(source: terminalView, newCols: size.cols, newRows: size.rows)
@@ -246,7 +267,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
             defer { resizeTask = nil }
             do {
                 while pendingSize != nil && !Task.isCancelled {
-                    try await Task.sleep(for: .milliseconds(100))
+                    // Coalesces sizes from a view transition; a resize itself settles in
+                    // the host first (`TerminalHostView.settleDelay`).
+                    try await Task.sleep(for: .milliseconds(50))
                     guard !disposed, state == .running, host?.isVisibleHost == true, let size = pendingSize else { pendingSize = nil; return }
                     pendingSize = nil
                     if size != sentSize {
@@ -278,7 +301,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     public func setTerminalTitle(source: TerminalView, title: String) { }
     public func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) { }
-    public func scrolled(source: TerminalView, position: Double) { }
+    public func scrolled(source: TerminalView, position: Double) { host?.updateLatestButton() }
     public func rangeChanged(source: TerminalView, startY: Int, endY: Int) { }
     public func clipboardCopy(source: TerminalView, content: Data) {
         // Preserve the existing policy for terminal-initiated clipboard access.

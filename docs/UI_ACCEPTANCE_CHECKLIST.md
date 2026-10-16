@@ -54,6 +54,51 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **Long output:** a long-running agent's terminal scrolls back through
   its output, up to 5,000 lines.
 
+## Terminal, Tasks and composer — [handoff](TERMINAL_PANEL_HANDOFF.md)
+
+- [ ] **Notifications clear when opened:**
+  - when two agents finish, both show an amber dot in Tasks, the bell counts
+    two and the Dock icon shows 2;
+  - click Agent 1: its dot, its map mark and one count disappear at once;
+  - an agent waiting for approval keeps "Needs approval" and its raised hand
+    after it is opened, and stays in the bell's list until answered;
+  - with Atlas in the background, a finishing agent adds to the Dock badge.
+- [ ] **Resizing is smooth:**
+  - drag the divider between the map and the terminal slowly and quickly: no
+    jitter, a "cols × rows" badge while dragging, and the terminal text
+    reflows once when you stop;
+  - Claude Code's screen redraws cleanly, without duplicated lines;
+  - the same while resizing the window and the left divider;
+  - double-click a divider to restore its width.
+- [ ] **The terminal panel:**
+  - the header reads agent, status pill, task; Terminal and Changes (with its
+    count) switch with clicks and ⌘1/⌘2;
+  - the banner shows while an agent waits, and Review Changes shows on a
+    stopped task with changes;
+  - the status bar's branch, eye, clock, folder and text-size controls work;
+  - typing focus shows a thin blue ring; scrolling up shows "Latest", which
+    returns to the end.
+- [ ] **One agent list:**
+  - rows read agent, task, activity (while working) or state, then project ·
+    agent · files changed;
+  - running rows keep their order as states change;
+  - hover shows Locate and Remove; Locate opens the agent's project if
+    needed and centers its token;
+  - the Projects/Tasks control says "Tasks 2" while two agents run;
+  - the map has no roster at the bottom left.
+- [ ] **The composer:**
+  - the field grows as you type several lines and scrolls after about eight;
+  - the project and agent chips open their menus; the send button is blue
+    only when the task can start;
+  - Return sends, Shift-Return adds a line, and IME composition never sends;
+  - with no tasks, the three ideas fill the composer without starting
+    anything.
+- [ ] **Working pulse:**
+  - a working agent's dot softly pulses on the map, in Tasks and in the task
+    header; it stops when the agent finishes or waits;
+  - with Reduce Motion on, a still ring shows instead.
+- [ ] **Next and Previous Task:** ⌥⌘↓ and ⌥⌘↑ step through the Tasks list.
+
 ## Changes and merging — [UI11](UI11_WORKFLOW_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI17](UI17_IDLE_CHURN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
 
 - [ ] **A narrow Changes tab** (the default inspector width) shows a
@@ -102,8 +147,9 @@ agents fix it and run the code checks, and you recheck.
     opens the task's terminal; dragging it pans the map;
   - Codex edits a file: its token moves to that file's card (changes appear
     within a few seconds);
-  - the Agents list at the bottom left: each agent's last activity, files
-    changed, and Locate; it collapses to the colored dots;
+  - the Tasks list shows each agent's last activity, files changed and
+    overlaps, with Locate on hover (the map's bottom-left roster was merged
+    into it, [terminal panel](TERMINAL_PANEL_HANDOFF.md));
   - rename an agent in the task header, then quit and reopen Atlas: the name
     stays. Clear it: "Agent N" returns. Remove Agent 1's task and start a new
     one: the new task is Agent 1;
@@ -114,7 +160,7 @@ agents fix it and run the code checks, and you recheck.
     up when the map first appears;
   - VoiceOver reads a token as the agent's name, state and last activity.
     Tokens are not in the Tab order; with the keyboard, open a task from the
-    navigator or the Agents list.
+    Tasks list.
 - [ ] **Header at 1120 × 720 with both side panes open:** the project name,
   Back, breadcrumbs, activity and ⓘ stay readable without crowding.
 - [ ] **Outline, with VoiceOver on:**
