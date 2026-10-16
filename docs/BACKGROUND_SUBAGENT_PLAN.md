@@ -1,7 +1,7 @@
 # Background subagents and "Response finished"
 
-**Date:** October 16, 2026. **Status:** Claude Code fix implemented on the
-task branch; Codex is a follow-up (§5).
+**Date:** October 16, 2026. **Status:** Claude Code fix integrated, after a
+fresh review PASS (`build/BackgroundSubagent/review.md`); Codex is a follow-up (§5).
 
 ## 1. The defect
 
@@ -73,7 +73,10 @@ first reply that ends with none left shows Response finished, once.**
     questions, which still win over Working.
   - The next root `UserPromptSubmit` keeps those requests too, because it
     is usually Claude waking the main agent.
-  - Any other prompt clears as before, including after an interrupt.
+  - Without background agents, a prompt clears every request as before,
+    including after an interrupt. Until a root Stop reports none left, any
+    root prompt keeps background agents' requests, also one typed after an
+    interrupted wake turn.
   - A root `Stop` with no background agents gives `review` exactly as
     before. `StopFailure` still wins.
 - **Compatibility.** No new hooks are registered. Older Claude Code without
@@ -84,7 +87,10 @@ first reply that ends with none left shows Response finished, once.**
   example because Claude Code exits, the task shows Working until the next
   prompt or the process ends.
 - A background agent's stale request could last until the next root Stop
-  with nothing in the background.
+  with nothing in the background. So could overflow attention (256 or more
+  pending requests), which the background Stop and prompt don't clear.
+- While a turn has failed, events are ignored until the next prompt (as
+  before), so a background agent's approval asked then is missed.
 - "Response finished" is still not a claim that the task succeeded.
 
 **Plan changes after the probe:** the approved plan proposed registering
