@@ -26,17 +26,26 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
-- **October 16, shared-file notices leave the agent list: in progress.**
+- **October 16, shared-file notices leave the agent list: integrated `daa0b16`.**
   - **User decision:** remove routine shared-file warnings from the Tasks
     rows; keep context in Changes and conflict guidance during merging.
-  - **Result/checks:** remove the visible and accessibility overlap notice
-    from `AgentTaskRow`; verify a private Debug build, existing focused
-    overlap tests and one fresh independent review before local integration.
+  - **Changed:** removed the visible and accessibility overlap notice and
+    unused overlap locals/parameters from `AgentTaskRow`. File-level Changes
+    details, merge guidance, overlap calculations and map behavior remain.
   - **Model check:** standing campaign GPT-6.1 Sol / High override applies;
     parent model/effort are unverified. This bounded UI tweak has no separate
     model tag; review uses a fresh GPT-6.1 Sol / High subagent.
-  - **Next:** run checks, freeze the source commit and request review.
-    Visual acceptance remains pending with the user.
+  - **Checks:** two existing focused Core overlap tests passed (no skips);
+    private Debug build and deep/strict codesign passed; diff check clean.
+    All commands exited 0. Exact commands and logs:
+    `build/TaskRowOverlap/verification.md`.
+  - **Review:** fresh independent GPT-6.1 Sol / High source review PASS,
+    no findings (`build/TaskRowOverlap/review.md`); integrated local main
+    by fast-forward after review. Documentation-only status updates reuse
+    these checks; runtime/backend source is unchanged.
+  - **Pending:** user visual/VoiceOver acceptance on the next app build.
+    No app launch, UI automation, session interruption, push or publication.
+    Release queue otherwise unchanged.
 - **October 16, Workspace Cleanup is one number and one button: integrated.**
   - **The user's report:** the window was wordy and not intuitive; they want
     to free old workspaces with one click, and it must stay safe.
