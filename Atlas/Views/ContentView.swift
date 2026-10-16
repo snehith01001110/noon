@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var launchDraft: TaskDraft?
     @State private var railResizeStart: Double?
     @State private var detailResizeStart: Double?
+    @State private var agentRenameText = ""
     @FocusState private var focusedDivider: String?
     private var realProjects: [AtlasProject] { store.projects.filter { !$0.isDemo } }
     private var hasDetail: Bool { store.workspace.hasDetailSelection }
@@ -110,6 +111,15 @@ struct ContentView: View {
         } message: { project in
             Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Atlas? Source files and agent workspaces will stay on disk.")
         }
+        .alert("Rename Agent", isPresented: Binding(get: { store.agentRenameRequest != nil }, set: { if !$0 { store.agentRenameRequest = nil } })) {
+            TextField(renameDefault, text: $agentRenameText)
+            Button("Rename") {
+                if let id = store.agentRenameRequest { store.renameAgent(sessionID: id, to: agentRenameText) }
+                store.agentRenameRequest = nil
+            }
+            Button("Cancel", role: .cancel) { store.agentRenameRequest = nil }
+        } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Atlas only.") }
+        .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
         .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store).atlasSheet() }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store).atlasSheet() }
@@ -296,6 +306,7 @@ struct ContentView: View {
             ForEach(filtered) { session in agentRow(session).id("\(title):\(session.id)") }
         }
     }
+    private var renameDefault: String { store.agentRenameRequest.flatMap { store.agent($0) }.map { "Agent \($0.slot)" } ?? "Agent" }
     /// Derived from the merge journal; the session record itself never changes.
     private func integratedLabel(_ session: SessionRecord) -> String? {
         store.integratedTargets[session.id].map { "Integrated into \($0.joined(separator: ", "))" }
@@ -310,7 +321,8 @@ struct ContentView: View {
                         .foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
                         .frame(width: 16).padding(.top, 2)
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(session.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                        AgentNameLabel(sessionID: session.id, size: 13)
+                        Text(session.title).font(.system(size: 12)).lineLimit(1)
                         Text("\(item.project) · \(session.provider)").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                         if session.state.isActive || session.attention {
                             Text(session.statusLabel).font(.system(size: 10)).foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.accent)
@@ -322,7 +334,7 @@ struct ContentView: View {
                     Spacer(minLength: 0)
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(8).contentShape(Rectangle())
             }.buttonStyle(.plain)
-                .accessibilityLabel("\(session.title.prefix(200)), \(item.project) · \(session.provider) · \(session.statusLabel)")
+                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.title.prefix(200)), \(item.project) · \(session.provider) · \(session.statusLabel)")
                 .accessibilityAddTraits(selected ? .isSelected : [])
                 .help(session.title)
             Button { store.removeSession(session) } label: {
@@ -334,6 +346,7 @@ struct ContentView: View {
         .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
         .contextMenu {
             Button("Open Task") { store.selectLiveSession(session) }
+            Button("Rename Agent…") { store.agentRenameRequest = session.id }.disabled(store.agent(session.id) == nil)
             Button("Show Project on Map") { store.workspace.focus(.project(session.projectID)) }
             Button("Reveal Workspace in Finder") { NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: session.workspace)]) }
             if session.attention { Button("Acknowledge") { store.control("session.acknowledge", id: session.id) } }
@@ -576,7 +589,8 @@ private struct AttentionInboxView: View {
     @FocusState private var focused: Bool
     private var sessions: [SessionRecord] {
         store.attentionSessions.filter { query.isEmpty || $0.title.localizedCaseInsensitiveContains(query)
-            || store.projectName(for: $0).localizedCaseInsensitiveContains(query) }
+            || store.projectName(for: $0).localizedCaseInsensitiveContains(query)
+            || (store.agent($0.id)?.displayName.localizedCaseInsensitiveContains(query) ?? false) }
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -596,12 +610,13 @@ private struct AttentionInboxView: View {
                         ForEach(sessions) { session in
                             Button { open(session) } label: {
                                 VStack(alignment: .leading, spacing: 5) {
-                                    Text(session.title).fontWeight(.semibold)
+                                    AgentNameLabel(sessionID: session.id)
+                                    Text(session.title)
                                     Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(AtlasTheme.muted)
                                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(selectedID == session.id ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                             }.buttonStyle(.plain).id(session.id)
-                                .accessibilityLabel("\(session.title), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
+                                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.title), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
                         }
                     }
@@ -653,7 +668,8 @@ struct WorkspaceSearchView: View {
         var result = mapEntries
         result += store.liveSessions.filter { !$0.isArchived }.map { session in
             Entry(id: "session:\(session.id)", title: session.title,
-                subtitle: "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)", selection: .session(session.id))
+                subtitle: (store.agent(session.id).map { "\($0.displayName) · " } ?? "") + "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)",
+                selection: .session(session.id))
         }
         return result.filter { entry in
             if case .session = entry.selection { return query.isEmpty || entry.title.localizedCaseInsensitiveContains(query) || entry.subtitle.localizedCaseInsensitiveContains(query) }

@@ -59,6 +59,8 @@ final class AtlasStore: ObservableObject {
     /// Each listed task's agent number, color and name (presentation only; saved in
     /// the data folder).
     @Published private(set) var agents = AgentRoster()
+    /// The task whose agent the Rename Agent dialog is renaming.
+    @Published var agentRenameRequest: String?
     /// Set once when the saved names couldn't be read or saved.
     @Published private(set) var agentIdentityError: String?
     private var agentStorage: AgentIdentityStorage?

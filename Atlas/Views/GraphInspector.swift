@@ -95,10 +95,11 @@ struct GraphInspector: View {
             ForEach(requested) { session in
                 Button { store.focusTerminal(sessionID: session.id) } label: {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(session.title).fontWeight(.semibold).lineLimit(2)
+                        AgentNameLabel(sessionID: session.id)
+                        Text(session.title).lineLimit(2)
                         Text("\(session.provider) · \(session.statusLabel)").foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(11).atlasPanel()
-                }.buttonStyle(.plain).accessibilityLabel("Requested by \(session.title), \(session.provider) · \(session.statusLabel)")
+                }.buttonStyle(.plain).accessibilityLabel("Requested by \(store.agent(session.id)?.displayName ?? "an agent"), \(session.title), \(session.provider) · \(session.statusLabel)")
             }
         }
         Text("Observed agents (\(sessions.count))").font(.headline)
@@ -106,7 +107,8 @@ struct GraphInspector: View {
         ForEach(sessions) { session in
             Button { store.selectLiveSession(session) } label: {
                 VStack(alignment: .leading, spacing: 5) {
-                    Text(session.title).fontWeight(.semibold).lineLimit(2)
+                    AgentNameLabel(sessionID: session.id)
+                    Text(session.title).lineLimit(2)
                     Text("\(session.provider) · \(session.statusLabel)")
                         .foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.muted)
                     if let activity = observed[session.id], activity.latest != nil {
@@ -155,7 +157,7 @@ struct GraphInspector: View {
                         store.selectLiveSession(session)
                         store.workspace.setSelectedFile(file.id, sessionID: session.id)
                         store.workspace.setDetailTab(.changes, sessionID: session.id)
-                    } label: { Text("\(file.path) · \(session.title)").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
+                    } label: { Text("\(file.path) · \(store.agent(session.id)?.displayName ?? session.title)").lineLimit(2).frame(maxWidth: .infinity, alignment: .leading) }
                         .buttonStyle(.plain).foregroundStyle(AtlasTheme.blue)
                 }
             }

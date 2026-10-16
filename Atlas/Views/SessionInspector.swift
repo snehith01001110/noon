@@ -15,7 +15,8 @@ struct SessionInspector: View {
             if let session {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 5) {
-                        Text(session.title).font(.system(size: 15, weight: .semibold)).lineLimit(2)
+                        AgentNameField(sessionID: session.id)
+                        Text(session.title).font(.system(size: 13)).lineLimit(2).help(session.title)
                         Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                             .font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(2)
                     }

@@ -295,6 +295,7 @@ struct WorkspaceCanvasView: View {
                                        store.selectLiveSession(token.session)
                                        store.workspace.setDetailTab(.changes, sessionID: token.session.id)
                                    },
+                                   rename: { store.agentRenameRequest = token.session.id },
                                    pan: { delta in setViewport(viewport.panned(by: delta)) })
                         .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale, alignment: .leading)
                         .offset(x: origin.x, y: origin.y)

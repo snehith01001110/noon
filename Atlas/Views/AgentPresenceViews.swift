@@ -73,6 +73,7 @@ struct AgentTokenView: View {
     let selected: Bool
     let open: () -> Void
     let showChanges: () -> Void
+    let rename: () -> Void
     let pan: (GraphPoint) -> Void
     @State private var dragged = CGSize.zero
 
@@ -94,6 +95,8 @@ struct AgentTokenView: View {
             .contextMenu {
                 Button("Open Task", action: open)
                 Button("Show Changes", action: showChanges)
+                Divider()
+                Button("Rename Agent…", action: rename)
             }
             .help(help)
             .accessibilityElement(children: .ignore)
@@ -175,5 +178,65 @@ struct AgentOverflowDisc: View {
         .frame(width: ArchitectureTokenPlacement.disc * scale, height: ArchitectureTokenPlacement.disc * scale)
         .help("Also here: " + names.joined(separator: ", "))
         .accessibilityElement(children: .ignore).accessibilityLabel("\(names.count) more agents: " + names.joined(separator: ", "))
+    }
+}
+
+/// "● Agent 1": a task's agent color and name, first in every list that shows tasks.
+/// Nothing for a task without an agent (a removed one, in cleanup).
+struct AgentNameLabel: View {
+    @EnvironmentObject private var store: AtlasStore
+    let sessionID: String
+    var size: CGFloat = 12
+    var body: some View {
+        if let identity = store.agent(sessionID) {
+            HStack(spacing: 5) {
+                AgentDot(slot: identity.slot, size: max(7, size * 0.62))
+                Text(identity.displayName).font(.system(size: size, weight: .semibold)).lineLimit(1)
+            }
+        }
+    }
+}
+
+/// The agent's name in the task's header: click (or the pencil) to rename in place.
+/// Return saves, Escape cancels, and clicking elsewhere saves.
+struct AgentNameField: View {
+    @EnvironmentObject private var store: AtlasStore
+    let sessionID: String
+    @State private var editing = false
+    @State private var text = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        let identity = store.agent(sessionID)
+        HStack(spacing: 6) {
+            AgentDot(slot: identity?.slot, size: 10)
+            if editing {
+                TextField(identity.map { "Agent \($0.slot)" } ?? "Agent", text: $text)
+                    .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold)).focused($focused)
+                    .onSubmit { commit() }
+                    .onExitCommand { text = identity?.name ?? ""; editing = false }
+                    .onChange(of: focused) { _, value in if !value, editing { commit() } }
+                    .onAppear { focused = true }
+                    .accessibilityLabel("Agent name")
+                    .help("Leave it empty to use \(identity.map { "Agent \($0.slot)" } ?? "the default name").")
+            } else {
+                Button {
+                    text = identity?.name ?? ""
+                    editing = true
+                } label: {
+                    HStack(spacing: 5) {
+                        Text(identity?.displayName ?? "Agent").font(.system(size: 15, weight: .semibold)).lineLimit(1)
+                        Image(systemName: "pencil").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+                    }.contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).disabled(identity == nil)
+                .help("Rename this agent").accessibilityLabel("\(identity?.displayName ?? "Agent"), rename")
+            }
+        }
+    }
+
+    private func commit() {
+        store.renameAgent(sessionID: sessionID, to: text)
+        editing = false
     }
 }

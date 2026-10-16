@@ -161,6 +161,7 @@ struct WorkspaceCleanupView: View {
                                 refresh()
                             } label: {
                                 VStack(alignment: .leading, spacing: 5) {
+                                    AgentNameLabel(sessionID: session.id, size: 11)
                                     Text(session.title).lineLimit(2)
                                     Text(rowDetail(session)).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
                                 }
