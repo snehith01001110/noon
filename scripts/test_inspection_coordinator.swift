@@ -389,6 +389,8 @@ private actor FixtureActivityLoader: ActivityLoading {
         try check(!history.contains(where: { if case .graph = $0 { true } else if case .files = $0 { true } else { false } }),
                   "on-demand mode read a graph or its pages without a request")
         try check(coordinator.overlappingFileCounts == ["s0": 1, "s1": 1], "overlaps without a graph were not counted")
+        try check(coordinator.overlapPartners["s0"]?.values.flatMap { $0 } == ["s1"]
+                  && coordinator.overlapPartners["s1"]?.values.flatMap { $0 } == ["s0"], "each task names the other on the shared file")
         coordinator.refreshGraph(projectID: "a"); try await idle(coordinator.queue)
         history = await loader.stats().history
         try check(!history.contains(.graph("a")), "Refresh Map read an unrequested graph")

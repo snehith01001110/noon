@@ -125,7 +125,10 @@ struct GraphInspector: View {
                 return (overlaps[graphID]?.filter { sessionID in owners.contains { $0.id == sessionID } }.count ?? 0) > 1
             }.count
             if affected > 0 {
-                Text("Potential overlap: \(affected) files edited by multiple tasks. Shared edits do not establish a merge conflict.")
+                // The agents sharing this area's files, not the whole project's.
+                let agents = areaFiles.compactMap { WorkspaceFileIdentity.graphFileID(projectID: projectID, reviewFileID: $0) }
+                    .flatMap { overlaps[$0].map(Array.init) ?? [] }.filter { id in owners.contains { $0.id == id } }
+                Text("Potential overlap: \(affected) files edited by \(store.agentNames(agents)). Shared edits do not establish a merge conflict.")
                     .foregroundStyle(AtlasTheme.amber)
             }
         }

@@ -45,8 +45,6 @@ struct ArchitectureCardView: View {
     let selected: Bool
     /// Agent activity on this system (SM09); drawn over the card, never resizing it.
     var badge: ArchitectureNodeBadge? = nil
-    /// The agent slots of the badge's sessions, for its dots.
-    var badgeSlots: [Int] = []
     /// The color of the agent whose touch lights the card.
     var touchColor: Color = AtlasTheme.accent
     let enter: () -> Void
@@ -71,7 +69,7 @@ struct ArchitectureCardView: View {
                 }
             }
             Text(card.basis).font(.system(size: SceneTypography.basisPointSize * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge, slots: badgeSlots, scale: scale) } }
+                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge, scale: scale) } }
             if !card.markers.isEmpty {
                 HStack(spacing: 4 * scale) {
                     ForEach(card.markers.prefix(3), id: \.entityID) { marker in
@@ -146,20 +144,32 @@ struct ArchitectureCardView: View {
     }
 }
 
-/// Agent activity on a system: changed files, observed reads and edits, and the
-/// sessions whose requested context it is.
+/// Agent activity on a system: the agents with work here (one dot each, then "+N"),
+/// files that two agents both changed, changed files, observed reads and edits, and
+/// the sessions whose requested context it is.
 struct ArchitectureAgentBadge: View {
+    @EnvironmentObject private var store: AtlasStore
     let badge: ArchitectureNodeBadge
-    /// The agents with changes or activity here, by slot: one dot each, then "+N".
-    var slots: [Int] = []
     var scale: Double = 1
+    private func agentSlots(_ sessions: [String]) -> [Int] { sessions.compactMap { store.agent($0)?.slot }.sorted() }
     var body: some View {
+        let slots = agentSlots(badge.sessions), shared = agentSlots(badge.overlapSessions)
         HStack(spacing: 4 * scale) {
             if !slots.isEmpty {
                 HStack(spacing: 2 * scale) {
                     ForEach(slots.prefix(4), id: \.self) { AgentDot(slot: $0, size: 7 * scale) }
                     if slots.count > 4 { Text("+\(slots.count - 4)") }
                 }
+            }
+            if badge.overlappingFiles > 0 {
+                // Two agents' colors overlapping: their branches may meet in these files.
+                HStack(spacing: 3 * scale) {
+                    ZStack {
+                        AgentDot(slot: shared.dropFirst().first, size: 8 * scale).offset(x: 2.5 * scale)
+                        AgentDot(slot: shared.first, size: 8 * scale).offset(x: -2.5 * scale)
+                    }.frame(width: 13 * scale, height: 8 * scale)
+                    Text("\(badge.overlappingFiles)")
+                }.foregroundStyle(AtlasTheme.amber)
             }
             if badge.changedFiles > 0 { Label("\(badge.changedFiles)", systemImage: "pencil.line") }
             if badge.readFiles > 0 || badge.editedFiles > 0 {
@@ -171,17 +181,21 @@ struct ArchitectureAgentBadge: View {
         .font(.system(size: 10 * scale, weight: .medium)).padding(.horizontal, 6 * scale).padding(.vertical, 2 * scale)
         .foregroundStyle(badge.attention ? AtlasTheme.amber : AtlasTheme.accent)
         .background(AtlasTheme.background.opacity(0.9), in: Capsule())
-        .help(text).accessibilityElement(children: .ignore).accessibilityLabel(text)
+        .help(Self.describe(badge, store: store)).accessibilityElement(children: .ignore).accessibilityLabel(Self.describe(badge, store: store))
     }
 
-    var text: String {
+    /// The badge in words, for help and VoiceOver.
+    @MainActor static func describe(_ badge: ArchitectureNodeBadge, store: AtlasStore) -> String {
         var parts: [String] = []
         if badge.changedFiles > 0 { parts.append("\(badge.changedFiles) changed \(badge.changedFiles == 1 ? "file" : "files")") }
         if badge.readFiles > 0 { parts.append("read \(badge.readFiles)") }
         if badge.editedFiles > 0 { parts.append("edited \(badge.editedFiles)") }
         if !badge.requestedBy.isEmpty { parts.append("requested by \(badge.requestedBy.count) \(badge.requestedBy.count == 1 ? "task" : "tasks")") }
-        let sessions = badge.sessions.count
-        return parts.joined(separator: ", ") + (sessions > 0 ? " · \(sessions) \(sessions == 1 ? "agent" : "agents")" : "")
+        if badge.overlappingFiles > 0 {
+            parts.append("\(badge.overlappingFiles) \(badge.overlappingFiles == 1 ? "file" : "files") changed by both \(store.agentNames(badge.overlapSessions)): their branches may conflict when merged")
+        }
+        let sessions = badge.sessions
+        return parts.joined(separator: ", ") + (sessions.isEmpty ? "" : " · \(store.agentNames(sessions))")
     }
 }
 
@@ -242,7 +256,7 @@ struct ArchitectureMapHeader: View {
                 breadcrumbs.layoutPriority(1)
                 Spacer(minLength: 4)
                 if let outside, !outside.isEmpty {
-                    ArchitectureAgentBadge(badge: outside).help("Outside this view: \(ArchitectureAgentBadge(badge: outside).text)")
+                    ArchitectureAgentBadge(badge: outside).help("Outside this view: \(ArchitectureAgentBadge.describe(outside, store: store))")
                 }
                 if map.laidOut[projectID]?.fallback == true {
                     Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)

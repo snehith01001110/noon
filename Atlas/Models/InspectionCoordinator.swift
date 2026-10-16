@@ -54,6 +54,9 @@ final class InspectionCoordinator: ObservableObject {
     /// Per task: how many of its changed files another task of the same project also
     /// changed (a potential overlap, not a merge verdict). From change lists alone.
     @Published private(set) var overlappingFileCounts: [String: Int] = [:]
+    /// Per session, each of its changed files (review ID) that other sessions of the
+    /// project also changed, with those sessions in ID order: who a merge may meet.
+    @Published private(set) var overlapPartners: [String: [String: [String]]] = [:]
     /// Legacy area graphs (`project.graph`), their file pages, attributions and activity
     /// targets serve only New Task's fallback area picker and a task's requested-areas
     /// popover. With demand set, they're read only for projects a view asks for (counted
@@ -810,6 +813,7 @@ final class InspectionCoordinator: ObservableObject {
         var next: [String: WorkspaceAttribution] = [:]
         var stale: Set<String> = []
         var overlaps: [String: Int] = [:]
+        var partners: [String: [String: [String]]] = [:]
         for id in projectIDs {
             if graphs[id]?.error != nil { stale.insert(id) }
             var changes: [String: WorkspaceChanges] = [:]
@@ -817,8 +821,18 @@ final class InspectionCoordinator: ObservableObject {
                 if let value = reviews.snapshot(sessionID: session.id).changes { changes[session.id] = value }
             }
             if changes.count > 1 {
-                for sessions in WorkspaceAttribution.overlaps(projectID: id, changes: changes).values {
+                let shared = WorkspaceAttribution.overlaps(projectID: id, changes: changes)
+                for sessions in shared.values {
                     for session in sessions { overlaps[session, default: 0] += 1 }
+                }
+                if !shared.isEmpty {
+                    for (sessionID, value) in changes {
+                        for file in value.files {
+                            guard let graphID = WorkspaceFileIdentity.graphFileID(projectID: id, reviewFileID: file.id),
+                                  let owners = shared[graphID] else { continue }
+                            partners[sessionID, default: [:]][file.id] = owners.subtracting([sessionID]).sorted(by: SceneOrder.precedes)
+                        }
+                    }
                 }
             }
             if !changes.isEmpty, graphDemand == nil {
@@ -845,6 +859,7 @@ final class InspectionCoordinator: ObservableObject {
         if next != attributions { attributions = next }
         if stale != staleAttributionProjects { staleAttributionProjects = stale }
         if overlaps != overlappingFileCounts { overlappingFileCounts = overlaps }
+        if partners != overlapPartners { overlapPartners = partners }
         rebuildActivityTargets()
     }
 

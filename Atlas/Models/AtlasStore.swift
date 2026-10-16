@@ -349,6 +349,20 @@ final class AtlasStore: ObservableObject {
 
     func agent(_ sessionID: String) -> AgentIdentity? { agents[sessionID] }
 
+    /// Agents by name in slot order, joined for a sentence ("Agent 2 and Agent 4"); a
+    /// task without an agent (removed) is "another task".
+    func agentNames(_ sessionIDs: [String]) -> String {
+        let ordered = Set(sessionIDs).sorted { (agent($0)?.slot ?? .max, $0) < (agent($1)?.slot ?? .max, $1) }
+        let names = ordered.map { agent($0)?.displayName ?? "another task" }
+        return ListFormatter.localizedString(byJoining: names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } })
+    }
+    /// The other tasks whose changes share files with this one's.
+    func overlapPartners(of sessionID: String) -> [String] {
+        Array(Set((inspections.overlapPartners[sessionID] ?? [:]).values.joined()))
+    }
+
+    func dismissAgentIdentityError() { agentIdentityError = nil }
+
     /// Renames a task's agent; an empty name restores "Agent N".
     func renameAgent(sessionID: String, to name: String) {
         var roster = agents

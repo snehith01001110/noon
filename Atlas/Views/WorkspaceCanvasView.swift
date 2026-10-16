@@ -84,6 +84,9 @@ struct WorkspaceCanvasView: View {
         var overflow: [ArchitectureTokenPlacement.Overflow] = []
         /// Each agent's host, and its token's leading point, for trails.
         var spots: [String: AgentSpot] = [:]
+        /// Every agent on this canvas, a "+N" one included: where Locate goes, and what
+        /// the roster says.
+        var located: [String: (session: SessionRecord, rect: GraphRect, activity: String)] = [:]
         var rects: [GraphRect] { tokens.map(\.placed.rect) + overflow.map(\.rect) }
     }
     struct AgentSpot: Equatable {
@@ -137,6 +140,13 @@ struct WorkspaceCanvasView: View {
             guard let session = sessions[id] else { continue }
             layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host]))
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y))
+            layout.located[id] = (session, placed.rect, agentActivity(touch: presences[id]?.touch, place: titles[placed.host]))
+        }
+        for overflow in result.overflow {
+            for id in overflow.hidden {
+                guard let session = sessions[id] else { continue }
+                layout.located[id] = (session, overflow.rect, agentActivity(touch: presences[id]?.touch, place: titles[overflow.host]))
+            }
         }
         return layout
     }
@@ -220,7 +230,6 @@ struct WorkspaceCanvasView: View {
                                     ArchitectureCardView(card: card, projectID: block.projectID, scale: viewport.scale,
                                                          selected: selectedEntity.map { $0.project == block.projectID && $0.entity == card.entityID } ?? false,
                                                          badge: overlays[block.projectID]?.badges[card.nodeID],
-                                                         badgeSlots: slots(overlays[block.projectID]?.badges[card.nodeID]?.sessions ?? []),
                                                          touchColor: (overlays[block.projectID]?.badges[card.nodeID]?.lastTouchBy)
                                                             .flatMap { store.agent($0) }.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent,
                                                          enter: { enter(block.projectID, card.entityID) },
@@ -271,7 +280,7 @@ struct WorkspaceCanvasView: View {
                        let badge = overlays[block.projectID]?.badges[group.nodeID], !badge.isEmpty {
                         let rect = block.world(frame)
                         let point = viewport.viewPoint(from: GraphPoint(x: rect.maxX, y: rect.minY))
-                        ArchitectureAgentBadge(badge: badge, slots: slots(badge.sessions)).fixedSize()
+                        ArchitectureAgentBadge(badge: badge).fixedSize()
                             .offset(x: point.x - 120, y: point.y + 6).frame(width: 120, alignment: .trailing)
                     }
                 }
@@ -306,6 +315,14 @@ struct WorkspaceCanvasView: View {
                     let origin = viewport.viewPoint(from: overflow.rect.origin)
                     AgentOverflowDisc(names: overflow.hidden.map { store.agent($0)?.displayName ?? "Agent" }, scale: viewport.scale)
                         .offset(x: origin.x, y: origin.y)
+                }
+                if store.runtimeReady, !showingWelcome, !agents.located.isEmpty, geometry.size.width >= 520 {
+                    AgentRosterView(entries: agents.located.values
+                                        .sorted { (store.agent($0.session.id)?.slot ?? .max, $0.session.id) < (store.agent($1.session.id)?.slot ?? .max, $1.session.id) }
+                                        .map { AgentRosterEntry(session: $0.session, activity: $0.activity) },
+                                    locate: { id in if let rect = agents.located[id]?.rect { locate(rect) } })
+                        .padding(16)
+                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottomLeading)
                 }
                 if !store.runtimeReady {
                     VStack(spacing: 10) {
@@ -523,8 +540,11 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Agents
 
-    /// The agent slots of sessions, for a badge's dots.
-    private func slots(_ sessions: [String]) -> [Int] { sessions.compactMap { store.agent($0)?.slot }.sorted() }
+    /// Centers the map on an agent, zooming in enough to read its token.
+    private func locate(_ rect: GraphRect) {
+        let scale = min(max(viewport.scale, 0.8), 2), center = rect.center
+        setViewport(WorkspaceViewport(x: center.x - size.width / (2 * scale), y: center.y - size.height / (2 * scale), scale: scale))
+    }
 
     // MARK: Controls and camera
 

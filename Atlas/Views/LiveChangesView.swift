@@ -34,7 +34,8 @@ struct SessionChangesContent: View {
                 if changes != nil { Text("Showing the last successful review. Refresh to try again.").font(.caption).foregroundStyle(AtlasTheme.amber) }
             }
             if store.inspections.integrationAvailable {
-                IntegrationCheckSection(sessionID: sessionID, snapshot: snapshot, overlappingFiles: overlappingFiles)
+                IntegrationCheckSection(sessionID: sessionID, snapshot: snapshot, overlappingFiles: overlappingFiles,
+                                        overlapWith: store.agentNames(store.overlapPartners(of: sessionID)))
             }
             if let changes {
                 if changes.files.contains(where: { $0.status == "U" }) {
@@ -75,6 +76,10 @@ struct SessionChangesContent: View {
                         VStack(alignment: .leading, spacing: 6) {
                             Text(item.path).font(.system(size: 11, design: .monospaced)).lineLimit(2).truncationMode(.middle)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                            if let partners = store.inspections.overlapPartners[sessionID]?[item.id], !partners.isEmpty {
+                                Label("Also changed by \(store.agentNames(partners))", systemImage: "square.on.square")
+                                    .font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(1)
+                            }
                             HStack {
                                 Text(item.statusLabel).foregroundStyle(item.status == "U" ? AtlasTheme.amber : AtlasTheme.muted)
                                 Spacer(minLength: 0)
@@ -86,7 +91,8 @@ struct SessionChangesContent: View {
                             }.font(.system(size: 10))
                         }.padding(12).background(file?.id == item.id ? AtlasTheme.raised : .clear)
                     }.buttonStyle(.plain)
-                    .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")")
+                    .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
+                        + (store.inspections.overlapPartners[sessionID]?[item.id].map { ", also changed by \(store.agentNames($0))" } ?? ""))
                     .accessibilityAddTraits(file?.id == item.id ? .isSelected : [])
                 }
             }
@@ -129,6 +135,8 @@ private struct IntegrationCheckSection: View {
     let sessionID: String
     let snapshot: SessionReviewSnapshot
     let overlappingFiles: Int
+    /// The agents those files are shared with, by name.
+    let overlapWith: String
     @State private var showsConflicts = false
     @State private var confirming: IntegrationPreflight?
 
@@ -201,8 +209,8 @@ private struct IntegrationCheckSection: View {
                     .lineLimit(1).truncationMode(.middle).textSelection(.enabled).id(provenance(check))
             }
             if overlappingFiles > 0 {
-                Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another task · potential overlap, not a confirmed conflict",
-                      systemImage: "square.on.square").foregroundStyle(AtlasTheme.muted)
+                Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by \(overlapWith) · potential overlap, not a confirmed conflict. Merging one first, then checking the other, shows any real conflict.",
+                      systemImage: "square.on.square").foregroundStyle(AtlasTheme.amber)
             }
             if let attempt { MergeAttemptView(attempt: attempt) }
             if let error = store.mergeErrors[sessionID] {
@@ -214,7 +222,7 @@ private struct IntegrationCheckSection: View {
         .sheet(item: $confirming) { check in
             MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This task",
                                    running: store.liveSessions.first { $0.id == sessionID }?.state.isActive == true,
-                                   overlappingFiles: overlappingFiles) { skipHooks in
+                                   overlappingFiles: overlappingFiles, overlapWith: overlapWith) { skipHooks in
                 store.merge(check: check, skipHooks: skipHooks)
             }.atlasSheet()
         }
@@ -307,6 +315,7 @@ private struct MergeConfirmationSheet: View {
     let title: String
     let running: Bool
     let overlappingFiles: Int
+    let overlapWith: String
     let confirm: (Bool) -> Void
     @State private var skipHooks = false
 
@@ -326,7 +335,7 @@ private struct MergeConfirmationSheet: View {
                       : "Only these commits merge. The task keeps its workspace.", systemImage: "info.circle")
                 ForEach(check.notes, id: \.self) { Label($0, systemImage: "info.circle") }
                 if overlappingFiles > 0 {
-                    Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by another task (potential overlap).", systemImage: "square.on.square")
+                    Label("\(overlappingFiles) \(overlappingFiles == 1 ? "file is" : "files are") also changed by \(overlapWith) (potential overlap).", systemImage: "square.on.square")
                 }
             }.font(.caption).foregroundStyle(AtlasTheme.muted)
             Toggle("Skip hooks", isOn: $skipHooks)

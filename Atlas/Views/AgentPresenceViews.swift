@@ -56,6 +56,14 @@ extension ArchitectureTouchKind {
     }
 }
 
+/// What an agent last did and where, in words: "Read Map.swift in AtlasCore".
+func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
+    guard let touch, let file = String(decoding: touch.path, as: UTF8.self).split(separator: "/").last else {
+        return place.map { "In \($0)" } ?? "No file activity yet"
+    }
+    return "\(touch.kind.verb.capitalized) \(file)" + (place.map { " in \($0)" } ?? ", outside this view")
+}
+
 /// An agent on the map (`ArchitectureTokenPlacement`): a capsule with its color, name
 /// and the file it last touched, or a numbered disc when another agent touched the same
 /// system more recently. Sized in display points (world size × `scale`), like cards.
@@ -133,10 +141,7 @@ struct AgentTokenView: View {
         }
     }
 
-    private var activity: String {
-        guard let touch, let fileName else { return place.map { "In \($0)" } ?? "No file activity yet" }
-        return "\(touch.kind.verb.capitalized) \(fileName)" + (place.map { " in \($0)" } ?? ", outside this view")
-    }
+    private var activity: String { agentActivity(touch: touch, place: place) }
     private var help: String {
         "\(name) · \(session.title) · \(session.provider) · \(session.statusLabel). \(activity). Click to open its terminal."
     }
@@ -238,5 +243,101 @@ struct AgentNameField: View {
     private func commit() {
         store.renameAgent(sessionID: sessionID, to: text)
         editing = false
+    }
+}
+
+/// One agent in the map's roster.
+struct AgentRosterEntry: Identifiable {
+    let session: SessionRecord
+    let activity: String
+    var id: String { session.id }
+}
+
+/// The agents on the map, at its bottom left: who each is, what it last did and where,
+/// how much it changed and whose changes it meets. Click a row to open the task;
+/// Locate moves the map to the agent. Collapses to its colored dots.
+struct AgentRosterView: View {
+    @EnvironmentObject private var store: AtlasStore
+    let entries: [AgentRosterEntry]
+    let locate: (String) -> Void
+    @AppStorage("atlas.agentRoster.expanded.v1") private var expanded = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { expanded.toggle() } label: {
+                HStack(spacing: 6) {
+                    Text("Agents").font(.system(size: 11, weight: .semibold))
+                    if !expanded {
+                        HStack(spacing: 3) { ForEach(entries.prefix(8)) { AgentDot(slot: store.agent($0.id)?.slot, size: 8) } }
+                    } else {
+                        Text("\(entries.count)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted)
+                    }
+                    Spacer(minLength: 0)
+                    Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.system(size: 9, weight: .semibold)).foregroundStyle(AtlasTheme.muted)
+                }.padding(.horizontal, 10).padding(.vertical, 7).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(expanded ? "Hide the agent list" : "Show the agent list")
+            .accessibilityLabel(expanded ? "Agents, \(entries.count), hide list" : "Agents, \(entries.count), show list")
+            if expanded {
+                Divider()
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 2) { ForEach(entries) { row($0) } }.padding(4)
+                }.frame(maxHeight: 260).fixedSize(horizontal: false, vertical: true)
+            }
+            if let error = store.agentIdentityError {
+                Divider()
+                HStack(alignment: .top, spacing: 6) {
+                    Text(error).font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+                    Button("OK") { store.dismissAgentIdentityError() }.font(.system(size: 10)).buttonStyle(.plain).foregroundStyle(AtlasTheme.accent)
+                }.padding(8)
+            }
+        }
+        .frame(width: 270)
+        .background(AtlasTheme.raised.opacity(0.96), in: RoundedRectangle(cornerRadius: 9))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
+    }
+
+    private func row(_ entry: AgentRosterEntry) -> some View {
+        let session = entry.session, identity = store.agent(session.id)
+        let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.count
+        let partners = store.overlapPartners(of: session.id)
+        let shared = store.inspections.overlapPartners[session.id]?.count ?? 0
+        let glyph = agentStateGlyph(session)
+        let selected = store.selectedLiveSessionID == session.id
+        return HStack(alignment: .top, spacing: 8) {
+            Button { store.selectLiveSession(session) } label: {
+                HStack(alignment: .top, spacing: 7) {
+                    AgentDot(slot: identity?.slot, size: 9).padding(.top, 3)
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 5) {
+                            Text(identity?.displayName ?? "Agent").font(.system(size: 12, weight: .semibold)).lineLimit(1)
+                            if let glyph { Image(systemName: glyph.symbol).font(.system(size: 10)).foregroundStyle(glyph.color) }
+                        }
+                        Text(session.state.isActive ? entry.activity : session.statusLabel)
+                            .font(.system(size: 10)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
+                        if let changed {
+                            Text("\(changed) \(changed == 1 ? "file" : "files") changed").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)
+                        }
+                        if !partners.isEmpty {
+                            Label("\(shared) shared with \(store.agentNames(partners))", systemImage: "square.on.square")
+                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(2)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("\(session.title) · \(session.provider) · \(session.statusLabel). Click to open its terminal.")
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel([identity?.displayName ?? "Agent", session.statusLabel, entry.activity,
+                                 changed.map { "\($0) files changed" }, partners.isEmpty ? nil : "\(shared) files shared with \(store.agentNames(partners))"]
+                .compactMap { $0 }.joined(separator: ", "))
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            Button { locate(session.id) } label: { Image(systemName: "scope").font(.system(size: 11)) }
+                .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help("Show \(identity?.displayName ?? "this agent") on the map")
+                .accessibilityLabel("Locate \(identity?.displayName ?? "agent")")
+        }
+        .padding(.horizontal, 6).padding(.vertical, 5)
+        .background(selected ? AtlasTheme.blue.opacity(0.16) : .clear, in: RoundedRectangle(cornerRadius: 6))
     }
 }
