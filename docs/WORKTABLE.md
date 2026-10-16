@@ -81,6 +81,14 @@ Local `main` contains:
   names shared files. Core 273, map harness, Debug build, off-screen
   hit-test probe 7/7; review found parked tokens taking an agent's card,
   fixed, PASS (`build/MapHover/`). Visual check pending.
+- **Smoother zoom into a system, easier Back:** opening a card from its
+  chevron with nothing selected showed the inspector mid-zoom, which jumped
+  the camera and fitted the old scene before the inside appeared. A resize
+  during the zoom now re-aims it; the fit carries on at the zoom's speed;
+  card outlines stop thickening past 100 %. Back is a labeled 28 pt button
+  first in the title row, breadcrumbs click on their whole height, and the
+  mouse's side back button goes back. Easing probe, Debug build, review
+  PASS (`build/SmoothZoomBack/`). Visual check pending.
 
 **Documentation audit (October 16):** corrected stale ISO vendoring and test
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
@@ -151,6 +159,8 @@ Not release blockers unless the user says otherwise.
 - **Map zoom:** cards and edges of the new scene appear at once (no fade),
   and an inside that takes over 3 s to lay out jumps to fit when it arrives.
   Breadcrumb jumps glide to fit without the box handoff.
+  Resizing the canvas continuously during a zoom (dragging a divider)
+  restarts it from rest, and a Back fit that pans far can start its pan fast.
 - **Workspace Cleanup:** "Free This Workspace…" still shows after that
   workspace was cleaned; an always-visible "N GB can be freed" notice needs
   background previews. A workspace folder deleted outside Atlas can't be
