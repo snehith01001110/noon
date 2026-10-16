@@ -277,8 +277,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   History of N Cleaned Tasks… removes them after confirmation.
 - [ ] **After a merge:** with the task stopped, the Changes tab's merge result
   shows "Free This Workspace…"; it opens the window on that task.
-- [ ] **Removing a task** whose work is merged offers "Also delete its
-  workspace (size)"; unticked, the workspace stays.
+- [ ] **Removing a task** whose work is merged: Remove Only keeps the
+  workspace; Remove and Delete Workspace removes it after you confirm that
+  external editors and terminals are closed. Task history stays in either case.
 - [ ] **Removing a project** with merged finished tasks offers "Clean Up and
   Remove"; afterwards its `.git` has no `atlas-iso` or `atlas-operation.lock`
   once no workspace is left.

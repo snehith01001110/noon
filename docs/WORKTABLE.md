@@ -54,6 +54,20 @@ Local `main` contains:
   It is now the alert's built-in checkbox; removing a merged task offers
   Remove Only / Remove and Delete Workspace. Debug build; review PASS with an
   off-screen layout probe (`build/CleanupAlert/`). Visual check pending.
+- **Narrow Tasks sidebar:** the composer's fixed-size chips made the sidebar
+  wider than its frame, so agent names were clipped. The agent chip now drops
+  its name, then the project name truncates; the row fits from 154 pt (the
+  200 pt minimum sidebar leaves 180). With a long project name the agent
+  chip is icon-only even at the default width. Probe and Debug build pass;
+  review PASS (`build/NarrowSidebar/`). Visual check pending.
+
+**Documentation audit (October 16):** corrected stale ISO vendoring and test
+coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
+list, and cleanup acceptance instructions. Local Markdown links and
+`git diff --check` pass (exit 0). Documentation only; no build or runtime
+checks rerun. Manual acceptance remains pending. Documentation commit
+`1596edf` was pushed to `origin/main` at the user's request; no release was
+published.
 
 **Release candidate 1** (`f6f189f`, `build/RC1`) passed its backend regression
 and an independent release review, but it predates most of the work above,

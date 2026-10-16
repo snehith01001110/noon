@@ -49,7 +49,7 @@ struct ContentView: View {
                 let widths = WorkspacePaneWidths(available: geometry.size.width, state: displayedPanes, hasSelection: hasDetail)
                 HStack(spacing: 0) {
                     if paneState.navigatorVisible {
-                        navigator.frame(width: widths.navigator)
+                        navigator.frame(width: widths.navigator, alignment: .leading).clipped()
                         paneDivider(label: "Resize project navigator", width: widths.navigator,
                                     preferred: paneState.preferences.navigatorWidth, start: $railResizeStart, live: $liveNavigatorWidth,
                                     reversed: false, defaultWidth: 256, setWidth: store.workspace.setNavigatorWidth)
@@ -552,8 +552,13 @@ private struct QuickTaskComposer: View {
                              onSubmit: sendQuickTask, onHeightChange: { editorHeight = $0 }, onFocusChange: { focused = $0 })
                     .frame(height: min(max(editorHeight, 40), 168))
                 HStack(spacing: 6) {
-                    projectChip
-                    agentChip
+                    // Fits a narrow sidebar: the agent chip drops its name, then the
+                    // project name truncates. Fixed-size chips made the row wider than
+                    // the sidebar, which shifted and clipped the whole Tasks list.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 6) { projectChip; agentChip(showsName: true) }
+                        HStack(spacing: 6) { projectChip; agentChip(showsName: false) }
+                    }
                     Spacer(minLength: 4)
                     sendButton
                 }.padding(.horizontal, 8).padding(.bottom, 8)
@@ -576,12 +581,13 @@ private struct QuickTaskComposer: View {
         } label: {
             ComposerChip(symbol: "folder", title: project?.name ?? "Project", attention: project == nil && !projects.isEmpty)
         }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 150, alignment: .leading)
         .help(project.map { "Project: \($0.path)" } ?? "Choose the project for this task")
         .accessibilityLabel("Project for the new task: \(project?.name ?? "none chosen")")
     }
 
-    private var agentChip: some View {
+    private func agentChip(showsName: Bool) -> some View {
         Menu {
             ForEach(store.agentChoices) { choice in
                 Button { store.preferredAgent = choice.name } label: {
@@ -593,7 +599,7 @@ private struct QuickTaskComposer: View {
             Button("More Options…") { store.beginTask(projectID: projectID?.uuidString.lowercased(), title: draft.text) }
             Button("Rescan for Agents") { store.rescanTools() }.disabled(store.rescanning)
         } label: {
-            ComposerChip(symbol: "sparkle", title: store.taskAgent.name, attention: !store.taskAgent.available)
+            ComposerChip(symbol: "sparkle", title: showsName ? store.taskAgent.name : nil, attention: !store.taskAgent.available)
         }
         .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
         .help("Choose the agent for this task, or More Options for map systems and drafts")
@@ -622,17 +628,18 @@ private struct QuickTaskComposer: View {
 /// A small rounded control under the composer's field (project, agent).
 private struct ComposerChip: View {
     let symbol: String
-    let title: String
+    /// Nil shows only the symbol (a narrow sidebar).
+    let title: String?
     /// Amber: nothing chosen yet, or the choice can't run.
     var attention = false
     var body: some View {
         HStack(spacing: 4) {
             Image(systemName: symbol).font(.system(size: 10, weight: .semibold))
-            Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle)
+            if let title { Text(title).font(.system(size: 11, weight: .medium)).lineLimit(1).truncationMode(.middle) }
             Image(systemName: "chevron.down").font(.system(size: 7, weight: .bold)).opacity(0.7)
         }
         .foregroundStyle(attention ? AtlasTheme.amber : AtlasTheme.muted)
-        .padding(.horizontal, 8).frame(height: 24).frame(maxWidth: 150)
+        .padding(.horizontal, 8).frame(height: 24)
         .background(AtlasTheme.raised.opacity(0.7), in: Capsule())
         .contentShape(Capsule())
     }
@@ -1011,14 +1018,20 @@ struct ToolsProblemView: View {
         VStack(alignment: .leading, spacing: 6) {
             Label(problem, systemImage: "exclamationmark.triangle")
                 .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 8) {
-                if AgentLaunch.needsCommandLineTools(store.git) {
-                    Button("Install Command Line Tools") { store.installCommandLineTools() }.controlSize(.small)
-                }
-                Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }
-                    .controlSize(.small).disabled(store.rescanning || !store.runtimeReady)
+            // Side by side, or stacked in a narrow sidebar.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 8) { toolActions }
+                VStack(alignment: .leading, spacing: 6) { toolActions }
             }
         }
+    }
+
+    @ViewBuilder private var toolActions: some View {
+        if AgentLaunch.needsCommandLineTools(store.git) {
+            Button("Install Command Line Tools") { store.installCommandLineTools() }.controlSize(.small)
+        }
+        Button(store.rescanning ? "Rescanning…" : "Rescan") { store.rescanTools() }
+            .controlSize(.small).disabled(store.rescanning || !store.runtimeReady)
     }
 }
 

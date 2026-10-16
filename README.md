@@ -80,7 +80,7 @@ variables they use.
 | `Atlas/` | The SwiftUI app: `AtlasStore`, views, map controller. |
 | `Core/` | `AtlasCore`, a Foundation-only package: protocol types, runtime client, map projection and layout, presentation models. |
 | `Terminal/` | `AtlasTerminal`: terminal views and registry over vendored SwiftTerm 1.18.0. |
-| `Runtime/` | `atlas-runtime` (Rust): SQLite storage, workspaces, PTY supervisors, provider hooks, Git review and merge, map analysis. Vendors `iso-code`. |
+| `Runtime/` | `atlas-runtime` (Rust): SQLite storage, workspaces, PTY supervisors, provider hooks, Git review and merge, map analysis. Depends on `iso-code` at a pinned ISO repository commit. |
 | `Helpers/AtlasLayout/` | `atlas-layout`, the signed helper that runs ELK in JavaScriptCore. |
 | `Tools/SwiftCompilerEvidence/` | An optional command-line tool for Swift compiler evidence. |
 | `scripts/` | Build scripts, test suites, oracle and measurement tools. |
@@ -93,7 +93,7 @@ variables they use.
 - [Runtime protocol](docs/PROTOCOL.md)
 - [Development and verification](docs/DEVELOPMENT.md)
 - [ISO integration](docs/ISO.md) and the
-  [plan to depend on upstream ISO](docs/ISO_DEPENDENCY_PLAN.md)
+  [ISO dependency status and remaining publication step](docs/ISO_DEPENDENCY_PLAN.md)
 - [Provider contract](docs/PROVIDER_RELEASE_CONTRACT.md): Claude Code and
   Codex versions, hooks and known gaps.
 - [Map support matrix](docs/MAP_SUPPORT_MATRIX.md) and the

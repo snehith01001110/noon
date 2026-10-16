@@ -1,8 +1,9 @@
 # Atlas 0.1.0 — install, use and report problems
 
-These instructions are prepared for the first public release. The current
-candidate (RC1) is an ad-hoc-signed build. Its Developer ID signing,
-notarization, release acceptance and publication are pending.
+These instructions are prepared for the first public release. RC1 is an
+older ad-hoc-signed build that predates current `main`. A new candidate,
+Developer ID signing, notarization, release acceptance and publication are
+pending.
 Use only the eventual accepted download, not a preliminary development ZIP.
 
 ## 0.1.0 release notes — draft for publication
@@ -19,8 +20,9 @@ automatically, refreshes the map as files change, and dragging pans the view.
 The area editor and declared roles are gone; arrangements saved by older versions
 stay on disk, unused. Manual usability acceptance is still pending.
 File → Workspace Cleanup provides confirmed permanent removal of eligible
-stopped, clean, merged workspace files while retaining source repositories,
-branches and history. It explains each refusal with a next step.
+stopped, clean, merged workspaces, including their Git registrations and
+merged task branches, while retaining source repositories and task history.
+It explains each refusal with a next step.
 
 **Starting and working:**
 - A first-run welcome guides you through Git, an agent and a first project.
@@ -31,15 +33,15 @@ branches and history. It explains each refusal with a next step.
 - View → Bigger Text and Smaller Text size the terminals and diffs.
 - **Parallel agents:** each task is a numbered, colored agent ("Agent 1") you
   can rename. On the map its token moves to the system it's working in and
-  names the file; the Agents list shows what each one is doing, and files two
+  names the file; the Tasks list shows what each one is doing, and files two
   agents both changed are named before you merge.
 - Help → Atlas Help is the in-app guide.
 
 **The map:**
 - **Opening:** a project with one system opens on its inside, and folders
   show how much code they hold.
-- **Connections:** one connections view, with Interactions and Dependencies
-  as filters with counts.
+- **Connections:** one view shows all mapped connections across the whole
+  repository; dependency arrows are lighter and thinner.
 - **"Partial map":** it says what wasn't read and why. Vendored, minified and
   generated code never makes a map partial.
 - **Newly mapped:**
@@ -50,9 +52,9 @@ branches and history. It explains each refusal with a next step.
   - a Dockerfile of its own as an image;
   - Supabase functions beside the Postgres database their migrations
     declare.
-- **Larger repositories:** they map with up to 256 MiB of text. **Read
-  everything**, in Map coverage (ⓘ), reads up to 512 MiB and 250,000 files
-  for one project, and shows what each map took.
+- **Larger repositories:** every project automatically uses the larger
+  reading budget, up to 512 MiB of text and 250,000 files. Map coverage (ⓘ)
+  shows what each map took; no checkbox is needed.
 - **Keyboard and VoiceOver:** the outline, Find and inspector are built to be
   used with both. Hands-on acceptance is pending.
 
