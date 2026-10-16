@@ -50,8 +50,8 @@ values (for `.env` files it reads the names only).
     file, as in `cat`, `sed -n` or `rg`, and certainly ran. Files that newly
     appear among a task's changes also move its agent, so Codex's edits show.
   - **Agents** (bottom left) lists each agent with what it last did, how many
-    files it changed, and whose changes share its files; Locate shows it on
-    the map. Click a token or a row to open the task.
+    files it changed; Locate shows it on the map. Shared-file details appear
+    in Changes. Click a token or a row to open the task.
   - **Rename an agent** by clicking its name at the top of the task, or with
     Rename Agent… in its menu. Leave the name empty to go back to "Agent N".
     A removed task's number goes to the next new one.

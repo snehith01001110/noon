@@ -422,7 +422,7 @@ struct AgentRowMark: View {
 
 /// A task in the Tasks list, led by its agent: its name on a bar and wash of its color (the
 /// bar breathes while it works), what it is doing now ("Read Map.swift in AtlasCore", as the map
-/// places it) and its changes and overlaps. New attention is an amber dot until the task
+/// places it) and its changes. New attention is an amber dot until the task
 /// is opened; an agent waiting for an answer keeps saying so. Locate and Remove show on
 /// hover, and are always in the context menu and accessibility actions.
 struct AgentTaskRow: View {
@@ -439,8 +439,6 @@ struct AgentTaskRow: View {
     var body: some View {
         let selected = store.selectedLiveSessionID == session.id
         let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.listedCount
-        let partners = store.overlapPartners(of: session.id)
-        let shared = store.inspections.overlapPartners[session.id]?.count ?? 0
         let status = agentStatus(session)
         // What it is doing while it works (or runs unobserved); otherwise its state.
         let activity = session.isWorking || (session.state == .running && session.agentState == nil)
@@ -464,10 +462,6 @@ struct AgentTaskRow: View {
                             Label("Merged into \(integrated.joined(separator: ", "))", systemImage: "checkmark.circle")
                                 .font(.system(size: 10)).foregroundStyle(AtlasTheme.success).lineLimit(1)
                         }
-                        if !partners.isEmpty {
-                            Label("\(shared) \(shared == 1 ? "file" : "files") shared with \(store.agentNames(partners))", systemImage: "square.on.square")
-                                .font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(2)
-                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -476,7 +470,7 @@ struct AgentTaskRow: View {
             .buttonStyle(.plain)
             .help("\(session.title)\n\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(accessibility(status: status.text, activity: activity, changed: changed, partners: partners, shared: shared))
+            .accessibilityLabel(accessibility(status: status.text, activity: activity, changed: changed))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             .accessibilityAction(named: Text("Locate on Map")) { store.locateAgent(session) }
             .accessibilityAction(named: Text(session.state.isActive ? "Stop and Remove" : "Remove")) { store.removeSession(session) }
@@ -527,9 +521,9 @@ struct AgentTaskRow: View {
             .joined(separator: " · ")
     }
 
-    private func accessibility(status: String, activity: String?, changed: Int?, partners: [String], shared: Int) -> String {
+    private func accessibility(status: String, activity: String?, changed: Int?) -> String {
         [name, session.attention ? "new" : nil, session.title, activity ?? status, store.projectName(for: session), session.provider,
-         changed.map { "\($0) files changed" }, partners.isEmpty ? nil : "\(shared) files shared with \(store.agentNames(partners))"]
+         changed.map { "\($0) files changed" }]
             .compactMap { $0 }.joined(separator: ", ")
     }
 
