@@ -208,6 +208,7 @@ struct WorkspaceCanvasView: View {
         /// The scene it leaves: a relayout of that request isn't the next scene.
         let request: ArchitectureSceneRequest?
         let start = Date()
+        let id = UUID()
     }
     /// A line from where an agent was to where it went, fading out.
     struct AgentTrail: Equatable {
@@ -590,6 +591,7 @@ struct WorkspaceCanvasView: View {
         navigated()
         beginHandoff(project, entity, opening: true)
         map.open(projectID: project, entityID: entity)
+        settleIfDrawn(project)
         store.workspace.select(.entity(projectID: project, entityID: entity))
     }
 
@@ -602,8 +604,9 @@ struct WorkspaceCanvasView: View {
     private func back(_ project: String) {
         guard map.navigation[project]?.canGoBack == true else { return }
         navigated()
-        if let group = map.laidOut[project]?.scene.group?.entityID { beginHandoff(project, group, opening: false) }
+        if let group = map.laidOut[project]?.scene.group?.entityID { beginHandoff(project, group, opening: false) } else { handoff = nil }
         map.back(projectID: project)
+        settleIfDrawn(project)
     }
 
     private func back() {
@@ -631,7 +634,13 @@ struct WorkspaceCanvasView: View {
     /// card being opened, or a little out of the group being left.
     private func beginHandoff(_ project: String, _ entity: String, opening: Bool) {
         guard size.width > 0, let world = drawnRect(project, entity) else { handoff = nil; return }
-        handoff = SceneHandoff(projectID: project, entityID: entity, world: world, opening: opening, request: map.request(project))
+        let next = SceneHandoff(projectID: project, entityID: entity, world: world, opening: opening, request: map.request(project))
+        handoff = next
+        // A scene that never arrives (a failed layout) still ends the move.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            if handoff?.id == next.id { endHandoff() }
+        }
         let center = GraphPoint(x: size.width / 2, y: size.height / 2)
         if opening {
             let middle = GraphRect(origin: GraphPoint(x: size.width * 0.2, y: size.height * 0.2),
@@ -671,6 +680,21 @@ struct WorkspaceCanvasView: View {
         }
         applyFit(animated: true)
         return true
+    }
+
+    /// Navigation back to the scene already drawn (Back before an opened scene arrived)
+    /// lays out the same scene, so no new one arrives: end the handoff now.
+    private func settleIfDrawn(_ project: String) {
+        guard let request = map.request(project),
+              request == map.laidOut[project]?.scene.request else { return }
+        endHandoff()
+    }
+
+    /// Ends a handoff with no scene to hand to: glide to fit what is drawn.
+    private func endHandoff() {
+        handoff = nil
+        pendingFit?.cancel(); fitPending = false
+        applyFit(animated: true)
     }
 
     /// The project this canvas is focused on, if any.
