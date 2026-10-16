@@ -24,7 +24,7 @@ Removed retained projects reject `draft.save` and `session.start` until explicit
 | `session.workspace.inspect` | `id` | Explicit read-only recovery inspection on the two-slot worker pool; never creates, adopts, reconciles, unlocks, removes or restarts a workspace |
 | `session.workspace.reconcile` | `id` | Explicit non-destructive recovery of an already-owned stopped workspace; durable original proof/base/intent, exact Locked Git validation, no legacy adoption or cleanup |
 | `session.workspace.adopt` | `id` | Explicit stopped Locked ownerless legacy adoption; separate durable intent, preserved original baseline/history, no launch or cleanup |
-| `session.workspace.cleanup.preview` | `id`, exact local `target_ref` (`refs/heads/…`) | Advisory stopped owned workspace eligibility; negotiate `workspace_cleanup_preview_v1`; never authorizes or performs removal |
+| `session.workspace.cleanup.preview` | `id`, optional exact local `target_ref` (`refs/heads/…`) | Advisory stopped owned workspace eligibility; negotiate `workspace_cleanup_preview_v1` (`workspace_cleanup_v2` for an omitted target and disposable listing); never authorizes or performs removal |
 | `project.map` | project `id` | Actual tracked and non-ignored files grouped by folder/package; read-only |
 | `project.graph` | project `id` | Versioned overview with stable areas, revision, coverage, and diagnostics |
 | `project.graph.files` | `id`, `revision`, `area_id`, optional `cursor`, `limit` | Revision-bound, byte-safe paginated area membership |
@@ -672,6 +672,27 @@ bounded current evidence, not an atomic guarantee against arbitrary later
 external changes; destructive confirmation/removal is a separate capability and
 reviewed operation, unavailable in this slice.
 
+### Full-trace preview (CL1, `workspace_cleanup_v2`)
+
+`target_ref` may be omitted. The runtime then checks against the branch an
+Atlas merge of this task completed into, else the project checkout's current
+branch, else `main` or `master`; `target_source` reports
+`requested|merged_into|checked_out|default`. Every report also carries
+`workspace_bytes` (allocated size, for display; null when unmeasured),
+`disposable` (at most 64 `{path,bytes,entries,kind}` sorted by size, `kind`
+`ignored|litter`), `disposable_omitted` and `disposable_bytes`.
+
+Disposable entries are Git-ignored files and folders (`ls-files --others
+--ignored --exclude-standard --directory`, outermost entry only), `.DS_Store`
+files and `.claude/settings.local.json`; empty untracked folders are admitted
+too. They no longer refuse. Everything else is unchanged: modified, staged and
+untracked (not ignored) files, unmerged commits, filters, links in the tracked
+tree and Git operations still refuse. A disposable folder holding a tracked
+file refuses (`index_uncertain`). A disposable folder holding another Git
+repository (outside `.build` and `node_modules` caches), a mounted volume, more
+than 2,000,000 entries or more than 120 levels refuses with
+`disposable_uncertain`. Disposable folders are measured without following links.
+
 ## Explicit workspace file cleanup
 
 Negotiate `workspace_cleanup_v1`. The separate
@@ -697,6 +718,30 @@ The immutable request precedes a durable Deleting marker; successful completion
 is recorded separately. A missing path alone is not success. Core holds the
 session/wire reservation on a soft timeout and leaves terminal controls alive.
 See [R1 handoff](R1_CLEANUP_HANDOFF.md) for tests and review/acceptance limits.
+
+### Full-trace cleanup (CL1, request `version:2`)
+
+Negotiate `workspace_cleanup_v2`; the request fields are unchanged except
+`version:2`. Admission is the full-trace preview above. Disposable entries are
+pinned by identity (device, inode, type, owner) and removed with the workspace:
+a disposable folder is emptied descriptor-relative, never following links or
+crossing a mount, revalidating the journal and locks every 1,000 entries;
+read-only folders this user owns are made writable first. Tracked files keep
+the per-entry content proof. The effect deadline is 30 s plus 5 ms per manifest
+entry and 0.5 ms per disposable entry, at most 15 minutes.
+
+After the files, a durable `Forgetting {removed_file_bytes}` phase removes, in
+order and each only if still present: the task's worktree registration
+(`<common>/worktrees/<name>`, the recorded folder identity, with any recorded
+pointer files still present unchanged; an empty `worktrees` folder goes too),
+its exact Locked ISO entry, and `refs/heads/atlas/<id>` with `update-ref -d`
+against the cleaned HEAD (hooks disabled) when that ref still names it, it is
+a direct ref, the HEAD is an ancestor of the target today and no worktree has
+it checked out. Otherwise the branch is kept and the reason recorded. The
+outcome is `Completed {RemovedAll {removed_file_bytes,branch_retained}}`; the
+result adds `branch_deleted`. An interrupted Forgetting has status `finishing`
+and finishes on an explicit commit with the original request; it never deletes
+files. Version 1 requests keep the R1 behavior exactly.
 
 ## Architecture map v1 (SM03 contract)
 

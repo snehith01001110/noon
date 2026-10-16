@@ -1,0 +1,126 @@
+#!/usr/bin/env python3
+"""CL1 full-trace cleanup (request version 2) in disposable Git repositories.
+
+Ignored build output and litter go with the workspace; afterwards the task's
+worktree registration, ISO entry and merged branch are removed. Work, other
+repositories' files and session history never are.
+"""
+from contextlib import closing
+import json, os, sqlite3, subprocess, time, unittest, uuid
+from pathlib import Path
+import test_runtime as runtime
+import test_workspace_cleanup_commit as commit
+import test_workspace_cleanup_preview as preview
+
+class FullCleanupTests(unittest.TestCase):
+    setUp=preview.CleanupPreviewTests.setUp
+    tearDown=preview.CleanupPreviewTests.tearDown
+    ended=preview.CleanupPreviewTests.ended
+    launch=preview.CleanupPreviewTests.launch
+    state=preview.CleanupPreviewTests.state
+    wait_state=preview.CleanupPreviewTests.wait_state
+    git=preview.CleanupPreviewTests.git
+    wgit=preview.CleanupPreviewTests.wgit
+    iso=preview.CleanupPreviewTests.iso
+    output=preview.CleanupPreviewTests.output
+    call_commit=commit.CleanupCommitTests.call_commit
+    records=commit.CleanupCommitTests.records
+
+    def request_for(self,s,target=None):
+        params={'id':s['id']}
+        if target:params['target_ref']=target
+        a=self.client.call('session.workspace.cleanup.preview',params)
+        self.assertTrue(a['eligible'],a)
+        return a,dict(version=2,request_id=str(uuid.uuid4()),confirmed=True,session_id=s['id'],workspace=s['workspace'],branch=s['branch'],base_commit=s['base_commit'],expected_head=a['workspace_head'],target_ref=a['target_ref'],expected_target=a['target_commit'])
+
+    def entry(self,s):
+        return json.loads((self.iso/'state.json').read_bytes())['active_worktrees'].get(s['branch'])
+
+    def build_output(self,p,files=200):
+        (self.repo/'.git/info/exclude').write_text('build/\n*.log\n')
+        out=p/'build/obj/deep';out.mkdir(parents=True)
+        for i in range(files):(out/('f%05d.o'%i)).write_bytes(b'x'*100)
+        (p/'build/run.log').write_text('log');(p/'debug.log').write_text('log')
+        (p/'.DS_Store').write_bytes(b'finder');(p/'empty/inner').mkdir(parents=True)
+
+    def test_full_cleanup_removes_build_output_registration_iso_entry_and_merged_branch(self):
+        s=self.ended('printf FULL_CLEANUP_HISTORY');p=Path(s['workspace']);self.build_output(p)
+        outside=self.root/'outside';outside.mkdir();(outside/'keep').write_text('keep')
+        os.symlink(outside,p/'build/link');os.link(outside/'keep',p/'build/hard')
+        locked=p/'build/readonly';locked.mkdir();(locked/'file').write_text('x');os.chmod(locked,0o500)
+        a,r=self.request_for(s)
+        self.assertEqual(a['target_ref'],'refs/heads/main');self.assertEqual(a['target_source'],'checked_out')
+        self.assertIn('build',{e['path'] for e in a['disposable']});self.assertGreater(a['disposable_bytes'],0)
+        before=self.records();source=(self.repo/'README.md').read_bytes()
+        self.assertIn(s['workspace'],self.git('worktree','list','--porcelain'))
+        answer=self.call_commit(r)
+        self.assertEqual(answer['kind'],'removed',answer);self.assertTrue(answer['branch_deleted'],answer)
+        self.assertFalse(p.exists())
+        self.assertNotIn(s['workspace'],self.git('worktree','list','--porcelain'))
+        self.assertNotIn(s['branch'],self.git('branch','--list','atlas/*'))
+        self.assertFalse((self.repo/'.git/worktrees'/Path(s['workspace']).name).exists())
+        self.assertIsNone(self.entry(s))
+        self.assertEqual((outside/'keep').read_text(),'keep')
+        self.assertEqual((self.repo/'README.md').read_bytes(),source);self.assertEqual(self.records(),before)
+        status=self.client.call('session.workspace.cleanup.status',{'id':s['id']})
+        self.assertEqual(status['kind'],'removed');self.assertIn('branch',status['message'])
+        again=self.call_commit(r);self.assertFalse(again['mutation_performed']);self.assertEqual(again['outcome']['kind'],'RemovedAll')
+        self.assertIn(b'FULL_CLEANUP_HISTORY',self.output(s['id']))
+        self.git('fsck','--no-progress')
+
+    def test_branch_checked_out_elsewhere_is_kept_and_the_rest_removed(self):
+        s=self.ended();a,r=self.request_for(s)
+        other=self.root/'other';self.git('worktree','add','-q','--force',str(other),s['branch'])
+        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertFalse(answer['branch_deleted'])
+        self.assertIn('checked out',answer['message'])
+        self.assertIn(s['branch'],self.git('branch','--list','atlas/*'));self.assertTrue((other/'README.md').exists())
+        self.assertNotIn(s['workspace'],self.git('worktree','list','--porcelain'));self.assertIsNone(self.entry(s))
+        self.git('worktree','remove',str(other))
+
+    def test_work_still_refuses_and_nothing_is_removed(self):
+        s=self.ended();p=Path(s['workspace']);self.build_output(p,files=5)
+        (p/'notes.md').write_text('unsaved');a=self.client.call('session.workspace.cleanup.preview',{'id':s['id']})
+        self.assertEqual(a['reason'],'workspace_dirty');(p/'notes.md').unlink()
+        _,r=self.request_for(s);(p/'notes.md').write_text('unsaved after confirmation')
+        refs=self.git('show-ref');iso=(self.iso/'state.json').read_bytes()
+        self.assertIn('retained',self.call_commit(r,error=True))
+        self.assertEqual((p/'notes.md').read_text(),'unsaved after confirmation');self.assertTrue((p/'build/run.log').exists())
+        self.assertEqual(self.git('show-ref'),refs);self.assertEqual((self.iso/'state.json').read_bytes(),iso)
+        (p/'notes.md').unlink();self.wgit(s,'commit','-q','--allow-empty','-m','unmerged')
+        a=self.client.call('session.workspace.cleanup.preview',{'id':s['id']});self.assertEqual(a['reason'],'unmerged_commits')
+
+    def test_interrupted_bookkeeping_is_reported_and_an_explicit_retry_finishes(self):
+        s=self.ended();_,r=self.request_for(s)
+        os.chmod(self.iso,0o500)
+        try:
+            self.assertTrue(self.call_commit(r,error=True))
+        finally:
+            os.chmod(self.iso,0o700)
+        self.assertFalse(Path(s['workspace']).exists());self.assertIsNotNone(self.entry(s))
+        status=self.client.call('session.workspace.cleanup.status',{'id':s['id']});self.assertEqual(status['kind'],'finishing',status)
+        self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'finishing')
+        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertTrue(answer['branch_deleted'])
+        self.assertIsNone(self.entry(s));self.assertNotIn(s['branch'],self.git('branch','--list','atlas/*'))
+
+    def test_version_one_requests_keep_r1_behavior(self):
+        s=self.ended();_,r=self.request_for(s);r['version']=1
+        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed')
+        self.assertIn(s['branch'],self.git('branch','--list','atlas/*'));self.assertIsNotNone(self.entry(s))
+        s=self.ended();p=Path(s['workspace']);(self.repo/'.git/info/exclude').write_text('build/\n');(p/'build').mkdir();(p/'build/x').write_text('x')
+        _,r=self.request_for(s);r['version']=1
+        self.assertIn('retained',self.call_commit(r,error=True));self.assertTrue((p/'build/x').exists())
+
+    def test_twenty_thousand_ignored_files_are_removed_promptly(self):
+        s=self.ended();p=Path(s['workspace']);(self.repo/'.git/info/exclude').write_text('target/\n')
+        for d in range(100):
+            folder=p/'target'/('d%03d'%d);folder.mkdir(parents=True)
+            for i in range(200):(folder/('%03d'%i)).write_bytes(b'y'*10)
+        a,r=self.request_for(s);self.assertEqual(a['disposable'][0]['entries'],20100)
+        began=time.monotonic();answer=self.call_commit(r);elapsed=time.monotonic()-began
+        self.assertEqual(answer['kind'],'removed');self.assertFalse(p.exists());self.assertLess(elapsed,30)
+
+if __name__=='__main__':
+    suite=unittest.defaultTestLoader.loadTestsFromTestCase(FullCleanupTests)
+    result=unittest.TextTestRunner(verbosity=2).run(suite)
+    raise SystemExit(not result.wasSuccessful())

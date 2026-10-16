@@ -1289,6 +1289,58 @@ fn with_exact_locked_checked<T>(
     Ok(result)
 }
 
+/// After a confirmed cleanup removed an owned workspace's files: drop its exact
+/// Locked entry. Caller holds the common operation lock and a durable journal.
+/// Returns false when the entry (or the whole state home) is already gone, so
+/// an interrupted forget can be explicitly repeated. A changed entry, owner or
+/// state is refused and retained; no other entry is touched.
+pub fn forget_cleaned(
+    owner: &OwnerRecord,
+    expected: &crate::state::ActiveWorktreeEntry,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+) -> Result<bool, WorktreeError> {
+    owner.validate_metadata()?;
+    owner.intent.validate()?;
+    if expected.state != crate::types::WorktreeState::Locked
+        || expected.path != owner.intent.path.to_string_lossy()
+        || expected.branch != owner.intent.branch
+        || expected.base_commit != owner.base_commit
+        || expected.extra.get(OWNER_KEY)
+            != Some(&serde_json::to_value(owner).map_err(|e| invalid(e.to_string()))?)
+    {
+        return Err(invalid("Exact owned Locked entry required; retained"));
+    }
+    match fs::symlink_metadata(owner.intent.common.path.join("atlas-iso")) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+        Ok(_) => {}
+    }
+    let store = Store::open_inner(&owner.intent, false)?;
+    if !store
+        .read()?
+        .active_worktrees
+        .contains_key(&owner.intent.branch)
+    {
+        return Ok(false);
+    }
+    let expected_value = serde_json::to_value(expected).map_err(|e| invalid(e.to_string()))?;
+    store.update_checked(
+        |state| {
+            let entry = state
+                .active_worktrees
+                .get(&owner.intent.branch)
+                .ok_or_else(|| invalid("Cleaned entry disappeared during forget; retained"))?;
+            if serde_json::to_value(entry).map_err(|e| invalid(e.to_string()))? != expected_value {
+                return Err(invalid("Cleaned entry changed; retained"));
+            }
+            state.active_worktrees.remove(&owner.intent.branch);
+            Ok(())
+        },
+        validate,
+    )?;
+    Ok(true)
+}
+
 /// Explicit legacy adoption only: add the absent owner to an exactly matched
 /// retained Locked entry. Caller holds the common lock and durable frozen
 /// adoption intent/proof. Never replace an owner or change lifecycle/baseline.
