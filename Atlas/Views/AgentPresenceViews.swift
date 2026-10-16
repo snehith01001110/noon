@@ -373,8 +373,45 @@ func agentStatus(_ session: SessionRecord) -> (text: String, color: Color) {
     return (session.statusLabel, AtlasTheme.muted)
 }
 
-/// A task in the Tasks list, led by its agent: its color (pulsing while it works) and
-/// name, the task, what it is doing now ("Read Map.swift in AtlasCore", as the map
+/// An agent's color along the left edge of its Tasks row: a faint wash fading to the right
+/// and a bar, dashed for the hollow colors (slots 7–12). While the agent works the bar
+/// breathes; with Reduce Motion it stays steady. It never changes layout.
+struct AgentRowMark: View {
+    let slot: Int?
+    var working = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
+        let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 7)
+                .fill(LinearGradient(colors: [color.opacity(0.16), color.opacity(0)], startPoint: .leading, endPoint: .trailing))
+            bar(color: color, hollow: hollow)
+                .padding(.vertical, 8).padding(.leading, 5)
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+
+    @ViewBuilder private func bar(color: Color, hollow: Bool) -> some View {
+        let shape = hollow
+            ? AnyView(Capsule().stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .butt, dash: [5, 3])).frame(width: 3))
+            : AnyView(Capsule().fill(color).frame(width: 3))
+        if working && !reduceMotion {
+            shape.keyframeAnimator(initialValue: 1.0, repeating: true) { content, opacity in
+                content.opacity(opacity)
+            } keyframes: { _ in
+                CubicKeyframe(0.35, duration: 0.7)
+                CubicKeyframe(1.0, duration: 0.7)
+            }
+        } else {
+            shape
+        }
+    }
+}
+
+/// A task in the Tasks list, led by its agent: its name on a bar and wash of its color (the
+/// bar breathes while it works), what it is doing now ("Read Map.swift in AtlasCore", as the map
 /// places it) and its changes and overlaps. New attention is an amber dot until the task
 /// is opened; an agent waiting for an answer keeps saying so. Locate and Remove show on
 /// hover, and are always in the context menu and accessibility actions.
@@ -401,7 +438,6 @@ struct AgentTaskRow: View {
         HStack(alignment: .top, spacing: 0) {
             Button { store.selectLiveSession(session) } label: {
                 HStack(alignment: .top, spacing: 9) {
-                    AgentDot(slot: store.agent(session.id)?.slot, size: 9, working: session.isWorking).padding(.top, 4)
                     VStack(alignment: .leading, spacing: 3) {
                         HStack(spacing: 6) {
                             Text(name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
@@ -410,7 +446,6 @@ struct AgentTaskRow: View {
                             }
                             Spacer(minLength: 0)
                         }
-                        Text(session.title).font(.system(size: 12)).foregroundStyle(AtlasTheme.text.opacity(0.88)).lineLimit(2)
                         Text(activity ?? status.text)
                             .font(.system(size: 11)).foregroundStyle(activity == nil ? status.color : AtlasTheme.muted)
                             .lineLimit(1).truncationMode(.middle)
@@ -426,7 +461,7 @@ struct AgentTaskRow: View {
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 8).padding(.leading, 9).contentShape(Rectangle())
+                .padding(.vertical, 8).padding(.leading, 16).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .help("\(session.title)\n\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
@@ -454,6 +489,8 @@ struct AgentTaskRow: View {
         }
         .background(selected ? AtlasTheme.blue.opacity(0.16) : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
+        // The agent's color: a wash from the left edge and a bar (dashed for hollow colors).
+        .background(AgentRowMark(slot: store.agent(session.id)?.slot, working: session.isWorking))
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Open Task") { store.selectLiveSession(session) }
