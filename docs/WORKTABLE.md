@@ -26,6 +26,25 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, Tasks rows: agent color as a bar, no first-message line: integrated.**
+  - **The user's request:** the row's subtext was the first message sent;
+    use a generated title, the last message, or nothing. The agent's yellow
+    dot looked like the yellow new-attention dot; use something else.
+  - **Titles:** Atlas's provider contract excludes prompts and transcripts, so
+    neither a Claude/Codex generated title nor the last message is available
+    without reading transcripts (a privacy-contract change, not made). The row
+    shows nothing there; the first message stays in the tooltip, the
+    accessibility label and Find.
+  - **What changed:** the dot is replaced by a 3 pt bar down the row's left
+    edge (dashed for the hollow colors) and a faint wash fading right, in the
+    agent's color, in front of the hover and selected fill. A working agent's
+    bar breathes (still with Reduce Motion). Dots elsewhere (map, task header,
+    lists) are unchanged.
+  - **Model check:** Sonnet 5.5 / high, the user's selection; no tag.
+  - **Checks:** the Debug build. One fresh light review: PASS (no blockers or
+    majors); the hollow bar's rendering, the draw order and two stale docs
+    were fixed.
+  - **User-owned (pending):** seeing it, with two agents, one waiting.
 - **October 16, the project header is a plain title: integrated.**
   - **The user's report:** the per-project header looked like a rectangle
     that didn't fit the map; its dots and edit icons made no sense to them.

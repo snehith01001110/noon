@@ -394,18 +394,28 @@ struct AgentRowMark: View {
     }
 
     @ViewBuilder private func bar(color: Color, hollow: Bool) -> some View {
-        let shape = hollow
-            ? AnyView(Capsule().stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .butt, dash: [5, 3])).frame(width: 3))
-            : AnyView(Capsule().fill(color).frame(width: 3))
         if working && !reduceMotion {
-            shape.keyframeAnimator(initialValue: 1.0, repeating: true) { content, opacity in
+            solid(color: color, hollow: hollow).keyframeAnimator(initialValue: 1.0, repeating: true) { content, opacity in
                 content.opacity(opacity)
             } keyframes: { _ in
                 CubicKeyframe(0.35, duration: 0.7)
                 CubicKeyframe(1.0, duration: 0.7)
             }
         } else {
-            shape
+            solid(color: color, hollow: hollow)
+        }
+    }
+
+    /// A 3 pt bar; one dashed line for the hollow colors.
+    @ViewBuilder private func solid(color: Color, hollow: Bool) -> some View {
+        if hollow {
+            GeometryReader { proxy in
+                Path { path in
+                    path.move(to: CGPoint(x: 1.5, y: 0)); path.addLine(to: CGPoint(x: 1.5, y: proxy.size.height))
+                }.stroke(color, style: StrokeStyle(lineWidth: 3, lineCap: .butt, dash: [5, 3]))
+            }.frame(width: 3)
+        } else {
+            Capsule().fill(color).frame(width: 3)
         }
     }
 }
@@ -487,10 +497,11 @@ struct AgentTaskRow: View {
             }
             .frame(width: 30, alignment: .topTrailing).padding(.top, 4).padding(.trailing, 2)
         }
+        // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
+        // in front of the selected and hover fill (an earlier `.background` draws in front).
+        .background(AgentRowMark(slot: store.agent(session.id)?.slot, working: session.isWorking))
         .background(selected ? AtlasTheme.blue.opacity(0.16) : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
-        // The agent's color: a wash from the left edge and a bar (dashed for hollow colors).
-        .background(AgentRowMark(slot: store.agent(session.id)?.slot, working: session.isWorking))
         .onHover { hovering = $0 }
         .contextMenu {
             Button("Open Task") { store.selectLiveSession(session) }

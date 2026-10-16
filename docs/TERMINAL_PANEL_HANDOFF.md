@@ -53,7 +53,8 @@ reported Opus 5.5, but its effort couldn't be verified. The user chose
 
 **One agent list** (`AgentTaskRow`): the map roster is gone, and its content
 moved into the Tasks rows.
-- **Each row:** the agent's dot and name, the task, then what the agent is
+- **Each row:** the agent's name on a bar and wash of its color (October 16: no
+  dot, and no first-message line; the task is in the tooltip), then what the agent is
   doing ("Read Map.swift in AtlasCore", as the map places it, through
   `AgentActivityBoard`) or its state. Below that: project, agent and files
   changed, "Merged into …", and files shared with other agents.

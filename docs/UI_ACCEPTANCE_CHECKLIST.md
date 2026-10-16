@@ -59,7 +59,7 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **Notifications clear when opened:**
   - when two agents finish, both show an amber dot in Tasks, the bell counts
     two and the Dock icon shows 2;
-  - click Agent 1: its dot, its map mark and one count disappear at once;
+  - click Agent 1: its amber dot, its map mark and one count disappear at once;
   - an agent waiting for approval keeps "Needs approval" and its raised hand
     after it is opened, and stays in the bell's list until answered;
   - with Atlas in the background, a finishing agent adds to the Dock badge.
@@ -94,8 +94,9 @@ agents fix it and run the code checks, and you recheck.
   - with no tasks, the three ideas fill the composer without starting
     anything.
 - [ ] **Working pulse:**
-  - a working agent's dot softly pulses on the map, in Tasks and in the task
-    header; it stops when the agent finishes or waits;
+  - a working agent's dot softly pulses on the map and in the task header, a
+    map token also glows, and its bar in Tasks breathes; all stop when the
+    agent finishes or waits;
   - with Reduce Motion on, a still ring shows instead.
 - [ ] **Next and Previous Task:** ⌥⌘↓ and ⌥⌘↑ step through the Tasks list.
 
