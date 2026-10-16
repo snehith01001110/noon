@@ -73,7 +73,7 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **The terminal panel:**
   - the header reads agent, status pill, task; Terminal and Changes (with its
     count) switch with clicks and ⌘1/⌘2;
-  - the banner shows while an agent waits, and Review Changes shows on a
+  - the banner shows while an agent waits, and Show Changes shows on a
     stopped task with changes;
   - the status bar's branch, eye, clock, folder and text-size controls work;
   - typing focus shows a thin blue ring; scrolling up shows "Latest", which
@@ -99,15 +99,28 @@ agents fix it and run the code checks, and you recheck.
   - with Reduce Motion on, a still ring shows instead.
 - [ ] **Next and Previous Task:** ⌥⌘↓ and ⌥⌘↑ step through the Tasks list.
 
-## Changes and merging — [UI11](UI11_WORKFLOW_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI17](UI17_IDLE_CHURN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
+## Changes and merging — [git panel](GIT_PANEL_HANDOFF.md), [UI11](UI11_WORKFLOW_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI17](UI17_IDLE_CHURN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
 
+- [ ] **It reads like `git status`:** "On branch atlas/…", then "Your branch
+  is ahead of 'main' by N commits." (or up to date, behind, diverged), and
+  the files under git's headings with `git status --short` codes: Changes to
+  be committed, Changes not staged for commit, Untracked files, then
+  "Ahead of 'main'".
+- [ ] **Merged work goes away:** merge a task into main (in Atlas or with
+  `git merge` yourself). Within a few seconds the panel says "Your branch is
+  up to date with 'main'." and "nothing to commit, working tree clean", the
+  list and the Changes count empty, and the Tasks row drops "files changed".
+  A later commit lists only that commit's files.
+- [ ] **No refresh buttons:** edits, commits and a moved main show up by
+  themselves; with the branch ahead, "Checking merge into 'main'…" turns into
+  "Merges cleanly into 'main'." (with Merge…) or the conflicts, without
+  clicking anything.
 - [ ] **A narrow Changes tab** (the default inspector width) shows a
   scrollable file list above the preview.
-- [ ] **Uncommitted work:** Check Merge shows the commit guidance, with
-  separate wording for running and stopped tasks.
 - [ ] **Merge…:**
-  - Return confirms;
-  - a stopped task's sheet says "The task keeps its workspace";
+  - the sheet is titled `git merge atlas/…`; Return confirms;
+  - "--no-verify (skip hooks)" works;
+  - after a failed hook, Merge… comes back by itself;
   - the sheet looks right in Light appearance.
 
 ## The systems map — [UI13](UI13_MAP_POLISH_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [UI8](UI8_NAVIGATOR_HANDOFF.md), [SM17](SM17_MEASUREMENTS_HANDOFF.md)

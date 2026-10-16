@@ -803,3 +803,10 @@ Release follow-up: one real live-session/restart check passed against the exact 
   growing composer; a working pulse; Next and Previous Task. One fresh review
   (1 major repaired, confirmed PASS). Terminal 28, Core 253, harnesses, Debug
   build. Runtime unchanged.
+- 2026-10-16 — Git panel (the user's report that merged and pushed work still
+  showed as changes): `session.changes` adds the project's branch,
+  ahead/behind, a merge-base `compare_commit` and per-file HEAD, index and
+  worktree statuses. The Changes tab reads like `git status`, and the merge
+  check runs by itself once per commit pair, with no Refresh or Check
+  buttons. One fresh review (2 majors repaired, confirmed PASS). Rust 358 + 1,
+  runtime 57, integration, Core 257, harnesses, Debug build.

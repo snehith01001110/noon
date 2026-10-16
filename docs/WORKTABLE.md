@@ -26,6 +26,25 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, the git panel speaks `git status`: integrated.**
+  - **The user's report:** after main was pushed, the Changes tab still
+    showed changes. It was wordy and needed manual refreshes. They asked for
+    git's own terms only.
+  - **The cause:** it listed everything since the task's starting commit.
+  - **What changed:** see the [handoff](GIT_PANEL_HANDOFF.md).
+    - `session.changes` reports the project's branch with ahead/behind and
+      lists files against the merge base with it.
+    - The panel reads "On branch …", git status's comparison line and
+      headings, and short codes.
+    - The merge check runs by itself, once per pair of commits.
+    - No Refresh or Check buttons.
+  - **Model check:** Fable 5.1 by override, then Opus 5.5 (effort not
+    reported).
+  - **Checks:** Rust 358 + 1; runtime 57; integration; Core 257; both
+    harnesses; the Debug build and codesign.
+  - **Review:** FAIL with 2 majors, repaired; confirmation PASS.
+  - **User-owned (pending):** the checklist's "Changes and merging".
+  - **RC1 must be rebuilt:** the runtime changed.
 - **October 16, terminal panel, one agent list, composer and notifications:
   integrated.**
   - **The user's request:**
