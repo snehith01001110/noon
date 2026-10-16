@@ -38,6 +38,11 @@ struct AtlasApp: App {
             CommandGroup(replacing: .appInfo) {
                 Button("About Atlas") { AtlasAbout.show() }
             }
+            CommandGroup(after: .appInfo) {
+                Divider()
+                Button("Remove All Atlas Data…") { store.showRemoveAllData = true }
+                    .disabled(!store.runtimeReady)
+            }
             CommandGroup(replacing: .help) {
                 Button("Atlas Help") { store.openDocumentation() }
                     .keyboardShortcut("?", modifiers: .command)

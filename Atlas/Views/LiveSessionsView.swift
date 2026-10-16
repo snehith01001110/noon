@@ -120,7 +120,14 @@ final class WorkspaceCleanupModel: ObservableObject {
     @Published private(set) var working = false
     @Published private(set) var progress: String?
     @Published var notice: String?
+    /// Whether the runtime can delete a cleaned-up task's history (CL5).
+    @Published private(set) var canDeleteHistory = false
     private var generation = UUID()
+
+    /// Cleaned-up tasks whose record and history could be deleted for good.
+    var deletable: [String] {
+        items.compactMap { if case .removed = $0.state { $0.id } else { nil } }
+    }
 
     var summary: WorkspaceCleanupSummary { WorkspaceCleanupSummary(items) }
     func item(_ id: String?) -> WorkspaceCleanupItem? { items.first { $0.id == id } }
@@ -133,6 +140,7 @@ final class WorkspaceCleanupModel: ObservableObject {
         }
         guard let client else { notice = "Atlas isn’t connected. Reopen this window once it is."; return }
         Task {
+            canDeleteHistory = await client.supportsTaskDeletion()
             guard await client.supportsFullWorkspaceCleanup() else {
                 notice = "This copy of Atlas can’t clean workspaces. Reinstall Atlas from the download."; return
             }
@@ -214,6 +222,20 @@ final class WorkspaceCleanupModel: ObservableObject {
         notice = cleaned == 0 ? nil : "Cleaned up \(cleaned) workspace\(cleaned == 1 ? "" : "s")" + (freed > 0 ? ", freeing \(WorkspaceCleanupFormat.size(freed))." : ".")
     }
 
+    /// Deletes cleaned-up tasks' records and history for good (CL5).
+    func deleteHistory(_ ids: [String], client: RuntimeClient) async {
+        working = true; defer { working = false; progress = nil }
+        var deleted = 0
+        for (index, id) in ids.enumerated() {
+            progress = "Deleting history \(index + 1) of \(ids.count)…"
+            do {
+                _ = try await client.request("session.delete", params: .object(["id": .string(id)]))
+                items.removeAll { $0.id == id }; deleted += 1
+            } catch { set(id, .failed(error.localizedDescription)) }
+        }
+        if deleted > 0 { notice = "Deleted the history of \(deleted) task\(deleted == 1 ? "" : "s")." }
+    }
+
     private func set(_ id: String, _ state: WorkspaceCleanupItem.State) { update(id) { $0.state = state } }
     private func update(_ id: String, _ change: (inout WorkspaceCleanupItem) -> Void) {
         guard let index = items.firstIndex(where: { $0.id == id }) else { return }
@@ -240,6 +262,7 @@ struct WorkspaceCleanupView: View {
     @State private var editorsClosed = false
     @State private var confirming = false
     @State private var confirmingSetup = false
+    @State private var historyDeletion: [String]?
     private var session: SessionRecord? { store.liveSessions.first { $0.id == selectedID } }
     private var summary: WorkspaceCleanupSummary { model.summary }
 
@@ -270,6 +293,12 @@ struct WorkspaceCleanupView: View {
                  (summary.ignoredBytes > 0 ? ", including \(WorkspaceCleanupFormat.size(summary.ignoredBytes)) of ignored files such as build output" : "") +
                  ". Branches already merged are deleted too. There is no recovery copy. Task history is kept.")
         }
+        .alert("Delete task history?", isPresented: Binding(get: { historyDeletion != nil }, set: { if !$0 { historyDeletion = nil } }), presenting: historyDeletion) { ids in
+            Button("Delete History", role: .destructive) { if let client = store.client { Task { await model.deleteHistory(ids, client: client) } } }
+            Button("Cancel", role: .cancel) { }
+        } message: { ids in
+            Text("This permanently deletes the record of \(ids.count == 1 ? "this task" : "\(ids.count) tasks"): its title, terminal output and activity. It can’t be undone. Their workspaces are already gone.")
+        }
         .alert("Check \(summary.needsSetup) older task\(summary.needsSetup == 1 ? "" : "s")?", isPresented: $confirmingSetup) {
             Button("Check") { if let client = store.client { Task { await model.setUpOlder(client: client) } } }
             Button("Cancel", role: .cancel) { }
@@ -289,6 +318,11 @@ struct WorkspaceCleanupView: View {
                 Spacer()
                 if summary.needsSetup > 0 {
                     Button("Check Older Tasks…") { confirmingSetup = true }.disabled(model.working)
+                }
+                if model.canDeleteHistory, !model.deletable.isEmpty {
+                    Button("Delete History of \(model.deletable.count) Cleaned Task\(model.deletable.count == 1 ? "" : "s")…") {
+                        historyDeletion = model.deletable
+                    }.disabled(model.working)
                 }
                 Button("Clean Up\(summary.count > 0 ? " \(summary.count)" : "")…", role: .destructive) { confirming = true }
                     .disabled(model.working || summary.count == 0 || !editorsClosed || store.client == nil)
@@ -360,7 +394,11 @@ struct WorkspaceCleanupView: View {
                     case .needsSetup: Text("This task is from an older Atlas. Use Check Older Tasks to record its ownership; then Atlas can check whether its workspace can be cleaned up.")
                     case .resumable(_, let message): Text(message.isEmpty ? "An earlier cleanup of this workspace didn’t finish. Clean Up finishes it." : message)
                     case .cleaning: ProgressView("Cleaning up…").controlSize(.small)
-                    case .removed(let message): Text(message)
+                    case .removed(let message):
+                        Text(message)
+                        if model.canDeleteHistory {
+                            Button("Delete This Task’s History…") { historyDeletion = [item.id] }.disabled(model.working)
+                        }
                     case .attention(let message): Text(message.isEmpty ? "An earlier cleanup was interrupted. Its remaining files are kept and Atlas won’t retry by itself." : message)
                     case .failed(let message): Text(AtlasIssue(message).message).textSelection(.enabled)
                     }
@@ -408,6 +446,115 @@ struct WorkspaceCleanupView: View {
         case "merged_into": " (the branch Atlas merged it into)"
         case "checked_out": " (the branch the project has checked out)"
         default: ""
+        }
+    }
+}
+
+/// Atlas → Remove All Atlas Data (CL6): cleans every workspace, takes Atlas's
+/// folder and lock out of each repository's .git, then deletes Atlas's data
+/// and preferences and quits. Refuses while any task's work would be lost.
+struct RemoveAtlasDataView: View {
+    @EnvironmentObject private var store: AtlasStore
+    @Environment(\.dismiss) private var dismiss
+    @StateObject private var model = WorkspaceCleanupModel()
+    @State private var editorsClosed = false
+    @State private var confirming = false
+    @State private var erasing = false
+    @State private var problem: String?
+
+    /// Workspaces that keep Atlas's data from being removed. A task whose
+    /// workspace was never created has nothing to keep (the runtime rechecks).
+    private var blocking: [WorkspaceCleanupItem] {
+        model.items.filter { item in
+            switch item.state {
+            case .ready, .removed, .resumable: return false
+            case .kept, .failed:
+                let path = store.liveSessions.first { $0.id == item.id }?.workspace
+                return path.map { FileManager.default.fileExists(atPath: $0) } ?? false
+            default: return true
+            }
+        }
+    }
+    private var checking: Bool { model.items.contains { $0.state == .checking } }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Remove All Atlas Data").font(.title2.bold())
+            Text("This removes everything Atlas keeps on this Mac: every task’s workspace and build output, Atlas’s records of your projects and tasks, the maps, its settings, and the folder and lock Atlas keeps inside each project’s .git. Branches of tasks whose work is merged are deleted. Your project folders and their commits are not touched. Atlas quits when it’s done; you can then move the app to the Trash.")
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Claude Code and Codex keep their own conversation history (in ~/.claude and ~/.codex); Atlas doesn’t remove it.")
+                .font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            if checking {
+                ProgressView("Checking \(model.items.count) workspaces…").controlSize(.small)
+            } else if !blocking.isEmpty {
+                Text("\(blocking.count) workspace\(blocking.count == 1 ? " is" : "s are") kept, so Atlas’s data can’t be removed yet:").font(.headline)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 4) {
+                        ForEach(blocking) { item in
+                            Text("• " + (store.liveSessions.first { $0.id == item.id }?.title ?? "Task") + " — " + reason(item.state))
+                                .lineLimit(2)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(maxHeight: 160)
+                Text("Stop running tasks, then merge or discard kept work in Workspace Cleanup.").font(.callout).foregroundStyle(AtlasTheme.muted)
+            } else {
+                Toggle("Editors and terminals using Atlas’s workspaces are closed", isOn: $editorsClosed).disabled(erasing)
+            }
+            if let progress = model.progress { ProgressView(progress).controlSize(.small) }
+            if let problem { Text(problem).foregroundStyle(AtlasTheme.danger).textSelection(.enabled) }
+            HStack {
+                if !blocking.isEmpty {
+                    Button("Open Workspace Cleanup") { dismiss(); store.showWorkspaceCleanup = true }
+                }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction).disabled(erasing)
+                Button("Remove All Data and Quit…", role: .destructive) { confirming = true }
+                    .disabled(checking || erasing || !blocking.isEmpty || !editorsClosed || store.client == nil)
+            }
+        }
+        .padding(20).frame(width: 620)
+        .interactiveDismissDisabled(erasing)
+        .onAppear { model.load(sessions: store.liveSessions, client: store.client) }
+        .alert("Remove all Atlas data and quit?", isPresented: $confirming) {
+            Button("Remove and Quit", role: .destructive) { Task { await erase() } }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Every workspace, record and setting Atlas keeps is deleted. There is no recovery copy.")
+        }
+    }
+
+    private func reason(_ state: WorkspaceCleanupItem.State) -> String {
+        switch state {
+        case .running: "still running"
+        case .kept(let preview): WorkspaceCleanupText.explanation(preview)
+        case .needsSetup: "from an older Atlas; check it in Workspace Cleanup"
+        case .attention(let message), .failed(let message): message
+        default: "not checked yet"
+        }
+    }
+
+    private func erase() async {
+        guard let client = store.client else { return }
+        erasing = true; problem = nil
+        await model.cleanAll(client: client)
+        do {
+            let result = try await client.request("atlas.erase", params: .object([:]), timeout: 120)
+            guard result["erased"] == .bool(true) else {
+                problem = "Some workspaces are still kept; nothing else was removed. Open Workspace Cleanup for details."
+                erasing = false; model.load(sessions: store.liveSessions, client: client); return
+            }
+            if case .array(let kept) = result["repositories_kept"], !kept.isEmpty {
+                let alert = NSAlert()
+                alert.messageText = "Atlas couldn’t clean \(kept.count) project folder\(kept.count == 1 ? "" : "s")"
+                alert.informativeText = kept.compactMap { $0["path"].string }.joined(separator: "\n")
+                    + "\n\nThe project may have moved. If you find it, delete .git/atlas-iso and .git/atlas-operation.lock inside it yourself. Everything else is removed now."
+                alert.addButton(withTitle: "Continue")
+                alert.runModal()
+            }
+            await store.eraseAllDataAndQuit()
+        } catch {
+            problem = AtlasIssue(error.localizedDescription).message
+            erasing = false
         }
     }
 }

@@ -30,6 +30,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var cleanupPreviewAvailable = false
     private var cleanupAvailable = false
     private var fullCleanupAvailable = false
+    private var taskDeletionAvailable = false
     private var handshakeGeneration: UInt64 = 0
     // ID -> normalized session UUID. Keep the reservation after local timeout
     // until the real response arrives; neither navigation nor retries can replay.
@@ -164,6 +165,7 @@ public final class RuntimeClient: @unchecked Sendable {
         cleanupPreviewAvailable = false
         cleanupAvailable = false
         fullCleanupAvailable = false
+        taskDeletionAvailable = false
         for continuation in waiting { continuation.resume(throwing: error) }
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
@@ -321,6 +323,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = false
         cleanupAvailable = false
         fullCleanupAvailable = false
+        taskDeletionAvailable = false
                 continuation.resume(returning: handshakeGeneration)
             }
         }
@@ -347,6 +350,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
                 fullCleanupAvailable = advertised.contains("workspace_cleanup_v2")
+                taskDeletionAvailable = advertised.contains("session_delete_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -374,6 +378,12 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsWorkspaceCleanup() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: cleanupAvailable) }
+        }
+    }
+    /// Permanent deletion of a cleaned-up task's record and history (CL5).
+    public func supportsTaskDeletion() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: taskDeletionAvailable) }
         }
     }
     /// Full-trace cleanup (CL1): ignored files, registration and merged branch too.

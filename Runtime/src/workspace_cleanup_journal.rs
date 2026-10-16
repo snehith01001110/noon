@@ -1541,6 +1541,24 @@ fn transition(
     Ok(next)
 }
 
+/// Whether a full-trace cleanup removed this task's workspace and its Git
+/// bookkeeping (CL5): only then may its record be deleted for good.
+pub fn fully_removed(conn: &Connection, session_id: &str) -> Result<bool> {
+    let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
+        return Ok(false);
+    };
+    let journal: Journal = serde_json::from_str(&raw)
+        .context("Cleanup record unreadable; preserve workspace and record")?;
+    journal.validate_shape()?;
+    Ok(journal.request.session_id == session_id
+        && matches!(
+            journal.phase,
+            Phase::Completed {
+                outcome: CompletedOutcome::RemovedAll { .. }
+            }
+        ))
+}
+
 /// Historical status only; neither missing paths nor a stored phase authorize
 /// deletion or automatic recovery. Corrupt/new records are never overwritten.
 pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> {

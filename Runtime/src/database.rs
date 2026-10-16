@@ -466,6 +466,70 @@ impl Database {
         tx.commit()?;
         Ok(())
     }
+    /// Delete a finished task's record and history for good (CL5). The caller
+    /// proves its workspace and Git bookkeeping were removed by cleanup. A
+    /// removed project whose last task this was leaves the database too.
+    pub fn delete_session(&self, id: &str) -> Result<()> {
+        let tx = self.0.unchecked_transaction()?;
+        let session = self.session(id)?;
+        if !matches!(
+            session.state.as_str(),
+            "stopped" | "exited" | "failed" | "interrupted"
+        ) {
+            anyhow::bail!("Stop the task before deleting it");
+        }
+        let unfinished: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM integrations WHERE session_id=?1 AND state IN ('requested','merging'))",
+            [id],
+            |r| r.get(0),
+        )?;
+        if unfinished {
+            anyhow::bail!("A merge of this task is still finishing; delete it afterwards");
+        }
+        for table in [
+            "events",
+            "output",
+            "output_status",
+            "activity",
+            "integrations",
+        ] {
+            tx.execute(&format!("DELETE FROM {table} WHERE session_id=?1"), [id])?;
+        }
+        for prefix in [
+            "workspace_cleanup",
+            "worktree_identity",
+            "workspace_adoption",
+            "workspace_incomplete",
+            "workspace_reconciliation",
+        ] {
+            tx.execute(
+                "DELETE FROM metadata WHERE key=?1",
+                [format!("{prefix}:{id}")],
+            )?;
+        }
+        tx.execute("DELETE FROM sessions WHERE id=?1", [id])?;
+        let project = &session.project_id;
+        let retired: bool = tx.query_row(
+            "SELECT EXISTS(SELECT 1 FROM metadata WHERE key=?1) \
+             AND NOT EXISTS(SELECT 1 FROM sessions WHERE project_id=?2) \
+             AND NOT EXISTS(SELECT 1 FROM drafts WHERE project_id=?2)",
+            rusqlite::params![format!("removed_project:{project}"), project],
+            |r| r.get(0),
+        )?;
+        if retired {
+            tx.execute("DELETE FROM projects WHERE id=?1", [project])?;
+            tx.execute(
+                "DELETE FROM metadata WHERE key IN (?1,?2)",
+                [
+                    format!("repository_identity:{project}"),
+                    format!("removed_project:{project}"),
+                ],
+            )?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
     /// Remove a project from the workspace without deleting retained ISO files or history.
     pub fn remove_project(&self, id: &str) -> Result<()> {
         let tx = self.0.unchecked_transaction()?;

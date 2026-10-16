@@ -142,6 +142,46 @@ class FullCleanupTests(unittest.TestCase):
         self.assertTrue(answer['branch_deleted']);self.assertLess(elapsed,60)
         print(f'\n5,000 tracked files removed in {elapsed:.1f} s',end=' ')
 
+    def test_a_cleaned_tasks_history_can_be_deleted_for_good_and_only_then(self):
+        s=self.ended('printf DELETE_ME');other=self.ended('printf KEEP_ME')
+        self.assertIn('session_delete_v1',self.client.call('hello')['capabilities'])
+        self.assertIn('Clean up',self.client.call('session.delete',{'id':s['id']},error=True))
+        _,r=self.request_for(s);self.assertEqual(self.call_commit(r)['kind'],'removed')
+        self.client.call('session.delete',{'id':s['id']})
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            for table in ['sessions','events','output','activity','integrations']:
+                column='id' if table=='sessions' else 'session_id'
+                self.assertEqual(db.execute(f'SELECT count(*) FROM {table} WHERE {column}=?',(s['id'],)).fetchone()[0],0,table)
+            self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE '%'||?",(s['id'],)).fetchone()[0],0)
+        self.assertNotIn(s['id'],[x['id'] for x in self.client.call('snapshot')['sessions']])
+        self.assertIn(b'KEEP_ME',self.output(other['id']))
+        # The last task of a removed project takes the project record with it.
+        self.client.call('project.remove',{'id':self.project})
+        _,r=self.request_for(other);self.assertEqual(self.call_commit(r)['kind'],'removed')
+        self.client.call('session.delete',{'id':other['id']})
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT count(*) FROM projects').fetchone()[0],0)
+            self.assertEqual(db.execute("SELECT count(*) FROM metadata WHERE key LIKE '%'||?",(self.project,)).fetchone()[0],0)
+        self.assertEqual(self.bookkeeping(),[])
+
+    def test_erase_refuses_while_work_is_kept_then_takes_atlas_out_of_every_repository(self):
+        self.assertIn('atlas_erase_v1',self.client.call('hello')['capabilities'])
+        live,_=self.launch('sleep 60');self.wait_state(live['id'],{'running'})
+        self.assertIn('Stop running tasks',self.client.call('atlas.erase',{},error=True))
+        self.client.call('session.stop',{'id':live['id']});self.wait_state(live['id'],{'stopped'})
+        kept=self.ended();(Path(kept['workspace'])/'notes.md').write_text('unsaved')
+        refs=self.git('show-ref');before=self.bookkeeping()
+        answer=self.client.call('atlas.erase',{})
+        self.assertFalse(answer['erased']);self.assertEqual({b['id'] for b in answer['blocking']},{live['id'],kept['id']})
+        self.assertEqual(self.git('show-ref'),refs);self.assertEqual(self.bookkeeping(),before)
+        (Path(kept['workspace'])/'notes.md').unlink()
+        for s in (self.state(live['id']),kept):
+            _,r=self.request_for(s);self.assertEqual(self.call_commit(r)['kind'],'removed')
+        answer=self.client.call('atlas.erase',{});self.assertTrue(answer['erased'],answer);self.assertEqual(answer['repositories_kept'],[])
+        self.assertEqual(self.bookkeeping(),[]);self.assertEqual(self.git('branch','--list','atlas/*'),'')
+        self.assertEqual(self.git('worktree','list','--porcelain').count('worktree '),1)
+        self.assertEqual((self.repo/'README.md').read_text(),'fixture\n')
+
     def bookkeeping(self):
         return [p.name for p in (self.repo/'.git').iterdir() if p.name.startswith('atlas-')]
 

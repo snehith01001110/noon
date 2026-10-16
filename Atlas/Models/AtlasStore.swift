@@ -38,6 +38,7 @@ final class AtlasStore: ObservableObject {
     }
     @Published var showNewTask = false
     @Published var showWorkspaceCleanup = false
+    @Published var showRemoveAllData = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
     var newTaskPrompt = ""
     func beginTask(projectID: String? = nil, areaID: String? = nil, title: String = "") {
@@ -144,6 +145,8 @@ final class AtlasStore: ObservableObject {
     private(set) var client: RuntimeClient?
     private var polling: Task<Void, Never>?
     private var shuttingDown = false
+    /// Set by Remove All Atlas Data: nothing is written back on the way out.
+    private var erasing = false
     private let projectsKey = "atlas.projects.v1"
     private let draftsKey = "atlas.drafts.v1"
 
@@ -851,8 +854,10 @@ final class AtlasStore: ObservableObject {
     }
     func shutdown() async {
         guard !shuttingDown else { return }
-        workspace.persistLayout()
-        workspace.persistPresentation()
+        if !erasing {
+            workspace.persistLayout()
+            workspace.persistPresentation()
+        }
         shuttingDown = true; runtimeReady = false; polling?.cancel()
         inspections.shutdown()
         workspaceRecovery.disconnect()
@@ -860,6 +865,22 @@ final class AtlasStore: ObservableObject {
         catch { runtimeError = error.localizedDescription }
         terminalRegistry.dispose()
         sessionReviews.reconcile(sessionIDs: [])
+    }
+
+    /// The last step of Remove All Atlas Data (CL6), after the runtime removed
+    /// Atlas's folder and lock from each repository: stop the runtime, delete
+    /// Atlas's data folder and preferences, and quit without saving anything.
+    func eraseAllDataAndQuit() async {
+        erasing = true
+        await shutdown()
+        if let directory = runtimeLocation?.directory {
+            try? FileManager.default.removeItem(at: directory)
+        }
+        if let identifier = Bundle.main.bundleIdentifier {
+            UserDefaults.standard.removePersistentDomain(forName: identifier)
+            UserDefaults.standard.synchronize()
+        }
+        exit(0)
     }
 
     /// Opens the bundled user guide (Atlas Help).

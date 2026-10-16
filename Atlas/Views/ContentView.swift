@@ -121,6 +121,7 @@ struct ContentView: View {
         } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Atlas only.") }
         .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
         .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store).atlasSheet() }
+        .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().environmentObject(store).atlasSheet() }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store).atlasSheet() }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store).atlasSheet() }

@@ -105,7 +105,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","architecture_map_v1","architecture_settings_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -476,6 +476,75 @@ impl Server {
                     session.attention = false;
                 }
                 self.db.save_session(&session)?;
+                Ok(json!({}))
+            }
+            "atlas.erase" => {
+                // CL6: the last step before the app deletes its data folder.
+                // Every task must be stopped and its workspace cleaned up (or
+                // never created); then Atlas's folder and lock leave each
+                // repository's .git. Nothing is changed while anything blocks.
+                if !self.runners.is_empty() || self.merging || !self.reconciling.is_empty() {
+                    bail!("Stop running tasks and wait for workspace operations before removing Atlas's data");
+                }
+                let mut blocking = vec![];
+                for session in self.db.sessions()? {
+                    if crate::workspace_cleanup_journal::fully_removed(&self.db.0, &session.id)? {
+                        continue;
+                    }
+                    let never_created = !std::path::Path::new(&session.workspace).exists()
+                        && crate::workspace_lifecycle::binding(&self.db.0, &session.id)?.is_none()
+                        && crate::repository_identity::load_record(&self.db.0, &session.project_id)
+                            .ok()
+                            .and_then(|repository| {
+                                let intent = iso_code::restricted::OwnerIntent::capture(
+                                    &session.id,
+                                    &session.project_id,
+                                    &self.dir,
+                                    repository.root(),
+                                    repository.common(),
+                                )
+                                .ok()?;
+                                iso_code::restricted::retained_entry(&intent).ok()
+                            })
+                            .is_none_or(|entry| entry.is_none());
+                    if !never_created {
+                        blocking.push(json!({"id":session.id,"title":session.title}));
+                    }
+                }
+                if !blocking.is_empty() {
+                    return Ok(json!({"erased":false,"blocking":blocking}));
+                }
+                let projects: Vec<String> = self
+                    .db
+                    .0
+                    .prepare("SELECT id FROM projects")?
+                    .query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let mut kept = vec![];
+                for id in projects {
+                    if let Ok(repository) = crate::repository_identity::load_record(&self.db.0, &id) {
+                        match crate::workspace_cleanup_journal::forget_repository(&repository, None) {
+                            Ok(_) => {}
+                            Err(error) => kept.push(json!({"path":repository.root(),"reason":format!("{error:#}")})),
+                        }
+                    }
+                }
+                Ok(json!({"erased":true,"repositories_kept":kept}))
+            }
+            "session.delete" => {
+                // CL5: only after a full cleanup removed its workspace and Git
+                // bookkeeping; the record and its history then go for good.
+                let id = field(&request.params, "id")?;
+                if self.runners.contains_key(id)
+                    || self.merging
+                    || self.reconciling.values().any(|pending| pending == id)
+                {
+                    bail!("This task is busy; delete it after it finishes");
+                }
+                if !crate::workspace_cleanup_journal::fully_removed(&self.db.0, id)? {
+                    bail!("Clean up this task's workspace before deleting it; its history is kept");
+                }
+                self.db.delete_session(id)?;
                 Ok(json!({}))
             }
             "session.acknowledge" => {
