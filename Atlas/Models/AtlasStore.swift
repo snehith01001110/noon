@@ -699,11 +699,19 @@ final class AtlasStore: ObservableObject {
     /// A startup probe can time out and cache Codex as terminal-only. Recheck
     /// that fallback at submission so a recovered CLI gets its activity hooks.
     /// Explicit unobserved/custom launches never enter this path.
-    private func refreshedLaunchMode(_ mode: AgentLaunchMode?, program: String, client: RuntimeClient) async throws -> AgentLaunchMode? {
-        guard mode == .codexTerminal else { return mode }
-        try await loadTools(client)
-        return agentChoices.first { $0.name == "Codex" && $0.program == program && $0.available }?.mode ?? mode
+    private func refreshedLaunchMode(_ mode: AgentLaunchMode?, program: String, launchID: String, client: RuntimeClient) async throws -> AgentLaunchMode? {
+        if let frozen = launchModes[launchID] { return frozen }
+        var selected = mode
+        if mode == .codexTerminal {
+            try await loadTools(client)
+            selected = agentChoices.first { $0.name == "Codex" && $0.program == program && $0.available }?.mode ?? mode
+        }
+        // A timed-out launch may already exist in the runtime. Its exact
+        // integration must survive retries even if discovery changes meanwhile.
+        if let selected { launchModes[launchID] = selected }
+        return selected
     }
+    private var launchModes: [String: AgentLaunchMode] = [:]
     /// Looks for Git and the agents again, after the user installs or updates one.
     func rescanTools() {
         guard runtimeReady, let client, !rescanning else { return }
@@ -743,7 +751,7 @@ final class AtlasStore: ObservableObject {
         perform { client in
           do {
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
-            let launchMode = try await self.refreshedLaunchMode(mode, program: program, client: client) ?? mode
+            let launchMode = try await self.refreshedLaunchMode(mode, program: program, launchID: sessionID, client: client) ?? mode
             let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: agent.name,
                                                    scope: requestedScope, context: requestedContext, client: client)
             _ = try await client.request("draft.save", params: .object(draft))
@@ -756,12 +764,16 @@ final class AtlasStore: ObservableObject {
             if let context = draft["requested_context"] { start["requested_context"] = context }
             let result = try await client.request("session.start", params: .object(start))
             self.launchIDs[submission] = nil
+            self.launchModes[sessionID] = nil
             self.startedTask = StartedTask(serial: self.startedTask.serial + 1, title: title)
             self.showNewTask = false; self.workspace.showTasks()
             self.selectedLiveSessionID = result["id"].string
             onStarted?()
           } catch {
-            if !RuntimeClient.isAwaitingReply(error) { self.launchIDs[submission] = nil }
+            if !RuntimeClient.isAwaitingReply(error) {
+                self.launchIDs[submission] = nil
+                self.launchModes[sessionID] = nil
+            }
             throw error
           }
         }
@@ -850,11 +862,13 @@ final class AtlasStore: ObservableObject {
     }
     func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false, submitCodexPrompt: Bool = false, onStarted: (() -> Void)? = nil) {
         perform { client in
+          let sessionID = launchID.uuidString.lowercased()
+          do {
             guard try await self.confirmProjectIfNeeded(draft.projectID, client: client) else { return }
             let mode: AgentLaunchMode? = observeClaude ? .claudeHooks : observeCodex ? .codexHooks : submitCodexPrompt ? .codexTerminal : nil
-            let launchMode = try await self.refreshedLaunchMode(mode, program: program, client: client)
+            let launchMode = try await self.refreshedLaunchMode(mode, program: program, launchID: sessionID, client: client)
             var start: [String: JSONValue] = [
-                "id": .string(launchID.uuidString.lowercased()), "project_id": .string(draft.projectID.uuidString.lowercased()),
+                "id": .string(sessionID), "project_id": .string(draft.projectID.uuidString.lowercased()),
                 "draft_id": .string(draft.id.uuidString.lowercased()),
                 "integration": launchMode.map { .string($0.rawValue) } ?? .null,
                 "title": .string(draft.title), "provider": .string(provider), "program": .string(program), "args": .array(args.map(JSONValue.string)),
@@ -863,9 +877,14 @@ final class AtlasStore: ObservableObject {
             // A saved draft launches with exactly the systems it captured.
             if let context = draft.requestedContext { start["requested_context"] = try JSONValue.encode(context) }
             let result = try await client.request("session.start", params: .object(start))
+            self.launchModes[sessionID] = nil
             self.selectedLiveSessionID = result["id"].string
             self.workspace.showTasks()
             onStarted?()
+          } catch {
+            if !RuntimeClient.isAwaitingReply(error) { self.launchModes[sessionID] = nil }
+            throw error
+          }
         }
     }
     /// Stops a running task after confirmation; Resume can continue its conversation later.

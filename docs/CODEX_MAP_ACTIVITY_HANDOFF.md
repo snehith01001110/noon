@@ -17,7 +17,9 @@ The app caches that result at connection until Rescan.
 
 The observation check now has a shared two-second deadline, retaining the output
 limit and owned-process-group cleanup. Composer and saved-draft managed fallback
-launches refresh discovery before choosing hooks. Explicit observation-off/custom
+launches refresh discovery before choosing hooks. The selected integration is frozen
+per pending launch ID through local timeouts, then cleared on a confirmed result;
+a retry cannot change a launch already admitted by the runtime. Explicit observation-off/custom
 launches stay unobserved. No hook definitions, trust records, permissions, session
 identities or running processes are changed. Existing terminal-only tasks cannot
 acquire hooks while running; the updated build's new tasks use this repair.
@@ -40,7 +42,7 @@ Commands run in this worktree; logs under `build/CodexMapActivity/`:
 | `swift test --package-path Core --filter 'supportedAgentsGetTheirLaunchModes|ArchitectureOverlayTests|ActivityTests|SessionActivityPresentation'` | Exit 0; 29 pass; `core-tests.log` |
 | `cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings` | Exit 0; `clippy.log` |
 | `cargo fmt --manifest-path Runtime/Cargo.toml -- --check` | Exit 0; `fmt.log` |
-| Private Debug `xcodebuild` | Pending; `app-build.log` |
+| Private Debug `xcodebuild` | Initial build and deep/strict/all-architectures codesign exit 0; final Swift retry repair rebuild pending; `app-build.log`, `codesign.log` |
 
 The first Rust run retained an old assertion that a hanging probe took less than
 two seconds; it failed at the new two-second deadline. Its assertion now allows
