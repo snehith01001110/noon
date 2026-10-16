@@ -73,6 +73,14 @@ Local `main` contains:
   as small boxes instead of a list. Core 269, Debug build; review found a
   stuck zoom on Back before the inside arrived, fixed, PASS
   (`build/ZoomDrill/`). Visual check pending.
+- **More on hover on the map:** pointing at a system lights its connections
+  and outlines their other ends (others fade); resting on a connection shows
+  a card with its ends, kind, members and evidence; resting on an agent's
+  token shows its card (state, task, last activity, changes, files shared
+  with another agent) with Open Task and Show Changes; a badge's tooltip
+  names shared files. Core 273, map harness, Debug build, off-screen
+  hit-test probe 7/7; review found parked tokens taking an agent's card,
+  fixed, PASS (`build/MapHover/`). Visual check pending.
 
 **Documentation audit (October 16):** corrected stale ISO vendoring and test
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
@@ -135,6 +143,11 @@ Not release blockers unless the user says otherwise.
   workspace. A late "lost" message from an old supervisor isn't tagged by
   generation. An ended task's old output reflows at a new width; only a
   resumed agent redraws.
+- **Map hover:** a connection's card stays where the pointer was when it
+  appeared; a card under the canvas controls still lights up; leaving an
+  agent's card onto a token it covered may hide it until the token is
+  entered again; hovering doesn't work with the keyboard (selection shows
+  the same connections).
 - **Map zoom:** cards and edges of the new scene appear at once (no fade),
   and an inside that takes over 3 s to lay out jumps to fit when it arrives.
   Breadcrumb jumps glide to fit without the box handoff.
