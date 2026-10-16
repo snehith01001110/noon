@@ -94,9 +94,10 @@ must stay; the scope of what cleanup *removes* must grow.
 ## 4. Tickets
 
 Each ticket is one bounded change with one fresh light review (AGENTS.md
-release-first rules). Suggested model tag: **Claude Fable 5.1 / high**, the
-user's current selection (switched October 16), for implementation and
-review. Order matters: CL1 is the mechanism everything else uses.
+release-first rules). Model tag: **Claude Opus 5.5 / high** for
+implementation and review (the user switched to it and asked to implement on
+October 16; Fable 5.1 / high was the earlier suggestion). Order matters: CL1
+is the mechanism everything else uses.
 
 ### CL0 — sweep the leaked `/tmp` folders and crash-safe temporaries
 

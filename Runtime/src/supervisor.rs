@@ -98,7 +98,7 @@ impl Drop for OwnedChild {
         if reap_undeliverable(self.pid, &self.terminal, &self.state).is_err() {
             // Error reporting can itself block on the undeliverable stdout.
             // Release every descriptor even when the control pipe stays open.
-            std::process::exit(1);
+            crate::private_tmp::exit(1);
         }
     }
 }
@@ -400,7 +400,7 @@ fn run_owned() -> Result<()> {
             // Delivery is impossible and bounded exact-child cleanup failed.
             // Exit this supervisor to release all PTY descriptors, including
             // reader/writer threads blocked behind undeliverable queues.
-            std::process::exit(1);
+            crate::private_tmp::exit(1);
         }
     });
     let (output_tx, output_rx) = mpsc::sync_channel(64);
