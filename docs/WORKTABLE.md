@@ -26,6 +26,21 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, the "working" animation is easier to see: integrated.**
+  - **The user's report:** the pulse on an agent's token wasn't clear enough,
+    especially on a smaller screen.
+  - **What changed:** the dot's pulse is a stronger disc and ring on a 1.5 s
+    loop, drawn at least 7 pt wide so it survives a zoomed-out map. A working
+    map token also gets a steady glow and an outline that grows from its edge
+    and fades. Reduce Motion keeps still rings. Layout and hit targets are
+    unchanged.
+  - **Model check:** Sonnet 5.5 / high, the user's selection; no tag.
+  - **Checks:** the Debug build. One fresh light review: FAIL with 1 major (the
+    numbered disc's larger pulse pushed its rings off the disc), repaired by
+    drawing the pulse in a background and confirmed by diff and build. The
+    shadow now applies only while working.
+  - **User-owned (pending):** seeing it on screen, at a small window and
+    zoomed out; the pulse behind names in lists and headers.
 - **October 16, a new task's terminal says it is starting: integrated.**
   - **The user's report:** right after sending a task, the terminal was a blank
     box that looked hung.

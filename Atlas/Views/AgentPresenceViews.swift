@@ -230,7 +230,7 @@ struct AgentTokenView: View {
             .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
             // Working: a steady glow and an outline that grows from the edge and fades.
             .background { if session.isWorking { WorkingCapsulePulse(color: color) } }
-            .shadow(color: session.isWorking ? color.opacity(0.6) : .clear, radius: 5)
+            .shadow(color: session.isWorking ? color.opacity(0.6) : .clear, radius: session.isWorking ? 5 : 0)
             .contentShape(Capsule())
         }
     }
@@ -252,7 +252,6 @@ struct AgentNumberDisc: View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
         let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
         ZStack {
-            if working { WorkingPulse(color: color, size: max(ArchitectureTokenPlacement.disc * scale, WorkingPulse.minimumSize * 2), reach: 1.8) }
             Circle().fill(hollow ? AtlasTheme.background : color)
             // Inside the separating ring drawn over the edge.
             if hollow { Circle().inset(by: 1.5 * scale).strokeBorder(color, lineWidth: 2 * scale) }
@@ -263,6 +262,10 @@ struct AgentNumberDisc: View {
         }
         .overlay(Circle().strokeBorder(selected ? AtlasTheme.blue : AtlasTheme.background, lineWidth: (selected ? 2 : 1.5) * scale))
         .frame(width: ArchitectureTokenPlacement.disc * scale, height: ArchitectureTokenPlacement.disc * scale)
+        // Behind, outside the rings and the layout, however small the disc is drawn.
+        .background {
+            if working { WorkingPulse(color: color, size: max(ArchitectureTokenPlacement.disc * scale, WorkingPulse.minimumSize * 2), reach: 1.8) }
+        }
         .contentShape(Circle())
     }
 }

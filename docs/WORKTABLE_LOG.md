@@ -813,3 +813,4 @@ Release follow-up: one real live-session/restart check passed against the exact 
   runtime 57, integration, Core 257, harnesses, Debug build.
 - 2026-10-16 — iso-code dependency: assessed the vendored copy against ~/Documents/ISO (copy is ahead; all changes generic), recommended pinned-commit dependency with ISO as source of truth, and split it into backlog tasks IS1–IS5 (docs/ISO_DEPENDENCY_PLAN.md). Documentation only.
 - 2026-10-16 — terminal starting notice: a spinner "Starting <agent>…" over an empty live terminal until the first visible text (TerminalHostView/TerminalPresentation.hasContent). Terminal 30, Debug build, one light review PASS. Visual acceptance pending.
+- 2026-10-16 — working animation: stronger pulse (disc + ring, 1.5 s, 7 pt floor), token capsule glow and outline pulse. Debug build; one light review (1 major repaired). Visual acceptance pending.
