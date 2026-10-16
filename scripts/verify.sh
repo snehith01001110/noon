@@ -11,7 +11,6 @@ python3 scripts/check_architecture_oracles.py
 cargo fmt --manifest-path Runtime/Cargo.toml --check
 cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings
 cargo test --locked --manifest-path Runtime/Cargo.toml
-cargo test --locked --manifest-path Runtime/vendor/iso-code/Cargo.toml
 cargo build --locked --manifest-path Runtime/Cargo.toml
 python3 scripts/test_runtime.py
 python3 scripts/test_terminal_shutdown.py

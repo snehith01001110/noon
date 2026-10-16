@@ -1714,7 +1714,7 @@ mod tests {
                 OwnerIntent::capture(&session_id, &project_id, &data, &root, repository.common())
                     .unwrap();
             let common = repository.locked().unwrap();
-            iso_code::Manager::create_atlas(intent.clone()).unwrap();
+            iso_code::Manager::create_owned(intent.clone()).unwrap();
             drop(common);
             let worktree = Worktree::capture(
                 &repository,

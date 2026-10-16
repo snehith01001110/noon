@@ -45,7 +45,7 @@ texts are printed once, with every component that uses them.
 | hashlink | 0.12.2 | MIT OR Apache-2.0 |
 | iana-time-zone | 0.1.65 | MIT OR Apache-2.0 |
 | indexmap | 2.14.2 | Apache-2.0 OR MIT |
-| iso-code | 0.1.1 | MIT OR Apache-2.0 |
+| iso-code | 0.2.0 | MIT OR Apache-2.0 |
 | itoa | 1.0.18 | MIT OR Apache-2.0 |
 | jwalk | 0.8.1 | MIT |
 | libc | 0.2.189 | MIT OR Apache-2.0 |
@@ -3051,7 +3051,7 @@ limitations under the License.
 
 ### LICENSE-APACHE
 
-Used by: iso-code 0.1.1.
+Used by: iso-code 0.2.0.
 
 ```text
 Apache License
@@ -5633,7 +5633,7 @@ DEALINGS IN THE SOFTWARE.
 
 ### LICENSE-MIT
 
-Used by: iso-code 0.1.1.
+Used by: iso-code 0.2.0.
 
 ```text
 MIT License

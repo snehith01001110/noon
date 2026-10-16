@@ -14,7 +14,7 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10.9"
 uuid = { version = "1", features = ["v4"] }
-iso-code = { path = "vendor/iso-code" }
+iso-code = { git = "https://github.com/snehith01001110/ISO-Framework.git", rev = "f93cdd16939094baab5fb91669ce5744b4adc26d", default-features = false }
 tempfile = "3"
 tree-sitter = "=0.26.3"
 tree-sitter-javascript = "=0.25.0"
@@ -31,7 +31,7 @@ semver = "=1.0.28"
 yaml-rust2 = { version = "=0.13.0", default-features = false }
 
 [workspace]
-members = [".", "vendor/iso-code"]
+members = ["."]
 default-members = ["."]
 
 # Avoid malformed proc-macro dylibs from LLVM debug stripping with Xcode 27.

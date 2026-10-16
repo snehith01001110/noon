@@ -10,7 +10,7 @@ Canonical path equality alone does not establish the previously registered repos
 
 ## Supported source and boundary
 
-Runtime/vendor/iso-code is the maintained in-repository library. Its upstream0.1.1 commit and historical local/Atlas patches remain provenance, not a regeneration prescription for newly maintained source. Preserve licenses and tests. Atlas calls the library through a narrow restricted profile; general setup, ports, attach, deletion and GC remain unavailable through protocol. No external process or fixture needs to run repository setup to discover structure.
+Atlas depends on the `iso-code` crate from the ISO repository, pinned to one commit (see [ISO.md](ISO.md)); ISO is the source of truth and its history records the changes Atlas once vendored. Preserve licenses and tests. Atlas calls the library through a narrow restricted profile; general setup, ports, attach, deletion and GC remain unavailable through protocol. No external process or fixture needs to run repository setup to discover structure.
 
 Atlas owns durable Session ID, registered Project ID/canonical Git common directory, private data directory, exact branch/path, requested scope, immutable creation baseline, provider permissions, supervisor/PTY, stop/archive/history and user-visible lifecycle. ISO owns worktree creation/state/locking and subsequent reviewed exact-worktree operations. Git owns actual linked-worktree registration/refs. These sources must agree; metadata by itself never grants deletion authority. ISO's current creator worker PID and independent UUID remain historical diagnostics, not equivalent to Atlas Session identity.
 

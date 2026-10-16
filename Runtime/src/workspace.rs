@@ -112,7 +112,7 @@ pub fn create() -> Result<()> {
         bail!("Atlas owner intent contradicts frozen repository/session identity");
     }
     identity.validate()?;
-    let (handle, _) = iso_code::Manager::create_atlas(owner)?;
+    let (handle, _) = iso_code::Manager::create_owned(owner)?;
     identity.validate()?;
     let worktree = crate::repository_identity::Worktree::capture(
         &identity,
