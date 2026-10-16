@@ -437,6 +437,16 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: integrationPreflightAvailable) }
         }
     }
+    /// Waits up to `seconds` for the runtime process to exit; true once it has.
+    /// A closed connection only means termination was requested.
+    public func waitForExit(seconds: TimeInterval) async -> Bool {
+        let deadline = Date().addingTimeInterval(seconds)
+        while process.isRunning {
+            if Date() >= deadline { return false }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+        return true
+    }
     /// Whether the connection is still open. A closed one's process has been
     /// terminated or has exited.
     public func isConnected() async -> Bool {

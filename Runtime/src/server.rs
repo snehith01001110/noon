@@ -270,7 +270,12 @@ impl Server {
                 // With no Atlas workspace left in the repository, Atlas's own
                 // folder and lock leave its .git too (CL3). Best effort.
                 if let Some(repository) = repository {
-                    let _ = crate::workspace_cleanup_journal::forget_repository(&repository, None);
+                    if !crate::workspace_cleanup_journal::cleanup_unfinished(&self.db.0, id)
+                        .unwrap_or(true)
+                    {
+                        let _ =
+                            crate::workspace_cleanup_journal::forget_repository(&repository, None);
+                    }
                 }
                 Ok(json!({}))
             }

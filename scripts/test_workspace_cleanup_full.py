@@ -206,6 +206,22 @@ class FullCleanupTests(unittest.TestCase):
         self.assertEqual(set(pending),{gone['id'],old['id']});self.assertTrue(pending[gone['id']]['folder_missing'])
         before=self.bookkeeping();self.assertFalse(self.client.call('atlas.erase',{})['erased']);self.assertEqual(self.bookkeeping(),before)
 
+    def test_an_interrupted_cleanup_keeps_atlas_in_git_until_it_finishes_even_without_its_lock(self):
+        first=self.ended();second=self.ended()
+        _,r1=self.request_for(first);_,r2=self.request_for(second)
+        self.client.call('project.remove',{'id':self.project})
+        os.chmod(self.iso,0o500)
+        try:self.assertTrue(self.call_commit(r1,error=True))
+        finally:os.chmod(self.iso,0o700)
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':first['id']})['kind'],'finishing')
+        # A sibling's last cleanup keeps Atlas's folder and lock while one is unfinished.
+        self.assertEqual(self.call_commit(r2)['kind'],'removed')
+        self.assertEqual(sorted(self.bookkeeping()),['atlas-iso','atlas-operation.lock'])
+        # Even if the lock disappears, the retry recreates it and finishes.
+        (self.repo/'.git/atlas-operation.lock').unlink()
+        answer=self.call_commit(r1);self.assertEqual(answer['kind'],'removed');self.assertTrue(answer['branch_deleted'])
+        self.assertEqual(self.bookkeeping(),[]);self.assertEqual(self.git('branch','--list','atlas/*'),'')
+
     def bookkeeping(self):
         return [p.name for p in (self.repo/'.git').iterdir() if p.name.startswith('atlas-')]
 

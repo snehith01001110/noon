@@ -303,3 +303,15 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
     #expect(unmeasured.unknownSizes == 1 && unmeasured.sizeText.hasPrefix("at least"))
     #expect(WorkspaceCleanupFormat.size(10) == "under 1 KB" && !WorkspaceCleanupFormat.size(1_700_000_000).isEmpty)
 }
+
+@Test func removalOffersNameTheIgnoredFilesTheyDelete() throws {
+    var fields = cleanupFields()
+    fields["disposable"] = .array([
+        .object(["path": .string(".env"), "bytes": .number(100), "entries": .number(0), "kind": .string("ignored")]),
+        .object(["path": .string("build"), "bytes": .number(2_000_000), "entries": .number(9), "kind": .string("ignored")])])
+    fields["disposable_omitted"] = .number(2)
+    let preview = try WorkspaceCleanupPreview(response: .object(fields), sessionID: cleanupA, targetRef: cleanupTarget)
+    let text = try #require(WorkspaceCleanupFormat.ignoredList([preview], limit: 1))
+    #expect(text.hasPrefix("build (") && text.hasSuffix("and 3 more"))
+    #expect(WorkspaceCleanupFormat.ignoredList([try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)]) == nil)
+}

@@ -1024,7 +1024,9 @@ pub fn commit(
             }
             Recorded::Forgetting => {
                 drop(read);
-                let common = StateLock::acquire_present_checked(
+                // Creates the lock if a later cleanup removed it with Atlas's
+                // folder; the forget steps tolerate a missing atlas-iso.
+                let common = StateLock::acquire_existing_checked(
                     &repository.common().join("atlas-operation.lock"),
                     2000,
                     || {
@@ -1351,7 +1353,9 @@ fn forget_and_complete(
     )?;
     // A removed project's last cleanup also takes Atlas's folder and lock out
     // of the repository's .git once no Atlas workspace is registered there.
-    if text(conn, &format!("removed_project:{}", expected.project_id))?.is_some() {
+    if text(conn, &format!("removed_project:{}", expected.project_id))?.is_some()
+        && !cleanup_unfinished(conn, &expected.project_id)?
+    {
         let _ = forget_repository(repository, Some(common));
     }
     let message = match &branch_retained {
@@ -1362,6 +1366,26 @@ fn forget_and_complete(
         json!({"version":1,"session_id":expected.id,"kind":"removed","removed_file_bytes":removed_file_bytes,
         "branch_deleted":branch_retained.is_none(),"mutation_performed":true,"message":message}),
     )
+}
+
+/// Whether a task of this project has a cleanup that hasn't completed: its
+/// journal and lock must stay until it is retried (CL3 review).
+pub(crate) fn cleanup_unfinished(conn: &Connection, project_id: &str) -> Result<bool> {
+    let mut statement = conn.prepare(
+        "SELECT m.value FROM metadata m JOIN sessions s ON m.key = 'workspace_cleanup:' || s.id \
+         WHERE s.project_id = ?1",
+    )?;
+    let rows = statement.query_map([project_id], |r| r.get::<_, String>(0))?;
+    for raw in rows {
+        let unfinished = match serde_json::from_str::<Journal>(&raw?) {
+            Ok(journal) => !matches!(journal.phase, Phase::Completed { .. }),
+            Err(_) => true,
+        };
+        if unfinished {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// CL3: once no Atlas workspace is registered in a repository (by any Atlas),

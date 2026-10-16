@@ -324,7 +324,7 @@ struct WorkspaceCleanupView: View {
             Button("Delete Its Files", role: .destructive) { if let client = store.client { Task { await model.cleanAll([selected], client: client) } } }
             Button("Cancel", role: .cancel) { }
         } message: { selected in
-            Text("An earlier cleanup of this workspace stopped before deleting anything, so all of its files are still there:\n\(store.liveSessions.first { $0.id == selected.id }?.workspace ?? "")\n\nRetrying deletes them, including files Git ignores such as build output, if its work is still merged. There is no recovery copy.")
+            Text("An earlier cleanup of this workspace stopped before deleting anything, so all of its files are still there:\n\(store.liveSessions.first { $0.id == selected.id }?.workspace ?? "")\n\nRetrying deletes them" + (retriesFullTrace(selected) ? ", including files Git ignores such as build output," : "") + " if its work is still merged. There is no recovery copy.")
         }
         .alert("Delete task history?", isPresented: Binding(get: { historyDeletion != nil }, set: { if !$0 { historyDeletion = nil } }), presenting: historyDeletion) { ids in
             Button("Delete History", role: .destructive) { if let client = store.client { Task { await model.deleteHistory(ids, client: client) } } }
@@ -485,6 +485,13 @@ struct WorkspaceCleanupView: View {
         DisclosureGroup("Technical details") {
             Text(preview.message).font(.caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
         }.font(.caption).foregroundStyle(AtlasTheme.muted)
+    }
+
+    /// Whether an interrupted request was a full-trace (version 2) cleanup;
+    /// an older version 1 request refuses ignored files instead.
+    private func retriesFullTrace(_ item: WorkspaceCleanupItem) -> Bool {
+        if case .requested(let request, _) = item.state { return request["version"] == .number(2) }
+        return true
     }
 
     private func targetSource(_ source: String) -> String {

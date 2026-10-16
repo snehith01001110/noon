@@ -708,18 +708,25 @@ final class AtlasStore: ObservableObject {
             }
             var clean = false
             if !ready.isEmpty {
-                let bytes = ready.reduce(UInt64(0)) { $0 + ($1.workspaceBytes ?? 0) }
+                let summary = WorkspaceCleanupSummary(ready.map { WorkspaceCleanupItem(id: $0.sessionID, state: .ready($0)) })
                 let kept = finished.count - ready.count
                 let alert = NSAlert()
                 alert.messageText = "Also clean up \(ready.count) finished workspace\(ready.count == 1 ? "" : "s")?"
-                alert.informativeText = "Their work is merged, so deleting them frees \(WorkspaceCleanupFormat.size(bytes)), including ignored files such as build output and their merged branches. There is no recovery copy; task history is kept. Close editors and terminals using them first."
+                alert.informativeText = "Their work is merged, so deleting them frees \(summary.sizeText) and deletes their merged branches."
+                    + (WorkspaceCleanupFormat.ignoredList(ready).map { " Files Git ignores are deleted too: \($0)." } ?? "")
+                    + " There is no recovery copy; task history is kept."
                     + (kept > 0 ? " \(kept) other workspace\(kept == 1 ? " is" : "s are") kept because of unmerged or uncommitted work; see File → Workspace Cleanup." : "")
-                alert.addButton(withTitle: "Clean Up and Remove")
+                // The safe choice is the default; cleaning needs the acknowledgement.
                 alert.addButton(withTitle: "Remove Only")
+                let cleanButton = alert.addButton(withTitle: "Clean Up and Remove")
+                cleanButton.hasDestructiveAction = true
                 alert.addButton(withTitle: "Cancel")
+                let acknowledgement = AlertAcknowledgement(enabling: cleanButton,
+                    title: "Editors and terminals using these workspaces are closed")
+                alert.accessoryView = acknowledgement.view
                 switch alert.runModal() {
-                case .alertFirstButtonReturn: clean = true
-                case .alertSecondButtonReturn: clean = false
+                case .alertFirstButtonReturn: clean = false
+                case .alertSecondButtonReturn: clean = acknowledgement.checked
                 default: return
                 }
             }
@@ -806,14 +813,15 @@ final class AtlasStore: ObservableObject {
             if eligible, let preview {
                 let alert = NSAlert()
                 alert.messageText = "Remove this task?"
-                alert.informativeText = "“\(session.title)” will disappear from your task list; its history is kept. Its work is merged, so its workspace can go too: that also deletes ignored files such as build output and its merged branch. Close editors and terminals using it first."
-                alert.showsSuppressionButton = true
-                alert.suppressionButton?.title = "Also delete its workspace" + (preview.workspaceBytes.map { " (\(WorkspaceCleanupFormat.size($0)))" } ?? "")
-                alert.suppressionButton?.state = .off
+                alert.informativeText = "“\(session.title)” will disappear from your task list; its history is kept. Its work is merged, so its workspace can go too, with its merged branch."
+                    + (WorkspaceCleanupFormat.ignoredList([preview]).map { " Files Git ignores would be deleted too: \($0)." } ?? "")
+                    + " There is no recovery copy."
                 alert.addButton(withTitle: "Remove")
                 alert.addButton(withTitle: "Cancel")
+                let choice = AlertWorkspaceChoice(size: preview.workspaceBytes)
+                alert.accessoryView = choice.view
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
-                deleteWorkspace = alert.suppressionButton?.state == .on
+                deleteWorkspace = choice.deleteWorkspace
             } else if (self.integratedTargets[session.id] ?? []).isEmpty {
                 // A removed task can't be reopened in Atlas; a merged one has nothing left to lose.
                 let alert = NSAlert()
@@ -876,7 +884,7 @@ final class AtlasStore: ObservableObject {
         let client = self.client
         await shutdown()
         // The runtime owns the database; never delete it under a live process.
-        if let client, await client.isConnected() {
+        if let client, !(await client.waitForExit(seconds: 10)) {
             erasing = false
             let alert = NSAlert()
             alert.messageText = "Atlas couldn’t stop its background process"
@@ -910,5 +918,52 @@ final class AtlasStore: ObservableObject {
         if let url = Bundle.main.url(forResource: name, withExtension: "md") {
             NSWorkspace.shared.open(url)
         }
+    }
+}
+
+
+/// A checkbox in an alert that must be ticked before a destructive button
+/// works: "Editors and terminals … are closed" (R1 boundary A).
+@MainActor
+final class AlertAcknowledgement: NSObject {
+    let view: NSButton
+    private weak var button: NSButton?
+    var checked: Bool { view.state == .on }
+
+    init(enabling button: NSButton, title: String) {
+        view = NSButton(checkboxWithTitle: title, target: nil, action: nil)
+        self.button = button
+        super.init()
+        view.target = self; view.action = #selector(changed)
+        view.sizeToFit()
+        button.isEnabled = false
+    }
+    @objc private func changed() { button?.isEnabled = checked }
+}
+
+/// Removing a merged task: whether its workspace goes too. Deleting it needs
+/// both boxes ticked; otherwise the task is only removed.
+@MainActor
+final class AlertWorkspaceChoice: NSObject {
+    let view: NSStackView
+    private let delete: NSButton
+    private let closed: NSButton
+    var deleteWorkspace: Bool { delete.state == .on && closed.state == .on }
+
+    init(size: UInt64?) {
+        delete = NSButton(checkboxWithTitle: "Also delete its workspace" + (size.map { " (\(WorkspaceCleanupFormat.size($0)))" } ?? ""),
+                          target: nil, action: nil)
+        closed = NSButton(checkboxWithTitle: "Editors and terminals using it are closed", target: nil, action: nil)
+        view = NSStackView(views: [delete, closed])
+        view.orientation = .vertical; view.alignment = .leading; view.spacing = 6
+        super.init()
+        closed.isEnabled = false
+        delete.target = self; delete.action = #selector(changed)
+        // An alert's accessory view keeps the frame it is given.
+        view.frame = NSRect(origin: .zero, size: view.fittingSize)
+    }
+    @objc private func changed() {
+        closed.isEnabled = delete.state == .on
+        if delete.state == .off { closed.state = .off }
     }
 }
