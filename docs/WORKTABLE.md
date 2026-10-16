@@ -26,6 +26,37 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, Codex map token activity: repaired and reviewed; integrated.**
+  - **User report:** Codex's token neither moves nor glows during tasks;
+    Claude Code's does. The running Codex tasks' read-only metadata showed
+    `codex_terminal`, with no agent activity state. No transcript was read.
+  - **Reproduced:** three successful 200 ms startup probes exceed the old
+    450 ms shared budget, selecting the terminal fallback that the app caches.
+    Historical startup timing is unknown; installed Codex 0.162.1 supports hooks.
+  - **Changed:** a bounded two-second hooks check; managed terminal fallback
+    is rechecked at submission in both launch paths. The selected integration
+    stays fixed through pending-launch retries. A changed observation-off/custom
+    choice is rejected while a prior launch is pending, preserving explicit intent.
+    Existing running tasks and
+    explicit unobserved/custom launches are preserved; hook trust stays normal.
+  - **Source:** `ca1a7f6`, retry repairs `ba0d438` and `38bd112`;
+    reviewed and integrated into local main by fast-forward.
+    Standing campaign GPT-6.1 Sol / High override applies; parent selection
+    unverified. Fresh GPT-6.1 Sol / High reviewer requested with no inherited chat.
+  - **Checks:** Rust Codex 21; Python Codex 16 pass + one absent archive skip;
+    installed Codex local-model hook/trust/working/read/review check; Core 29
+    plus five final launch/choice checks (including the observation-off repair);
+    Clippy, fmt; private Debug build
+    and deep/strict signature verification. See [handoff](CODEX_MAP_ACTIVITY_HANDOFF.md)
+    and `build/CodexMapActivity/` for exact commands and retained limitations.
+  - **Review:** fresh independent GPT-6.1 Sol / High PASS at `38bd112`.
+    One P2 (observation-off retry silently retaining hooks) repaired and confirmed;
+    initial finding and final PASS retained in `build/CodexMapActivity/review.md`.
+    No app launch, production interruption, push or publication.
+  - **User-owned (pending):** in the updated build, start a new Codex task,
+    trust Atlas's hooks if Codex asks, and check the pulse and file movement.
+    Existing terminal-only tasks cannot acquire hooks while running.
+    The release candidate must be rebuilt for the runtime change.
 - **October 16, background subagents keep a task Working: integrated.**
   - **The user's report:** when an agent starts a subagent that works in the
     background, Atlas said "Response finished" while the subagent still ran.

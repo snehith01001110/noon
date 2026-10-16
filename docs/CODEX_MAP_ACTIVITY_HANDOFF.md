@@ -43,7 +43,7 @@ Commands run in this worktree; logs under `build/CodexMapActivity/`:
 | `python3 scripts/check_codex_hooks_installed.py` | Exit 0; actual Codex 0.162.1, private CODEX_HOME, local stand-in model: trust persists, every hook arrives, ready/working/tool/read/review journal sequence passes; `installed-codex.log` |
 | `swift test --package-path Core --filter 'supportedAgentsGetTheirLaunchModes|ArchitectureOverlayTests|ActivityTests|SessionActivityPresentation'` | Exit 0; 29 pass; `core-tests.log` |
 | `swift test --package-path Core --filter 'aSlowLaunch|launchesReject'` | Exit 0; three slow/duplicate launch transport checks pass; `launch-transport-tests.log` |
-| `swift test --package-path Core --filter 'pendingLaunchKeeps|supportedAgentsGetTheirLaunchModes|aSlowLaunch|launchesReject'` | Pending final repair check; `launch-repair-tests.log` |
+| `swift test --package-path Core --filter 'pendingLaunchKeeps|supportedAgentsGetTheirLaunchModes|aSlowLaunch|launchesReject'` | Exit 0; five pass including observation-off and pending launch retries; `launch-repair-tests.log` |
 | `cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings` | Exit 0; `clippy.log` |
 | `cargo fmt --manifest-path Runtime/Cargo.toml -- --check` | Exit 0; `fmt.log` |
 | Private Debug `xcodebuild` | Exit 0, including the final Swift retry repair; deep/strict/all-architectures codesign exit 0; `app-build.log`, `codesign.log` |
@@ -61,6 +61,10 @@ frozen hooks. Repaired by retaining requested/selected modes together and reject
 changed intent with a `pending` failure (which preserves the frozen attempt).
 `AgentLaunchAttempt` has a regression for observation-off, provider changes,
 automatic upgrades and attempts to add hooks to an admitted terminal launch.
-Targeted repair re-review pending. User visual acceptance of the pulse and token movement remains
+Fresh independent source review and targeted repair re-review **PASS** at
+`38bd112`, with original finding preserved in `build/CodexMapActivity/review.md`.
+Final build/signature checks pass. Integrated into local main by fast-forward;
+documentation-only completion updates reuse these source/artifact checks.
+User visual acceptance of the pulse and token movement remains
 pending. No app launch, GUI automation, paid provider task, production interruption,
 push or publication. Release candidate needs rebuilding for the changed runtime.
