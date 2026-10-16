@@ -57,10 +57,11 @@ model.
   collapsed projects).
 - **Named capsules along a system's top edge (October 16 revision):** every
   agent keeps its name and color instead of becoming a numbered disc or `+N`.
-  They share the width, wrapping into rows above the system when necessary;
-  the bottom row rises 13 pt above the border, clear of its title and chevron.
-  Agent-number order stays stable as activity changes. File details show only
-  in capsules at least 180 pt wide, leaving narrower ones for the name/state.
+  They share one row's width; the row rises 13 pt above the border, clear of
+  its title and chevron, and never higher, so it never covers the system,
+  edge label or project title above. Agent-number order stays stable as
+  activity changes. File details show only in capsules at least 180 pt wide,
+  names in capsules at least 56 pt wide; narrower ones show the colored dot.
   [Revision handoff](AGENT_TOKEN_LABELS_HANDOFF.md).
 - **Interaction:** tap opens the task, drag pans, and the context menu has
   Open Task, Show Changes and Rename Agent…. VoiceOver reads name, state and
@@ -94,7 +95,7 @@ model.
 
 **Changes from the plan:**
 - Tokens use the top-edge strip instead of stacks down the card's side; the
-  October 16 revision wraps crowded strips above their host.
+  October 16 revision splits a crowded strip's width.
 - The file shows while the task runs, instead of for 8 s.
 - The card badge stays where it was.
 - T6 and T7 shared one commit and review.

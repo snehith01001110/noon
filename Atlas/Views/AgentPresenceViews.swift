@@ -209,7 +209,7 @@ struct AgentTokenView: View {
         let glyph = agentStateGlyph(session)
         HStack(spacing: 5 * scale) {
             AgentDot(slot: identity?.slot, size: 8 * scale, working: session.isWorking)
-            if scale >= 0.45 {
+            if scale >= 0.45, width >= ArchitectureTokenPlacement.nameWidth {
                 Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                     .lineLimit(1).layoutPriority(1)
                 // In wider capsules, show the last file too; muted once no longer live.

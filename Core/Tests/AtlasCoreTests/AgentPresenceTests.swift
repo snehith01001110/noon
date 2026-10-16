@@ -70,33 +70,60 @@ private let card = GraphRect(origin: GraphPoint(x: 100, y: 200), size: GraphSize
     #expect(Placement.place(tokens.reversed(), hosts: hosts) == result, "input order never matters")
 }
 
-@Test func crowdedSystemsWrapWithoutHidingAgents() throws {
-    // Narrow ports previously hid four of these agents behind +N.
+@Test func crowdedSystemsKeepOneRowOnTheirEdge() throws {
+    // Narrow ports previously hid four of these agents behind +N; rows stacked above
+    // them then covered the system above, edge labels or the project title.
     let port = GraphRect(origin: GraphPoint(x: 0, y: 0), size: GraphSize(width: 160, height: 40))
     let tokens = (1...6).map { Placement.Token(sessionID: "s\($0)", slot: $0, host: "p|port") }
     let result = Placement.place(tokens, hosts: ["p|port": .init(rect: port, kind: .system)])
     #expect(result.tokens.count == 6, "every task has a visible token and its own click target")
     for (index, token) in tokens.enumerated() {
         let placed = try #require(result.tokens[token.sessionID])
-        #expect(placed.rect.minX == 10 && placed.rect.maxX == 150)
+        #expect(placed.rect.minY == port.minY - Placement.rise, "one row, never higher")
         #expect(placed.rect.size.width >= Placement.minimumWidth)
-        #expect(placed.rect.maxY < port.minY + 10, "wrapped rows never cover the host's title or content")
         if index > 0 {
             let previous = try #require(result.tokens[tokens[index - 1].sessionID])
-            #expect(previous.rect.maxY + Placement.gap == placed.rect.minY)
+            #expect(previous.rect.maxX + Placement.gap == placed.rect.minX, "slot order, left to right")
         }
     }
+    let first = try #require(result.tokens["s1"]), last = try #require(result.tokens["s6"])
+    #expect(abs((first.rect.minX - port.minX) - (port.maxX - last.rect.maxX)) < 0.001, "an overfull row extends evenly")
     #expect(Placement.place(tokens.reversed(), hosts: ["p|port": .init(rect: port, kind: .system)]) == result)
 }
 
-@Test func wrappedRowsAndEqualSlotsHaveStableSeparateTargets() throws {
+@Test func tokensNeverRiseIntoTheGapAboveTheirSystem() {
+    for width in [160.0, 220, 280] {
+        let host = GraphRect(origin: GraphPoint(x: 0, y: 100), size: GraphSize(width: width, height: 60))
+        for count in 1...8 {
+            let tokens = (1...count).map { Placement.Token(sessionID: "s\($0)", slot: $0, host: "p|h") }
+            let frames = Placement.place(tokens, hosts: ["p|h": .init(rect: host, kind: .system)]).tokens.values.map(\.rect)
+            #expect(frames.count == count)
+            for (index, rect) in frames.enumerated() {
+                // Layers are 40 pt apart; the title row starts 10 pt inside the card.
+                #expect(rect.minY >= host.minY - Placement.rise && rect.maxY < host.minY + 10)
+                #expect(rect.size.width >= Placement.minimumWidth)
+                for other in frames.dropFirst(index + 1) { #expect(!rect.intersects(other)) }
+            }
+            // Within the system's own width whenever the narrowest tokens fit.
+            let fits = Double(count) * Placement.minimumWidth + Double(count - 1) * Placement.gap <= width - 2 * Placement.inset
+            if fits { #expect(frames.allSatisfy { $0.minX >= host.minX && $0.maxX <= host.maxX }) }
+        }
+    }
+    // Two agents on the smallest card still show their names.
+    let small = GraphRect(origin: GraphPoint(x: 0, y: 0), size: GraphSize(width: 220, height: 60))
+    let two = Placement.place([.init(sessionID: "a", slot: 1, host: "h"), .init(sessionID: "b", slot: 2, host: "h")],
+                              hosts: ["h": .init(rect: small, kind: .system)])
+    #expect(two.tokens.values.allSatisfy { $0.rect.size.width >= Placement.nameWidth })
+}
+
+@Test func equalSlotsHaveStableSeparateTargets() throws {
     let hosts: [String: Placement.Host] = ["p|card": .init(rect: card, kind: .system)]
     let tokens: [Placement.Token] = ["c", "b", "a"].map { .init(sessionID: $0, slot: 1, host: "p|card") }
     let result = Placement.place(tokens, hosts: hosts)
     let a = try #require(result.tokens["a"]), b = try #require(result.tokens["b"]), c = try #require(result.tokens["c"])
-    #expect(a.rect.minX < b.rect.minX && a.rect.minY == b.rect.minY, "session ID breaks a slot tie")
-    #expect(a.rect.maxY + Placement.gap == c.rect.minY && c.rect.size.width == card.size.width - 2 * Placement.inset)
-    #expect(c.rect.minY == card.minY - Placement.rise)
+    #expect(a.rect.minX < b.rect.minX && b.rect.minX < c.rect.minX, "session ID breaks a slot tie")
+    #expect(a.rect.minY == card.minY - Placement.rise && b.rect.minY == a.rect.minY && c.rect.minY == a.rect.minY)
+    #expect(a.rect.minX == card.minX + Placement.inset && c.rect.maxX == card.maxX - Placement.inset)
     #expect(Placement.place(tokens.reversed(), hosts: hosts) == result)
     let frames = result.tokens.values.map(\.rect)
     for (index, rect) in frames.enumerated() {
