@@ -650,9 +650,12 @@ extension ArchitectureProjection {
         guard let entity = entities[id] else { return nil }
         let context = sceneContext(request)
         let scope = scope(context)
-        // The same order as the entity's card previews (SM19).
+        // The same order as the entity's card previews (SM19). On an overview, the
+        // repository's card holds only what no other card shows (AM2).
         let boundary = boundaryChildren(scope: scope, owner: cardOwners(scope, cards: [id]), context: context)
-        let children = rank(insideMembers(id, scope).compactMap { entities[$0] }, of: id, boundary: boundary)
+        let layout = request.focus == nil && entity.kind == .repository ? overviewCards(scope) : nil
+        let members = layout?.repository == id ? layout?.members ?? [] : insideMembers(id, scope)
+        let children = rank(members.compactMap { entities[$0] }, of: id, boundary: boundary)
         let relations = publication.relations
             .filter { $0.family != .contains && ($0.source == id || $0.target == id) && relationInContext($0, context) }
             .map { summary($0, from: id) }

@@ -1150,8 +1150,9 @@ Entity fields:
     visible in the scene. Otherwise, when the scene draws the repository (its
     card on an overview, AM2, or its focus group) and the top of the owner's
     in-scope parent chain is the repository or one of that card's members, the
-    file is attributed to the repository. On the whole-repository overview every
-    file is attributed to a card.
+    file is attributed to the repository. On the whole-repository overview of a
+    publication with its folder groups (the structure map always has them unless
+    its budget drops them) every file is attributed to a card.
 - **`proof`:** the ordered declaration sites, `[{evidence_id, claim?}]`. At most
   64, unique by `evidence_id`, in proof order.
   - Required, non-empty, except for `repository` and `source_group`.
@@ -2134,11 +2135,16 @@ scene's `external_relations` and in the outline.
     marker on that system's card (§3.1).
 - **Loose folders (AM2):** an overview also draws, as cards, the
   `source_group`s that are the repository's direct children in the scene
-  (`contains` from the repository) when no system holds them and they aren't
-  peripheral (preview rank 5). Systems and loose folders are listed in `id`
-  order.
+  (`contains` from the repository) when no system holds them, they aren't
+  peripheral (preview rank 5) and they aren't thin. A folder is thin when an
+  `xcode` context's `.xcodeproj` lies directly in it and every folder left in it
+  is peripheral (a wrapper around an Xcode project whose target took its own
+  folder, as pixel-pane's `PixelPane/PixelPane.xcodeproj` beside
+  `PixelPane/PixelPane`), or when its `file_count` equals the sum of its
+  peripheral child folders' (zero: its packages took every file). Systems and
+  loose folders are listed in `id` order.
   - **The repository's card** comes last and holds what is left of the
-    repository's inside that can own files: peripheral folders, folders whose
+    repository's inside that can own files: peripheral and thin folders, folders whose
     package is outside the scope (their parent isn't a scope member), and any
     other parentless entity owning paths (an Xcode test target). It is drawn
     only when it holds something, it is never omitted past the card limit, and
@@ -2176,7 +2182,7 @@ scene's `external_relations` and in the outline.
   children and every other member with no scene parent, so its packages and
   services sit beside its loose folders. On an overview, the repository's card
   (AM2) holds only what no other card shows; the outline lists it last with
-  those members.
+  those members, and the inspector's "Contains" lists those members.
 
 ### Identifiers, paths and text
 

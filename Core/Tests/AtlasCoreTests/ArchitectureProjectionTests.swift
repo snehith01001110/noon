@@ -619,8 +619,11 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let web = try publication("solo-web.full")
     let webProjection = ArchitectureProjection(web)
     let repository = try #require(web.entities.first { $0.kind == .repository })
-    let details = try #require(webProjection.details(entity: repository.id, request: .initialOverview(web)))
+    let details = try #require(webProjection.details(entity: repository.id, request: ArchitectureSceneRequest(focus: repository.id)))
     #expect(details.children.map(\.name) == ["src/client", "src/shared", "test", "scripts", "worker", "solo-web", "Project files", ".github"])
+    // On the overview, the repository's card (AM2) holds only what no other card shows.
+    let onOverview = try #require(webProjection.details(entity: repository.id, request: .initialOverview(web)))
+    #expect(onOverview.children.map(\.name) == ["Project files", ".github"])
     // The basis line counts files.
     let source = try #require(python.entities.first { $0.name == "src/solo_python" })
     #expect(projection.basis(source) == "Folder · 20 source files")
@@ -654,6 +657,51 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(projection.enterTarget("test:app", request: ArchitectureSceneRequest()) == "test:g.app")
     #expect(projection.enterTarget("test:g.views", request: ArchitectureSceneRequest()) == "test:g.views")
     #expect(thin.enterTarget("test:app", request: ArchitectureSceneRequest()) == "test:app", "a one-card chain to a leaf stays")
+}
+
+@Test func aWrapperAroundAnXcodeProjectIsNoCardSoTheTargetStillOpensInside() throws {
+    // pixel-pane as the runtime publishes it: `PixelPane/PixelPane.xcodeproj`, the
+    // target's synchronized folder `PixelPane/PixelPane` (four folders), root files.
+    // The wrapper keeps the project bundle's files and no folder of its own.
+    let pixel = try publication("pixel-wrapper.full")
+    let runtime = ArchitectureProjection(pixel)
+    let overview = runtime.scene(.initialOverview(pixel))
+    #expect(overview.cards.map(\.kind) == [.application, .repository])
+    #expect(Set(overview.cards.last?.previews.map(\.name) ?? []) == ["Project files", "PixelPane"])
+    let pixelTarget = try #require(pixel.entities.first { $0.kind == .application })
+    #expect(runtime.openingFocus(.initialOverview(pixel)) == pixelTarget.id)
+    #expect(ArchitectureMapNavigation(runtime).stack.count == 2)
+    var homes = ArchitectureDrawnHomes(overview, projection: runtime, ownership: ArchitectureOwnershipIndex(pixel))
+    #expect(homes.node(of: Array("PixelPane/PixelPane.xcodeproj/project.pbxproj".utf8)) == overview.cards.last?.nodeID)
+    // The same rule from counts: a wrapper whose files all lie in a peripheral folder.
+    func counted(_ e: ArchitectureEntity, _ files: UInt64, sources: UInt64 = 0) -> ArchitectureEntity {
+        var e = e; e.fileCount = files; e.sourceFileCount = sources; return e
+    }
+    let target = entity("test:app", .application)
+    let entities = [
+        target,
+        counted(folder("test:g.wrapper", key: "dir:UGl4ZWxQYW5l"), 2, sources: 1),
+        counted(folder("test:g.bundle", key: "dir:UGl4ZWxQYW5lL1BpeGVsUGFuZS54Y29kZXByb2o"), 2, sources: 1),
+        counted(entity("test:g.app", .sourceGroup), 36, sources: 36),
+        counted(entity("test:g.views", .sourceGroup), 18, sources: 18),
+        counted(entity("test:g.models", .sourceGroup), 18, sources: 18),
+        counted(folder("test:g.root", key: "dir:Lg"), 1),
+    ]
+    let relations = [relation(.contains, "test:repo", "test:g.wrapper"), relation(.contains, "test:g.wrapper", "test:g.bundle"),
+                     relation(.contains, "test:app", "test:g.app"), relation(.contains, "test:g.app", "test:g.views"),
+                     relation(.contains, "test:g.app", "test:g.models"), relation(.contains, "test:repo", "test:g.root")]
+    let projection = synthetic(entities, relations)
+    #expect(projection.scene(ArchitectureSceneRequest()).cards.map(\.entityID) == ["test:app", "test:repo"])
+    #expect(projection.overviewCards(projection.scope(nil)).members == ["test:g.root", "test:g.wrapper"])
+    #expect(projection.openingFocus(ArchitectureSceneRequest()) == "test:g.app")
+    // A root-level project whose synchronized folder is nested: the wrapper holds no file.
+    let empty = synthetic([target, counted(folder("test:g.wrapper", key: "dir:UGl4ZWxQYW5l"), 0)] + entities.dropFirst(3),
+                          relations.filter { $0.target != "test:g.bundle" })
+    #expect(empty.openingFocus(ArchitectureSceneRequest()) == "test:g.app")
+    // Without counts (publications before SM19) a folder is never thin.
+    let old = synthetic([target, folder("test:g.wrapper", key: "dir:UGl4ZWxQYW5l"), entity("test:g.app", .sourceGroup)],
+                        [relation(.contains, "test:repo", "test:g.wrapper"), relation(.contains, "test:app", "test:g.app")])
+    #expect(old.scene(ArchitectureSceneRequest()).cards.map(\.entityID).contains("test:g.wrapper"))
 }
 
 @Test func theRepositoryInsideKeepsFoldersWhosePackageIsInAnotherContext() throws {

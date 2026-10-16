@@ -268,6 +268,9 @@ public struct ArchitectureProjection: Sendable {
     /// Source → targets of its `registers`, `serves` and `builds` relations, which
     /// rank first among a system's previews.
     let declared: [String: Set<String>]
+    /// The directories holding an Xcode project (`<dir>/<name>.xcodeproj`, from the
+    /// `xcode` contexts' inputs), raw paths (AM2).
+    let xcodeRoots: Set<[UInt8]>
 
     /// PROTOCOL "Selection rules for SM07".
     static let systemKinds: Set<ArchitectureEntityKind> = [.application, .library, .datastore, .channel, .externalEndpoint, .ingress]
@@ -295,6 +298,13 @@ public struct ArchitectureProjection: Sendable {
         self.occurrenceParent = occurrenceParent
         self.occurrenceContexts = occurrenceContexts
         self.contexts = Dictionary(publication.contexts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        self.xcodeRoots = Set(publication.contexts.filter { $0.kind == .xcode }.flatMap(\.inputs).compactMap { input in
+            // `<dir>/<name>.xcodeproj/project.pbxproj` → `<dir>`.
+            guard let file = try? ArchitectureText.decodePath(input, allowRoot: false) else { return nil }
+            let parts = file.split(separator: UInt8(ascii: "/"), omittingEmptySubsequences: false)
+            guard parts.count >= 3 else { return nil }
+            return Array(parts.dropLast(2).joined(separator: [UInt8(ascii: "/")]))
+        })
     }
 
     // MARK: Scope
@@ -460,8 +470,8 @@ public struct ArchitectureProjection: Sendable {
     }
 
     /// AM2: an overview's cards. The systems and every folder directly under the
-    /// repository that no system holds and that says what the code does (not
-    /// `isPeripheralGroup`), in canonical order; then, last, the repository's own card
+    /// repository that no system holds and that says what the code does (neither
+    /// `isPeripheralGroup` nor `isThin`), in canonical order; then, last, the repository's own card
     /// for what is left of its inside that holds files: peripheral folders, folders
     /// whose package is outside the scope, and anything else owning paths with no
     /// parent (an Xcode test target), when any is left. With no systems and nothing
@@ -473,7 +483,7 @@ public struct ArchitectureProjection: Sendable {
         let held = cardOwners(scope, cards: Set(systems).subtracting([repository]))
         let loose = (scope.children[repository] ?? []).filter { id in
             guard let e = entities[id], e.kind == .sourceGroup, held[id] == nil else { return false }
-            return !Self.isPeripheralGroup(e)
+            return !Self.isPeripheralGroup(e) && !isThin(e, scope: scope)
         }
         let drawn = (systems.filter { $0 != repository } + loose).sorted(by: SceneOrder.precedes)
         if drawn.isEmpty { return ([repository], repository, insideMembers(repository, scope)) }
@@ -483,6 +493,23 @@ public struct ArchitectureProjection: Sendable {
             return e.kind == .sourceGroup || !e.ownedPaths.isEmpty
         }
         return members.isEmpty ? (drawn, nil, []) : (drawn + [repository], repository, members)
+    }
+
+    /// A folder no card is worth (AM2): one that wraps an Xcode project (its
+    /// `.xcodeproj` lies directly in it and every folder left in it is peripheral:
+    /// the target took its own folder, as in `PixelPane/PixelPane.xcodeproj` beside
+    /// the target's `PixelPane/PixelPane`), or, from file counts (SM19), one whose files
+    /// all lie in peripheral folders inside it or that holds none (its packages took
+    /// everything).
+    func isThin(_ e: ArchitectureEntity, scope: Scope) -> Bool {
+        let children = (scope.children[e.id] ?? []).compactMap { entities[$0] }.filter { $0.kind == .sourceGroup }
+        let peripheral = children.filter(Self.isPeripheralGroup)
+        if peripheral.count == children.count, let key = e.legacyAreaKey, key.hasPrefix("dir:"),
+           let folder = try? ArchitectureText.decodePath(String(key.dropFirst(4)), allowRoot: false), xcodeRoots.contains(folder) {
+            return true
+        }
+        guard let files = e.fileCount else { return false }
+        return files == peripheral.reduce(UInt64(0)) { $0 + ($1.fileCount ?? 0) }
     }
 
     /// Whether the repository's card holds a scope member that no card above it holds:
