@@ -26,6 +26,59 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, terminals stay responsive with several agents: integrated.**
+  - **The user's report:** with four agents running, no terminal took typing,
+    though the rest of the app worked. They want several agents on different
+    projects at once.
+  - **The cause:** `atlas-runtime serve` sat at 99% CPU; 2,578 of 2,610
+    main-thread samples were in `append_output`, whose retention query
+    summed the session's whole retained history on every chunk (~18 ms at
+    Codex's 19,000 tiny chunks). Keystrokes share the control loop's queue,
+    so they waited behind those writes and the app's local timeouts gave up.
+  - **What changed:** retention keeps a running total per session in
+    memory (no schema change, so older builds still open the data); the
+    supervisor merges reads drained together (32 KiB, under the frame
+    limit); the server stores a task's output every 40 ms or 64 KiB, and
+    always before its next state change, a read of its output, and requests
+    that change or remove tasks; `session.output` pages carry up to 256 KiB
+    with a `more` flag. A runtime killed outright can lose up to 40 ms of a
+    task's output.
+  - **Model check:** Opus 5.5 / Fable 5.1 (session metadata); effort not
+    reported. No tag.
+  - **Checks:** Rust 368 + 1 (3 new: retention vs the old rule across
+    reopen and deletion; flat cost over 20,000 appends, where the old query
+    took 15.8 s for the last 1,000; paging), clippy; runtime 59 with a new
+    live test (four streaming tasks while typing: fails on main's runtime at
+    p95 1.1 s, passes with the fix), integration 41 (2 skipped), Core 264,
+    Terminal 31; the Debug build and codesign. Logs: `build/OutputBatching/`.
+  - **Review:** one fresh light review: PASS (`build/OutputBatching/review.md`);
+    two minor notes applied (resume-failure flush, protocol wording).
+  - **User-owned (pending):** run several Claude Code and Codex tasks at once
+    and type in each terminal while they stream.
+  - **RC1 must be rebuilt:** the runtime changed.
+- **October 16, every agent sharing a map system keeps its own token: integrated.**
+  - **The user's report:** a second agent on the same system became a
+    numbered circle; they want both visible.
+  - **What changed:** every agent gets its own capsule in one row along the
+    system's top edge, in agent-number order, sharing its width. Below 180 pt
+    the file name goes, below 56 pt the name (tooltip and VoiceOver keep it),
+    leaving the colored dot; capsules are at least 24 pt, and an overfull row
+    extends evenly past the system's sides (about six or more agents on a
+    160 pt port). No numbered discs or `+N`. Written by an Atlas agent
+    (`003ac30`), finished in this session. [Handoff](AGENT_TOKEN_LABELS_HANDOFF.md).
+  - **Model check:** the agent's parent model was unverified; the repair is
+    Opus 5.5 (session metadata), effort not reported. No tag.
+  - **Checks:** focused presence tests 10 (including 1–8 agents on 160, 220
+    and 280 pt systems never rising above the edge line); the map controller
+    harness; the Debug build and codesign. Logs: `build/Capsules/`.
+  - **Review:** FAIL with 1 major (wrapped rows rose up to 195 pt and covered
+    the system above, edge labels or the project title), repaired by keeping
+    one row (`cfa4c52`); confirmation PASS (`build/Capsules/review.md`).
+  - **User-owned (pending):** seeing two to four agents on one system. Review
+    notes for that check: names truncate between about 56 and 85 pt next to a
+    state glyph; the approval and error glyphs hide below 56 pt (the Tasks
+    list and badges still show attention); capsules resize when an agent
+    joins or leaves.
 - **October 16, Codex map token activity: repaired and reviewed; integrated.**
   - **User report:** Codex's token neither moves nor glows during tasks;
     Claude Code's does. The running Codex tasks' read-only metadata showed

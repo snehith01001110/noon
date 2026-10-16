@@ -170,8 +170,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
                     }
                     // An in-flight page can predate the exit snapshot. Only a
                     // request issued after observing the end can finish draining.
-                    if requestedAfterEnd && !state.isActive && page.chunks.count < 32 { finishedOutput = true; return }
-                    if page.chunks.count < 32 { try await Task.sleep(for: .milliseconds(100)) }
+                    if requestedAfterEnd && !state.isActive && !page.hasMore { finishedOutput = true; return }
+                    if !page.hasMore { try await Task.sleep(for: .milliseconds(100)) }
                     else { await Task.yield() }
                 }
             } catch is CancellationError { }

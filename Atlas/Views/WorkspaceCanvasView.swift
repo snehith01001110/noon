@@ -87,14 +87,13 @@ struct WorkspaceCanvasView: View {
     }
     private struct AgentTokens {
         var tokens: [AgentToken] = []
-        var overflow: [ArchitectureTokenPlacement.Overflow] = []
         /// Each agent's host, and its token's leading point, for trails.
         var spots: [String: AgentSpot] = [:]
-        /// Every agent on this canvas, a "+N" one included: where Locate goes.
+        /// Every agent's own token on this canvas: where Locate goes.
         var located: [String: GraphRect] = [:]
         /// What each agent that has touched a file last did, for the Tasks list.
         var activity: [String: String] = [:]
-        var rects: [GraphRect] { tokens.map(\.placed.rect) + overflow.map(\.rect) }
+        var rects: [GraphRect] { tokens.map(\.placed.rect) }
     }
     struct AgentSpot: Equatable {
         let host: String
@@ -151,18 +150,18 @@ struct WorkspaceCanvasView: View {
                 let presence = overlay?.presence[session.id] ?? unplaced[session.id]
                 if let presence, let key = host(presence.node) {
                     presences[session.id] = presence
-                    tokens.append(.init(sessionID: session.id, slot: slot, host: key, at: presence.touch.at))
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: key))
                 } else if presence == nil, let key = host(overlay?.anchors[session.id]) {
-                    tokens.append(.init(sessionID: session.id, slot: slot, host: key, at: nil))
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: key))
                 } else {
                     // Outside this view: keep the newest touch to say what and where.
                     if let presence { presences[session.id] = presence }
-                    tokens.append(.init(sessionID: session.id, slot: slot, host: parking, at: nil))
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: parking))
                 }
             }
         }
         let result = ArchitectureTokenPlacement.place(tokens, hosts: hosts)
-        var layout = AgentTokens(overflow: result.overflow)
+        var layout = AgentTokens()
         for (id, placed) in result.tokens.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
             guard let session = sessions[id] else { continue }
             let scene = scenes[id] ?? ""
@@ -171,12 +170,6 @@ struct WorkspaceCanvasView: View {
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
             if let touch = presences[id]?.touch { layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host]) }
-        }
-        for overflow in result.overflow {
-            for id in overflow.hidden where sessions[id] != nil {
-                layout.located[id] = overflow.rect
-                if let touch = presences[id]?.touch { layout.activity[id] = agentActivity(touch: touch, place: titles[overflow.host]) }
-            }
         }
         return layout
     }
@@ -332,7 +325,7 @@ struct WorkspaceCanvasView: View {
                 }
                 ForEach(agents.tokens) { token in
                     let rect = token.placed.rect, origin = viewport.viewPoint(from: rect.origin)
-                    AgentTokenView(session: token.session, identity: store.agent(token.session.id), form: token.placed.form,
+                    AgentTokenView(session: token.session, identity: store.agent(token.session.id), width: rect.size.width,
                                    touch: token.presence?.touch,
                                    live: token.presence?.live ?? false, place: token.place, scale: viewport.scale,
                                    selected: token.session.id == store.selectedLiveSessionID,
@@ -348,12 +341,6 @@ struct WorkspaceCanvasView: View {
                         // A live move springs; pans and zooms (the same world rect) don't, and a
                         // new scene is a new token (its ID includes the scene).
                         .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
-                }
-                ForEach(agents.overflow, id: \.host) { overflow in
-                    let origin = viewport.viewPoint(from: overflow.rect.origin)
-                    AgentOverflowDisc(names: overflow.hidden.map { store.agent($0)?.displayName ?? "Agent" }, scale: viewport.scale,
-                                      pan: { delta in setViewport(viewport.panned(by: delta)) })
-                        .offset(x: origin.x, y: origin.y)
                 }
                 if !store.runtimeReady {
                     VStack(spacing: 10) {

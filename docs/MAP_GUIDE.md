@@ -41,7 +41,10 @@ values (for `.env` files it reads the names only).
   short trail, when the agent moves. Before any activity it waits on the
   system you selected for the task, or beside its project, as it does when
   its file is outside the current view. When several agents work in one
-  system, the latest shows its name and the others their numbered colors.
+  system, each keeps its own capsule, side by side along its top edge in
+  agent-number order. In a crowded system the capsules get narrower: first
+  the file name goes, then the name (it stays in the tooltip), leaving the
+  agent's colored dot.
   - A system lights up briefly, in the agent's color, when an agent reads,
     searches or edits a file in it; its badge shows the agents with work
     there and counts files read (an eye) or edited (a pencil). Only activity

@@ -13,6 +13,9 @@ use std::{
     },
     time::{Duration, Instant},
 };
+/// The most terminal output one event carries: under the 64 KiB frame limit
+/// once base64 and JSON are added.
+const MERGED_OUTPUT: usize = 32 * 1024;
 
 #[derive(Debug, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -523,12 +526,28 @@ fn run_owned() -> Result<()> {
             drain_deadline = Some(Instant::now() + Duration::from_millis(500));
         }
         // Fairness: noisy output cannot starve stop/resize/parent-death handling.
+        // Reads drained together leave as one event, so a TUI's many small
+        // redraws cost the runtime one message instead of one each.
+        let mut merged = Vec::new();
+        let flush = |merged: &mut Vec<u8>| -> Result<()> {
+            if !merged.is_empty() {
+                emit(Event::Output {
+                    data: base64::engine::general_purpose::STANDARD.encode(&merged),
+                })?;
+                merged.clear();
+            }
+            Ok(())
+        };
         for _ in 0..16 {
             match output_rx.try_recv() {
-                Ok(bytes) => emit(Event::Output {
-                    data: base64::engine::general_purpose::STANDARD.encode(bytes),
-                })?,
+                Ok(bytes) => {
+                    if merged.len() + bytes.len() > MERGED_OUTPUT {
+                        flush(&mut merged)?;
+                    }
+                    merged.extend_from_slice(&bytes);
+                }
                 Err(mpsc::TryRecvError::Disconnected) if exit_code.is_some() => {
+                    flush(&mut merged)?;
                     emit(Event::Exited {
                         code: exit_code.unwrap(),
                     })?;
@@ -537,6 +556,7 @@ fn run_owned() -> Result<()> {
                 Err(_) => break,
             }
         }
+        flush(&mut merged)?;
         if drain_deadline.is_some_and(|at| Instant::now() >= at) {
             emit(Event::Exited {
                 code: exit_code.unwrap(),
