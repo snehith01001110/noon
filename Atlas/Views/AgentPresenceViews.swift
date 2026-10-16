@@ -3,8 +3,8 @@ import AtlasCore
 import SwiftUI
 
 /// An agent's color mark. Slots 7–12 are hollow; an unknown agent is gray. While the
-/// agent works, a soft glow of its color swells from the mark and fades, once every two
-/// seconds or so (`WorkingPulse`).
+/// agent works, a disc and ring of its color swell from the mark and fade, about every
+/// 1.5 seconds (`WorkingPulse`); a map token's whole capsule glows and pulses too.
 struct AgentDot: View {
     let slot: Int?
     var size: CGFloat = 8
@@ -19,20 +19,23 @@ struct AgentDot: View {
             }
         }
         .frame(width: size, height: size)
-        .background { if working { WorkingPulse(color: color, size: size) } }
+        .background { if working { WorkingPulse(color: color, size: max(size, WorkingPulse.minimumSize)) } }
         .accessibilityHidden(true)
     }
 }
 
-/// "Working", without words: a disc of the agent's color grows from its mark to about
-/// twice its size while fading out, then rests, about once every two seconds. It moves
-/// only while the agent works, never changes layout, and with Reduce Motion is a still
-/// faint ring instead.
+/// "Working", without words: a disc and ring of the agent's color grow from its mark to
+/// about three times its size while fading out, then rest, about every 1.5 seconds. The
+/// mark it grows from is never drawn smaller than `minimumSize`, so the pulse stays
+/// visible when the map is zoomed out. It moves only while the agent works, never
+/// changes layout, and with Reduce Motion is a still ring instead.
 struct WorkingPulse: View {
     let color: Color
     let size: CGFloat
     /// How far the glow grows, in mark diameters.
-    var reach: CGFloat = 2.3
+    var reach: CGFloat = 3
+    /// The smallest mark a pulse grows from, in points.
+    static let minimumSize: CGFloat = 7
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private struct Phase { var scale: CGFloat = 1; var opacity: Double = 0 }
@@ -40,21 +43,60 @@ struct WorkingPulse: View {
     var body: some View {
         Group {
             if reduceMotion {
-                Circle().strokeBorder(color.opacity(0.5), lineWidth: max(1, size / 8))
+                Circle().strokeBorder(color.opacity(0.7), lineWidth: max(1.5, size / 6))
                     .frame(width: size * (1 + (reach - 1) / 2), height: size * (1 + (reach - 1) / 2))
             } else {
-                Circle().fill(color).frame(width: size, height: size)
+                ZStack {
+                    Circle().fill(color.opacity(0.5))
+                    Circle().strokeBorder(color, lineWidth: max(1.5, size / 6))
+                }
+                .frame(width: size, height: size)
+                .keyframeAnimator(initialValue: Phase(), repeating: true) { content, phase in
+                    content.scaleEffect(phase.scale).opacity(phase.opacity)
+                } keyframes: { _ in
+                    KeyframeTrack(\.scale) {
+                        CubicKeyframe(reach, duration: 1.0)
+                        LinearKeyframe(reach, duration: 0.5)
+                    }
+                    KeyframeTrack(\.opacity) {
+                        LinearKeyframe(0.9, duration: 0.1)
+                        CubicKeyframe(0, duration: 0.9)
+                        LinearKeyframe(0, duration: 0.5)
+                    }
+                }
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+/// The same pulse around a whole capsule (a map token): an outline of the agent's color
+/// grows outward from its edge and fades. Never changes layout.
+struct WorkingCapsulePulse: View {
+    let color: Color
+    /// How far the outline grows, in points.
+    var reach: CGFloat = 9
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private struct Phase { var grow: CGFloat = 0; var opacity: Double = 0 }
+
+    var body: some View {
+        Group {
+            if reduceMotion {
+                Capsule().strokeBorder(color.opacity(0.7), lineWidth: 2).padding(-3)
+            } else {
+                Capsule().strokeBorder(color, lineWidth: 2)
                     .keyframeAnimator(initialValue: Phase(), repeating: true) { content, phase in
-                        content.scaleEffect(phase.scale).opacity(phase.opacity)
+                        content.padding(-phase.grow).opacity(phase.opacity)
                     } keyframes: { _ in
-                        KeyframeTrack(\.scale) {
-                            CubicKeyframe(reach, duration: 1.3)
-                            LinearKeyframe(reach, duration: 0.6)
+                        KeyframeTrack(\.grow) {
+                            CubicKeyframe(reach, duration: 1.0)
+                            LinearKeyframe(reach, duration: 0.5)
                         }
                         KeyframeTrack(\.opacity) {
-                            LinearKeyframe(0.42, duration: 0.12)
-                            CubicKeyframe(0, duration: 1.18)
-                            LinearKeyframe(0, duration: 0.6)
+                            LinearKeyframe(0.9, duration: 0.1)
+                            CubicKeyframe(0, duration: 0.9)
+                            LinearKeyframe(0, duration: 0.5)
                         }
                     }
             }
@@ -186,6 +228,9 @@ struct AgentTokenView: View {
             .frame(height: ArchitectureTokenPlacement.height * scale)
             .background(Capsule().fill(AtlasTheme.background.opacity(0.94)))
             .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
+            // Working: a steady glow and an outline that grows from the edge and fades.
+            .background { if session.isWorking { WorkingCapsulePulse(color: color) } }
+            .shadow(color: session.isWorking ? color.opacity(0.6) : .clear, radius: 5)
             .contentShape(Capsule())
         }
     }
@@ -207,7 +252,7 @@ struct AgentNumberDisc: View {
         let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
         let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
         ZStack {
-            if working { WorkingPulse(color: color, size: ArchitectureTokenPlacement.disc * scale, reach: 1.5) }
+            if working { WorkingPulse(color: color, size: max(ArchitectureTokenPlacement.disc * scale, WorkingPulse.minimumSize * 2), reach: 1.8) }
             Circle().fill(hollow ? AtlasTheme.background : color)
             // Inside the separating ring drawn over the edge.
             if hollow { Circle().inset(by: 1.5 * scale).strokeBorder(color, lineWidth: 2 * scale) }
