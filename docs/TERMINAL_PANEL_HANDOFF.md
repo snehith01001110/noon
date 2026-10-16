@@ -57,7 +57,8 @@ moved into the Tasks rows.
   dot, and no first-message line; the task is in the tooltip), then what the agent is
   doing ("Read Map.swift in AtlasCore", as the map places it, through
   `AgentActivityBoard`) or its state. Below that: project, agent and files
-  changed, "Merged into …", and files shared with other agents.
+  changed and "Merged into …". Shared-file context lives in Changes and the
+  merge check; it is omitted from the row and its accessibility label.
 - **Order:** running agents stay in number order, so rows don't jump. Finished
   tasks are listed newest first.
 - **Hover actions:** Locate on Map and Remove. Both are also in the context

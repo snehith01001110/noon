@@ -159,6 +159,35 @@ public enum WorkspaceInspectionText {
 /// What Workspace Cleanup's check found, in plain words with a next step. The
 /// runtime's own text stays available as technical details.
 public enum WorkspaceCleanupText {
+    /// A few words for a Workspace Cleanup row: why it is kept, or what is
+    /// happening to it. Nil for a ready workspace (its row shows its size).
+    public static func shortReason(_ state: WorkspaceCleanupItem.State) -> String? {
+        switch state {
+        case .ready: return nil
+        case .checking: return "Checking…"
+        case .running: return "Still running"
+        case .cleaning: return "Cleaning up…"
+        case .removed: return "Removed"
+        case .resumable: return "Finishes an earlier cleanup"
+        case .needsSetup: return "From an older Atlas: needs a check"
+        case .requested, .attention: return "An earlier cleanup was interrupted"
+        case .failed: return "Couldn’t check"
+        case .kept(let preview):
+            switch preview.reason {
+            case "unmerged_commits": return "Has unmerged commits"
+            case "workspace_dirty": return "Has uncommitted changes"
+            case "untracked_content": return "Has new files that aren’t committed"
+            case "disposable_uncertain": return "An ignored folder needs a look"
+            case "git_operation": return "A Git operation is in progress"
+            case "operation_busy": return "A merge is still finishing"
+            case "target_invalid": return "Couldn’t find its branch"
+            case "cleanup_intent_present": return "An earlier cleanup didn’t finish"
+            case "content_uncertain": return "A tracked file is missing or changed"
+            default: return preview.kind == .unavailable ? "Couldn’t check" : "Atlas can’t check it safely"
+            }
+        }
+    }
+
     public static func explanation(_ preview: WorkspaceCleanupPreview) -> String {
         explanation(kind: preview.kind, reason: preview.reason, target: preview.targetRef)
     }

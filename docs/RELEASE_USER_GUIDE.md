@@ -137,10 +137,14 @@ work is merged, Atlas offers to delete its workspace too. Removing a project
 offers the same for its finished, merged tasks. Projects with only inactive
 tasks can be removed without deleting their source.
 
-File → Workspace Cleanup lists every stored workspace with its size and checks
-each finished one against the branch its work went into (the branch Atlas
-merged it into, else the project's checked-out branch, else main or master).
-One confirmation cleans up every ready workspace. Cleaning up a workspace
+File → Workspace Cleanup shows how much space finished tasks' workspaces take
+and frees it with one button. It checks each finished workspace against the
+branch its work went into (the branch Atlas merged it into, else the project's
+checked-out branch, else main or master) and lists it under "Can be freed" or
+"Kept", with the reason. Running tasks are never listed or touched. One
+confirmation cleans up every workspace that can be freed; it asks you to tick
+that editors and terminals using those folders are closed. After a merge, the
+Changes tab offers "Free This Workspace…", which opens the same window. Cleaning up a workspace
 deletes its files, including files Git ignores such as build output and
 `node_modules` (listed with their sizes first), Finder's `.DS_Store` files and
 Claude Code's `.claude/settings.local.json`. It then removes the task's Git
@@ -150,10 +154,10 @@ terminals using the workspace until cleanup finishes. There is no recovery
 copy. Uncommitted, staged or untracked (not ignored) files, unmerged commits,
 tracked symbolic links and another Git repository inside an ignored folder
 keep a workspace, with the reason shown. Tasks from older Atlas versions need
-one confirmed "Check Older Tasks" step first. Interrupted cleanup reports needs
+one confirmed "Check Older Tasks" step first (in the window's … menu). Interrupted cleanup reports needs
 attention and never automatically retries deletion; if only the Git
 bookkeeping step was interrupted, cleaning up again finishes it. After cleanup,
-a task's history can be deleted for good from the same window.
+a task's history can be deleted for good from the same window's … menu.
 
 Gemini/OpenCode are experimental. Automatic updates, automatic cleanup, recovery
 copies, provider conversation attachment, verified test reporting and execution

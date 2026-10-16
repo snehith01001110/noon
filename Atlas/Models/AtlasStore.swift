@@ -45,6 +45,8 @@ final class AtlasStore: ObservableObject {
     }
     @Published var showNewTask = false
     @Published var showWorkspaceCleanup = false
+    /// The task Workspace Cleanup opens on, when opened from that task.
+    @Published var workspaceCleanupSelection: String?
     @Published var showRemoveAllData = false
     @Published private(set) var newTaskContext = TaskCreationContext(projectID: nil)
     var newTaskPrompt = ""
