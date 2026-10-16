@@ -1151,10 +1151,10 @@ impl Server {
         if session.state == "preparing" {
             bail!("Workspace is still preparing");
         }
-        let common: String = self.db.0.query_row(
-            "SELECT common_dir FROM projects WHERE id=?1",
+        let (root, common): (String, String) = self.db.0.query_row(
+            "SELECT path,common_dir FROM projects WHERE id=?1",
             [&session.project_id],
-            |r| r.get(0),
+            |r| Ok((r.get(0)?, r.get(1)?)),
         )?;
         let patch = request.method == "session.diff";
         if patch && p.file_id.is_none() {
@@ -1162,7 +1162,7 @@ impl Server {
         }
         let id = request.id.clone();
         self.queue_inspection(id, move || {
-            let review = review::Review::new(session, Path::new(&common))?;
+            let review = review::Review::new(session, Path::new(&common), Path::new(&root))?;
             if patch {
                 review.patch(p.file_id.as_deref().unwrap())
             } else {

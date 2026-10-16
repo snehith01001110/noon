@@ -12,7 +12,7 @@ struct SessionInspector: View {
 
     private var session: SessionRecord? { store.liveSessions.first { $0.id == sessionID } }
     private var tab: SessionDetailTab { store.workspace.state.detailTabBySessionID[sessionID] ?? .terminal }
-    private var changedCount: Int? { store.sessionReviews.snapshot(sessionID: sessionID).changes?.files.count }
+    private var changedCount: Int? { store.sessionReviews.snapshot(sessionID: sessionID).changes?.listedCount }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -118,8 +118,8 @@ struct SessionInspector: View {
         }
         if !session.state.isActive, tab == .terminal, let count = changedCount, count > 0 {
             SessionBanner(symbol: "checkmark.circle", color: AtlasTheme.muted,
-                          text: "This task ended with \(count) changed \(count == 1 ? "file" : "files").",
-                          action: ("Review Changes", { store.workspace.setDetailTab(.changes, sessionID: sessionID) }))
+                          text: "\(count) \(count == 1 ? "file" : "files") changed.",
+                          action: ("Show Changes", { store.workspace.setDetailTab(.changes, sessionID: sessionID) }))
         }
     }
 

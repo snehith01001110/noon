@@ -105,6 +105,8 @@ final class InspectionCoordinator: ObservableObject {
     private var attributionRevision: [String: String] = [:]
     private var selectedSessionID: String?
     private var selectedDiff: ReviewFileKey?
+    /// Per session, the "HEAD:target" commits the last automatic merge check was sent for.
+    private var mergeCheckedPairs: [String: String] = [:]
     private var focusedProjectID: String?
     private var expandedAreas: [String: Set<String>] = [:]
     private var finishedAt: [InspectionKey: Date] = [:]
@@ -355,6 +357,9 @@ final class InspectionCoordinator: ObservableObject {
         }
         eligibleSessionIDs = Set(ordered.prefix(maximumCachedSessions).map(\.id))
         let knownSessions = Set(sessions.map(\.id)), knownProjects = Set(projectIDs)
+        if mergeCheckedPairs.keys.contains(where: { !knownSessions.contains($0) }) {
+            mergeCheckedPairs = mergeCheckedPairs.filter { knownSessions.contains($0.key) }
+        }
         queue.invalidate {
             switch $0 {
             case .graph(let id): !knownProjects.contains(id)
@@ -405,8 +410,8 @@ final class InspectionCoordinator: ObservableObject {
             queue.enqueue(.diff(sessionID: sessionID, fileID: selectedDiff.fileID), projectID: session.projectID, priority: .selected, force: true)
         }
     }
-    /// Explicit user request only. Each check may add unreachable objects to the
-    /// repository, so the refresh timer never schedules it.
+    /// On request, or once per (HEAD, target) pair from `scheduleMergeCheck`. Each check may
+    /// add unreachable objects to the repository, so it never runs on an interval.
     func checkIntegration(sessionID: String) {
         guard integrationAvailable, let session = sessions.first(where: { $0.id == sessionID }), session.state != .preparing else { return }
         queue.enqueue(.integration(sessionID), projectID: session.projectID, priority: .selected, force: true)
@@ -446,6 +451,7 @@ final class InspectionCoordinator: ObservableObject {
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
         }
+        if presented { scheduleMergeCheck() }
         if let id = focusedProjectID, projectIDs.contains(id) {
             if graphDemand == nil { schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now) }
             if architectureAvailable, polledArchitecture(id) {
@@ -482,6 +488,21 @@ final class InspectionCoordinator: ObservableObject {
             if queue.pendingCount >= queue.maximumPending { projectCursor = (index + 1) % projectIDs.count; return }
         }
         projectCursor = (projectCursor + 1) % projectIDs.count
+    }
+
+    /// While the Changes tab shows a task whose branch is ahead of the project's branch, the
+    /// merge check runs by itself: once for each pair of commits, never on an interval, so a
+    /// moved branch on either side is checked again and an unchanged one is not.
+    private func scheduleMergeCheck() {
+        guard integrationAvailable, workspace.detailsVisible, let id = selectedSessionID,
+              workspace.state.detailTabBySessionID[id] == .changes,
+              let session = sessions.first(where: { $0.id == id }), session.state != .preparing,
+              let changes = reviews.snapshot(sessionID: id).changes, changes.sessionID == id,
+              let target = changes.targetCommit, (changes.ahead ?? 0) > 0 else { return }
+        let pair = changes.headCommit + ":" + target
+        guard mergeCheckedPairs[id] != pair, !queue.contains(.integration(id)) else { return }
+        mergeCheckedPairs[id] = pair
+        checkIntegration(sessionID: id)
     }
 
     private func schedule(_ key: InspectionKey, projectID: String, priority: InspectionQueue.Priority, interval: TimeInterval, now: Date) {

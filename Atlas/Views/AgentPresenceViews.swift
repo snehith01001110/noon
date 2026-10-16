@@ -343,7 +343,7 @@ struct AgentTaskRow: View {
 
     var body: some View {
         let selected = store.selectedLiveSessionID == session.id
-        let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.count
+        let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.listedCount
         let partners = store.overlapPartners(of: session.id)
         let shared = store.inspections.overlapPartners[session.id]?.count ?? 0
         let status = agentStatus(session)
@@ -427,7 +427,7 @@ struct AgentTaskRow: View {
     /// "atlas · Claude Code · 3 files changed"; the project only when several are listed.
     private func meta(changed: Int?) -> String {
         ((showsProject ? [store.projectName(for: session)] : []) + [session.provider]
-            + (changed.map { [$0 == 0 ? "No changes" : "\($0) \($0 == 1 ? "file" : "files") changed"] } ?? []))
+            + (changed.map { $0 == 0 ? [] : ["\($0) \($0 == 1 ? "file" : "files") changed"] } ?? []))
             .joined(separator: " · ")
     }
 

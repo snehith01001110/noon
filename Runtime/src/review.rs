@@ -710,15 +710,25 @@ pub(crate) fn validate_oid(oid: &str) -> Result<String> {
 pub struct ChangedFile {
     pub id: String,
     pub path: String,
+    /// Against the starting commit, working tree included.
     pub status: String,
     pub additions: Option<u64>,
     pub deletions: Option<u64>,
     pub binary: bool,
+    /// `git diff <base> HEAD`: committed on the branch since the task started.
+    pub head_status: Option<String>,
+    /// `git diff --cached`: changes to be committed.
+    pub index_status: Option<String>,
+    /// `git diff`: changes not staged for commit.
+    pub worktree_status: Option<String>,
 }
 pub struct Review {
     git: GitReader,
     base: String,
     session: Session,
+    common: PathBuf,
+    project_root: PathBuf,
+    deadline: Instant,
 }
 /// Fails closed unless `root` is its own top level and shares the registered common directory.
 pub fn verify_identity(git: &GitReader, common: &Path) -> Result<()> {
@@ -750,10 +760,79 @@ pub fn owned_workspace(
     Ok((git, base))
 }
 impl Review {
-    pub fn new(session: Session, common: &Path) -> Result<Self> {
-        let (git, base) =
-            owned_workspace(&session, common, Instant::now() + Duration::from_secs(15))?;
-        Ok(Self { git, base, session })
+    pub fn new(session: Session, common: &Path, project_root: &Path) -> Result<Self> {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let (git, base) = owned_workspace(&session, common, deadline)?;
+        Ok(Self {
+            git,
+            base,
+            session,
+            common: common.to_path_buf(),
+            project_root: project_root.to_path_buf(),
+            deadline,
+        })
+    }
+    /// `git diff --name-status` of one comparison, by raw path.
+    fn name_status(&self, extra: &[&str], commits: &[&str]) -> Result<BTreeMap<Vec<u8>, String>> {
+        let mut args = vec![
+            "diff",
+            "--name-status",
+            "-z",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-color",
+            "--no-renames",
+            "--ignore-submodules=none",
+        ];
+        args.extend_from_slice(extra);
+        args.extend_from_slice(commits);
+        args.push("--");
+        let raw = self.git.bytes(&args)?;
+        let mut parts = raw.split(|b| *b == 0).filter(|p| !p.is_empty());
+        let mut result = BTreeMap::new();
+        while let Some(status) = parts.next() {
+            let path = parts.next().context("Incomplete Git file listing")?;
+            result.insert(path.to_vec(), std::str::from_utf8(status)?.to_owned());
+        }
+        Ok(result)
+    }
+    /// The branch checked out in the project root (`refs/heads/…`) and its commit, the way
+    /// `git status` reports "Your branch is ahead of …". None when the project is detached,
+    /// on something other than a local branch, or on the task's own branch.
+    fn target(&self) -> Result<Option<(String, String)>> {
+        let project = GitReader::until(&self.project_root, self.deadline)?;
+        verify_identity(&project, &self.common)
+            .context("Project repository identity changed; review refused")?;
+        let Some(raw) = crate::integration::symbolic_head(&project)? else {
+            return Ok(None);
+        };
+        let Ok(name) = String::from_utf8(raw) else {
+            return Ok(None);
+        };
+        if !name.starts_with("refs/heads/") || name == format!("refs/heads/{}", self.session.branch)
+        {
+            return Ok(None);
+        }
+        Ok(crate::integration::commit(&project, &name)?.map(|commit| (name, commit)))
+    }
+    /// `git rev-list --left-right --count <head>...<target>`: (ahead, behind), or None
+    /// when the two share no history.
+    fn ahead_behind(&self, head: &str, target: &str) -> Result<Option<(u64, u64)>> {
+        let (none, _, _) = self.git.status_bytes(&["merge-base", head, target], 4096)?;
+        if none {
+            return Ok(None);
+        }
+        let counts = self.git.text(&[
+            "rev-list",
+            "--left-right",
+            "--count",
+            &format!("{head}...{target}"),
+        ])?;
+        let mut fields = counts.split_whitespace();
+        let (Some(ahead), Some(behind)) = (fields.next(), fields.next()) else {
+            bail!("Unexpected rev-list output");
+        };
+        Ok(Some((ahead.parse()?, behind.parse()?)))
     }
     fn diff_args<'a>(&'a self, format: &'a str) -> Vec<&'a str> {
         vec![
@@ -825,15 +904,41 @@ impl Review {
                 .or_insert_with(|| changed(path, "U"))
                 .status = "U".into();
         }
+        // Where each change stands, as `git status` reports it. A file committed and
+        // then changed back in the working tree is listed by its commit alone.
+        let head = self.name_status(&[], &[&self.base, "HEAD"])?;
+        let index = self.name_status(&["--cached"], &["HEAD"])?;
+        let worktree = self.name_status(&[], &[])?;
+        for (listing, pick) in [(&head, 0usize), (&index, 1), (&worktree, 2)] {
+            for (path, status) in listing {
+                let file = files
+                    .entry(path.clone())
+                    .or_insert_with(|| changed(path, status));
+                match pick {
+                    0 => file.head_status = Some(status.clone()),
+                    1 => file.index_status = Some(status.clone()),
+                    _ => file.worktree_status = Some(status.clone()),
+                }
+            }
+        }
         if files.len() > 10_000 {
             bail!("More than 10,000 changed files; review in an external editor");
         }
         Ok(files.into_values().collect())
     }
     pub fn summary(&self) -> Result<Value> {
+        let head = self.git.text(&["rev-parse", "HEAD"])?;
+        let target = self.target()?;
+        let counts = match &target {
+            Some((_, commit)) => self.ahead_behind(&head, commit)?,
+            None => None,
+        };
         Ok(
             json!({"session_id":self.session.id, "base_commit":self.base,
-            "head_commit":self.git.text(&["rev-parse", "HEAD"])?,
+            "head_commit":head,
+            "target_ref":target.as_ref().map(|t| t.0.clone()),
+            "target_commit":target.as_ref().map(|t| t.1.clone()),
+            "ahead":counts.map(|c| c.0), "behind":counts.map(|c| c.1),
             "files":self.files()?, "observed_at":crate::protocol::now()}),
         )
     }
@@ -925,5 +1030,8 @@ fn changed(path: &[u8], status: &str) -> ChangedFile {
         additions: None,
         deletions: None,
         binary: false,
+        head_status: None,
+        index_status: None,
+        worktree_status: None,
     }
 }

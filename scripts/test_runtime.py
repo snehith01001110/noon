@@ -619,11 +619,31 @@ class RuntimeTests(unittest.TestCase):
         self.assertIn('+untracked edit', self.diff(session, files['new.txt'])['patch'])
         self.assertEqual(files['README.md']['additions'], 2)
         self.assertEqual(files['README.md']['deletions'], 1)
+        # Where each change stands, as `git status` reports it, and the branch against
+        # the project's checked-out branch.
+        self.assertEqual((files['README.md']['head_status'], files['README.md']['index_status'], files['README.md']['worktree_status']), ('M', None, 'M'))
+        self.assertEqual((files['staged.txt']['head_status'], files['staged.txt']['index_status'], files['staged.txt']['worktree_status']), (None, 'A', None))
+        self.assertEqual((files['new.txt']['status'], files['new.txt']['head_status'], files['new.txt']['index_status'], files['new.txt']['worktree_status']), ('?', None, None, None))
+        self.assertEqual(review['target_ref'], self.git('symbolic-ref', 'HEAD'))
+        self.assertEqual(review['target_commit'], base)
+        self.assertEqual((review['ahead'], review['behind']), (1, 0))
         self.assertEqual(index.read_bytes(), index_bytes)
         self.assertEqual(self.workgit(workspace, 'status', '--porcelain=v1'), before)
         self.assertEqual(self.git('status','--porcelain'), '')
         self.client.close(); self.client = Client(self.directory)
         self.assertEqual(self.changes(session)['base_commit'], base)
+        # The project moves on: behind. Merged into it: up to date, with nothing uncommitted lost.
+        self.git('commit', '--allow-empty', '-qm', 'project moves')
+        self.assertEqual((self.changes(session)['ahead'], self.changes(session)['behind']), (1, 1))
+        self.git('merge', '-q', '--no-edit', 'refs/heads/' + session['branch'])
+        review = self.changes(session)
+        self.assertEqual((review['ahead'], review['behind']), (0, 2))
+        self.assertEqual({f['path'] for f in review['files']}, {'README.md', 'staged.txt', 'new.txt'})
+        # Detached, or on the task's own branch: nothing to compare with.
+        self.git('checkout', '-q', '--detach')
+        review = self.changes(session)
+        self.assertEqual((review['target_ref'], review['target_commit'], review['ahead'], review['behind']), (None, None, None, None))
+        self.git('checkout', '-q', '-')
     def test_review_path_tokens_are_literal_and_handle_non_utf8_names(self):
         session, workspace = self.review_fixture()
         for name in ['space name\tline\n.txt', ':(glob)*', '-leading.txt', '日本語.txt']:

@@ -15,11 +15,12 @@ private func graph(_ id: String, revision: String = "r1", logical: Bool = false)
                     "areas": .array(areas.map { .object(["id": .string($0), "name": .string($0), "kind": .string(logical ? "logical" : "directory"), "file_count": .number(1)]) }),
                     "edges": .array([])])
 }
-private func changes(_ id: String, files: [String] = [reviewID]) -> JSONValue {
-    .object(["session_id": .string(id), "base_commit": .string("exact-creation"), "head_commit": .string("later"),
+private func changes(_ id: String, files: [String] = [reviewID], head: String = "later", target: String? = nil, ahead: Int? = nil) -> JSONValue {
+    .object(["session_id": .string(id), "base_commit": .string("exact-creation"), "head_commit": .string(head),
              "observed_at": .number(42), "files": .array(files.map {
         .object(["id": .string($0), "path": .string("a.js"), "status": .string("M"), "binary": .bool(false)])
-    })])
+    }), "target_ref": target == nil ? .null : .string("refs/heads/main"), "target_commit": target.map(JSONValue.string) ?? .null,
+             "ahead": ahead.map { .number(Double($0)) } ?? .null, "behind": ahead == nil ? .null : .number(0)])
 }
 private func preflight(_ id: String, result: String = "clean") -> JSONValue {
     .object(["session_id": .string(id), "source_ref": .string("refs/heads/atlas/\(id)"), "source_commit": .string("source"),
@@ -194,6 +195,7 @@ private actor FixtureActivityLoader: ActivityLoading {
         try await activityFixtures()
         try await activityRecoveryAdmissionFixture()
         try await integrationFixtures()
+        try await automaticMergeCheckFixtures()
         try await architectureFixtures()
         try await architectureStatusFixtures()
         if let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] {
@@ -322,6 +324,39 @@ private actor FixtureActivityLoader: ActivityLoading {
         await loader.release(.integration("s0")); try await idle(coordinator.queue)
         try check(reviews.snapshots["s0"] == nil, "removed session revived by a late integration result")
         print("PASS integration checks run only on request, bind session identity, clear on failure and reject late results")
+    }
+
+    /// The Changes tab runs the merge check by itself, once per pair of commits.
+    @MainActor static func automaticMergeCheckFixtures() async throws {
+        let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, integrationAvailable: true)
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        let sessions = [try session("s0", project: "a")]
+        workspace.update(projectIDs: ["a"], sessions: sessions); coordinator.update(projectIDs: ["a"], sessions: sessions)
+        let isIntegration: (InspectionKey) -> Bool = { if case .integration = $0 { true } else { false } }
+        let checks = { await loader.stats().history.filter(isIntegration).count }
+        let observe: (JSONValue) async throws -> Void = { value in
+            await loader.set(.changes("s0"), value: value)
+            coordinator.refreshReview(sessionID: "s0")
+            for _ in 0..<3 { try await settle(coordinator) }
+        }
+        // Ahead of main, but on the Terminal tab: nothing runs.
+        workspace.select(.session("s0"))
+        try await observe(changes("s0", head: "c1", target: "t1", ahead: 1))
+        var count = await checks(); try check(count == 0, "merge check ran outside the Changes tab")
+        workspace.setDetailTab(.changes, sessionID: "s0")
+        for _ in 0..<3 { try await settle(coordinator) }
+        count = await checks(); try check(count == 1 && reviews.snapshot(sessionID: "s0").integration?.result == .clean, "Changes tab did not check the merge once")
+        // The same commits again: never twice. A moved target branch: once more.
+        try await observe(changes("s0", head: "c1", target: "t1", ahead: 1))
+        count = await checks(); try check(count == 1, "unchanged commits were checked again")
+        try await observe(changes("s0", head: "c1", target: "t2", ahead: 1))
+        count = await checks(); try check(count == 2, "moved target branch was not checked again")
+        // Merged, or nothing to compare with: no check.
+        try await observe(changes("s0", head: "c1", target: "t3", ahead: 0))
+        try await observe(changes("s0", head: "c2"))
+        count = await checks(); try check(count == 2, "a branch with nothing to merge was checked")
+        print("PASS the Changes tab checks the merge by itself, once per pair of commits")
     }
 
     @MainActor static func queueFixtures() async throws {

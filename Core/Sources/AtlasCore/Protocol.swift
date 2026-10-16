@@ -166,6 +166,21 @@ public struct AttentionAcknowledgements: Sendable {
 public struct ChangedFile: Decodable, Identifiable, Equatable, Sendable {
     public let id: String; public let path: String; public let status: String
     public let additions: Int?; public let deletions: Int?; public let binary: Bool
+    /// `git diff <base> HEAD`, `git diff --cached` and `git diff` for this path; absent from
+    /// runtimes that report only `status` (against the starting commit).
+    public var headStatus: String? = nil; public var indexStatus: String? = nil; public var worktreeStatus: String? = nil
+    enum CodingKeys: String, CodingKey {
+        case id, path, status, additions, deletions, binary
+        case headStatus = "head_status", indexStatus = "index_status", worktreeStatus = "worktree_status"
+    }
+    /// The two letters `git status --short` prints: the index, then the working tree.
+    public var shortStatus: String {
+        switch status {
+        case "U": "UU"
+        case "?": "??"
+        default: (indexStatus ?? " ") + (worktreeStatus ?? " ")
+        }
+    }
     public var statusLabel: String {
         switch status {
         case "?": "New file"
@@ -180,11 +195,72 @@ public struct ChangedFile: Decodable, Identifiable, Equatable, Sendable {
 public struct WorkspaceChanges: Decodable, Sendable {
     public let sessionID: String; public let baseCommit: String; public let headCommit: String
     public let files: [ChangedFile]; public let observedAt: Int64
-    enum CodingKeys: String, CodingKey { case files; case sessionID = "session_id", baseCommit = "base_commit", headCommit = "head_commit", observedAt = "observed_at" }
+    /// The branch checked out in the project (`refs/heads/…`) and how the task's HEAD
+    /// compares with it, as `git status` reports; absent from older runtimes, nil when the
+    /// project is detached, on a remote ref, on the task's own branch, or shares no history.
+    public var targetRef: String? = nil; public var targetCommit: String? = nil
+    public var ahead: Int? = nil; public var behind: Int? = nil
+    enum CodingKeys: String, CodingKey {
+        case files, ahead, behind
+        case sessionID = "session_id", baseCommit = "base_commit", headCommit = "head_commit", observedAt = "observed_at"
+        case targetRef = "target_ref", targetCommit = "target_commit"
+    }
     /// The same files and commits, whenever observed. Any head change differs, so
     /// keeping the older observation can't hide a moved source from a merge check.
     public func sameContent(as other: WorkspaceChanges) -> Bool {
         sessionID == other.sessionID && baseCommit == other.baseCommit && headCommit == other.headCommit && files == other.files
+            && targetRef == other.targetRef && targetCommit == other.targetCommit && ahead == other.ahead && behind == other.behind
+    }
+
+    // MARK: As `git status` says it
+
+    public var targetName: String? { targetRef.map { $0.hasPrefix("refs/heads/") ? String($0.dropFirst(11)) : $0 } }
+    /// `git status`'s second line, in its words, or nil without a branch to compare with.
+    public var branchStatus: String? {
+        guard let target = targetName, let ahead, let behind else { return nil }
+        let commits = { (n: Int) in "\(n) commit\(n == 1 ? "" : "s")" }
+        switch (ahead, behind) {
+        case (0, 0): return "Your branch is up to date with '\(target)'."
+        case (_, 0): return "Your branch is ahead of '\(target)' by \(commits(ahead))."
+        case (0, _): return "Your branch is behind '\(target)' by \(commits(behind)), and can be fast-forwarded."
+        default: return "Your branch and '\(target)' have diverged, and have \(ahead) and \(behind) different commits each, respectively."
+        }
+    }
+    /// Whether the runtime reported where each change stands (index, working tree, commits).
+    public var hasStatusDetail: Bool { files.contains { $0.headStatus != nil || $0.indexStatus != nil || $0.worktreeStatus != nil } || ahead != nil }
+    /// True when `git status` would print "nothing to commit, working tree clean".
+    public var workingTreeClean: Bool {
+        !files.contains { $0.indexStatus != nil || $0.worktreeStatus != nil || $0.status == "?" || $0.status == "U" }
+    }
+    /// Distinct files in `sections`: what the Changes tab counts.
+    public var listedCount: Int { Set(sections.flatMap { $0.files.map(\.id) }).count }
+    public struct Section: Equatable, Sendable {
+        /// `git status`'s own heading, or "Committed" for the branch's commits.
+        public let title: String
+        public let files: [ChangedFile]
+        /// Which column's letter to show: `shortStatus` for the working tree, `headStatus` for commits.
+        public let committed: Bool
+    }
+    /// The file list in `git status` order, then what the branch's commits changed. Without
+    /// status detail (an older runtime), one section with every change since the task began.
+    public var sections: [Section] {
+        guard hasStatusDetail else {
+            return files.isEmpty ? [] : [Section(title: "Changes", files: files, committed: false)]
+        }
+        var result: [Section] = []
+        let unmerged = files.filter { $0.status == "U" }
+        let staged = files.filter { $0.status != "U" && $0.indexStatus != nil }
+        let unstaged = files.filter { $0.status != "U" && $0.status != "?" && $0.worktreeStatus != nil }
+        let untracked = files.filter { $0.status == "?" }
+        // Commits the project's branch already has aren't anything to merge; git status
+        // wouldn't list them either.
+        let committed = ahead == 0 ? [] : files.filter { $0.headStatus != nil }
+        if !unmerged.isEmpty { result.append(Section(title: "Unmerged paths", files: unmerged, committed: false)) }
+        if !staged.isEmpty { result.append(Section(title: "Changes to be committed", files: staged, committed: false)) }
+        if !unstaged.isEmpty { result.append(Section(title: "Changes not staged for commit", files: unstaged, committed: false)) }
+        if !untracked.isEmpty { result.append(Section(title: "Untracked files", files: untracked, committed: false)) }
+        if !committed.isEmpty { result.append(Section(title: "Committed", files: committed, committed: true)) }
+        return result
     }
 }
 public struct FileDiff: Decodable, Sendable {
