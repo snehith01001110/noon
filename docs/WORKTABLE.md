@@ -26,6 +26,48 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, Resume a task after Atlas closes: integrated.**
+  - **The user's report:** after closing and relaunching Atlas, the terminal
+    of earlier agent sessions took no typing and didn't resize.
+  - **The cause:** quitting Atlas, or Xcode stopping it for Play, ends every
+    agent. On relaunch those tasks are "interrupted" and the terminal only
+    replays old output; nothing is left to type into.
+  - **User decision:** a Resume button (over keeping agents alive after quit).
+  - **What changed:**
+    - Runtime `session.resume` (`session_resume_v1`): an ended (stopped,
+      exited or interrupted) Claude Code or Codex task starts again in its
+      workspace, continuing its conversation: `claude --resume <id>` (Atlas
+      already sets the id) or `codex resume --last` (Codex filters by folder,
+      and each task has its own). The workspace identity and ISO ownership are
+      proven again first. It is refused during a merge, reconciliation or
+      pending cleanup, and for removed or other tasks. The history gets a
+      terminal reset and a "Resumed" line. Tasks count `resumes`.
+    - The Codex hook accepts SessionStart `resume` as a root start.
+    - The app: a "… stopped when Atlas closed. Resume …" banner and Task
+      actions → Resume Agent. A resumed task gets a fresh emulator that
+      replays its history, takes input and sizes the PTY. The quit and stop
+      alerts mention Resume.
+  - **Model check:** Opus 5.5 (session metadata); effort not reported. The
+    work carries no tag.
+  - **Checks:** Rust 360 + 1, clippy; runtime 58 (1 new live resume test:
+    kill, restart, resume, arguments, input, resize, stop, resume again);
+    Codex 16 (1 skipped); Terminal 31 (1 new); Core 262; the Debug build.
+    Logs: `build/Resume/`.
+  - **Review:** one fresh light review: PASS
+    (`build/Resume/review.md`).
+  - **Limits (review notes, not fixed):**
+    - A supervisor that fails after it starts marks the task `failed`, which
+      can't be resumed (cleanup still works).
+    - A late "lost" message from the old supervisor isn't tagged by
+      generation; it is queued before a resume can happen in practice.
+    - Resuming a task whose draft started a newer task leaves that draft
+      with two tasks.
+    - An ended task's old output still reflows at a new width; only a
+      resumed agent redraws.
+    - Codex resumes the newest Codex conversation in that workspace.
+  - **User-owned (pending):** the checklist's "Resume after Atlas closes",
+    with real Claude Code and Codex tasks.
+  - **RC1 must be rebuilt:** the runtime changed.
 - **October 16, Tasks rows: agent color as a bar, no first-message line: integrated.**
   - **The user's request:** the row's subtext was the first message sent;
     use a generated title, the last message, or nothing. The agent's yellow

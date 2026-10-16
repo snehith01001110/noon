@@ -56,6 +56,13 @@ agents fix it and run the code checks, and you recheck.
 
 ## Terminal, Tasks and composer — [handoff](TERMINAL_PANEL_HANDOFF.md)
 
+- [ ] **Resume after Atlas closes:** with a Claude Code task and a Codex task
+  running, quit Atlas (or stop it in Xcode) and open it again:
+  - each task shows "… stopped when Atlas closed" with **Resume**;
+  - Resume brings back the agent's conversation under a "Resumed" line, the
+    cursor is in the terminal, typing works and the agent redraws when the
+    panel is resized;
+  - Task actions → Resume Agent does the same for a stopped task.
 - [ ] **Notifications clear when opened:**
   - when two agents finish, both show an amber dot in Tasks, the bell counts
     two and the Dock icon shows 2;
