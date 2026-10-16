@@ -50,6 +50,7 @@ struct WorkspaceCanvasView: View {
                 }
                 touches.append(ArchitectureTouch(path: path, seq: event.seq, at: event.at, kind: kind))
             }
+            if let change = store.agentChangeTouches[session.id] { touches.append(change) }
             let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
             let systems = session.requestedContext?.systems.map(\.id) ?? []

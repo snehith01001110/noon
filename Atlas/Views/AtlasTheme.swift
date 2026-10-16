@@ -15,6 +15,22 @@ enum AtlasTheme {
     static let accent = blue
     static let purple = Color(red: 0.68, green: 0.58, blue: 0.91)
     static let danger = Color(red: 0.96, green: 0.47, blue: 0.51)
+
+    /// Agent colors, from the Noonlight theme's terminal palette: yellow, blue, green,
+    /// purple, orange, aqua. Its red is left to errors. An agent's color only marks it
+    /// (token, dot, highlight ring), never fills a card.
+    static let agentPalette = [
+        Color(red: 216 / 255, green: 166 / 255, blue: 87 / 255),
+        Color(red: 125 / 255, green: 174 / 255, blue: 163 / 255),
+        Color(red: 169 / 255, green: 182 / 255, blue: 101 / 255),
+        Color(red: 211 / 255, green: 134 / 255, blue: 155 / 255),
+        Color(red: 231 / 255, green: 138 / 255, blue: 78 / 255),
+        Color(red: 137 / 255, green: 180 / 255, blue: 130 / 255),
+    ]
+    static func agentColor(slot: Int) -> Color { agentPalette[(max(1, slot) - 1) % agentPalette.count] }
+    /// Slots 7–12 repeat the colors with a hollow dot, so Agent 1 and Agent 7 still
+    /// differ; the cycle then repeats.
+    static func agentHollow(slot: Int) -> Bool { ((max(1, slot) - 1) / agentPalette.count) % 2 == 1 }
 }
 
 struct StatusBadge: View {

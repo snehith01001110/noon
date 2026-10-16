@@ -56,6 +56,18 @@ final class AtlasStore: ObservableObject {
     let workspaceRecovery = WorkspaceRecoveryModel()
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
+    /// Each listed task's agent number, color and name (presentation only; saved in
+    /// the data folder).
+    @Published private(set) var agents = AgentRoster()
+    /// Set once when the saved names couldn't be read or saved.
+    @Published private(set) var agentIdentityError: String?
+    private var agentStorage: AgentIdentityStorage?
+    /// Each task's newest file to appear in its change set: how a Codex edit, or a file
+    /// a command wrote, moves the agent on the map.
+    @Published private(set) var agentChangeTouches: [String: ArchitectureTouch] = [:]
+    private var agentChanges = AgentChangeLedger()
+    /// The change-set observation last given to the ledger, per task.
+    private var agentChangeMarks: [String: Int64] = [:]
     private var mapObservation: AnyCancellable?
     private var architectureObservation: AnyCancellable?
     /// Projects mapped automatically this session because they had no map yet.
@@ -219,6 +231,7 @@ final class AtlasStore: ObservableObject {
                         detailWidth: UserDefaults.standard.object(forKey: "atlas.inspector.width") as? Double) : nil
                     workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
                     architectureMap.configure(dataDirectory: directory)
+                    configureAgents(dataDirectory: directory)
                     if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
                         selectedProjectID = projectID
                     }
@@ -321,12 +334,68 @@ final class AtlasStore: ObservableObject {
         if !projectsLoaded { projectsLoaded = true }
         if drafts != savedDrafts { drafts = savedDrafts }
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
+        reconcileAgents(snapshot.sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         workspaceRecovery.update(sessions: snapshot.sessions)
         workspaceRecovery.select(sessionID: workspace.state.selection.sessionID)
         if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
         terminalRegistry.update(client: client, sessions: snapshot.sessions)
         absorb(snapshot.integrations, integrated: snapshot.integrated)
+    }
+
+    // MARK: Agents
+
+    func agent(_ sessionID: String) -> AgentIdentity? { agents[sessionID] }
+
+    /// Renames a task's agent; an empty name restores "Agent N".
+    func renameAgent(sessionID: String, to name: String) {
+        var roster = agents
+        guard roster.rename(sessionID: sessionID, to: name) else { return }
+        agents = roster
+        saveAgents()
+    }
+
+    private func configureAgents(dataDirectory: URL) {
+        let storage = AgentIdentityStorage(dataDirectory: dataDirectory)
+        agentStorage = storage
+        do { agents = try storage.load() } catch {
+            // Names are cosmetic: keep the unreadable file aside and number agents again.
+            agentIdentityError = error.localizedDescription
+            try? storage.setAside()
+            agents = AgentRoster()
+        }
+    }
+
+    /// Numbers new tasks and frees removed tasks' numbers, then gives each task's newest
+    /// change set to the ledger. Assigned only when changed: each assignment redraws.
+    private func reconcileAgents(_ sessions: [SessionRecord]) {
+        let held = sessions.filter { !$0.isArchived }
+        var roster = agents
+        if roster.reconcile(held: held.map { ($0.id, $0.createdAt) }) {
+            agents = roster
+            saveAgents()
+        }
+        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
+        var touches = agentChangeTouches
+        for session in held {
+            guard let changes = sessionReviews.snapshot(sessionID: session.id).changes,
+                  agentChangeMarks[session.id] != changes.observedAt else { continue }
+            agentChangeMarks[session.id] = changes.observedAt
+            if agentChanges.observe(sessionID: session.id, fileIDs: changes.files.map(\.id), now: now) {
+                touches[session.id] = agentChanges.touch(sessionID: session.id)
+            }
+        }
+        let ids = Set(held.map(\.id))
+        agentChanges.retain(sessionIDs: ids)
+        agentChangeMarks = agentChangeMarks.filter { ids.contains($0.key) }
+        touches = touches.filter { ids.contains($0.key) }
+        if touches != agentChangeTouches { agentChangeTouches = touches }
+    }
+
+    private func saveAgents() {
+        do { try agentStorage?.save(agents) } catch {
+            agentIdentityError = "Atlas couldn’t save agent names. They stay as they are until Atlas quits."
+        }
     }
 
     // MARK: Merge (G13-B)
