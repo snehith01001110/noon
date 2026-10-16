@@ -93,7 +93,8 @@ extractor computes.
 
 `ticket` is the systems-map ticket that must first produce the fact, for example
 `SM06.0`, `SM06.1`, `SM10.1` or `SM11`. Each ticket's tests check the facts
-tagged with it or with an earlier ticket.
+tagged with it or with an earlier ticket. The AM sprint's tickets (`AM3`) come
+after every SM ticket.
 
 ### Matching a publication
 

@@ -1713,21 +1713,25 @@ impl Python {
 /// number of groups times path depth.
 pub fn reparent_groups(entities: &[Entity], relations: &mut [Relation], repository_id: &str) {
     // Package root → the package (the smallest ID among packages sharing a root).
+    // Every owned path is a root: an Xcode target may own several folders (AM3).
     let mut roots: BTreeMap<Vec<u8>, &Entity> = BTreeMap::new();
-    for e in entities.iter().filter(|e| {
-        matches!(e.kind, EntityKind::Application | EntityKind::Library) && e.owned_paths.len() == 1
-    }) {
-        let Ok(root) = super::text::decode_path(&e.owned_paths[0], true) else {
-            continue;
-        };
-        roots
-            .entry(root)
-            .and_modify(|best| {
-                if e.id < best.id {
-                    *best = e
-                }
-            })
-            .or_insert(e);
+    for e in entities
+        .iter()
+        .filter(|e| matches!(e.kind, EntityKind::Application | EntityKind::Library))
+    {
+        for path in &e.owned_paths {
+            let Ok(root) = super::text::decode_path(path, true) else {
+                continue;
+            };
+            roots
+                .entry(root)
+                .and_modify(|best| {
+                    if e.id < best.id {
+                        *best = e
+                    }
+                })
+                .or_insert(e);
+        }
     }
     let groups: BTreeMap<&str, Vec<Vec<u8>>> = entities
         .iter()
@@ -1798,6 +1802,76 @@ pub fn reparent_groups(entities: &[Entity], relations: &mut [Relation], reposito
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_package_with_several_folders_adopts_each_of_them() {
+        let entity = |id: &str, kind: EntityKind, paths: &[&str]| Entity {
+            id: id.into(),
+            kind,
+            name: id.into(),
+            adapter: "test".into(),
+            owned_paths: paths.iter().map(|p| encode_path(p.as_bytes())).collect(),
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
+        };
+        let contains = |source: &str, target: &str| Relation {
+            id: format!("{source}>{target}"),
+            family: Family::Contains,
+            source: source.into(),
+            target: target.into(),
+            adapter: "structure".into(),
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            label: None,
+            protocol: None,
+            conditions: Vec::new(),
+        };
+        // An Xcode target owning two folders (AM3), and a third folder it doesn't own.
+        let entities = vec![
+            entity("repo", EntityKind::Repository, &[""]),
+            entity("xcode:app", EntityKind::Application, &["App", "Widgets"]),
+            entity("dir:app", EntityKind::SourceGroup, &["App"]),
+            entity("dir:widgets", EntityKind::SourceGroup, &["Widgets"]),
+            entity(
+                "dir:widgets.views",
+                EntityKind::SourceGroup,
+                &["Widgets/Views"],
+            ),
+            entity("dir:tools", EntityKind::SourceGroup, &["Tools"]),
+        ];
+        let mut relations = vec![
+            contains("repo", "dir:app"),
+            contains("repo", "dir:widgets"),
+            contains("dir:widgets", "dir:widgets.views"),
+            contains("repo", "dir:tools"),
+        ];
+        reparent_groups(&entities, &mut relations, "repo");
+        let parent = |target: &str| {
+            relations
+                .iter()
+                .find(|r| r.target == target)
+                .unwrap()
+                .source
+                .clone()
+        };
+        assert_eq!(parent("dir:app"), "xcode:app");
+        assert_eq!(parent("dir:widgets"), "xcode:app");
+        assert_eq!(
+            parent("dir:widgets.views"),
+            "dir:widgets",
+            "a nested group keeps its folder"
+        );
+        assert_eq!(parent("dir:tools"), "repo");
+    }
 
     fn inventory(files: Vec<(String, Vec<u8>)>) -> Inventory {
         use crate::architecture::inventory::{Entry, Stats};

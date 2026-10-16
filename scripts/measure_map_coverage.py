@@ -144,6 +144,12 @@ def markdown(report):
                      f"{r['projection_ms']:.0f} |")
     measured = [r for r in report['repositories'] if not r.get('skipped')]
     if measured:
+        kinds = sorted({k for r in measured for k in r['overview'].get('drawn_by_kind', {})})
+        lines += ['', '## Overview files by the kind of card they stand on', '',
+                  '| Repository | ' + ' | '.join(kinds) + ' |', '| --- |' + ' ---: |' * len(kinds)]
+        for r in measured:
+            by = r['overview'].get('drawn_by_kind', {})
+            lines.append(f"| {r['name']} | " + ' | '.join(str(by.get(k, 0)) for k in kinds) + ' |')
         lowest = min(measured, key=lambda r: r['overview']['percent'])
         lines += ['', f"{len(measured)} measured, {len(report['repositories']) - len(measured)} skipped. "
                   f"Lowest whole-overview share: {lowest['name']} {lowest['overview']['percent']:.1f}%."]

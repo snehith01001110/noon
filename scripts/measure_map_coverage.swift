@@ -37,15 +37,25 @@ struct MapCoverage {
     static func measure(_ scene: ArchitectureScene, _ projection: ArchitectureProjection, _ ownership: ArchitectureOwnershipIndex,
                         _ paths: [[UInt8]], owners: Bool) -> [String: Any] {
         var homes = ArchitectureDrawnHomes(scene, projection: projection, ownership: ownership)
-        var drawn = 0, homeless = [String: Int]()
+        // The kind of card (or port, or the focus group) each drawn file stands on.
+        var kindByNode = [String: String]()
+        for card in scene.cards { kindByNode[card.nodeID] = card.kind.rawValue }
+        for port in scene.ports { kindByNode[port.nodeID] = "port" }
+        if let group = scene.group { kindByNode[group.nodeID] = "group" }
+        var drawn = 0, homeless = [String: Int](), byKind = [String: Int]()
         for path in paths {
-            if homes.node(of: path) != nil { drawn += 1 } else { homeless[folder(path, owners: owners), default: 0] += 1 }
+            if let node = homes.node(of: path) {
+                drawn += 1
+                byKind[kindByNode[node] ?? "other", default: 0] += 1
+            } else {
+                homeless[folder(path, owners: owners), default: 0] += 1
+            }
         }
         let top = homeless.sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }.prefix(12)
         return [
             "cards": scene.cards.count, "omitted_cards": scene.omittedCards.count,
             "focus": scene.group.map { $0.title } as Any,
-            "files": paths.count, "drawn": drawn,
+            "files": paths.count, "drawn": drawn, "drawn_by_kind": byKind,
             "percent": paths.isEmpty ? 100.0 : (Double(drawn) * 10_000 / Double(paths.count)).rounded() / 100,
             "homeless_folders": top.map { ["folder": $0.key, "files": $0.value] },
         ]

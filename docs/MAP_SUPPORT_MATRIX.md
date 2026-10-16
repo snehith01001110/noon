@@ -23,7 +23,7 @@ guessed.
 | Supabase | Edge functions, the Postgres database the migrations declare (its tables), functions' literal reads and writes through proven postgres.js and supabase-js clients (SM25) | Computed tables, clients on other URLs, `rpc` and `unsafe`, GitHub Actions and Cloud Run scripts |
 | Python / FastAPI | Router registration with literal prefixes, serving through the image, settings bound to services, module-level imports between folders (the dependency lens, SM22) | HTTP client calls (`requests`, `httpx`): after release. Imports inside functions or conditions, dynamic imports, imports through a package whose `__init__.py` has such imports, projects packaged with `setup.py`, Poetry or another non-Hatch, non-setuptools backend |
 | TypeScript / JavaScript | npm workspaces, Next.js routes, Express and Fastify registration, generated OpenAPI client calls, the import (dependency) lens with literal dynamic imports and web pages, Cloudflare Workers and their Durable Objects (SM24) | Dynamic imports with computed targets, most CommonJS forms, bare package imports across projects, calls to Workers (deferred) |
-| Swift / Rust | SwiftPM, Xcode targets and Cargo packages with their references, remote Swift packages and the targets that use them, type references between the folders of one Swift module (SM23), the app's launch of a bundled binary | File-level links between modules or crates: package-level only in v1. Swift references through macros, conditional compilation or member lookup |
+| Swift / Rust | SwiftPM, Xcode targets (owning their synchronized folders and, for apps and libraries, the folders only their Sources phase compiles from, AM3) and Cargo packages with their references, remote Swift packages and the targets that use them, type references between the folders of one Swift module (SM23), the app's launch of a bundled binary | File-level links between modules or crates: package-level only in v1. Swift references through macros, conditional compilation or member lookup |
 | Go / Kubernetes | Skaffold, the literal Kustomize `resources` subset, raw manifests, workloads, ingress, endpoints through Service selectors, gRPC calls through the helper chain | Helm templates, Kustomize patches, overlays and components, Skaffold profiles, gRPC servers in other languages |
 | Anything else | Structure only | — |
 
@@ -193,6 +193,13 @@ the same publications read 100% on the whole-repository overview for all 25
 repositories (`--gate 100` passes; report `build/AM2/corpus`). Overviews grew:
 Atlas 9 → 12 cards, Kubernetes 12 → 27, flutter-samples 41 → 69,
 nowinandroid 1 → 42.
+
+**After AM3** (classic Xcode targets own the folders only they compile
+from), app code moves from folder cards onto target cards: files on
+application cards rose from 306 to 341 on Atlas, 0 to 482 on ios-oss, 131 to
+565 on firefox-ios and 47 to 770 on flutter-samples; wikipedia-ios gained 73
+(its `Wikipedia/` folder is compiled by several targets, so it stays a
+folder card). Every repository stays at 100% (`build/AM3/after`).
 
 Rerun with the command in [DEVELOPMENT.md](DEVELOPMENT.md); `--publications
 DIR` measures the checked-in fixtures instead.

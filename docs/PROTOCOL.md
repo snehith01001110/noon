@@ -1198,7 +1198,9 @@ Entity fields:
   previews and give the basis line ("Folder · 46 source files"); the
   `structure` adapter is version 2 from SM19. Version 4 (SM25) also counts a
   Supabase project's `config.toml` and migrations, and `Containerfile`s, as
-  declaration files.
+  declaration files. Version 5 (AM3): a package or target owning several
+  folders adopts each folder's group, as one owning a single folder always
+  did (the smallest ID wins a folder two of them own).
 
 **Relation** `{id, family, source, target, adapter, proof, evidence_count, context_id?, label?, protocol?, conditions}`
 
@@ -2072,6 +2074,26 @@ relation needs every link of one chain in Swift source:
 phase carries a `scripted_build_unresolved` note with itself as the subject.
 The phase runs a script Atlas does not analyze, so what it builds or embeds at
 its declared outputs stays unresolved.
+
+**Target folders (the `xcode` adapter, version 2 from AM3):** a target owns
+its synchronized folders and, when it is an application or library, the
+folders its Sources phase alone compiles from. Classic projects list files
+through PBXGroups, so without this their targets owned nothing.
+- **The folder:** the first path segment below the project's root (the
+  directory holding the `.xcodeproj`), reached through Sources phase → build
+  file → file reference → its location from the main group. Files directly in
+  the root, and `.xcodeproj` or `.xcworkspace` segments, give no folder.
+- **Ambiguity:** a folder that another target of the same project also
+  compiles from (test bundles included), or that holds, equals or lies in any
+  target's synchronized folder, belongs to no target. Test bundles and other
+  non-system targets never take folders, so their folders keep their own cards.
+- **Bounds:** 500,000 steps per project. Past them, targets keep only their
+  synchronized folders and the project gets an `analysis_budget` note. Nothing
+  is derived when the project sets its own directory (`projectDirPath` or
+  `projectRoot`). More than 256 folders are truncated with an
+  `owned_paths_truncated` note on the target.
+- The target's group then sits inside it (`structure` version 5), so on Atlas's
+  own map the `Atlas` folder is inside the `atlas` application card.
 
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.

@@ -208,11 +208,14 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
     let overview = projection.scene(.initialOverview(p))
     var homes = ArchitectureDrawnHomes(overview, projection: projection, ownership: ownership)
     let repository = try #require(overview.cards.last)
-    let atlasFolder = try #require(overview.cards.first { $0.kind == .sourceGroup && $0.title == "Atlas" })
+    let app = try #require(overview.cards.first { $0.kind == .application && $0.title == "atlas" })
+    let scripts = try #require(overview.cards.first { $0.kind == .sourceGroup && $0.title == "scripts" })
     #expect(repository.kind == .repository)
-    // AM2: a loose folder stands on its own card; docs and the root's files on the
-    // repository's card. Before, all of them parked beside the project (AM1).
-    #expect(homes.node(of: raw("Atlas/Views/WorkspaceCanvasView.swift")) == atlasFolder.nodeID)
+    // AM3: the app target owns the folder it compiles from. AM2: a loose folder
+    // stands on its own card; docs and the root's files on the repository's card.
+    // Before, all of them parked beside the project (AM1).
+    #expect(homes.node(of: raw("Atlas/Views/WorkspaceCanvasView.swift")) == app.nodeID)
+    #expect(homes.node(of: raw("scripts/verify.sh")) == scripts.nodeID)
     for path in ["docs/WORKTABLE.md", "AGENTS.md", "atlas.xcodeproj/project.pbxproj", ".github/workflows/ci.yml"] {
         #expect(homes.node(of: raw(path)) == repository.nodeID, "\(path) stands on the repository's card")
     }

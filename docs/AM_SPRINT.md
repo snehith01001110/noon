@@ -256,78 +256,22 @@ card; after AM3 regenerates it, `Atlas` sits inside the `atlas` card, and
 `aRepositoryFileStandsOnTheRepositoryCardOnTheOverviewAndParksInsideASystem`
 needs that expectation changed.
 
-### AM3 — Classic Xcode targets own the folders they compile
+### AM3 — Classic Xcode targets own the folders they compile: done
 
-**Result:** an Xcode target that lists its files through a Sources build
-phase and PBXGroups (classic projects: Atlas itself, kickstarter/ios-oss,
-firefox-ios, Signal-iOS, wikipedia-ios) owns the top-level folders holding the
-files it compiles, so on Atlas's map the `Atlas` folder (Views, Models) sits
-inside the `atlas` application card, and the AM1 metric for the classic Xcode
-corpus repositories attributes their app code to target cards instead of
-loose folder cards.
-
-**Design (`Runtime/src/architecture/swift.rs` `Xcode::targets` 710-779):**
-
-- For each `PBXNativeTarget`, walk `buildPhases` → `PBXSourcesBuildPhase` →
-  `files` → `fileRef` → `project.locations[ref] == Some(Some(path))`, exactly
-  as `launch.rs:1060-1100 compilers()` does, under one 500,000-step budget per
-  project (past it: keep today's synchronized paths only, add an
-  `analysis_budget` note).
-- Folder rule: a derived folder is the first path segment after the project's
-  root (the directory holding the `.xcodeproj`, repository-relative). Skip
-  files directly in that root, segments ending in `.xcodeproj`/`.xcworkspace`,
-  and the root itself. A folder that also holds a file compiled by **another
-  target of the same project** (or equals or nests another target's
-  synchronized folder) is ambiguous and owned by nobody. `owned_paths =
-  synchronized ∪ exclusive derived folders`, `is_safe_relative`, sorted
-  unique, capped at `MAX_OWNED_PATHS` with `owned_paths_truncated`. Nothing is
-  derived when `locations` is empty (`projectDirPath`/`projectRoot` set) or
-  the budget is exceeded. The entity keeps `project.cite(target_id)` as
-  proof.
-- `packages::reparent_groups` (`packages.rs:1714-1796`): index every owned
-  path of every application/library as an adoption root (today only
-  single-path packages adopt), smallest ID wins per root. Needed for targets
-  with several folders (firefox-ios, Signal) so the map doesn't show both a
-  target card and loose folder cards for the same code. Unit test
-  `a_package_with_several_folders_adopts_each_of_them`.
-- Containment validation holds by construction; the target beats the
-  equal-path `dir:` group for files directly in the folder (verify counts in
-  the dump; not a blocker).
-- Oracle: add to `Runtime/fixtures/architecture/atlas-current/expected.json`
-  the entity `{key: "app-folder", kind: "source_group", name: "Atlas",
-  parent: "app", ticket: "AM3", cite: [atlas.xcodeproj/project.pbxproj, the
-  `A00000000000000000000011 = {isa = PBXGroup; … path = Atlas; …}` line]}` and
-  a README line. Widen `TICKET` in `scripts/check_architecture_oracles.py:33`
-  to accept `AM[0-9]`; make `ticket_key` in
-  `scripts/run_architecture_oracles.py` order `AM*` after every `SM*`;
-  `scripts/verify.sh:34` → `--ticket AM3`; mention AM tickets in
-  `Runtime/fixtures/architecture/README.md`.
-- Regenerate `Core/Tests/AtlasCoreTests/Fixtures/Architecture/atlas.full.json`
-  and `atlas.structure.json` from the dump (so AM2's tests see `Atlas` under
-  the target) and adjust `atlasOverviewShowsItsSwiftAndRustSystems` (about
-  143) if needed.
-
-**Tests:** new `mod classic_tests` in `swift.rs` beside `context_cap_tests`
-(about 1042-1060) with a small pbxproj literal: targets `App` (compiles
-`App/A.swift`, `App/B.swift`, `Shared/S.swift`, `main.swift`) and `AppTests`
-(`AppTests/T.swift`, `Shared/S.swift`) → `App` owns `[App]`, `AppTests` owns
-`[AppTests]`, `Shared` nobody, root file ignored, `.xcodeproj` never; a
-budget-exceeded case keeps synchronized paths only;
-`scripts/test_swift_graph.py` if it asserts target `owned_paths`. **Checks:**
-`cargo fmt --manifest-path Runtime/Cargo.toml --check`, `cargo clippy
---locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings`,
-`cargo test --locked --manifest-path Runtime/Cargo.toml`, `python3
-scripts/check_architecture_oracles.py --corpus … --corpus
-/Users/nayak/Documents`, `ATLAS_RUNTIME=<release> python3
-scripts/run_architecture_oracles.py --ticket AM3 --corpus … --dump
-build/AM3/dump` (all pass, none newly skipped), Core `swift test`, AM1's
-metric on the classic Xcode corpus repositories (before/after numbers in the
-commit), private Debug build. **Docs:** PROTOCOL.md about 2044-2066 (Xcode
-ownership: Sources-phase folders, the ambiguity rule, the budget),
-MAP_SUPPORT_MATRIX.md Swift row, MAP_GUIDE.md table row 80. **Review:** fresh
-subagent; ask whether the folder rule can ever claim a folder another target
-compiles from, and whether `reparent_groups`' generalization changes any
-existing fixture.
+`Project::derived_folders` in `swift.rs` (Sources phase → build file → file
+reference → location; first segment below the project's root; exclusive to
+one target of the project and clear of every synchronized folder; 500,000
+steps per project, else synchronized folders only and an `analysis_budget`
+note), applied to application and library targets only (a test bundle taking
+its folder would move that folder's files off its card onto the repository's).
+`reparent_groups` indexes every owned path. Versions: `xcode` 2, `structure` 5.
+Oracle fact `app-folder` (AM3) in `atlas-current`; `verify.sh` runs the
+oracles at `--ticket AM3`. `atlas.full`/`atlas.structure` fixtures regenerated
+from the oracle dump. The coverage harness also counts drawn files by card
+kind (`drawn_by_kind`). Classic Xcode corpus, overview files on application
+cards before → after: atlas 306 → 341, wikipedia-ios 0 → 73 (its `Wikipedia/`
+is compiled by several targets, so it stays a folder), firefox-ios 131 → 565,
+ios-oss 0 → 482, flutter-samples 47 → 770 (`build/AM3/before`, `after`).
 
 ### AM4 — Provider-independent workspace write watcher (runtime and validators)
 

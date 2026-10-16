@@ -1093,7 +1093,11 @@ fn assemble(
         publication.coverage.push(record);
         publication.adapters.push(Versioned {
             id: adapter.into(),
-            version: 1,
+            version: if adapter == "xcode" {
+                super::swift::XCODE_VERSION
+            } else {
+                1
+            },
         });
     }
     entities.sort_by(|a, b| a.id.as_bytes().cmp(b.id.as_bytes()));

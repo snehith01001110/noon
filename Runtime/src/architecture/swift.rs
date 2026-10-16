@@ -605,7 +605,105 @@ impl Project {
         let mut seen = BTreeSet::new();
         Self::list(value).filter(|id| seen.insert(*id)).collect()
     }
+    /// A target's synchronized folders, as repository-relative paths.
+    fn synchronized(&self, target_id: &str) -> Vec<Vec<u8>> {
+        Self::list(&self.object(target_id)["fileSystemSynchronizedGroups"])
+            .filter_map(|group| self.locations.get(group).cloned().flatten())
+            .collect()
+    }
+    /// AM3: per native target, the folders its Sources phase compiles from that no
+    /// other target of this project does. A folder is the first path segment below
+    /// the project's root (files directly in the root, and project or workspace
+    /// bundles, give none). A folder another target also compiles from, or that
+    /// holds, equals or lies in a synchronized folder, belongs to nobody. Empty when
+    /// the project sets its own directory (no locations); `None` past the work budget.
+    fn derived_folders(&self, budget: usize) -> Option<BTreeMap<&str, BTreeSet<Vec<u8>>>> {
+        let mut compiled: BTreeMap<&str, BTreeSet<Vec<u8>>> = BTreeMap::new();
+        if self.locations.is_empty() {
+            return Some(compiled);
+        }
+        let mut work = 0usize;
+        let mut charge = || {
+            work += 1;
+            work <= budget
+        };
+        for target_id in self.targets() {
+            let target = self.object(target_id);
+            if target["isa"] != "PBXNativeTarget" {
+                continue;
+            }
+            let folders = compiled.entry(target_id).or_default();
+            for phase_id in Self::unique(&target["buildPhases"]) {
+                if !charge() {
+                    return None;
+                }
+                let phase = self.object(phase_id);
+                if phase["isa"] != "PBXSourcesBuildPhase" {
+                    continue;
+                }
+                for file_id in Self::unique(&phase["files"]) {
+                    if !charge() {
+                        return None;
+                    }
+                    let Some(reference) = self.object(file_id)["fileRef"].as_str() else {
+                        continue;
+                    };
+                    if let Some(Some(file)) = self.locations.get(reference) {
+                        folders.extend(self.top_folder(file));
+                    }
+                }
+            }
+        }
+        let synchronized: Vec<Vec<u8>> = self
+            .targets()
+            .into_iter()
+            .flat_map(|t| self.synchronized(t))
+            .collect();
+        let mut users: BTreeMap<&[u8], usize> = BTreeMap::new();
+        for folder in compiled.values().flatten() {
+            *users.entry(folder.as_slice()).or_default() += 1;
+        }
+        let exclusive = |folder: &Vec<u8>| {
+            users.get(folder.as_slice()) == Some(&1)
+                && !synchronized
+                    .iter()
+                    .any(|s| super::text::owns(s, folder) || super::text::owns(folder, s))
+        };
+        Some(
+            compiled
+                .iter()
+                .map(|(target, folders)| {
+                    (
+                        *target,
+                        folders.iter().filter(|f| exclusive(f)).cloned().collect(),
+                    )
+                })
+                .collect(),
+        )
+    }
+    /// The repository-relative folder of `file`'s first segment below the project's root.
+    fn top_folder(&self, file: &[u8]) -> Option<Vec<u8>> {
+        let rest = if self.root.is_empty() {
+            file
+        } else {
+            file.strip_prefix(self.root.as_slice())?
+                .strip_prefix(b"/")?
+        };
+        let segment = &rest[..rest.iter().position(|c| *c == b'/')?];
+        (!segment.is_empty()
+            && !segment.ends_with(b".xcodeproj")
+            && !segment.ends_with(b".xcworkspace"))
+        .then(|| join(&self.root, segment))
+    }
 }
+
+/// The `xcode` adapter's version: 2 from AM3, where targets own the folders their
+/// Sources phase alone compiles from.
+pub(super) const XCODE_VERSION: u64 = 2;
+
+/// Work allowed per project to read which folders its targets compile from (AM3),
+/// as for the launch chain's file membership.
+const SOURCES_BUDGET: usize = 500_000;
 
 fn xcode_context(project: &[u8]) -> String {
     record_id("xcode", format!("project:{}", b64(project)))
@@ -667,6 +765,8 @@ fn target_kind(product_type: &str) -> EntityKind {
 
 pub(super) struct Xcode {
     projects: Vec<Project>,
+    /// Work allowed per project to read the folders its targets compile from.
+    sources_budget: usize,
 }
 
 impl Xcode {
@@ -704,7 +804,10 @@ impl Xcode {
                 ),
             }
         }
-        Xcode { projects }
+        Xcode {
+            projects,
+            sources_budget: SOURCES_BUDGET,
+        }
     }
 
     pub(super) fn targets(&self, b: &mut Builder) {
@@ -734,6 +837,16 @@ impl Xcode {
             if !created {
                 continue;
             }
+            let derived = project.derived_folders(self.sources_budget);
+            if derived.is_none() {
+                b.note(
+                    "xcode",
+                    "analysis_budget",
+                    "The folders this project's targets compile from are not read: the project is too large."
+                        .into(),
+                    Some(&project.path),
+                );
+            }
             for target_id in project.targets() {
                 let target = project.object(target_id);
                 let Some(target_name) = target["name"].as_str() else {
@@ -746,14 +859,41 @@ impl Xcode {
                     Some("PBXAggregateTarget" | "PBXLegacyTarget") => EntityKind::BuildStep,
                     _ => continue,
                 };
-                // Synchronized folders are the target's sources.
-                let owned: Vec<String> = Project::list(&target["fileSystemSynchronizedGroups"])
-                    .filter_map(|group| project.locations.get(group).cloned().flatten())
+                // Synchronized folders are the target's sources, and so are the
+                // folders its Sources phase alone compiles from (AM3), for an app or
+                // library: a test bundle isn't a system, so its folder keeps its own
+                // card instead of passing to the repository's.
+                let system = matches!(kind, EntityKind::Application | EntityKind::Library);
+                let mut paths: Vec<Vec<u8>> = project
+                    .synchronized(target_id)
+                    .into_iter()
+                    .chain(
+                        derived
+                            .as_ref()
+                            .filter(|_| system)
+                            .and_then(|d| d.get(target_id))
+                            .into_iter()
+                            .flatten()
+                            .cloned(),
+                    )
                     .filter(|path| !path.is_empty() && is_safe_relative(path))
                     .collect::<BTreeSet<_>>()
                     .into_iter()
-                    .map(|path| encode_path(&path))
                     .collect();
+                if paths.len() > MAX_OWNED_PATHS {
+                    b.note_about(
+                        "xcode",
+                        "owned_paths_truncated",
+                        format!(
+                            "{} folders of this target are owned by an enclosing group or the repository instead.",
+                            paths.len() - MAX_OWNED_PATHS
+                        ),
+                        Some(&project.path),
+                        &xcode_target(&project.path, target_id),
+                    );
+                    paths.truncate(MAX_OWNED_PATHS);
+                }
+                let owned: Vec<String> = paths.iter().map(|path| encode_path(path)).collect();
                 let unresolved =
                     (kind == EntityKind::BuildStep).then_some("scripted_build_unresolved");
                 let owned = if kind == EntityKind::BuildStep {
@@ -1037,6 +1177,132 @@ mod remote_tests {
             "version not read"
         );
     }
+}
+
+#[cfg(test)]
+mod classic_tests {
+    use super::*;
+    use crate::architecture::inventory::{Entry, Inventory, Kind, Stats};
+
+    fn inventory(path: &[u8], pbx: &str) -> Inventory {
+        Inventory {
+            entries: vec![Entry {
+                path: path.to_vec(),
+                kind: Kind::Regular {
+                    digest: [0; 32],
+                    size: pbx.len() as u64,
+                    executable: false,
+                    oversized: false,
+                },
+            }],
+            kept: [(path.to_vec(), pbx.as_bytes().to_vec())]
+                .into_iter()
+                .collect(),
+            head: String::new(),
+            index_sha256: String::new(),
+            stats: Stats::default(),
+            peripheral: Default::default(),
+            attributes_unread: false,
+        }
+    }
+
+    /// Each target's owned paths, decoded, by name; and the notes' codes.
+    fn owned(budget: Option<usize>) -> (BTreeMap<String, Vec<String>>, Vec<String>) {
+        let inventory = inventory(b"ios/Demo.xcodeproj/project.pbxproj", CLASSIC);
+        let mut b = Builder::new(
+            &inventory,
+            super::super::packages::Budget {
+                entities: 40_000,
+                relations: 80_000,
+                bytes: 32 * 1024 * 1024,
+            },
+        );
+        let mut xcode = Xcode::read(&mut b);
+        if let Some(budget) = budget {
+            xcode.sources_budget = budget;
+        }
+        xcode.targets(&mut b);
+        let decode = |p: &String| {
+            String::from_utf8(super::super::text::decode_path(p, true).unwrap()).unwrap()
+        };
+        let owned = b
+            .out
+            .entities
+            .iter()
+            .filter(|e| e.adapter == "xcode")
+            .map(|e| (e.name.clone(), e.owned_paths.iter().map(decode).collect()))
+            .collect();
+        let notes = b
+            .out
+            .notes
+            .values()
+            .flatten()
+            .map(|n| n.code.clone())
+            .collect();
+        (owned, notes)
+    }
+
+    #[test]
+    fn a_classic_target_owns_the_folders_only_it_compiles_from() {
+        let (owned, notes) = owned(None);
+        // App compiles App/A, App/B, Shared/S, main.swift and Ext/E; AppTests
+        // compiles AppTests/T and Shared/S; Ext is a synchronized folder.
+        assert_eq!(
+            owned["App"],
+            ["ios/App"],
+            "Shared is compiled by two targets, Ext is synchronized, main.swift is in the root"
+        );
+        // A test bundle isn't a system: its folder stays a folder. It still makes
+        // Shared ambiguous for App.
+        assert!(owned["AppTests"].is_empty());
+        assert_eq!(owned["Ext"], ["ios/Ext"]);
+        assert!(owned.values().flatten().all(|p| !p.contains(".xcodeproj")));
+        assert!(!notes.contains(&"analysis_budget".to_string()));
+    }
+
+    #[test]
+    fn past_the_budget_a_target_keeps_only_its_synchronized_folders() {
+        let (owned, notes) = owned(Some(3));
+        assert!(owned["App"].is_empty() && owned["AppTests"].is_empty());
+        assert_eq!(owned["Ext"], ["ios/Ext"]);
+        assert!(notes.contains(&"analysis_budget".to_string()), "{notes:?}");
+    }
+
+    const CLASSIC: &str = r#"// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 56;
+	objects = {
+		CC0000000000000000000001 = {isa = PBXGroup; children = (CC0000000000000000000002, CC0000000000000000000003, CC0000000000000000000004, CC0000000000000000000015, CC0000000000000000000016, CC0000000000000000000017); sourceTree = "<group>"; };
+		CC0000000000000000000002 = {isa = PBXGroup; children = (CC0000000000000000000011, CC0000000000000000000012); path = App; sourceTree = "<group>"; };
+		CC0000000000000000000003 = {isa = PBXGroup; children = (CC0000000000000000000013); path = Shared; sourceTree = "<group>"; };
+		CC0000000000000000000004 = {isa = PBXGroup; children = (CC0000000000000000000014); path = AppTests; sourceTree = "<group>"; };
+		CC0000000000000000000011 = {isa = PBXFileReference; path = A.swift; sourceTree = "<group>"; };
+		CC0000000000000000000012 = {isa = PBXFileReference; path = B.swift; sourceTree = "<group>"; };
+		CC0000000000000000000013 = {isa = PBXFileReference; path = S.swift; sourceTree = "<group>"; };
+		CC0000000000000000000014 = {isa = PBXFileReference; path = T.swift; sourceTree = "<group>"; };
+		CC0000000000000000000015 = {isa = PBXFileReference; path = main.swift; sourceTree = "<group>"; };
+		CC0000000000000000000016 = {isa = PBXFileReference; path = Ext/E.swift; sourceTree = "<group>"; };
+		CC0000000000000000000017 = {isa = PBXFileSystemSynchronizedRootGroup; path = Ext; sourceTree = "<group>"; };
+		CC0000000000000000000021 = {isa = PBXBuildFile; fileRef = CC0000000000000000000011; };
+		CC0000000000000000000022 = {isa = PBXBuildFile; fileRef = CC0000000000000000000012; };
+		CC0000000000000000000023 = {isa = PBXBuildFile; fileRef = CC0000000000000000000013; };
+		CC0000000000000000000024 = {isa = PBXBuildFile; fileRef = CC0000000000000000000015; };
+		CC0000000000000000000025 = {isa = PBXBuildFile; fileRef = CC0000000000000000000016; };
+		CC0000000000000000000026 = {isa = PBXBuildFile; fileRef = CC0000000000000000000014; };
+		CC0000000000000000000027 = {isa = PBXBuildFile; fileRef = CC0000000000000000000013; };
+		CC0000000000000000000031 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CC0000000000000000000021, CC0000000000000000000022, CC0000000000000000000023, CC0000000000000000000024, CC0000000000000000000025); runOnlyForDeploymentPostprocessing = 0; };
+		CC0000000000000000000032 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (CC0000000000000000000026, CC0000000000000000000027); runOnlyForDeploymentPostprocessing = 0; };
+		CC0000000000000000000041 = {isa = PBXNativeTarget; buildPhases = (CC0000000000000000000031); name = App; productName = App; productType = "com.apple.product-type.application"; };
+		CC0000000000000000000042 = {isa = PBXNativeTarget; buildPhases = (CC0000000000000000000032); name = AppTests; productName = AppTests; productType = "com.apple.product-type.bundle.unit-test"; };
+		CC0000000000000000000043 = {isa = PBXNativeTarget; buildPhases = (); fileSystemSynchronizedGroups = (CC0000000000000000000017); name = Ext; productName = Ext; productType = "com.apple.product-type.app-extension"; };
+		CC0000000000000000000051 = {isa = PBXProject; mainGroup = CC0000000000000000000001; projectDirPath = ""; projectRoot = ""; targets = (CC0000000000000000000041, CC0000000000000000000042, CC0000000000000000000043); };
+	};
+	rootObject = CC0000000000000000000051;
+}
+"#;
 }
 
 #[cfg(test)]

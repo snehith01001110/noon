@@ -37,6 +37,24 @@
       ]
     },
     {
+      "key": "app-folder",
+      "kind": "source_group",
+      "name": "Atlas",
+      "parent": "app",
+      "ticket": "AM3",
+      "note": "The app's sources folder: the target's Sources phase compiles files only it compiles from Atlas/, through this PBXGroup, so the target owns the folder and the folder's group sits inside it.",
+      "cite": [
+        {
+          "path": "atlas.xcodeproj/project.pbxproj",
+          "lines": [
+            73,
+            73
+          ],
+          "text": "\t\tA00000000000000000000011 = {isa = PBXGroup; children = (F00000000000000000000001, A00000000000000000000012, A00000000000000000000013, F00000000000000000000007, F00000000000000000000029); path = Atlas; sourceTree = \"<group>\"; };"
+        }
+      ]
+    },
+    {
       "key": "runtime-pkg",
       "kind": "application",
       "name": "atlas-runtime",

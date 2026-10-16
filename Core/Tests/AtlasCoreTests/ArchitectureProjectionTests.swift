@@ -630,9 +630,9 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let migrations = try #require(python.entities.first { $0.name == "supabase/migrations" })
     #expect(projection.basis(migrations) == "Folder · 5 files")
     // Publications from before the counts keep the old rank and basis.
-    let atlas = try publication("atlas.structure")
-    let group = try #require(atlas.entities.first { $0.kind == .sourceGroup })
-    #expect(group.fileCount == nil && ArchitectureProjection(atlas).basis(group) == "Folder · source folders")
+    let ripgrep = try publication("ripgrep.structure")
+    let group = try #require(ripgrep.entities.first { $0.kind == .sourceGroup })
+    #expect(group.fileCount == nil && ArchitectureProjection(ripgrep).basis(group) == "Folder · source folders")
 }
 
 @Test func anInsideWithOneCardOpensThatCardsInside() throws {
