@@ -26,6 +26,20 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, name every agent sharing a map region: in progress.**
+  - **User request:** show both agents on the same region, replacing the
+    numbered circle shown in their screenshot.
+  - **Result/checks:** every agent has a named, individually actionable
+    capsule; crowded regions wrap labels rather than hiding agents. Keep
+    activity, movement, Locate and lifecycle behavior. Verify focused presence
+    tests, the map controller harness, a private Debug build and one fresh
+    independent source review before local integration.
+  - **Model check:** bounded release UI revision under the standing campaign
+    GPT-6.1 Sol / High override, not a new SM implementation ticket. Parent
+    model/effort remain unverified; fresh review requests Sol / High.
+  - **Next:** automated checks, fresh review and local main integration.
+    User visual acceptance remains pending.
+    [Handoff](AGENT_TOKEN_LABELS_HANDOFF.md).
 - **October 16, Codex map token activity: repaired and reviewed; integrated.**
   - **User report:** Codex's token neither moves nor glows during tasks;
     Claude Code's does. The running Codex tasks' read-only metadata showed

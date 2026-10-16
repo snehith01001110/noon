@@ -154,12 +154,13 @@ func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
 }
 
 /// An agent on the map (`ArchitectureTokenPlacement`): a capsule with its color, name
-/// and the file it last touched, or a numbered disc when another agent touched the same
-/// system more recently. Sized in display points (world size × `scale`), like cards.
+/// and, when there is room, the file it last touched. Every agent keeps its own
+/// named capsule, including when sharing a system. Sized in display points
+/// (world size × `scale`), like cards.
 struct AgentTokenView: View {
     let session: SessionRecord
     let identity: AgentIdentity?
-    let form: ArchitectureTokenPlacement.Form
+    let width: Double
     /// The agent's newest touch while it stands where that file is; nil when it stands
     /// at its selected system or beside the project before any activity.
     let touch: ArchitectureTouch?
@@ -205,34 +206,30 @@ struct AgentTokenView: View {
     }
 
     @ViewBuilder private var label: some View {
-        switch form {
-        case .disc:
-            AgentNumberDisc(slot: identity?.slot, scale: scale, selected: selected, working: session.isWorking)
-        case .full:
-            let glyph = agentStateGlyph(session)
-            HStack(spacing: 5 * scale) {
-                AgentDot(slot: identity?.slot, size: 8 * scale, working: session.isWorking)
-                if scale >= 0.45 {
-                    Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
-                        .lineLimit(1).layoutPriority(1)
-                    // While the task runs, the file it last touched; muted once no longer live.
-                    if scale >= 0.7, session.state.isActive, let touch, let fileName {
-                        Image(systemName: touch.kind.symbol).font(.system(size: 9 * scale)).foregroundStyle(live ? color : AtlasTheme.muted)
-                        Text(fileName).font(.system(size: 10 * scale)).foregroundStyle(live ? AtlasTheme.text : AtlasTheme.muted)
-                            .lineLimit(1).truncationMode(.middle)
-                    }
-                    if let glyph { Image(systemName: glyph.symbol).font(.system(size: 10 * scale)).foregroundStyle(glyph.color) }
+        let glyph = agentStateGlyph(session)
+        HStack(spacing: 5 * scale) {
+            AgentDot(slot: identity?.slot, size: 8 * scale, working: session.isWorking)
+            if scale >= 0.45 {
+                Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
+                    .lineLimit(1).layoutPriority(1)
+                // In wider capsules, show the last file too; muted once no longer live.
+                if scale >= 0.7, width >= ArchitectureTokenPlacement.fileDetailWidth,
+                   session.state.isActive, let touch, let fileName {
+                    Image(systemName: touch.kind.symbol).font(.system(size: 9 * scale)).foregroundStyle(live ? color : AtlasTheme.muted)
+                    Text(fileName).font(.system(size: 10 * scale)).foregroundStyle(live ? AtlasTheme.text : AtlasTheme.muted)
+                        .lineLimit(1).truncationMode(.middle)
                 }
+                if let glyph { Image(systemName: glyph.symbol).font(.system(size: 10 * scale)).foregroundStyle(glyph.color) }
             }
-            .padding(.horizontal, 7 * scale)
-            .frame(height: ArchitectureTokenPlacement.height * scale)
-            .background(Capsule().fill(AtlasTheme.background.opacity(0.94)))
-            .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
-            // Working: a steady glow and an outline that grows from the edge and fades.
-            .background { if session.isWorking { WorkingCapsulePulse(color: color) } }
-            .shadow(color: session.isWorking ? color.opacity(0.6) : .clear, radius: session.isWorking ? 5 : 0)
-            .contentShape(Capsule())
         }
+        .padding(.horizontal, 7 * scale)
+        .frame(maxWidth: .infinity, minHeight: ArchitectureTokenPlacement.height * scale, maxHeight: ArchitectureTokenPlacement.height * scale)
+        .background(Capsule().fill(AtlasTheme.background.opacity(0.94)))
+        .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
+        // Working: a steady glow and an outline that grows from the edge and fades.
+        .background { if session.isWorking { WorkingCapsulePulse(color: color) } }
+        .shadow(color: session.isWorking ? color.opacity(0.6) : .clear, radius: session.isWorking ? 5 : 0)
+        .contentShape(Capsule())
     }
 
     private var activity: String { agentActivity(touch: touch, place: place) }
@@ -240,59 +237,6 @@ struct AgentTokenView: View {
         "\(name) · \(session.title) · \(session.provider) · \(session.statusLabel). \(activity). Click to open its terminal."
     }
     private var accessibility: String { "\(name), \(session.statusLabel), \(activity)" }
-}
-
-/// An agent's number on its color, for a token sharing a system with a newer one.
-struct AgentNumberDisc: View {
-    let slot: Int?
-    let scale: Double
-    var selected = false
-    var working = false
-    var body: some View {
-        let color = slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted
-        let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
-        ZStack {
-            Circle().fill(hollow ? AtlasTheme.background : color)
-            // Inside the separating ring drawn over the edge.
-            if hollow { Circle().inset(by: 1.5 * scale).strokeBorder(color, lineWidth: 2 * scale) }
-            if scale >= 0.45, let slot {
-                Text("\(slot)").font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(hollow ? color : AtlasTheme.background)
-                    .minimumScaleFactor(0.5)
-            }
-        }
-        .overlay(Circle().strokeBorder(selected ? AtlasTheme.blue : AtlasTheme.background, lineWidth: (selected ? 2 : 1.5) * scale))
-        .frame(width: ArchitectureTokenPlacement.disc * scale, height: ArchitectureTokenPlacement.disc * scale)
-        // Behind, outside the rings and the layout, however small the disc is drawn.
-        .background {
-            if working { WorkingPulse(color: color, size: max(ArchitectureTokenPlacement.disc * scale, WorkingPulse.minimumSize * 2), reach: 1.8) }
-        }
-        .contentShape(Circle())
-    }
-}
-
-/// "+N": agents on a full strip that aren't shown.
-struct AgentOverflowDisc: View {
-    let names: [String]
-    let scale: Double
-    let pan: (GraphPoint) -> Void
-    @State private var dragged = CGSize.zero
-    var body: some View {
-        ZStack {
-            Circle().fill(AtlasTheme.raised)
-            if scale >= 0.45 { Text("+\(names.count)").font(.system(size: 9 * scale, weight: .bold)).foregroundStyle(AtlasTheme.text).minimumScaleFactor(0.5) }
-        }
-        .overlay(Circle().strokeBorder(AtlasTheme.background, lineWidth: 1.5 * scale))
-        .frame(width: ArchitectureTokenPlacement.disc * scale, height: ArchitectureTokenPlacement.disc * scale)
-        .contentShape(Circle())
-        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
-            .onChanged { value in
-                pan(GraphPoint(x: value.translation.width - dragged.width, y: value.translation.height - dragged.height))
-                dragged = value.translation
-            }
-            .onEnded { _ in dragged = .zero })
-        .help("Also here: " + names.joined(separator: ", "))
-        .accessibilityElement(children: .ignore).accessibilityLabel("\(names.count) more agents: " + names.joined(separator: ", "))
-    }
 }
 
 /// "● Agent 1": a task's agent color and name, first in every list that shows tasks.

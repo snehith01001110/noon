@@ -41,7 +41,9 @@ values (for `.env` files it reads the names only).
   short trail, when the agent moves. Before any activity it waits on the
   system you selected for the task, or beside its project, as it does when
   its file is outside the current view. When several agents work in one
-  system, the latest shows its name and the others their numbered colors.
+    system, each keeps its own named capsule. Labels sit side by side when
+    they fit and wrap above the system when crowded; names take priority over
+    file details. They stay in agent-number order as activity changes.
   - A system lights up briefly, in the agent's color, when an agent reads,
     searches or edits a file in it; its badge shows the agents with work
     there and counts files read (an eye) or edited (a pencil). Only activity

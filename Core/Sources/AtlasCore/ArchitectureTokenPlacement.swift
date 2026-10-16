@@ -1,21 +1,22 @@
 import Foundation
 
 /// Where agent tokens sit on the map, in world coordinates. On a system (a card, port
-/// or focus group) tokens share one strip along its top edge, above the title row: the
-/// agent that touched it last gets the full token (name and file), the others numbered
-/// discs at the strip's end, then `+N`. Agents working outside the view stack in a
-/// column beside their project ("parking"). Pure and deterministic.
+/// or focus group) every agent gets a named token along its top edge. Tokens wrap
+/// into rows above the system when necessary, never hiding agents behind numbers.
+/// Agents working outside the view stack in a column beside their project
+/// ("parking"). Pure and deterministic; slots keep their order as activity changes.
 public enum ArchitectureTokenPlacement {
     public static let height = 22.0
-    public static let disc = 22.0
     public static let gap = 4.0
     /// The strip's inset from a system's left and right edges.
     public static let inset = 10.0
-    /// How far the strip rises above a system's top edge: the token straddles the
-    /// border and ends inside the card's padding, clear of its title row.
+    /// How far the bottom row rises above a system's top edge: the tokens straddle
+    /// the border and end inside the card's padding, clear of its title row.
     public static let rise = 13.0
-    /// The narrowest full token that still shows a name.
-    public static let minimumLead = 84.0
+    /// Keep each name readable; crowded systems add rows instead of smaller tokens.
+    public static let minimumWidth = 100.0
+    /// Below this width, the view gives the available space to the agent's name.
+    public static let fileDetailWidth = 180.0
     public static let parkingWidth = 200.0
 
     public enum HostKind: Equatable, Sendable { case system, parking }
@@ -30,33 +31,21 @@ public enum ArchitectureTokenPlacement {
         public let sessionID: String
         public let slot: Int
         public let host: String
-        /// When the agent last touched a file here (Unix ms); nil when it is here only
-        /// as a fallback (its selected system, or parked before any activity).
-        public let at: Int64?
-        public init(sessionID: String, slot: Int, host: String, at: Int64?) {
-            self.sessionID = sessionID; self.slot = slot; self.host = host; self.at = at
+        public init(sessionID: String, slot: Int, host: String) {
+            self.sessionID = sessionID; self.slot = slot; self.host = host
         }
     }
-    public enum Form: Equatable, Sendable { case full, disc }
     public struct Placed: Equatable, Sendable {
         public let rect: GraphRect
-        public let form: Form
         public let host: String
-    }
-    public struct Overflow: Equatable, Sendable {
-        public let host: String
-        public let rect: GraphRect
-        /// Session IDs not shown, in strip order.
-        public let hidden: [String]
     }
     public struct Result: Equatable, Sendable {
         public let tokens: [String: Placed]
-        public let overflow: [Overflow]
     }
 
     /// Tokens whose host is unknown are left out.
     public static func place(_ tokens: [Token], hosts: [String: Host]) -> Result {
-        var placed = [String: Placed](), overflow = [Overflow]()
+        var placed = [String: Placed]()
         let groups = Dictionary(grouping: tokens.filter { hosts[$0.host] != nil }, by: \.host)
         for key in groups.keys.sorted(by: SceneOrder.precedes) {
             guard let host = hosts[key] else { continue }
@@ -65,40 +54,29 @@ public enum ArchitectureTokenPlacement {
             case .parking:
                 for (index, token) in ordered.enumerated() {
                     let y = host.rect.minY + Double(index) * (height + gap)
-                    placed[token.sessionID] = Placed(rect: rect(host.rect.minX, y, parkingWidth), form: .full, host: key)
+                    placed[token.sessionID] = Placed(rect: rect(host.rect.minX, y, parkingWidth), host: key)
                 }
             case .system:
-                let left = host.rect.minX + inset, right = host.rect.maxX - inset, y = host.rect.minY - rise
-                let available = max(right - left, disc)
-                let others = ordered.count - 1
-                // Discs that fit beside a lead of at least `minimumLead`; one at least, for `+N`.
-                let capacity = max(1, Int(((available - minimumLead) / (disc + gap)).rounded(.down)))
-                let shown = others <= capacity ? others : capacity - 1
-                let discs = others <= capacity ? others : capacity
-                let lead = max(disc, available - Double(discs) * (disc + gap))
-                placed[ordered[0].sessionID] = Placed(rect: rect(left, y, lead), form: .full, host: key)
-                for index in 0..<discs {
-                    let x = right - Double(discs - index) * (disc + gap) + gap
-                    let frame = rect(x, y, disc)
-                    if index < shown {
-                        placed[ordered[index + 1].sessionID] = Placed(rect: frame, form: .disc, host: key)
-                    } else {
-                        overflow.append(Overflow(host: key, rect: frame, hidden: ordered.dropFirst(shown + 1).map(\.sessionID)))
-                    }
+                let left = host.rect.minX + inset
+                let available = max(host.rect.size.width - 2 * inset, minimumWidth)
+                let columns = min(ordered.count, max(1, Int(((available + gap) / (minimumWidth + gap)).rounded(.down))))
+                let rows = (ordered.count + columns - 1) / columns
+                for (index, token) in ordered.enumerated() {
+                    let row = index / columns, column = index % columns
+                    let count = min(columns, ordered.count - row * columns)
+                    let width = (available - Double(count - 1) * gap) / Double(count)
+                    let x = left + Double(column) * (width + gap)
+                    let y = host.rect.minY - rise - Double(rows - row - 1) * (height + gap)
+                    placed[token.sessionID] = Placed(rect: rect(x, y, width), host: key)
                 }
             }
         }
-        return Result(tokens: placed, overflow: overflow)
+        return Result(tokens: placed)
     }
 
-    /// Newest touch first; fallbacks after; then slot and session ID.
+    /// Stable identity order: activity never swaps two agents sharing a system.
     private static func precedes(_ a: Token, _ b: Token) -> Bool {
-        switch (a.at, b.at) {
-        case let (x?, y?) where x != y: return x > y
-        case (.some, nil): return true
-        case (nil, .some): return false
-        default: return a.slot != b.slot ? a.slot < b.slot : SceneOrder.precedes(a.sessionID, b.sessionID)
-        }
+        a.slot != b.slot ? a.slot < b.slot : SceneOrder.precedes(a.sessionID, b.sessionID)
     }
 
     private static func rect(_ x: Double, _ y: Double, _ width: Double) -> GraphRect {

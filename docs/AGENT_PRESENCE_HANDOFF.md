@@ -55,11 +55,13 @@ model.
   Before any activity, it stands on the task's selected system, or in a column
   right of its project ("outside this view", also for undrawn owners and
   collapsed projects).
-- **One strip along a system's top edge:** it rises 13 pt above the card, sits
-  clear of the title row and the Open chevron, and doesn't reach the badge. The
-  agent with the latest touch gets the full token (dot, name, the file and a
-  kind glyph while its task runs, and a state glyph). The others are numbered
-  discs, then `+N`.
+- **Named capsules along a system's top edge (October 16 revision):** every
+  agent keeps its name and color instead of becoming a numbered disc or `+N`.
+  They share the width, wrapping into rows above the system when necessary;
+  the bottom row rises 13 pt above the border, clear of its title and chevron.
+  Agent-number order stays stable as activity changes. File details show only
+  in capsules at least 180 pt wide, leaving narrower ones for the name/state.
+  [Revision handoff](AGENT_TOKEN_LABELS_HANDOFF.md).
 - **Interaction:** tap opens the task, drag pans, and the context menu has
   Open Task, Show Changes and Rename Agent…. VoiceOver reads name, state and
   last activity.
@@ -91,8 +93,8 @@ model.
   "potential overlap, not a confirmed conflict".
 
 **Changes from the plan:**
-- Tokens use the top-edge strip instead of stacks down the card's side: cards
-  sit 32–40 pt apart, so side stacks would cover neighboring cards.
+- Tokens use the top-edge strip instead of stacks down the card's side; the
+  October 16 revision wraps crowded strips above their host.
 - The file shows while the task runs, instead of for 8 s.
 - The card badge stays where it was.
 - T6 and T7 shared one commit and review.
@@ -141,7 +143,7 @@ model.
   Removing a task frees its number.
 - **Crowding:** five or more agents parked beside a collapsed project can reach
   the next project's header. Above about 1×, a focus group's own badge can sit
-  under its discs.
+  under its tokens.
 - **Uncommitted new files:** two agents creating the same uncommitted file show
   the overlap mark on the map, but not in Changes or the roster. That follows
   the existing count, whose file IDs skip untracked files; this is a follow-up.

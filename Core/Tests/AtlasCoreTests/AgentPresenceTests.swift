@@ -46,52 +46,73 @@ private typealias Placement = ArchitectureTokenPlacement
 private let card = GraphRect(origin: GraphPoint(x: 100, y: 200), size: GraphSize(width: 280, height: 140))
 
 @Test func aLoneAgentGetsTheWholeStrip() {
-    let result = Placement.place([.init(sessionID: "s1", slot: 1, host: "p|card", at: 5)],
+    let result = Placement.place([.init(sessionID: "s1", slot: 1, host: "p|card")],
                                  hosts: ["p|card": .init(rect: card, kind: .system)])
     let token = result.tokens["s1"]
-    #expect(token?.form == .full && token?.rect.minX == 110 && token?.rect.maxX == 370)
+    #expect(token?.rect.minX == 110 && token?.rect.maxX == 370)
     #expect(token?.rect.minY == 200 - Placement.rise && token!.rect.maxY < 200 + 10, "straddles the top edge, above the title row")
-    #expect(result.overflow.isEmpty)
+    #expect(result.tokens.count == 1)
 }
 
-@Test func theNewestAgentLeadsAndOthersAreDiscs() throws {
+@Test func twoAgentsOnOneSystemBothKeepReadableTokens() throws {
     let hosts: [String: Placement.Host] = ["p|card": .init(rect: card, kind: .system)]
     let tokens: [Placement.Token] = [
-        .init(sessionID: "s1", slot: 1, host: "p|card", at: 5),
-        .init(sessionID: "s2", slot: 2, host: "p|card", at: 9),
-        .init(sessionID: "s3", slot: 3, host: "p|card", at: nil),
+        .init(sessionID: "s2", slot: 2, host: "p|card"),
+        .init(sessionID: "s1", slot: 1, host: "p|card"),
     ]
     let result = Placement.place(tokens, hosts: hosts)
-    #expect(result.tokens["s2"]?.form == .full, "the last to touch the system")
-    let s1 = try #require(result.tokens["s1"]), s3 = try #require(result.tokens["s3"])
-    #expect(s1.form == .disc && s3.form == .disc && s1.rect.minX < s3.rect.minX, "then by recency; a fallback comes last")
-    #expect(s3.rect.maxX == 370, "discs end at the strip's right end")
-    let all = result.tokens.values.map(\.rect)
-    for (i, a) in all.enumerated() { for b in all.dropFirst(i + 1) { #expect(!a.intersects(b) || a.maxX == b.minX) } }
+    #expect(result.tokens.count == 2, "neither agent becomes a number or an overflow count")
+    let s1 = try #require(result.tokens["s1"]), s2 = try #require(result.tokens["s2"])
+    #expect(s1.rect.size.width >= Placement.minimumWidth && s2.rect.size.width == s1.rect.size.width)
+    #expect(s1.rect.minX == 110 && s2.rect.maxX == 370)
+    #expect(s1.rect.minY == s2.rect.minY && s1.rect.maxX + Placement.gap == s2.rect.minX)
+    #expect(s1.rect.maxY < card.minY + 10, "both stay above the title row")
     #expect(Placement.place(tokens.reversed(), hosts: hosts) == result, "input order never matters")
 }
 
-@Test func aFullStripEndsInPlusN() throws {
-    // A 160-wide port: 140 of strip, room for two discs beside an 84 lead.
+@Test func crowdedSystemsWrapWithoutHidingAgents() throws {
+    // Narrow ports previously hid four of these agents behind +N.
     let port = GraphRect(origin: GraphPoint(x: 0, y: 0), size: GraphSize(width: 160, height: 40))
-    let tokens = (1...6).map { Placement.Token(sessionID: "s\($0)", slot: $0, host: "p|port", at: Int64(100 - $0)) }
+    let tokens = (1...6).map { Placement.Token(sessionID: "s\($0)", slot: $0, host: "p|port") }
     let result = Placement.place(tokens, hosts: ["p|port": .init(rect: port, kind: .system)])
-    #expect(result.tokens["s1"]?.form == .full && result.tokens["s2"]?.form == .disc)
-    #expect(result.tokens.count == 2, "the lead and one disc")
-    let overflow = try #require(result.overflow.first)
-    #expect(overflow.hidden == ["s3", "s4", "s5", "s6"] && overflow.rect.maxX == 150)
-    #expect(overflow.rect.minX > result.tokens["s2"]!.rect.maxX)
+    #expect(result.tokens.count == 6, "every task has a visible token and its own click target")
+    for (index, token) in tokens.enumerated() {
+        let placed = try #require(result.tokens[token.sessionID])
+        #expect(placed.rect.minX == 10 && placed.rect.maxX == 150)
+        #expect(placed.rect.size.width >= Placement.minimumWidth)
+        #expect(placed.rect.maxY < port.minY + 10, "wrapped rows never cover the host's title or content")
+        if index > 0 {
+            let previous = try #require(result.tokens[tokens[index - 1].sessionID])
+            #expect(previous.rect.maxY + Placement.gap == placed.rect.minY)
+        }
+    }
+    #expect(Placement.place(tokens.reversed(), hosts: ["p|port": .init(rect: port, kind: .system)]) == result)
+}
+
+@Test func wrappedRowsAndEqualSlotsHaveStableSeparateTargets() throws {
+    let hosts: [String: Placement.Host] = ["p|card": .init(rect: card, kind: .system)]
+    let tokens: [Placement.Token] = ["c", "b", "a"].map { .init(sessionID: $0, slot: 1, host: "p|card") }
+    let result = Placement.place(tokens, hosts: hosts)
+    let a = try #require(result.tokens["a"]), b = try #require(result.tokens["b"]), c = try #require(result.tokens["c"])
+    #expect(a.rect.minX < b.rect.minX && a.rect.minY == b.rect.minY, "session ID breaks a slot tie")
+    #expect(a.rect.maxY + Placement.gap == c.rect.minY && c.rect.size.width == card.size.width - 2 * Placement.inset)
+    #expect(c.rect.minY == card.minY - Placement.rise)
+    #expect(Placement.place(tokens.reversed(), hosts: hosts) == result)
+    let frames = result.tokens.values.map(\.rect)
+    for (index, rect) in frames.enumerated() {
+        for other in frames.dropFirst(index + 1) { #expect(!rect.intersects(other)) }
+    }
 }
 
 @Test func agentsOutsideTheViewStackBesideTheProject() {
     let parking = GraphRect(origin: GraphPoint(x: 900, y: 44), size: GraphSize(width: 0, height: 0))
     let result = Placement.place([
-        .init(sessionID: "b", slot: 2, host: "p|parking", at: nil),
-        .init(sessionID: "a", slot: 1, host: "p|parking", at: nil),
-        .init(sessionID: "x", slot: 3, host: "p|unknown", at: 3),
+        .init(sessionID: "b", slot: 2, host: "p|parking"),
+        .init(sessionID: "a", slot: 1, host: "p|parking"),
+        .init(sessionID: "x", slot: 3, host: "p|unknown"),
     ], hosts: ["p|parking": .init(rect: parking, kind: .parking)])
     #expect(result.tokens["a"]?.rect.minY == 44 && result.tokens["b"]?.rect.minY == 44 + Placement.height + Placement.gap)
-    #expect(result.tokens["a"]?.rect.size.width == Placement.parkingWidth && result.tokens["a"]?.form == .full)
+    #expect(result.tokens["a"]?.rect.size.width == Placement.parkingWidth)
     #expect(result.tokens["x"] == nil, "an unknown host places nothing")
 }
 
