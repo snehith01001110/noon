@@ -37,7 +37,7 @@ hashes and a reversible macOS conceal-rendering patch.
 ## Automated checks
 
 `scripts/verify.sh` is the full regression. It runs formatting and Clippy,
-the Rust and iso-code tests, every Python runtime suite, the architecture
+the Atlas Rust tests, every Python runtime suite, the architecture
 oracles, the layout helper tests, the Core and Terminal Swift tests and the
 Swift harness scripts. The Terminal tests create AppKit windows. During
 development, run the suites the change affects:
@@ -58,7 +58,9 @@ Test notes:
 - `test_task_context.py` needs a preserved pre-SM12 runtime for its upgrade
   case (`ATLAS_PRE_CONTEXT_RUNTIME`, default
   `build/SM12/atlas-runtime-pre-sm12`).
-- Four inherited ISO stress tests are opt-in.
+- ISO's own tests run separately in the ISO repository when changing that
+  dependency; `verify.sh` covers Atlas's integration. Four inherited ISO stress
+  tests are opt-in.
 - When an agent runs inside an Atlas task, its shell inherits Atlas's Git
   observer variables, and `python3` may be the system 3.9. Run the runtime
   suites with

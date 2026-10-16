@@ -55,6 +55,12 @@ Local `main` contains:
   Remove Only / Remove and Delete Workspace. Debug build; review PASS with an
   off-screen layout probe (`build/CleanupAlert/`). Visual check pending.
 
+**Documentation audit (October 16):** corrected stale ISO vendoring and test
+coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
+list, and cleanup acceptance instructions. Local Markdown links and
+`git diff --check` pass (exit 0). Documentation only; no build or runtime
+checks rerun. Manual acceptance remains pending.
+
 **Release candidate 1** (`f6f189f`, `build/RC1`) passed its backend regression
 and an independent release review, but it predates most of the work above,
 including runtime changes. A new candidate must be built from current `main`.
