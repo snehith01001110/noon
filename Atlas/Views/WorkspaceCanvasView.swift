@@ -5,7 +5,7 @@ import SwiftUI
 /// The systems map (SM08): each project's current scene (overview or focus), laid out
 /// by the layout helper and drawn natively. Cards and edges trace to publication
 /// records; selection opens the architecture inspector. Dragging pans; nodes do not
-/// move. Agent cards sit in their own lane beside the projects.
+/// move. Agents are small tokens on the systems they work in.
 struct WorkspaceCanvasView: View {
     @EnvironmentObject private var store: AtlasStore
     @State private var size = CGSize.zero
@@ -77,7 +77,10 @@ struct WorkspaceCanvasView: View {
         let presence: ArchitecturePresence?
         /// The system's title, or nil beside the project.
         let place: String?
-        var id: String { session.id }
+        /// The project's scene (`sceneKey`): a new scene draws a new token instead of
+        /// animating the old one across it.
+        let scene: String
+        var id: String { "\(session.id)|\(scene)" }
     }
     private struct AgentTokens {
         var tokens: [AgentToken] = []
@@ -92,6 +95,15 @@ struct WorkspaceCanvasView: View {
     struct AgentSpot: Equatable {
         let host: String
         let point: GraphPoint
+        let scene: String
+        /// Whether a live touch put it there: only then is a move shown as one.
+        let live: Bool
+    }
+    /// Identifies what a project shows: its scene's layout and where the block sits.
+    /// Opening a system, Back, collapsing, a relayout or re-packing change it.
+    private func sceneKey(_ block: ArchitectureMapBlock) -> String {
+        let key = block.laidOut?.geometry.viewKey
+        return "\(key?.inputDigest ?? "none")|\(key?.engineID ?? "")|\(block.frame.minX),\(block.frame.minY)"
     }
     /// Agents on the map (`ArchitectureTokenPlacement`): each stands on the drawn
     /// system owning the file it last touched; before any activity, on its task's
@@ -100,9 +112,19 @@ struct WorkspaceCanvasView: View {
     private func agentTokens(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> AgentTokens {
         var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
         var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
+        var scenes = [String: String]()
+        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         for block in blocks {
             let shown = mapSessions.filter { $0.projectID == block.projectID }
             guard !shown.isEmpty else { continue }
+            let scene = sceneKey(block)
+            // A collapsed or not yet laid out project has no overlay: its agents park,
+            // and still say what they last touched.
+            let unplaced = overlays[block.projectID] == nil
+                ? Dictionary(uniqueKeysWithValues: overlaySessions(block.projectID).compactMap { session in
+                    session.touches.reduce(nil as ArchitectureTouch?) { newest, touch in newest.map { touch.isNewer(than: $0) ? touch : $0 } ?? touch }
+                        .map { (session.sessionID, ArchitecturePresence(node: nil, touch: $0, live: ArchitectureTouch.isLive(at: $0.at, now: now))) }
+                }) : [:]
             let parking = "\(block.projectID)|parking"
             hosts[parking] = .init(rect: GraphRect(origin: GraphPoint(x: block.frame.maxX + 16, y: block.sceneOrigin.y), size: GraphSize(width: 0, height: 0)),
                                    kind: .parking)
@@ -120,8 +142,9 @@ struct WorkspaceCanvasView: View {
             }
             for session in shown {
                 sessions[session.id] = session
+                scenes[session.id] = scene
                 let slot = store.agent(session.id)?.slot ?? Int.max
-                let presence = overlay?.presence[session.id]
+                let presence = overlay?.presence[session.id] ?? unplaced[session.id]
                 if let presence, let key = host(presence.node) {
                     presences[session.id] = presence
                     tokens.append(.init(sessionID: session.id, slot: slot, host: key, at: presence.touch.at))
@@ -138,8 +161,10 @@ struct WorkspaceCanvasView: View {
         var layout = AgentTokens(overflow: result.overflow)
         for (id, placed) in result.tokens.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
             guard let session = sessions[id] else { continue }
-            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host]))
-            layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y))
+            let scene = scenes[id] ?? ""
+            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene))
+            layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
+                                         scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = (session, placed.rect, agentActivity(touch: presences[id]?.touch, place: titles[placed.host]))
         }
         for overflow in result.overflow {
@@ -161,10 +186,11 @@ struct WorkspaceCanvasView: View {
         let id: UUID
         var visible = true
     }
-    /// Starts a trail for each agent that moved to another system, and fades it out.
+    /// Starts a trail for each agent that a live touch moved to another system in the
+    /// same scene, and fades it out. A new scene, or history arriving, is no move.
     private func trace(from old: [String: AgentSpot], to new: [String: AgentSpot]) {
         for (id, spot) in new {
-            guard let before = old[id], before.host != spot.host else { continue }
+            guard let before = old[id], before.host != spot.host, before.scene == spot.scene, spot.live else { continue }
             let trail = AgentTrail(from: before.point, to: spot.point, slot: store.agent(id)?.slot, id: UUID())
             trails[id] = trail
             Task { @MainActor in
@@ -308,12 +334,14 @@ struct WorkspaceCanvasView: View {
                                    pan: { delta in setViewport(viewport.panned(by: delta)) })
                         .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale, alignment: .leading)
                         .offset(x: origin.x, y: origin.y)
-                        // Moves between systems spring; pans and zooms (the same world rect) don't.
-                        .animation(.spring(duration: 0.35), value: rect)
+                        // A live move springs; pans and zooms (the same world rect) don't, and a
+                        // new scene is a new token (its ID includes the scene).
+                        .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
                 }
                 ForEach(agents.overflow, id: \.host) { overflow in
                     let origin = viewport.viewPoint(from: overflow.rect.origin)
-                    AgentOverflowDisc(names: overflow.hidden.map { store.agent($0)?.displayName ?? "Agent" }, scale: viewport.scale)
+                    AgentOverflowDisc(names: overflow.hidden.map { store.agent($0)?.displayName ?? "Agent" }, scale: viewport.scale,
+                                      pan: { delta in setViewport(viewport.panned(by: delta)) })
                         .offset(x: origin.x, y: origin.y)
                 }
                 if store.runtimeReady, !showingWelcome, !agents.located.isEmpty, geometry.size.width >= 520 {

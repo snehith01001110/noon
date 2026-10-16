@@ -283,9 +283,7 @@ struct ContentView: View {
                             }
                         }.padding(.vertical, 12)
                     }
-                    if !agentQuery.isEmpty && drafts.isEmpty && !taskSessions.contains(where: {
-                        $0.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: $0).localizedCaseInsensitiveContains(agentQuery)
-                    }) {
+                    if !agentQuery.isEmpty && drafts.isEmpty && !taskSessions.contains(where: matchesAgentQuery) {
                         Text("No matching tasks.")
                             .font(.callout).foregroundStyle(AtlasTheme.muted).padding(.vertical, 12)
                     }
@@ -296,7 +294,7 @@ struct ContentView: View {
         }
     }
     @ViewBuilder private func agentSection(_ title: String, sessions: [SessionRecord]) -> some View {
-        let filtered = sessions.filter { agentQuery.isEmpty || $0.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: $0).localizedCaseInsensitiveContains(agentQuery) }
+        let filtered = sessions.filter { agentQuery.isEmpty || matchesAgentQuery($0) }
             .sorted { $0.attention != $1.attention ? $0.attention : $0.createdAt > $1.createdAt }
         if !filtered.isEmpty {
             if !title.isEmpty { Text("\(title) · \(filtered.count)").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.top, 6) }
@@ -305,6 +303,11 @@ struct ContentView: View {
             // Terminal presentation identity remains owned by TerminalRegistry.
             ForEach(filtered) { session in agentRow(session).id("\(title):\(session.id)") }
         }
+    }
+    /// The Tasks filter: a task's prompt, project or agent name.
+    private func matchesAgentQuery(_ session: SessionRecord) -> Bool {
+        session.title.localizedCaseInsensitiveContains(agentQuery) || store.projectName(for: session).localizedCaseInsensitiveContains(agentQuery)
+            || (store.agent(session.id)?.displayName.localizedCaseInsensitiveContains(agentQuery) ?? false)
     }
     private var renameDefault: String { store.agentRenameRequest.flatMap { store.agent($0) }.map { "Agent \($0.slot)" } ?? "Agent" }
     /// Derived from the merge journal; the session record itself never changes.

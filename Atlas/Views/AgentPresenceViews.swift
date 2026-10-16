@@ -92,9 +92,11 @@ struct AgentTokenView: View {
     }
 
     var body: some View {
-        Button(action: open) { label }
-            .buttonStyle(.plain)
-            .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
+        // A tap, not a Button: a Button would also fire after a drag that pans the map
+        // (the token stays under the pointer). Same pattern as the cards.
+        label
+            .onTapGesture(perform: open)
+            .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
                 .onChanged { value in
                     pan(GraphPoint(x: value.translation.width - dragged.width, y: value.translation.height - dragged.height))
                     dragged = value.translation
@@ -104,7 +106,7 @@ struct AgentTokenView: View {
                 Button("Open Task", action: open)
                 Button("Show Changes", action: showChanges)
                 Divider()
-                Button("Rename Agent…", action: rename)
+                Button("Rename Agent…", action: rename).disabled(identity == nil)
             }
             .help(help)
             .accessibilityElement(children: .ignore)
@@ -158,7 +160,8 @@ struct AgentNumberDisc: View {
         let hollow = slot.map { AtlasTheme.agentHollow(slot: $0) } ?? false
         ZStack {
             Circle().fill(hollow ? AtlasTheme.background : color)
-            if hollow { Circle().strokeBorder(color, lineWidth: 2 * scale) }
+            // Inside the separating ring drawn over the edge.
+            if hollow { Circle().inset(by: 1.5 * scale).strokeBorder(color, lineWidth: 2 * scale) }
             if scale >= 0.45, let slot {
                 Text("\(slot)").font(.system(size: 10 * scale, weight: .bold)).foregroundStyle(hollow ? color : AtlasTheme.background)
                     .minimumScaleFactor(0.5)
@@ -174,6 +177,8 @@ struct AgentNumberDisc: View {
 struct AgentOverflowDisc: View {
     let names: [String]
     let scale: Double
+    let pan: (GraphPoint) -> Void
+    @State private var dragged = CGSize.zero
     var body: some View {
         ZStack {
             Circle().fill(AtlasTheme.raised)
@@ -181,6 +186,13 @@ struct AgentOverflowDisc: View {
         }
         .overlay(Circle().strokeBorder(AtlasTheme.background, lineWidth: 1.5 * scale))
         .frame(width: ArchitectureTokenPlacement.disc * scale, height: ArchitectureTokenPlacement.disc * scale)
+        .contentShape(Circle())
+        .gesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
+            .onChanged { value in
+                pan(GraphPoint(x: value.translation.width - dragged.width, y: value.translation.height - dragged.height))
+                dragged = value.translation
+            }
+            .onEnded { _ in dragged = .zero })
         .help("Also here: " + names.joined(separator: ", "))
         .accessibilityElement(children: .ignore).accessibilityLabel("\(names.count) more agents: " + names.joined(separator: ", "))
     }
@@ -203,11 +215,13 @@ struct AgentNameLabel: View {
 }
 
 /// The agent's name in the task's header: click (or the pencil) to rename in place.
-/// Return saves, Escape cancels, and clicking elsewhere saves.
+/// Return saves, Escape cancels, and clicking elsewhere saves. An edit always saves to
+/// the task it began on, even if the header switches to another task meanwhile.
 struct AgentNameField: View {
     @EnvironmentObject private var store: AtlasStore
     let sessionID: String
-    @State private var editing = false
+    /// The task being renamed, set when editing starts; nil when not editing.
+    @State private var editing: String?
     @State private var text = ""
     @FocusState private var focused: Bool
 
@@ -215,19 +229,20 @@ struct AgentNameField: View {
         let identity = store.agent(sessionID)
         HStack(spacing: 6) {
             AgentDot(slot: identity?.slot, size: 10)
-            if editing {
+            if editing != nil {
                 TextField(identity.map { "Agent \($0.slot)" } ?? "Agent", text: $text)
                     .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold)).focused($focused)
                     .onSubmit { commit() }
-                    .onExitCommand { text = identity?.name ?? ""; editing = false }
-                    .onChange(of: focused) { _, value in if !value, editing { commit() } }
-                    .onAppear { focused = true }
+                    .onExitCommand { editing = nil }
+                    .onChange(of: focused) { _, value in if !value { commit() } }
+                    // After the field is in the window, or focus may not take.
+                    .task { focused = true }
                     .accessibilityLabel("Agent name")
                     .help("Leave it empty to use \(identity.map { "Agent \($0.slot)" } ?? "the default name").")
             } else {
                 Button {
                     text = identity?.name ?? ""
-                    editing = true
+                    editing = sessionID
                 } label: {
                     HStack(spacing: 5) {
                         Text(identity?.displayName ?? "Agent").font(.system(size: 15, weight: .semibold)).lineLimit(1)
@@ -238,11 +253,15 @@ struct AgentNameField: View {
                 .help("Rename this agent").accessibilityLabel("\(identity?.displayName ?? "Agent"), rename")
             }
         }
+        // Another task in the same header: save the pending edit to the task it began on.
+        .onChange(of: sessionID) { _, _ in commit() }
+        .onDisappear { commit() }
     }
 
     private func commit() {
-        store.renameAgent(sessionID: sessionID, to: text)
-        editing = false
+        guard let target = editing else { return }
+        editing = nil
+        store.renameAgent(sessionID: target, to: text)
     }
 }
 

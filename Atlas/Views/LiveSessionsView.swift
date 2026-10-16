@@ -169,7 +169,7 @@ struct WorkspaceCleanupView: View {
                                 .background(selectedID == session.id ? AtlasTheme.accent.opacity(0.18) : Color.clear)
                                 .contentShape(Rectangle())
                             }.buttonStyle(.plain).disabled(busy)
-                                .accessibilityLabel("\(session.title.prefix(200)), \(rowDetail(session))")
+                                .accessibilityLabel((store.agent(session.id).map { "\($0.displayName), " } ?? "") + "\(session.title.prefix(200)), \(rowDetail(session))")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
                                 .help(session.title)
                         }

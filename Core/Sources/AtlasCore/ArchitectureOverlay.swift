@@ -127,7 +127,8 @@ public struct ArchitectureOverlay: Equatable, Sendable {
     /// Files whose owner is not drawn in this scene (outside it, or owned only by
     /// the repository): shown on the project.
     public let outside: ArchitectureNodeBadge
-    /// The node each session's card anchors to; a session without one anchors to the project.
+    /// The node of each session's selected system (SM12), where its agent waits before
+    /// any activity; a session without one waits beside the project.
     public let anchors: [String: String]
     /// Where each session with any touch last worked.
     public let presence: [String: ArchitecturePresence]
