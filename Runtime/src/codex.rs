@@ -1865,7 +1865,10 @@ mod tests {
         );
         let all_slow = known.replace("case", "/bin/sleep 0.2; case");
         std::fs::write(&fake, format!("#!/bin/sh\n{all_slow}\n")).unwrap();
-        assert!(supported(&fake), "three successful cold probes retain hooks");
+        assert!(
+            supported(&fake),
+            "three successful cold probes retain hooks"
+        );
         std::fs::write(&fake, "#!/bin/sh\n/bin/sleep 3\n").unwrap();
         let start = Instant::now();
         assert!(!supported(&fake));
