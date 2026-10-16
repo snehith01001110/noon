@@ -164,11 +164,6 @@ struct ContentView: View {
             .accessibilityLabel("Project scope").accessibilityValue(projectScopeTitle)
             .help("Choose which projects to show on the map")
         }
-        ToolbarItem(placement: .principal) {
-            Button { showSearch = true } label: { AtlasToolbarLabel(title: "Find in Workspace", systemImage: "magnifyingglass") }
-                .controlSize(.regular)
-                .help("Find systems, connections and tasks (⌘F)")
-        }
         ToolbarItemGroup(placement: .primaryAction) {
             if !store.runtimeReady {
                 Button { store.reconnect() } label: {

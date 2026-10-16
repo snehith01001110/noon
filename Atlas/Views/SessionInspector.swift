@@ -59,7 +59,17 @@ struct SessionInspector: View {
             }
             Text(session.title).font(.system(size: 13)).foregroundStyle(AtlasTheme.text.opacity(0.92))
                 .lineLimit(2).help(session.title).textSelection(.enabled)
-        }.padding(.horizontal, 14).padding(.top, 12)
+        }
+        .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
+        // The agent's color: a solid bar along the top and a wash fading down from it, so
+        // the focused agent is clear at a glance.
+        .background(alignment: .top) {
+            let color = store.agent(session.id).map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.muted
+            ZStack(alignment: .top) {
+                LinearGradient(colors: [color.opacity(0.22), color.opacity(0)], startPoint: .top, endPoint: .bottom)
+                Rectangle().fill(color).frame(height: 3)
+            }
+        }
     }
 
     private func tabBar(_ session: SessionRecord) -> some View {

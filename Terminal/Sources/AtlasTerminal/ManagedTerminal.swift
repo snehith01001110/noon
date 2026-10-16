@@ -58,7 +58,6 @@ public final class TerminalHostView: NSView {
         clipsToBounds = true
         layer?.cornerRadius = 6
         layer?.backgroundColor = TerminalPresentation.backgroundColor.cgColor
-        layer?.borderColor = NSColor(calibratedRed: 0.435, green: 0.643, blue: 1, alpha: 0.5).cgColor
         sizeBadge.isHidden = true
         latestButton.isBordered = false
         latestButton.wantsLayer = true
@@ -235,8 +234,9 @@ public final class TerminalHostView: NSView {
         }
     }
 
+    /// The terminal shows no outline when it has focus; the cursor and the selected tab say so.
     private func showFocus(_ focused: Bool) {
-        layer?.borderWidth = focused ? 1 : 0
+        layer?.borderWidth = 0
     }
 
     var showsLatestButton: Bool { !latestButton.isHidden }
