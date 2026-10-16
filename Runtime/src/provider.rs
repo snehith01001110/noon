@@ -99,6 +99,14 @@ pub struct HookEvent {
     file_id: Option<String>,
     #[serde(default)]
     successful: bool,
+    /// On a root Stop only: how many agents Claude reports still running in the
+    /// background (`background_tasks` of type subagent or workflow, running or
+    /// pending). The turn has ended but the task's work has not.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    background: u16,
+}
+fn is_zero(value: &u16) -> bool {
+    *value == 0
 }
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 enum RequestKey {
@@ -128,6 +136,8 @@ pub struct ClaudeObserver {
     untracked_attention: Option<&'static str>,
     tracking_gap: bool,
     failed_turn: bool,
+    /// The last root turn ended with agents still running in the background.
+    background: bool,
 }
 impl ClaudeObserver {
     pub fn new(id: &str, workspace: &Path, observe_batches: bool) -> Result<Self> {
@@ -193,6 +203,7 @@ impl ClaudeObserver {
             untracked_attention: None,
             tracking_gap: false,
             failed_turn: false,
+            background: false,
         })
     }
     pub fn args(&self, prompt: &str) -> Vec<String> {
@@ -293,10 +304,18 @@ impl ClaudeObserver {
             "UserPromptSubmit" if root => {
                 self.failed_turn = false;
                 self.recent.clear();
-                self.pending.clear();
-                self.active_tools.clear();
-                self.untracked_attention = None;
-                self.tracking_gap = false;
+                if self.background {
+                    // Background agents from the last turn may still be waiting
+                    // for an answer (this prompt is often Claude waking the main
+                    // agent because one of them finished): keep their requests.
+                    self.pending.retain(|key, _| !key.actor().is_empty());
+                    self.active_tools.retain(|(actor, _), _| !actor.is_empty());
+                } else {
+                    self.pending.clear();
+                    self.active_tools.clear();
+                    self.untracked_attention = None;
+                    self.tracking_gap = false;
+                }
                 self.state = "working".into();
             }
             "PermissionRequest" => {
@@ -446,7 +465,21 @@ impl ClaudeObserver {
                     },
                 );
             }
+            "Stop" if root && event.background > 0 => {
+                // The main agent's reply ended, but agents it started still run
+                // in the background. The task is still working: no "Response
+                // finished" and no attention. Only the root's own requests are
+                // settled; a background agent's approval or question stays
+                // (it wins below), and an untracked one stays shown. When the
+                // last one ends, Claude wakes the main agent (a root prompt),
+                // whose next Stop reports what is still running.
+                self.pending.retain(|key, _| !key.actor().is_empty());
+                self.active_tools.retain(|(actor, _), _| !actor.is_empty());
+                self.background = true;
+                self.state = "working".into();
+            }
             "Stop" if root => {
+                self.background = false;
                 self.pending.clear();
                 self.active_tools.clear();
                 self.untracked_attention = None;
@@ -454,6 +487,7 @@ impl ClaudeObserver {
                 self.state = "review".into();
             }
             "StopFailure" if root => {
+                self.background = false;
                 self.pending.clear();
                 self.active_tools.clear();
                 self.untracked_attention = None;
@@ -535,6 +569,7 @@ fn valid_packet(event: &HookEvent) -> bool {
         || (event.call_id.is_some() && event.file_id.is_none() && !event.successful))
         && (!shell_event(event) || (event.file_id.is_some() && event.successful))
         && (event.actor.is_empty() || safe_id(&event.actor, 256))
+        && (event.background == 0 || (event.event == "Stop" && event.actor.is_empty()))
         && event.call_id.as_ref().is_none_or(|id| safe_id(id, 512))
         && event
             .file_id
@@ -708,6 +743,11 @@ pub fn forward_hook() -> Result<()> {
         call_id: call_id.map(str::to_owned),
         successful,
         file_id: path.and_then(|p| file_identity(Path::new(&args[4]), Path::new(p))),
+        background: if event == "Stop" && agent.is_empty() {
+            background_agents(&value)
+        } else {
+            0
+        },
     };
     let mut packets = vec![packet];
     if successful && tool == "Bash" {
@@ -726,6 +766,7 @@ pub fn forward_hook() -> Result<()> {
                     call_id: call_id.map(str::to_owned),
                     successful: true,
                     file_id: Some(file),
+                    background: 0,
                 });
             }
         }
@@ -749,10 +790,29 @@ fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec<HookEvent>
                 call_id: Some(call["tool_use_id"].as_str()?.into()),
                 file_id: None,
                 successful: false,
+                background: 0,
             };
             valid_packet(&packet).then_some(packet)
         })
         .collect()
+}
+
+/// Agents still working in the background when the main agent's turn ends, from the
+/// Stop payload's `background_tasks` (Claude Code lists subagents there under their
+/// `agent_id`). Background shells, monitors and teammates don't count: a dev server
+/// left running is not the task still working. Absent on older versions: 0.
+fn background_agents(value: &Value) -> u16 {
+    let Some(tasks) = value["background_tasks"].as_array() else {
+        return 0;
+    };
+    let count = tasks
+        .iter()
+        .filter(|task| {
+            matches!(task["type"].as_str(), Some("subagent" | "workflow"))
+                && matches!(task["status"].as_str(), Some("running" | "pending"))
+        })
+        .count();
+    u16::try_from(count).unwrap_or(u16::MAX)
 }
 
 fn send_packets(endpoint: &str, packets: impl IntoIterator<Item = HookEvent>) -> Result<()> {
@@ -836,6 +896,7 @@ mod tests {
             call_id: Some("call".into()),
             successful: true,
             file_id: Some(id(i)),
+            background: 0,
         };
         // The command's own return, then a file per packet: more than the socket's
         // 4 KiB buffer holds, drained as the supervisor does, every 10 ms.
@@ -1094,6 +1155,7 @@ mod tests {
             call_id: Some(key.into()),
             file_id: None,
             successful: name == "PostToolUse",
+            background: 0,
         }
     }
     #[test]
@@ -1123,7 +1185,149 @@ mod tests {
             call_id: id.map(str::to_owned),
             file_id: None,
             successful: name == "PostToolUse",
+            background: 0,
         }
+    }
+
+    fn root_stop(background: u16) -> HookEvent {
+        HookEvent {
+            background,
+            ..tool_event("Stop", "", None, "")
+        }
+    }
+
+    #[test]
+    fn background_agents_are_counted_from_the_stop_payload() {
+        // The shape installed Claude Code 2.1.301 sent (hook probe, October 16).
+        let value = json!({"background_tasks": [
+            {"id": "ad385d0b37f83a38a", "type": "subagent", "status": "running",
+             "description": "Sleep then read a.txt", "agent_type": "general-purpose"},
+            {"id": "b24r9oen3", "type": "shell", "status": "running", "command": "sleep 25"},
+            {"id": "w1", "type": "workflow", "status": "pending"},
+            {"id": "m1", "type": "monitor", "status": "running"},
+            {"id": "t1", "type": "teammate", "status": "idle"},
+            {"id": "done", "type": "subagent", "status": "completed"},
+            {"id": "x", "type": "subagent", "status": "killed"}
+        ]});
+        assert_eq!(background_agents(&value), 2);
+        assert_eq!(background_agents(&json!({"background_tasks": []})), 0);
+        assert_eq!(background_agents(&json!({})), 0);
+        assert_eq!(background_agents(&json!({"background_tasks": "x"})), 0);
+    }
+
+    #[test]
+    fn background_count_is_only_valid_on_a_root_stop_and_optional_on_the_wire() {
+        assert!(valid_packet(&root_stop(1)));
+        let mut child = root_stop(1);
+        child.actor = "child".into();
+        assert!(!valid_packet(&child));
+        assert!(!valid_packet(&HookEvent {
+            background: 1,
+            ..tool_event("UserPromptSubmit", "", None, "")
+        }));
+        // Packets without background work keep their earlier form.
+        let plain = serde_json::to_string(&root_stop(0)).unwrap();
+        assert!(!plain.contains("background"));
+        let parsed: HookEvent = serde_json::from_str(&plain).unwrap();
+        assert_eq!(parsed.background, 0);
+        let busy: HookEvent =
+            serde_json::from_str(&serde_json::to_string(&root_stop(3)).unwrap()).unwrap();
+        assert_eq!(busy.background, 3);
+    }
+
+    #[test]
+    fn a_turn_that_ends_with_background_agents_keeps_working_until_they_finish() {
+        let mut observer = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(tool_event("PreToolUse", "Agent", Some("spawn"), ""));
+        observer.reduce(tool_event("PostToolUse", "Agent", Some("spawn"), ""));
+        // The main agent replies "launched" while its subagent runs.
+        observer.reduce(root_stop(1));
+        assert_eq!(observer.state, "working");
+        observer.reduce(tool_event("PreToolUse", "Read", Some("r"), "bg"));
+        observer.reduce(tool_event("PostToolUse", "Read", Some("r"), "bg"));
+        observer.reduce(tool_event("Stop", "", None, "bg"));
+        assert_eq!(observer.state, "working");
+        // Claude wakes the main agent when the subagent finishes; its reply ends
+        // with nothing left in the background.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        assert_eq!(observer.state, "working");
+        observer.reduce(root_stop(0));
+        assert_eq!(observer.state, "review");
+        // Two agents: the first one's wake still reports the second.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(root_stop(2));
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(root_stop(1));
+        assert_eq!(observer.state, "working");
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(root_stop(0));
+        assert_eq!(observer.state, "review");
+    }
+
+    #[test]
+    fn a_background_agents_request_survives_the_root_stop_and_the_wake_prompt() {
+        let mut observer = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(tool_event("PreToolUse", "Bash", Some("root-call"), ""));
+        observer.reduce(tool_event("PreToolUse", "Bash", Some("b1"), "bg1"));
+        observer.reduce(tool_event("PermissionRequest", "Bash", Some("b1"), "bg1"));
+        observer.reduce(root_stop(2));
+        assert_eq!(observer.state, "approval");
+        // The root's own unfinished call is settled by its Stop.
+        assert!(!observer
+            .active_tools
+            .keys()
+            .any(|(actor, _)| actor.is_empty()));
+        // The other agent finishes and Claude wakes the main agent.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        assert_eq!(observer.state, "approval");
+        observer.reduce(tool_event("PostToolUse", "Bash", Some("b1"), "bg1"));
+        assert_eq!(observer.state, "working");
+        observer.reduce(root_stop(1));
+        assert_eq!(observer.state, "working");
+        // A child question while backgrounded asks for input.
+        observer.reduce(tool_event(
+            "PreToolUse",
+            "AskUserQuestion",
+            Some("q"),
+            "bg1",
+        ));
+        assert_eq!(observer.state, "input");
+        observer.reduce(tool_event(
+            "PostToolUse",
+            "AskUserQuestion",
+            Some("q"),
+            "bg1",
+        ));
+        assert_eq!(observer.state, "working");
+    }
+
+    #[test]
+    fn without_background_agents_a_prompt_still_clears_every_request() {
+        let mut observer = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(tool_event("PreToolUse", "Bash", Some("c"), "child"));
+        observer.reduce(tool_event("PermissionRequest", "Bash", Some("c"), "child"));
+        assert_eq!(observer.state, "approval");
+        // Interrupted with no Stop, then a new prompt: nothing is left waiting.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        assert_eq!(observer.state, "working");
+        // A turn that ended with background work, then a plain end: cleared again.
+        observer.reduce(root_stop(1));
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(root_stop(0));
+        observer.reduce(tool_event("PreToolUse", "Bash", Some("d"), "child"));
+        observer.reduce(tool_event("PermissionRequest", "Bash", Some("d"), "child"));
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        assert_eq!(observer.state, "working");
+        // A failed turn still wins over background work.
+        observer.reduce(root_stop(1));
+        observer.reduce(HookEvent {
+            tool: "server_error".into(),
+            ..tool_event("StopFailure", "", None, "")
+        });
+        assert_eq!(observer.state, "error");
     }
 
     #[test]

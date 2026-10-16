@@ -63,6 +63,15 @@ agents fix it and run the code checks, and you recheck.
     cursor is in the terminal, typing works and the agent redraws when the
     panel is resized;
   - Task actions → Resume Agent does the same for a stopped task.
+- [ ] **Background subagents ([plan](BACKGROUND_SUBAGENT_PLAN.md)):** ask a
+  Claude Code task to start a subagent in the background and reply at once
+  (for example "use a background agent to read the README, then tell me
+  what it says; don't wait for it"):
+  - after Claude's first reply the row still shows Working (breathing bar),
+    with no amber dot, bell count or notification;
+  - when the subagent ends and Claude reports, the task shows "Response
+    finished" once, with one notification;
+  - a background shell such as a dev server doesn't keep it Working.
 - [ ] **Notifications clear when opened:**
   - when two agents finish, both show an amber dot in Tasks, the bell counts
     two and the Dock icon shows 2;

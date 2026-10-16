@@ -803,7 +803,7 @@ command=hooks['SessionStart'][0]['hooks'][0]['command']
 subprocess.run(command,shell=True,input=json.dumps({'hook_event_name':'SessionStart','session_id':identity,'source':'resume' if resumed else 'startup'}).encode(),check=True)
 for line in sys.stdin:
     if line.strip()=='size':
-        rows,cols=struct.unpack('hh',fcntl.ioctl(0,termios.TIOCGWINSZ,b'0000'))
+        rows,cols=struct.unpack('hhhh',fcntl.ioctl(0,termios.TIOCGWINSZ,bytes(8)))[:2]
         print(f'SIZE:{rows}x{cols}', flush=True)
     else:
         print('GOT:'+line.strip(), flush=True)
@@ -919,6 +919,25 @@ for line in sys.stdin:
         self.assertTrue(all(e['source']=='claude_hooks' for e in observations if e['kind']=='provider_state'))
         self.assertFalse(any(e['kind'] in {'read','edit','search'} or 'file_id' in e for e in observations))
         self.assertNotIn('literal',json.dumps(observations))
+        emit('UserPromptSubmit');wait_agent('working')
+        # A reply that ends while a subagent it started still runs in the
+        # background is not finished: Working, no attention. A background shell
+        # (a dev server) doesn't count. Claude wakes the main agent when the
+        # subagent ends; that turn's Stop reports nothing left.
+        emit('Stop',background_tasks=[
+            {'id':'bg','type':'subagent','status':'running','agent_type':'general-purpose','description':'SECRET_TASK'},
+            {'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'}])
+        time.sleep(.2);busy=self.state(session['id'])
+        self.assertEqual(busy['agent_state'],'working');self.assertFalse(busy['attention'])
+        emit('PreToolUse',tool_name='Read',tool_use_id='bg-read',agent_id='bg')
+        emit('PostToolUse',tool_name='Read',tool_use_id='bg-read',agent_id='bg')
+        emit('Stop',agent_id='bg')
+        time.sleep(.1);self.assertEqual(self.state(session['id'])['agent_state'],'working')
+        emit('UserPromptSubmit')
+        emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'}])
+        self.assertTrue(wait_agent('review')['attention'])
+        self.assertFalse(any('SECRET_' in json.dumps(e) for e in self.client.call('activity.read')['events']))
+        self.client.call('session.acknowledge',{'id':session['id']})
         emit('UserPromptSubmit');wait_agent('working')
         emit('Stop',session_id=str(uuid.uuid4()))
         time.sleep(.1);self.assertEqual(self.state(session['id'])['agent_state'],'working')
