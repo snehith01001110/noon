@@ -102,16 +102,33 @@ published.
 and an independent release review, but it predates most of the work above,
 including runtime changes. A new candidate must be built from current `main`.
 
+**Sprint AM planned (October 16), nothing implemented yet.** Two agents
+working on Atlas's own repository showed their tokens parked "outside this
+view" while editing `Atlas/Views` and `docs/`: loose folders under the
+repository aren't overview cards, classic Xcode targets own no folders, and
+edits made through shell commands or by Codex and terminal-fallback agents
+never move a token. [AM_SPRINT.md](AM_SPRINT.md) holds the six tickets, the
+verified code facts, the corpus of real repositories to measure, and the
+decisions taken with the user (one repository card for unclaimed files; no
+new hook adapters this sprint).
+
 ## Next
 
-1. **Final candidate (R4–R5):** freeze current `main`; run the full backend
+1. **Sprint AM, agents on the map for any repository (AM1–AM6):** the
+   user's immediate priority (October 16). Tickets, ground truth and checks
+   are in [AM_SPRINT.md](AM_SPRINT.md); take them in order (AM2 and AM3 may
+   run in parallel), one task branch, one fresh review and a Play update
+   each. AM1 (corpus and the "drawn home" metric) is first because it records
+   the baseline before AM2/AM3 change the map. Model: Claude Opus 5.5 / high,
+   or GPT-6.1 Sol / High in a Codex session.
+2. **Final candidate (R4–R5):** freeze current `main`; run the full backend
    regression (`scripts/verify.sh`) and the migration checks; build the Release app and ZIP per
    [packaging](RELEASE_PACKAGING.md); one independent release review.
-2. **Developer ID signing and notarization:** needs the user at the Mac
+3. **Developer ID signing and notarization:** needs the user at the Mac
    (Keychain) and the name of their `notarytool` Keychain profile. Ask at
    this step; never ask for passwords.
-3. **User acceptance** on that exact artifact (see below).
-4. **Publish (R6)** only on an explicit instruction from the user.
+4. **User acceptance** on that exact artifact (see below).
+5. **Publish (R6)** only on an explicit instruction from the user.
 
 Independent work while waiting: the follow-ups below. (IS4, publishing
 iso-code to crates.io, is optional and the user's to run.)
@@ -175,6 +192,16 @@ Not release blockers unless the user says otherwise.
   `controlsRacingAnObservedExitReconcileWithoutGlobalErrors`.
 - **Shell-read attribution:** two rare gaps, listed in the provider
   contract's "Known gaps".
+- **Files without a drawn home (sprint AM closes this):** on an overview
+  with at least one system, files in loose folders under the repository
+  (and files the repository owns directly) have no card, so their agent
+  parks beside the project; classic Xcode targets (PBXGroup projects, Atlas
+  included) own no folders. AM2/AM3.
+- **Edits that don't move a token (sprint AM closes this):** shell-command
+  edits, Codex edits and every terminal-fallback provider (Gemini CLI,
+  OpenCode, custom commands) are seen only when a file first enters the
+  change set (about 3 s), never on a later save; such tasks are never shown
+  Working. AM4/AM5.
 
 ## Deferred until after release
 
@@ -194,9 +221,11 @@ Not release blockers unless the user says otherwise.
 
 1. Read this file and AGENTS.md. Check the branch and `git status`; preserve
    edits you didn't make.
-2. Take the first open item in **Next** (or the user's newer request). Define
-   the result and its checks, implement on a task branch, run the affected
-   checks and a Debug build, get one fresh review, and fast-forward `main`.
+2. Take the first open item in **Next** (or the user's newer request). For
+   sprint AM, read [AM_SPRINT.md](AM_SPRINT.md) and take its first open
+   ticket. Define the result and its checks, implement on a task branch, run
+   the affected checks and a Debug build, get one fresh review, and
+   fast-forward `main`.
 3. Update the Xcode Play folder (CLAUDE.md), then update **State**, **Next**,
    **Waiting on the user** and **Known limits** here. Remove what is done;
    don't append history.
