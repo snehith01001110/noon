@@ -65,13 +65,16 @@ npm, nvm, Volta and bun folders.
 
 ## Reviewing and merging
 
-1. Open the task's **Changes** tab to see what it changed.
-2. Click **Check Merge**. Atlas checks, without changing anything, whether
-   the task's commits merge into your project's current branch.
-3. **Only committed work can be merged.** If the agent left its work
-   uncommitted, ask it in its terminal to commit, then click **Check Again**.
-   If the task has stopped, commit in its workspace instead: task actions →
-   Open Workspace.
+1. Open the task's **Changes** tab. It reads like `git status` for the
+   task's branch against your project's current branch: "Your branch is
+   ahead of 'main' by 2 commits.", then the files under git's headings.
+   Work already in that branch isn't listed. It updates by itself.
+2. While the branch is ahead, Atlas checks the merge by itself, without
+   changing anything: "Merges cleanly into 'main'." or the conflicting files.
+3. **Only commits merge.** Files under "Changes to be committed", "Changes
+   not staged for commit" or "Untracked files" aren't included. Ask the
+   agent in its terminal to commit them, or, if the task has stopped, commit
+   in its workspace: task actions → Open Workspace.
 4. Click **Merge…**, review, and confirm. Atlas creates a merge commit on
    your project's branch. Nothing is pushed.
 
