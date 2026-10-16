@@ -25,8 +25,7 @@ fallback.**
   - Its memory cost is real (below). It is bounded by recycling the helper above
     768 MiB and by an idle shutdown after 60 s.
 
-Evidence: the [SM02 handoff](SM02_LAYOUT_HELPER_HANDOFF.md). Raw numbers are in
-`build/SM02/`:
+Raw numbers are in `build/SM02/` (the SM02 handoff is in git history):
 - `bench-embedded.json`: the embedded production helper, fixtures.
 - `bench-nojit.json`: an otherwise identical helper without JIT.
 - `curve-jit.json` and `curve-nojit.json`: latency and peak RSS by size, from the

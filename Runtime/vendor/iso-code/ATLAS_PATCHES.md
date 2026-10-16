@@ -49,7 +49,7 @@ historical ownership. Lock inode, no-follow, single-link, post-flock validation
 and same-descriptor payload guarantees remain. Simultaneous first-acquirer and
 independent-private-runtime creation regressions cover this macOS race.
 
-`Runtime/vendor/iso-code` is now the supported Atlas-owned in-repository library. The patches above describe historical changes already incorporated in this source, not a prescription to overwrite later maintained edits. Preserve upstream attribution, MIT/Apache licenses and regression tests. The lifecycle contract and bounded implementation/review records live in `docs/ISO_LIFECYCLE_CONTRACT.md` and the worktable. Current general-purpose GC/setup/attach/delete remain unexposed; new cleanup requires its separate ownership/destructive-operation review.
+`Runtime/vendor/iso-code` is now the supported Atlas-owned in-repository library. The patches above describe historical changes already incorporated in this source, not a prescription to overwrite later maintained edits. Preserve upstream attribution, MIT/Apache licenses and regression tests. The ownership boundaries are in `docs/ISO.md`. Current general-purpose GC/setup/attach/delete remain unexposed; new cleanup requires its separate ownership/destructive-operation review.
 
 L06.B4.A adds restricted::retained_entry for bounded read-only recovery evidence. It validates the frozen owner and existing anchored state, preserves unknown fields, and never creates a missing state home, acquires writable locks, migrates state on disk or runs generic Manager/list sweeps. Atlas persists worker Worktree identity in its own private SQLite metadata before launch; advisory inspection does not adopt legacy owners or authorize cleanup.
 
@@ -66,7 +66,7 @@ original confirmation/journal/content proof and stopped-session admission. The
 callback may remove only verified original workspace file entries; ISO entry,
 owner, state bytes, Git lock/registration and branches remain unchanged. No
 unlock, prune, generic deletion, sweep or restart retry is exposed. See
-`docs/R1_CLEANUP_HANDOFF.md` from the repository root.
+`docs/ISO.md` from the repository root.
 
 CL1 (October 16, 2026) adds `forget_cleaned`: after a confirmed version 2
 cleanup has removed an owned workspace's files and recorded its durable
@@ -75,7 +75,7 @@ with checked callbacks. It returns false when the entry or the state home is
 already gone, so an interrupted forget can be repeated explicitly; a changed
 entry or state is refused and retained, and no other entry is touched. It
 never sweeps, unlocks Git, removes files or initializes state. See
-`docs/CLEANUP_PLAN.md` and `docs/PROTOCOL.md` (full-trace cleanup).
+`docs/ISO.md` and `docs/PROTOCOL.md` (full-trace cleanup).
 
 CL3 (October 16, 2026) adds `remove_empty_home`: with the repository's common
 operation lock held, remove `atlas-iso` only when its state lists no active or

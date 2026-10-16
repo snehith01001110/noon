@@ -718,7 +718,6 @@ history/output and baseline remain; no prune/unlock/GC or configured programs.
 The immutable request precedes a durable Deleting marker; successful completion
 is recorded separately. A missing path alone is not success. Core holds the
 session/wire reservation on a soft timeout and leaves terminal controls alive.
-See [R1 handoff](R1_CLEANUP_HANDOFF.md) for tests and review/acceptance limits.
 
 ### Full-trace cleanup (CL1, request `version:2`)
 
@@ -784,8 +783,7 @@ quits.
 
 ## Architecture map v1 (SM03 contract)
 
-Frozen by systems-map ticket SM03
-([plan](REPO_SYSTEMS_MAP_EXECUTION_PLAN.md) §3.1–§3.6). It was revised before
+Frozen by systems-map ticket SM03. It was revised before
 implementation after a fresh three-lens design review (downstream consumers,
 semantic expressiveness, determinism and parity).
 

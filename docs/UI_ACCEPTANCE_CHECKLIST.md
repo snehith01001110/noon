@@ -1,10 +1,9 @@
 # UI acceptance checklist
 
 These are the visual checks that agents can't run here (screenshots and app
-automation are denied). They are gathered from the UI1–UI21 and SM17
-handoffs, grouped by flow. Each item links back to the handoff with the
-details. A pass is about 20–30 minutes. Report anything that looks wrong;
-agents fix it and run the code checks, and you recheck.
+automation are denied), grouped by flow. A pass is about 30–40 minutes.
+Report anything that looks wrong; agents fix it and run the code checks, and
+you recheck. Tick items off here, or tell an agent which ones passed.
 
 **Setup:**
 - **App:** a private Debug build. In Xcode, run **atlas → My Mac**; it builds
@@ -16,7 +15,7 @@ agents fix it and run the code checks, and you recheck.
 - **Large repository:** cal.com or another one with many thousands of files,
   for the large-repository checks.
 
-## First run and identity — [UI10](UI10_FIRST_RUN_HANDOFF.md), [UI5](UI5_IDENTITY_HANDOFF.md)
+## First run and identity
 
 - [ ] **With a fresh data folder (no projects):**
   - the welcome shows three steps;
@@ -26,7 +25,7 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **Help menu:** Atlas Help, What the Map Understands and Third-Party
   Notices each open.
 
-## Agents and starting tasks — [UI2/UI3](UI2_UI3_TOOLS_AND_START_HANDOFF.md), [UI20](UI20_COMPOSER_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md)
+## Agents and starting tasks
 
 - [ ] **The composer's agent menu** lists Claude Code and Codex. Send with
   each (installed: Claude Code 2.1.299, Codex 0.162.1).
@@ -41,7 +40,7 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **More Options… → Run** starts the task and clears the composer.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
 
-## Working with a task — [UI11](UI11_WORKFLOW_HANDOFF.md), [UI6](UI6_KEYBOARD_HANDOFF.md), [UI19](UI19_OFF_MAIN_HANDOFF.md), [UI17](UI17_IDLE_CHURN_HANDOFF.md)
+## Working with a task
 
 - [ ] **Text size:** ⌘= / ⌘+ and ⌘− with a terminal and a diff open.
   - The size is kept after a relaunch.
@@ -54,7 +53,7 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **Long output:** a long-running agent's terminal scrolls back through
   its output, up to 5,000 lines.
 
-## Terminal, Tasks and composer — [handoff](TERMINAL_PANEL_HANDOFF.md)
+## Terminal, Tasks and composer
 
 - [ ] **Resume after Atlas closes:** with a Claude Code task and a Codex task
   running, quit Atlas (or stop it in Xcode) and open it again:
@@ -63,8 +62,13 @@ agents fix it and run the code checks, and you recheck.
     cursor is in the terminal, typing works and the agent redraws when the
     panel is resized;
   - Task actions → Resume Agent does the same for a stopped task.
-- [ ] **Background subagents ([plan](BACKGROUND_SUBAGENT_PLAN.md)):** ask a
-  Claude Code task to start a subagent in the background and reply at once
+- [ ] **Several agents at once:** run three or four Claude Code and Codex
+  tasks on different projects. While they all stream output, type in each
+  terminal: keystrokes appear at once, and the rest of the app stays smooth.
+- [ ] **A new task says it is starting:** right after sending, the terminal
+  shows "Setting up the workspace…" then "Starting Claude Code…" (or Codex)
+  until the agent prints; clicks and typing pass through.
+- [ ] **Background subagents:** ask a Claude Code task to start a subagent in the background and reply at once
   (for example "use a background agent to read the README, then tell me
   what it says; don't wait for it"):
   - after Claude's first reply the row still shows Working (breathing bar),
@@ -91,12 +95,18 @@ agents fix it and run the code checks, and you recheck.
     count) switch with clicks and ⌘1/⌘2;
   - the banner shows while an agent waits, and Show Changes shows on a
     stopped task with changes;
+  - the header shows a bar and a fading wash in the agent's color;
   - the status bar's branch, eye, clock, folder and text-size controls work;
-  - typing focus shows a thin blue ring; scrolling up shows "Latest", which
-    returns to the end.
+  - the terminal has no focus outline; scrolling up shows "Latest", which
+    returns to the end;
+  - the toolbar has no Find in Workspace bar (Edit → Find and ⌘F remain).
 - [ ] **One agent list:**
   - rows read agent, task, activity (while working) or state, then project ·
-    agent · files changed;
+    agent · files changed, with no first-message line and no shared-file
+    notice;
+  - each row has a 3 pt bar down its left edge in the agent's color (dashed
+    for the hollow colors) and a faint wash; a working agent's bar breathes,
+    and it never looks like the amber new-attention dot;
   - running rows keep their order as states change;
   - hover shows Locate and Remove; Locate opens the agent's project if
     needed and centers its token;
@@ -116,7 +126,7 @@ agents fix it and run the code checks, and you recheck.
   - with Reduce Motion on, a still ring shows instead.
 - [ ] **Next and Previous Task:** ⌥⌘↓ and ⌥⌘↑ step through the Tasks list.
 
-## Changes and merging — [git panel](GIT_PANEL_HANDOFF.md), [UI11](UI11_WORKFLOW_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI17](UI17_IDLE_CHURN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
+## Changes and merging
 
 - [ ] **It reads like `git status`:** "On branch atlas/…", then "Your branch
   is ahead of 'main' by N commits." (or up to date, behind, diverged), and
@@ -140,18 +150,24 @@ agents fix it and run the code checks, and you recheck.
   - after a failed hook, Merge… comes back by itself;
   - the sheet looks right in Light appearance.
 
-## The systems map — [UI13](UI13_MAP_POLISH_HANDOFF.md), [UI15](UI15_KEYBOARD_HANDOFF.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [UI8](UI8_NAVIGATOR_HANDOFF.md), [SM17](SM17_MEASUREMENTS_HANDOFF.md)
+## The systems map
 
-- [ ] **One-system projects** ([SM19](SM19_OPENING_VIEW_HANDOFF.md)):
+- [ ] **One-system projects**:
   - paloma-data opens on its folders;
   - pixel-pane opens on `PixelPane/PixelPane`'s folders;
   - tigermonkey opens on the repository's inside, with its package beside
     the folders;
   - Back shows the one card, and folder cards say "N source files".
-- [ ] **Simplified map header:** all connections show across the whole
-  repository. No All/Interactions/Dependencies tabs or context selector appear;
-  dependency arrows still read lighter. A default build/deployment context
-  must not hide other systems.
+- [ ] **Project title:** each project's name sits on its panel like a group
+  title, with no dark box, agent dots or pencil counts. The ⓘ button shows
+  beside it on hover, and always when the map is partial or failed. Zoomed in
+  (0.75× or more) the title is inside the panel's top; zoomed out it sits just
+  above the edge, with its status on the same row. Drags that start beside
+  the title still pan the map.
+- [ ] **All connections:** they show across the whole repository, with no
+  All/Interactions/Dependencies tabs or context selector; dependency arrows
+  read lighter. A default build/deployment context doesn't hide other
+  systems.
 - [ ] **Navigation:**
   - opening a system: double-click, the chevron, or Return after clicking
     the card. Nothing is typed or started in the composer.
@@ -160,9 +176,7 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **Opened systems are rectangles:** open a system with many unconnected
   children, such as a structure-only repository's root package. Its cards form
   a grid, not one tall column. One with connections keeps clear arrows.
-  ([UI21](UI21_FOCUS_GRID_HANDOFF.md))
-- [ ] **Agents on the map** ([UI22/UI23](UI22_UI23_AGENT_ACTIVITY_HANDOFF.md),
-  [parallel agents](AGENT_PRESENCE_HANDOFF.md)):
+- [ ] **Agents on the map**:
   - start a Claude Code task and a Codex task: they become "Agent 1" and
     "Agent 2", with two different colors, in the navigator, the task header,
     the attention inbox and Find. Before any activity, each token waits
@@ -171,15 +185,20 @@ agents fix it and run the code checks, and you recheck.
     second, each token moves to the card holding its file, with a short
     trail, and shows the file's name; the card lights up in that agent's
     color and its eye count goes up;
-  - ask both to read in one package: the latest shows its name, the other a
-    numbered disc; with four or more, the strip ends in "+N";
+  - ask two to four agents to read in one package: each keeps its own capsule
+    in one row along the card's top edge, in agent-number order, never rising
+    over the card above. Narrow capsules drop the file name, then the agent's
+    name (the tooltip and VoiceOver keep it), leaving the colored dot.
+    Capsules resize when an agent joins or leaves;
+  - a working token pulses, glows and has an outline growing from its edge;
+    the pulse stays visible at a small window and zoomed out;
   - a token never covers a card's title or its Open chevron, and clicking it
     opens the task's terminal; dragging it pans the map;
-  - Codex edits a file: its token moves to that file's card (changes appear
-    within a few seconds);
-  - the Tasks list shows each agent's last activity, files changed and
-    overlaps, with Locate on hover (the map's bottom-left roster was merged
-    into it, [terminal panel](TERMINAL_PANEL_HANDOFF.md));
+  - in a new Codex task (trust Atlas's hooks if Codex asks), its token pulses
+    while working and moves as it reads and edits; changes appear within a few
+    seconds;
+  - the Tasks list shows each agent's last activity and files changed, with
+    Locate on hover;
   - rename an agent in the task header, then quit and reopen Atlas: the name
     stays. Clear it: "Agent N" returns. Remove Agent 1's task and start a new
     one: the new task is Agent 1;
@@ -206,11 +225,11 @@ agents fix it and run the code checks, and you recheck.
   cover cards. A failing project still shows its Retry.
 - [ ] **Navigator:** expanding a project lists its systems, and choosing one
   focuses it.
-- [ ] **Atlas's own launch arrow** ([SM26](SM26_LAUNCH_CHAIN_HANDOFF.md)):
+- [ ] **Atlas's own launch arrow**:
   Atlas's map shows `atlas → atlas-runtime` among all connections, and its
   inspector evidence walks the lookup, the tuple assignment, the `let`
   declaration and the `RuntimeClient(executable:)` call.
-- [ ] **A data tool with Supabase** ([SM25](SM25_DOCKER_SUPABASE_HANDOFF.md)):
+- [ ] **A data tool with Supabase**:
   paloma-data's overview shows its Python package, its image (packaging the
   package, labelled `/app/src`) and its Supabase project. Opening Supabase
   shows six functions beside Postgres, and the inspector lists Postgres's
@@ -219,22 +238,22 @@ agents fix it and run the code checks, and you recheck.
   the last map's time and memory, with no checkbox. New and existing projects
   automatically use the larger budget. The ⓘ button remains available if a
   repository exceeds 250,000 files and has no map yet.
-- [ ] **A site with a Worker** ([SM24](SM24_WEB_DEPTH_HANDOFF.md)):
+- [ ] **A site with a Worker**:
   tigermonkey's overview shows the site and its Worker
   (`tigermonkey-multiplayer`). The Worker's inside shows `GameRoom`, and the
   site's inside shows `index.html` as a web page.
-- [ ] **Swift apps** ([SM23](SM23_SWIFT_REFERENCES_HANDOFF.md)): pixel-pane's
+- [ ] **Swift apps**: pixel-pane's
   overview shows its outside packages (Sentry, Sparkle, SwiftTerm,
   TelemetryDeck's SwiftSDK). Opening the app goes straight to its folders,
   with "uses" arrows between them. The ⓘ popover no longer has a
   compiler-evidence control.
-- [ ] **Large repository:** the "Partial map" line shows, and says why (files
-  over 1 MiB, named, or past the 25 MiB in all). Pan and zoom stay smooth, and
-  Atlas's CPU use is low at idle. ([SM21](SM21_PARTIAL_MAP_HANDOFF.md))
+- [ ] **Large repository:** if a map is partial, the "Partial map" line says
+  why (files over 8 MiB, named, or past the 512 MiB read in all). Pan and zoom
+  stay smooth, and Atlas's CPU use is low at idle.
 - [ ] **Atlas itself** maps without "Partial map": its vendored layout bundle
-  no longer counts. ([SM21](SM21_PARTIAL_MAP_HANDOFF.md))
+  no longer counts.
 
-## Workspace Cleanup — [CL plan](CLEANUP_PLAN.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [R1](R1_CLEANUP_HANDOFF.md)
+## Workspace Cleanup
 
 - [ ] **At a glance:** the window opens with one number ("32.5 GB can be
   freed") and one **Free …** button that works without ticking anything first.
@@ -265,7 +284,7 @@ agents fix it and run the code checks, and you recheck.
   lists them and changes nothing; otherwise it removes everything and quits.
   Try it only with disposable projects and a private data folder.
 
-## Resilience — [UI7](UI7_RECONNECT_HANDOFF.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [UI19](UI19_OFF_MAIN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
+## Resilience
 
 - [ ] **Reconnect:** quit the private app's `atlas-runtime` in Activity
   Monitor, then click Reconnect. Tasks, the map and history come back.

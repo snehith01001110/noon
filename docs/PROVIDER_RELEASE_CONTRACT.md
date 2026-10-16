@@ -91,8 +91,7 @@ finished" comes when Claude's reply after the last one ends. Codex is not
 covered: its Stop payload doesn't list running agents. Codex 0.162.1 has
 SubagentStart/SubagentStop hooks, but using them changes Atlas's hook
 definitions (one more trust prompt) and is a separate follow-up. Until then a
-Codex task may show "Response finished" while a subagent still works. See
-[the plan](BACKGROUND_SUBAGENT_PLAN.md).
+Codex task may show "Response finished" while a subagent still works.
 
 Codex discovery allows two seconds total for the version/help/features checks.
 A managed launch whose cached choice is terminal-only checks again at submission,

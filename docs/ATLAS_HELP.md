@@ -130,7 +130,8 @@ and what it says when a map is partial.
   local Git worktrees that share your repository's objects.
 - **What removing and uninstalling keep:** removing a task or project, or
   deleting the app, doesn't erase those records, your repositories or kept
-  workspaces.
+  workspaces. To remove everything Atlas keeps, choose Atlas → Remove All
+  Atlas Data… before deleting the app.
 - **What agents send:** Atlas starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings
