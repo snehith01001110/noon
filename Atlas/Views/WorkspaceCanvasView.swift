@@ -300,6 +300,7 @@ struct WorkspaceCanvasView: View {
                         ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed,
                                               // Between projects there is room for the status line only from about 0.4×.
                                               showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
+                                              compact: viewport.scale < 0.75,
                                               showCoverage: { coverageProjectID = block.projectID },
                                               fitScene: { navigated() })
                             .frame(width: headerWidth, alignment: .leading)

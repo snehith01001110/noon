@@ -26,6 +26,30 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, the project header is a plain title: integrated.**
+  - **The user's report:** the per-project header looked like a rectangle
+    that didn't fit the map; its dots and edit icons made no sense to them.
+  - **What changed:**
+    - The full-width dark box is gone. The title sits on the project's
+      panel like a group title, on a tight backing that only masks the panel's
+      edge where they cross.
+    - The agent dots and pencil counts (agent activity on files the view
+      doesn't draw) are removed from the header. Activity still shows on
+      tokens, cards and the Tasks list. `ArchitectureOverlay.outside` is
+      still computed and now unused.
+    - The ⓘ coverage button sits beside the title and shows on hover, always
+      when the map is partial or failed.
+    - Zoomed in (0.75× or more) the title is inside the panel's top. Zoomed
+      out it sits just above the panel's edge with its status on the same row,
+      so it fits the gap between projects.
+  - **Model check:** Sonnet 5.5 / high, the user's selection; no tag.
+  - **Checks:** the Debug build; the map controller harness. One fresh light
+    review: FAIL with 2 majors (the panel's edge crossing the title; the
+    status landing on the previous project when zoomed out), repaired as
+    above. The repair was checked by build and harness, not re-reviewed.
+  - **User-owned (pending):** seeing it on screen at several zoom levels;
+    whether drags starting beside the title still pan the map; the title
+    jumping where it moves at 0.75×.
 - **October 16, the "working" animation is easier to see: integrated.**
   - **The user's report:** the pulse on an agent's token wasn't clear enough,
     especially on a smaller screen.
