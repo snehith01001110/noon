@@ -179,6 +179,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the card. Nothing is typed or started in the composer.
   - going back: ⌘[, Back, breadcrumbs, and Back with nothing selected;
   - View → Open Selected System and Fit Map.
+- [ ] **Zooming into a system:** a card shows its parts as small boxes
+  (two per row; one alone fills the row), not a list; clicking a box shows
+  its details. Opening a card (for example AtlasTerminal) zooms into it, and
+  its outer box takes the card's place, then the view settles on the whole
+  inside. Back and ⌘[ zoom out the same way, onto the card. Fit glides.
+  Dragging or zooming during a move stops it at once, and with Reduce Motion
+  on the view jumps instead.
 - [ ] **Opened systems are rectangles:** open a system with many unconnected
   children, such as a structure-only repository's root package. Its cards form
   a grid, not one tall column. One with connections keeps clear arrows.

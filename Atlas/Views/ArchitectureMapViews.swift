@@ -80,20 +80,24 @@ struct ArchitectureCardView: View {
                 }.help("Published entrypoints: " + card.markers.map(\.name).joined(separator: ", "))
             }
             if !card.previews.isEmpty {
-                Rectangle().fill(AtlasTheme.line).frame(height: scale).padding(.vertical, 2 * scale)
-                ForEach(card.previews, id: \.entityID) { row in
-                    Button { store.workspace.select(.entity(projectID: projectID, entityID: row.entityID)); store.mapKeyFocusRequest += 1 } label: {
-                        Label(row.name, systemImage: row.kind.symbol).font(.system(size: SceneTypography.previewPointSize * scale)).lineLimit(1)
-                            .truncationMode(.middle).frame(maxWidth: .infinity, minHeight: 22 * scale, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain).accessibilityLabel("\(row.name), \(row.kind.rawValue.replacingOccurrences(of: "_", with: " "))")
-                }
+                // The parts as boxes inside the card, in the order its inside lays them out,
+                // so opening it reads as zooming in on them. They fill the rows' space.
+                let columns = card.previews.count == 1 ? 1 : 2
+                VStack(spacing: 6 * scale) {
+                    ForEach(Array(stride(from: 0, to: card.previews.count, by: columns)), id: \.self) { start in
+                        HStack(spacing: 6 * scale) {
+                            ForEach(card.previews[start..<min(start + columns, card.previews.count)], id: \.entityID) { part in tile(part) }
+                            if start + columns > card.previews.count { Color.clear.frame(maxWidth: .infinity) }
+                        }
+                    }
+                }.padding(.top, 4 * scale).frame(maxHeight: .infinity)
             }
             if !card.hidden.isEmpty {
                 Button(action: enter) {
                     Text("+\(card.hidden.count) more").font(.system(size: 11 * scale)).foregroundStyle(AtlasTheme.accent)
                 }.buttonStyle(.plain).help("Open \(card.title) to see all of its parts").accessibilityLabel("\(card.hidden.count) more in \(card.title)")
             }
-            Spacer(minLength: 0)
+            if card.previews.isEmpty { Spacer(minLength: 0) }
         }
         .labelStyle(ArchitectureMapLabelStyle(scale: scale))
         .padding(.horizontal, 12 * scale).padding(.vertical, 10 * scale)
@@ -141,6 +145,19 @@ struct ArchitectureCardView: View {
         .accessibilityLabel("\(card.title), \(card.basis)\(card.hidden.isEmpty ? "" : ", \(card.previews.count + card.hidden.count) parts")")
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help("\(card.title) · \(card.basis). Select for details\(canEnter ? "; double-click or Return to open" : "").")
+    }
+
+    /// One part drawn as a small box; clicking it shows its details.
+    private func tile(_ part: ArchitecturePreviewRow) -> some View {
+        Button { store.workspace.select(.entity(projectID: projectID, entityID: part.entityID)); store.mapKeyFocusRequest += 1 } label: {
+            Label(part.name, systemImage: part.kind.symbol).font(.system(size: 11 * scale, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                .padding(.horizontal, 7 * scale).padding(.vertical, 5 * scale)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 6 * scale))
+                .overlay(RoundedRectangle(cornerRadius: 6 * scale).stroke(AtlasTheme.line, lineWidth: scale))
+                .contentShape(Rectangle())
+        }.buttonStyle(.plain).help(part.name)
+            .accessibilityLabel("\(part.name), \(part.kind.rawValue.replacingOccurrences(of: "_", with: " "))")
     }
 }
 
@@ -243,6 +260,8 @@ struct ArchitectureMapHeader: View {
     var compact = false
     let showCoverage: () -> Void
     let fitScene: () -> Void
+    /// Back out of the current system (the canvas zooms out of it).
+    let goBack: () -> Void
 
     private var map: ArchitectureMapController { store.architectureMap }
     private var projectName: String { store.projects.first { $0.id.uuidString.lowercased() == projectID }?.name ?? "Unavailable project" }
@@ -263,7 +282,7 @@ struct ArchitectureMapHeader: View {
                     }.buttonStyle(.plain).help(collapsed.contains(projectID) ? "Show this project’s map" : "Collapse this project’s map")
                         .accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
                     if map.navigation[projectID]?.canGoBack == true {
-                        Button { map.back(projectID: projectID); fitScene() } label: { Image(systemName: "chevron.backward") }
+                        Button(action: goBack) { Image(systemName: "chevron.backward") }
                             .buttonStyle(.plain).help("Back (⌘[)").accessibilityLabel("Back")
                     }
                     breadcrumbs.layoutPriority(1)
