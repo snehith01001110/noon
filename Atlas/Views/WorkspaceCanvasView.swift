@@ -822,6 +822,7 @@ struct WorkspaceCanvasView: View {
 
     /// Zooms toward the card being opened, centered in the canvas at its current size.
     private func aimOpening(_ world: GraphRect) {
+        guard size.width > 0, size.height > 0 else { return }
         let center = GraphPoint(x: size.width / 2, y: size.height / 2)
         let middle = GraphRect(origin: GraphPoint(x: size.width * 0.2, y: size.height * 0.2),
                                size: GraphSize(width: size.width * 0.6, height: size.height * 0.6))
