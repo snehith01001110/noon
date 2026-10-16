@@ -13,6 +13,7 @@ struct WorkspaceCanvasView: View {
     /// Bumped when the newest live touch leaves the live window, so tokens stop glowing
     /// with no new event (AM5).
     @State private var liveTick = 0
+    private struct LiveCheck: Equatable { let until: Int64?; let tick: Int }
     @State private var lastFocusMode = WorkspaceFocusMode.workspace
     @State private var fittedScopes: Set<CanvasScope> = []
     @State private var autoFitScopes: Set<CanvasScope> = []
@@ -533,8 +534,9 @@ struct WorkspaceCanvasView: View {
                 if store.agentBoard.live != live { store.agentBoard.live = live }
             }
             // When the first live touch stops being live, look again: a terminal task's
-            // glow ends without a new event.
-            .task(id: agents.liveUntil) {
+            // glow ends without a new event. The tick is part of the identity, so a
+            // look that finds the touch still live (the wall clock stepped back) waits again.
+            .task(id: LiveCheck(until: agents.liveUntil, tick: liveTick)) {
                 guard let until = agents.liveUntil else { return }
                 let delay = until - Int64((Date().timeIntervalSince1970 * 1000).rounded()) + 20
                 if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
@@ -554,6 +556,9 @@ struct WorkspaceCanvasView: View {
                 }
             }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
+            // Without the map (Focus Details) nothing would expire them: no agent stays busy
+            // from touches this view no longer sees.
+            .onDisappear { store.agentBoard.live = [] }
             .onChange(of: geometry.size) { old, value in
                 size = value
                 let focusMode = store.workspace.panes.focusMode
