@@ -22,7 +22,7 @@ public struct AtlasIssue: Sendable {
 
     public var message: String {
         if needsWorkspaceCleanup {
-            return "This project has too many task workspaces to start another. Free finished ones in Workspace Cleanup, then start the task again."
+            return "This project has too many worktrees to start another task. Free finished task workspaces in Workspace Cleanup, or remove other Git worktrees of this project, then start the task again."
         }
         // The Git reader's deadline: changes, diffs, merge checks, cleanup and the map.
         if detail.contains("Git inspection timed out") {

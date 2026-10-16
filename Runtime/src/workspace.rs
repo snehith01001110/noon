@@ -83,10 +83,10 @@ pub fn identify(path: &str) -> Result<(PathBuf, PathBuf)> {
         .context("project needs an initial Git commit")?;
     Ok((root, common))
 }
-// Runs in a separate, timed process. Killing this worker never removes a checkout.
 /// Starts the message for a project at iso-code's worktree limit (see `create`).
 pub const WORKSPACE_LIMIT: &str = "Too many task workspaces.";
 
+// Runs in a separate, timed process. Killing this worker never removes a checkout.
 pub fn create() -> Result<()> {
     let frame = crate::protocol::read_frame(&mut BufReader::new(std::io::stdin()))?
         .context("missing workspace request")?;
@@ -118,7 +118,7 @@ pub fn create() -> Result<()> {
     let (handle, _) = iso_code::Manager::create_owned(owner).map_err(|error| match error {
         // The app recognizes this wording and offers Workspace Cleanup.
         iso_code::WorktreeError::RateLimitExceeded { current, max } => anyhow::anyhow!(
-            "{WORKSPACE_LIMIT} This project already has {current} worktrees, and Atlas creates at most {max}. Free finished task workspaces in Workspace Cleanup, then start the task again."
+            "{WORKSPACE_LIMIT} This project already has {current} worktrees, and a project can have at most {max}. Free finished task workspaces in Workspace Cleanup, or remove other Git worktrees of this project, then start the task again."
         ),
         other => other.into(),
     })?;

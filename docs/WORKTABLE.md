@@ -44,6 +44,11 @@ Local `main` contains:
   ISO-touching suites; Debug build; fresh review PASS (`build/IS2/`). About 13
   ISO error messages were reworded (for example "Owned worktree branch
   already exists…"); nothing in Atlas matches them.
+- **Worktree limit points to Workspace Cleanup:** iso-code allows 20
+  worktrees per project (every worktree but the main checkout counts). A task
+  that hits it now says so plainly, with an Open Workspace Cleanup button;
+  the help explains it. Runtime 60, Core 267, review PASS
+  (`build/WorkspaceLimit/`).
 
 **Release candidate 1** (`f6f189f`, `build/RC1`) passed its backend regression
 and an independent release review, but it predates most of the work above,
