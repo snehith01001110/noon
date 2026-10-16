@@ -90,11 +90,11 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
 }
 
 @Test func aLoneSystemPathOpensInsideUntilTheUserNavigates() throws {
-    let web = try fixture("solo-web.full"), fastapi = try fixture("fastapi-default.full")
-    let projection = ArchitectureProjection(web)
-    let package = try #require(web.entities.first { $0.kind == .repository })
+    let python = try fixture("solo-python.full"), fastapi = try fixture("fastapi-default.full")
+    let projection = ArchitectureProjection(python)
+    let package = try #require(python.entities.first { $0.kind == .application })
     var navigation = ArchitectureMapNavigation(projection)
-    #expect(navigation.stack.count == 2 && navigation.current.focus == package.id && navigation.opening, "the repository's inside")
+    #expect(navigation.stack.count == 2 && navigation.current.focus == package.id && navigation.opening, "the package's inside")
     #expect(navigation.stack[0].focus == nil, "Back returns to the one-card overview")
     // While opening, each publication decides again: a richer map opens on its overview.
     navigation.reconcile(with: ArchitectureProjection(fastapi))
@@ -110,8 +110,9 @@ private func read(_ state: String, tierRunning: String? = nil, reason: String? =
     #expect(navigation.current.focus == package.id && navigation.opening)
     navigation.setContext(nil)
     #expect(navigation.stack.count == 1 && !navigation.opening)
-    // A richer overview opens as it is.
+    // A richer overview opens as it is, and so does a package beside loose folders (AM2).
     #expect(ArchitectureMapNavigation(ArchitectureProjection(fastapi)).stack.count == 1)
+    #expect(ArchitectureMapNavigation(ArchitectureProjection(try fixture("solo-web.full"))).stack.count == 1)
 }
 
 @Test func inspectorContainsFollowsThePreviewOrder() throws {

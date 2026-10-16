@@ -8,7 +8,10 @@ repositories. Measured October 14, 2026 on an Apple M5 Pro (64 GiB, macOS
 ## What the map understands
 
 Every repository gets the **structure** map: folders grouped into source groups,
-the packages its manifests declare, and the files each system owns. Anything
+the packages its manifests declare, and the files each system owns. Folders
+under the repository that no system holds are cards of their own, and the
+repository's card holds the root's files and peripheral folders (AM2), so every
+file has a card on the whole-repository overview. Anything
 in the table below is drawn on top of that, only when the chain of evidence is
 complete. Anything else is listed under Map coverage (ⓘ) with a reason, never
 guessed.
@@ -184,6 +187,12 @@ What the baseline shows:
   by opening inside the repository, but not richer overviews.
 - No file in the corpus is owned by the repository itself: the structure map
   gives every file a folder (root files go to "Project files").
+
+**After AM2** (loose folders as cards, the repository's card for the rest),
+the same publications read 100% on the whole-repository overview for all 25
+repositories (`--gate 100` passes; report `build/AM2/corpus`). Overviews grew:
+Atlas 9 → 12 cards, Kubernetes 12 → 27, flutter-samples 41 → 69,
+nowinandroid 1 → 42.
 
 Rerun with the command in [DEVELOPMENT.md](DEVELOPMENT.md); `--publications
 DIR` measures the checked-in fixtures instead.

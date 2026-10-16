@@ -160,10 +160,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 - [ ] **One-system projects**:
   - paloma-data opens on its folders;
-  - pixel-pane opens on `PixelPane/PixelPane`'s folders;
-  - tigermonkey opens on the repository's inside, with its package beside
-    the folders;
-  - Back shows the one card, and folder cards say "N source files".
+  - pixel-pane opens on `PixelPane/PixelPane`'s folders; Back shows its
+    target and the repository's card;
+  - tigermonkey opens on its overview (AM2): its package, a card for each
+    loose folder, and the repository's card last with its root files and
+    hidden folders;
+  - folder cards say "N source files".
+- [ ] **Loose folders and the repository's card (AM2):** on Atlas's own map,
+  `scripts` is a card beside the packages, and the last card, "atlas ·
+  repository", holds `atlas.xcodeproj`, `docs`, "Project files", `.claude` and
+  `.github`. The `atlas` app card keeps its plain name.
 - [ ] **Project title:** each project's name sits on its panel like a group
   title, with no dark box, agent dots or pencil counts. The ⓘ button shows
   beside it on hover, and always when the map is partial or failed. Zoomed in
@@ -222,6 +228,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     second, each token moves to the card holding its file, with a short
     trail, and shows the file's name; the card lights up in that agent's
     color and its eye count goes up;
+  - ask one to read `README.md` and then a file in `docs/`: its token stands
+    on the repository's card (the last card), not beside the project; open a
+    package and its token waits beside the project, "outside this view";
   - ask two to four agents to read in one package: each keeps its own capsule
     in one row along the card's top edge, in agent-number order, never rising
     over the card above. Narrow capsules drop the file name, then the agent's

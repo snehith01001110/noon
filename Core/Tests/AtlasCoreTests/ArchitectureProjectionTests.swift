@@ -50,7 +50,9 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
     request.lens = .interaction
     let scene = projection.scene(request)
     let n = names(scene, projection)
-    #expect(Set(scene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend", "mailpit", "playwright"])
+    // AM2: the repository's card, last, holds the folder whose package is outside the context.
+    #expect(Set(scene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend", "mailpit", "playwright", "full-stack-fastapi-template"])
+    #expect(scene.cards.last?.kind == .repository && scene.cards.last?.previews.map(\.name) == ["backend"])
     #expect(scene.input.options == SceneLayoutOptions(profile: .overview, direction: .down))
     _ = try SceneValidator.validate(scene.input)
     let db = try #require(scene.cards.first { $0.title == "db" })
@@ -219,11 +221,97 @@ private func allScenes(_ projection: ArchitectureProjection) -> [ArchitectureSce
     #expect(projection.outline(ArchitectureSceneRequest()).entityIDs.count == entities.count, "omitted cards stay in the outline")
 }
 
+@Test func theRepositoryCardIsNeverOmittedPastMaxCards() throws {
+    // 1,200 libraries and the root's own files: the repository's card stays, last,
+    // and the libraries share the rest of the budget.
+    let repository = ArchitectureEntity(id: "structure:root", kind: .repository, name: "big", adapter: "structure", ownedPaths: [""], proof: [],
+                                        evidenceCount: 0, contextID: nil, detail: nil, reference: nil, technology: nil, unresolved: nil, legacyAreaKey: nil)
+    let files = ArchitectureEntity(id: "structure:files", kind: .sourceGroup, name: "Project files", adapter: "structure", ownedPaths: [], proof: [],
+                                   evidenceCount: 0, contextID: nil, detail: nil, reference: nil, technology: nil, unresolved: nil, legacyAreaKey: "dir:Lg")
+    var entities = [repository, files]
+    var relations = [ArchitectureRelation(id: "relation:files", family: .contains, source: "structure:root", target: "structure:files", adapter: "structure",
+                                          proof: [], evidenceCount: 0, contextID: nil, label: nil, protocol: nil, conditions: [])]
+    for i in 0..<1_200 {
+        entities.append(ArchitectureEntity(id: String(format: "npm:p%04d", i), kind: .library, name: "p\(i)", adapter: "npm", ownedPaths: [],
+                                           proof: [], evidenceCount: 0, contextID: nil, detail: nil, reference: nil, technology: nil,
+                                           unresolved: nil, legacyAreaKey: nil))
+        if i > 0 {
+            relations.append(ArchitectureRelation(id: String(format: "relation:%04d", i), family: .references, source: String(format: "npm:p%04d", i),
+                                                  target: String(format: "npm:p%04d", i - 1), adapter: "npm", proof: [], evidenceCount: 0,
+                                                  contextID: nil, label: nil, protocol: nil, conditions: []))
+        }
+    }
+    let p = ArchitecturePublication(
+        schema: ArchitecturePublication.schema, schemaVersion: 1, projectID: "", generation: 0, tier: .structure,
+        profile: ArchitectureVersioned(id: "default", version: 1), inputFingerprint: "", semanticRevision: "", publicationID: "",
+        adapters: [], entities: entities, relations: relations, evidence: [], contexts: [], coverage: [], occurrences: [])
+    let scene = ArchitectureProjection(p).scene(ArchitectureSceneRequest())
+    #expect(scene.cards.count == ArchitectureScene.maxCards && scene.omittedCards.count == 701)
+    #expect(scene.cards.last?.entityID == "structure:root" && scene.cards.last?.previews.map(\.name) == ["Project files"])
+    #expect(!scene.omittedCards.contains("structure:root"))
+    _ = try SceneValidator.validate(scene.input)
+}
+
+// MARK: - Loose folders and the repository's card (AM2)
+
+@Test func everyFileHasADrawnHomeOnTheWholeRepositoryOverview() throws {
+    let directory = try #require(Bundle.module.url(forResource: "Fixtures/Architecture", withExtension: nil))
+    let names = try FileManager.default.contentsOfDirectory(atPath: directory.path).filter { $0.hasSuffix(".json") }.sorted()
+    var checked = 0
+    for file in names {
+        let p = try ArchitecturePublication.decode(Data(contentsOf: directory.appendingPathComponent(file)))
+        // Publications built from oracle facts have no structure map (only the
+        // repository owns paths); the runtime always gives every file a folder.
+        guard p.entities.contains(where: { $0.adapter == "structure" && $0.kind == .sourceGroup }) else { continue }
+        let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+        let overview = projection.scene(.initialOverview(p))
+        var homes = ArchitectureDrawnHomes(overview, projection: projection, ownership: ownership)
+        // Each owned path resolves to the entity owning files through it: this covers
+        // every owner a file can have.
+        for entity in p.entities {
+            for path in entity.ownedPaths {
+                let raw = try ArchitectureText.decodePath(path, allowRoot: true)
+                #expect(homes.node(of: raw) != nil, "\(file): \(String(decoding: raw, as: UTF8.self)) has a drawn home")
+            }
+        }
+        checked += 1
+    }
+    #expect(checked >= 12)
+}
+
+@Test func looseFoldersImportEdgesAreDrawnOnTheOverview() throws {
+    let web = try publication("solo-web.full")
+    let projection = ArchitectureProjection(web)
+    let scene = projection.scene(ArchitectureSceneRequest(lens: .dependency))
+    _ = try SceneValidator.validate(scene.input)
+    let n = names(scene, projection)
+    let imports = Set(scene.edges.filter { $0.family == .imports }.map { "\(n[$0.sourceNode]!) → \(n[$0.targetNode]!)" })
+    #expect(imports.isSuperset(of: ["src/client → src/shared", "worker → src/shared", "test → src/shared", "test → src/client"]), "\(imports)")
+}
+
+@Test func theOutlinePlacesTheRepositoryLastWithItsPeripheralFolders() throws {
+    let web = try publication("solo-web.full")
+    let projection = ArchitectureProjection(web)
+    let outline = projection.outline(.initialOverview(web))
+    let last = try #require(outline.roots.last)
+    #expect(last.kind == .repository && Set(last.children.map(\.name)) == ["Project files", ".github"])
+    #expect(outline.roots.dropLast().allSatisfy { $0.kind != .repository })
+    let ids = outline.entityIDs
+    #expect(Set(ids).count == ids.count && Set(ids) == Set(web.entities.map(\.id)), "everything once")
+}
+
 // MARK: - Synthetic publications for the scope and selection rules
 
 private func entity(_ id: String, _ kind: ArchitectureEntityKind, _ name: String? = nil, home: String? = nil) -> ArchitectureEntity {
     ArchitectureEntity(id: id, kind: kind, name: name ?? id, adapter: "test", ownedPaths: kind == .repository ? [""] : [], proof: [],
                        evidenceCount: 0, contextID: home, detail: nil, reference: nil, technology: nil, unresolved: nil, legacyAreaKey: nil)
+}
+
+/// A structure folder with its area key (`dir:` and the encoded path), which the
+/// projection reads to tell peripheral folders.
+private func folder(_ id: String, key: String) -> ArchitectureEntity {
+    ArchitectureEntity(id: id, kind: .sourceGroup, name: id, adapter: "structure", ownedPaths: [], proof: [], evidenceCount: 0, contextID: nil,
+                       detail: nil, reference: nil, technology: nil, unresolved: nil, legacyAreaKey: key)
 }
 
 private func relation(_ family: ArchitectureFamily, _ source: String, _ target: String, context: String? = nil) -> ArchitectureRelation {
@@ -358,7 +446,10 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(Set(compose.map(\.name)) == ["compose.yml + compose.override.yml", "compose.deploy.yml"])
     let scene = projection.scene(request)
     let n = names(scene, projection)
-    #expect(Set(scene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend", "mailpit", "playwright"])
+    // AM2: the six services, the loose folders, and the repository's card last.
+    #expect(Set(scene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend", "mailpit", "playwright", "scripts", "hooks", "img",
+                                              "full-stack-fastapi-template"])
+    #expect(scene.cards.last?.kind == .repository)
     _ = try SceneValidator.validate(scene.input)
     let db = try #require(scene.cards.first { $0.title == "db" })
     #expect(db.basis == "Datastore · PostgreSQL" && db.sizeBin == .datastore)
@@ -398,8 +489,11 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     // The deploy file is its own context: four image-less applications, no arrows.
     let deploy = try #require(compose.first { !$0.isDefault })
     let deployScene = projection.scene(ArchitectureSceneRequest(contextID: deploy.id))
-    #expect(Set(deployScene.cards.map(\.title)) == ["proxy", "db", "adminer", "backend"])
-    #expect(deployScene.cards.allSatisfy { $0.kind == .application } && deployScene.edges.isEmpty)
+    let deploySystems = deployScene.cards.filter { $0.kind != .sourceGroup && $0.kind != .repository }
+    #expect(Set(deploySystems.map(\.title)) == ["proxy", "db", "adminer", "backend"])
+    #expect(Set(deployScene.cards.filter { $0.kind == .sourceGroup }.map(\.title)) == ["scripts", "hooks", "img"])
+    #expect(deployScene.cards.last?.kind == .repository)
+    #expect(deploySystems.allSatisfy { $0.kind == .application } && deployScene.edges.isEmpty)
     // The inspector shows the catalog basis, or the reference the catalog lacks.
     let dbDetails = try #require(projection.details(entity: db.entityID, request: request))
     #expect(dbDetails.identity == ["PostgreSQL, matched by image repository postgres"])
@@ -482,24 +576,25 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
 }
 
 // SM19: a single-package repository opens on its inside, and previews rank by meaning.
+// AM2: loose folders are cards of their own, so a lone package beside them doesn't.
 
-@Test func aLoneSystemOpensOnItsInside() throws {
+@Test func aLoneSystemBesideLooseFoldersStaysOnItsOverview() throws {
     let web = try publication("solo-web.full")
     let projection = ArchitectureProjection(web)
     let overview = ArchitectureSceneRequest.initialOverview(web)
-    #expect(projection.scene(overview).cards.map(\.title) == ["solo-web"], "one declared package, one card")
     // The root package.json is tooling only and owns just itself, so the folders sit
-    // outside it: the view opens on the repository's inside, the package beside them.
-    let focus = try #require(projection.openingFocus(overview))
-    #expect(projection.entities[focus]?.kind == .repository)
-    let inside = projection.scene(ArchitectureSceneRequest(focus: focus, lens: .dependency))
-    #expect(Set(inside.cards.map(\.title)) == ["solo-web", "src/client", "src/shared", "worker", "test", "scripts", "Project files", ".github"])
-    #expect(inside.cards.first { $0.title == "solo-web" }?.previews.count == 4, "the package keeps its scripts")
-    let n = names(inside, projection)
-    let imports = Set(inside.edges.filter { $0.family == .imports }.map { "\(n[$0.sourceNode]!) → \(n[$0.targetNode]!)" })
-    #expect(imports.isSuperset(of: ["src/client → src/shared", "worker → src/shared", "test → src/shared", "test → src/client"]))
-    #expect(projection.openingFocus(ArchitectureSceneRequest(focus: focus)) == nil, "a focus scene opens as asked")
-    let outline = projection.outline(ArchitectureSceneRequest(focus: focus))
+    // outside it: they are cards beside the package, and the repository's card holds
+    // the root's files and dot-folders.
+    let scene = projection.scene(overview)
+    #expect(scene.cards.map(\.title) == ["solo-web", "scripts", "src/client", "src/shared", "worker", "test", "solo-web · repository"])
+    #expect(scene.cards.last?.kind == .repository && scene.cards.last?.previews.map(\.name) == ["Project files", ".github"])
+    #expect(scene.cards.first { $0.title == "solo-web" }?.previews.count == 4, "the package keeps its scripts")
+    #expect(projection.openingFocus(overview) == nil)
+    let repository = try #require(web.entities.first { $0.kind == .repository }).id
+    let inside = projection.scene(ArchitectureSceneRequest(focus: repository, lens: .dependency))
+    #expect(Set(inside.cards.map(\.title)) == ["solo-web", "src/client", "src/shared", "worker", "test", "scripts", "Project files", ".github"],
+            "the repository's inside still shows everything")
+    let outline = projection.outline(ArchitectureSceneRequest(focus: repository))
     #expect(Set(outline.entityIDs) == Set(web.entities.map(\.id)), "the repository's inside lists everything")
     // A package that gathers the folders opens on its own inside.
     let python = try publication("solo-python.full")
@@ -543,10 +638,12 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
         var e = entity(id, .sourceGroup); e.fileCount = sources; e.sourceFileCount = sources; return e
     }
     let target = entity("test:app", .application)
-    let projection = synthetic([target, group("test:g.app", sources: 90), group("test:g.views", sources: 40), group("test:g.models", sources: 50),
-                                group("test:g.root", sources: 3)],
+    // The root's own files ("Project files", key `dir:Lg`) sit on the repository's card.
+    let root = folder("test:g.root", key: "dir:Lg")
+    let projection = synthetic([target, group("test:g.app", sources: 90), group("test:g.views", sources: 40), group("test:g.models", sources: 50), root],
                                [relation(.contains, "test:app", "test:g.app"), relation(.contains, "test:g.app", "test:g.views"),
                                 relation(.contains, "test:g.app", "test:g.models"), relation(.contains, "test:repo", "test:g.root")])
+    #expect(projection.scene(ArchitectureSceneRequest()).cards.map(\.entityID) == ["test:app", "test:repo"])
     #expect(projection.openingFocus(ArchitectureSceneRequest()) == "test:g.app")
     // A chain that ends in one card or none stays on the overview.
     let thin = synthetic([target, group("test:g.app", sources: 9), group("test:g.only", sources: 9)],
@@ -572,15 +669,19 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let projection = synthetic(
         [entity("test:api", .application), entity("test:web", .application), entity("test:db", .datastore, home: "test:compose"),
          group("test:g.api", sources: 30), group("test:g.api.routes", sources: 20), group("test:g.web", sources: 40),
-         group("test:g.docs", sources: 2), group("test:g.scripts", sources: 3)],
+         folder("test:g.docs", key: "dir:ZG9jcw"), group("test:g.scripts", sources: 3)],
         [relation(.contains, "test:api", "test:g.api"), relation(.contains, "test:g.api", "test:g.api.routes"),
          relation(.contains, "test:web", "test:g.web"), relation(.contains, "test:repo", "test:g.docs"),
          relation(.contains, "test:repo", "test:g.scripts")],
         contexts: [compose, npm],
         occurrences: [occurrence("test:api", in: "test:npm"), occurrence("test:web", in: "test:npm"), occurrence("test:db", in: "test:compose")])
     let overview = ArchitectureSceneRequest(contextID: "test:compose")
-    #expect(projection.scene(overview).cards.map(\.entityID) == ["test:db"])
-    #expect(projection.openingFocus(overview) == "test:repo")
+    // AM2: the loose folder is a card; the repository's card holds `docs` and the
+    // folders whose packages are outside the context.
+    let scene = projection.scene(overview)
+    #expect(scene.cards.map(\.entityID) == ["test:db", "test:g.scripts", "test:repo"])
+    #expect(projection.overviewCards(projection.scope("test:compose")).members == ["test:g.api", "test:g.docs", "test:g.web"])
+    #expect(projection.openingFocus(overview) == nil)
     let inside = projection.scene(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose"))
     #expect(Set(inside.cards.map(\.entityID)) == ["test:db", "test:g.api", "test:g.web", "test:g.docs", "test:g.scripts"])
     #expect(inside.cards.first { $0.entityID == "test:g.api" }?.previews.map(\.entityID) == ["test:g.api.routes"])

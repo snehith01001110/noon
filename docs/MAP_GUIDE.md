@@ -10,8 +10,14 @@ values (for `.env` files it reads the names only).
 - **Cards** are systems. A card lists a preview of what it contains, largest
   source folders first; "+N more" means there is more inside. A folder's card
   says how many source files it has.
-- **A project with one system** opens on its inside, so you see its folders
-  and how they connect straight away. Back shows the one card.
+- **Folders no system holds** are cards of their own beside the systems.
+  The repository's card, listed last and named after the repository, holds
+  the rest: the files at the top of the repository, documentation, hidden
+  folders and the Xcode project bundle. So every file in the repository is on
+  a card of the whole-repository view.
+- **A project with one system and no loose folders** opens on that system's
+  inside, so you see its folders and how they connect straight away. Back
+  shows the overview.
 - **Arrows** are connections:
   - solid arrows are proven in code, such as calls, registrations and
     imports;
@@ -44,9 +50,10 @@ values (for `.env` files it reads the names only).
   "Agent 1", "Agent 2" and so on, in the order they start. Its small token
   stands on the system holding the file it last read, searched, edited or
   changed, shows that file's name while the task runs, and moves, with a
-  short trail, when the agent moves. Before any activity it waits on the
-  system you selected for the task, or beside its project, as it does when
-  its file is outside the current view. When several agents work in one
+  short trail, when the agent moves. A file at the top of the repository or in
+  `docs/` puts it on the repository's card. Before any activity it waits on
+  the system you selected for the task, or beside its project, as it does
+  when you've opened a system that doesn't hold its file. When several agents work in one
   system, each keeps its own capsule, side by side along its top edge in
   agent-number order. In a crowded system the capsules get narrower: first
   the file name goes, then the name (it stays in the agent's card), leaving

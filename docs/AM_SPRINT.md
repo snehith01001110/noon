@@ -240,115 +240,21 @@ for the next tickets:
 - `--publications DIR` measures the checked-in fixtures ("owners" mode: every
   owned path stands for the files it owns), for AM6's gate.
 
-### AM2 — Loose folders and the repository card on the overview
+### AM2 — Loose folders and the repository card on the overview: done
 
-**Result:** on every overview (whole repository and any context), each
-non-peripheral `source_group` that is a direct child of the repository and
-has no system card above it is drawn as a card; the remaining
-repository-owned content (peripheral folders: root "Project files",
-dot-folders, `assets`, `docs`, and folders whose package belongs to another
-context) is drawn as **one repository card**, titled with the repository
-name, listed last, never omitted. An agent editing `AGENTS.md` or
-`docs/WORKTABLE.md` stands on the repository card; one editing
-`Atlas/Views/*.swift` stands on the `Atlas` card. On the whole-repository
-overview, every file has a drawn home (the AM1 metric reads 100% except for
-`MAX_OWNED_PATHS` truncation).
-
-**Design (`Core/Sources/AtlasCore/ArchitectureProjection.swift`):**
-
-- New `overviewCards(_ scope: Scope) -> (cards: [String], repository: String?, members: [String])`:
-  `systems = systems(scope)` (unchanged function; `openingFocus` and the
-  focus-scene port fallback keep depending on it); `owner = cardOwners(scope,
-  cards: Set(systems).subtracting([repositoryID]))`; `loose =
-  (scope.children[repositoryID] ?? []).filter { kind == .sourceGroup &&
-  owner[$0] == nil && !isPeripheralGroup($0) }`; `drawn = (systems + loose)
-  − {repositoryID}` in `SceneOrder`; `members = insideMembers(repositoryID,
-  scope).filter { kind == .sourceGroup && !drawn.contains($0) }`; the
-  repository card is appended last iff `members` is non-empty. With no
-  systems at all the same rule applies (loose folders become cards, the
-  repository card holds the rest; with nothing loose, today's single
-  repository card with all members remains). Do **not** use
-  `source_file_count` (absent in older publications, 0 for Java, Kotlin, C,
-  Ruby, PHP). Context overviews use the same code path; "top" members whose
-  parent is out of scope stay on the repository card's member list (keeps
-  `aChosenWorkspaceContextOpensOnItsPackage`).
-- `overviewScene`: `cardIDs = overviewCards(scope).cards`; `owner =
-  cardOwners(scope, cards: Set(cardIDs))` so folder cards and the repository
-  card own their files for edges, `boundaryChildren` and `internalRelations`
-  (imports between loose folders are now drawn by the existing edge loop);
-  the repository card is exempt from `maxCards` ranking (rank the others
-  against `maxCards − 1`); `makeCard(repo, …, members:)` takes an explicit
-  member list (new optional parameter defaulting to `insideMembers`); basis
-  for the repository card from `basis(entity)`.
-- `openingFocus`: remove the source-count branch (its case, one system plus
-  loose folders, is now a multi-card overview). New rule: open on a focus
-  only when `systems(scope).count == 1` and the overview's cards are that
-  system plus at most the repository card; then `deepestSingle` as today, and
-  only when that scene has two or more cards. So pixel-pane (one target and
-  the repository card) still opens inside; solo-web/tigermonkey (one package
-  plus loose folders) now open on their overview. **Visible change; an
-  acceptance item for the user.**
-- `focusScene` port fallback: `cardOwners(scope, cards:
-  Set(overviewCards(scope).cards))`.
-- `disambiguate`: a `.repository` entity's qualifier is "repository" (never
-  its root path).
-- `outline`: when the repository is a card, list it last with the card's
-  members (`previews + hidden`) as its children instead of `insideMembers`.
-- Optional (recommended, documented as rank rule 5): treat folder names
-  ending in `.xcodeproj`/`.xcworkspace` as peripheral.
-- `ArchitectureOverlay.build` (`ArchitectureOverlay.swift:153-158`):
-  `node(path) = ownership.owner(of: path).flatMap { drawn($0.id) }`; drop the
-  repository special case. Repository-owned files then map to the repository
-  card on an overview, to the group node inside the repository, and park
-  inside another system's focus scene (still truly "outside this view").
-  Update the doc comments on `ArchitecturePresence.node` and `outside`.
-- No app change needed: `WorkspaceCanvasView.agentTokens` hosts any node with
-  a frame; `ArchitectureTokenPlacement` treats the repository card as a
-  `.system` host; `agentActivity` reads "Edited AGENTS.md in atlas". No
-  runtime change (`count_files` stays; `basis()` already falls back to
-  "N files").
-
-**Tests:** update `ArchitectureProjectionTests.swift`
-`runtimeComposeTierGivesTheSixServiceOverview` (361, 401-402: six services
-plus `scripts`, `hooks`, `img` cards plus the repository card per context),
-`aLoneSystemOpensOnItsInside` (486-497 → `aLoneSystemBesideLooseFoldersStaysOnItsOverview`:
-`openingFocus == nil`, card titles, repository card previews `[Project files,
-.github]`, import edges drawn), `anInsideWithOneCardOpensThatCardsInside`
-(537-555: still opens `g.app`; assert overview cards `[target, repo]`),
-`theRepositoryInsideKeepsFoldersWhosePackageIsInAnotherContext` (582-583:
-cards `[db, g.scripts, repo]`, members `[g.docs, g.api, g.web]`);
-`ArchitectureMapTests.swift:92-114` (switch the opening fixture to
-`solo-python.full`, assert solo-web `stack.count == 1`);
-`ArchitectureOverlayTests.swift` 33/92 (`docs/WORKTABLE.md` counts on the
-repository card; `s2.node == repositoryNode`). New tests:
-`everyFileHasADrawnHomeOnTheWholeRepositoryOverview` over all fixtures (every
-decoded owned path resolves through the overview's `entityByNode`),
-`theRepositoryCardIsNeverOmittedPastMaxCards` (extend the 1,200-card synthetic
-at about 217), `looseFoldersImportEdgesAreDrawnOnTheOverview`,
-`theOutlinePlacesTheRepositoryLastWithItsPeripheralFolders`,
-`aRepositoryFileStandsOnTheRepositoryCardOnTheOverviewAndParksInsideASystem`.
-**Checks:** `swift test --package-path Core` (with the env from
-`scripts/verify.sh:55-56`), `scripts/test_architecture_projection.sh`,
-`scripts/test_architecture_map.sh`,
-`scripts/architecture_projection_fixtures.py --check`, AM1's metric on
-`atlas.full` (now 100%), private Debug build. No new oracle (no publication
-change). **Docs:** PROTOCOL.md 1149-1150 (attribution to the repository
-card), 2124-2142 (new **Loose folders (AM2)** bullet after **Systems**: the
-rule, "listed last, never omitted", context overviews use
-`scope.children[repository]`; rank rule 5 if `.xcodeproj` is added),
-2143-2153 (**Opening view** rewritten), 2154-2156 (the repository's card
-stands for its peripheral folders and own files); [MAP_GUIDE.md](MAP_GUIDE.md)
-"Reading the map" and "Agents on the map" (a token waits beside its project
-only inside a system that doesn't hold its file);
-[UI_ACCEPTANCE_CHECKLIST.md](UI_ACCEPTANCE_CHECKLIST.md) 159-165 (one-system
-projects: tigermonkey opens on its overview with a repository card;
-pixel-pane unchanged) and 192-225 (edit `README.md` or a `docs/` file: the
-token stands on the repository card); MAP_SUPPORT_MATRIX.md structure row.
-**Review:** fresh subagent; ask specifically whether any file can still be
-homeless on the whole-repository overview other than `MAX_OWNED_PATHS`
-truncation, and whether `openingFocus` regressed pixel-pane. **Risks:** noisy
-folder cards (`img`, `public`) on some repositories (AM6's counts decide
-whether rank rule 5 grows); the opening-view change.
+`ArchitectureProjection.overviewCards` (systems and non-peripheral loose
+folders in `id` order, the repository's card last), `repositoryHolds` (the
+repository's card holds its members' subtrees for edges and drawn homes),
+the new opening rule, the repository qualifier, the outline, `.xcodeproj` and
+`.xcworkspace` as peripheral, and `ArchitectureDrawnHomes` without the
+repository exception. Beyond the ticket: the repository's card also holds
+parentless entities that own paths (Xcode test targets: firefox-ios,
+wikipedia-ios and flutter-samples had 3–97 homeless files otherwise). The
+corpus reads 100% on the whole-repository overview (`build/AM2/corpus`).
+For AM3: `atlas.full` is the old snapshot, where `Atlas` is a loose folder
+card; after AM3 regenerates it, `Atlas` sits inside the `atlas` card, and
+`aRepositoryFileStandsOnTheRepositoryCardOnTheOverviewAndParksInsideASystem`
+needs that expectation changed.
 
 ### AM3 — Classic Xcode targets own the folders they compile
 

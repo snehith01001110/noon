@@ -45,8 +45,8 @@ public struct ArchitectureTouch: Equatable, Sendable {
     }
 }
 
-/// Where a session last worked: the drawn node owning the file of its newest touch,
-/// or nil when that file belongs to the repository itself or to a system this scene
+/// Where a session last worked: the drawn node owning the file of its newest touch
+/// (`ArchitectureDrawnHomes`), or nil when that file belongs to a system this scene
 /// doesn't draw.
 public struct ArchitecturePresence: Equatable, Sendable {
     public let node: String?
@@ -124,14 +124,18 @@ public struct ArchitectureNodeBadge: Equatable, Sendable {
 }
 
 /// Where a scene draws a file (AM1): on the node of the file's owner, or of the
-/// owner's nearest drawn scene ancestor. A file with no home in the scene (`nil`):
-/// owned by the repository itself, owned by no entity, or under a system the scene
-/// doesn't draw. Its agent waits beside the project. The overlay and the map coverage
-/// metric (`scripts/measure_map_coverage.swift`) both use this rule.
+/// owner's nearest drawn scene ancestor; otherwise on the repository's card or
+/// group when the scene draws one and holds the owner (AM2: a folder whose package
+/// is outside the scope, the repository's own files). A file with no home in the
+/// scene (`nil`), under a system the scene doesn't draw or owned by no entity, parks
+/// its agent beside the project. The overlay and the map coverage metric
+/// (`scripts/measure_map_coverage.swift`) both use this rule.
 public struct ArchitectureDrawnHomes {
     private let scope: ArchitectureProjection.Scope
     private let ownership: ArchitectureOwnershipIndex
     private let nodeByEntity: [String: String]
+    /// The repository's card or focus group, its entity, and the members it holds.
+    private let repository: (node: String, entity: String, members: Set<String>)?
     /// Answers by entity: walking ancestors once per owner (this runs every redraw).
     private var drawnFor = [String: String?]()
 
@@ -142,29 +146,35 @@ public struct ArchitectureDrawnHomes {
         var nodeByEntity = [String: String]()
         for (node, entity) in scene.entityByNode { nodeByEntity[entity] = node }
         self.nodeByEntity = nodeByEntity
+        let card = scene.group.map { $0.kind == .repository ? $0 : nil } ?? scene.cards.first { $0.kind == .repository }
+        repository = card.map { ($0.nodeID, $0.entityID, Set($0.previews.map(\.entityID) + $0.hidden + $0.markers.map(\.entityID))) }
     }
 
-    /// The drawn node of an entity or of its nearest drawn scene ancestor.
+    /// The drawn node of an entity or of its nearest drawn scene ancestor, or the
+    /// repository's when it holds the entity.
     public mutating func node(ofEntity entity: String) -> String? {
         if let known = drawnFor[entity] { return known }
         let nodes = nodeByEntity
-        let found = ([entity] + scope.ancestors(entity)).lazy.compactMap { nodes[$0] }.first
+        var found = ([entity] + scope.ancestors(entity)).lazy.compactMap { nodes[$0] }.first
+        if found == nil, let repository,
+           ArchitectureProjection.repositoryHolds(entity, scope: scope, repository: repository.entity, members: repository.members) {
+            found = repository.node
+        }
         drawnFor[entity] = found
         return found
     }
 
     /// The drawn node a file (raw repository-relative path bytes) stands on.
     public mutating func node(of path: [UInt8]) -> String? {
-        guard let owner = ownership.owner(of: path), owner.kind != .repository else { return nil }
-        return node(ofEntity: owner.id)
+        ownership.owner(of: path).flatMap { node(ofEntity: $0.id) }
     }
 }
 
 public struct ArchitectureOverlay: Equatable, Sendable {
     /// Badges by scene node (card, port or focus group).
     public let badges: [String: ArchitectureNodeBadge]
-    /// Files whose owner is not drawn in this scene (outside it, or owned only by
-    /// the repository): shown on the project.
+    /// Files with no drawn home in this scene (`ArchitectureDrawnHomes`): under a
+    /// system the scene doesn't draw. Counted for the project; no view draws it.
     public let outside: ArchitectureNodeBadge
     /// The node of each session's selected system (SM12), where its agent waits before
     /// any activity; a session without one waits beside the project.
@@ -172,9 +182,8 @@ public struct ArchitectureOverlay: Equatable, Sendable {
     /// Where each session with any touch last worked.
     public let presence: [String: ArchitecturePresence]
 
-    /// Attributes each file to the drawn node of its owner or of the owner's nearest
-    /// drawn ancestor. Files of the repository itself, or of entities outside the
-    /// scene, count on the project. `now` (Unix ms) decides which touches are live.
+    /// Attributes each file to its drawn home (`ArchitectureDrawnHomes`); files with
+    /// none count on the project. `now` (Unix ms) decides which touches are live.
     public static func build(_ laidOut: ArchitectureLaidOutScene, projection: ArchitectureProjection,
                              ownership: ArchitectureOwnershipIndex, sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay {
         var homes = ArchitectureDrawnHomes(laidOut.scene, projection: projection, ownership: ownership)

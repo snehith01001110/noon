@@ -30,7 +30,10 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
     let badge = try #require(result.badges[coreNode])
     #expect(badge.changedFiles == 1 && badge.readFiles == 1 && badge.sessions == ["s1", "s2"] && badge.attention,
             "one distinct changed file from two sessions, on the package card")
-    #expect(result.outside.changedFiles == 1 && result.outside.sessions == ["s1"], "a docs change counts on the project")
+    // AM2: a docs change counts on the repository's card.
+    let repositoryNode = try #require(overview.scene.cards.first { $0.kind == .repository }?.nodeID)
+    #expect(result.badges[repositoryNode]?.changedFiles == 1 && result.badges[repositoryNode]?.sessions == ["s1"])
+    #expect(result.outside.changedFiles == 0)
     // The same change shows on the component inside the package's focus scene.
     let focus = try laidOut(projection, ArchitectureSceneRequest(focus: core.id))
     let inFocus = ArchitectureOverlay.build(focus, projection: projection, ownership: ownership, sessions: sessions, now: 0)
@@ -89,7 +92,8 @@ private func touch(_ path: String, seq: Int64, ago: Int64, _ kind: ArchitectureT
     let s1 = try #require(result.presence["s1"])
     #expect(s1.node == coreNode && s1.live && s1.touch.kind == .edit && s1.touch.path == raw("Core/Sources/AtlasCore/ArchitectureMap.swift"))
     let s2 = try #require(result.presence["s2"])
-    #expect(s2.node == nil && !s2.live, "a repository file parks the agent at the project")
+    let repositoryNode = try #require(overview.scene.cards.first { $0.kind == .repository }?.nodeID)
+    #expect(s2.node == repositoryNode && !s2.live, "a docs file stands on the repository's card (AM2)")
     #expect(result.presence["s3"] == nil, "no touch, no presence: the app falls back to the anchor")
     #expect(result.badges[coreNode]?.lastTouchBy == "s1" && result.outside.lastTouch == nil)
     // History alone lights nothing.
@@ -198,26 +202,37 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
     return try ArchitecturePublication.decode(Data(contentsOf: url))
 }
 
-@Test func atlasLooseFoldersAndRootFilesHaveNoDrawnHomeOnTheOverview() throws {
+@Test func aRepositoryFileStandsOnTheRepositoryCardOnTheOverviewAndParksInsideASystem() throws {
     let p = try fixture("atlas.full")
     let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
     let overview = projection.scene(.initialOverview(p))
     var homes = ArchitectureDrawnHomes(overview, projection: projection, ownership: ownership)
-    // Loose folders under the repository aren't overview cards, and the Xcode target
-    // owns no folders: these agents wait beside the project.
-    for path in ["Atlas/Views/WorkspaceCanvasView.swift", "docs/WORKTABLE.md", "scripts/verify.sh", "AGENTS.md"] {
-        #expect(homes.node(of: raw(path)) == nil, "\(path) has no drawn home")
+    let repository = try #require(overview.cards.last)
+    let atlasFolder = try #require(overview.cards.first { $0.kind == .sourceGroup && $0.title == "Atlas" })
+    #expect(repository.kind == .repository)
+    // AM2: a loose folder stands on its own card; docs and the root's files on the
+    // repository's card. Before, all of them parked beside the project (AM1).
+    #expect(homes.node(of: raw("Atlas/Views/WorkspaceCanvasView.swift")) == atlasFolder.nodeID)
+    for path in ["docs/WORKTABLE.md", "AGENTS.md", "atlas.xcodeproj/project.pbxproj", ".github/workflows/ci.yml"] {
+        #expect(homes.node(of: raw(path)) == repository.nodeID, "\(path) stands on the repository's card")
     }
-    for path in ["Core/Sources/AtlasCore/ArchitectureMap.swift", "Runtime/src/main.rs"] {
-        #expect(homes.node(of: raw(path)) != nil, "\(path) stands on a system card")
-    }
+    #expect(homes.node(of: raw("Core/Sources/AtlasCore/ArchitectureMap.swift")) != repository.nodeID)
     // The overlay places agents by the same rule.
     let sessions = [ArchitectureOverlaySession(sessionID: "s1", touches: [touch("docs/WORKTABLE.md", seq: 1, ago: 10, .edit)]),
                     ArchitectureOverlaySession(sessionID: "s2", touches: [touch("Runtime/src/main.rs", seq: 2, ago: 10, .edit)])]
     let laid = ArchitectureLaidOutScene(scene: overview, geometry: try NativeSceneLayout.layout(overview.input))
     let overlay = ArchitectureOverlay.build(laid, projection: projection, ownership: ownership, sessions: sessions, now: now)
-    #expect(overlay.presence["s1"]?.node == nil)
+    #expect(overlay.presence["s1"]?.node == repository.nodeID)
     #expect(overlay.presence["s2"]?.node == homes.node(of: raw("Runtime/src/main.rs")))
+    // Inside a system the repository isn't drawn: the docs file is truly outside the view.
+    let core = try #require(p.entities.first { $0.adapter == "swiftpm" && $0.name == "AtlasCore" && $0.kind == .library })
+    var inside = ArchitectureDrawnHomes(projection.scene(ArchitectureSceneRequest(focus: core.id)), projection: projection, ownership: ownership)
+    #expect(inside.node(of: raw("docs/WORKTABLE.md")) == nil)
+    // Inside the repository, it stands on its folder's card.
+    let repositoryScene = projection.scene(ArchitectureSceneRequest(focus: repository.entityID))
+    var inRepository = ArchitectureDrawnHomes(repositoryScene, projection: projection, ownership: ownership)
+    let docs = try #require(repositoryScene.cards.first { $0.title == "docs" })
+    #expect(inRepository.node(of: raw("docs/WORKTABLE.md")) == docs.nodeID)
 }
 
 @Test func everyOwnerHasADrawnHomeWhereSystemsCoverTheRepository() throws {
@@ -234,4 +249,18 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
             }
         }
     }
+}
+
+@Test func aFolderWhosePackageIsOutsideTheContextStandsOnTheRepositoryCard() throws {
+    // FastAPI's Compose context: the frontend's npm package is in another context, so
+    // its folder sits on the repository's card, and so do its files.
+    let p = try fixture("fastapi-compose.full")
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let context = try #require(p.contexts.first { $0.isDefault }).id
+    let scene = projection.scene(ArchitectureSceneRequest(contextID: context))
+    let repository = try #require(scene.cards.last)
+    #expect(repository.kind == .repository && (repository.previews.map(\.name) + repository.hidden.compactMap { projection.entities[$0]?.name }).contains("frontend"))
+    var homes = ArchitectureDrawnHomes(scene, projection: projection, ownership: ownership)
+    #expect(homes.node(of: raw("frontend/src/main.tsx")) == repository.nodeID)
+    #expect(homes.node(of: raw("scripts/test.sh")) == scene.cards.first { $0.title == "scripts" }?.nodeID)
 }

@@ -1147,7 +1147,11 @@ Entity fields:
   which beats `repository`. Then the byte-smallest `id` wins. Ownership is total
   because the repository owns the root.
   - Scene attribution (SM07, SM09) uses the owner's nearest ancestor that is
-    visible in the scene.
+    visible in the scene. Otherwise, when the scene draws the repository (its
+    card on an overview, AM2, or its focus group) and the top of the owner's
+    in-scope parent chain is the repository or one of that card's members, the
+    file is attributed to the repository. On the whole-repository overview every
+    file is attributed to a card.
 - **`proof`:** the ordered declaration sites, `[{evidence_id, claim?}]`. At most
   64, unique by `evidence_id`, in proof order.
   - Required, non-empty, except for `repository` and `source_group`.
@@ -2128,6 +2132,22 @@ scene's `external_relations` and in the outline.
   system is the repository.
   - An `ingress` under a system is not itself a system, so it is shown as a
     marker on that system's card (§3.1).
+- **Loose folders (AM2):** an overview also draws, as cards, the
+  `source_group`s that are the repository's direct children in the scene
+  (`contains` from the repository) when no system holds them and they aren't
+  peripheral (preview rank 5). Systems and loose folders are listed in `id`
+  order.
+  - **The repository's card** comes last and holds what is left of the
+    repository's inside that can own files: peripheral folders, folders whose
+    package is outside the scope (their parent isn't a scope member), and any
+    other parentless entity owning paths (an Xcode test target). It is drawn
+    only when it holds something, it is never omitted past the card limit, and
+    when it shares a system's name it is the one qualified ("· repository").
+  - With no systems, the same rule applies: loose folders are cards and the
+    repository's card holds the rest. With nothing loose either, the
+    repository's card alone holds its whole inside, as before.
+  - Context overviews use the scene's own parentage, so a folder whose package
+    lives in another context is held by the repository's card.
 - **Previews** rank a system's children as follows (SM19; the inspector's
   "contains" list uses the same order):
   1. targets of a `registers`, `serves` or `builds` relation from the system;
@@ -2135,25 +2155,28 @@ scene's `external_relations` and in the outline.
   3. other children but build steps and peripheral folders;
   4. build steps;
   5. peripheral folders: the root's own files (`dir:Lg`) and folders whose last
-     path segment starts with `.` or is `assets` or `docs` (any case).
+     path segment starts with `.`, is `assets` or `docs` (any case), or ends in
+     `.xcodeproj` or `.xcworkspace` (AM2).
 
   Within a rank, more `source_file_count` first, then more `file_count` (absent
   counts are 0), then by `id`. Hidden children ("+N more") keep `id` order. A
   name is never a role: it only orders previews.
-- **Opening view** (SM19): an overview with exactly one card opens on a focus
-  scene, with the overview one step back:
-  - the repository's, when the repository's own children hold more
-    `source_file_count` than the card's children (a tooling-only root
-    `package.json` owns just itself, so the folders sit outside it);
-  - otherwise the card's, and while that inside holds exactly one card, that
-    card's (an Xcode target whose one folder holds everything opens on the
-    folder);
-  - in either case only when that scene has two or more cards. The choice is
-    made again for each publication until the user navigates, and when a
-    context is chosen.
+- **Opening view** (SM19, AM2): an overview whose cards are exactly one
+  system plus at most the repository's card opens on that system's focus scene
+  (with no systems, the repository's), with the overview one step back:
+  - while that inside holds exactly one card, that card's (an Xcode target
+    whose one folder holds everything opens on the folder);
+  - only when that scene has two or more cards.
+  - A system beside loose folders opens on the overview, where the folders are
+    cards (before AM2, a tooling-only root `package.json` opened on the
+    repository's inside).
+  - The choice is made again for each publication until the user navigates,
+    and when a context is chosen.
 - **The repository's inside:** its focus scene, outline and inspector hold its
   children and every other member with no scene parent, so its packages and
-  services sit beside its loose folders.
+  services sit beside its loose folders. On an overview, the repository's card
+  (AM2) holds only what no other card shows; the outline lists it last with
+  those members.
 
 ### Identifiers, paths and text
 
