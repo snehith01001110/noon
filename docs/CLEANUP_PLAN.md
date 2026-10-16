@@ -228,7 +228,17 @@ is the mechanism everything else uses.
 - Add the new fixtures to `verify.sh`; the final release candidate must be
   rebuilt after CL1–CL3.
 
-## 5. Decisions needed from the user
+## 5. Decisions — answered October 16
+
+The user answered "implement recommended actions": D1–D7 below take their
+recommended answers. Two refinements made during implementation:
+- D4 also deletes `architecture-v1/repositories/*.json` and per-project
+  `settings.json`, which no version reads since the map-header change made
+  reading automatic (SM27's per-repository toggle).
+- CL5 deletes a task's record only after a full-trace cleanup (status
+  `RemovedAll`), so no Git or ISO bookkeeping can be orphaned.
+
+The table is kept as asked.
 
 Recommended answers first.
 
@@ -245,6 +255,28 @@ Recommended answers first.
 With D1–D3 as recommended, 22 of the 24 stopped workspaces on this Mac
 (about 9.1 GB) become cleanable from the app; the two tigermonkey workspaces
 with real work stay until the user merges or discards them.
+
+## 7. Implementation status (October 16)
+
+Implemented on the task branch, one light fresh review per ticket; see
+`docs/WORKTABLE.md` for commits, review results and integration.
+
+| Ticket | Commit | Result |
+| --- | --- | --- |
+| CL0 | `357e1cc`, `4b4ae0b` | Review PASS after a test-name repair. 20 leaked folders swept on this Mac by the first test runtime; live ones kept. |
+| CL1 | `265b410`, `fa5142a` | Review FAIL (own branch as target could delete unmerged work; >2,300 tracked files ran out of time), both repaired; confirmation pending. |
+| CL2 | `06fb113` | Batch window, sizes, Check Older Tasks. |
+| CL3 | `6f0501a` | Offers on remove; `atlas-iso`/lock leave `.git` when no workspace is left. |
+| CL4 | `c2d3d49` | Removed projects' maps deleted; startup sweep. |
+| CL5 | `9ba1705` | `session.delete` after full cleanup. |
+| CL6 | `9ba1705` | Atlas → Remove All Atlas Data…, runtime `atlas.erase`. |
+| CL7 | this commit | Guide (Uninstalling Atlas), checklist, ISO, README, PROTOCOL. |
+
+Found during implementation, outside the app: about 80
+`~/Library/Preferences/dev.thenoonlight.atlas.<fixture>.plist` files and 17
+`~/Library/Application Support/dev.thenoonlight.atlas.<fixture>` folders
+(about 4 MB) left by earlier agents' private test builds. They are not
+created by the shipping app; deleting them is the user's call.
 
 ## 6. Out of scope
 

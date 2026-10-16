@@ -743,6 +743,38 @@ result adds `branch_deleted`. An interrupted Forgetting has status `finishing`
 and finishes on an explicit commit with the original request; it never deletes
 files. Version 1 requests keep the R1 behavior exactly.
 
+A version 2 request whose `target_ref` is the task's own branch is invalid, and
+the preview refuses it (`target_invalid`): a branch is never merged into
+itself. The branch is deleted only if another ref still contains its HEAD.
+Full proof (journal, locks, administration) runs before the first and last
+removal and every 32 entries or 100 ms; each entry's identity, content and
+parent checks still run immediately before its unlink. The outcome transition
+has its own 20 s after the effect deadline, and Forgetting a fresh 60 s.
+
+When the cleaned task's project was removed and no Atlas workspace remains
+registered (`atlas-iso` state lists no worktree or lease and holds only
+`state.json`/`state.lock`), the runtime removes `<common>/atlas-iso` and
+`<common>/atlas-operation.lock` under the lock (CL3). `project.remove` does the
+same when nothing is registered. Waiters on the removed lock fail its identity
+check; a later Atlas recreates both.
+
+## Task deletion and erasing Atlas's data (CL5, CL6)
+
+`session.delete {id}` (capability `session_delete_v1`) deletes a stopped task's
+record, events, output, activity, merge history and per-task metadata for
+good, only after a full-trace cleanup completed (`RemovedAll`) and with no
+runner, merge or workspace operation in progress. A removed project whose last
+task it was leaves the database too.
+
+`atlas.erase {}` (capability `atlas_erase_v1`) is the runtime step of Remove
+All Atlas Data. With anything running it errors. If any task's workspace is not
+fully cleaned up (and was created), it returns `{erased:false, blocking:[{id,
+title}]}` and changes nothing. Otherwise it removes `atlas-iso` and the
+operation lock from every registered project's `.git` where nothing is
+registered and returns `{erased:true, repositories_kept:[{path,reason}]}`. The
+app then shuts the runtime down, deletes its data folder and preferences, and
+quits.
+
 ## Architecture map v1 (SM03 contract)
 
 Frozen by systems-map ticket SM03

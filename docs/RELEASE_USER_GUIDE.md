@@ -131,17 +131,29 @@ Codex update sends an event this version of Atlas can't read, Atlas shows
 longer follow. A finished response does not establish
 that tests passed. Map connections represent bounded static source evidence.
 
-Removing a task hides it while keeping its history and workspace files.
-Projects with only inactive tasks can be removed without deleting their source.
-Use File → Workspace Cleanup to reclaim eligible stopped, clean, merged workspace
-files. Close external editors, terminals and other processes using that workspace
-until cleanup finishes, check eligibility and confirm permanent deletion. There
-is no recovery copy. A workspace with untracked or ignored files (for example
-`node_modules` or build output) is refused. So is every workspace of a project
-that tracks symbolic links. For those, Atlas explains a safe manual removal
-that never forces. Branches, source repositories, baselines and history remain;
-locked Git/ISO registration remains bookkeeping. Interrupted cleanup reports
-needs attention and never automatically retries deletion.
+Every task works in its own copy of its project (a Git worktree) under Atlas's
+application data. Removing a task hides it while keeping its history; if its
+work is merged, Atlas offers to delete its workspace too. Removing a project
+offers the same for its finished, merged tasks. Projects with only inactive
+tasks can be removed without deleting their source.
+
+File → Workspace Cleanup lists every stored workspace with its size and checks
+each finished one against the branch its work went into (the branch Atlas
+merged it into, else the project's checked-out branch, else main or master).
+One confirmation cleans up every ready workspace. Cleaning up a workspace
+deletes its files, including files Git ignores such as build output and
+`node_modules` (listed with their sizes first), Finder's `.DS_Store` files and
+Claude Code's `.claude/settings.local.json`. It then removes the task's Git
+registration and, when its work is merged into another branch and nothing
+else has it checked out, its `atlas/…` branch. Close external editors and
+terminals using the workspace until cleanup finishes. There is no recovery
+copy. Uncommitted, staged or untracked (not ignored) files, unmerged commits,
+tracked symbolic links and another Git repository inside an ignored folder
+keep a workspace, with the reason shown. Tasks from older Atlas versions need
+one confirmed "Check Older Tasks" step first. Interrupted cleanup reports needs
+attention and never automatically retries deletion; if only the Git
+bookkeeping step was interrupted, cleaning up again finishes it. After cleanup,
+a task's history can be deleted for good from the same window.
 
 Gemini/OpenCode are experimental. Automatic updates, automatic cleanup, recovery
 copies, provider conversation attachment, verified test reporting and execution
@@ -153,18 +165,39 @@ Help → Third-Party Notices lists the open-source components Atlas includes.
 ## Data and privacy
 
 Atlas stores project/session metadata, drafts, baselines, terminal output,
-operation records and agent names in local application data. Workspace files are local Git
-worktrees; they share the source repository's object store. Removing a task or
-project does not erase those records. Uninstalling the app bundle does not remove
-its application data, source repositories or retained workspaces.
+operation records, maps and agent names in local application data
+(`~/Library/Application Support/dev.thenoonlight.atlas`). Workspace files are
+local Git worktrees there; they share the source repository's object store.
+Removing a task keeps its record until you delete its history after cleanup.
+Removing a project deletes its map.
 
 Inside each project's own `.git`, Atlas keeps:
-- for each task, a branch and a locked worktree registration;
-- for the project, an `atlas-iso` folder of workspace state.
+- for each task, an `atlas/<task>` branch and a locked worktree registration;
+- for the project, an `atlas-iso` folder of workspace state and an
+  `atlas-operation.lock` file.
 
-These stay after a task or project is removed, and after Atlas is
-uninstalled, as Git metadata of your repository. File → Workspace Cleanup
-removes an eligible workspace's files.
+Cleaning up a task's workspace removes its registration and, when merged, its
+branch. When no Atlas workspace is left in a project and the project is
+removed, Atlas removes its `atlas-iso` folder and lock as well.
+
+While a task runs, its activity hooks use a short-lived folder in `/tmp`
+(`atlas-git-…`, `atlas-hooks-…`, `atlas-codex-…`); Atlas removes it when the task
+ends, and on its next start removes any left by a crash.
+
+## Uninstalling Atlas
+
+Choose Atlas → Remove All Atlas Data…. It checks every workspace; if any task
+is still running or a workspace keeps work (uncommitted or unmerged), it lists
+them and changes nothing. Otherwise it cleans up every workspace, removes
+Atlas's folder and lock from each project's `.git`, deletes Atlas's
+application data and preferences, and quits. Then move Atlas to the Trash. Your
+project folders and their commits are not touched.
+
+Claude Code and Codex keep their own records, which Atlas doesn't remove:
+Claude Code's conversation history for each task workspace in
+`~/.claude/projects/` (folders named after the workspace path), and Codex's
+sessions in `~/.codex/`. Delete them with those tools, or by hand, if you no
+longer want them.
 
 Atlas launches installed coding agents with the task instructions in the
 workspace. Those agents may send prompts, code and other information to their
