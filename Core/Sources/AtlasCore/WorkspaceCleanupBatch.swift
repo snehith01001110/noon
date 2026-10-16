@@ -35,6 +35,20 @@ public struct WorkspaceCleanupItem: Sendable, Equatable, Identifiable {
         self.id = id; self.state = state; self.bytes = bytes
     }
 
+    /// Where Workspace Cleanup lists this workspace. Only `freeable` rows can
+    /// be cleaned by the window's one button (the same set as its
+    /// confirmation); everything else is kept or hidden.
+    public enum Section: Sendable, Equatable { case freeable, kept, checking, running, removed }
+    public var section: Section {
+        switch state {
+        case .ready, .resumable, .cleaning: .freeable
+        case .checking: .checking
+        case .running: .running
+        case .removed: .removed
+        case .kept, .needsSetup, .requested, .attention, .failed: .kept
+        }
+    }
+
     public var isReady: Bool { if case .ready = state { true } else { false } }
     public var isResumable: Bool { if case .resumable = state { true } else { false } }
 

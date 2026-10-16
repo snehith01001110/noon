@@ -304,6 +304,30 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
     #expect(WorkspaceCleanupFormat.size(10) == "under 1 KB" && !WorkspaceCleanupFormat.size(1_700_000_000).isEmpty)
 }
 
+@Test func onlyReadyAndUnfinishedWorkspacesAreListedAsFreeable() throws {
+    let request: JSONValue = .object(["version": .number(2)])
+    let ready = try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)
+    var keptFields = cleanupFields(cleanupB); keptFields["kind"] = .string("refused"); keptFields["eligible"] = .bool(false)
+    keptFields["reason"] = .string("workspace_dirty")
+    let kept = try WorkspaceCleanupPreview(response: .object(keptFields), sessionID: cleanupB, targetRef: cleanupTarget)
+    let states: [WorkspaceCleanupItem.State] = [.checking, .running, .ready(ready), .kept(kept), .needsSetup(.adopt),
+        .resumable(request: request, message: ""), .requested(request: request, message: ""), .cleaning,
+        .removed("x"), .attention("x"), .failed("x")]
+    for state in states {
+        let item = WorkspaceCleanupItem(id: cleanupA, state: state)
+        // What the one button cleans is exactly what the summary counts.
+        let counted = WorkspaceCleanupSummary([item]).count == 1
+        #expect(counted == (item.isReady || item.isResumable), "\(state)")
+        if counted { #expect(item.section == .freeable, "\(state)") }
+        if item.section == .freeable { #expect(counted || state == .cleaning, "\(state)") }
+        #expect(item.isReady == (WorkspaceCleanupText.shortReason(state) == nil), "\(state)")
+    }
+    #expect(WorkspaceCleanupItem(id: cleanupA, state: .running).section == .running)
+    #expect(WorkspaceCleanupItem(id: cleanupA, state: .kept(kept)).section == .kept)
+    #expect(WorkspaceCleanupItem(id: cleanupA, state: .requested(request: request, message: "")).section == .kept)
+    #expect(WorkspaceCleanupText.shortReason(.kept(kept)) == "Has uncommitted changes")
+}
+
 @Test func removalOffersNameTheIgnoredFilesTheyDelete() throws {
     var fields = cleanupFields()
     fields["disposable"] = .array([

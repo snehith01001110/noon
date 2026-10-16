@@ -268,6 +268,13 @@ private struct MergeAttemptView: View {
             if attempt.state == .completed, attempt.treeMatchesPreflight == false {
                 Label("A hook changed the merged files.", systemImage: "info.circle").foregroundStyle(AtlasTheme.muted)
             }
+            // Merged and stopped: its workspace can likely go. Workspace Cleanup
+            // checks it and asks first; nothing is deleted from here.
+            if attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }), !session.state.isActive {
+                Button("Free This Workspace…") {
+                    store.workspaceCleanupSelection = session.id; store.showWorkspaceCleanup = true
+                }.controlSize(.small)
+            }
             if let output = attempt.output, !output.isEmpty {
                 DisclosureGroup(isExpanded: $showsOutput) {
                     ScrollView {

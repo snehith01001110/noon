@@ -227,20 +227,26 @@ agents fix it and run the code checks, and you recheck.
 
 ## Workspace Cleanup — [CL plan](CLEANUP_PLAN.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [R1](R1_CLEANUP_HANDOFF.md)
 
-- [ ] **The list:** every stored workspace shows its agent, title, project,
-  size and Ready, Kept, Running, Needs a check, Unfinished or Removed; the
-  header shows "N ready · size to free".
-- [ ] **Details:** a ready workspace lists the ignored files removed with it
-  (for example `build`, `node_modules`) and which branch it was checked
-  against; a kept one says why (unmerged, uncommitted). Checking against
-  another branch works.
-- [ ] **Clean Up:** with "Editors and terminals… are closed" ticked, one
-  confirmation cleans every ready workspace and reports the space freed. In
-  the project, `git worktree list` and `git branch` no longer show those
-  tasks. Kept ones keep their files.
-- [ ] **Older tasks:** "Check Older Tasks…" asks once, then they are checked.
-- [ ] **History:** "Delete History of N Cleaned Tasks…" removes them from the
-  window after confirmation.
+- [ ] **At a glance:** the window opens with one number ("32.5 GB can be
+  freed") and one **Free …** button that works without ticking anything first.
+  No intro paragraph.
+- [ ] **The list:** "Can be freed" (largest first, with sizes) and "Kept"
+  (each row says why: unmerged commits, uncommitted changes…). Running tasks
+  aren't listed; a line below says how many are still running. Removed tasks
+  aren't listed.
+- [ ] **Details:** a selected workspace starts with one sentence saying why it
+  can be freed or is kept, then its size and the ignored files removed with it.
+  The folder path, the branch it was checked against and "Check against
+  another branch" are under Details.
+- [ ] **Free:** the confirmation names the size and build output, and its
+  Delete Workspaces button stays disabled until "Editors and terminals using
+  these folders are closed" is ticked. Afterwards the window reports the space
+  freed; in the project, `git worktree list` and `git branch` no longer show
+  those tasks. Kept ones keep their files.
+- [ ] **… menu:** Check Older Tasks… asks once, then they are checked; Delete
+  History of N Cleaned Tasks… removes them after confirmation.
+- [ ] **After a merge:** with the task stopped, the Changes tab's merge result
+  shows "Free This Workspace…"; it opens the window on that task.
 - [ ] **Removing a task** whose work is merged offers "Also delete its
   workspace (size)"; unticked, the workspace stays.
 - [ ] **Removing a project** with merged finished tasks offers "Clean Up and
