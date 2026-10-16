@@ -29,6 +29,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var workspaceCapabilities = WorkspaceRecoveryCapabilities()
     private var cleanupPreviewAvailable = false
     private var cleanupAvailable = false
+    private var fullCleanupAvailable = false
     private var handshakeGeneration: UInt64 = 0
     // ID -> normalized session UUID. Keep the reservation after local timeout
     // until the real response arrives; neither navigation nor retries can replay.
@@ -162,6 +163,7 @@ public final class RuntimeClient: @unchecked Sendable {
         workspaceCapabilities = WorkspaceRecoveryCapabilities()
         cleanupPreviewAvailable = false
         cleanupAvailable = false
+        fullCleanupAvailable = false
         for continuation in waiting { continuation.resume(throwing: error) }
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
@@ -238,18 +240,22 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 var workspaceSession: String?
                 if admittedWorkspace {
-                    let supported = cleanupCommit ? cleanupAvailable : cleanupPreview ? cleanupPreviewAvailable : workspaceOperation.map(workspaceCapabilities.supports) == true
+                    // Version 2 commits and target-less previews need full-trace cleanup.
+                    let fullTrace = cleanupCommit ? params["request"]["version"] == .number(2) : cleanupPreview && params["target_ref"] == .null
+                    let supported = (cleanupCommit ? cleanupAvailable : cleanupPreview ? cleanupPreviewAvailable : workspaceOperation.map(workspaceCapabilities.supports) == true)
+                        && (!fullTrace || fullCleanupAvailable)
                     guard supported else {
                         continuation.resume(throwing: RuntimeFailure("This runtime does not support this workspace action.")); return
                     }
                     let session: String?
                     if cleanupCommit { session = cleanupCommitSession(params) }
-                    else if case .object(let fields) = params, fields.count == (cleanupPreview ? 2 : 1) { session = fields["id"]?.string }
+                    else if case .object(let fields) = params,
+                            cleanupPreview ? Set(fields.keys).isSubset(of: ["id", "target_ref"]) && fields["id"] != nil : fields.count == 1 { session = fields["id"]?.string }
                     else { session = nil }
                     guard let session, let uuid = UUID(uuidString: session) else {
                         continuation.resume(throwing: RuntimeFailure("Workspace requests require the exact session UUID, action fields and confirmation.")); return
                     }
-                    if cleanupPreview, (params["target_ref"].string).map(validCleanupTarget) != true {
+                    if cleanupPreview, params["target_ref"] != .null, (params["target_ref"].string).map(validCleanupTarget) != true {
                         continuation.resume(throwing: RuntimeFailure("Cleanup preview requires an exact local target branch ref.")); return
                     }
                     let normalized = uuid.uuidString.lowercased()
@@ -314,6 +320,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 workspaceCapabilities = WorkspaceRecoveryCapabilities()
                 cleanupPreviewAvailable = false
         cleanupAvailable = false
+        fullCleanupAvailable = false
                 continuation.resume(returning: handshakeGeneration)
             }
         }
@@ -339,6 +346,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 workspaceCapabilities = WorkspaceRecoveryCapabilities(advertised: advertised)
                 cleanupPreviewAvailable = advertised.contains("workspace_cleanup_preview_v1")
                 cleanupAvailable = advertised.contains("workspace_cleanup_v1")
+                fullCleanupAvailable = advertised.contains("workspace_cleanup_v2")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -368,6 +376,12 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: cleanupAvailable) }
         }
     }
+    /// Full-trace cleanup (CL1): ignored files, registration and merged branch too.
+    public func supportsFullWorkspaceCleanup() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: cleanupAvailable && fullCleanupAvailable) }
+        }
+    }
     public func commitWorkspaceCleanup(request: JSONValue, externalWritersClosed: Bool, timeout: TimeInterval = 45) async throws -> JSONValue {
         let id = request["session_id"].string
         let response = try await self.request("session.workspace.cleanup.commit", params: .object(["request": request, "external_writers_closed": .bool(externalWritersClosed)]), timeout: timeout)
@@ -378,9 +392,11 @@ public final class RuntimeClient: @unchecked Sendable {
         }
         return response
     }
-    public func previewWorkspaceCleanup(sessionID: String, targetRef: String, timeout: TimeInterval = 45) async throws -> WorkspaceCleanupPreview {
-        let response = try await request("session.workspace.cleanup.preview",
-                                         params: .object(["id": .string(sessionID), "target_ref": .string(targetRef)]), timeout: timeout)
+    /// With `targetRef` nil (full-trace runtimes), the runtime picks the branch.
+    public func previewWorkspaceCleanup(sessionID: String, targetRef: String?, timeout: TimeInterval = 45) async throws -> WorkspaceCleanupPreview {
+        var params: [String: JSONValue] = ["id": .string(sessionID)]
+        if let targetRef { params["target_ref"] = .string(targetRef) }
+        let response = try await request("session.workspace.cleanup.preview", params: .object(params), timeout: timeout)
         return try WorkspaceCleanupPreview(response: response, sessionID: sessionID, targetRef: targetRef)
     }
     public func inspectWorkspace(sessionID: String, timeout: TimeInterval = 45) async throws -> WorkspaceInspection {

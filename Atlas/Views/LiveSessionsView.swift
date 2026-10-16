@@ -112,158 +112,302 @@ struct LaunchSessionView: View {
     }
 }
 
-/// Storage management stays separate from the chat list. Archived chats and
-/// removed projects retain workspaces without becoming visible agents again.
+/// Storage management stays separate from the chat list. Removed tasks and
+/// projects keep their workspaces until they are cleaned up here (CL2).
+@MainActor
+final class WorkspaceCleanupModel: ObservableObject {
+    @Published private(set) var items: [WorkspaceCleanupItem] = []
+    @Published private(set) var working = false
+    @Published private(set) var progress: String?
+    @Published var notice: String?
+    private var generation = UUID()
+
+    var summary: WorkspaceCleanupSummary { WorkspaceCleanupSummary(items) }
+    func item(_ id: String?) -> WorkspaceCleanupItem? { items.first { $0.id == id } }
+
+    /// Lists every stored workspace and checks each finished one in turn.
+    func load(sessions: [SessionRecord], client: RuntimeClient?) {
+        let token = UUID(); generation = token
+        items = sessions.sorted { $0.createdAt > $1.createdAt }.map {
+            WorkspaceCleanupItem(id: $0.id, state: $0.state.isActive ? .running : .checking)
+        }
+        guard let client else { notice = "Atlas isn’t connected. Reopen this window once it is."; return }
+        Task {
+            guard await client.supportsFullWorkspaceCleanup() else {
+                notice = "This copy of Atlas can’t clean workspaces. Reinstall Atlas from the download."; return
+            }
+            for id in items.filter({ $0.state == .checking }).map(\.id) {
+                guard generation == token else { return }
+                await check(id, target: nil, client: client)
+            }
+        }
+    }
+
+    /// Checks one workspace, against `target` or the branch Atlas finds.
+    func check(_ id: String, target: String?, client: RuntimeClient) async {
+        set(id, .checking)
+        do {
+            let status = try await retrying { try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])) }
+            if let state = WorkspaceCleanupItem.state(fromStatus: status) { set(id, state); return }
+            let preview = try await retrying { try await client.previewWorkspaceCleanup(sessionID: id, targetRef: target) }
+            update(id) { $0.bytes = preview.workspaceBytes ?? $0.bytes }
+            if preview.eligible { set(id, .ready(preview)); return }
+            // A task from an older Atlas has no recorded ownership yet.
+            if preview.kind == .unavailable,
+               let inspection = try? await retrying({ try await client.inspectWorkspace(sessionID: id) }),
+               let action = inspection.suggestedAction(capabilities: await client.workspaceRecoveryCapabilities(), state: .stopped),
+               [.adopt, .reconcile].contains(action) {
+                set(id, .needsSetup(action)); return
+            }
+            set(id, .kept(preview))
+        } catch {
+            set(id, .failed(error.localizedDescription))
+        }
+    }
+
+    /// Records ownership of older tasks (metadata only), then checks them.
+    func setUpOlder(client: RuntimeClient) async {
+        working = true; defer { working = false; progress = nil }
+        let pending = items.compactMap { item -> (String, WorkspaceRecoveryOperation)? in
+            if case .needsSetup(let action) = item.state { (item.id, action) } else { nil }
+        }
+        for (index, (id, action)) in pending.enumerated() {
+            progress = "Checking older task \(index + 1) of \(pending.count)…"
+            do {
+                _ = try await retrying { try await client.recoverWorkspace(sessionID: id, operation: action) }
+                await check(id, target: nil, client: client)
+            } catch { set(id, .failed(error.localizedDescription)) }
+        }
+    }
+
+    /// Cleans every ready workspace, one after another, and finishes unfinished ones.
+    func cleanAll(client: RuntimeClient) async {
+        working = true; defer { working = false; progress = nil }
+        let pending = items.filter { $0.isReady || $0.isResumable }
+        var freed: UInt64 = 0, cleaned = 0
+        for (index, item) in pending.enumerated() {
+            progress = "Cleaning up \(index + 1) of \(pending.count)…"
+            let request: JSONValue
+            switch item.state {
+            case .ready(let preview):
+                guard let value = try? workspaceCleanupRequest(preview) else { set(item.id, .failed("Check this workspace again.")); continue }
+                request = value
+            case .resumable(let original, _): request = original
+            default: continue
+            }
+            set(item.id, .cleaning)
+            do {
+                let result = try await client.commitWorkspaceCleanup(request: request, externalWritersClosed: true,
+                                                                     timeout: WorkspaceCleanupFormat.commitTimeout)
+                switch result["kind"].string {
+                case "removed":
+                    cleaned += 1
+                    if case .number(let bytes) = result["removed_file_bytes"], bytes > 0 { freed += UInt64(bytes) }
+                    set(item.id, .removed(result["message"].string ?? "Workspace removed."))
+                case "completed": set(item.id, .removed("Workspace removed."))
+                default: set(item.id, .attention(result["message"].string ?? "Cleanup needs attention; remaining files are kept."))
+                }
+            } catch {
+                set(item.id, .failed(error.localizedDescription))
+            }
+        }
+        notice = cleaned == 0 ? nil : "Cleaned up \(cleaned) workspace\(cleaned == 1 ? "" : "s")" + (freed > 0 ? ", freeing \(WorkspaceCleanupFormat.size(freed))." : ".")
+    }
+
+    private func set(_ id: String, _ state: WorkspaceCleanupItem.State) { update(id) { $0.state = state } }
+    private func update(_ id: String, _ change: (inout WorkspaceCleanupItem) -> Void) {
+        guard let index = items.firstIndex(where: { $0.id == id }) else { return }
+        change(&items[index])
+    }
+    /// The runtime runs at most two workspace checks at once, shared with the map.
+    private func retrying<T>(_ operation: () async throws -> T) async throws -> T {
+        var attempt = 0
+        while true {
+            do { return try await operation() }
+            catch where attempt < 20 && (error.localizedDescription.contains("in progress") || error.localizedDescription.contains("pending")) {
+                attempt += 1; try await Task.sleep(for: .milliseconds(500))
+            }
+        }
+    }
+}
+
 struct WorkspaceCleanupView: View {
     @EnvironmentObject private var store: AtlasStore
     @Environment(\.dismiss) private var dismiss
+    @StateObject private var model = WorkspaceCleanupModel()
     @State private var selectedID: String?
-    @State private var branch = "main"
-    @State private var prefilledBranch = false
-    @State private var preview: WorkspaceCleanupPreview?
-    @State private var status: JSONValue = .null
-    @State private var message: String?
-    @State private var busy = false
-    @State private var externalEditorsClosed = false
-    @State private var confirmation: JSONValue?
-    private var selected: SessionRecord? { store.liveSessions.first { $0.id == selectedID } }
-    private var target: String { branch.hasPrefix("refs/") ? branch : "refs/heads/" + branch }
-    private var active: Bool { selected.map { [SessionState.preparing, .running, .stopping].contains($0.state) } ?? false }
-    /// Which project the task belongs to, and whether it was removed from the task list.
-    private func rowDetail(_ session: SessionRecord) -> String {
-        ([store.projectName(for: session), session.provider, session.statusLabel] + (session.isArchived ? ["Removed"] : [])).joined(separator: " · ")
-    }
-    private var request: JSONValue? {
-        if status["kind"] == .string("requested") { return status["request"] }
-        guard let preview, preview.sessionID == selectedID, preview.targetRef == target else { return nil }
-        return try? workspaceCleanupRequest(preview)
-    }
+    @State private var branch = ""
+    @State private var editorsClosed = false
+    @State private var confirming = false
+    @State private var confirmingSetup = false
+    private var session: SessionRecord? { store.liveSessions.first { $0.id == selectedID } }
+    private var summary: WorkspaceCleanupSummary { model.summary }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Workspace Cleanup").font(.title2.bold())
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(model.working)
             }
-            Text("Remove stored workspace files after their changes are merged. This includes workspaces kept after removing tasks or projects. Source repositories, branches and history stay intact.")
-                .font(.callout).foregroundStyle(AtlasTheme.muted)
-            HStack(alignment: .top, spacing: 18) {
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(store.liveSessions) { session in
-                            Button {
-                                selectedID = session.id; preview = nil; status = .null; message = nil; externalEditorsClosed = false
-                                // The branch Atlas merged this task into, when it did; otherwise a
-                                // branch prefilled for another task goes back to main.
-                                let targets = store.integratedTargets[session.id] ?? []
-                                if let merged = targets.contains(branch) ? branch : targets.first { branch = merged; prefilledBranch = true }
-                                else if prefilledBranch { branch = "main"; prefilledBranch = false }
-                                refresh()
-                            } label: {
-                                VStack(alignment: .leading, spacing: 5) {
-                                    AgentNameLabel(sessionID: session.id, size: 11)
-                                    Text(session.title).lineLimit(2)
-                                    Text(rowDetail(session)).font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading).padding(10)
-                                .background(selectedID == session.id ? AtlasTheme.accent.opacity(0.18) : Color.clear)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(.plain).disabled(busy)
-                                .accessibilityLabel((store.agent(session.id).map { "\($0.displayName), " } ?? "") + "\(session.title.prefix(200)), \(rowDetail(session))")
-                                .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
-                                .help(session.title)
-                        }
-                    }
-                }.frame(width: 240)
+            Text("Each task works in its own copy of its project. Cleaning up a finished task removes that copy, its build output and, once its work is merged, its branch. Uncommitted or unmerged work is never removed, and task history stays.")
+                .font(.callout).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
+            summaryBar
+            HStack(alignment: .top, spacing: 16) {
+                list.frame(width: 340)
                 Divider()
-                VStack(alignment: .leading, spacing: 12) {
-                    if let session = selected {
-                        Text(session.title).font(.headline).lineLimit(3).help(session.title)
-                        Text(session.workspace).font(.caption.monospaced()).textSelection(.enabled)
-                        if active { Text("This agent is still active. Stop it before cleanup.").foregroundStyle(AtlasTheme.muted) }
-                        if status["kind"] == .string("removed") {
-                            Text("Workspace files removed. Branches and history are retained.")
-                        } else if status["kind"] == .string("needs_attention") {
-                            Text(status["message"].string ?? "Cleanup needs attention; remaining files are retained.")
-                            Text("Automatic retry is disabled. Inspect the remaining workspace before taking further action.").font(.callout).foregroundStyle(AtlasTheme.muted)
-                        } else {
-                            HStack {
-                                Text("Merged into branch")
-                                TextField("main", text: $branch).textFieldStyle(.roundedBorder)
-                                    .disabled(busy || status["kind"] == .string("requested"))
-                            }
-                            if let preview {
-                                Text(WorkspaceCleanupText.explanation(preview)).font(.callout).fixedSize(horizontal: false, vertical: true)
-                                DisclosureGroup("Technical details") {
-                                    Text(preview.message).font(.caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                                }.font(.caption).foregroundStyle(AtlasTheme.muted)
-                            }
-                            if status["kind"] == .string("requested") {
-                                Text("Deletion has not started. Retrying rechecks the original confirmation and files.").font(.callout)
-                            }
-                            Button("Check Eligibility") { refresh() }.disabled(busy || active)
-                            Toggle("External editors and terminals are closed until cleanup finishes", isOn: $externalEditorsClosed)
-                                .disabled(busy || active)
-                            Text("Deletion is permanent. There is no recovery copy. Dirty, ignored or unmerged work will be refused.")
-                                .font(.caption).foregroundStyle(AtlasTheme.muted)
-                            Button("Delete workspace files…", role: .destructive) { confirmation = request }
-                                .disabled(busy || active || !externalEditorsClosed || request == nil)
-                        }
-                        if let message { Text(AtlasIssue(message).message).font(.callout).textSelection(.enabled) }
-                        if busy { ProgressView("Checking workspace…") }
-                    } else {
-                        Text(store.liveSessions.isEmpty ? "No stored workspaces." : "Select a stored workspace.").foregroundStyle(AtlasTheme.muted)
+                detail.frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(20).frame(width: 900, height: 600)
+        .interactiveDismissDisabled(model.working)
+        .onAppear { model.load(sessions: store.liveSessions, client: store.client) }
+        .alert("Clean up \(summary.count) workspace\(summary.count == 1 ? "" : "s")?", isPresented: $confirming) {
+            Button("Clean Up", role: .destructive) { if let client = store.client { Task { await model.cleanAll(client: client) } } }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("This permanently deletes \(WorkspaceCleanupFormat.size(summary.bytes)) of workspace files" +
+                 (summary.ignoredBytes > 0 ? ", including \(WorkspaceCleanupFormat.size(summary.ignoredBytes)) of ignored files such as build output" : "") +
+                 ". Branches already merged are deleted too. There is no recovery copy. Task history is kept.")
+        }
+        .alert("Check \(summary.needsSetup) older task\(summary.needsSetup == 1 ? "" : "s")?", isPresented: $confirmingSetup) {
+            Button("Check") { if let client = store.client { Task { await model.setUpOlder(client: client) } } }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Tasks from an older Atlas need their ownership recorded before cleanup can check them. Nothing is deleted and no agent starts; files, branches and history are kept.")
+        }
+    }
+
+    private var summaryBar: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                if summary.count > 0 {
+                    Text("\(summary.count) ready · \(WorkspaceCleanupFormat.size(summary.bytes)) to free").font(.headline)
+                } else {
+                    Text(model.items.contains { $0.state == .checking } ? "Checking workspaces…" : "Nothing to clean up").font(.headline)
+                }
+                Spacer()
+                if summary.needsSetup > 0 {
+                    Button("Check Older Tasks…") { confirmingSetup = true }.disabled(model.working)
+                }
+                Button("Clean Up\(summary.count > 0 ? " \(summary.count)" : "")…", role: .destructive) { confirming = true }
+                    .disabled(model.working || summary.count == 0 || !editorsClosed || store.client == nil)
+                    .keyboardShortcut(.defaultAction)
+            }
+            Toggle("Editors and terminals using these workspaces are closed", isOn: $editorsClosed).disabled(model.working)
+            if let progress = model.progress { ProgressView(progress).controlSize(.small) }
+            if let notice = model.notice { Text(notice).font(.callout).textSelection(.enabled) }
+        }
+    }
+
+    private var list: some View {
+        ScrollView {
+            LazyVStack(spacing: 2) {
+                ForEach(model.items) { item in
+                    Button { selectedID = item.id; branch = "" } label: { row(item) }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(selectedID == item.id ? .isSelected : [])
+                }
+            }
+        }
+    }
+
+    private func row(_ item: WorkspaceCleanupItem) -> some View {
+        let session = store.liveSessions.first { $0.id == item.id }
+        let (label, color) = badge(item.state)
+        return VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                AgentNameLabel(sessionID: item.id, size: 11)
+                Spacer()
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(color)
+            }
+            Text(session?.title ?? "Task").lineLimit(1)
+            Text(([session.map { store.projectName(for: $0) }, item.bytes.map(WorkspaceCleanupFormat.size)].compactMap { $0 }).joined(separator: " · "))
+                .font(.caption).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+        }
+        .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+        .background(selectedID == item.id ? AtlasTheme.accent.opacity(0.18) : Color.clear)
+        .contentShape(Rectangle())
+        .help(session?.title ?? "")
+        .accessibilityElement(children: .combine)
+    }
+
+    private func badge(_ state: WorkspaceCleanupItem.State) -> (String, Color) {
+        switch state {
+        case .checking: ("Checking…", AtlasTheme.muted)
+        case .running: ("Running", AtlasTheme.muted)
+        case .ready: ("Ready", AtlasTheme.success)
+        case .kept: ("Kept", AtlasTheme.amber)
+        case .needsSetup: ("Needs a check", AtlasTheme.amber)
+        case .resumable: ("Unfinished", AtlasTheme.amber)
+        case .cleaning: ("Cleaning…", AtlasTheme.accent)
+        case .removed: ("Removed", AtlasTheme.muted)
+        case .attention: ("Needs attention", AtlasTheme.danger)
+        case .failed: ("Couldn’t check", AtlasTheme.danger)
+        }
+    }
+
+    @ViewBuilder private var detail: some View {
+        if let item = model.item(selectedID), let session {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(session.title).font(.headline).lineLimit(3).help(session.title)
+                    Text(session.workspace).font(.caption.monospaced()).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
+                    switch item.state {
+                    case .checking: ProgressView("Checking this workspace…").controlSize(.small)
+                    case .running: Text("This task’s agent is still running. Stop it before cleaning up its workspace.")
+                    case .ready(let preview), .kept(let preview): previewDetail(preview, session: session)
+                    case .needsSetup: Text("This task is from an older Atlas. Use Check Older Tasks to record its ownership; then Atlas can check whether its workspace can be cleaned up.")
+                    case .resumable(_, let message): Text(message.isEmpty ? "An earlier cleanup of this workspace didn’t finish. Clean Up finishes it." : message)
+                    case .cleaning: ProgressView("Cleaning up…").controlSize(.small)
+                    case .removed(let message): Text(message)
+                    case .attention(let message): Text(message.isEmpty ? "An earlier cleanup was interrupted. Its remaining files are kept and Atlas won’t retry by itself." : message)
+                    case .failed(let message): Text(AtlasIssue(message).message).textSelection(.enabled)
                     }
-                    Spacer()
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.padding(20).frame(width: 820, height: 470)
-        .interactiveDismissDisabled(busy)
-        .onChange(of: branch) { _, _ in preview = nil; externalEditorsClosed = false }
-        .alert("Permanently delete workspace files?", isPresented: Binding(get: { confirmation != nil }, set: { if !$0 { confirmation = nil } }), presenting: confirmation) { request in
-            Button("Delete files", role: .destructive) { remove(request) }
-            Button("Cancel", role: .cancel) { }
-        } message: { request in
-            Text("\(request["workspace"].string ?? "")\n\nMerged into \(request["target_ref"].string ?? ""). Keep external editors and terminals closed until deletion finishes. Branches and task history will remain; no recovery copy is created.")
+        } else {
+            Text(model.items.isEmpty ? "No stored workspaces." : "Select a workspace to see why it’s ready or kept.")
+                .foregroundStyle(AtlasTheme.muted)
         }
     }
-    private func refresh() {
-        guard !busy, let session = selected, let client = store.client else { return }
-        busy = true; message = nil; preview = nil
-        let id = session.id, ref = target
-        Task { @MainActor in
-            defer { busy = false }
-            do {
-                guard await client.supportsWorkspaceCleanup() else { throw RuntimeFailure("This copy of Atlas can’t clean workspaces. Reinstall Atlas from the download.") }
-                let result = try await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)]))
-                guard selectedID == id else { return }
-                status = result
-                if result["kind"] == .string("requested"), let originalTarget = result["request"]["target_ref"].string {
-                    branch = originalTarget.hasPrefix("refs/heads/") ? String(originalTarget.dropFirst(11)) : originalTarget
+
+    @ViewBuilder private func previewDetail(_ preview: WorkspaceCleanupPreview, session: SessionRecord) -> some View {
+        Text(WorkspaceCleanupText.explanation(preview)).fixedSize(horizontal: false, vertical: true)
+        if preview.eligible && !preview.disposable.isEmpty {
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Also removed: \(WorkspaceCleanupFormat.size(preview.disposableBytes)) of ignored and settings files").font(.callout.weight(.semibold))
+                ForEach(preview.disposable.prefix(8), id: \.path) { entry in
+                    Text("\(entry.path) — \(WorkspaceCleanupFormat.size(entry.bytes))").font(.caption.monospaced())
                 }
-                if result["kind"] == .string("not_requested"), !active {
-                    let observed = try await client.previewWorkspaceCleanup(sessionID: id, targetRef: ref)
-                    guard selectedID == id, target == ref else { return }
-                    preview = observed
+                if preview.disposable.count > 8 || preview.disposableOmitted > 0 {
+                    Text("and \(preview.disposable.count - min(8, preview.disposable.count) + preview.disposableOmitted) more").font(.caption).foregroundStyle(AtlasTheme.muted)
                 }
-            } catch { if selectedID == id { message = error.localizedDescription } }
+            }
         }
-    }
-    private func remove(_ request: JSONValue) {
-        guard !busy, externalEditorsClosed, request["session_id"].string == selectedID, let client = store.client else { return }
-        busy = true; preview = nil; message = nil
-        let id = selectedID
-        Task { @MainActor in
-            defer { busy = false; externalEditorsClosed = false }
-            do {
-                let result = try await client.commitWorkspaceCleanup(request: request, externalWritersClosed: true)
-                guard selectedID == id else { return }
-                status = result
-                if result["kind"] == .string("completed"), result["outcome"]["kind"] == .string("Removed") {
-                    status = .object(["kind": .string("removed")])
+        if !preview.targetRef.isEmpty {
+            Text("Checked against \(preview.targetRef.replacingOccurrences(of: "refs/heads/", with: ""))\(targetSource(preview.targetSource)).")
+                .font(.caption).foregroundStyle(AtlasTheme.muted)
+        }
+        HStack {
+            TextField("Another branch, such as main", text: $branch).textFieldStyle(.roundedBorder)
+            Button("Check") {
+                let name = branch.trimmingCharacters(in: .whitespaces)
+                if let client = store.client, !name.isEmpty {
+                    Task { await model.check(session.id, target: name.hasPrefix("refs/") ? name : "refs/heads/" + name, client: client) }
                 }
-                message = result["message"].string
-            } catch { if selectedID == id { message = error.localizedDescription } }
+            }.disabled(model.working || branch.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        DisclosureGroup("Technical details") {
+            Text(preview.message).font(.caption).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }.font(.caption).foregroundStyle(AtlasTheme.muted)
+    }
+
+    private func targetSource(_ source: String) -> String {
+        switch source {
+        case "merged_into": " (the branch Atlas merged it into)"
+        case "checked_out": " (the branch the project has checked out)"
+        default: ""
         }
     }
 }
