@@ -10,6 +10,9 @@ import SwiftUI
 struct WorkspaceCanvasView: View {
     @EnvironmentObject private var store: AtlasStore
     @State private var size = CGSize.zero
+    /// Bumped when the newest live touch leaves the live window, so tokens stop glowing
+    /// with no new event (AM5).
+    @State private var liveTick = 0
     @State private var lastFocusMode = WorkspaceFocusMode.workspace
     @State private var fittedScopes: Set<CanvasScope> = []
     @State private var autoFitScopes: Set<CanvasScope> = []
@@ -74,18 +77,10 @@ struct WorkspaceCanvasView: View {
     private func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
         let observations = Dictionary(grouping: store.inspections.activity.observations, by: \.sessionID)
         return mapSessions.filter { $0.projectID == projectID }.map { session in
-            var read: [[UInt8]] = [], edited: [[UInt8]] = [], touches: [ArchitectureTouch] = []
-            for event in observations[session.id] ?? [] where event.belongs(to: session) {
-                guard let id = event.fileID, let path = ArchitectureOverlaySession.path(fileID: id) else { continue }
-                let kind: ArchitectureTouchKind
-                switch event.kind {
-                case "read": kind = .read; read.append(path)
-                case "edit": kind = .edit; edited.append(path)
-                case "search": kind = .search
-                default: continue
-                }
-                touches.append(ArchitectureTouch(path: path, seq: event.seq, at: event.at, kind: kind))
-            }
+            // Hook reads, searches and edits, and the workspace watcher's writes (AM5);
+            // a file newly in the change set stays the fallback.
+            let (read, edited, observed) = ArchitectureOverlaySession.observedFiles(observations[session.id] ?? [], of: session)
+            var touches = observed
             if let change = store.agentChangeTouches[session.id] { touches.append(change) }
             let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
@@ -124,6 +119,10 @@ struct WorkspaceCanvasView: View {
         var located: [String: GraphRect] = [:]
         /// What each agent that has touched a file last did, for the Tasks list.
         var activity: [String: String] = [:]
+        /// Agents whose newest touch is live, and when (Unix ms) the first of those
+        /// touches stops being live.
+        var live: Set<String> = []
+        var liveUntil: Int64?
         var rects: [GraphRect] { tokens.map(\.placed.rect) }
     }
     struct AgentSpot: Equatable {
@@ -201,6 +200,11 @@ struct WorkspaceCanvasView: View {
                                          scene: scene, live: presences[id]?.live ?? false)
             layout.located[id] = placed.rect
             if let touch = presences[id]?.touch { layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host]) }
+            if let presence = presences[id], presence.live {
+                layout.live.insert(id)
+                let until = presence.touch.at + ArchitectureTouch.liveWindow
+                layout.liveUntil = min(layout.liveUntil ?? until, until)
+            }
         }
         return layout
     }
@@ -333,6 +337,7 @@ struct WorkspaceCanvasView: View {
 
     private var canvas: some View {
         GeometryReader { geometry in
+            let _ = liveTick
             let blocks = self.blocks
             let overlays = self.overlays(blocks)
             let agents = self.agentTokens(blocks, overlays)
@@ -523,6 +528,17 @@ struct WorkspaceCanvasView: View {
             }
             .onChange(of: agents.activity, initial: true) { _, activity in
                 if store.agentBoard.activity != activity { store.agentBoard.activity = activity }
+            }
+            .onChange(of: agents.live, initial: true) { _, live in
+                if store.agentBoard.live != live { store.agentBoard.live = live }
+            }
+            // When the first live touch stops being live, look again: a terminal task's
+            // glow ends without a new event.
+            .task(id: agents.liveUntil) {
+                guard let until = agents.liveUntil else { return }
+                let delay = until - Int64((Date().timeIntervalSince1970 * 1000).rounded()) + 20
+                if delay > 0 { try? await Task.sleep(for: .milliseconds(delay)) }
+                if !Task.isCancelled { liveTick &+= 1 }
             }
             // Initially too: Locate from Focus Details brings this map back, new.
             .onChange(of: store.mapLocateRequest, initial: true) { _, request in

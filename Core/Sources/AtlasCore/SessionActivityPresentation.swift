@@ -15,6 +15,9 @@ public struct SessionActivityPresentation: Equatable, Sendable {
     /// Whether any read, search or edit was observed (then `fileSummary` says more
     /// than `providerSummary`).
     public let fileActivityObserved: Bool
+    /// What a task without hooks can't show (AM5): its edits come from the workspace
+    /// watcher, its reads not at all. Nil with hooks.
+    public let fileActivityNote: String?
     public let gitSummary: String
     public let gitStatusSummary: String
     public let gitCommandSummary: String
@@ -30,9 +33,12 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         }.sorted { $0.seq < $1.seq }
         let provider = events.filter { ["claude_hooks", "codex_hooks"].contains($0.source) }
         let hooks = ["claude_hooks", "codex_hooks"].contains(session.integration)
-        let files = AgentMapActivity.observed(provider, sessions: [session])
-        fileSummary = hooks ? files.summary : "File activity unavailable"
-        fileActivityObserved = hooks && files.latest != nil
+        // Files from hooks and, for every task, from the workspace watcher (AM4).
+        let observed = events.filter { ["claude_hooks", "codex_hooks", "workspace_watch"].contains($0.source) }
+        let files = AgentMapActivity.observed(observed, sessions: [session])
+        fileSummary = files.summary
+        fileActivityObserved = files.latest != nil
+        fileActivityNote = hooks ? nil : "Edits are observed from the workspace; reads need hooks"
         let latestTool = provider.last { ["tool_started", "tool_finished", "tool_failed", "approval_requested", "input_requested", "turn_failed"].contains($0.kind) }
         providerSummary = latestTool.map { "Observed: " + Self.title($0) } ?? fileSummary
 

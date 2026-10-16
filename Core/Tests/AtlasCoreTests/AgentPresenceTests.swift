@@ -167,3 +167,21 @@ private func atlasPublication() throws -> ArchitecturePublication {
     #expect(badge.overlapPaths == [shared], "the shared file is named")
     #expect(result.outside.overlappingFiles == 0 && result.outside.overlapPaths.isEmpty)
 }
+
+// AM5: a terminal task looks busy while its files change.
+
+@Test func busyIsWorkingOrARunningUnobservedAgentWithALiveTouch() throws {
+    func task(_ state: String, agentState: String?) throws -> SessionRecord {
+        try JSONValue.object(["id": .string("s"), "project_id": .string("p"), "title": .string("Busy"), "provider": .string("Shell"),
+            "integration": agentState == nil ? .null : .string("claude_hooks"), "program": .string("/bin/sh"), "args": .array([]),
+            "workspace": .string("/fixture"), "branch": .string("atlas/s"), "state": .string(state), "created_at": .number(1),
+            "attention": .bool(false), "agent_state": agentState.map(JSONValue.string) ?? .null]).decode(SessionRecord.self)
+    }
+    #expect(try task("running", agentState: nil).isBusy(liveTouch: true))
+    #expect(try !task("running", agentState: nil).isBusy(liveTouch: false))
+    #expect(try !task("running", agentState: "ready").isBusy(liveTouch: true), "a hooked task that finished never glows from a late write")
+    #expect(try !task("running", agentState: "review").isBusy(liveTouch: true))
+    #expect(try task("running", agentState: "working").isBusy(liveTouch: false), "hooks decide for observed agents")
+    #expect(try !task("stopped", agentState: nil).isBusy(liveTouch: true))
+    #expect(try !task("exited", agentState: nil).isBusy(liveTouch: true))
+}

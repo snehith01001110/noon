@@ -246,6 +246,15 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - in a new Codex task (trust Atlas's hooks if Codex asks), its token pulses
     while working and moves as it reads and edits; changes appear within a few
     seconds;
+  - a custom task running `/bin/sh` (AM5): type `echo x >> README.md` in its
+    terminal. Within about a second its token moves to the repository's card
+    with `README.md`, the card flashes, the Tasks row reads "Edited README.md in
+    …" and the token glows and pulses with "Working"; a few seconds later it
+    settles with a terminal mark and "Terminal open". Its Recent observations
+    say "Edits are observed from the workspace; reads need hooks";
+  - in a Claude Code task, ask for an edit made with `sed -i`: its token moves
+    to the file's card. A Codex task in terminal mode (hooks not trusted)
+    moves on edits too;
   - the Tasks list shows each agent's last activity and files changed, with
     Locate on hover;
   - rename an agent in the task header, then quit and reopen Atlas: the name

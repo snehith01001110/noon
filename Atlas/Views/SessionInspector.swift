@@ -220,9 +220,10 @@ struct SessionInspector: View {
 
 /// The task's state in a small colored capsule beside its agent's name.
 private struct SessionStatusPill: View {
+    @EnvironmentObject private var store: AtlasStore
     let session: SessionRecord
     var body: some View {
-        let status = agentStatus(session)
+        let status = agentStatus(session, busy: store.isBusy(session))
         Text(status.text).font(.system(size: 10, weight: .medium)).foregroundStyle(status.color)
             .lineLimit(1).padding(.horizontal, 7).padding(.vertical, 3)
             .background(status.color.opacity(0.13), in: Capsule())
@@ -362,6 +363,9 @@ private struct SessionActivityButton: View {
                     Text("Recent observations").font(.headline)
                     Text(session.title).font(.subheadline).lineLimit(2)
                     Text(activity.fileSummary).font(.caption)
+                    if let note = activity.fileActivityNote {
+                        Text(note).font(.caption).foregroundStyle(AtlasTheme.muted)
+                    }
                     Text(activity.gitStatusSummary).font(.caption)
                     Text(activity.gitCommandSummary).font(.caption)
                     Text("Retained history only. Git file transitions do not describe the whole worktree. Changes compares with the task’s starting commit.")

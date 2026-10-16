@@ -10,6 +10,16 @@ checks do not establish that a paid task succeeds with a user's account.
 | Codex 0.160.0 and later whose hooks aren't stable | `codex_terminal`: `--no-daemon -- <literal prompt>`, isolated CWD, terminal replies/approvals and process status. No hook/config/permission override is added. Files the agent writes are observed from its workspace (AM4); reads need hooks. | Disposable launch/input/stop/restart/scope fixtures pass, including a newer fixture version. |
 | Codex older than 0.160.0 or without the options, custom commands, Gemini/OpenCode | Manual terminal/process fallback; no inferred structured activity beyond files the agent writes, observed from its workspace (AM4); reads need hooks. User supplies instructions/options. Background/daemon behavior of arbitrary commands is outside the managed provider contract. | Experimental; no exhaustive version compatibility claim. |
 
+**Observation tiers (AM5):**
+- **Tier A, hooks** (Claude Code, Codex with stable hooks): reads, edits,
+  searches, approvals and finished turns, plus every workspace write.
+- **Tier B, workspace** (any command in the terminal: Codex without hooks,
+  Gemini CLI, OpenCode, custom commands): edits and Git state; the task looks
+  busy (Working, a glowing token) while a write is under five seconds old. No
+  reads, approvals or finished turns.
+- **Tier C, manual:** observation unavailable (the watcher couldn't start); process
+  status only.
+
 Changing custom arguments, the executable, or opting out of task submission keeps
 the manual launch path. Atlas does not upgrade providers, authenticate accounts,
 grant permissions, infer tests passed from a finished turn, or attach to an

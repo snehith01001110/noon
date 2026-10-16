@@ -36,6 +36,9 @@ struct TaskDraft: Identifiable, Codable, Equatable {
 /// publishing it doesn't redraw the window.
 @MainActor @Observable final class AgentActivityBoard {
     var activity: [String: String] = [:]
+    /// Agents whose newest file touch is live (`ArchitectureTouch.isLive`): a terminal
+    /// task among them looks busy (`SessionRecord.isBusy`, AM5).
+    var live: Set<String> = []
 }
 
 @MainActor
@@ -441,6 +444,10 @@ final class AtlasStore: ObservableObject {
     // MARK: Agents
 
     func agent(_ sessionID: String) -> AgentIdentity? { agents[sessionID] }
+    /// Whether a task's agent looks busy: working on a turn, or, for a terminal task,
+    /// writing files right now (the map's live touches, AM5).
+    func isBusy(_ session: SessionRecord) -> Bool { session.isBusy(liveTouch: agentBoard.live.contains(session.id)) }
+    func isBusy(sessionID: String) -> Bool { liveSessions.first { $0.id == sessionID }.map(isBusy) ?? false }
 
     /// Agents by name in slot order, joined for a sentence ("Agent 2 and Agent 4"); a
     /// task without an agent (removed) is "another task".

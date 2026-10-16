@@ -267,3 +267,32 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
     #expect(homes.node(of: raw("frontend/src/main.tsx")) == repository.nodeID)
     #expect(homes.node(of: raw("scripts/test.sh")) == scene.cards.first { $0.title == "scripts" }?.nodeID)
 }
+
+@Test func aWorkspaceWriteMovesAndLightsTheAgentLikeAHookEdit() throws {
+    // AM5: a terminal task (no integration) whose shell wrote a file.
+    let p = try fixture("atlas.full")
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let task = try JSONValue.object(["id": .string("s1"), "project_id": .string("p"), "title": .string("Gemini"), "provider": .string("Gemini CLI"),
+        "integration": .null, "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture"),
+        "branch": .string("atlas/s1"), "state": .string("running"), "created_at": .number(1), "attention": .bool(false)]).decode(SessionRecord.self)
+    let file = Data("Runtime/src/main.rs".utf8).base64EncodedString()
+    let write = try JSONValue.object(["seq": .number(7), "session_id": .string("s1"), "project_id": .string("p"), "at": .number(Double(now - 100)),
+        "source": .string("workspace_watch"), "kind": .string("edit"), "value": .string("write"), "file_id": .string(file)]).decode(ActivityObservation.self)
+    let gitState = try JSONValue.object(["seq": .number(6), "session_id": .string("s1"), "project_id": .string("p"), "at": .number(Double(now - 200)),
+        "source": .string("git_status"), "kind": .string("file_state"), "value": .string("??"), "file_id": .string(file)]).decode(ActivityObservation.self)
+    let observed = ArchitectureOverlaySession.observedFiles([gitState, write], of: task)
+    #expect(observed.edited == [raw("Runtime/src/main.rs")] && observed.touches.count == 1, "a Git file state is no touch")
+    let overview = projection.scene(.initialOverview(p))
+    let laid = ArchitectureLaidOutScene(scene: overview, geometry: try NativeSceneLayout.layout(overview.input))
+    let session = ArchitectureOverlaySession(sessionID: "s1", editedFiles: observed.edited, touches: observed.touches)
+    let overlay = ArchitectureOverlay.build(laid, projection: projection, ownership: ownership, sessions: [session], now: now)
+    var homes = ArchitectureDrawnHomes(overview, projection: projection, ownership: ownership)
+    let home = homes.node(of: raw("Runtime/src/main.rs"))
+    let node = try #require(home)
+    #expect(overlay.presence["s1"]?.node == node && overlay.presence["s1"]?.live == true && overlay.presence["s1"]?.touch.kind == .edit)
+    #expect(overlay.badges[node]?.editedFiles == 1 && overlay.badges[node]?.lastTouchBy == "s1")
+    // Another session's record never moves this agent.
+    let foreign = try JSONValue.object(["seq": .number(8), "session_id": .string("s2"), "project_id": .string("p"), "at": .number(Double(now)),
+        "source": .string("workspace_watch"), "kind": .string("edit"), "value": .string("write"), "file_id": .string(file)]).decode(ActivityObservation.self)
+    #expect(ArchitectureOverlaySession.observedFiles([foreign], of: task).touches.isEmpty)
+}

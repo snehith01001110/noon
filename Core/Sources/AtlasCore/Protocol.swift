@@ -147,6 +147,11 @@ extension SessionRecord {
     public var awaitsUser: Bool { state == .running && (agentState == "approval" || agentState == "input") }
     /// The agent is working on a turn (observed agents only).
     public var isWorking: Bool { state == .running && agentState == "working" }
+    /// The agent looks busy (AM5): an observed agent working on a turn, or, with no
+    /// provider state (a terminal task), one whose files changed recently (`liveTouch`:
+    /// a write within `ArchitectureTouch.liveWindow`). An observed agent that finished its
+    /// turn never glows from a late write.
+    public func isBusy(liveTouch: Bool) -> Bool { isWorking || (state == .running && agentState == nil && liveTouch) }
 }
 
 /// Acknowledgements the app sent that a snapshot may not show yet. A snapshot requested

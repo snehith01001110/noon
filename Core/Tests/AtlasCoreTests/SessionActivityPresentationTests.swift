@@ -37,6 +37,23 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     #expect(SessionActivityPresentation(session: try session(archived: true), observations: events).rows.isEmpty)
 }
 
+@Test func aTerminalTaskCountsWorkspaceWritesAndSaysReadsNeedHooks() throws {
+    let file = Data("README.md".utf8)
+    let events = try [observation(1, "workspace_watch", "observer_state", "available"),
+        observation(2, "workspace_watch", "edit", "write", file: file),
+        observation(3, "workspace_watch", "edit", "write", file: file),
+        observation(4, "workspace_watch", "observer_gap", "tracking_limit")]
+    let terminal = SessionActivityPresentation(session: try session(nil), observations: events)
+    #expect(terminal.fileSummary == "Edited 1" && terminal.fileActivityObserved)
+    #expect(terminal.fileActivityNote == "Edits are observed from the workspace; reads need hooks")
+    #expect(terminal.rows.map(\.title) == ["Workspace activity incomplete: more activity than Atlas can track",
+                                           "Workspace: file written", "Workspace: file written", "Workspace writes observed"])
+    #expect(terminal.rows[1].detail == "\"README.md\"")
+    // With hooks there is no note, and the watcher's writes count too.
+    let hooked = SessionActivityPresentation(session: try session("claude_hooks"), observations: events)
+    #expect(hooked.fileActivityNote == nil && hooked.fileSummary == "Edited 1")
+}
+
 @Test func gitCleanTransitionsRemainFileHistoryAndNeverWholeWorkspaceStatus() throws {
     let file = Data("src/main.js".utf8)
     let events = try [observation(1, "git_status", "observer_state", "available"),
@@ -49,7 +66,9 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     #expect(!value.gitSummary.contains("clean"))
     #expect(value.rows.first?.title == "Git file became clean")
     #expect(value.rows.first?.detail == "\"src/main.js\"")
-    #expect(value.fileSummary == "File activity unavailable")
+    // Without hooks, file activity comes from the workspace watcher only (AM5).
+    #expect(value.fileSummary == "No file activity observed")
+    #expect(value.fileActivityNote == "Edits are observed from the workspace; reads need hooks")
     let trimmed = SessionActivityPresentation(session: try session(), observations: [events[4]], historyTruncated: true)
     #expect(trimmed.gitStatusSummary == "No Git status sample retained")
     #expect(!trimmed.notices.isEmpty)

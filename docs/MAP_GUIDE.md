@@ -67,8 +67,15 @@ values (for `.env` files it reads the names only).
     there and counts files read (an eye) or edited (a pencil). Only activity
     from the last few seconds lights up.
   - Reads made with shell commands count when the command plainly names the
-    file, as in `cat`, `sed -n` or `rg`, and certainly ran. Files that newly
-    appear among a task's changes also move its agent, so Codex's edits show.
+    file, as in `cat`, `sed -n` or `rg`, and certainly ran.
+  - **Every save counts, whatever the agent:** Atlas watches each task's
+    workspace, so a file any program writes there (the agent's tools, a shell
+    command like `sed -i`, Codex, Gemini CLI, OpenCode, a custom command, a
+    formatter) moves the agent's token within about a second, unless the
+    repository ignores the file. A task Atlas has no hooks for (Gemini CLI,
+    OpenCode, a custom command, Codex without hooks) shows Working, with the
+    token glowing, while its files change, and a terminal mark otherwise;
+    Atlas sees its edits but not its reads.
   - **Tasks** in the navigator lists each agent with what it last did and how
     many files it changed; Locate shows it on the map. Shared-file details
     appear in Changes. Click a token or a row to open the task.

@@ -60,7 +60,11 @@ npm, nvm, Volta and bun folders.
     time, Codex says "Hooks need review": trust Atlas's hooks (they run
     `atlas-runtime codex-event`). Codex asks again only if Atlas moves to
     another folder. If you skip it, or a Codex version's hooks aren't
-    available, Atlas shows whether Codex is running.
+    available, Atlas shows whether Codex is running and which files it
+    writes.
+  - Any other agent or command (Gemini CLI, OpenCode, your own): which files
+    it writes, as it writes them, and "Working" while it does. Atlas can't
+    see what it reads.
   - A finished response doesn't mean the tests passed.
 
 ## Reviewing and merging

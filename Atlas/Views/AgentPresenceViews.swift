@@ -107,8 +107,9 @@ struct WorkingCapsulePulse: View {
 
 /// A glyph for a task's state beside its agent's name, or nil while it works (its dot
 /// pulses). An agent waiting for an answer keeps its raised hand after its attention is
-/// seen; other new attention is the amber mark until the task is opened.
-func agentStateGlyph(_ session: SessionRecord) -> (symbol: String, color: Color)? {
+/// seen; other new attention is the amber mark until the task is opened. A terminal
+/// task (no provider state) shows a terminal, or nothing while it writes (`busy`, AM5).
+func agentStateGlyph(_ session: SessionRecord, busy: Bool = false) -> (symbol: String, color: Color)? {
     if session.awaitsUser { return ("hand.raised.fill", AtlasTheme.amber) }
     if session.state == .running && session.agentState == "error" { return ("exclamationmark.triangle.fill", AtlasTheme.danger) }
     if session.attention { return ("exclamationmark.circle.fill", AtlasTheme.amber) }
@@ -118,6 +119,7 @@ func agentStateGlyph(_ session: SessionRecord) -> (symbol: String, color: Color)
         switch session.agentState {
         case "working": return nil
         case "connecting": return ("hourglass", AtlasTheme.muted)
+        case nil: return busy ? nil : ("terminal", AtlasTheme.muted)
         default: return ("checkmark.circle", AtlasTheme.muted)
         }
     case .stopping, .stopped, .exited: return ("stop.circle", AtlasTheme.muted)
@@ -210,10 +212,13 @@ struct AgentTokenView: View {
             .accessibilityAction(.default, open)
     }
 
+    /// Working, or a terminal task writing files right now (AM5).
+    private var busy: Bool { session.isBusy(liveTouch: live) }
+
     @ViewBuilder private var label: some View {
-        let glyph = agentStateGlyph(session)
+        let glyph = agentStateGlyph(session, busy: busy)
         HStack(spacing: 5 * scale) {
-            AgentDot(slot: identity?.slot, size: 8 * scale, working: session.isWorking)
+            AgentDot(slot: identity?.slot, size: 8 * scale, working: busy)
             if scale >= 0.45, width >= ArchitectureTokenPlacement.nameWidth {
                 Text(name).font(.system(size: 11 * scale, weight: .semibold)).foregroundStyle(AtlasTheme.text)
                     .lineLimit(1).layoutPriority(1)
@@ -232,13 +237,13 @@ struct AgentTokenView: View {
         .background(Capsule().fill(AtlasTheme.background.opacity(0.94)))
         .overlay(Capsule().strokeBorder(color, lineWidth: (selected ? 2 : 1.25) * scale))
         // Working: a steady glow and an outline that grows from the edge and fades.
-        .background { if session.isWorking { WorkingCapsulePulse(color: color) } }
-        .shadow(color: session.isWorking ? color.opacity(0.6) : .clear, radius: session.isWorking ? 5 : 0)
+        .background { if busy { WorkingCapsulePulse(color: color) } }
+        .shadow(color: busy ? color.opacity(0.6) : .clear, radius: busy ? 5 : 0)
         .contentShape(Capsule())
     }
 
     private var activity: String { agentActivity(touch: touch, place: place) }
-    private var accessibility: String { "\(name), \(session.statusLabel), \(activity)" }
+    private var accessibility: String { "\(name), \(agentStatus(session, busy: busy).text), \(activity)" }
 }
 
 /// An agent's card on the map, shown while the pointer rests on its token: its name and
@@ -255,15 +260,15 @@ struct AgentHoverCard: View {
     let showChanges: () -> Void
 
     var body: some View {
-        let identity = store.agent(session.id), status = agentStatus(session)
+        let identity = store.agent(session.id), busy = store.isBusy(session), status = agentStatus(session, busy: busy)
         let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.listedCount ?? 0
         let shared = store.inspections.overlapPartners[session.id] ?? [:]
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
-                AgentDot(slot: identity?.slot, size: 9, working: session.isWorking)
+                AgentDot(slot: identity?.slot, size: 9, working: busy)
                 Text(identity?.displayName ?? "Agent").font(.system(size: 13, weight: .semibold)).lineLimit(1)
                 Spacer(minLength: 8)
-                if let glyph = agentStateGlyph(session) { Image(systemName: glyph.symbol).font(.system(size: 11)).foregroundStyle(glyph.color) }
+                if let glyph = agentStateGlyph(session, busy: busy) { Image(systemName: glyph.symbol).font(.system(size: 11)).foregroundStyle(glyph.color) }
                 Text(status.text).font(.system(size: 11, weight: .medium)).foregroundStyle(status.color).lineLimit(1)
             }
             VStack(alignment: .leading, spacing: 2) {
@@ -307,8 +312,7 @@ struct AgentNameLabel: View {
     var body: some View {
         if let identity = store.agent(sessionID) {
             HStack(spacing: 5) {
-                AgentDot(slot: identity.slot, size: max(7, size * 0.62),
-                         working: store.liveSessions.first { $0.id == sessionID }?.isWorking ?? false)
+                AgentDot(slot: identity.slot, size: max(7, size * 0.62), working: store.isBusy(sessionID: sessionID))
                 Text(identity.displayName).font(.system(size: size, weight: .semibold)).lineLimit(1)
             }
         }
@@ -329,7 +333,7 @@ struct AgentNameField: View {
     var body: some View {
         let identity = store.agent(sessionID)
         HStack(spacing: 6) {
-            AgentDot(slot: identity?.slot, size: 10, working: store.liveSessions.first { $0.id == sessionID }?.isWorking ?? false)
+            AgentDot(slot: identity?.slot, size: 10, working: store.isBusy(sessionID: sessionID))
             if editing != nil {
                 TextField(identity.map { "Agent \($0.slot)" } ?? "Agent", text: $text)
                     .textFieldStyle(.plain).font(.system(size: 15, weight: .semibold)).focused($focused)
@@ -367,12 +371,15 @@ struct AgentNameField: View {
 }
 
 /// What a task's agent is doing, in a few words and the color that goes with it: a
-/// waiting agent in amber, a provider error in red, a working one in the accent.
-func agentStatus(_ session: SessionRecord) -> (text: String, color: Color) {
+/// waiting agent in amber, a provider error in red, a working one in the accent. A
+/// terminal task writing files right now (`busy`, AM5) reads "Working" too; otherwise
+/// "Terminal open".
+func agentStatus(_ session: SessionRecord, busy: Bool = false) -> (text: String, color: Color) {
     if session.awaitsUser { return (session.statusLabel, AtlasTheme.amber) }
     if session.state == .running && session.agentState == "error" { return (session.statusLabel, AtlasTheme.danger) }
     if session.state == .failed || session.state == .interrupted { return (session.statusLabel, AtlasTheme.danger) }
     if session.isWorking { return (session.statusLabel, AtlasTheme.accent) }
+    if busy { return ("Working", AtlasTheme.accent) }
     return (session.statusLabel, AtlasTheme.muted)
 }
 
@@ -442,7 +449,7 @@ struct AgentTaskRow: View {
     var body: some View {
         let selected = store.selectedLiveSessionID == session.id
         let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.listedCount
-        let status = agentStatus(session)
+        let busy = store.isBusy(session), status = agentStatus(session, busy: busy)
         // What it is doing while it works (or runs unobserved); otherwise its state.
         let activity = session.isWorking || (session.state == .running && session.agentState == nil)
             ? store.agentBoard.activity[session.id] : nil
@@ -496,7 +503,7 @@ struct AgentTaskRow: View {
         }
         // The agent's color: a wash from the left edge and a bar (dashed for hollow colors),
         // in front of the selected and hover fill (an earlier `.background` draws in front).
-        .background(AgentRowMark(slot: store.agent(session.id)?.slot, working: session.isWorking))
+        .background(AgentRowMark(slot: store.agent(session.id)?.slot, working: busy))
         .background(selected ? AtlasTheme.blue.opacity(0.16) : hovering ? AtlasTheme.raised.opacity(0.45) : .clear,
                     in: RoundedRectangle(cornerRadius: 7))
         .onHover { hovering = $0 }

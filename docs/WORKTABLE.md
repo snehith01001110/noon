@@ -15,7 +15,7 @@ below pass. No readiness percentage or date.
 | --- | --- |
 | Audience | Public release; unfinished optional features wait. |
 | Hardware / OS | Apple Silicon only; macOS 27.0 or later (tested 27.0.1). Future macOS versions are maintained as they ship, never claimed in advance. Intel and older macOS are deferred. |
-| Providers | Claude Code and Codex are supported. Gemini CLI and OpenCode stay experimental terminal options. |
+| Providers | Claude Code and Codex are supported (hooks: reads, edits, approvals, turns). Gemini CLI, OpenCode and custom commands are terminal options whose edits move their agent and show it Working while it writes (workspace tier, AM5); no new hook adapters. |
 | Agent versions | Always support the latest versions. Version checks are minimums: Codex 0.160.0 or later while its help keeps the options Atlas passes, with hooks whenever `features list` reports them stable (trusted once). Claude Code has no launch gate. Check new Codex releases with `scripts/check_codex_hooks_upstream.py` and `scripts/check_codex_hooks_installed.py`. |
 | Cleanup | Safe manual cleanup ships. Deletion is permanent after explicit confirmation, with no recovery copy. Running agents, unmerged work and unsaved files are refused. External editors and terminals must be closed during cleanup. |
 | Distribution | Signed, notarized direct download. The Mac App Store is deferred. The user has Developer ID membership and signing on this Mac. |

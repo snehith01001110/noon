@@ -288,68 +288,16 @@ written" and "Workspace writes observed/unavailable". `scripts/test_workspace_wa
 For AM5: the canvas already turns any source's `edit` with a file into an
 edit touch (`WorkspaceCanvasView.overlaySessions`).
 
-### AM5 — Any agent looks busy while it writes, and its edits move its token
+### AM5 — Any agent looks busy while it writes: done
 
-**Result:** a terminal-fallback task (Gemini CLI, OpenCode, custom command,
-`codex_terminal`) whose agent writes files gets the same token behavior as a
-hooked one: the token moves to the card holding the file within about a
-second, shows the file name, the card flashes, the Tasks row reads "Edited
-README.md in atlas", and the token glows and pulses while writes are recent
-(the 5 s live window), then settles with a terminal glyph instead of a
-checkmark; the inspector says "Edits are observed from the workspace; reads
-need hooks" instead of "File activity unavailable". Hooked tasks keep
-hook-driven Working and also move on watcher edits.
-
-**Design:**
-
-- `WorkspaceCanvasView.overlaySessions` (`Atlas/Views/WorkspaceCanvasView.swift:56-78`)
-  already turns any source's `edit` with a `file_id` into a `.edit` touch;
-  verify, keep `store.agentChangeTouches` as the fallback, fix the ledger's
-  doc comment.
-- Busy rule in Core next to `isWorking` (`Protocol.swift`):
-  `isBusy(liveTouch:)` = `isWorking || (state == .running && agentState == nil
-  && liveTouch)`. Observed providers keep hook-driven Working.
-- Plumbing: `AgentActivityBoard` (`Atlas/Models/AtlasStore.swift:37-39`) gains
-  `live: Set<String>` published by the canvas from its spots
-  (`WorkspaceCanvasView.swift` about 479-481); the canvas schedules a one-shot
-  re-evaluation when the oldest live touch leaves the window so the glow ends
-  without new events; `store.isBusy(session)` wraps the rule.
-- Views (`Atlas/Views/AgentPresenceViews.swift`): `agentStateGlyph` for
-  running and `agentState == nil`: busy → nil (the dot pulses), else
-  `terminal` muted (replaces `checkmark.circle`, 117-122); `AgentTokenView`,
-  `AgentDot`, `AgentRowMark`, `AgentNameLabel`, `AgentHoverCard`,
-  `agentStatus` use `isBusy` ("Working" in accent while busy, else "Terminal
-  open").
-- `SessionActivityPresentation` (Core): file activity counts `claude_hooks`,
-  `codex_hooks` and `workspace_watch`; `fileSummary` for every session; new
-  `fileActivityNote` = hooks ? nil : "Edits are observed from the workspace;
-  reads need hooks"; titles "Workspace: file written", "Workspace writes
-  observed/unavailable", "Workspace activity incomplete: …"; detail keeps the
-  decoded path; the inspector shows the note.
-- PROVIDER_RELEASE_CONTRACT.md tier wording: Tier A hooks (Claude Code,
-  Codex: reads, edits, searches, approvals, turns); Tier B workspace (any
-  command in the terminal: edits and Git state, busy while writing; no reads,
-  approvals or finished turns); Tier C manual (observation off). Gemini CLI
-  and OpenCode move from "experimental terminal options" to Tier B in the
-  worktable's release-scope table.
-
-**Tests:** the `isBusy` truth table (running + nil + live → true; running +
-nil + not live → false; hooked `ready` + live → false; stopped → false) in
-`ProtocolTests`/`AgentPresenceTests`; `SessionActivityPresentationTests`
-(nil-integration session with `workspace_watch/edit` → `fileSummary ==
-"Edited 1"`, row title/detail, the note; a hooks session shows no note;
-update `gitCleanTransitionsRemainFileHistoryAndNeverWholeWorkspaceStatus`);
-`ArchitectureOverlayTests` (a `workspace_watch` edit positions and lights the
-card like a hook edit). **Checks:** Core `swift test`, private Debug build;
-hands-on with a `/bin/sh` custom task running `echo x >> README.md` in a
-fixture repository under `ATLAS_TEST_DATA_DIR` (token moves, glows, settles;
-record it as the user's visual acceptance, pending). **Docs:** MAP_GUIDE.md
-"Agents on the map", UI_ACCEPTANCE_CHECKLIST.md agents block (the custom-task
-scenario; a Codex terminal-mode task moves on edits),
-[ATLAS_HELP.md](ATLAS_HELP.md) if it describes provider support, the
-worktable's release-scope "Providers" row. **Review:** fresh subagent on the
-busy rule's edge cases (a hooked task in `ready` with a late watcher edit must
-not glow) and the glow's end without events.
+`SessionRecord.isBusy(liveTouch:)`; `ArchitectureOverlaySession.observedFiles`
+(any source's read/search/edit with a file, now in Core and used by the
+canvas); `AgentActivityBoard.live` published by the canvas, which looks again
+when the first live touch leaves the window; `store.isBusy`; glyph `terminal`
+instead of `checkmark.circle` for idle terminal tasks; "Working" while busy;
+file summary from hooks and the workspace watcher for every task, with
+`fileActivityNote` for tasks without hooks. Tier wording in the provider
+contract and the worktable's release-scope row.
 
 ### AM6 — Re-measure, set the gate, finish the docs
 

@@ -87,6 +87,27 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
         return Array(data)
     }
 
+    /// A session's observed files (AM5): reads, searches and edits that name a file, from
+    /// any source that observes them: hooks, and the workspace watcher's writes
+    /// (`workspace_watch/edit`), so a terminal task's edits move its agent too. Other
+    /// sessions' and invalid records are ignored.
+    public static func observedFiles(_ events: [ActivityObservation], of session: SessionRecord)
+        -> (read: [[UInt8]], edited: [[UInt8]], touches: [ArchitectureTouch]) {
+        var read: [[UInt8]] = [], edited: [[UInt8]] = [], touches: [ArchitectureTouch] = []
+        for event in events where event.belongs(to: session) {
+            guard let id = event.fileID, let path = path(fileID: id) else { continue }
+            let kind: ArchitectureTouchKind
+            switch event.kind {
+            case "read": kind = .read; read.append(path)
+            case "edit": kind = .edit; edited.append(path)
+            case "search": kind = .search
+            default: continue
+            }
+            touches.append(ArchitectureTouch(path: path, seq: event.seq, at: event.at, kind: kind))
+        }
+        return (read, edited, touches)
+    }
+
     /// The legacy area key of a requested area ID (`<kind>:<project>:<suffix>`).
     public static func areaKey(_ areaID: String, projectID: String) -> String? {
         for kind in ["dir", "module-family", "logical"] {
