@@ -928,11 +928,14 @@ impl Review {
     }
     pub fn summary(&self) -> Result<Value> {
         let head = self.git.text(&["rev-parse", "HEAD"])?;
-        let target = self.target()?;
+        // The comparison is extra: a project folder that moved or changed identity
+        // leaves it out (all four fields null) instead of failing the review.
+        let target = self.target().ok().flatten();
         let counts = match &target {
-            Some((_, commit)) => self.ahead_behind(&head, commit)?,
+            Some((_, commit)) => self.ahead_behind(&head, commit).ok().flatten(),
             None => None,
         };
+        let target = target.filter(|_| counts.is_some());
         Ok(
             json!({"session_id":self.session.id, "base_commit":self.base,
             "head_commit":head,
