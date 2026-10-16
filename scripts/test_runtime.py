@@ -354,6 +354,15 @@ class RuntimeTests(unittest.TestCase):
             retained = self.output(session['id'])
             self.assertGreater(len(retained), 0)
             self.assertLessEqual(len(retained), 1024*1024)
+    def test_worktree_limit_points_to_workspace_cleanup(self):
+        # iso-code counts every other worktree of the repository, not only Atlas's.
+        for index in range(20):
+            self.git('worktree', 'add', '-q', '-b', f'extra-{index}', str(self.root/f'extra-{index}'))
+        session,_=self.launch()
+        failed=self.wait_state(session['id'],{'failed'})
+        self.assertTrue(failed['error'].startswith('Too many task workspaces. This project already has 20 worktrees'), failed['error'])
+        self.assertIn('Workspace Cleanup', failed['error'])
+        self.assertNotIn('atlas-runtime:', failed['error'])
     def test_existing_workspace_path_is_never_removed(self):
         identity=str(uuid.uuid4())
         target=self.directory/'workspaces'/identity

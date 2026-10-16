@@ -1030,7 +1030,13 @@ impl Server {
                     Ok(serde_json::from_value(result["worktree_identity"].clone())?)
                 })()
             } else {
-                Err(anyhow::anyhow!("{}", String::from_utf8_lossy(&error)))
+                // The worker prints `atlas-runtime: <error>`; the task shows the error.
+                let text = String::from_utf8_lossy(&error);
+                let text = text.trim();
+                Err(anyhow::anyhow!(
+                    "{}",
+                    text.strip_prefix("atlas-runtime: ").unwrap_or(text)
+                ))
             };
             let _ = tx.send(Message::Workspace(id, result));
         });

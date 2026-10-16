@@ -100,6 +100,11 @@ uncommitted changes, and no untracked or ignored files such as build output or
 - **There is no recovery copy.**
 - **What stays:** branches, your source repositories and the task history.
 - **If cleanup is interrupted,** it says so and never retries on its own.
+- **A project has room for 20 workspaces.** Finished tasks keep theirs until
+  you free them, and other Git worktrees of the project count too. When a new
+  task can't start for this reason, its panel says so and offers **Open
+  Workspace Cleanup**: free finished workspaces there, then start the task
+  again.
 
 ## The systems map
 

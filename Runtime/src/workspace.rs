@@ -84,6 +84,9 @@ pub fn identify(path: &str) -> Result<(PathBuf, PathBuf)> {
     Ok((root, common))
 }
 // Runs in a separate, timed process. Killing this worker never removes a checkout.
+/// Starts the message for a project at iso-code's worktree limit (see `create`).
+pub const WORKSPACE_LIMIT: &str = "Too many task workspaces.";
+
 pub fn create() -> Result<()> {
     let frame = crate::protocol::read_frame(&mut BufReader::new(std::io::stdin()))?
         .context("missing workspace request")?;
@@ -112,7 +115,13 @@ pub fn create() -> Result<()> {
         bail!("Atlas owner intent contradicts frozen repository/session identity");
     }
     identity.validate()?;
-    let (handle, _) = iso_code::Manager::create_owned(owner)?;
+    let (handle, _) = iso_code::Manager::create_owned(owner).map_err(|error| match error {
+        // The app recognizes this wording and offers Workspace Cleanup.
+        iso_code::WorktreeError::RateLimitExceeded { current, max } => anyhow::anyhow!(
+            "{WORKSPACE_LIMIT} This project already has {current} worktrees, and Atlas creates at most {max}. Free finished task workspaces in Workspace Cleanup, then start the task again."
+        ),
+        other => other.into(),
+    })?;
     identity.validate()?;
     let worktree = crate::repository_identity::Worktree::capture(
         &identity,

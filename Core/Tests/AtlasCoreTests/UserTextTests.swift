@@ -17,6 +17,17 @@ import Testing
     #expect(AtlasIssue("choose an installed executable").message == "choose an installed executable")
 }
 
+@Test func aWorkspaceLimitPointsToWorkspaceCleanup() {
+    let current = AtlasIssue("Too many task workspaces. This project already has 20 worktrees, and Atlas creates at most 20. Free finished task workspaces in Workspace Cleanup, then start the task again.")
+    let older = AtlasIssue("atlas-runtime: rate limit exceeded: 20 worktrees, maximum is 20")
+    for issue in [current, older] {
+        #expect(issue.needsWorkspaceCleanup)
+        #expect(issue.message.contains("Workspace Cleanup") && !issue.message.contains("rate limit"))
+    }
+    #expect(!AtlasIssue("Too many pending runtime requests").needsWorkspaceCleanup)
+    #expect(!AtlasIssue("rate limit exceeded by the provider").needsWorkspaceCleanup)
+}
+
 @Test func coverageUsesNamesPeopleRecognize() {
     #expect(ArchitectureCoverageText.analyzer("web_imports") == "JavaScript and TypeScript imports")
     #expect(ArchitectureCoverageText.analyzer("python_imports") == "Python imports")

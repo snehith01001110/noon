@@ -127,7 +127,11 @@ struct SessionInspector: View {
                           action: ("Resume", { store.resumeSession(session) }))
         }
         // The resume banner already says Atlas closed; other errors still show.
-        if let error = session.error, !(session.canResume && session.state == .interrupted && error.hasPrefix("Atlas ")) {
+        if let error = session.error, AtlasIssue(error).needsWorkspaceCleanup {
+            SessionBanner(symbol: "externaldrive.badge.exclamationmark", color: AtlasTheme.amber,
+                          text: AtlasIssue(error).message,
+                          action: ("Open Workspace Cleanup", { store.showWorkspaceCleanup = true }))
+        } else if let error = session.error, !(session.canResume && session.state == .interrupted && error.hasPrefix("Atlas ")) {
             AtlasIssueView(detail: error).padding(.horizontal, 12).padding(.top, 10)
         }
         if session.state == .running && session.agentState == "error" {

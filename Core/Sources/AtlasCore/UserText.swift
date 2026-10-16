@@ -12,7 +12,18 @@ public struct AtlasIssue: Sendable {
             || detail.contains("hasn’t responded for")
     }
 
+    /// The project reached iso-code's worktree limit: freeing finished task
+    /// workspaces in Workspace Cleanup lets the task start. Older runtimes sent
+    /// iso-code's own "rate limit exceeded: N worktrees" text.
+    public var needsWorkspaceCleanup: Bool {
+        detail.contains("Too many task workspaces.")
+            || (detail.contains("rate limit exceeded:") && detail.contains("worktrees"))
+    }
+
     public var message: String {
+        if needsWorkspaceCleanup {
+            return "This project has too many task workspaces to start another. Free finished ones in Workspace Cleanup, then start the task again."
+        }
         // The Git reader's deadline: changes, diffs, merge checks, cleanup and the map.
         if detail.contains("Git inspection timed out") {
             return "Reading the repository took too long. Try again; your files and tasks are unchanged."
