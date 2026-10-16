@@ -52,6 +52,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   removing a merged one doesn't.
 - [ ] **Long output:** a long-running agent's terminal scrolls back through
   its output, up to 5,000 lines.
+- [ ] **Smooth scrolling:** two-finger trackpad scrolling through a long
+  terminal moves with your fingers (no row-by-row jumps), including momentum
+  and fast flicks; text stays crisp and lines entering at the bottom draw
+  fully. Clicking or selecting text after a partial scroll picks the line under
+  the pointer. "Latest" and a mouse wheel still land on whole lines; full-screen
+  apps (vim, less) scroll as before.
 
 ## Terminal, Tasks and composer
 

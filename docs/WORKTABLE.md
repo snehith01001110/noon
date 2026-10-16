@@ -60,6 +60,12 @@ Local `main` contains:
   200 pt minimum sidebar leaves 180). With a long project name the agent
   chip is icon-only even at the default width. Probe and Debug build pass;
   review PASS (`build/NarrowSidebar/`). Visual check pending.
+- **Smooth terminal scrolling:** trackpad scrolling moves the scrollback by
+  points instead of whole rows (vendored SwiftTerm, recorded in
+  `provenance/atlas.patch`), and SwiftTerm is built with `-O` even in Debug
+  (full redraw 8.6 ms → 2.5 ms). Terminal 36/36, vendor check, Debug build;
+  review found the bottom gap fill covering the incoming row, fixed, PASS
+  (`build/SmoothScroll/`). Visual check pending.
 
 **Documentation audit (October 16):** corrected stale ISO vendoring and test
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
