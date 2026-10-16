@@ -89,11 +89,12 @@ python3 scripts/measure_map_coverage.py --out build/AM1/baseline --fetch \
   others at their pinned commit into `build/Corpus/repos` (ignored by Git,
   about 3 GB for the whole manifest). A checkout that isn't clean at the pinned
   commit is cloned locally at it; sources are never written.
-- `--only NAME` measures part of the manifest. `--publications DIR` measures
-  publication bodies on disk instead, such as the checked-in fixtures.
-- `--gate N` exits 1 when a repository's whole-overview share is below N%, or
-  when one couldn't be measured. Git runs without optional locks, so a corpus
-  checkout's index is never refreshed.
+- `--only NAME` measures part of the manifest and `--exclude NAME` leaves one
+  out. `--publications DIR` measures publication bodies on disk instead, such
+  as the checked-in fixtures (`verify.sh` gates those at 100%).
+- `--gate N` exits 1 when a repository's whole-overview share is below N%,
+  when one couldn't be measured, or when nothing was. Git runs without
+  optional locks, so a corpus checkout's index is never refreshed.
 
 ## Testing beside a running Atlas
 

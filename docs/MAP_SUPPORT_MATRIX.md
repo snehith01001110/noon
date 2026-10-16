@@ -188,18 +188,57 @@ What the baseline shows:
 - No file in the corpus is owned by the repository itself: the structure map
   gives every file a folder (root files go to "Project files").
 
-**After AM2** (loose folders as cards, the repository's card for the rest),
-the same publications read 100% on the whole-repository overview for all 25
-repositories (`--gate 100` passes; report `build/AM2/corpus`). Overviews grew:
-Atlas 9 → 12 cards, Kubernetes 12 → 27, flutter-samples 41 → 69,
-nowinandroid 1 → 42.
+**After sprint AM** (AM2: loose folders are cards and the repository's card
+holds the rest; AM3: classic Xcode targets own the folders only they compile
+from), measured on October 16, 2026 at `eed763e` from fresh analyses
+(report `build/AM6/corpus`, `--gate 100` exit 0). Every repository reads 100%
+on the whole-repository overview:
 
-**After AM3** (classic Xcode targets own the folders only they compile
-from), app code moves from folder cards onto target cards: files on
-application cards rose from 306 to 341 on Atlas, 0 to 482 on ios-oss, 131 to
-565 on firefox-ios and 47 to 770 on flutter-samples; wikipedia-ios gained 73
-(its `Wikipedia/` folder is compiled by several targets, so it stays a
-folder card). Every repository stays at 100% (`build/AM3/after`).
+| Repository | Drawn on overview (before → after) | Overview cards | Opening scene | Files on system / folder / repository cards |
+| --- | --- | --- | --- | --- |
+| atlas | 79.0% → 100.0% | 9 → 11 | overview | 552 / 78 / 24 |
+| atlas-snapshot | 61.3% → 100.0% | 8 → 10 | overview | 258 / 47 / 77 |
+| eShopOnWeb | 0.0% → 100.0% | 3 → 15 | overview | 0 / 436 / 23 |
+| excalidraw | 92.4% → 100.0% | 12 → 17 | overview | 1,215 / 54 / 46 |
+| full-stack-fastapi-template | 74.2% → 100.0% | 13 → 17 | overview | 187 / 15 / 50 |
+| laravel | 1.5% → 100.0% | 1 → 11 | overview | 1 / 45 / 20 |
+| microservices-demo | 6.0% → 100.0% | 26 → 44 | overview | 22 / 281 / 61 |
+| node-express-realworld-example-app | 100.0% → 100.0% | 2 → 2 | overview | 67 / 0 / 0 |
+| ripgrep | 100.0% → 100.0% | 12 → 12 | overview | 237 / 0 / 0 |
+| spring-petclinic | 0.0% → 100.0% | 2 → 8 | overview | 0 / 111 / 21 |
+| taxonomy | 100.0% → 100.0% | 1 → 1 | inside taxonomy | 188 / 0 / 0 |
+| calcom | 92.5% → 100.0% | 128 → 137 | overview | 7,123 / 168 / 411 |
+| kubernetes | 0.0% → 100.0% | 12 → 27 | overview | 12 / 31,393 / 30 |
+| wikipedia-ios | 22.6% → 100.0% | 17 → 30 | overview | 1,117 / 3,406 / 87 |
+| firefox-ios | 99.3% → 100.0% | 52 → 53 | overview | 13,779 / 0 / 97 |
+| ios-oss | 83.8% → 100.0% | 43 → 49 | overview | 5,014 / 360 / 36 |
+| wagtail | 100.0% → 100.0% | 4 → 4 | overview | 5,243 / 0 / 0 |
+| zulip | 100.0% → 100.0% | 6 → 6 | overview | 9,019 / 0 / 0 |
+| youtube-dl | 100.0% → 100.0% | 1 → 5 | overview | 0 / 949 / 32 |
+| immich | 59.2% → 100.0% | 53 → 64 | overview | 2,086 / 1,404 / 28 |
+| nest | 100.0% → 100.0% | 71 → 71 | overview | 2,584 / 0 / 0 |
+| nowinandroid | 100.0% → 100.0% | 1 → 42 | overview | 0 / 671 / 44 |
+| redis | 0.1% → 100.0% | 1 → 10 | overview | 1 / 1,899 / 38 |
+| flutter-samples | 1.6% → 100.0% | 41 → 69 | overview | 770 / 2,143 / 31 |
+| terraform-aws-vpc | 100.0% → 100.0% | 1 → 4 | overview | 0 / 91 / 20 |
+
+- `verify.sh` gates the checked-in fixtures at 100% (`--publications`,
+  excluding `fastapi-default.full`, built from oracle facts with no folder
+  groups); the network corpus is measured by hand with the command below.
+- Overviews grew where loose folders became cards: cal.com has 137 cards,
+  nest 71, flutter-samples 69, immich 64, Online Boutique 44, nowinandroid 42.
+  Layout stays within its limits (largest overview 137 nodes / 283 edges, 0.5 s).
+- Classic Xcode: app code moved onto target cards (files on application cards:
+  Atlas 306 → 341, ios-oss 0 → 482, firefox-ios 131 → 565, flutter-samples
+  47 → 770); a folder two targets compile from stays a folder card
+  (wikipedia-ios' `Wikipedia/`).
+
+**Timings after the sprint** (`scripts/measure_architecture.py --warm 1` on the
+nine SM17 repositories, release runtime at `eed763e`, report
+`build/AM6/measure`): full maps in 0.14–3.2 s, Kubernetes 6.0 s at its 31,435
+files; peak memory at most 355 MiB (Kubernetes, reading everything);
+`project.architecture.read` p95 0.06 ms during analysis; every overview laid
+out by ELK with no fallback. Within the targets above.
 
 Rerun with the command in [DEVELOPMENT.md](DEVELOPMENT.md); `--publications
 DIR` measures the checked-in fixtures instead.

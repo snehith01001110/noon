@@ -89,6 +89,11 @@ Local `main` contains:
   first in the title row, breadcrumbs click on their whole height, and the
   mouse's side back button goes back. Easing probe, Debug build, review
   PASS (`build/SmoothZoomBack/`). Visual check pending.
+- **Map zoom performance:** a camera move (open, Back, Fit) lays cards,
+  tokens and headers out once, for its end, and each frame only transforms
+  them (`932db41`); project headers follow their placement rules on every
+  frame (`76c8a55`, the review's major on `932db41`). Debug build; review
+  PASS. Visual check pending.
 
 **Documentation audit (October 16):** corrected stale ISO vendoring and test
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
@@ -102,33 +107,40 @@ published.
 and an independent release review, but it predates most of the work above,
 including runtime changes. A new candidate must be built from current `main`.
 
-**Sprint AM planned (October 16), nothing implemented yet.** Two agents
-working on Atlas's own repository showed their tokens parked "outside this
-view" while editing `Atlas/Views` and `docs/`: loose folders under the
-repository aren't overview cards, classic Xcode targets own no folders, and
-edits made through shell commands or by Codex and terminal-fallback agents
-never move a token. [AM_SPRINT.md](AM_SPRINT.md) holds the six tickets, the
-verified code facts, the corpus of real repositories to measure, and the
-decisions taken with the user (one repository card for unclaimed files; no
-new hook adapters this sprint).
+**Sprint AM, agents on the map for any repository (October 16): done.**
+Every file now has a drawn home on the whole-repository overview, and any
+agent that writes a file moves its token and looks busy, whatever the
+provider. AM1 measures it on 25 pinned repositories
+(`scripts/measure_map_coverage.py`, `scripts/map_corpus.json`); baseline 11
+of 25 at 100% (Atlas 79%), after the sprint 25 of 25
+([support matrix](MAP_SUPPORT_MATRIX.md) "Drawn homes"; `verify.sh` gates
+the fixtures at 100%). AM2: loose folders are overview cards and one
+repository card, last, holds the rest (a wrapper around an Xcode project,
+like pixel-pane's, is no card). AM3: classic Xcode targets own the folders
+only they compile from (Atlas's `Atlas/` sits in the `atlas` card). AM4:
+the runtime watches each task's workspace and reports every write
+(`workspace_watch`, 250 ms windows, 16 a second, repository-local ignore
+rules). AM5: a task without hooks (Gemini CLI, OpenCode, custom commands,
+Codex in terminal mode) moves on edits and shows Working while it writes.
+Each ticket had one fresh review; the AM1, AM2, AM3 and AM5 repairs were
+confirmed, and an independent review of the combined sprint passed. Full
+regression (`verify.sh`, AM6): every step passed up to the Terminal suite,
+which had 35 of 36 tests passing; the failure is the pre-existing flaky
+test below (`build/AM6/verify.log`). Visible
+changes for acceptance: the repository card and loose-folder cards, a
+package beside loose folders opening on its overview (tigermonkey), busy
+terminal tasks (checklist).
 
 ## Next
 
-1. **Sprint AM, agents on the map for any repository (AM1–AM6):** the
-   user's immediate priority (October 16). Tickets, ground truth and checks
-   are in [AM_SPRINT.md](AM_SPRINT.md); take them in order (AM2 and AM3 may
-   run in parallel), one task branch, one fresh review and a Play update
-   each. AM1 (corpus and the "drawn home" metric) is first because it records
-   the baseline before AM2/AM3 change the map. Model: Claude Opus 5.5 / high,
-   or GPT-6.1 Sol / High in a Codex session.
-2. **Final candidate (R4–R5):** freeze current `main`; run the full backend
+1. **Final candidate (R4–R5):** freeze current `main`; run the full backend
    regression (`scripts/verify.sh`) and the migration checks; build the Release app and ZIP per
    [packaging](RELEASE_PACKAGING.md); one independent release review.
-3. **Developer ID signing and notarization:** needs the user at the Mac
+2. **Developer ID signing and notarization:** needs the user at the Mac
    (Keychain) and the name of their `notarytool` Keychain profile. Ask at
    this step; never ask for passwords.
-4. **User acceptance** on that exact artifact (see below).
-5. **Publish (R6)** only on an explicit instruction from the user.
+3. **User acceptance** on that exact artifact (see below).
+4. **Publish (R6)** only on an explicit instruction from the user.
 
 Independent work while waiting: the follow-ups below. (IS4, publishing
 iso-code to crates.io, is optional and the user's to run.)
@@ -189,19 +201,57 @@ Not release blockers unless the user says otherwise.
 - **Flaky tests (pre-existing):** `test_workspace_cleanup_preview.py`
   `test_significant_source_path_whitespace…` (previews take 6–12.5 s against
   a 12 s client limit); Terminal
-  `controlsRacingAnObservedExitReconcileWithoutGlobalErrors`.
+  `controlsRacingAnObservedExitReconcileWithoutGlobalErrors` (October 16: it
+  failed in AM6's full regression and in 2 of 3 reruns, and 5 of 5 times run
+  alone against a runtime built from before sprint AM, so it isn't the
+  sprint's).
 - **Shell-read attribution:** two rare gaps, listed in the provider
   contract's "Known gaps".
-- **Files without a drawn home (sprint AM closes this):** on an overview
-  with at least one system, files in loose folders under the repository
-  (and files the repository owns directly) have no card, so their agent
-  parks beside the project; classic Xcode targets (PBXGroup projects, Atlas
-  included) own no folders. AM2/AM3.
-- **Edits that don't move a token (sprint AM closes this):** shell-command
-  edits, Codex edits and every terminal-fallback provider (Gemini CLI,
-  OpenCode, custom commands) are seen only when a file first enters the
-  change set (about 3 s), never on a later save; such tasks are never shown
-  Working. AM4/AM5.
+- **Large overviews (sprint AM):** loose folders are cards, so some
+  overviews grew (cal.com 137 cards, nest 71, flutter-samples 69). No
+  folder is hidden by name; ranking more folders onto the repository card
+  would need a product decision.
+- **Repository card edges (AM2):** a parentless entity that owns no paths
+  but whose descendants do leaves those files homeless (none in the corpus);
+  a publication whose folder groups were dropped for the budget has
+  repository-owned files with no card; the repository card's members that
+  aren't its direct children don't get the boundary preview rank; opening
+  the repository card opens the repository's whole inside.
+- **Xcode folder claims (AM3):** the ambiguity rule is per project (two
+  projects compiling one folder each claim it; the owner rule picks the
+  smallest ID); a file reference the group walk can't resolve is skipped;
+  Resources phases don't count.
+- **Workspace writes (AM4/AM5):**
+  - the 4,096-record activity journal fills sooner (one flooding task turns
+    it over in about 4 minutes, three in about 80 s), and the app keeps 512
+    records for every task's map touches, so a continuous writer can push a
+    quiet agent's last touch out in about 30 s;
+  - FSEvents keeps a file's created/modified flags for a few seconds, so a
+    `chmod`, `touch` or xattr change on a file written moments before counts
+    as an edit (also in a session's first seconds, after checkout);
+  - a write inside an uninitialized submodule folder makes `git check-ignore`
+    fail, so that 250 ms batch is dropped (real edits in it too) with one
+    `queue_pressure` gap;
+  - the first big burst into an ignored folder not yet learned (`npm
+    install`) overflows the pending paths: one spurious `tracking_limit` gap;
+  - ignore answers go stale on `info/exclude`, index (`git add -f`) or a
+    removed nested `.git` until the next `.gitignore` write; paths over the
+    query budget or starting with `:` are dropped without a gap;
+  - a Claude Write is both a hook edit and a workspace edit (not
+    deduplicated); writes outside the workspace aren't seen;
+  - a terminal task's Working comes from the map's live touches, so it shows
+    only while its project is on the canvas (Focus Details clears it); a
+    Codex task whose hooks weren't trusted stays "connecting", so it moves on
+    edits but never looks busy;
+  - a rate-cap episode ends only on a later batch under the cap, so a second
+    burst after a quiet stretch reports no new `tracking_limit` gap (an
+    earlier gap keeps the "incomplete" notice up);
+  - a hook edit arrives before the watcher's duplicate (about 300 ms later),
+    so after an edit and a quick read the token can jump back to the edited
+    file;
+  - files in subfolders a synchronized Xcode test target owns (wikipedia-ios
+    `WikipediaUITests/Config`) go to the repository card, though the
+    parent folder's card is drawn (ownership ranks predate the sprint).
 
 ## Deferred until after release
 
@@ -221,11 +271,11 @@ Not release blockers unless the user says otherwise.
 
 1. Read this file and AGENTS.md. Check the branch and `git status`; preserve
    edits you didn't make.
-2. Take the first open item in **Next** (or the user's newer request). For
-   sprint AM, read [AM_SPRINT.md](AM_SPRINT.md) and take its first open
-   ticket. Define the result and its checks, implement on a task branch, run
-   the affected checks and a Debug build, get one fresh review, and
-   fast-forward `main`.
+2. Take the first open item in **Next** (or the user's newer request).
+   Define the result and its checks, implement on a task branch, run the
+   affected checks and a Debug build, get one fresh review, and fast-forward
+   `main`. (The AM sprint's ticket file was removed when it closed;
+   `git log --diff-filter=D -1 -- docs/AM_SPRINT.md` finds the commit.)
 3. Update the Xcode Play folder (CLAUDE.md), then update **State**, **Next**,
    **Waiting on the user** and **Known limits** here. Remove what is done;
    don't append history.

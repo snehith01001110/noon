@@ -33,6 +33,10 @@ python3 scripts/test_architecture_refresh.py
 python3 scripts/test_architecture_determinism.py
 # Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
 python3 scripts/run_architecture_oracles.py --ticket AM3
+# AM6: every file of the checked-in publications has a drawn home on the
+# whole-repository overview (the fixture built from oracle facts has no folders).
+python3 scripts/measure_map_coverage.py --out build/verify-map-coverage --gate 100 \
+  --publications Core/Tests/AtlasCoreTests/Fixtures/Architecture --exclude fastapi-default.full
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py
 ATLAS_PRE_CONTEXT_RUNTIME="${ATLAS_PRE_CONTEXT_RUNTIME:-${PWD}/build/SM12/atlas-runtime-pre-sm12}" python3 scripts/test_task_context.py

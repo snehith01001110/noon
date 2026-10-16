@@ -15,8 +15,10 @@ checks do not establish that a paid task succeeds with a user's account.
   searches, approvals and finished turns, plus every workspace write.
 - **Tier B, workspace** (any command in the terminal: Codex without hooks,
   Gemini CLI, OpenCode, custom commands): edits and Git state; the task looks
-  busy (Working, a glowing token) while a write is under five seconds old. No
-  reads, approvals or finished turns.
+  busy (Working, a glowing token) while a write is under five seconds old and
+  its project is on the map. No reads, approvals or finished turns. A Codex
+  task whose hooks weren't trusted stays "Waiting for Codex status": it moves
+  on edits but never looks busy.
 - **Tier C, manual:** observation unavailable (the watcher couldn't start); process
   status only.
 

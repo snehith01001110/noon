@@ -1,9 +1,10 @@
 import Foundation
 
-/// Files that newly appear in a task's change set, as touches. Hooks report Claude's
-/// edits but never Codex's, nor files a command writes; the change set (Git, since the
-/// task's creation commit) shows them. It has no per-file times, so a file counts when
-/// it first appears, at the time it is noticed. Pure: the app owns one ledger.
+/// Files that newly appear in a task's change set, as touches: the fallback when no
+/// write was observed (the workspace watcher reports every write, AM4; it may be
+/// unavailable). The change set (Git, since the task's creation commit) has no per-file
+/// times, so a file counts when it first appears, at the time it is noticed. Pure: the
+/// app owns one ledger.
 public struct AgentChangeLedger: Equatable, Sendable {
     /// Paths, not file IDs: staging a new file turns its ID `untracked:X` into `X`.
     private var seen: [String: Set<[UInt8]>] = [:]

@@ -53,7 +53,8 @@ values (for `.env` files it reads the names only).
   short trail, when the agent moves. A file at the top of the repository or in
   `docs/` puts it on the repository's card. Before any activity it waits on
   the system you selected for the task, or beside its project, as it does
-  when you've opened a system that doesn't hold its file. When several agents work in one
+  when the view is inside a system that doesn't hold its file (one you
+  opened, or the one a single-system project opens on). When several agents work in one
   system, each keeps its own capsule, side by side along its top edge in
   agent-number order. In a crowded system the capsules get narrower: first
   the file name goes, then the name (it stays in the agent's card), leaving
@@ -74,8 +75,8 @@ values (for `.env` files it reads the names only).
     formatter) moves the agent's token within about a second, unless the
     repository ignores the file. A task Atlas has no hooks for (Gemini CLI,
     OpenCode, a custom command, Codex without hooks) shows Working, with the
-    token glowing, while its files change, and a terminal mark otherwise;
-    Atlas sees its edits but not its reads.
+    token glowing, while its files change and its project is on the map, and
+    a terminal mark otherwise; Atlas sees its edits but not its reads.
   - **Tasks** in the navigator lists each agent with what it last did and how
     many files it changed; Locate shows it on the map. Shared-file details
     appear in Changes. Click a token or a row to open the task.

@@ -24,7 +24,9 @@ build/Corpus/repos (shallow, about 3 GB for the whole manifest).
 optional `<name>.files` list) instead, for example the checked-in fixtures.
 
 --gate N exits 1 when any selected repository's whole-overview percentage is below N,
-or when one couldn't be measured.
+when one couldn't be measured, or when nothing was. --exclude NAME leaves a manifest
+entry or publication out (verify.sh: the fixture built from oracle facts, which has no
+folder groups).
 
 Writes report.json and report.md to DIR, and keeps each publication body and file list
 under DIR/publications."""
@@ -76,8 +78,9 @@ def checkout(entry, corpus, temp):
     if source is None:
         return None, 'checkout missing'
     head = git(source, 'rev-parse', 'HEAD').decode().strip()
-    # Untracked files count: the runtime reads those the repository doesn't ignore.
-    clean = not git(source, 'status', '--porcelain', '--untracked-files=normal').strip()
+    # Untracked files count: the runtime reads those the repository's own rules don't
+    # ignore (it disables global excludes too).
+    clean = not git(source, '-c', 'core.excludesFile=/dev/null', 'status', '--porcelain', '--untracked-files=normal').strip()
     if head == entry['commit'] and clean:
         return source, None
     clone = temp / 'clones' / entry['name']
@@ -165,6 +168,7 @@ def main():
     parser.add_argument('--fetch', action='store_true')
     parser.add_argument('--publications', type=Path)
     parser.add_argument('--gate', type=float)
+    parser.add_argument('--exclude', action='append', default=[])
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     kept = args.out / 'publications'
@@ -177,7 +181,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix='atlas-am1-') as temp:
         temp = Path(temp)
         if args.publications:
-            for path in sorted(args.publications.glob('*.json')):
+            for path in sorted(p for p in args.publications.glob('*.json') if p.stem not in args.exclude):
                 (kept / path.name).write_bytes(body(path.read_bytes()))
                 listed = path.with_suffix('.files')
                 if listed.exists():
@@ -185,7 +189,8 @@ def main():
                 entries[path.stem] = {'name': path.stem}
         else:
             manifest = json.loads(args.manifest.read_text())
-            selected = [e for e in manifest['repositories'] if not args.only or e['name'] in args.only]
+            selected = [e for e in manifest['repositories']
+                        if (not args.only or e['name'] in args.only) and e['name'] not in args.exclude]
             unknown = set(args.only) - {e['name'] for e in selected}
             if unknown:
                 parser.error(f"not in the manifest: {', '.join(sorted(unknown))}")
@@ -240,7 +245,9 @@ def main():
             print(f"Not measured, so the gate fails: {', '.join(skipped)}", file=sys.stderr)
         if below:
             print(f"Below the {args.gate:g}% gate: {', '.join(below)}", file=sys.stderr)
-        if skipped or below:
+        if not report['repositories']:
+            print('Nothing was measured, so the gate fails.', file=sys.stderr)
+        if skipped or below or not report['repositories']:
             return 1
     return 0
 
