@@ -5,12 +5,34 @@ import Foundation
 // requested context names, and where session cards sit. Badges and cards are drawn
 // over the scene; they never change its geometry. Pure: reads only.
 
-/// A file a session was just observed reading, searching or editing, with the
-/// observation's sequence number.
+/// What a session did to a file. The raw value ranks kinds recorded at the same
+/// moment: an edit says more about where an agent works than a search.
+public enum ArchitectureTouchKind: Int, Comparable, Sendable {
+    case search = 0, read, changed, edit
+    public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+}
+
+/// A file a session read, searched or edited (an observation, with its sequence
+/// number), or a file that newly appeared in its change set (`seq` 0). `at` is Unix
+/// ms: the runtime's clock for observations and the app's for change sets, both on
+/// this Mac.
 public struct ArchitectureTouch: Equatable, Sendable {
     public let path: [UInt8]
     public let seq: Int64
-    public init(path: [UInt8], seq: Int64) { self.path = path; self.seq = seq }
+    public let at: Int64
+    public let kind: ArchitectureTouchKind
+    public init(path: [UInt8], seq: Int64, at: Int64, kind: ArchitectureTouchKind) {
+        self.path = path; self.seq = seq; self.at = at; self.kind = kind
+    }
+
+    /// Whether `self` happened after `other`: by time, then sequence (an observation
+    /// after a change-set touch of the same moment), kind, and path bytes.
+    public func isNewer(than other: Self) -> Bool {
+        if at != other.at { return at > other.at }
+        if seq != other.seq { return seq > other.seq }
+        if kind != other.kind { return kind > other.kind }
+        return path.lexicographicallyPrecedes(other.path)
+    }
 
     /// How long after the runtime recorded it (ms) an observation still counts as
     /// happening now. Older ones are history, never highlighted: replayed at launch
@@ -23,13 +45,25 @@ public struct ArchitectureTouch: Equatable, Sendable {
     }
 }
 
+/// Where a session last worked: the drawn node owning the file of its newest touch,
+/// or nil when that file belongs to the repository itself or to a system this scene
+/// doesn't draw.
+public struct ArchitecturePresence: Equatable, Sendable {
+    public let node: String?
+    public let touch: ArchitectureTouch
+    /// Whether the touch is recent enough to light up (`ArchitectureTouch.isLive`).
+    public let live: Bool
+    public init(node: String?, touch: ArchitectureTouch, live: Bool) { self.node = node; self.touch = touch; self.live = live }
+}
+
 /// One session's files, by raw repository-relative path bytes.
 public struct ArchitectureOverlaySession: Equatable, Sendable {
     public let sessionID: String
     public let changedFiles: [[UInt8]]
     public let readFiles: [[UInt8]]
     public let editedFiles: [[UInt8]]
-    /// Live observations only (`ArchitectureTouch.isLive`).
+    /// Observed and change-set touches, history included: the newest positions the
+    /// session; only live ones (`ArchitectureTouch.isLive`) light a system up.
     public let touches: [ArchitectureTouch]
     /// Requested context as legacy area keys (`dir:<suffix>`, without the project).
     public let requestedAreaKeys: [String]
@@ -70,12 +104,19 @@ public struct ArchitectureNodeBadge: Equatable, Sendable {
     public var editedFiles = 0
     /// Sessions with changes or observed activity here, in ID order.
     public var sessions: [String] = []
+    /// Changed files here that more than one session changed: their branches may
+    /// conflict when merged. Potential, never a confirmed conflict.
+    public var overlappingFiles = 0
+    /// The sessions changing those files, in ID order.
+    public var overlapSessions: [String] = []
     /// Sessions whose requested context is this node, in ID order.
     public var requestedBy: [String] = []
     public var attention = false
-    /// The newest live read, search or edit of a file here; a new one is shown as a
-    /// brief highlight. Not part of `isEmpty`: it draws no badge.
+    /// When (Unix ms) the newest live touch of a file here happened; a newer one is
+    /// shown as a brief highlight. Not part of `isEmpty`: it draws no badge.
     public var lastTouch: Int64?
+    /// The session that made it, so the highlight takes that agent's color.
+    public var lastTouchBy: String?
     public init() {}
     public var isEmpty: Bool { changedFiles == 0 && readFiles == 0 && editedFiles == 0 && requestedBy.isEmpty }
 }
@@ -88,12 +129,14 @@ public struct ArchitectureOverlay: Equatable, Sendable {
     public let outside: ArchitectureNodeBadge
     /// The node each session's card anchors to; a session without one anchors to the project.
     public let anchors: [String: String]
+    /// Where each session with any touch last worked.
+    public let presence: [String: ArchitecturePresence]
 
     /// Attributes each file to the drawn node of its owner or of the owner's nearest
     /// drawn ancestor. Files of the repository itself, or of entities outside the
-    /// scene, count on the project.
+    /// scene, count on the project. `now` (Unix ms) decides which touches are live.
     public static func build(_ laidOut: ArchitectureLaidOutScene, projection: ArchitectureProjection,
-                             ownership: ArchitectureOwnershipIndex, sessions: [ArchitectureOverlaySession]) -> ArchitectureOverlay {
+                             ownership: ArchitectureOwnershipIndex, sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay {
         let request = laidOut.scene.request
         // One scope for the whole build: walking ancestors must not rebuild it per owner.
         let scope = projection.scope(projection.sceneContext(request))
@@ -113,21 +156,36 @@ public struct ArchitectureOverlay: Equatable, Sendable {
         // Per node, and for the project (key nil): distinct files of each kind.
         var files: [Int: [String?: Set<[UInt8]>]] = [0: [:], 1: [:], 2: [:]]
         var members = [String?: Set<String>](), attention = Set<String>()
+        var changedBy = [String?: [[UInt8]: Set<String>]]()
         for session in sessions {
             for (kind, paths) in [(0, session.changedFiles), (1, session.readFiles), (2, session.editedFiles)] {
                 for path in paths {
                     let n = node(path)
                     files[kind]![n, default: []].insert(path)
+                    if kind == 0 { changedBy[n, default: [:]][path, default: []].insert(session.sessionID) }
                     members[n, default: []].insert(session.sessionID)
                     if session.attention, let n { attention.insert(n) }
                 }
             }
         }
-        var latest = [String: Int64]()
+        // Per node, the newest live touch and its session; per session, its newest touch.
+        var latest = [String: (touch: ArchitectureTouch, session: String)]()
+        var presence = [String: ArchitecturePresence]()
         for session in sessions {
+            var newest: ArchitectureTouch?
             for touch in session.touches {
-                guard let n = node(touch.path) else { continue }
-                latest[n] = max(latest[n] ?? touch.seq, touch.seq)
+                if newest.map({ touch.isNewer(than: $0) }) ?? true { newest = touch }
+                guard ArchitectureTouch.isLive(at: touch.at, now: now), let n = node(touch.path) else { continue }
+                if let current = latest[n] {
+                    let newer = touch.isNewer(than: current.touch)
+                    let tie = touch == current.touch && SceneOrder.precedes(session.sessionID, current.session)
+                    guard newer || tie else { continue }
+                }
+                latest[n] = (touch, session.sessionID)
+            }
+            if let newest {
+                presence[session.sessionID] = ArchitecturePresence(node: node(newest.path), touch: newest,
+                                                                   live: ArchitectureTouch.isLive(at: newest.at, now: now))
             }
         }
         // Requested context: the drawn node of the first requested area that resolves.
@@ -152,16 +210,20 @@ public struct ArchitectureOverlay: Equatable, Sendable {
             badge.readFiles = files[1]![n]?.count ?? 0
             badge.editedFiles = files[2]![n]?.count ?? 0
             badge.sessions = (members[n] ?? []).sorted(by: SceneOrder.precedes)
+            let shared = (changedBy[n] ?? [:]).values.filter { $0.count > 1 }
+            badge.overlappingFiles = shared.count
+            badge.overlapSessions = shared.reduce(into: Set<String>()) { $0.formUnion($1) }.sorted(by: SceneOrder.precedes)
             if let n {
                 badge.requestedBy = (requested[n] ?? []).sorted(by: SceneOrder.precedes)
                 badge.attention = attention.contains(n)
-                badge.lastTouch = latest[n]
+                badge.lastTouch = latest[n]?.touch.at
+                badge.lastTouchBy = latest[n]?.session
             }
             return badge
         }
         var badges = [String: ArchitectureNodeBadge]()
         for n in Set(members.keys.compactMap { $0 }).union(requested.keys).union(latest.keys) { badges[n] = badge(n) }
-        return ArchitectureOverlay(badges: badges, outside: badge(nil), anchors: anchors)
+        return ArchitectureOverlay(badges: badges, outside: badge(nil), anchors: anchors, presence: presence)
     }
 }
 

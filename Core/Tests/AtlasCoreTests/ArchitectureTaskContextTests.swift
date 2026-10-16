@@ -63,7 +63,7 @@ private let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44"
     let placed = ArchitectureLaidOutScene(scene: scene, geometry: try NativeSceneLayout.layout(scene.input))
     let overlay = ArchitectureOverlay.build(placed, projection: projection, ownership: ArchitectureOwnershipIndex(p), sessions: [
         ArchitectureOverlaySession(sessionID: "s1", requestedEntityIDs: [backend.entityID]),
-    ])
+    ], now: 0)
     #expect(overlay.anchors["s1"] == backend.nodeID && overlay.badges[backend.nodeID]?.requestedBy == ["s1"])
     let resolved = TaskCreationContext.resolve(selection: .entity(projectID: "p", entityID: backend.entityID), canvasScope: .allProjects)
     #expect(resolved.projectID == "p" && resolved.entityID == backend.entityID)

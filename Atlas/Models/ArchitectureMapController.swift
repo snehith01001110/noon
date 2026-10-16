@@ -239,9 +239,9 @@ final class ArchitectureMapController: ObservableObject {
 
     /// The agent overlay of a project's current scene: changed and observed files on
     /// the drawn systems that own them, and each session's anchor (SM09).
-    func overlay(projectID: String, sessions: [ArchitectureOverlaySession]) -> ArchitectureOverlay? {
+    func overlay(projectID: String, sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay? {
         guard let laidOut = laidOut[projectID], let projection = projections[projectID], let ownership = ownership[projectID] else { return nil }
-        return ArchitectureOverlay.build(laidOut, projection: projection, ownership: ownership, sessions: sessions)
+        return ArchitectureOverlay.build(laidOut, projection: projection, ownership: ownership, sessions: sessions, now: now)
     }
 
     /// Find across projects, in project order.

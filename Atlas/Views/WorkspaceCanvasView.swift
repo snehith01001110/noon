@@ -33,17 +33,22 @@ struct WorkspaceCanvasView: View {
         return ids
     }
     private var blocks: [ArchitectureMapBlock] { map.blocks(order: order, collapsed: collapsed) }
-    /// Each shown session's changed and observed files and requested context.
+    /// Each shown session's changed and observed files, its touches (history
+    /// included; the overlay decides what is live) and requested context.
     private func overlaySessions(_ projectID: String) -> [ArchitectureOverlaySession] {
         let observations = Dictionary(grouping: store.inspections.activity.observations, by: \.sessionID)
-        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         return mapSessions.filter { $0.projectID == projectID }.map { session in
             var read: [[UInt8]] = [], edited: [[UInt8]] = [], touches: [ArchitectureTouch] = []
             for event in observations[session.id] ?? [] where event.belongs(to: session) {
-                guard let id = event.fileID, let path = ArchitectureOverlaySession.path(fileID: id),
-                      ["read", "search", "edit"].contains(event.kind) else { continue }
-                if event.kind == "read" { read.append(path) } else if event.kind == "edit" { edited.append(path) }
-                if ArchitectureTouch.isLive(at: event.at, now: now) { touches.append(ArchitectureTouch(path: path, seq: event.seq)) }
+                guard let id = event.fileID, let path = ArchitectureOverlaySession.path(fileID: id) else { continue }
+                let kind: ArchitectureTouchKind
+                switch event.kind {
+                case "read": kind = .read; read.append(path)
+                case "edit": kind = .edit; edited.append(path)
+                case "search": kind = .search
+                default: continue
+                }
+                touches.append(ArchitectureTouch(path: path, seq: event.seq, at: event.at, kind: kind))
             }
             let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
@@ -54,8 +59,9 @@ struct WorkspaceCanvasView: View {
     }
     private func overlays(_ blocks: [ArchitectureMapBlock]) -> [String: ArchitectureOverlay] {
         var result = [String: ArchitectureOverlay]()
+        let now = Int64((Date().timeIntervalSince1970 * 1000).rounded())
         for block in blocks where block.laidOut != nil {
-            if let overlay = map.overlay(projectID: block.projectID, sessions: overlaySessions(block.projectID)) { result[block.projectID] = overlay }
+            if let overlay = map.overlay(projectID: block.projectID, sessions: overlaySessions(block.projectID), now: now) { result[block.projectID] = overlay }
         }
         return result
     }

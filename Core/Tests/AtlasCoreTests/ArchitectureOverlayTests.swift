@@ -25,7 +25,7 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
         ArchitectureOverlaySession(sessionID: "s2", changedFiles: [raw("Core/Sources/AtlasCore/ArchitectureMap.swift")]),
     ]
     let overview = try laidOut(projection, ArchitectureSceneRequest())
-    let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions)
+    let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions, now: 0)
     let coreNode = try #require(overview.scene.cards.first { $0.entityID == core.id }?.nodeID)
     let badge = try #require(result.badges[coreNode])
     #expect(badge.changedFiles == 1 && badge.readFiles == 1 && badge.sessions == ["s1", "s2"] && badge.attention,
@@ -33,14 +33,19 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
     #expect(result.outside.changedFiles == 1 && result.outside.sessions == ["s1"], "a docs change counts on the project")
     // The same change shows on the component inside the package's focus scene.
     let focus = try laidOut(projection, ArchitectureSceneRequest(focus: core.id))
-    let inFocus = ArchitectureOverlay.build(focus, projection: projection, ownership: ownership, sessions: sessions)
+    let inFocus = ArchitectureOverlay.build(focus, projection: projection, ownership: ownership, sessions: sessions, now: 0)
     let componentNode = try #require(focus.scene.cards.first { $0.entityID == component.id }?.nodeID)
     #expect(inFocus.badges[componentNode]?.changedFiles == 1)
     // Order of sessions never changes the result.
-    #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions.reversed()) == result)
+    #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions.reversed(), now: 0) == result)
 }
 
-@Test func theNewestObservedFileActivityIsKeptPerDrawnSystem() throws {
+private let now: Int64 = 1_800_000_000_000
+private func touch(_ path: String, seq: Int64, ago: Int64, _ kind: ArchitectureTouchKind = .read) -> ArchitectureTouch {
+    ArchitectureTouch(path: raw(path), seq: seq, at: now - ago, kind: kind)
+}
+
+@Test func theNewestLiveTouchIsKeptPerDrawnSystemWithItsSession() throws {
     let p = try atlasPublication()
     let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
     let core = try #require(p.entities.first { $0.adapter == "swiftpm" && $0.name == "AtlasCore" && $0.kind == .library })
@@ -48,17 +53,59 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
     let coreNode = try #require(overview.scene.cards.first { $0.entityID == core.id }?.nodeID)
     let sessions = [
         // A search only: no count, but still the newest activity on the card.
-        ArchitectureOverlaySession(sessionID: "s1", touches: [ArchitectureTouch(path: raw("Core/Package.swift"), seq: 7),
-                                                              ArchitectureTouch(path: raw("docs/WORKTABLE.md"), seq: 9)]),
+        ArchitectureOverlaySession(sessionID: "s1", touches: [touch("Core/Package.swift", seq: 7, ago: 100, .search),
+                                                              touch("docs/WORKTABLE.md", seq: 9, ago: 50)]),
         ArchitectureOverlaySession(sessionID: "s2", readFiles: [raw("Core/Sources/AtlasCore/ArchitectureMap.swift")],
-                                   touches: [ArchitectureTouch(path: raw("Core/Sources/AtlasCore/ArchitectureMap.swift"), seq: 4)]),
+                                   touches: [touch("Core/Sources/AtlasCore/ArchitectureMap.swift", seq: 4, ago: 200)]),
     ]
-    let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions)
+    let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions, now: now)
     let badge = try #require(result.badges[coreNode])
-    #expect(badge.lastTouch == 7 && badge.readFiles == 1, "the newest of both sessions' files under the package")
+    #expect(badge.lastTouch == now - 100 && badge.lastTouchBy == "s1" && badge.readFiles == 1,
+            "the newest of both sessions' files under the package, and who touched it")
     #expect(result.outside.lastTouch == nil, "the project header never highlights")
-    let searchOnly = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: [sessions[0]])
-    #expect(searchOnly.badges[coreNode]?.lastTouch == 7 && searchOnly.badges[coreNode]?.isEmpty == true)
+    let searchOnly = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: [sessions[0]], now: now)
+    #expect(searchOnly.badges[coreNode]?.lastTouch == now - 100 && searchOnly.badges[coreNode]?.isEmpty == true)
+    // Touch order within and across sessions never changes the result.
+    let shuffled = sessions.reversed().map {
+        ArchitectureOverlaySession(sessionID: $0.sessionID, readFiles: $0.readFiles, touches: $0.touches.reversed())
+    }
+    #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: shuffled, now: now) == result)
+}
+
+@Test func presenceFollowsTheNewestTouchHistoryIncluded() throws {
+    let p = try atlasPublication()
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let core = try #require(p.entities.first { $0.adapter == "swiftpm" && $0.name == "AtlasCore" && $0.kind == .library })
+    let overview = try laidOut(projection, ArchitectureSceneRequest())
+    let coreNode = try #require(overview.scene.cards.first { $0.entityID == core.id }?.nodeID)
+    let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: [
+        // An old read elsewhere, then a recent edit in AtlasCore.
+        ArchitectureOverlaySession(sessionID: "s1", touches: [touch("docs/WORKTABLE.md", seq: 2, ago: 60_000),
+                                                              touch("Core/Sources/AtlasCore/ArchitectureMap.swift", seq: 3, ago: 1_000, .edit)]),
+        // Only history, on a repository file: positioned, never lit.
+        ArchitectureOverlaySession(sessionID: "s2", touches: [touch("docs/WORKTABLE.md", seq: 1, ago: 60_000)]),
+        ArchitectureOverlaySession(sessionID: "s3"),
+    ], now: now)
+    let s1 = try #require(result.presence["s1"])
+    #expect(s1.node == coreNode && s1.live && s1.touch.kind == .edit && s1.touch.path == raw("Core/Sources/AtlasCore/ArchitectureMap.swift"))
+    let s2 = try #require(result.presence["s2"])
+    #expect(s2.node == nil && !s2.live, "a repository file parks the agent at the project")
+    #expect(result.presence["s3"] == nil, "no touch, no presence: the app falls back to the anchor")
+    #expect(result.badges[coreNode]?.lastTouchBy == "s1" && result.outside.lastTouch == nil)
+    // History alone lights nothing.
+    let history = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: [
+        ArchitectureOverlaySession(sessionID: "s1", touches: [touch("Core/Package.swift", seq: 2, ago: 60_000)]),
+    ], now: now)
+    #expect(history.presence["s1"]?.node == coreNode && history.presence["s1"]?.live == false && history.badges[coreNode] == nil)
+}
+
+@Test func touchesOrderByTimeThenObservationThenKind() {
+    let synthetic = touch("b", seq: 0, ago: 10, .changed), observed = touch("a", seq: 5, ago: 10, .search)
+    #expect(observed.isNewer(than: synthetic) && !synthetic.isNewer(than: observed), "an observation of the same moment wins")
+    #expect(touch("a", seq: 0, ago: 10, .edit).isNewer(than: synthetic), "then the kind")
+    #expect(touch("z", seq: 1, ago: 9).isNewer(than: touch("a", seq: 9, ago: 10, .edit)), "time first")
+    let x = touch("a", seq: 0, ago: 10, .changed), y = touch("b", seq: 0, ago: 10, .changed)
+    #expect(x.isNewer(than: y) != y.isNewer(than: x), "a total order: path bytes break the last tie")
 }
 
 @Test func onlyRecentObservationsAreLive() {
@@ -83,11 +130,11 @@ private func raw(_ path: String) -> [UInt8] { Array(path.utf8) }
     #expect(key == group.legacyAreaKey)
     let overview = try laidOut(projection, ArchitectureSceneRequest())
     let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership,
-                                           sessions: [ArchitectureOverlaySession(sessionID: "s1", requestedAreaKeys: ["dir:unknown", key])])
+                                           sessions: [ArchitectureOverlaySession(sessionID: "s1", requestedAreaKeys: ["dir:unknown", key])], now: 0)
     let coreNode = try #require(overview.scene.cards.first { $0.entityID == core.id }?.nodeID)
     #expect(result.anchors["s1"] == coreNode && result.badges[coreNode]?.requestedBy == ["s1"])
     #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership,
-                                      sessions: [ArchitectureOverlaySession(sessionID: "s2")]).anchors.isEmpty, "no context: the project")
+                                      sessions: [ArchitectureOverlaySession(sessionID: "s2")], now: 0).anchors.isEmpty, "no context: the project")
     #expect(ArchitectureOverlaySession.path(fileID: Data("a/b.swift".utf8).base64EncodedString()) == Array("a/b.swift".utf8))
     #expect(ArchitectureOverlaySession.path(fileID: Data("../x".utf8).base64EncodedString()) == nil)
 }
@@ -118,13 +165,13 @@ private func publication(_ name: String) throws -> ArchitecturePublication {
     let area = try #require(groups.first { $0.ownedPaths == [elementPath] }?.legacyAreaKey)
     let result = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: [
         ArchitectureOverlaySession(sessionID: "s1", changedFiles: [raw("packages/element/src/bounds.ts")], requestedAreaKeys: [area]),
-    ])
+    ], now: 0)
     #expect(result.badges[elementNode]?.changedFiles == 1 && result.outside.changedFiles == 0, "the package card, not the header")
     #expect(result.anchors["s1"] == elementNode, "the package's folder anchors to the package")
     // Inside the package's focus the file is inside the view too.
     let focus = try laidOut(projection, ArchitectureSceneRequest(focus: element.id))
     let inFocus = ArchitectureOverlay.build(focus, projection: projection, ownership: ownership,
-                                            sessions: [ArchitectureOverlaySession(sessionID: "s1", changedFiles: [raw("packages/element/src/bounds.ts")])])
+                                            sessions: [ArchitectureOverlaySession(sessionID: "s1", changedFiles: [raw("packages/element/src/bounds.ts")])], now: 0)
     #expect(inFocus.outside.changedFiles == 0)
     // Atlas: vendored packages inside other packages get their own files.
     let atlas = try publication("atlas.structure")
@@ -139,7 +186,7 @@ private func publication(_ name: String) throws -> ArchitecturePublication {
     let vendored = ArchitectureOverlay.build(atlasOverview, projection: atlasProjection, ownership: atlasOwnership, sessions: [
         ArchitectureOverlaySession(sessionID: "s1", changedFiles: [raw("Runtime/vendor/iso-code/src/adapters/x.rs"),
                                                                    raw("Terminal/vendor/SwiftTerm/Sources/SwiftTerm/Apple/x.swift")]),
-    ])
+    ], now: 0)
     let iso = try card("cargo", "iso-code"), swiftTerm = try card("swiftpm", "SwiftTerm")
     let runtime = try card("cargo", "atlas-runtime"), terminal = try card("swiftpm", "AtlasTerminal")
     #expect(vendored.badges[iso]?.changedFiles == 1)

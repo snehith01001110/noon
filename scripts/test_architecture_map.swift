@@ -89,10 +89,10 @@ struct ArchitectureMapFixtures {
         let atlasScene = try requireScene(map, "p-atlas")
         let core = try unwrap(atlas.entities.first { $0.adapter == "swiftpm" && $0.name == "AtlasCore" && $0.kind == .library }, "AtlasCore")
         let overlay = try unwrap(map.overlay(projectID: "p-atlas", sessions: [ArchitectureOverlaySession(
-            sessionID: "s1", changedFiles: [Array("Core/Sources/AtlasCore/ArchitectureMap.swift".utf8)])]), "overlay")
+            sessionID: "s1", changedFiles: [Array("Core/Sources/AtlasCore/ArchitectureMap.swift".utf8)])], now: 0), "overlay")
         let coreNode = try unwrap(atlasScene.scene.cards.first { $0.entityID == core.id }?.nodeID, "AtlasCore card")
         try check(overlay.badges[coreNode]?.changedFiles == 1 && overlay.badges[coreNode]?.sessions == ["s1"], "a change badges its owning card")
-        try check(map.overlay(projectID: "p-unknown", sessions: []) == nil, "no overlay without a scene")
+        try check(map.overlay(projectID: "p-unknown", sessions: [], now: 0) == nil, "no overlay without a scene")
 
         // Find spans projects in the given order.
         let found = map.find("atlas", order: ["p-atlas", "p-fastapi"])
