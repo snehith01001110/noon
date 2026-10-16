@@ -204,7 +204,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         let terminal = terminalView.getTerminal()
         for row in 0..<terminal.rows {
             guard let line = terminal.getLine(row: row) else { continue }
-            if line.translateToString(trimRight: true).contains(where: { !$0.isWhitespace }) {
+            if line.translateToString(trimRight: true).contains(where: { !$0.isWhitespace && $0 != "\u{0}" }) {
                 hasContent = true
                 host?.updateStartingNotice()
                 return

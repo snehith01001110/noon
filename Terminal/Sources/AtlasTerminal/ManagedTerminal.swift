@@ -139,7 +139,7 @@ public final class TerminalHostView: NSView {
 
     /// Shows the notice only for a live task whose agent hasn't printed anything yet.
     func updateStartingNotice() {
-        let show = startingText != nil && presentation.map { $0.state.isActive && !$0.hasContent } == true
+        let show = startingText != nil && presentation.map { $0.state.isActive && $0.state != .stopping && !$0.hasContent } == true
         if show, let text = startingText { startingNotice.text = text }
         guard startingNotice.isHidden == show else { return }
         startingNotice.isHidden = !show
