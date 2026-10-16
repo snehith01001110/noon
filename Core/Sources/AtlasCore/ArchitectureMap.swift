@@ -308,6 +308,19 @@ public struct ArchitectureGeometryStore: Sendable {
     public func remove(projectID: String) {
         if let url = url(projectID) { try? FileManager.default.removeItem(at: url) }
     }
+
+    /// Deletes the cached geometry of projects that are no longer in Atlas,
+    /// including ones removed while the app wasn't running (CL4).
+    public func prune(keeping projectIDs: Set<String>) {
+        let keep = Set(projectIDs.map { $0.lowercased() })
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        for name in names where name.hasSuffix(".json") {
+            let id = String(name.dropLast(5))
+            if UUID(uuidString: id) != nil, id == id.lowercased(), !keep.contains(id) {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            }
+        }
+    }
 }
 
 /// The layout helper's environment string (`jsc=<build>;os=<version>`), computed as
@@ -389,6 +402,11 @@ public actor ArchitectureSceneLayouts {
             session[projectID + "|" + key] = geometry
         }
         return ArchitectureLaidOutScene(scene: scene, geometry: geometry)
+    }
+
+    /// Deletes stored geometry of projects other than these (CL4).
+    public func prune(keeping projectIDs: Set<String>) {
+        store?.prune(keeping: projectIDs)
     }
 
     /// Forgets a removed project's geometry, in memory and on disk.

@@ -334,6 +334,7 @@ final class AtlasStore: ObservableObject {
         if projectsNeedingConfirmation != confirming { projectsNeedingConfirmation = confirming }
         if projects != [.demo] + records { projects = [.demo] + records }
         if !projectsLoaded { projectsLoaded = true }
+        architectureMap.pruneStoredGeometry(keeping: Set(records.map { $0.id.uuidString.lowercased() }))
         if drafts != savedDrafts { drafts = savedDrafts }
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: snapshot.sessions)
         reconcileAgents(snapshot.sessions)

@@ -95,6 +95,17 @@ final class ArchitectureMapController: ObservableObject {
         }
     }
 
+    private var prunedStoredGeometry = false
+
+    /// Once per launch, from the runtime's authoritative project list: deletes
+    /// geometry files of projects removed while Atlas was closed (CL4).
+    func pruneStoredGeometry(keeping projectIDs: Set<String>) {
+        guard !prunedStoredGeometry else { return }
+        prunedStoredGeometry = true
+        let layouts = self.layouts
+        Task { await layouts.prune(keeping: projectIDs) }
+    }
+
     /// Drops removed projects, including their cached geometry.
     func retain(projectIDs: Set<String>) {
         for id in Set(projections.keys).union(navigation.keys).subtracting(projectIDs) {

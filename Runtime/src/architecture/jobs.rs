@@ -133,6 +133,9 @@ struct Project {
     /// When the project's last run ended (completed, failed or timed out); hint
     /// pacing and reconciliation count from here.
     finished: Option<Instant>,
+    /// Removed with its project (CL4): late reports and restores are dropped
+    /// rather than recreating its folder, until a refresh brings it back.
+    forgotten: bool,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -173,6 +176,35 @@ pub struct Jobs {
 
 pub fn project_directory(data: &Path, project_id: &str) -> PathBuf {
     data.join("architecture-v1").join(project_id)
+}
+
+/// Removes one of Atlas's own map folders; never follows a link.
+fn remove_folder(path: &Path) {
+    if std::fs::symlink_metadata(path).is_ok_and(|m| m.is_dir()) {
+        let _ = std::fs::remove_dir_all(path);
+    }
+}
+
+/// At startup (CL4): delete map folders of projects that are gone or removed,
+/// and the per-repository and per-project reading settings that no version
+/// reads any more (SM27's toggle became automatic).
+pub fn sweep(data: &Path, visible: &std::collections::BTreeSet<String>) {
+    let root = data.join("architecture-v1");
+    let Ok(entries) = std::fs::read_dir(&root) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        if name == "repositories" {
+            remove_folder(&entry.path());
+        } else if super::text::is_uuid(&name) {
+            if visible.contains(&name) {
+                let _ = std::fs::remove_file(entry.path().join("settings.json"));
+            } else {
+                remove_folder(&entry.path());
+            }
+        }
+    }
 }
 
 /// The last full map's run cost and profile (SM27).
@@ -309,6 +341,8 @@ impl Jobs {
         let id = target.project_id.clone();
         let busy = self.busy();
         let project = self.projects.entry(id.clone()).or_default();
+        // A re-added project maps again from scratch.
+        project.forgotten = false;
         if project.next_generation.is_none() {
             let dir = publications(&self.data, &id)?;
             // No run of this runtime exists for the project yet, so staging files are
@@ -465,15 +499,18 @@ impl Jobs {
     /// longer running is stale: its files are removed and nothing else changes.
     pub fn complete(&mut self, completion: Completion) {
         if let Outcome::Restored(publication) = completion.outcome {
-            self.projects
-                .entry(completion.project_id)
-                .or_default()
-                .retain(publication);
+            let project = self.projects.entry(completion.project_id).or_default();
+            if !project.forgotten {
+                project.retain(publication);
+            }
             return;
         }
         let Some(project) = self.projects.get_mut(&completion.project_id) else {
             return;
         };
+        if project.forgotten {
+            return;
+        }
         let current = project
             .job
             .as_ref()
@@ -692,6 +729,21 @@ impl Jobs {
             if let Some(watch) = project.watch.take() {
                 watch.retire();
             }
+        }
+    }
+
+    /// A removed project's map goes too (CL4): its run stops, its retained
+    /// publications are dropped and its folder (publications, cache, last run)
+    /// is deleted. Generation numbering continues if it is added again.
+    pub fn forget(&mut self, project_id: &str) {
+        self.remove(project_id);
+        if let Some(project) = self.projects.get_mut(project_id) {
+            project.structure = None;
+            project.full = None;
+            project.forgotten = true;
+        }
+        if super::text::is_uuid(project_id) {
+            remove_folder(&project_directory(&self.data, project_id));
         }
     }
 

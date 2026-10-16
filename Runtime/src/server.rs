@@ -264,7 +264,7 @@ impl Server {
                 let repository = crate::repository_identity::load_record(&self.db.0, id).ok();
                 self.db.remove_project(id)?;
                 self.graph_index.remove(id);
-                self.architecture.remove(id);
+                self.architecture.forget(id);
                 // With no Atlas workspace left in the repository, Atlas's own
                 // folder and lock leave its .git too (CL3). Best effort.
                 if let Some(repository) = repository {
@@ -1679,6 +1679,14 @@ pub fn run() -> Result<()> {
             }
         }),
     };
+    // Map folders of removed projects, and settings no version reads (CL4).
+    let visible: std::collections::BTreeSet<String> = server
+        .db
+        .0
+        .prepare("SELECT id FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id)")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    crate::architecture::jobs::sweep(&server.dir, &visible);
     // Publications from earlier runs come back off the control loop.
     server.architecture.restore();
     // Classify merges left unfinished by a previous runtime before accepting new ones.
