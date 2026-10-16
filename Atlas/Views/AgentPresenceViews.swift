@@ -156,7 +156,8 @@ func agentActivity(touch: ArchitectureTouch?, place: String?) -> String {
 /// An agent on the map (`ArchitectureTokenPlacement`): a capsule with its color, name
 /// and, when there is room, the file it last touched. Every agent keeps its own
 /// named capsule, including when sharing a system. Sized in display points
-/// (world size × `scale`), like cards.
+/// (world size × `scale`), like cards. Resting the pointer on it shows its card
+/// (`AgentHoverCard`) instead of a tooltip.
 struct AgentTokenView: View {
     let session: SessionRecord
     let identity: AgentIdentity?
@@ -172,6 +173,8 @@ struct AgentTokenView: View {
     let open: () -> Void
     let showChanges: () -> Void
     let rename: () -> Void
+    /// The pointer entered (true) or left the token.
+    let hover: (Bool) -> Void
     let pan: (GraphPoint) -> Void
     @State private var dragged = CGSize.zero
 
@@ -198,7 +201,9 @@ struct AgentTokenView: View {
                 Divider()
                 Button("Rename Agent…", action: rename).disabled(identity == nil)
             }
-            .help(help)
+            .onHover(perform: hover)
+            // A token that goes while under the pointer never reports leaving.
+            .onDisappear { hover(false) }
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibility)
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -233,10 +238,64 @@ struct AgentTokenView: View {
     }
 
     private var activity: String { agentActivity(touch: touch, place: place) }
-    private var help: String {
-        "\(name) · \(session.title) · \(session.provider) · \(session.statusLabel). \(activity). Click to open its terminal."
-    }
     private var accessibility: String { "\(name), \(session.statusLabel), \(activity)" }
+}
+
+/// An agent's card on the map, shown while the pointer rests on its token: its name and
+/// state, task, what it last did and when, its changes and the files another agent
+/// changed too, with Open Task and Show Changes.
+struct AgentHoverCard: View {
+    static let width: CGFloat = 280
+    @EnvironmentObject private var store: AtlasStore
+    let session: SessionRecord
+    /// The agent's newest touch, as its token has it.
+    let touch: ArchitectureTouch?
+    let place: String?
+    let open: () -> Void
+    let showChanges: () -> Void
+
+    var body: some View {
+        let identity = store.agent(session.id), status = agentStatus(session)
+        let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.listedCount ?? 0
+        let shared = store.inspections.overlapPartners[session.id] ?? [:]
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                AgentDot(slot: identity?.slot, size: 9, working: session.isWorking)
+                Text(identity?.displayName ?? "Agent").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                Spacer(minLength: 8)
+                if let glyph = agentStateGlyph(session) { Image(systemName: glyph.symbol).font(.system(size: 11)).foregroundStyle(glyph.color) }
+                Text(status.text).font(.system(size: 11, weight: .medium)).foregroundStyle(status.color).lineLimit(1)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(session.title).font(.system(size: 12)).lineLimit(2)
+                Text("\(store.projectName(for: session)) · \(session.provider)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
+            }
+            Divider()
+            Label {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(agentActivity(touch: touch, place: place)).lineLimit(2).truncationMode(.middle)
+                    if let touch {
+                        Text("\(Text(Date(timeIntervalSince1970: Double(touch.at) / 1000), style: .relative)) ago").foregroundStyle(AtlasTheme.muted)
+                    }
+                }
+            } icon: { Image(systemName: touch?.kind.symbol ?? "mappin") }
+            if changed > 0 {
+                Label("\(changed) \(changed == 1 ? "file" : "files") changed", systemImage: "pencil.line")
+            }
+            if !shared.isEmpty {
+                let paths = shared.keys.compactMap(ArchitectureOverlaySession.path(fileID:)).sorted { $0.lexicographicallyPrecedes($1) }
+                Label("Also changed by \(store.agentNames(Array(Set(shared.values.joined())))): \(ArchitectureHoverText.fileNames(paths))",
+                      systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(AtlasTheme.amber)
+            }
+            HStack(spacing: 8) {
+                Button("Open Task", action: open)
+                Button("Show Changes", action: showChanges)
+            }.controlSize(.small).padding(.top, 2)
+        }
+        .font(.system(size: 11))
+        .modifier(MapHoverCardChrome(width: Self.width))
+    }
 }
 
 /// "● Agent 1": a task's agent color and name, first in every list that shows tasks.

@@ -113,6 +113,8 @@ they connect. It updates by itself as files change.
 - **Open a system:** double-click it.
 - **Go back:** ⌘[.
 - **Move around:** drag to pan; + and − zoom; F fits.
+- **Hover:** point at a system to light its connections; rest on a
+  connection or an agent to see a card about it.
 - **Choose a system** in the navigator to show it.
 
 Help → What the Map Understands explains how to read the map, what it reads,

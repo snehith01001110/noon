@@ -179,6 +179,21 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the card. Nothing is typed or started in the composer.
   - going back: ⌘[, Back, breadcrumbs, and Back with nothing selected;
   - View → Open Selected System and Fit Map.
+- [ ] **Hover:**
+  - point at a card: its arrows turn blue and thicker, the cards at their
+    other ends get a blue outline, and its other arrows fade. A card without
+    arrows fades nothing. Moving off the card, panning or zooming clears it;
+  - rest on an arrow (bare canvas, not under a token or the controls) for
+    about a third of a second: a card shows its two ends, its label, its kind
+    (proven in code, from configuration or a dependency), the connections it
+    stands for and up to three evidence locations. It goes when the pointer
+    leaves the arrow; clicking the arrow still opens the inspector;
+  - rest on an agent's token: its card shows name, state, task, last activity
+    and how long ago, files changed and files another agent also changed.
+    Move onto the card and click Open Task or Show Changes; it stays while the
+    pointer is on the token or card and goes shortly after leaving both. No
+    system tooltip appears over the token;
+  - a card's badge tooltip names the files two agents both changed.
 - [ ] **Opened systems are rectangles:** open a system with many unconnected
   children, such as a structure-only repository's root package. Its cards form
   a grid, not one tall column. One with connections keeps clear arrows.
@@ -194,7 +209,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - ask two to four agents to read in one package: each keeps its own capsule
     in one row along the card's top edge, in agent-number order, never rising
     over the card above. Narrow capsules drop the file name, then the agent's
-    name (the tooltip and VoiceOver keep it), leaving the colored dot.
+    name (its hover card and VoiceOver keep it), leaving the colored dot.
     Capsules resize when an agent joins or leaves;
   - a working token pulses, glows and has an outline growing from its edge;
     the pulse stays visible at a small window and zoomed out;

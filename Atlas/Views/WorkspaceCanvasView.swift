@@ -5,7 +5,8 @@ import SwiftUI
 /// The systems map (SM08): each project's current scene (overview or focus), laid out
 /// by the layout helper and drawn natively. Cards and edges trace to publication
 /// records; selection opens the architecture inspector. Dragging pans; nodes do not
-/// move. Agents are small tokens on the systems they work in.
+/// move. Agents are small tokens on the systems they work in. Hovering a system lights
+/// its connections; resting on a connection or an agent shows a card about it.
 struct WorkspaceCanvasView: View {
     @EnvironmentObject private var store: AtlasStore
     @State private var size = CGSize.zero
@@ -23,6 +24,19 @@ struct WorkspaceCanvasView: View {
     /// Locate on Map for an agent whose token isn't placed yet (its project's scene is
     /// still being laid out after switching to it).
     @State private var pendingLocate: String?
+    /// What the pointer rests on: a system (its connections light up) or a connection.
+    @State private var hover: MapHover?
+    /// The card of the connection under the pointer, once it has rested there.
+    @State private var edgeCard: EdgeHoverCard?
+    @State private var edgeCardTask: Task<Void, Never>?
+    /// The latest pointer position, read when a card appears (no redraw per move).
+    @State private var pointer = PointerPosition()
+    /// The agent whose card shows, the token under the pointer, and whether the
+    /// pointer is on the card: the card stays while it is on either.
+    @State private var agentCard: String?
+    @State private var hoveredToken: String?
+    @State private var agentCardHovered = false
+    @State private var agentCardTask: Task<Void, Never>?
     @Binding var collapsed: Set<String>
 
     private var map: ArchitectureMapController { store.architectureMap }
@@ -211,6 +225,31 @@ struct WorkspaceCanvasView: View {
         return nil
     }
 
+    struct MapHover: Equatable {
+        let projectID: String
+        let hit: ArchitectureSceneHit
+        /// The camera it was found under: panning or zooming ends it.
+        let viewport: WorkspaceViewport
+    }
+    struct EdgeHoverCard: Equatable {
+        let projectID: String
+        let edgeID: String
+        let summary: ArchitectureEdgeHoverSummary
+        let point: GraphPoint
+    }
+    final class PointerPosition { var point = GraphPoint(x: 0, y: 0) }
+    /// The hover while the camera is where it was found, and no agent's token or card
+    /// has the pointer.
+    private var activeHover: MapHover? {
+        guard let hover, hover.viewport == viewport, hoveredToken == nil, !agentCardHovered else { return nil }
+        return hover
+    }
+    private var hoverHighlight: (projectID: String, highlight: ArchitectureHoverHighlight)? {
+        guard let hover = activeHover, let scene = map.laidOut[hover.projectID]?.scene,
+              let highlight = ArchitectureHoverHighlight.of(hover.hit, in: scene) else { return nil }
+        return (hover.projectID, highlight)
+    }
+
     /// The first-run welcome: connected, projects loaded, and none added yet.
     private var showingWelcome: Bool { store.runtimeReady && store.projectsLoaded && store.projects.allSatisfy(\.isDemo) }
     var body: some View {
@@ -231,9 +270,12 @@ struct WorkspaceCanvasView: View {
             let overlays = self.overlays(blocks)
             let agents = self.agentTokens(blocks, overlays)
             let world = viewport.visibleWorldBounds(viewSize: GraphSize(width: geometry.size.width, height: geometry.size.height))
+            let highlight = self.hoverHighlight
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
-                    for block in blocks { drawBlock(block, in: &context) }
+                    for block in blocks {
+                        drawBlock(block, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil, in: &context)
+                    }
                 }.allowsHitTesting(false).accessibilityHidden(true)
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
                 if !showingWelcome {
@@ -244,6 +286,7 @@ struct WorkspaceCanvasView: View {
                                    onActivate: { enterSelected() },
                                    onBack: { back() },
                                    onFit: { fit() },
+                                   onHover: { point, frontmost in hovered(point, frontmost: frontmost, blocks: blocks) },
                                    focusRequest: store.mapKeyFocusRequest)
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }
@@ -255,6 +298,7 @@ struct WorkspaceCanvasView: View {
                                 if rect.intersects(world) {
                                     ArchitectureCardView(card: card, projectID: block.projectID, scale: viewport.scale,
                                                          selected: selectedEntity.map { $0.project == block.projectID && $0.entity == card.entityID } ?? false,
+                                                         related: highlight.map { $0.projectID == block.projectID && $0.highlight.lights(card.nodeID) } ?? false,
                                                          badge: overlays[block.projectID]?.badges[card.nodeID],
                                                          touchColor: (overlays[block.projectID]?.badges[card.nodeID]?.lastTouchBy)
                                                             .flatMap { store.agent($0) }.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent,
@@ -269,7 +313,8 @@ struct WorkspaceCanvasView: View {
                             if let frame = laidOut.frames[port.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
-                                    ArchitecturePortView(port: port, scale: viewport.scale, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false) {
+                                    ArchitecturePortView(port: port, scale: viewport.scale, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false,
+                                                         related: highlight.map { $0.projectID == block.projectID && $0.highlight.lights(port.nodeID) } ?? false) {
                                         store.workspace.select(.entity(projectID: block.projectID, entityID: port.entityID))
                                         store.mapKeyFocusRequest += 1
                                     } pan: { delta in setViewport(viewport.panned(by: delta)) }
@@ -329,18 +374,38 @@ struct WorkspaceCanvasView: View {
                                    touch: token.presence?.touch,
                                    live: token.presence?.live ?? false, place: token.place, scale: viewport.scale,
                                    selected: token.session.id == store.selectedLiveSessionID,
-                                   open: { store.selectLiveSession(token.session) },
-                                   showChanges: {
-                                       store.selectLiveSession(token.session)
-                                       store.workspace.setDetailTab(.changes, sessionID: token.session.id)
-                                   },
+                                   open: { openTask(token.session) },
+                                   showChanges: { showChanges(token.session) },
                                    rename: { store.agentRenameRequest = token.session.id },
+                                   hover: { inside in tokenHovered(token.session.id, inside) },
                                    pan: { delta in setViewport(viewport.panned(by: delta)) })
                         .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale, alignment: .leading)
                         .offset(x: origin.x, y: origin.y)
                         // A live move springs; pans and zooms (the same world rect) don't, and a
                         // new scene is a new token (its ID includes the scene).
                         .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
+                }
+                // Hover cards, above everything they describe. A connection's card is display
+                // only; an agent's has buttons and stays while the pointer is on it.
+                if let card = edgeCard, let active = activeHover, active.projectID == card.projectID, active.hit == .edge(card.edgeID) {
+                    MapEdgeHoverCard(summary: card.summary)
+                        .modifier(MapHoverPlacement(anchor: CGRect(x: card.point.x - 4, y: card.point.y - 14, width: 8, height: 28),
+                                                    width: MapEdgeHoverCard.width, canvas: geometry.size))
+                        .allowsHitTesting(false)
+                }
+                if let id = agentCard, let token = agents.tokens.first(where: { $0.session.id == id }) {
+                    let rect = token.placed.rect, origin = viewport.viewPoint(from: rect.origin)
+                    AgentHoverCard(session: token.session, touch: token.presence?.touch, place: token.place,
+                                   open: { openTask(token.session) }, showChanges: { showChanges(token.session) })
+                        .onHover { inside in agentCardHover(inside) }
+                        // Its token left the map: the card goes for good, and never reports leaving.
+                        .onDisappear {
+                            agentCardHovered = false
+                            if agentCard == id { agentCard = nil }
+                        }
+                        .modifier(MapHoverPlacement(anchor: CGRect(x: origin.x, y: origin.y, width: rect.size.width * viewport.scale,
+                                                                   height: rect.size.height * viewport.scale),
+                                                    width: AgentHoverCard.width, canvas: geometry.size))
                 }
                 if !store.runtimeReady {
                     VStack(spacing: 10) {
@@ -451,7 +516,7 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Drawing
 
-    private func drawBlock(_ block: ArchitectureMapBlock, in context: inout GraphicsContext) {
+    private func drawBlock(_ block: ArchitectureMapBlock, highlight: ArchitectureHoverHighlight?, in context: inout GraphicsContext) {
         let frame = block.frame
         let topLeft = viewport.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
         let rect = CGRect(x: topLeft.x, y: topLeft.y, width: (frame.size.width + 32) * viewport.scale, height: (frame.size.height + 24) * viewport.scale)
@@ -486,12 +551,16 @@ struct WorkspaceCanvasView: View {
                 selected.project == block.projectID
                     && (laidOut.entityByNode[edge.sourceNode] == selected.entity || laidOut.entityByNode[edge.targetNode] == selected.entity)
             } ?? false
+            let hovered = highlight?.edges.contains(route.id) ?? false
             // Dependencies are lighter and thinner than interactions (SM20), so both
             // read apart in the All view.
             let resting = edge.isDependency ? AtlasTheme.muted.opacity(0.38) : AtlasTheme.muted.opacity(0.55)
-            let color = selected ? AtlasTheme.blue : touchesSelection ? AtlasTheme.blue.opacity(0.7) : resting
-            let width = selected ? 2 : edge.isDependency ? 0.9 : 1.2
+            let color = selected || hovered ? AtlasTheme.blue : touchesSelection ? AtlasTheme.blue.opacity(0.7) : resting
+            let width = selected || hovered ? 2 : edge.isDependency ? 0.9 : 1.2
             let head = edge.isDependency ? 5.5 : 7.0
+            // A hovered system's other connections step back.
+            var context = context
+            if highlight?.fadesOthers == true && !hovered && !selected { context.opacity = 0.2 }
             for section in route.sections {
                 let points = section.map { viewport.viewPoint(from: block.world($0)) }
                 guard let first = points.first, let last = points.last, points.count >= 2 else { continue }
@@ -515,7 +584,7 @@ struct WorkspaceCanvasView: View {
                 let origin = viewport.viewPoint(from: world.origin)
                 let rect = CGRect(x: origin.x, y: origin.y, width: world.size.width * viewport.scale, height: world.size.height * viewport.scale)
                 context.fill(Path(roundedRect: rect, cornerRadius: 4), with: .color(AtlasTheme.background.opacity(0.92)))
-                context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected ? AtlasTheme.blue : AtlasTheme.muted),
+                context.draw(Text(label).font(.system(size: SceneTypography.edgeLabelPointSize * viewport.scale)).foregroundColor(selected || hovered ? AtlasTheme.blue : AtlasTheme.muted),
                              in: rect.insetBy(dx: 4 * viewport.scale, dy: 0))
             }
         }
@@ -538,6 +607,84 @@ struct WorkspaceCanvasView: View {
         guard let hit = map.hit(worldPoint, in: blocks, tolerance: 6 / max(viewport.scale, 0.01)),
               case .entity(let project, let entity)? = map.selection(for: hit.hit, projectID: hit.projectID) else { return }
         if case .card = hit.hit { enter(project, entity) }
+    }
+
+    // MARK: Hover
+
+    /// The pointer moved over the canvas (`point` nil once it left). A system counts
+    /// under anything drawn on it; a connection only where the canvas itself is under
+    /// the pointer, not under a token, card or control.
+    private func hovered(_ point: GraphPoint?, frontmost: Bool, blocks: [ArchitectureMapBlock]) {
+        if let point { pointer.point = point }
+        var next: MapHover?
+        if let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
+            switch found.hit {
+            case .card, .port: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
+            case .edge where frontmost: next = MapHover(projectID: found.projectID, hit: found.hit, viewport: viewport)
+            default: break
+            }
+        }
+        guard next != hover else { return }
+        hover = next
+        showEdgeCard(for: next)
+    }
+
+    /// A connection's card appears once the pointer has rested on it for a moment.
+    private func showEdgeCard(for hover: MapHover?) {
+        edgeCardTask?.cancel()
+        edgeCard = nil
+        guard let hover, case .edge(let id) = hover.hit, let projection = map.projection(hover.projectID),
+              let scene = map.laidOut[hover.projectID]?.scene, let edge = scene.edges.first(where: { $0.edgeID == id }) else { return }
+        edgeCardTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
+            let summary = await Task.detached(priority: .userInitiated) { projection.hoverSummary(edge: edge, in: scene) }.value
+            guard !Task.isCancelled, self.hover == hover else { return }
+            edgeCard = EdgeHoverCard(projectID: hover.projectID, edgeID: id, summary: summary, point: pointer.point)
+        }
+    }
+
+    /// An agent's card appears once the pointer rests on its token, and moves at once to
+    /// another token while one shows.
+    private func tokenHovered(_ id: String, _ inside: Bool) {
+        if inside {
+            hoveredToken = id
+            agentCardTask?.cancel()
+            if agentCard != nil { agentCard = id; return }
+            agentCardTask = Task { @MainActor in
+                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                if hoveredToken == id { agentCard = id }
+            }
+        } else {
+            // Another token's leaving (or going) never touches this one's pending card.
+            guard hoveredToken == id || agentCard == id else { return }
+            if hoveredToken == id { hoveredToken = nil }
+            hideAgentCardSoon()
+        }
+    }
+    private func agentCardHover(_ inside: Bool) {
+        agentCardHovered = inside
+        if inside { agentCardTask?.cancel() } else { hideAgentCardSoon() }
+    }
+    /// Leaves time to move between the token and its card.
+    private func hideAgentCardSoon() {
+        agentCardTask?.cancel()
+        agentCardTask = Task { @MainActor in
+            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
+            if hoveredToken == nil && !agentCardHovered { agentCard = nil }
+        }
+    }
+    private func closeAgentCard() {
+        agentCardTask?.cancel()
+        agentCard = nil; agentCardHovered = false
+    }
+    private func openTask(_ session: SessionRecord) {
+        closeAgentCard()
+        store.selectLiveSession(session)
+    }
+    private func showChanges(_ session: SessionRecord) {
+        closeAgentCard()
+        store.selectLiveSession(session)
+        store.workspace.setDetailTab(.changes, sessionID: session.id)
     }
 
     /// Return on a selected card enters its focus scene.
@@ -641,6 +788,23 @@ struct WorkspaceCanvasView: View {
     }
 }
 
+/// Places a hover card beside `anchor` (canvas points): below it, or above it when
+/// there is more room there, and inside the canvas horizontally.
+private struct MapHoverPlacement: ViewModifier {
+    let anchor: CGRect
+    let width: CGFloat
+    let canvas: CGSize
+    func body(content: Content) -> some View {
+        let below = canvas.height - anchor.maxY >= anchor.minY
+        let x = max(8, min(anchor.minX, canvas.width - width - 8))
+        content.fixedSize(horizontal: false, vertical: true)
+            .padding(.leading, x)
+            .frame(width: max(canvas.width, x + width), height: max(0, below ? canvas.height - anchor.maxY - 6 : anchor.minY - 6),
+                   alignment: below ? .topLeading : .bottomLeading)
+            .offset(y: below ? anchor.maxY + 6 : 0)
+    }
+}
+
 private struct CanvasInputSurface: NSViewRepresentable {
     var onPan: (GraphPoint) -> Void
     var onZoom: (Double, GraphPoint) -> Void
@@ -649,13 +813,14 @@ private struct CanvasInputSurface: NSViewRepresentable {
     var onActivate: () -> Void
     var onBack: () -> Void
     var onFit: () -> Void
+    var onHover: (GraphPoint?, Bool) -> Void
     var focusRequest: Int
     func makeNSView(context: Context) -> CanvasGestureView {
         let view = CanvasGestureView(); view.focusRequest = focusRequest; updateNSView(view, context: context); return view
     }
     func updateNSView(_ view: CanvasGestureView, context: Context) {
         view.onPan = onPan; view.onZoom = onZoom; view.onClick = onClick; view.onDoubleClick = onDoubleClick
-        view.onActivate = onActivate; view.onBack = onBack; view.onFit = onFit
+        view.onActivate = onActivate; view.onBack = onBack; view.onFit = onFit; view.onHover = onHover
         if view.focusRequest != focusRequest {
             view.focusRequest = focusRequest
             DispatchQueue.main.async { [weak view] in if let view { view.window?.makeFirstResponder(view) } }
@@ -672,6 +837,9 @@ private final class CanvasGestureView: NSView {
     var onActivate: (() -> Void)?
     var onBack: (() -> Void)?
     var onFit: (() -> Void)?
+    /// The pointer over the canvas (nil once it leaves), and whether this surface is
+    /// frontmost there: false over a card, token or other view drawn above it.
+    var onHover: ((GraphPoint?, Bool) -> Void)?
     var focusRequest = 0
     private var last: NSPoint?
     private var dragged = false
@@ -682,6 +850,9 @@ private final class CanvasGestureView: NSView {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Systems map")
         setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ goes back. The Outline lists every system and connection.")
+        // Pointer moves are generated over the whole canvas; the monitor reads them.
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                       owner: self, userInfo: nil))
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
     override func viewDidMoveToWindow() {
@@ -689,11 +860,21 @@ private final class CanvasGestureView: NSView {
         removeEventMonitor()
         guard window != nil else { return }
         // SwiftUI cards sit above this surface. Route trackpad gestures for the
-        // canvas rectangle before those cards can swallow the scroll event.
-        gestureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify]) { [weak self] event in
+        // canvas rectangle before those cards can swallow the scroll event, and
+        // follow the pointer over the cards too (pointer moves pass on unchanged).
+        gestureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .mouseMoved]) { [weak self] event in
             guard let self, let window = self.window, event.window === window,
-                  window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor,
-                  self.visibleRect.contains(self.convert(event.locationInWindow, from: nil)) else { return event }
+                  window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor else { return event }
+            let point = self.convert(event.locationInWindow, from: nil)
+            if event.type == .mouseMoved {
+                if self.visibleRect.contains(point) {
+                    self.onHover?(GraphPoint(x: point.x, y: point.y), self.isFrontmost(at: event.locationInWindow))
+                } else {
+                    self.onHover?(nil, false)
+                }
+                return event
+            }
+            guard self.visibleRect.contains(point) else { return event }
             if event.type == .magnify { self.magnify(with: event) }
             else { self.scrollWheel(with: event) }
             return nil
@@ -703,7 +884,16 @@ private final class CanvasGestureView: NSView {
         if let gestureMonitor { NSEvent.removeMonitor(gestureMonitor) }
         gestureMonitor = nil
     }
-    override func mouseDown(with event: NSEvent) { window?.makeFirstResponder(self); last = convert(event.locationInWindow, from: nil); dragged = false }
+    /// Whether a click at this window point would reach this surface, as on the bare canvas.
+    private func isFrontmost(at locationInWindow: NSPoint) -> Bool {
+        guard let content = window?.contentView else { return false }
+        return content.hitTest(content.superview?.convert(locationInWindow, from: nil) ?? locationInWindow) === self
+    }
+    override func mouseExited(with event: NSEvent) { onHover?(nil, false) }
+    override func mouseDown(with event: NSEvent) {
+        window?.makeFirstResponder(self); last = convert(event.locationInWindow, from: nil); dragged = false
+        onHover?(nil, false)
+    }
     override func mouseDragged(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
         if let last { onPan?(GraphPoint(x: point.x - last.x, y: point.y - last.y)); dragged = true }

@@ -164,5 +164,6 @@ private func atlasPublication() throws -> ArchitecturePublication {
     let badge = try #require(result.badges[coreNode])
     #expect(badge.changedFiles == 2 && badge.overlappingFiles == 1 && badge.overlapSessions == ["s1", "s2"],
             "a read of a file another session changed is no overlap")
-    #expect(result.outside.overlappingFiles == 0)
+    #expect(badge.overlapPaths == [shared], "the shared file is named")
+    #expect(result.outside.overlappingFiles == 0 && result.outside.overlapPaths.isEmpty)
 }

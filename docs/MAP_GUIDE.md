@@ -26,6 +26,12 @@ values (for `.env` files it reads the names only).
   and press Return. Back (⌘[), the Back button or the breadcrumbs return to
   the previous view.
 - **Moving around:** drag anywhere to pan. + and − zoom, and F fits the view.
+- **Hovering:** point at a system and its connections light up, with the
+  systems at their other ends outlined; its other connections fade. Rest on a
+  connection and a card names its two ends, what kind it is (proven in code,
+  from configuration, or a dependency), the connections it stands for and
+  where its evidence is; click it for the full details and source. Panning or
+  zooming clears the hover.
 - **Outline and Find:** the outline beside the map lists every system and
   connection in the current view, and works with the keyboard and VoiceOver.
   Find (⌘F) searches systems and connections across projects.
@@ -43,8 +49,12 @@ values (for `.env` files it reads the names only).
   its file is outside the current view. When several agents work in one
   system, each keeps its own capsule, side by side along its top edge in
   agent-number order. In a crowded system the capsules get narrower: first
-  the file name goes, then the name (it stays in the tooltip), leaving the
-  agent's colored dot.
+  the file name goes, then the name (it stays in the agent's card), leaving
+  the agent's colored dot.
+  - **Rest on a token** to see the agent's card: its name and state, its task,
+    what it last did and how long ago, how many files it changed and which
+    files another agent changed too, with Open Task and Show Changes. The card
+    stays while the pointer is on it.
   - A system lights up briefly, in the agent's color, when an agent reads,
     searches or edits a file in it; its badge shows the agents with work
     there and counts files read (an eye) or edited (a pencil). Only activity
@@ -60,8 +70,9 @@ values (for `.env` files it reads the names only).
     A removed task's number goes to the next new one.
   - **Shared files:** when two agents change the same file, both Changes
     lists say so by name, the merge check names them, and the system's badge
-    shows their two colors overlapping. That's a possible conflict, not a
-    confirmed one: merge one task, then check the other.
+    shows their two colors overlapping; its tooltip names the shared files.
+    That's a possible conflict, not a confirmed one: merge one task, then
+    check the other.
 
 ## What the map understands
 

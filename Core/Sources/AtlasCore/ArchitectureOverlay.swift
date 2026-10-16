@@ -109,6 +109,8 @@ public struct ArchitectureNodeBadge: Equatable, Sendable {
     public var overlappingFiles = 0
     /// The sessions changing those files, in ID order.
     public var overlapSessions: [String] = []
+    /// Those files' paths, in byte order.
+    public var overlapPaths: [[UInt8]] = []
     /// Sessions whose requested context is this node, in ID order.
     public var requestedBy: [String] = []
     public var attention = false
@@ -222,6 +224,7 @@ public struct ArchitectureOverlay: Equatable, Sendable {
             let shared = Array((sharedBy[n] ?? [:]).values)
             badge.overlappingFiles = shared.count
             badge.overlapSessions = shared.reduce(into: Set<String>()) { $0.formUnion($1) }.sorted(by: SceneOrder.precedes)
+            badge.overlapPaths = (sharedBy[n] ?? [:]).keys.sorted { $0.lexicographicallyPrecedes($1) }
             if let n {
                 badge.requestedBy = (requested[n] ?? []).sorted(by: SceneOrder.precedes)
                 badge.attention = attention.contains(n)

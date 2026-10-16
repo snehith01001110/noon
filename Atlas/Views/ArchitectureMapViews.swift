@@ -43,6 +43,8 @@ struct ArchitectureCardView: View {
     let projectID: String
     let scale: Double
     let selected: Bool
+    /// Under the pointer, or at the other end of a connection of the system under it.
+    var related = false
     /// Agent activity on this system (SM09); drawn over the card, never resizing it.
     var badge: ArchitectureNodeBadge? = nil
     /// The color of the agent whose touch lights the card.
@@ -100,7 +102,8 @@ struct ArchitectureCardView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
         .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale)
-            .stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: (selected ? 2 : 1) * scale, dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
+            .stroke(selected ? AtlasTheme.blue : related ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line,
+                    style: StrokeStyle(lineWidth: (selected ? 2 : related ? 1.5 : 1) * scale, dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
         .overlay {
             if touched {
                 RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale).stroke(touchColor, lineWidth: 2.5 * scale)
@@ -193,7 +196,8 @@ struct ArchitectureAgentBadge: View {
         if !badge.requestedBy.isEmpty { parts.append("requested by \(badge.requestedBy.count) \(badge.requestedBy.count == 1 ? "task" : "tasks")") }
         if badge.overlappingFiles > 0 {
             let who = badge.overlapSessions.count == 2 ? "both" : "more than one of"
-            parts.append("\(badge.overlappingFiles) \(badge.overlappingFiles == 1 ? "file" : "files") changed by \(who) \(store.agentNames(badge.overlapSessions)): their branches may conflict when merged")
+            parts.append("\(badge.overlappingFiles) \(badge.overlappingFiles == 1 ? "file" : "files") changed by \(who) \(store.agentNames(badge.overlapSessions))"
+                         + " (\(ArchitectureHoverText.fileNames(badge.overlapPaths))): their branches may conflict when merged")
         }
         let sessions = badge.sessions
         return parts.joined(separator: ", ") + (sessions.isEmpty ? "" : " · \(store.agentNames(sessions))")
@@ -205,6 +209,8 @@ struct ArchitecturePortView: View {
     let port: ArchitectureBoundaryPort
     let scale: Double
     let selected: Bool
+    /// Under the pointer, or at the other end of a connection of the system under it.
+    var related = false
     let select: () -> Void
     let pan: (GraphPoint) -> Void
     @State private var dragged = CGSize.zero
@@ -215,7 +221,8 @@ struct ArchitecturePortView: View {
                 .font(.system(size: 12 * scale)).lineLimit(1).truncationMode(.middle).padding(.horizontal, 8 * scale)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 8 * scale))
-                .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: scale, dash: [4 * scale, 3 * scale])))
+                .overlay(RoundedRectangle(cornerRadius: 8 * scale).stroke(selected ? AtlasTheme.blue : related ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line,
+                                                                          style: StrokeStyle(lineWidth: (related && !selected ? 1.5 : 1) * scale, dash: [4 * scale, 3 * scale])))
         }.buttonStyle(.plain).accessibilityLabel("Outside system \(port.title)").help("\(port.title), outside this view. Select for details.")
             .simultaneousGesture(DragGesture(minimumDistance: 3, coordinateSpace: .named("atlasGraphCanvas"))
                 .onChanged { value in
@@ -223,6 +230,54 @@ struct ArchitecturePortView: View {
                     dragged = value.translation
                 }
                 .onEnded { _ in dragged = .zero })
+    }
+}
+
+/// The frame of the map's hover cards: a raised panel of a fixed width.
+struct MapHoverCardChrome: ViewModifier {
+    let width: CGFloat
+    func body(content: Content) -> some View {
+        content.padding(10).frame(width: width, alignment: .leading)
+            .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 9))
+            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
+            .shadow(color: .black.opacity(0.35), radius: 10, y: 4)
+    }
+}
+
+/// The connection under the pointer: its ends, what it is, what it stands for and
+/// where its evidence is. Display only; clicking the connection opens the inspector.
+struct MapEdgeHoverCard: View {
+    static let width: CGFloat = 300
+    let summary: ArchitectureEdgeHoverSummary
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(summary.title).font(.system(size: 13, weight: .semibold)).lineLimit(2)
+            Text(([summary.text] + summary.conditions).joined(separator: " · ")).font(.system(size: 12)).lineLimit(2)
+            Text("\(summary.kind). \(summary.meaning)").font(.caption).foregroundStyle(AtlasTheme.muted)
+            if !summary.members.isEmpty {
+                Divider()
+                Text("\(summary.memberCount) connections").font(.caption.weight(.semibold))
+                ForEach(Array(summary.members.enumerated()), id: \.offset) { _, member in
+                    Text(member).font(.caption).lineLimit(1).truncationMode(.middle)
+                }
+                if summary.memberCount > summary.members.count {
+                    Text("\(summary.memberCount - summary.members.count) more").font(.caption).foregroundStyle(AtlasTheme.muted)
+                }
+            }
+            if summary.evidenceCount > 0 {
+                Divider()
+                Text("Evidence (\(summary.evidenceCount))").font(.caption.weight(.semibold))
+                ForEach(Array(summary.evidence.enumerated()), id: \.offset) { _, location in
+                    Text(location).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.head)
+                }
+                if summary.evidenceCount > summary.evidence.count {
+                    Text("\(summary.evidenceCount - summary.evidence.count) more").font(.caption).foregroundStyle(AtlasTheme.muted)
+                }
+            }
+            Text("Click for details and source").font(.caption2).foregroundStyle(AtlasTheme.muted).padding(.top, 2)
+        }
+        .modifier(MapHoverCardChrome(width: Self.width))
+        .accessibilityHidden(true)
     }
 }
 
