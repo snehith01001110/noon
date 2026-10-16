@@ -26,6 +26,20 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, a new task's terminal says it is starting: integrated.**
+  - **The user's report:** right after sending a task, the terminal was a blank
+    box that looked hung.
+  - **What changed:** a centered spinner notice ("Starting Claude Code…", or
+    "Setting up the workspace…" while preparing) covers the terminal until the
+    agent prints its first visible text. It never comes back over a cleared
+    screen, never shows for an ended or stopping task, and lets clicks and
+    typing through. The status pill's wording is unchanged (documented).
+  - **Model check:** Sonnet 5.5 / high, the user's selection; no tag.
+  - **Checks:** Terminal 30 (2 new); the Debug build. One fresh light review:
+    PASS; two minor notes applied (not while stopping; NUL cells aren't text).
+  - **Not covered:** a slow runtime can show the notice briefly on an
+    already-running task whose first output page hasn't arrived.
+  - **User-owned (pending):** seeing it on screen.
 - **October 16 iso-code dependency plan — delivered; IS1 is the next
   backlog task.** The user asked whether the copied iso-code can leave the
   repo. Finding: the copy is ahead of the ISO repo by about 2,300 lines of
