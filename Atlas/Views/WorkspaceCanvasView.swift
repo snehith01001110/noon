@@ -47,11 +47,17 @@ struct WorkspaceCanvasView: View {
 
     private var map: ArchitectureMapController { store.architectureMap }
     private var scope: CanvasScope { store.workspace.state.canvasScope }
-    /// What the canvas draws: the stored viewport, or the camera's way to it.
+    /// Where the camera is now: the stored viewport, or the camera's way to it.
     private var viewport: WorkspaceViewport {
-        let stored = store.workspace.state.viewportByScope[scope] ?? WorkspaceViewport()
-        guard let camera, camera.scope == scope else { return stored }
-        return camera.from.interpolated(to: camera.to, fraction: camera.eased(at: Date()), viewSize: GraphSize(width: size.width, height: size.height))
+        guard let camera = activeCamera else { return layoutViewport }
+        return camera.viewport(at: Date(), viewSize: GraphSize(width: size.width, height: size.height))
+    }
+    /// The camera move of this scope, if one is being drawn.
+    private var activeCamera: CameraMove? { camera?.scope == scope ? camera : nil }
+    /// What cards, tokens and headers are laid out for: the camera's end, so a move
+    /// lays them out once and each frame only transforms them (`CameraTransform`).
+    private var layoutViewport: WorkspaceViewport {
+        activeCamera?.to ?? store.workspace.state.viewportByScope[scope] ?? WorkspaceViewport()
     }
     private var mapSessions: [SessionRecord] {
         store.liveSessions.filter { !$0.isArchived && ($0.state.isActive || $0.attention || $0.id == store.selectedLiveSessionID) }
@@ -227,6 +233,16 @@ struct WorkspaceCanvasView: View {
                 : t < 0.5 ? 12 * t * t : 12 * (1 - t) * (1 - t)
             return slope * log(to.scale / from.scale) / duration
         }
+        /// Where the camera is at `date`.
+        func viewport(at date: Date, viewSize: GraphSize) -> WorkspaceViewport {
+            from.interpolated(to: to, fraction: eased(at: date), viewSize: viewSize)
+        }
+        /// Maps a view laid out for `to` to where the camera is at `date`.
+        func transform(at date: Date, viewSize: GraphSize) -> CGAffineTransform {
+            let now = viewport(at: date, viewSize: viewSize).normalized, end = to.normalized
+            let k = now.scale / end.scale
+            return CGAffineTransform(a: k, b: 0, c: 0, d: k, tx: (end.x - now.x) * now.scale, ty: (end.y - now.y) * now.scale)
+        }
     }
     /// The box a navigation starts from: opening, the card that becomes the next scene's
     /// group; going back, the group that becomes a card of the scene above.
@@ -292,7 +308,7 @@ struct WorkspaceCanvasView: View {
     /// The hover while the camera is where it was found, and no agent's token or card
     /// has the pointer.
     private var activeHover: MapHover? {
-        guard let hover, hover.viewport == viewport, hoveredToken == nil, !agentCardHovered else { return nil }
+        guard activeCamera == nil, let hover, hover.viewport == viewport, hoveredToken == nil, !agentCardHovered else { return nil }
         return hover
     }
     private var hoverHighlight: (projectID: String, highlight: ArchitectureHoverHighlight)? {
@@ -316,18 +332,26 @@ struct WorkspaceCanvasView: View {
     }
 
     private var canvas: some View {
-        // Redrawn every frame only while the camera moves.
-        TimelineView(.animation(paused: camera == nil)) { _ in
         GeometryReader { geometry in
             let blocks = self.blocks
             let overlays = self.overlays(blocks)
             let agents = self.agentTokens(blocks, overlays)
-            let world = viewport.visibleWorldBounds(viewSize: GraphSize(width: geometry.size.width, height: geometry.size.height))
+            // A camera move is laid out once, for its end (`layout`); each frame only
+            // transforms that layer and redraws the connections.
+            let camera = self.activeCamera, layout = self.layoutViewport
+            let viewSize = GraphSize(width: geometry.size.width, height: geometry.size.height)
+            // What any frame of the move shows: the views at its start and end hold the
+            // ones between (the center moves linearly and the scale geometrically).
+            let world = camera.map { $0.from.visibleWorldBounds(viewSize: viewSize).union($0.to.visibleWorldBounds(viewSize: viewSize)) }
+                ?? layout.visibleWorldBounds(viewSize: viewSize)
             let highlight = self.hoverHighlight
             ZStack(alignment: .topLeading) {
-                Canvas { context, _ in
-                    for block in blocks {
-                        drawBlock(block, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil, in: &context)
+                TimelineView(.animation(paused: camera == nil)) { timeline in
+                    let now = camera?.viewport(at: timeline.date, viewSize: viewSize) ?? layout
+                    Canvas { context, _ in
+                        for block in blocks {
+                            drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil, in: &context)
+                        }
                     }
                 }.allowsHitTesting(false).accessibilityHidden(true)
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
@@ -343,13 +367,14 @@ struct WorkspaceCanvasView: View {
                                    focusRequest: store.mapKeyFocusRequest)
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }
+                ZStack(alignment: .topLeading) {
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
                         ForEach(laidOut.scene.cards, id: \.nodeID) { card in
                             if let frame = laidOut.frames[card.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
-                                    ArchitectureCardView(card: card, projectID: block.projectID, scale: viewport.scale,
+                                    ArchitectureCardView(card: card, projectID: block.projectID, scale: layout.scale,
                                                          selected: selectedEntity.map { $0.project == block.projectID && $0.entity == card.entityID } ?? false,
                                                          related: highlight.map { $0.projectID == block.projectID && $0.highlight.lights(card.nodeID) } ?? false,
                                                          badge: overlays[block.projectID]?.badges[card.nodeID],
@@ -357,8 +382,8 @@ struct WorkspaceCanvasView: View {
                                                             .flatMap { store.agent($0) }.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent,
                                                          enter: { enter(block.projectID, card.entityID) },
                                                          pan: { delta in setViewport(viewport.panned(by: delta)) })
-                                        .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale)
-                                        .offset(x: viewport.viewPoint(from: rect.origin).x, y: viewport.viewPoint(from: rect.origin).y)
+                                        .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale)
+                                        .offset(x: layout.viewPoint(from: rect.origin).x, y: layout.viewPoint(from: rect.origin).y)
                                 }
                             }
                         }
@@ -366,40 +391,16 @@ struct WorkspaceCanvasView: View {
                             if let frame = laidOut.frames[port.nodeID] {
                                 let rect = block.world(frame)
                                 if rect.intersects(world) {
-                                    ArchitecturePortView(port: port, scale: viewport.scale, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false,
+                                    ArchitecturePortView(port: port, scale: layout.scale, selected: selectedEntity.map { $0.project == block.projectID && $0.entity == port.entityID } ?? false,
                                                          related: highlight.map { $0.projectID == block.projectID && $0.highlight.lights(port.nodeID) } ?? false) {
                                         store.workspace.select(.entity(projectID: block.projectID, entityID: port.entityID))
                                         store.mapKeyFocusRequest += 1
                                     } pan: { delta in setViewport(viewport.panned(by: delta)) }
-                                    .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale)
-                                    .offset(x: viewport.viewPoint(from: rect.origin).x, y: viewport.viewPoint(from: rect.origin).y)
+                                    .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale)
+                                    .offset(x: layout.viewPoint(from: rect.origin).x, y: layout.viewPoint(from: rect.origin).y)
                                 }
                             }
                         }
-                    }
-                    let origin = viewport.viewPoint(from: block.frame.origin)
-                    // The title sits at the top of the project's panel, just above its scene. When
-                    // the panel's top is too short for it (zoomed out), it sits just above the
-                    // panel's edge, in the space between projects, so no line runs through it
-                    // and it never covers the first row of cards.
-                    let sceneTop = origin.y + ArchitectureMapPacking.header * viewport.scale
-                    let headerBottom = viewport.scale >= 0.75 ? sceneTop : origin.y - 10 * viewport.scale
-                    if origin.x < geometry.size.width, headerBottom - 60 < geometry.size.height,
-                       origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, headerBottom > 0 {
-                        // Keep project navigation and coverage visible within the canvas.
-                        let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
-                        ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed,
-                                              // Between projects there is room for the status line only from about 0.4×.
-                                              showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
-                                              compact: viewport.scale < 0.75,
-                                              showCoverage: { coverageProjectID = block.projectID },
-                                              fitScene: { navigated() }, goBack: { back(block.projectID) })
-                            .frame(width: headerWidth, alignment: .leading)
-                            .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
-                                ArchitectureCoverageView(projectID: block.projectID)
-                            }
-                            .frame(width: headerWidth, height: 160, alignment: .bottomLeading)
-                            .offset(x: max(8, origin.x), y: headerBottom - 160)
                     }
                 }
                 ForEach(blocks, id: \.projectID) { block in
@@ -407,14 +408,14 @@ struct WorkspaceCanvasView: View {
                     if let laidOut = block.laidOut, let group = laidOut.scene.group, let frame = laidOut.frames[group.nodeID],
                        let badge = overlays[block.projectID]?.badges[group.nodeID], !badge.isEmpty {
                         let rect = block.world(frame)
-                        let point = viewport.viewPoint(from: GraphPoint(x: rect.maxX, y: rect.minY))
+                        let point = layout.viewPoint(from: GraphPoint(x: rect.maxX, y: rect.minY))
                         ArchitectureAgentBadge(badge: badge).fixedSize()
                             .offset(x: point.x - 120, y: point.y + 6).frame(width: 120, alignment: .trailing)
                     }
                 }
                 ForEach(trails.keys.sorted(), id: \.self) { id in
                     if let trail = trails[id] {
-                        let from = viewport.viewPoint(from: trail.from), to = viewport.viewPoint(from: trail.to)
+                        let from = layout.viewPoint(from: trail.from), to = layout.viewPoint(from: trail.to)
                         Path { path in path.move(to: CGPoint(x: from.x, y: from.y)); path.addLine(to: CGPoint(x: to.x, y: to.y)) }
                             .stroke(trail.slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted,
                                     style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
@@ -422,21 +423,43 @@ struct WorkspaceCanvasView: View {
                     }
                 }
                 ForEach(agents.tokens) { token in
-                    let rect = token.placed.rect, origin = viewport.viewPoint(from: rect.origin)
+                    let rect = token.placed.rect, origin = layout.viewPoint(from: rect.origin)
                     AgentTokenView(session: token.session, identity: store.agent(token.session.id), width: rect.size.width,
                                    touch: token.presence?.touch,
-                                   live: token.presence?.live ?? false, place: token.place, scale: viewport.scale,
+                                   live: token.presence?.live ?? false, place: token.place, scale: layout.scale,
                                    selected: token.session.id == store.selectedLiveSessionID,
                                    open: { openTask(token.session) },
                                    showChanges: { showChanges(token.session) },
                                    rename: { store.agentRenameRequest = token.session.id },
                                    hover: { inside in tokenHovered(token.session.id, inside) },
                                    pan: { delta in setViewport(viewport.panned(by: delta)) })
-                        .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale, alignment: .leading)
+                        .frame(width: rect.size.width * layout.scale, height: rect.size.height * layout.scale, alignment: .leading)
                         .offset(x: origin.x, y: origin.y)
                         // A live move springs; pans and zooms (the same world rect) don't, and a
                         // new scene is a new token (its ID includes the scene).
                         .animation(token.presence?.live == true ? .spring(duration: 0.35) : nil, value: rect)
+                }
+                }
+                .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+                .modifier(CameraTransform(camera: camera, viewSize: viewSize))
+                // Headers keep their size: a camera move only carries them along.
+                ForEach(blocks, id: \.projectID) { block in
+                    let placement = headerPlacement(block, layout, in: geometry.size)
+                    if placement.onCanvas || camera.map({ headerPlacement(block, $0.from, in: geometry.size).onCanvas }) == true {
+                        ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed,
+                                              // Between projects there is room for the status line only from about 0.4×.
+                                              showsStatus: blocks.count == 1 || layout.scale >= 0.4,
+                                              compact: layout.scale < 0.75,
+                                              showCoverage: { coverageProjectID = block.projectID },
+                                              fitScene: { navigated() }, goBack: { back(block.projectID) })
+                            .frame(width: placement.width, alignment: .leading)
+                            .popover(isPresented: Binding(get: { coverageProjectID == block.projectID }, set: { if !$0 { coverageProjectID = nil } })) {
+                                ArchitectureCoverageView(projectID: block.projectID)
+                            }
+                            .frame(width: placement.width, height: 160, alignment: .bottomLeading)
+                            .offset(x: placement.x, y: placement.bottom - 160)
+                            .modifier(CameraTransform(camera: camera, viewSize: viewSize, anchor: CGPoint(x: placement.x, y: placement.bottom)))
+                    }
                 }
                 // Hover cards, above everything they describe. A connection's card is display
                 // only; an agent's has buttons and stays while the pointer is on it.
@@ -446,8 +469,9 @@ struct WorkspaceCanvasView: View {
                                                     width: MapEdgeHoverCard.width, canvas: geometry.size))
                         .allowsHitTesting(false)
                 }
-                if let id = agentCard, let token = agents.tokens.first(where: { $0.session.id == id }) {
-                    let rect = token.placed.rect, origin = viewport.viewPoint(from: rect.origin)
+                // A camera move closes it: it would stay behind while its token moves.
+                if camera == nil, let id = agentCard, let token = agents.tokens.first(where: { $0.session.id == id }) {
+                    let rect = token.placed.rect, origin = layout.viewPoint(from: rect.origin)
                     AgentHoverCard(session: token.session, touch: token.presence?.touch, place: token.place,
                                    open: { openTask(token.session) }, showChanges: { showChanges(token.session) })
                         .onHover { inside in agentCardHover(inside) }
@@ -456,8 +480,8 @@ struct WorkspaceCanvasView: View {
                             agentCardHovered = false
                             if agentCard == id { agentCard = nil }
                         }
-                        .modifier(MapHoverPlacement(anchor: CGRect(x: origin.x, y: origin.y, width: rect.size.width * viewport.scale,
-                                                                   height: rect.size.height * viewport.scale),
+                        .modifier(MapHoverPlacement(anchor: CGRect(x: origin.x, y: origin.y, width: rect.size.width * layout.scale,
+                                                                   height: rect.size.height * layout.scale),
                                                     width: AgentHoverCard.width, canvas: geometry.size))
                 }
                 if !store.runtimeReady {
@@ -566,10 +590,23 @@ struct WorkspaceCanvasView: View {
                 default: break
                 }
             }
-        }
         }.background(AtlasTheme.background)
             .overlay(alignment: .bottomTrailing) { canvasControls }
             .onDisappear { pendingFit?.cancel() }
+    }
+
+    /// Where a project's header sits for `viewport`, in view points. The title sits at the
+    /// top of the project's panel, just above its scene. When the panel's top is too short
+    /// for it (zoomed out), it sits just above the panel's edge, in the space between
+    /// projects, so no line runs through it and it never covers the first row of cards.
+    private func headerPlacement(_ block: ArchitectureMapBlock, _ viewport: WorkspaceViewport, in size: CGSize) -> (x: Double, bottom: Double, width: Double, onCanvas: Bool) {
+        let origin = viewport.viewPoint(from: block.frame.origin)
+        let sceneTop = origin.y + ArchitectureMapPacking.header * viewport.scale
+        let bottom = viewport.scale >= 0.75 ? sceneTop : origin.y - 10 * viewport.scale
+        let onCanvas = origin.x < size.width && bottom - 60 < size.height && origin.x + max(block.frame.size.width * viewport.scale, 360) > 0 && bottom > 0
+        // Keep project navigation and coverage visible within the canvas.
+        let width = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), size.width - max(8, origin.x) - 8))
+        return (max(8, origin.x), bottom, width, onCanvas)
     }
 
     /// Changes when any shown scene changes (a new layout, or navigation), so a canvas
@@ -580,7 +617,7 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Drawing
 
-    private func drawBlock(_ block: ArchitectureMapBlock, highlight: ArchitectureHoverHighlight?, in context: inout GraphicsContext) {
+    private func drawBlock(_ block: ArchitectureMapBlock, viewport: WorkspaceViewport, highlight: ArchitectureHoverHighlight?, in context: inout GraphicsContext) {
         let frame = block.frame
         let topLeft = viewport.viewPoint(from: GraphPoint(x: frame.minX - 16, y: frame.minY - 8))
         let rect = CGRect(x: topLeft.x, y: topLeft.y, width: (frame.size.width + 32) * viewport.scale, height: (frame.size.height + 24) * viewport.scale)
@@ -680,6 +717,11 @@ struct WorkspaceCanvasView: View {
     /// the pointer, not under a token, card or control.
     private func hovered(_ point: GraphPoint?, frontmost: Bool, blocks: [ArchitectureMapBlock]) {
         if let point { pointer.point = point }
+        // A camera move ends any hover; looking for one at each step would redraw the map.
+        guard activeCamera == nil else {
+            if hover != nil { hover = nil; showEdgeCard(for: nil) }
+            return
+        }
         var next: MapHover?
         if let point, let found = map.hit(viewport.worldPoint(from: point), in: blocks, tolerance: 6 / max(viewport.scale, 0.01)) {
             switch found.hit {
@@ -917,7 +959,7 @@ struct WorkspaceCanvasView: View {
                 .accessibilityLabel(showOutline ? "Hide outline" : "Show outline")
             Divider().frame(height: 16)
             Button { zoom(1 / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom out").accessibilityLabel("Zoom out")
-            Text("\(Int(viewport.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 43)
+            Text("\(Int(layoutViewport.scale * 100))%").font(.system(size: 11, design: .monospaced)).frame(width: 43)
             Button { zoom(1.25) } label: { Image(systemName: "plus.magnifyingglass") }.buttonStyle(AtlasIconButtonStyle()).help("Zoom in").accessibilityLabel("Zoom in")
             Divider().frame(height: 16)
             Button("Fit") { fit() }.frame(minWidth: 32, minHeight: 30).help("Fit the map (F with canvas focus)")
@@ -969,6 +1011,27 @@ struct WorkspaceCanvasView: View {
             // Navigation glides to the new scene; first appearance and new content jump.
             applyFit(animated: fitPending)
             fitPending = false
+        }
+    }
+}
+
+/// Shows content laid out for the end of a camera move where the camera is now, each
+/// frame, without laying it out again: scaled and moved, or, with `anchor` (a point of
+/// content that keeps its size, like a project's header), only moved along with it.
+private struct CameraTransform: ViewModifier {
+    let camera: WorkspaceCanvasView.CameraMove?
+    let viewSize: GraphSize
+    var anchor: CGPoint?
+    func body(content: Content) -> some View {
+        // Always the same view, so starting and ending a move keeps the content's state.
+        TimelineView(.animation(paused: camera == nil)) { timeline in
+            let transform = camera?.transform(at: timeline.date, viewSize: viewSize) ?? .identity
+            if let anchor {
+                let moved = anchor.applying(transform)
+                content.offset(x: moved.x - anchor.x, y: moved.y - anchor.y)
+            } else {
+                content.transformEffect(transform)
+            }
         }
     }
 }
