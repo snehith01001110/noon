@@ -261,9 +261,15 @@ impl Server {
                         );
                     }
                 }
+                let repository = crate::repository_identity::load_record(&self.db.0, id).ok();
                 self.db.remove_project(id)?;
                 self.graph_index.remove(id);
                 self.architecture.remove(id);
+                // With no Atlas workspace left in the repository, Atlas's own
+                // folder and lock leave its .git too (CL3). Best effort.
+                if let Some(repository) = repository {
+                    let _ = crate::workspace_cleanup_journal::forget_repository(&repository, None);
+                }
                 Ok(json!({}))
             }
             "project.graph.configuration" => {

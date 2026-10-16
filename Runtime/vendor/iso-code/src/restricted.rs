@@ -1341,6 +1341,108 @@ pub fn forget_cleaned(
     Ok(true)
 }
 
+/// When no workspace of any Atlas is registered in a repository any more,
+/// remove its `atlas-iso` state folder (CL3). Caller holds the repository's
+/// common operation lock and validates it in `validate`. The folder goes only
+/// if its state lists no active or stale worktree and no port lease, and it
+/// holds nothing but `state.json` and `state.lock`; otherwise it is kept and
+/// false is returned. Unreadable or future state is kept.
+pub fn remove_empty_home(
+    common: &DirectoryIdentity,
+    validate: impl Fn() -> Result<(), WorktreeError>,
+) -> Result<bool, WorktreeError> {
+    common.validate()?;
+    let parent = open_directory(&common.path)?;
+    let home_path = common.path.join("atlas-iso");
+    match fs::symlink_metadata(&home_path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error.into()),
+        Ok(meta) if !meta.is_dir() => return Ok(false),
+        Ok(_) => {}
+    }
+    let home = DirectoryIdentity::capture(&home_path)?;
+    let directory = open_directory(&home_path)?;
+    let lock = crate::lock::StateLock::acquire_present_checked(
+        &home_path.join("state.lock"),
+        2000,
+        || {
+            validate()?;
+            home.validate()
+        },
+    )?;
+    let names = || -> Result<Vec<String>, WorktreeError> {
+        let mut names = Vec::new();
+        for entry in fs::read_dir(&home_path)? {
+            names.push(entry?.file_name().to_string_lossy().into_owned());
+            if names.len() > 8 {
+                break;
+            }
+        }
+        names.sort();
+        Ok(names)
+    };
+    if names()? != ["state.json", "state.lock"] {
+        return Ok(false);
+    }
+    let fd = unsafe {
+        libc::openat(
+            directory.as_raw_fd(),
+            name("state.json").as_ptr(),
+            libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let file = unsafe { File::from_raw_fd(fd) };
+    let meta = file.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 || meta.len() > STATE_LIMIT as u64 {
+        return Ok(false);
+    }
+    let mut bytes = Vec::new();
+    file.take((STATE_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
+    let Ok(state) = serde_json::from_slice::<serde_json::Value>(&bytes) else {
+        return Ok(false);
+    };
+    let empty = |key: &str| match state.get(key) {
+        None | Some(serde_json::Value::Null) => true,
+        Some(serde_json::Value::Object(map)) => map.is_empty(),
+        Some(serde_json::Value::Array(list)) => list.is_empty(),
+        Some(_) => false,
+    };
+    let version = state
+        .get("schema_version")
+        .or_else(|| state.get("version"))
+        .and_then(serde_json::Value::as_u64);
+    if !matches!(version, Some(1 | 2))
+        || !empty("active_worktrees")
+        || !empty("worktrees")
+        || !empty("stale_worktrees")
+        || !empty("port_leases")
+    {
+        return Ok(false);
+    }
+    validate()?;
+    lock.validate_held()?;
+    home.validate()?;
+    if names()? != ["state.json", "state.lock"] {
+        return Ok(false);
+    }
+    for leaf in ["state.json", "state.lock"] {
+        if unsafe { libc::unlinkat(directory.as_raw_fd(), name(leaf).as_ptr(), 0) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    drop(lock);
+    if unsafe { libc::unlinkat(parent.as_raw_fd(), name("atlas-iso").as_ptr(), libc::AT_REMOVEDIR) }
+        != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    parent.sync_all()?;
+    Ok(true)
+}
+
 /// Explicit legacy adoption only: add the absent owner to an exactly matched
 /// retained Locked entry. Caller holds the common lock and durable frozen
 /// adoption intent/proof. Never replace an owner or change lifecycle/baseline.

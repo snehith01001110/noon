@@ -76,3 +76,10 @@ already gone, so an interrupted forget can be repeated explicitly; a changed
 entry or state is refused and retained, and no other entry is touched. It
 never sweeps, unlocks Git, removes files or initializes state. See
 `docs/CLEANUP_PLAN.md` and `docs/PROTOCOL.md` (full-trace cleanup).
+
+CL3 (October 16, 2026) adds `remove_empty_home`: with the repository's common
+operation lock held, remove `atlas-iso` only when its state lists no active or
+stale worktree and no port lease and the folder holds nothing but
+`state.json` and `state.lock`. Anything else keeps the folder. Atlas then
+removes `atlas-operation.lock`; waiters fail the lock's post-flock identity
+check instead of sharing an unlinked inode, and a later Atlas recreates both.

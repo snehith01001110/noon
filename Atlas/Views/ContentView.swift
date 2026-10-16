@@ -109,7 +109,7 @@ struct ContentView: View {
                 Button("Cancel", role: .cancel) { }
             }
         } message: { project in
-            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Atlas? Source files and agent workspaces will stay on disk.")
+            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Atlas? Source files stay on disk. If finished tasks’ work is merged, Atlas then offers to clean up their workspaces.")
         }
         .alert("Rename Agent", isPresented: Binding(get: { store.agentRenameRequest != nil }, set: { if !$0 { store.agentRenameRequest = nil } })) {
             TextField(renameDefault, text: $agentRenameText)

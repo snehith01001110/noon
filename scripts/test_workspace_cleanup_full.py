@@ -120,6 +120,34 @@ class FullCleanupTests(unittest.TestCase):
         began=time.monotonic();answer=self.call_commit(r);elapsed=time.monotonic()-began
         self.assertEqual(answer['kind'],'removed');self.assertFalse(p.exists());self.assertLess(elapsed,30)
 
+    def bookkeeping(self):
+        return [p.name for p in (self.repo/'.git').iterdir() if p.name.startswith('atlas-')]
+
+    def test_removing_a_project_with_every_workspace_cleaned_takes_atlas_out_of_its_git(self):
+        s=self.ended();_,r=self.request_for(s);self.assertEqual(self.call_commit(r)['kind'],'removed')
+        self.assertEqual(sorted(self.bookkeeping()),['atlas-iso','atlas-operation.lock'])
+        self.client.call('project.remove',{'id':self.project})
+        self.assertEqual(self.bookkeeping(),[])
+        self.assertEqual(self.git('worktree','list','--porcelain').count('worktree '),1)
+        self.assertEqual(self.git('branch','--list','atlas/*'),'')
+        self.assertEqual((self.repo/'README.md').read_text(),'fixture\n')
+        # Re-adding the project starts tasks as before; Atlas recreates its folder.
+        self.project=self.client.call('project.add',{'path':str(self.repo)})['id']
+        again=self.ended();self.assertTrue(Path(again['workspace'],'README.md').exists())
+        self.assertEqual(sorted(self.bookkeeping()),['atlas-iso','atlas-operation.lock'])
+
+    def test_a_removed_projects_last_cleanup_takes_atlas_out_and_a_kept_workspace_keeps_it(self):
+        first=self.ended();second=self.ended();kept=self.ended();(Path(kept['workspace'])/'notes.md').write_text('unsaved')
+        _,r1=self.request_for(first);_,r2=self.request_for(second)
+        self.client.call('project.remove',{'id':self.project})
+        self.assertEqual(sorted(self.bookkeeping()),['atlas-iso','atlas-operation.lock'])
+        self.assertEqual(self.call_commit(r1)['kind'],'removed');self.assertEqual(self.call_commit(r2)['kind'],'removed')
+        self.assertEqual(sorted(self.bookkeeping()),['atlas-iso','atlas-operation.lock'])
+        self.assertTrue((Path(kept['workspace'])/'notes.md').exists())
+        (Path(kept['workspace'])/'notes.md').unlink();_,r3=self.request_for(kept)
+        self.assertEqual(self.call_commit(r3)['kind'],'removed');self.assertEqual(self.bookkeeping(),[])
+        self.assertEqual(self.git('branch','--list','atlas/*'),'');self.git('fsck','--no-progress')
+
 if __name__=='__main__':
     suite=unittest.defaultTestLoader.loadTestsFromTestCase(FullCleanupTests)
     result=unittest.TextTestRunner(verbosity=2).run(suite)
