@@ -66,9 +66,19 @@ Fresh independent source review found one P2: displayed card frames could expand
 the canvas ZStack at high zoom, extending drawing/input beyond its pane. Repaired
 with explicit pane-sized frames for the stack and native input surface plus a
 rectangular SwiftUI hit-test shape. Review evidence preserves the original
-finding in `build/TextRendering/review.md`; repair confirmation pending.
+finding in `build/TextRendering/review.md`; independent repair confirmation
+**PASS**, no other concrete source regressions found. The reviewer also checked
+positive native font metrics across the supported tiny/fractional/high zoom
+range without claiming a SwiftUI visual pass.
 
 The unchanged Core/map checks are reusable after this view-only containment
 repair. The repaired source rebuilt successfully. The builds have only existing
 SwiftTerm vendor and Xcode bundle-creator warnings; no Atlas source warning was
-reported. Main integration pending.
+reported.
+
+Reviewed source and repair are integrated into local main at `761ac2b` and pushed
+to `origin/main` per the user's explicit request (push exit 0,
+`afead74..761ac2b main -> main`). This also advances the remote through the
+previously integrated local-main history. The final documentation checkpoint
+does not alter tested source. Visual acceptance remains with the user; rebuild
+from main to test. No app launch, production interruption or release publication.
