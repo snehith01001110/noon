@@ -26,20 +26,29 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
-- **October 16, name every agent sharing a map region: in progress.**
-  - **User request:** show both agents on the same region, replacing the
-    numbered circle shown in their screenshot.
-  - **Result/checks:** every agent has a named, individually actionable
-    capsule; crowded regions wrap labels rather than hiding agents. Keep
-    activity, movement, Locate and lifecycle behavior. Verify focused presence
-    tests, the map controller harness, a private Debug build and one fresh
-    independent source review before local integration.
-  - **Model check:** bounded release UI revision under the standing campaign
-    GPT-6.1 Sol / High override, not a new SM implementation ticket. Parent
-    model/effort remain unverified; fresh review requests Sol / High.
-  - **Next:** automated checks, fresh review and local main integration.
-    User visual acceptance remains pending.
-    [Handoff](AGENT_TOKEN_LABELS_HANDOFF.md).
+- **October 16, every agent sharing a map system keeps its own token: integrated.**
+  - **The user's report:** a second agent on the same system became a
+    numbered circle; they want both visible.
+  - **What changed:** every agent gets its own capsule in one row along the
+    system's top edge, in agent-number order, sharing its width. Below 180 pt
+    the file name goes, below 56 pt the name (tooltip and VoiceOver keep it),
+    leaving the colored dot; capsules are at least 24 pt, and an overfull row
+    extends evenly past the system's sides (about six or more agents on a
+    160 pt port). No numbered discs or `+N`. Written by an Atlas agent
+    (`003ac30`), finished in this session. [Handoff](AGENT_TOKEN_LABELS_HANDOFF.md).
+  - **Model check:** the agent's parent model was unverified; the repair is
+    Opus 5.5 (session metadata), effort not reported. No tag.
+  - **Checks:** focused presence tests 10 (including 1–8 agents on 160, 220
+    and 280 pt systems never rising above the edge line); the map controller
+    harness; the Debug build and codesign. Logs: `build/Capsules/`.
+  - **Review:** FAIL with 1 major (wrapped rows rose up to 195 pt and covered
+    the system above, edge labels or the project title), repaired by keeping
+    one row (`cfa4c52`); confirmation PASS (`build/Capsules/review.md`).
+  - **User-owned (pending):** seeing two to four agents on one system. Review
+    notes for that check: names truncate between about 56 and 85 pt next to a
+    state glyph; the approval and error glyphs hide below 56 pt (the Tasks
+    list and badges still show attention); capsules resize when an agent
+    joins or leaves.
 - **October 16, Codex map token activity: repaired and reviewed; integrated.**
   - **User report:** Codex's token neither moves nor glows during tasks;
     Claude Code's does. The running Codex tasks' read-only metadata showed
