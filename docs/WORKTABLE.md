@@ -65,7 +65,8 @@ Local `main` contains:
   `provenance/atlas.patch`), and SwiftTerm is built with `-O` even in Debug
   (full redraw 8.6 ms → 2.5 ms). Terminal 36/36, vendor check, Debug build;
   review found the bottom gap fill covering the incoming row, fixed, PASS
-  (`build/SmoothScroll/`). Visual check pending.
+  (`build/SmoothScroll/`). Pushed to `origin/main` (`015a23a`) at the
+  user's request. Visual check pending.
 
 **Documentation audit (October 16):** corrected stale ISO vendoring and test
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
