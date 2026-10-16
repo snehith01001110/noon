@@ -91,7 +91,9 @@ python3 scripts/measure_map_coverage.py --out build/AM1/baseline --fetch \
   commit is cloned locally at it; sources are never written.
 - `--only NAME` measures part of the manifest. `--publications DIR` measures
   publication bodies on disk instead, such as the checked-in fixtures.
-- `--gate N` exits 1 when a repository's whole-overview share is below N%.
+- `--gate N` exits 1 when a repository's whole-overview share is below N%, or
+  when one couldn't be measured. Git runs without optional locks, so a corpus
+  checkout's index is never refreshed.
 
 ## Testing beside a running Atlas
 

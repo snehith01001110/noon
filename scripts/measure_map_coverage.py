@@ -23,7 +23,8 @@ build/Corpus/repos (shallow, about 3 GB for the whole manifest).
 --publications measures publication bodies already on disk (`<name>.json`, with an
 optional `<name>.files` list) instead, for example the checked-in fixtures.
 
---gate N exits 1 when any measured repository's whole-overview percentage is below N.
+--gate N exits 1 when any selected repository's whole-overview percentage is below N,
+or when one couldn't be measured.
 
 Writes report.json and report.md to DIR, and keeps each publication body and file list
 under DIR/publications."""
@@ -45,8 +46,12 @@ PROFILE = {'id': 'everything', 'version': 1}
 
 
 def git(repo, *args):
-    return subprocess.run(['/usr/bin/git', '-C', str(repo), *args], check=True, capture_output=True,
-                          env={k: v for k, v in os.environ.items() if not k.startswith('GIT_')}).stdout
+    """Git without optional locks: `status` in a corpus checkout must never refresh
+    its index (another process may be committing there)."""
+    environment = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+    environment['GIT_OPTIONAL_LOCKS'] = '0'
+    return subprocess.run(['/usr/bin/git', '--no-optional-locks', '-C', str(repo), *args], check=True, capture_output=True,
+                          env=environment).stdout
 
 
 def fetch(entry):
@@ -71,7 +76,8 @@ def checkout(entry, corpus, temp):
     if source is None:
         return None, 'checkout missing'
     head = git(source, 'rev-parse', 'HEAD').decode().strip()
-    clean = not git(source, 'status', '--porcelain', '--untracked-files=no').strip()
+    # Untracked files count: the runtime reads those the repository doesn't ignore.
+    clean = not git(source, 'status', '--porcelain', '--untracked-files=normal').strip()
     if head == entry['commit'] and clean:
         return source, None
     clone = temp / 'clones' / entry['name']
@@ -156,6 +162,8 @@ def main():
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     kept = args.out / 'publications'
+    if args.publications and args.publications.resolve() == kept.resolve():
+        parser.error('--publications must not be the output folder\'s publications (it is rewritten)')
     shutil.rmtree(kept, ignore_errors=True)
     kept.mkdir()
     report = {'source': git(ROOT, 'rev-parse', '--short', 'HEAD').decode().strip(), 'repositories': []}
@@ -193,13 +201,14 @@ def main():
                 cache.mkdir(parents=True)
                 output.mkdir(parents=True)
                 run = measure.worker_run(repo, cache, output, profile=PROFILE, deadline_ms=600_000)
-                tier = run['tiers'].get('full') or run['tiers'].get('structure')
-                if run['exit'] != 0 or not tier or not tier.get('file'):
+                # The tier the app shows: the full map, else the structure map.
+                tier = next((run['tiers'][t] for t in ('full', 'structure') if (run['tiers'].get(t) or {}).get('file')), None)
+                if run['exit'] != 0 or not tier:
                     entry['skipped'] = f"analysis failed (exit {run['exit']})"
                     print(f"   {entry['skipped']}: {run.get('diagnostic', '')[-400:]}", flush=True)
                     continue
                 entry['tiers'] = {t: e['seconds'] for t, e in run['tiers'].items()}
-                entry['tier'] = 'full' if 'full' in run['tiers'] else 'structure'
+                entry['tier'] = 'full' if tier is run['tiers'].get('full') else 'structure'
                 (kept / f"{entry['name']}.json").write_bytes(body(Path(tier['file']).read_bytes()))
                 (kept / f"{entry['name']}.files").write_bytes(b''.join(p + b'\0' for p in files(repo)))
                 print(f"   {entry['tiers']}", flush=True)
@@ -218,9 +227,14 @@ def main():
     (args.out / 'report.md').write_text(markdown(report))
     print((args.out / 'report.md').read_text())
     if args.gate is not None:
+        # A repository that wasn't measured fails the gate: it can't be shown to pass.
+        skipped = [r['name'] for r in report['repositories'] if 'overview' not in r]
         below = [r['name'] for r in report['repositories'] if 'overview' in r and r['overview']['percent'] < args.gate]
+        if skipped:
+            print(f"Not measured, so the gate fails: {', '.join(skipped)}", file=sys.stderr)
         if below:
             print(f"Below the {args.gate:g}% gate: {', '.join(below)}", file=sys.stderr)
+        if skipped or below:
             return 1
     return 0
 
