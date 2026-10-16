@@ -21,6 +21,13 @@ private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString(
     #expect(other.touch(sessionID: "s2")?.path == Array("m.swift".utf8), "an unsafe ID never becomes a path")
 }
 
+@Test func stagingANewFileIsNotANewChange() {
+    var ledger = AgentChangeLedger()
+    ledger.observe(sessionID: "s1", fileIDs: ["untracked:" + id("New.swift")], now: 0)
+    let staged = ledger.observe(sessionID: "s1", fileIDs: [id("New.swift")], now: 10)
+    #expect(!staged && ledger.touch(sessionID: "s1") == nil, "the same path under its tracked ID")
+}
+
 @Test func aRevertedFileCountsAgainWhenItReturns() {
     var ledger = AgentChangeLedger()
     ledger.observe(sessionID: "s1", fileIDs: [id("a.swift")], now: 0)

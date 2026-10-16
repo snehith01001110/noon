@@ -18,6 +18,8 @@ struct WorkspaceCanvasView: View {
     /// Set by navigation: the next scene to arrive is fitted, even though navigating
     /// also changed the selection (which otherwise keeps the camera).
     @State private var fitPending = false
+    /// Lines from where agents were to where they went, fading out.
+    @State private var trails: [String: AgentTrail] = [:]
     @Binding var collapsed: Set<String>
 
     private var map: ArchitectureMapController { store.architectureMap }
@@ -67,39 +69,102 @@ struct WorkspaceCanvasView: View {
         return result
     }
 
-    /// Session cards: one per session, in a lane right of every project at the height
-    /// of its anchor (the system owning the task's requested context, else the
-    /// project), never overlapping the map or each other (SM09).
-    private struct AgentCardPlacement {
-        let id: String
-        let projectID: String
-        let sessionID: String
-        let rect: GraphRect
-        let anchor: GraphPoint
+    /// One agent token: the session, where it stands and what it last touched.
+    private struct AgentToken: Identifiable {
+        let session: SessionRecord
+        let placed: ArchitectureTokenPlacement.Placed
+        /// Set while the agent stands where its newest touch's file is.
+        let presence: ArchitecturePresence?
+        /// The system's title, or nil beside the project.
+        let place: String?
+        var id: String { session.id }
     }
-    private func agentCards(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> [AgentCardPlacement] {
-        guard let right = blocks.map(\.frame.maxX).max() else { return [] }
-        var cards: [String: (projectID: String, sessionID: String, anchor: GraphPoint)] = [:]
+    private struct AgentTokens {
+        var tokens: [AgentToken] = []
+        var overflow: [ArchitectureTokenPlacement.Overflow] = []
+        /// Each agent's host, and its token's leading point, for trails.
+        var spots: [String: AgentSpot] = [:]
+        var rects: [GraphRect] { tokens.map(\.placed.rect) + overflow.map(\.rect) }
+    }
+    struct AgentSpot: Equatable {
+        let host: String
+        let point: GraphPoint
+    }
+    /// Agents on the map (`ArchitectureTokenPlacement`): each stands on the drawn
+    /// system owning the file it last touched; before any activity, on its task's
+    /// selected system; otherwise in a column right of its project ("outside this
+    /// view").
+    private func agentTokens(_ blocks: [ArchitectureMapBlock], _ overlays: [String: ArchitectureOverlay]) -> AgentTokens {
+        var tokens = [ArchitectureTokenPlacement.Token](), hosts = [String: ArchitectureTokenPlacement.Host]()
+        var titles = [String: String](), presences = [String: ArchitecturePresence](), sessions = [String: SessionRecord]()
         for block in blocks {
-            for session in mapSessions where session.projectID == block.projectID {
-                var anchor = GraphPoint(x: block.frame.maxX, y: block.frame.minY + 22)
-                if let node = overlays[block.projectID]?.anchors[session.id], let frame = block.laidOut?.frames[node] {
-                    let world = block.world(frame)
-                    anchor = GraphPoint(x: world.maxX, y: world.minY + 22)
+            let shown = mapSessions.filter { $0.projectID == block.projectID }
+            guard !shown.isEmpty else { continue }
+            let parking = "\(block.projectID)|parking"
+            hosts[parking] = .init(rect: GraphRect(origin: GraphPoint(x: block.frame.maxX + 16, y: block.sceneOrigin.y), size: GraphSize(width: 0, height: 0)),
+                                   kind: .parking)
+            let overlay = overlays[block.projectID], laidOut = block.laidOut
+            func host(_ node: String?) -> String? {
+                guard let node, let laidOut, let frame = laidOut.frames[node] else { return nil }
+                let key = "\(block.projectID)|\(node)"
+                if hosts[key] == nil {
+                    hosts[key] = .init(rect: block.world(frame), kind: .system)
+                    titles[key] = laidOut.scene.cards.first { $0.nodeID == node }?.title
+                        ?? laidOut.scene.ports.first { $0.nodeID == node }?.title
+                        ?? laidOut.scene.group.flatMap { $0.nodeID == node ? $0.title : nil }
                 }
-                // The lane breaks ties by ID: cards sharing an anchor stack oldest first,
-                // so a new task never moves the cards already there.
-                let id = "\(block.projectID)|\(String(format: "%020lld", max(0, session.createdAt)))|\(session.id)"
-                cards[id] = (block.projectID, session.id, anchor)
+                return key
+            }
+            for session in shown {
+                sessions[session.id] = session
+                let slot = store.agent(session.id)?.slot ?? Int.max
+                let presence = overlay?.presence[session.id]
+                if let presence, let key = host(presence.node) {
+                    presences[session.id] = presence
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: key, at: presence.touch.at))
+                } else if presence == nil, let key = host(overlay?.anchors[session.id]) {
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: key, at: nil))
+                } else {
+                    // Outside this view: keep the newest touch to say what and where.
+                    if let presence { presences[session.id] = presence }
+                    tokens.append(.init(sessionID: session.id, slot: slot, host: parking, at: nil))
+                }
             }
         }
-        let placed = ArchitectureAgentLane.place(cards.map { (id: $0.key, top: $0.value.anchor.y - 22) }, laneX: right + 28)
-        return cards.compactMap { id, card in
-            placed[id].map { AgentCardPlacement(id: id, projectID: card.projectID, sessionID: card.sessionID, rect: $0, anchor: card.anchor) }
-        }.sorted { $0.id < $1.id }
+        let result = ArchitectureTokenPlacement.place(tokens, hosts: hosts)
+        var layout = AgentTokens(overflow: result.overflow)
+        for (id, placed) in result.tokens.sorted(by: { SceneOrder.precedes($0.key, $1.key) }) {
+            guard let session = sessions[id] else { continue }
+            layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host]))
+            layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y))
+        }
+        return layout
     }
     private func worldBounds(_ blocks: [ArchitectureMapBlock]) -> GraphRect? {
-        (blocks.map(\.frame) + agentCards(blocks, overlays(blocks)).map(\.rect)).reduce(nil) { $0?.union($1) ?? $1 }
+        (blocks.map(\.frame) + agentTokens(blocks, overlays(blocks)).rects).reduce(nil) { $0?.union($1) ?? $1 }
+    }
+    /// A line from where an agent was to where it went, fading out.
+    struct AgentTrail: Equatable {
+        let from: GraphPoint
+        let to: GraphPoint
+        let slot: Int?
+        let id: UUID
+        var visible = true
+    }
+    /// Starts a trail for each agent that moved to another system, and fades it out.
+    private func trace(from old: [String: AgentSpot], to new: [String: AgentSpot]) {
+        for (id, spot) in new {
+            guard let before = old[id], before.host != spot.host else { continue }
+            let trail = AgentTrail(from: before.point, to: spot.point, slot: store.agent(id)?.slot, id: UUID())
+            trails[id] = trail
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(80))
+                guard trails[id]?.id == trail.id else { return }
+                withAnimation(.easeOut(duration: 1)) { trails[id]?.visible = false }
+                try? await Task.sleep(for: .milliseconds(1100))
+                if trails[id]?.id == trail.id { trails[id] = nil }
+            }
+        }
     }
     private var selectedEntity: (project: String, entity: String)? {
         if case .entity(let project, let entity) = store.workspace.state.selection { return (project, entity) }
@@ -128,18 +193,11 @@ struct WorkspaceCanvasView: View {
         GeometryReader { geometry in
             let blocks = self.blocks
             let overlays = self.overlays(blocks)
-            let agentCards = self.agentCards(blocks, overlays)
+            let agents = self.agentTokens(blocks, overlays)
             let world = viewport.visibleWorldBounds(viewSize: GraphSize(width: geometry.size.width, height: geometry.size.height))
             ZStack(alignment: .topLeading) {
                 Canvas { context, _ in
                     for block in blocks { drawBlock(block, in: &context) }
-                    for card in agentCards {
-                        let start = viewport.viewPoint(from: card.anchor)
-                        let end = viewport.viewPoint(from: GraphPoint(x: card.rect.minX, y: card.rect.minY + 22))
-                        var attachment = Path()
-                        attachment.move(to: CGPoint(x: start.x, y: start.y)); attachment.addLine(to: CGPoint(x: end.x, y: end.y))
-                        context.stroke(attachment, with: .color(AtlasTheme.accent.opacity(0.4)), style: StrokeStyle(lineWidth: 1, dash: [3, 4]))
-                    }
                 }.allowsHitTesting(false).accessibilityHidden(true)
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
                 if !showingWelcome {
@@ -162,6 +220,9 @@ struct WorkspaceCanvasView: View {
                                     ArchitectureCardView(card: card, projectID: block.projectID, scale: viewport.scale,
                                                          selected: selectedEntity.map { $0.project == block.projectID && $0.entity == card.entityID } ?? false,
                                                          badge: overlays[block.projectID]?.badges[card.nodeID],
+                                                         badgeSlots: slots(overlays[block.projectID]?.badges[card.nodeID]?.sessions ?? []),
+                                                         touchColor: (overlays[block.projectID]?.badges[card.nodeID]?.lastTouchBy)
+                                                            .flatMap { store.agent($0) }.map { AtlasTheme.agentColor(slot: $0.slot) } ?? AtlasTheme.accent,
                                                          enter: { enter(block.projectID, card.entityID) },
                                                          pan: { delta in setViewport(viewport.panned(by: delta)) })
                                         .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale)
@@ -204,19 +265,46 @@ struct WorkspaceCanvasView: View {
                             .offset(x: max(8, origin.x), y: sceneTop - 160)
                     }
                 }
-                ForEach(agentCards, id: \.id) { card in
-                    agentCard(projectID: card.projectID, sessionID: card.sessionID)
-                        .frame(width: card.rect.size.width * viewport.scale, height: card.rect.size.height * viewport.scale)
-                        .offset(x: viewport.viewPoint(from: card.rect.origin).x, y: viewport.viewPoint(from: card.rect.origin).y)
-                }
                 ForEach(blocks, id: \.projectID) { block in
                     // A focus group's own activity, at its top right.
                     if let laidOut = block.laidOut, let group = laidOut.scene.group, let frame = laidOut.frames[group.nodeID],
                        let badge = overlays[block.projectID]?.badges[group.nodeID], !badge.isEmpty {
                         let rect = block.world(frame)
                         let point = viewport.viewPoint(from: GraphPoint(x: rect.maxX, y: rect.minY))
-                        ArchitectureAgentBadge(badge: badge).fixedSize().offset(x: point.x - 120, y: point.y + 6).frame(width: 120, alignment: .trailing)
+                        ArchitectureAgentBadge(badge: badge, slots: slots(badge.sessions)).fixedSize()
+                            .offset(x: point.x - 120, y: point.y + 6).frame(width: 120, alignment: .trailing)
                     }
+                }
+                ForEach(trails.keys.sorted(), id: \.self) { id in
+                    if let trail = trails[id] {
+                        let from = viewport.viewPoint(from: trail.from), to = viewport.viewPoint(from: trail.to)
+                        Path { path in path.move(to: CGPoint(x: from.x, y: from.y)); path.addLine(to: CGPoint(x: to.x, y: to.y)) }
+                            .stroke(trail.slot.map { AtlasTheme.agentColor(slot: $0) } ?? AtlasTheme.muted,
+                                    style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [6, 5]))
+                            .opacity(trail.visible ? 0.8 : 0).allowsHitTesting(false).accessibilityHidden(true)
+                    }
+                }
+                ForEach(agents.tokens) { token in
+                    let rect = token.placed.rect, origin = viewport.viewPoint(from: rect.origin)
+                    AgentTokenView(session: token.session, identity: store.agent(token.session.id), form: token.placed.form,
+                                   touch: token.presence?.touch,
+                                   live: token.presence?.live ?? false, place: token.place, scale: viewport.scale,
+                                   selected: token.session.id == store.selectedLiveSessionID,
+                                   open: { store.selectLiveSession(token.session) },
+                                   showChanges: {
+                                       store.selectLiveSession(token.session)
+                                       store.workspace.setDetailTab(.changes, sessionID: token.session.id)
+                                   },
+                                   pan: { delta in setViewport(viewport.panned(by: delta)) })
+                        .frame(width: rect.size.width * viewport.scale, height: rect.size.height * viewport.scale, alignment: .leading)
+                        .offset(x: origin.x, y: origin.y)
+                        // Moves between systems spring; pans and zooms (the same world rect) don't.
+                        .animation(.spring(duration: 0.35), value: rect)
+                }
+                ForEach(agents.overflow, id: \.host) { overflow in
+                    let origin = viewport.viewPoint(from: overflow.rect.origin)
+                    AgentOverflowDisc(names: overflow.hidden.map { store.agent($0)?.displayName ?? "Agent" }, scale: viewport.scale)
+                        .offset(x: origin.x, y: origin.y)
                 }
                 if !store.runtimeReady {
                     VStack(spacing: 10) {
@@ -247,6 +335,7 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.mapFitRequest) { _, _ in fit() }
             .onChange(of: store.mapNavigatedRequest) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
+            .onChange(of: agents.spots) { old, new in trace(from: old, to: new) }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
                 size = value
@@ -431,40 +520,10 @@ struct WorkspaceCanvasView: View {
         map.back(projectID: project)
     }
 
-    // MARK: Agent cards
+    // MARK: Agents
 
-    @ViewBuilder private func agentCard(projectID: String, sessionID: String) -> some View {
-        if let session = mapSessions.first(where: { $0.id == sessionID }) {
-            let scale = viewport.scale
-            let activity = SessionActivityPresentation(session: session, observations: store.inspections.activity.observations,
-                historyTruncated: store.inspections.activity.historyTruncated, hasMore: store.inspections.activity.hasMore,
-                feedError: store.inspections.activityError)
-            let summary = activity.fileActivityObserved ? activity.fileSummary : activity.providerSummary
-            let review = store.sessionReviews.snapshot(sessionID: session.id)
-            VStack(alignment: .leading, spacing: 7 * scale) {
-                Label("Agent workspace", systemImage: "terminal").font(.system(size: 10 * scale, weight: .medium)).foregroundStyle(AtlasTheme.muted)
-                Button { store.selectLiveSession(session) } label: {
-                    VStack(alignment: .leading, spacing: 6 * scale) {
-                        Text(session.title).font(.system(size: 12 * scale, weight: .semibold)).lineLimit(2)
-                        Label(session.statusLabel, systemImage: session.agentState == "working" ? "arrow.triangle.2.circlepath" : session.attention ? "exclamationmark.circle" : "terminal")
-                            .font(.system(size: 11 * scale)).foregroundStyle(session.attention ? AtlasTheme.amber : AtlasTheme.accent)
-                        Text(summary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                        Text(activity.gitSummary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                        if let scope = session.requestedScope { Text(scope.summary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(scope.summary) }
-                        if let context = session.requestedContext { Text(context.summary).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).help(context.summary) }
-                        if let changes = review.changes {
-                            Text("\(changes.files.count) \(changes.files.count == 1 ? "file" : "files") since start\(review.changesError == nil ? "" : " · stale")")
-                                .font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted)
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("\(projectName(projectID)), \(session.title), \(session.statusLabel), \(summary), \(activity.gitSummary)")
-            }.labelStyle(ArchitectureMapLabelStyle(scale: scale))
-                .padding(12 * scale).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 10 * scale))
-                .overlay(RoundedRectangle(cornerRadius: 10 * scale).stroke(session.id == store.selectedLiveSessionID ? AtlasTheme.blue : AtlasTheme.accent.opacity(0.45), lineWidth: 1.5 * scale))
-                .help("\(projectName(projectID)) · \(session.provider). \(activity.providerSummary). \(activity.gitCommandSummary). \(activity.gitStatusSummary). Observations cover retained history only; Git file transitions do not describe the whole worktree. Changes since start use the creation commit. Select to open the terminal.")
-        }
-    }
+    /// The agent slots of sessions, for a badge's dots.
+    private func slots(_ sessions: [String]) -> [Int] { sessions.compactMap { store.agent($0)?.slot }.sorted() }
 
     // MARK: Controls and camera
 

@@ -139,15 +139,6 @@ private func touch(_ path: String, seq: Int64, ago: Int64, _ kind: ArchitectureT
     #expect(ArchitectureOverlaySession.path(fileID: Data("../x".utf8).base64EncodedString()) == nil)
 }
 
-@Test func laneCardsFollowTheirAnchorsWithoutOverlapping() {
-    let placed = ArchitectureAgentLane.place([("b", 10), ("a", 10), ("c", 1000), ("d", 50)], laneX: 900)
-    let frames = ["a", "b", "d", "c"].compactMap { placed[$0] }
-    #expect(frames.count == 4 && frames.allSatisfy { $0.minX == 900 })
-    #expect(placed["a"]!.minY == 10, "the earliest anchor keeps its height")
-    for (x, y) in zip(frames, frames.dropFirst()) { #expect(!x.intersects(y) && x.maxY <= y.minY) }
-    #expect(placed["c"]!.minY == 1000, "a far anchor is not pushed")
-}
-
 private func publication(_ name: String) throws -> ArchitecturePublication {
     let url = try #require(Bundle.module.url(forResource: name, withExtension: "json", subdirectory: "Fixtures/Architecture"))
     return try ArchitecturePublication.decode(Data(contentsOf: url))

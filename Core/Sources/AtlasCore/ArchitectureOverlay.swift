@@ -2,8 +2,8 @@ import Foundation
 
 // Agent overlay on the systems map (SM09): which drawn system each session's
 // changed and observed files belong to (by path ownership), which system a session's
-// requested context names, and where session cards sit. Badges and cards are drawn
-// over the scene; they never change its geometry. Pure: reads only.
+// requested context names, and where each session last worked. Badges and agent
+// tokens are drawn over the scene; they never change its geometry. Pure: reads only.
 
 /// What a session did to a file. The raw value ranks kinds recorded at the same
 /// moment: an edit says more about where an agent works than a search.
@@ -156,13 +156,21 @@ public struct ArchitectureOverlay: Equatable, Sendable {
         // Per node, and for the project (key nil): distinct files of each kind.
         var files: [Int: [String?: Set<[UInt8]>]] = [0: [:], 1: [:], 2: [:]]
         var members = [String?: Set<String>](), attention = Set<String>()
-        var changedBy = [String?: [[UInt8]: Set<String>]]()
+        // Per node and changed path: the first session to change it, and every session
+        // once a second one does (a set only for shared paths: this runs every redraw).
+        var firstChanger = [String?: [[UInt8]: String]](), sharedBy = [String?: [[UInt8]: Set<String>]]()
         for session in sessions {
             for (kind, paths) in [(0, session.changedFiles), (1, session.readFiles), (2, session.editedFiles)] {
                 for path in paths {
                     let n = node(path)
                     files[kind]![n, default: []].insert(path)
-                    if kind == 0 { changedBy[n, default: [:]][path, default: []].insert(session.sessionID) }
+                    if kind == 0 {
+                        if let first = firstChanger[n]?[path] {
+                            if first != session.sessionID { sharedBy[n, default: [:]][path, default: [first]].insert(session.sessionID) }
+                        } else {
+                            firstChanger[n, default: [:]][path] = session.sessionID
+                        }
+                    }
                     members[n, default: []].insert(session.sessionID)
                     if session.attention, let n { attention.insert(n) }
                 }
@@ -210,7 +218,7 @@ public struct ArchitectureOverlay: Equatable, Sendable {
             badge.readFiles = files[1]![n]?.count ?? 0
             badge.editedFiles = files[2]![n]?.count ?? 0
             badge.sessions = (members[n] ?? []).sorted(by: SceneOrder.precedes)
-            let shared = (changedBy[n] ?? [:]).values.filter { $0.count > 1 }
+            let shared = Array((sharedBy[n] ?? [:]).values)
             badge.overlappingFiles = shared.count
             badge.overlapSessions = shared.reduce(into: Set<String>()) { $0.formUnion($1) }.sorted(by: SceneOrder.precedes)
             if let n {
@@ -224,24 +232,5 @@ public struct ArchitectureOverlay: Equatable, Sendable {
         var badges = [String: ArchitectureNodeBadge]()
         for n in Set(members.keys.compactMap { $0 }).union(requested.keys).union(latest.keys) { badges[n] = badge(n) }
         return ArchitectureOverlay(badges: badges, outside: badge(nil), anchors: anchors, presence: presence)
-    }
-}
-
-/// Session cards in a lane right of every project: each card at its anchor's height,
-/// pushed down only as far as needed so cards never overlap one another (and, being
-/// outside every project block, never overlap the map).
-public enum ArchitectureAgentLane {
-    public static let cardSize = GraphSize(width: 240, height: 192)
-    public static let gap = 16.0
-
-    /// `items` are (card ID, desired top); placement is by desired top, then ID.
-    public static func place(_ items: [(id: String, top: Double)], laneX: Double) -> [String: GraphRect] {
-        var result = [String: GraphRect](), nextY = -Double.greatestFiniteMagnitude
-        for item in items.sorted(by: { $0.top != $1.top ? $0.top < $1.top : SceneOrder.precedes($0.id, $1.id) }) {
-            let rect = GraphRect(origin: GraphPoint(x: laneX, y: max(item.top, nextY)), size: cardSize)
-            result[item.id] = rect
-            nextY = rect.maxY + gap
-        }
-        return result
     }
 }

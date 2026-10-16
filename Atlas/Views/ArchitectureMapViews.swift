@@ -45,6 +45,10 @@ struct ArchitectureCardView: View {
     let selected: Bool
     /// Agent activity on this system (SM09); drawn over the card, never resizing it.
     var badge: ArchitectureNodeBadge? = nil
+    /// The agent slots of the badge's sessions, for its dots.
+    var badgeSlots: [Int] = []
+    /// The color of the agent whose touch lights the card.
+    var touchColor: Color = AtlasTheme.accent
     let enter: () -> Void
     /// Dragging a card pans the map (cards never move).
     let pan: (GraphPoint) -> Void
@@ -67,7 +71,7 @@ struct ArchitectureCardView: View {
                 }
             }
             Text(card.basis).font(.system(size: SceneTypography.basisPointSize * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
-                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge, scale: scale) } }
+                .overlay(alignment: .trailing) { if let badge, !badge.isEmpty { ArchitectureAgentBadge(badge: badge, slots: badgeSlots, scale: scale) } }
             if !card.markers.isEmpty {
                 HStack(spacing: 4 * scale) {
                     ForEach(card.markers.prefix(3), id: \.entityID) { marker in
@@ -101,13 +105,13 @@ struct ArchitectureCardView: View {
             .stroke(selected ? AtlasTheme.blue : AtlasTheme.line, style: StrokeStyle(lineWidth: (selected ? 2 : 1) * scale, dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
         .overlay {
             if touched {
-                RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale).stroke(AtlasTheme.accent, lineWidth: 2.5 * scale)
-                    .shadow(color: AtlasTheme.accent.opacity(0.7), radius: 8 * scale)
+                RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale).stroke(touchColor, lineWidth: 2.5 * scale)
+                    .shadow(color: touchColor.opacity(0.7), radius: 8 * scale)
                     .transition(.opacity).allowsHitTesting(false).accessibilityHidden(true)
             }
         }
-        // Only a newer live observation highlights (overlay touches are live only),
-        // and never on first display.
+        // Only a newer live touch highlights (`lastTouch` counts live touches only), in
+        // the color of the agent that made it, and never on first display.
         .onChange(of: badge?.lastTouch) { old, new in
             guard let new, new > (old ?? .min) else { return }
             touchFade?.cancel()
@@ -146,9 +150,17 @@ struct ArchitectureCardView: View {
 /// sessions whose requested context it is.
 struct ArchitectureAgentBadge: View {
     let badge: ArchitectureNodeBadge
+    /// The agents with changes or activity here, by slot: one dot each, then "+N".
+    var slots: [Int] = []
     var scale: Double = 1
     var body: some View {
         HStack(spacing: 4 * scale) {
+            if !slots.isEmpty {
+                HStack(spacing: 2 * scale) {
+                    ForEach(slots.prefix(4), id: \.self) { AgentDot(slot: $0, size: 7 * scale) }
+                    if slots.count > 4 { Text("+\(slots.count - 4)") }
+                }
+            }
             if badge.changedFiles > 0 { Label("\(badge.changedFiles)", systemImage: "pencil.line") }
             if badge.readFiles > 0 || badge.editedFiles > 0 {
                 Label("\(badge.readFiles + badge.editedFiles)", systemImage: badge.editedFiles > 0 ? "pencil" : "eye")

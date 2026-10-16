@@ -5,7 +5,8 @@ import Foundation
 /// task's creation commit) shows them. It has no per-file times, so a file counts when
 /// it first appears, at the time it is noticed. Pure: the app owns one ledger.
 public struct AgentChangeLedger: Equatable, Sendable {
-    private var seen: [String: Set<String>] = [:]
+    /// Paths, not file IDs: staging a new file turns its ID `untracked:X` into `X`.
+    private var seen: [String: Set<[UInt8]>] = [:]
     private var latest: [String: ArchitectureTouch] = [:]
     public init() {}
 
@@ -17,14 +18,13 @@ public struct AgentChangeLedger: Equatable, Sendable {
     /// session's touch changed.
     @discardableResult
     public mutating func observe(sessionID: String, fileIDs: [String], now: Int64) -> Bool {
-        let current = Set(fileIDs)
+        let current = Set(fileIDs.compactMap(ArchitectureOverlaySession.path(fileID:)))
         guard let previous = seen[sessionID] else {
             seen[sessionID] = current
             return false
         }
         seen[sessionID] = current
-        let added = current.subtracting(previous).compactMap(ArchitectureOverlaySession.path(fileID:))
-        guard let path = added.min(by: { $0.lexicographicallyPrecedes($1) }) else { return false }
+        guard let path = current.subtracting(previous).min(by: { $0.lexicographicallyPrecedes($1) }) else { return false }
         latest[sessionID] = ArchitectureTouch(path: path, seq: 0, at: now, kind: .changed)
         return true
     }
