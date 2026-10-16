@@ -169,41 +169,43 @@ public enum WorkspaceCleanupText {
         // for modified and untracked files, so only the safe sequence is suggested.
         let yourself = " Atlas won’t delete it. If you no longer need it, keep anything you want from it, then run “git worktree unlock” and “git worktree remove” on its folder (shown above), never with --force; Git refuses if anything is modified or untracked."
         if kind == .ready {
-            return "Ready to clean up: the workspace has nothing uncommitted and its work is merged into \(branch). Close editors and terminals using it, confirm below, then delete its files."
+            return "Ready to clean up: the workspace has nothing uncommitted and its work is merged into \(branch)."
         }
         switch reason {
         case "unmerged_commits":
-            return "Not eligible: this workspace has commits that aren’t merged into \(branch). Merge its work first, or enter the branch you merged it into, then check again."
+            return "Kept: this workspace has commits that aren’t merged into \(branch). Merge its work first, or check against the branch you merged it into."
         case "workspace_dirty":
-            return "Not eligible: this workspace has uncommitted changes, or an untracked or ignored file (such as .env or .DS_Store). Commit and merge what you want to keep, delete or discard the rest, then check again."
+            return "Kept: this workspace has uncommitted changes, or new files Git doesn’t ignore. Commit and merge what you want to keep, delete or discard the rest, then check again. (Ignored files such as build output don’t stop cleanup.)"
+        case "disposable_uncertain":
+            return "Kept: an ignored folder in this workspace holds another Git repository, a mounted volume or too many files to remove safely. Move anything you need out of it, delete that folder yourself, then check again."
         case "untracked_content":
-            return "Not eligible: this workspace has untracked or ignored folders: new files the agent didn’t commit, or build output such as dist or __pycache__ (empty folders count too). Commit and merge anything you want to keep, delete the rest, then check again."
+            return "Kept: this workspace has untracked or ignored folders: new files the agent didn’t commit, or build output such as dist or __pycache__ (empty folders count too). Commit and merge anything you want to keep, delete the rest, then check again."
         case "filesystem_uncertain":
-            return "Not eligible: this workspace contains symbolic links or hard-linked files. If they are inside folders such as node_modules, .venv, target or .build, keep anything you need (commit and merge it), delete those folders, then check again. If the project itself tracks symbolic links, Atlas can’t clean up this workspace." + yourself
+            return "Kept: files in this workspace that Git doesn’t ignore include symbolic links or hard-linked files, which Atlas can’t check for cleanup. (Links inside ignored folders such as node_modules or .build are fine.) If the project itself tracks symbolic links, Atlas can’t clean up this workspace." + yourself
         case "content_uncertain":
-            return "Not eligible: a tracked file is missing or its permissions changed. Restore it, or commit and merge the change, then check again."
+            return "Kept: a tracked file is missing or its permissions changed. Restore it, or commit and merge the change, then check again."
         case "git_operation":
-            return "Not eligible: a Git operation or lock is in progress in this repository. Let it finish, then check again."
+            return "Kept: a Git operation or lock is in progress in this repository. Let it finish, then check again."
         case "operation_busy":
-            return "Not eligible: a merge in Atlas is still finishing. Wait for it, then check again."
+            return "Kept: a merge in Atlas is still finishing. Wait for it, then check again."
         case "target_invalid":
-            return "Enter a local branch name, such as main."
+            return "Atlas couldn’t find the branch to check against. Enter a local branch name, such as main."
         case "cleanup_intent_present":
             return "An earlier cleanup of this workspace didn’t finish, so Atlas won’t start another. Its remaining files are kept."
         case "branch_uncertain":
-            return "Not eligible: this task’s branch was changed into a link to another branch." + yourself
+            return "Kept: this task’s branch was changed into a link to another branch." + yourself
         case "content_filter":
-            return "Not eligible: a tracked file uses a Git filter (for example Git LFS), which Atlas can’t check safely." + yourself
+            return "Kept: a tracked file uses a Git filter (for example Git LFS), which Atlas can’t check safely." + yourself
         case "baseline_conflict":
-            return "Not eligible: this workspace’s history was rewritten after Atlas created it." + yourself
+            return "Kept: this workspace’s history was rewritten after Atlas created it." + yourself
         case "index_uncertain":
-            return "Not eligible: this workspace uses Git features Atlas can’t check for cleanup, such as submodules, tracked symbolic links, or skipped or conflicted files." + yourself
+            return "Kept: this workspace uses Git features Atlas can’t check for cleanup, such as submodules, tracked symbolic links, or skipped or conflicted files." + yourself
         case "nested_repository":
-            return "Not eligible: this workspace contains another Git repository." + yourself
+            return "Kept: this workspace contains another Git repository." + yourself
         case "retention_lock_uncertain":
-            return "Not eligible: the lock Atlas keeps on this workspace is missing or was changed." + yourself
+            return "Kept: the lock Atlas keeps on this workspace is missing or was changed." + yourself
         default:
-            return "Atlas couldn’t check this workspace. Very large workspaces (over 20,000 files and folders, for example with node_modules) can’t be checked: delete build and dependency folders you don’t need, then check again. Also check that “\(branch)” is a branch of this project (for example main or master) and that the workspace folder still exists. Technical details has the exact reason; its files are kept."
+            return "Atlas couldn’t check this workspace. Check that its folder still exists and that “\(branch)” is a branch of this project (for example main or master). Technical details has the exact reason; its files are kept."
         }
     }
 }

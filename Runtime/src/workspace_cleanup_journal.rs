@@ -1,7 +1,12 @@
 //! Original cleanup intent and explicit fixed-manifest file removal.
 //! record_requested remains a no-effect recorder. commit requires fresh admission,
-//! closed external writers and a durable Deleting phase; no unlock/prune,
-//! automatic restart retry or raw session/history update occurs.
+//! closed external writers and a durable Deleting phase; no automatic restart
+//! retry or raw session/history update occurs.
+//!
+//! A version 2 request (CL1) is full-trace cleanup: ignored files go with the
+//! workspace, and after a durable Forgetting phase the task's worktree
+//! registration, its ISO entry and (when merged and not checked out) its
+//! branch are removed. Forgetting is safe to repeat explicitly.
 use crate::{
     database::Session,
     inspection::check_cancelled,
@@ -63,7 +68,7 @@ impl Request {
         ] {
             crate::review::validate_oid(oid)?;
         }
-        if self.version != 1
+        if !matches!(self.version, 1 | 2)
             || !self.confirmed
             || self.session_id != expected.id
             || self.workspace != expected.workspace
@@ -76,6 +81,8 @@ impl Request {
                 .split('/')
                 .any(|s| s.is_empty() || s == "." || s == "..")
             || self.target_ref.contains(['\n', '\r', '\0'])
+            // A branch is never "merged" into itself.
+            || self.target_ref == format!("refs/heads/{}", self.branch)
         {
             bail!("Explicit original cleanup request is invalid; retained");
         }
@@ -88,20 +95,40 @@ impl Request {
 #[serde(tag = "kind", deny_unknown_fields)]
 pub enum CompletedOutcome {
     Removed,
-    Retained { reason: String },
+    Retained {
+        reason: String,
+    },
+    /// Files, worktree registration and ISO entry removed. The branch too,
+    /// unless `branch_retained` says why it was kept.
+    RemovedAll {
+        removed_file_bytes: u64,
+        branch_retained: Option<String>,
+    },
 }
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(tag = "phase", deny_unknown_fields)]
 enum Phase {
     Requested,
-    Deleting { manifest_digest: String },
-    Completed { outcome: CompletedOutcome },
-    Uncertain { reason: String },
+    Deleting {
+        manifest_digest: String,
+    },
+    /// Files are gone; Git and ISO bookkeeping is being removed.
+    Forgetting {
+        removed_file_bytes: u64,
+    },
+    Completed {
+        outcome: CompletedOutcome,
+    },
+    Uncertain {
+        reason: String,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Recorded {
     Requested,
     AlreadyCompleted(CompletedOutcome),
+    /// Files removed; an explicit retry finishes the bookkeeping.
+    Forgetting,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -743,6 +770,7 @@ fn completed(
     bindings(conn, expected, repository, &original.worktree)?;
     match original.phase {
         Phase::Requested if permit_requested => Ok(Recorded::Requested),
+        Phase::Forgetting { .. } if permit_requested => Ok(Recorded::Forgetting),
         Phase::Completed { outcome } => Ok(Recorded::AlreadyCompleted(outcome)),
         _ => bail!("Unresolved cleanup intent requires separate recovery; no retry performed"),
     }
@@ -982,17 +1010,43 @@ pub fn commit(
         bail!("Close external editors and terminals until cleanup finishes, then confirm");
     }
     request.validate(&expected)?;
+    let full_trace = request.version >= 2;
     let deadline = Instant::now() + Duration::from_secs(30);
     let read = open(data, &files, deadline, false)?;
     let key = format!("workspace_cleanup:{}", expected.id);
     let previous = text(&read, &key)?;
     if let Some(raw) = &previous {
-        if let Recorded::AlreadyCompleted(outcome) =
-            completed(&read, &files, &expected, &repository, &request, raw, true)?
-        {
-            return Ok(
-                json!({"version":1,"session_id":expected.id,"kind":"completed","outcome":outcome,"mutation_performed":false}),
-            );
+        match completed(&read, &files, &expected, &repository, &request, raw, true)? {
+            Recorded::AlreadyCompleted(outcome) => {
+                return Ok(
+                    json!({"version":1,"session_id":expected.id,"kind":"completed","outcome":outcome,"mutation_performed":false}),
+                );
+            }
+            Recorded::Forgetting => {
+                drop(read);
+                // Creates the lock if a later cleanup removed it with Atlas's
+                // folder; the forget steps tolerate a missing atlas-iso.
+                let common = StateLock::acquire_existing_checked(
+                    &repository.common().join("atlas-operation.lock"),
+                    2000,
+                    || {
+                        live(deadline).map_err(lock_error)?;
+                        repository.validate_lock()
+                    },
+                )?;
+                let conn = open_mode(data, &files, deadline, true, true)?;
+                return forget_and_complete(
+                    &conn,
+                    &files,
+                    data,
+                    &expected,
+                    &repository,
+                    &key,
+                    &common,
+                    deadline,
+                );
+            }
+            Recorded::Requested => {}
         }
     }
     drop(read);
@@ -1005,6 +1059,7 @@ pub fn commit(
         files.clone(),
         request.target_ref.clone(),
         previous.clone(),
+        full_trace,
         deadline,
     )?;
     if preview["eligible"] != true {
@@ -1021,9 +1076,24 @@ pub fn commit(
         bail!("Workspace HEAD or target changed since confirmation; refresh before cleanup");
     }
     let crate::workspace_cleanup_preview::CleanupAdmission {
-        tree,
-        administration,
+        mut tree,
+        mut administration,
+        disposable_entries,
     } = manifest.context("Fresh cleanup admission proof unavailable")?;
+    // Removal checks each manifest entry (rehashing tracked files) and runs
+    // the full proof periodically; a large admitted workspace gets time in
+    // proportion, up to 15 minutes.
+    let deadline = deadline.max(
+        Instant::now()
+            + (Duration::from_secs(30)
+                + Duration::from_millis(8 * tree.len() as u64 + disposable_entries / 2))
+            .min(Duration::from_secs(15 * 60)),
+    );
+    // Recording the outcome always has time of its own, so a removal that ran
+    // out of time is recorded as uncertain rather than left in Deleting.
+    let record_deadline = deadline + Duration::from_secs(20);
+    tree.extend_deadline(deadline);
+    administration.extend_deadline(deadline);
     if previous.is_none() {
         record_until(
             expected.clone(),
@@ -1035,7 +1105,7 @@ pub fn commit(
             |_| Ok(()),
         )?;
     }
-    let conn = open_mode(data, &files, deadline, true, true)?;
+    let conn = open_mode(data, &files, record_deadline, true, true)?;
     let raw = text(&conn, &key)?.context("Original cleanup intent missing")?;
     let mut journal: Journal = serde_json::from_str(&raw)?;
     if !matches!(
@@ -1112,6 +1182,12 @@ pub fn commit(
                     administration.validate()
                 });
                 let (phase, result) = match removed {
+                    Ok(bytes) if full_trace => (
+                        Phase::Forgetting {
+                            removed_file_bytes: bytes,
+                        },
+                        json!({}),
+                    ),
                     Ok(bytes) => (
                         Phase::Completed {
                             outcome: CompletedOutcome::Removed,
@@ -1132,7 +1208,7 @@ pub fn commit(
                     phase,
                     Phase::Completed {
                         outcome: CompletedOutcome::Removed
-                    }
+                    } | Phase::Forgetting { .. }
                 );
                 transition(
                     &conn,
@@ -1142,7 +1218,7 @@ pub fn commit(
                     &key,
                     &deleting_raw,
                     phase,
-                    deadline,
+                    record_deadline,
                     || {
                         common.validate_held()?;
                         pinned()?;
@@ -1161,7 +1237,265 @@ pub fn commit(
             operation().map_err(lock_error)
         },
     )?;
+    if full_trace && result.get("kind").is_none() {
+        // Files removed under the ISO scope; its entry is unchanged until here.
+        // Forgetting gets its own time and connection.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let conn = open_mode(data, &files, deadline, true, true)?;
+        return forget_and_complete(
+            &conn,
+            &files,
+            data,
+            &expected,
+            &repository,
+            &key,
+            &common,
+            deadline,
+        );
+    }
     Ok(result)
+}
+
+/// The Forgetting phase: with the files gone, remove the task's worktree
+/// registration, its ISO entry and (if merged and not checked out anywhere)
+/// its branch, then record the outcome. Each step skips work already done.
+#[allow(clippy::too_many_arguments)] // Original record, locks and connection.
+fn forget_and_complete(
+    conn: &Connection,
+    files: &DatabaseFiles,
+    data: &Path,
+    expected: &Session,
+    repository: &Repository,
+    key: &str,
+    common: &StateLock,
+    deadline: Instant,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let raw = text(conn, key)?.context("Cleanup record missing")?;
+    let journal: Journal = serde_json::from_str(&raw)?;
+    journal.validate_shape()?;
+    let Phase::Forgetting { removed_file_bytes } = journal.phase else {
+        bail!("Cleanup is not removing its bookkeeping; no change");
+    };
+    if journal.request.version < 2 {
+        bail!("Only full cleanup removes Git bookkeeping; retained");
+    }
+    let held = || -> Result<()> {
+        live(deadline)?;
+        common.validate_held()?;
+        journal.owner.intent.validate()?;
+        repository.validate_directories()?;
+        files.validate_cleanup_files(data)?;
+        match fs::symlink_metadata(&journal.owner.intent.path) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            _ => bail!("The workspace folder exists again; bookkeeping retained"),
+        }
+    };
+    held()?;
+    database_proof(conn, expected, &journal, files, false)?;
+    // 1. The worktree registration, only Atlas's own: its locked reason and
+    //    pointers are the ones recorded before deletion.
+    let git_dir = journal.worktree.git_dir().to_owned();
+    let worktrees = repository.common().join("worktrees");
+    if git_dir.parent() != Some(worktrees.as_path()) {
+        bail!("Unexpected registration location; retained");
+    }
+    if fs::symlink_metadata(&git_dir).is_ok() {
+        // The folder is the one recorded before deletion (same inode). An
+        // interrupted earlier forget may already have removed some pointers;
+        // those still present must be the recorded ones.
+        journal.directories[1].validate()?;
+        for proof in &journal.administrative[5..9] {
+            if let NamedProof::File { file, .. } = proof {
+                if fs::symlink_metadata(&file.path).is_err() {
+                    continue;
+                }
+            }
+            proof.validate()?;
+        }
+        held()?;
+        let parent = DirectoryIdentity::capture(&worktrees)?;
+        if parent.device != journal.directories[1].device {
+            bail!("Registration parent is on another volume; retained");
+        }
+        crate::workspace_cleanup_files::remove_folder(
+            &parent,
+            git_dir.file_name().context("Registration name missing")?,
+            deadline,
+        )?;
+        // As `git worktree prune` does: an empty registrations folder goes too.
+        let _ = fs::remove_dir(&worktrees);
+    }
+    // 2. The ISO entry.
+    held()?;
+    iso_code::restricted::forget_cleaned(&journal.owner, &journal.entry, || {
+        held().map_err(lock_error)
+    })?;
+    // 3. The branch, only if it still names the cleaned HEAD, that HEAD is in
+    //    the target today, and no worktree has it checked out.
+    held()?;
+    let branch_retained = forget_branch(&journal, repository, deadline)?;
+    held()?;
+    let outcome = CompletedOutcome::RemovedAll {
+        removed_file_bytes,
+        branch_retained: branch_retained.clone(),
+    };
+    transition(
+        conn,
+        files,
+        expected,
+        &journal,
+        key,
+        &raw,
+        Phase::Completed { outcome },
+        deadline,
+        held,
+    )?;
+    // A removed project's last cleanup also takes Atlas's folder and lock out
+    // of the repository's .git once no Atlas workspace is registered there.
+    if text(conn, &format!("removed_project:{}", expected.project_id))?.is_some()
+        && !cleanup_unfinished(conn, &expected.project_id)?
+    {
+        let _ = forget_repository(repository, Some(common));
+    }
+    let message = match &branch_retained {
+        None => "Workspace removed, with its branch and Git registration. Task history is kept.".to_owned(),
+        Some(reason) => format!("Workspace and its Git registration removed. Its branch was kept: {reason}. Task history is kept."),
+    };
+    Ok(
+        json!({"version":1,"session_id":expected.id,"kind":"removed","removed_file_bytes":removed_file_bytes,
+        "branch_deleted":branch_retained.is_none(),"mutation_performed":true,"message":message}),
+    )
+}
+
+/// Whether a task of this project has a cleanup that hasn't completed: its
+/// journal and lock must stay until it is retried (CL3 review).
+pub(crate) fn cleanup_unfinished(conn: &Connection, project_id: &str) -> Result<bool> {
+    let mut statement = conn.prepare(
+        "SELECT m.value FROM metadata m JOIN sessions s ON m.key = 'workspace_cleanup:' || s.id \
+         WHERE s.project_id = ?1",
+    )?;
+    let rows = statement.query_map([project_id], |r| r.get::<_, String>(0))?;
+    for raw in rows {
+        let unfinished = match serde_json::from_str::<Journal>(&raw?) {
+            Ok(journal) => !matches!(journal.phase, Phase::Completed { .. }),
+            Err(_) => true,
+        };
+        if unfinished {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// CL3: once no Atlas workspace is registered in a repository (by any Atlas),
+/// remove the `atlas-iso` folder and `atlas-operation.lock` Atlas keeps in its
+/// `.git`. Holds (or briefly takes) the operation lock; a waiter on the removed
+/// lock file fails its identity check rather than sharing it. Returns whether
+/// anything was removed; anything still registered keeps both.
+pub(crate) fn forget_repository(repository: &Repository, held: Option<&StateLock>) -> Result<bool> {
+    repository.validate_directories()?;
+    let lock_path = repository.common().join("atlas-operation.lock");
+    if fs::symlink_metadata(&lock_path).is_err()
+        && fs::symlink_metadata(repository.common().join("atlas-iso")).is_err()
+    {
+        return Ok(false);
+    }
+    let acquired;
+    let common = match held {
+        Some(lock) => lock,
+        None => {
+            acquired =
+                StateLock::acquire_present_checked(&lock_path, 300, || repository.validate_lock())?;
+            &acquired
+        }
+    };
+    common.validate_held()?;
+    let removed_home =
+        iso_code::restricted::remove_empty_home(&repository.common_identity(), || {
+            common.validate_held()?;
+            repository.validate_lock()
+        })?;
+    if !removed_home && fs::symlink_metadata(repository.common().join("atlas-iso")).is_ok() {
+        return Ok(false);
+    }
+    common.validate_held()?;
+    fs::remove_file(&lock_path)?;
+    Ok(true)
+}
+
+/// Delete the task branch when safe; otherwise say why it was kept.
+fn forget_branch(
+    journal: &Journal,
+    repository: &Repository,
+    deadline: Instant,
+) -> Result<Option<String>> {
+    let root = GitReader::original_objects_until(repository.root(), deadline)?;
+    let reference = format!("refs/heads/{}", journal.request.branch);
+    if journal.request.target_ref == reference {
+        return Ok(Some("it was its own target".into()));
+    }
+    let Some(current) = integration::commit(&root, &reference)? else {
+        let (missing, _, _) =
+            root.status_bytes(&["show-ref", "--verify", "--quiet", &reference], 4096)?;
+        return Ok(if missing {
+            None
+        } else {
+            Some("it doesn't point to a commit".into())
+        });
+    };
+    if current != journal.request.expected_head {
+        return Ok(Some(
+            "it has commits made after cleanup was confirmed".into(),
+        ));
+    }
+    let (symbolic, _, truncated) =
+        root.status_bytes(&["symbolic-ref", "--quiet", &reference], 4096)?;
+    if !symbolic || truncated {
+        return Ok(Some("it is a link to another branch".into()));
+    }
+    let Some(target) = integration::commit(&root, &journal.request.target_ref)? else {
+        return Ok(Some("the branch it was merged into is gone".into()));
+    };
+    let (unmerged, _, truncated) =
+        root.status_bytes(&["merge-base", "--is-ancestor", &current, &target], 4096)?;
+    if unmerged || truncated {
+        return Ok(Some(
+            "its work is no longer in the branch it was merged into".into(),
+        ));
+    }
+    // Its work must stay reachable from some other ref after the deletion.
+    let containing = root.bytes(&[
+        "for-each-ref",
+        "--format=%(refname)",
+        "--contains",
+        &current,
+    ])?;
+    if !String::from_utf8_lossy(&containing)
+        .lines()
+        .any(|name| !name.is_empty() && name != reference)
+    {
+        return Ok(Some("no other branch contains its work".into()));
+    }
+    let listing = root.bytes(&["worktree", "list", "--porcelain", "-z"])?;
+    let checked_out = format!("branch {reference}");
+    if listing
+        .split(|b| *b == 0)
+        .any(|field| field == checked_out.as_bytes())
+    {
+        return Ok(Some("it is checked out in another worktree".into()));
+    }
+    match root.status_bytes(
+        &["update-ref", "--no-deref", "-d", &reference, &current],
+        4096,
+    ) {
+        Ok((false, _, false)) => Ok(None),
+        Ok(_) => Ok(Some("Git didn't delete it".into())),
+        Err(error) => Ok(Some(format!(
+            "Git didn't delete it ({})",
+            format!("{error:#}").chars().take(200).collect::<String>()
+        ))),
+    }
 }
 
 // Skip only the exact self-removed .git pointer and workspace root. Every
@@ -1231,6 +1565,24 @@ fn transition(
     Ok(next)
 }
 
+/// Whether a full-trace cleanup removed this task's workspace and its Git
+/// bookkeeping (CL5): only then may its record be deleted for good.
+pub fn fully_removed(conn: &Connection, session_id: &str) -> Result<bool> {
+    let Some(raw) = text(conn, &format!("workspace_cleanup:{session_id}"))? else {
+        return Ok(false);
+    };
+    let journal: Journal = serde_json::from_str(&raw)
+        .context("Cleanup record unreadable; preserve workspace and record")?;
+    journal.validate_shape()?;
+    Ok(journal.request.session_id == session_id
+        && matches!(
+            journal.phase,
+            Phase::Completed {
+                outcome: CompletedOutcome::RemovedAll { .. }
+            }
+        ))
+}
+
 /// Historical status only; neither missing paths nor a stored phase authorize
 /// deletion or automatic recovery. Corrupt/new records are never overwritten.
 pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> {
@@ -1248,8 +1600,13 @@ pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> 
     let (kind,message)=match journal.phase {
         Phase::Requested=>("requested","No deletion has started. Explicitly retry the original confirmation after refreshing.".to_owned()),
         Phase::Deleting{..}=>("needs_attention","Cleanup was interrupted or is in progress. Remaining files are retained; no automatic retry.".to_owned()),
+        Phase::Forgetting{..}=>("finishing","Workspace files were removed, but removing its Git registration and branch didn't finish. Clean up again to finish.".to_owned()),
+        Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:None,..}}=>("removed","Workspace removed, with its branch and Git registration. Task history is kept.".to_owned()),
+        Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:Some(reason),..}}=>("removed",format!("Workspace and its Git registration removed. Its branch was kept: {reason}.")),
         Phase::Uncertain{reason}=>("needs_attention",reason),
-        Phase::Completed{outcome:CompletedOutcome::Removed}=>("removed","Workspace files removed; branches and session history retained.".to_owned()),
+        // An R1 (version 1) cleanup kept the Git registration, ISO entry and
+        // branch: the task isn't fully cleaned up, so it can't be deleted.
+        Phase::Completed{outcome:CompletedOutcome::Removed}=>("files_removed","Workspace files were removed by an earlier Atlas; its Git registration and branch remain.".to_owned()),
         Phase::Completed{outcome:CompletedOutcome::Retained{reason}}=>("retained",reason),
     };
     Ok(

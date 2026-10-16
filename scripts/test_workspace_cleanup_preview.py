@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Advisory cleanup against original disposable Git paths; never removes work."""
 from contextlib import closing
-import base64, hashlib, json, os, shlex, signal, sqlite3, subprocess, threading, time, unittest
+import base64, hashlib, json, os, shlex, shutil, signal, sqlite3, subprocess, threading, time, unittest
 from pathlib import Path
 import test_runtime as runtime
 import test_workspace_inspection as inspection
@@ -103,21 +103,41 @@ class CleanupPreviewTests(unittest.TestCase):
         self.assertEqual(self.preview(s)['kind'],'ready')
         self.assertEqual(self.signature(process.pid),identity)
 
-    def test_dirty_staged_untracked_ignored_and_finder_metadata_are_never_removed(self):
+    def test_dirty_staged_and_untracked_files_refuse_but_ignored_and_finder_files_are_listed(self):
         s=self.ended();p=Path(s['workspace']);readme=p/'README.md';original=readme.read_bytes()
         readme.write_text('dirty');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
         self.wgit(s,'add','README.md');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
         self.wgit(s,'reset','-q','HEAD','README.md');readme.write_bytes(original)
         extra=p/'untracked';extra.write_text('keep');self.assertEqual(self.preview(s)['reason'],'workspace_dirty');extra.unlink()
-        (self.repo/'.git/info/exclude').write_text('ignored\n.DS_Store\n')
-        for name in ['ignored','.DS_Store']:
-            extra=p/name;extra.write_text('keep');self.assertEqual(self.preview(s)['reason'],'workspace_dirty');self.assertEqual(extra.read_text(),'keep');extra.unlink()
-        self.assertEqual(self.preview(s)['kind'],'ready')
+        # CL1: ignored entries, Finder's .DS_Store (ignored or not) and Claude
+        # Code's settings are listed with their size, and never removed by a preview.
+        (self.repo/'.git/info/exclude').write_text('ignored\nbuild/\n')
+        (p/'ignored').write_text('keep');(p/'.DS_Store').write_text('finder')
+        (p/'build/deep').mkdir(parents=True);(p/'build/deep/out.o').write_bytes(b'x'*9000)
+        (p/'.claude').mkdir();(p/'.claude/settings.local.json').write_text('{}')
+        a=self.preview(s);self.assertEqual(a['kind'],'ready',a)
+        listed={e['path']:e for e in a['disposable']}
+        # A global gitignore may already ignore the settings file, so Git lists its folder.
+        claude={'.claude','.claude/settings.local.json'}&set(listed);self.assertEqual(len(claude),1,listed)
+        self.assertEqual(set(listed)-claude,{'ignored','.DS_Store','build'})
+        self.assertEqual(listed['build']['kind'],'ignored');self.assertEqual(listed['.DS_Store']['kind'],'litter')
+        self.assertGreaterEqual(listed['build']['bytes'],9000);self.assertEqual(listed['build']['entries'],2)
+        self.assertGreaterEqual(a['disposable_bytes'],9000);self.assertGreater(a['workspace_bytes'],a['disposable_bytes'])
+        self.assertEqual((p/'ignored').read_text(),'keep');self.assertTrue((p/'build/deep/out.o').exists())
+        # Other files in the agent's settings folder are work, and refuse.
+        (p/'.claude/notes.md').write_text('keep');self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
 
-    def test_empty_directory_and_nested_git_repository_refused(self):
-        s=self.ended();p=Path(s['workspace']);empty=p/'empty';empty.mkdir();self.assertEqual(self.preview(s)['reason'],'untracked_content')
+    def test_empty_folders_are_listed_but_nested_repositories_refuse(self):
+        s=self.ended();p=Path(s['workspace']);empty=p/'empty/inner';empty.mkdir(parents=True);self.assertEqual(self.preview(s)['kind'],'ready')
         nested=p/'nested';nested.mkdir();subprocess.run(['/usr/bin/git','init','-q',str(nested)],check=True)
         self.assertNotEqual(self.preview(s)['kind'],'ready');self.assertTrue((nested/'.git').is_dir())
+        # Inside an ignored folder a repository still refuses, except in a
+        # package-manager cache (SwiftPM checkouts, node_modules).
+        shutil.rmtree(nested);(self.repo/'.git/info/exclude').write_text('vendor/\n.build/\n')
+        clone=p/'vendor/lib';clone.mkdir(parents=True);subprocess.run(['/usr/bin/git','init','-q',str(clone)],check=True)
+        a=self.preview(s);self.assertEqual(a['reason'],'disposable_uncertain',a);self.assertIn('vendor',a['message'])
+        shutil.rmtree(p/'vendor');checkout=p/'.build/checkouts/pkg';checkout.mkdir(parents=True)
+        subprocess.run(['/usr/bin/git','init','-q',str(checkout)],check=True);self.assertEqual(self.preview(s)['kind'],'ready')
 
     def test_new_commits_require_exact_integration_and_original_baseline_stays_unchanged(self):
         s=self.ended();p=Path(s['workspace']);(p/'README.md').write_text('committed result\n');self.wgit(s,'add','README.md');self.wgit(s,'commit','-qm','workspace work')

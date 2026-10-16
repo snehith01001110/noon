@@ -121,7 +121,7 @@ struct ContentView: View {
                 Button("Cancel", role: .cancel) { }
             }
         } message: { project in
-            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Atlas? Source files and agent workspaces will stay on disk.")
+            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Atlas? Source files stay on disk. If finished tasks’ work is merged, Atlas then offers to clean up their workspaces.")
         }
         .alert("Rename Agent", isPresented: Binding(get: { store.agentRenameRequest != nil }, set: { if !$0 { store.agentRenameRequest = nil } })) {
             TextField(renameDefault, text: $agentRenameText)
@@ -133,6 +133,7 @@ struct ContentView: View {
         } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Atlas only.") }
         .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
         .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store).atlasSheet() }
+        .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().environmentObject(store).atlasSheet() }
         .sheet(isPresented: $store.showNewTask) { NewTaskView().environmentObject(store) }
         .sheet(item: $launchDraft) { LaunchSessionView(draft: $0).environmentObject(store).atlasSheet() }
         .sheet(isPresented: $showSearch) { WorkspaceSearchView().environmentObject(store).atlasSheet() }

@@ -217,18 +217,30 @@ agents fix it and run the code checks, and you recheck.
 - [ ] **Atlas itself** maps without "Partial map": its vendored layout bundle
   no longer counts. ([SM21](SM21_PARTIAL_MAP_HANDOFF.md))
 
-## Workspace Cleanup — [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [R1](R1_CLEANUP_HANDOFF.md)
+## Workspace Cleanup — [CL plan](CLEANUP_PLAN.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [R1](R1_CLEANUP_HANDOFF.md)
 
-- [ ] **The list:** rows show the project, agent and status, plus "Removed"
-  for tasks removed from the task list.
-- [ ] **Explanations** read sensibly for:
-  - an eligible workspace;
-  - an unmerged one;
-  - one with `node_modules` or build output.
-
-  Technical details expands.
-- [ ] **Deleting:** an eligible disposable workspace is deleted after
-  confirmation. Refused ones keep their files.
+- [ ] **The list:** every stored workspace shows its agent, title, project,
+  size and Ready, Kept, Running, Needs a check, Unfinished or Removed; the
+  header shows "N ready · size to free".
+- [ ] **Details:** a ready workspace lists the ignored files removed with it
+  (for example `build`, `node_modules`) and which branch it was checked
+  against; a kept one says why (unmerged, uncommitted). Checking against
+  another branch works.
+- [ ] **Clean Up:** with "Editors and terminals… are closed" ticked, one
+  confirmation cleans every ready workspace and reports the space freed. In
+  the project, `git worktree list` and `git branch` no longer show those
+  tasks. Kept ones keep their files.
+- [ ] **Older tasks:** "Check Older Tasks…" asks once, then they are checked.
+- [ ] **History:** "Delete History of N Cleaned Tasks…" removes them from the
+  window after confirmation.
+- [ ] **Removing a task** whose work is merged offers "Also delete its
+  workspace (size)"; unticked, the workspace stays.
+- [ ] **Removing a project** with merged finished tasks offers "Clean Up and
+  Remove"; afterwards its `.git` has no `atlas-iso` or `atlas-operation.lock`
+  once no workspace is left.
+- [ ] **Remove All Atlas Data…** (Atlas menu): with a running or kept task it
+  lists them and changes nothing; otherwise it removes everything and quits.
+  Try it only with disposable projects and a private data folder.
 
 ## Resilience — [UI7](UI7_RECONNECT_HANDOFF.md), [UI16](UI16_CLEANUP_STATES_HANDOFF.md), [UI19](UI19_OFF_MAIN_HANDOFF.md), [UI12](UI12_POLISH_HANDOFF.md)
 

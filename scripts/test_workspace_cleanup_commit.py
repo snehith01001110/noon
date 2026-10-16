@@ -58,10 +58,10 @@ class CleanupCommitTests(unittest.TestCase):
         answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertGreater(answer['removed_file_bytes'],0);self.assertFalse(Path(s['workspace']).exists())
         self.assertEqual(self.records(),before);self.assertEqual(Path(self.repo/'README.md').read_bytes(),source);self.assertEqual(self.git('show-ref'),refs);self.assertEqual((self.iso/'state.json').read_bytes(),iso)
         self.assertIn(s['workspace'],self.git('worktree','list','--porcelain'))
-        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed')
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'files_removed')
         again=self.call_commit(r);self.assertFalse(again['mutation_performed']);self.assertEqual(again['outcome']['kind'],'Removed')
         self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
-        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'removed');self.assertEqual(self.records(),before)
+        self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'files_removed');self.assertEqual(self.records(),before)
     def test_missing_confirmation_external_writer_ack_or_changed_request_never_removes_files(self):
         s=self.ended();r=self.request_for(s);before=self.protected()
         self.assertIn('Close external',self.call_commit(r,closed=False,error=True));self.assertEqual(self.protected(),before)

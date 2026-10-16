@@ -201,7 +201,7 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
         try await f.client.handshake()
         #expect(await f.client.supportsWorkspaceCleanup())
         let preview = try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)
-        let request = try workspaceCleanupRequest(preview)
+        let request = try workspaceCleanupRequest(preview, version: 1)
         do { _ = try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true, timeout: 0.05); Issue.record("Held cleanup did not time out") }
         catch { #expect(error.localizedDescription.contains("outcome is uncertain")) }
         let first = try await f.client.request("probe")
@@ -221,4 +221,97 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
         do { _ = try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true); Issue.record("Revoked cleanup capability was sent") } catch { }
         #expect(try await f.client.request("probe")["count"] == .number(2))
     }
+}
+
+// CL1–CL2: full-trace previews, version 2 requests and the batch window's model.
+
+@Test func fullTracePreviewTakesTheRuntimeTargetSizesAndListing() throws {
+    var fields = cleanupFields()
+    fields["target_ref"] = .string("refs/heads/trunk"); fields["target_source"] = .string("merged_into")
+    fields["workspace_bytes"] = .number(1_800_000_000); fields["disposable_bytes"] = .number(1_700_000_000)
+    fields["disposable_omitted"] = .number(3)
+    fields["disposable"] = .array([
+        .object(["path": .string("build"), "bytes": .number(1_000_000_000), "entries": .number(5000), "kind": .string("ignored")]),
+        .object(["path": .string(".DS_Store"), "bytes": .number(4096), "entries": .number(0), "kind": .string("litter")])])
+    let preview = try WorkspaceCleanupPreview(response: .object(fields), sessionID: cleanupA, targetRef: nil)
+    #expect(preview.targetRef == "refs/heads/trunk" && preview.targetSource == "merged_into")
+    #expect(preview.workspaceBytes == 1_800_000_000 && preview.disposableBytes == 1_700_000_000 && preview.disposableOmitted == 3)
+    #expect(preview.disposable.map(\.path) == ["build", ".DS_Store"] && preview.disposable[1].isSettings && !preview.disposable[0].isSettings)
+    // A requested target must still match exactly.
+    #expect(throws: RuntimeFailure.self) { try WorkspaceCleanupPreview(response: .object(fields), sessionID: cleanupA, targetRef: cleanupTarget) }
+    // Listed paths stay inside the workspace.
+    for bad in ["/etc", "../outside", "a/../../b", ""] {
+        var changed = fields
+        changed["disposable"] = .array([.object(["path": .string(bad), "bytes": .number(1), "entries": .number(0), "kind": .string("ignored")])])
+        #expect(throws: RuntimeFailure.self) { try WorkspaceCleanupPreview(response: .object(changed), sessionID: cleanupA, targetRef: nil) }
+    }
+    // A refusal before the target was chosen carries no target.
+    var refused = cleanupFields(); refused["target_ref"] = .null; refused["kind"] = .string("refused"); refused["eligible"] = .bool(false)
+    refused["reason"] = .string("target_invalid"); refused["workspace_head"] = .null; refused["target_commit"] = .null
+    #expect(try !WorkspaceCleanupPreview(response: .object(refused), sessionID: cleanupA, targetRef: nil).eligible)
+    refused["kind"] = .string("ready"); refused["eligible"] = .bool(true)
+    #expect(throws: RuntimeFailure.self) { try WorkspaceCleanupPreview(response: .object(refused), sessionID: cleanupA, targetRef: nil) }
+}
+
+@Test func versionTwoRequestsNeedTheFullCleanupCapability() async throws {
+    try await withCleanupTransport { f in
+        let preview = try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)
+        let request = try workspaceCleanupRequest(preview)
+        #expect(request["version"] == .number(2) && cleanupCommitSession(.object(["request": request, "external_writers_closed": .bool(true)])) == cleanupA)
+        #expect(try workspaceCleanupRequest(preview, version: 1)["version"] == .number(1))
+        #expect(throws: RuntimeFailure.self) { try workspaceCleanupRequest(preview, version: 3) }
+        try f.configure(.object(["capabilities": .array([.string("workspace_cleanup_v1"), .string("workspace_cleanup_preview_v1")])]))
+        try await f.client.handshake()
+        #expect(await !f.client.supportsFullWorkspaceCleanup())
+        do { _ = try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true); Issue.record("Version 2 sent without capability") } catch { }
+        do { _ = try await f.client.previewWorkspaceCleanup(sessionID: cleanupA, targetRef: nil); Issue.record("Target-less preview sent without capability") } catch { }
+        #expect(try await f.client.request("probe")["count"] == .number(0))
+        try f.configure(.object(["capabilities": .array([.string("workspace_cleanup_v1"), .string("workspace_cleanup_preview_v1"), .string("workspace_cleanup_v2")])]))
+        try await f.client.handshake()
+        #expect(await f.client.supportsFullWorkspaceCleanup())
+        #expect(try await f.client.commitWorkspaceCleanup(request: request, externalWritersClosed: true)["kind"] == .string("removed"))
+        #expect(try await f.client.request("probe")["count"] == .number(1))
+    }
+}
+
+@Test func cleanupItemsFollowRecordedStatusAndSummarizeWhatOneConfirmationCleans() throws {
+    let request: JSONValue = .object(["version": .number(2)])
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("not_requested")])) == nil)
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("removed"), "message": .string("Gone.")])) == .removed("Gone."))
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("finishing"), "message": .string("m"), "request": request])) == .resumable(request: request, message: "m"))
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("needs_attention"), "message": .string("x")])) == .attention("x"))
+    // Requested: nothing was deleted yet, so it is never part of a batch.
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("requested"), "message": .string("r"), "request": request])) == .requested(request: request, message: "r"))
+    #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("files_removed"), "message": .string("v1")])) == .attention("v1"))
+    #expect(RuntimeFailure("x", code: "busy").safeToRepeat && RuntimeFailure("x", code: "not_sent").safeToRepeat)
+    #expect(!RuntimeFailure("Two workspace requests are still pending", code: nil).safeToRepeat && !RuntimeFailure("x", code: "local_timeout").safeToRepeat)
+    var fields = cleanupFields(); fields["workspace_bytes"] = .number(3000); fields["disposable_bytes"] = .number(1000)
+    let ready = try WorkspaceCleanupPreview(response: .object(fields), sessionID: cleanupA, targetRef: cleanupTarget)
+    var keptFields = cleanupFields(cleanupB); keptFields["kind"] = .string("refused"); keptFields["eligible"] = .bool(false); keptFields["reason"] = .string("unmerged_commits")
+    let kept = try WorkspaceCleanupPreview(response: .object(keptFields), sessionID: cleanupB, targetRef: cleanupTarget)
+    let summary = WorkspaceCleanupSummary([
+        WorkspaceCleanupItem(id: cleanupA, state: .ready(ready), bytes: 3000),
+        WorkspaceCleanupItem(id: cleanupB, state: .kept(kept), bytes: 9000),
+        WorkspaceCleanupItem(id: cleanupC, state: .resumable(request: request, message: "")),
+        WorkspaceCleanupItem(id: UUID().uuidString, state: .requested(request: request, message: "")),
+        WorkspaceCleanupItem(id: UUID().uuidString, state: .needsSetup(.adopt)),
+        WorkspaceCleanupItem(id: UUID().uuidString, state: .running)])
+    #expect(summary.count == 2 && summary.bytes == 3000 && summary.ignoredBytes == 1000 && summary.needsSetup == 1)
+    #expect(summary.unknownSizes == 0 && summary.sizeText == WorkspaceCleanupFormat.size(3000))
+    let unmeasured = WorkspaceCleanupSummary([WorkspaceCleanupItem(id: cleanupA, state: .ready(ready), bytes: 3000),
+                                              WorkspaceCleanupItem(id: cleanupB, state: .ready(try WorkspaceCleanupPreview(response: .object(cleanupFields(cleanupB)), sessionID: cleanupB, targetRef: cleanupTarget)))])
+    #expect(unmeasured.unknownSizes == 1 && unmeasured.sizeText.hasPrefix("at least"))
+    #expect(WorkspaceCleanupFormat.size(10) == "under 1 KB" && !WorkspaceCleanupFormat.size(1_700_000_000).isEmpty)
+}
+
+@Test func removalOffersNameTheIgnoredFilesTheyDelete() throws {
+    var fields = cleanupFields()
+    fields["disposable"] = .array([
+        .object(["path": .string(".env"), "bytes": .number(100), "entries": .number(0), "kind": .string("ignored")]),
+        .object(["path": .string("build"), "bytes": .number(2_000_000), "entries": .number(9), "kind": .string("ignored")])])
+    fields["disposable_omitted"] = .number(2)
+    let preview = try WorkspaceCleanupPreview(response: .object(fields), sessionID: cleanupA, targetRef: cleanupTarget)
+    let text = try #require(WorkspaceCleanupFormat.ignoredList([preview], limit: 1))
+    #expect(text.hasPrefix("build (") && text.hasSuffix("and 3 more"))
+    #expect(WorkspaceCleanupFormat.ignoredList([try WorkspaceCleanupPreview(response: .object(cleanupFields()), sessionID: cleanupA, targetRef: cleanupTarget)]) == nil)
 }

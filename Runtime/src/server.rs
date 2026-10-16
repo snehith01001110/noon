@@ -105,7 +105,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -127,6 +127,8 @@ impl Server {
                     id: String,
                 }
                 let p: Refresh = serde_json::from_value(request.params.clone())?;
+                // A removed project is never mapped again until it is re-added.
+                self.db.require_visible_project(&p.id)?;
                 let name: String =
                     self.db
                         .0
@@ -261,9 +263,20 @@ impl Server {
                         );
                     }
                 }
+                let repository = crate::repository_identity::load_record(&self.db.0, id).ok();
                 self.db.remove_project(id)?;
                 self.graph_index.remove(id);
-                self.architecture.remove(id);
+                self.architecture.forget(id);
+                // With no Atlas workspace left in the repository, Atlas's own
+                // folder and lock leave its .git too (CL3). Best effort.
+                if let Some(repository) = repository {
+                    if !crate::workspace_cleanup_journal::cleanup_unfinished(&self.db.0, id)
+                        .unwrap_or(true)
+                    {
+                        let _ =
+                            crate::workspace_cleanup_journal::forget_repository(&repository, None);
+                    }
+                }
                 Ok(json!({}))
             }
             "project.graph.configuration" => {
@@ -470,6 +483,89 @@ impl Server {
                     session.attention = false;
                 }
                 self.db.save_session(&session)?;
+                Ok(json!({}))
+            }
+            "atlas.erase" => {
+                // CL6: the last step before the app deletes its data folder.
+                // Every task must be stopped and its workspace cleaned up (or
+                // never created); then Atlas's folder and lock leave each
+                // repository's .git. Nothing is changed while anything blocks.
+                // `check: true` only reports which tasks still have a workspace
+                // or Git bookkeeping; the app cleans those it can before erasing.
+                let check = request.params["check"].as_bool() == Some(true);
+                if !self.runners.is_empty() || self.merging || !self.reconciling.is_empty() {
+                    bail!("Stop running tasks and wait for workspace operations before removing Atlas's data");
+                }
+                let mut blocking = vec![];
+                for session in self.db.sessions()? {
+                    if crate::workspace_cleanup_journal::fully_removed(&self.db.0, &session.id)? {
+                        continue;
+                    }
+                    let never_created = !std::path::Path::new(&session.workspace).exists()
+                        && crate::workspace_lifecycle::binding(&self.db.0, &session.id)?.is_none()
+                        && crate::repository_identity::load_record(&self.db.0, &session.project_id)
+                            .ok()
+                            .and_then(|repository| {
+                                let intent = iso_code::restricted::OwnerIntent::capture(
+                                    &session.id,
+                                    &session.project_id,
+                                    &self.dir,
+                                    repository.root(),
+                                    repository.common(),
+                                )
+                                .ok()?;
+                                iso_code::restricted::retained_entry(&intent).ok()
+                            })
+                            .is_none_or(|entry| entry.is_none());
+                    if !never_created {
+                        blocking.push(json!({"id":session.id,"title":session.title,
+                            "folder_missing":!std::path::Path::new(&session.workspace).exists()}));
+                    }
+                }
+                if check {
+                    return Ok(json!({"pending":blocking}));
+                }
+                if !blocking.is_empty() {
+                    return Ok(json!({"erased":false,"blocking":blocking}));
+                }
+                let projects: Vec<String> = self
+                    .db
+                    .0
+                    .prepare("SELECT id FROM projects")?
+                    .query_map([], |r| r.get(0))?
+                    .collect::<rusqlite::Result<_>>()?;
+                let mut kept = vec![];
+                for id in projects {
+                    if let Ok(repository) = crate::repository_identity::load_record(&self.db.0, &id)
+                    {
+                        match crate::workspace_cleanup_journal::forget_repository(&repository, None)
+                        {
+                            Ok(true) => {}
+                            Ok(false) if !repository.common().join("atlas-iso").exists() => {}
+                            Ok(false) => kept.push(json!({"path":repository.root(),
+                                "reason":"Another copy of Atlas still has workspaces in this project"})),
+                            Err(error) => kept.push(
+                                json!({"path":repository.root(),"reason":format!("{error:#}")}),
+                            ),
+                        }
+                    }
+                }
+                Ok(json!({"erased":true,"repositories_kept":kept}))
+            }
+            "session.delete" => {
+                // CL5: only after a full cleanup removed its workspace and Git
+                // bookkeeping; the record and its history then go for good.
+                let id = field(&request.params, "id")?;
+                if self.runners.contains_key(id)
+                    || self.merging
+                    || self.reconciling.values().any(|pending| pending == id)
+                {
+                    bail!("This task is busy; delete it after it finishes");
+                }
+                if !crate::workspace_cleanup_journal::fully_removed(&self.db.0, id)? {
+                    bail!("Clean up this task's workspace before deleting it; its history is kept");
+                }
+                self.db.delete_session(id)?;
                 Ok(json!({}))
             }
             "session.acknowledge" => {
@@ -866,7 +962,10 @@ impl Server {
         }
         protocol::nonempty(&request.id, "request id", 128)?;
         if self.inspections.len() >= 2 {
-            bail!("Two repository inspections are already in progress; refresh shortly");
+            return Err(protocol::Busy(
+                "Two repository inspections are already in progress; refresh shortly",
+            )
+            .into());
         }
         if request.method == "session.workspace.cleanup.commit" {
             #[derive(Deserialize)]
@@ -922,11 +1021,15 @@ impl Server {
             #[serde(deny_unknown_fields)]
             struct CleanupPreview {
                 id: String,
-                target_ref: String,
+                /// Absent: the merged-into, checked-out or default branch.
+                #[serde(default)]
+                target_ref: Option<String>,
             }
             let params: CleanupPreview = serde_json::from_value(request.params.clone())?;
             protocol::nonempty(&params.id, "session id", 128)?;
-            protocol::nonempty(&params.target_ref, "target ref", 255)?;
+            if let Some(target) = &params.target_ref {
+                protocol::nonempty(target, "target ref", 255)?;
+            }
             let files = self
                 .reconciliation_database
                 .as_ref()
@@ -1669,6 +1772,14 @@ pub fn run() -> Result<()> {
             }
         }),
     };
+    // Map folders of removed projects, and settings no version reads (CL4).
+    let visible: std::collections::BTreeSet<String> = server
+        .db
+        .0
+        .prepare("SELECT id FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id)")?
+        .query_map([], |r| r.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    crate::architecture::jobs::sweep(&server.dir, &visible);
     // Publications from earlier runs come back off the control loop.
     server.architecture.restore();
     // Classify merges left unfinished by a previous runtime before accepting new ones.

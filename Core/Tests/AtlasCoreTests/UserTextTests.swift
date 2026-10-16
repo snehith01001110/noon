@@ -63,6 +63,8 @@ import Testing
     #expect(WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).hasPrefix("Ready to clean up"))
     #expect(!WorkspaceCleanupText.explanation(kind: .ready, reason: "clean_integrated_owned", target: target).contains("does not authorize"))
     #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "unmerged_commits", target: target).contains("merged into main"))
+    // CL1: ignored build output no longer keeps a workspace; say so where people would wonder.
+    #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "workspace_dirty", target: target).contains("Ignored files such as build output don’t stop cleanup"))
     // Untracked folders may be the agent's uncommitted work: commit first, then delete the rest.
     #expect(WorkspaceCleanupText.explanation(kind: .refused, reason: "untracked_content", target: target).contains("Commit and merge anything you want to keep"))
     let links = WorkspaceCleanupText.explanation(kind: .refused, reason: "filesystem_uncertain", target: target)
@@ -76,7 +78,7 @@ import Testing
     // Every refusal the runtime sends has its own explanation.
     for reason in ["unmerged_commits", "workspace_dirty", "untracked_content", "content_uncertain", "git_operation", "operation_busy",
                    "target_invalid", "cleanup_intent_present", "content_filter", "baseline_conflict", "index_uncertain",
-                   "filesystem_uncertain", "nested_repository", "retention_lock_uncertain", "branch_uncertain"] {
+                   "filesystem_uncertain", "nested_repository", "retention_lock_uncertain", "branch_uncertain", "disposable_uncertain"] {
         #expect(!WorkspaceCleanupText.explanation(kind: .refused, reason: reason, target: target).hasPrefix("Atlas couldn’t check"), "\(reason)")
     }
 }

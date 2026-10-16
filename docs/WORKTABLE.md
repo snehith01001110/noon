@@ -45,6 +45,62 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
   - **Review:** FAIL with 2 majors, repaired; confirmation PASS.
   - **User-owned (pending):** the checklist's "Changes and merging".
   - **RC1 must be rebuilt:** the runtime changed.
+- **October 16 clean cleanup (CL0–CL7) — complete, reviewed, integrated:**
+  - **The user's request:** no traces left behind; "cleanup should be proper
+    and graceful". Plan, decisions and per-ticket status:
+    [CLEANUP_PLAN.md](CLEANUP_PLAN.md) (the user answered "implement
+    recommended actions": D1–D7 as recommended).
+  - **Model check:** matched. Opus 5.5 / high, the user's selection; the
+    plan's tag was updated to it.
+  - **What changed:**
+    - CL0: `/tmp` observer folders are removed on every exit path and swept
+      at runtime start (20 leaked ones on this Mac were swept by a test
+      runtime; live ones kept).
+    - CL1: full-trace cleanup (request version 2): ignored files,
+      `.DS_Store` and `.claude/settings.local.json` go with the workspace,
+      then its worktree registration, ISO entry and merged branch.
+    - CL2: one Workspace Cleanup window with sizes; one confirmation acts on
+      exactly what it showed.
+    - CL3: offers when removing a task or project (Remove Only by default;
+      deleting needs the editors-closed box); `atlas-iso` and the operation
+      lock leave `.git` when no workspace or unfinished cleanup is left.
+    - CL4: a removed project's map is deleted; startup sweep.
+    - CL5: delete a cleaned task's history (and its draft).
+    - CL6: Atlas → Remove All Atlas Data… (runtime `atlas.erase`, with a
+      check-only form).
+    - CL7: guide ("Uninstalling Atlas"), checklist, PROTOCOL, ISO, README.
+  - **Reviews:** one fresh Opus reviewer per ticket. CL0 PASS after a test
+    repair; CL4 PASS (notes applied). CL1, CL2, CL3 and CL5–6 FAILED with
+    real majors (own branch as target could delete unmerged work; large
+    workspaces stuck half-deleted; confirmations not bound to what they
+    showed; app and runtime disagreeing on erase; a left-behind draft; a
+    sibling cleanup stranding an interrupted one; offers not listing
+    ignored files). All were repaired and each confirmation was PASS.
+  - **Checks (final source):** Rust 360 + 1, clippy, fmt; iso-code 171;
+    cleanup full 15, commit 8, preview 29, boundary 4, temp folders 1;
+    architecture refresh 7, protocol 7; runtime 57; Git activity 21; Codex
+    activity 16; integration 41; inspection, ownership, reconciliation,
+    adoption, incomplete, task context, worker, shutdown, operation lock,
+    repository identity; Core 254+; Debug app build. See
+    [CLEANUP_PLAN.md](CLEANUP_PLAN.md) §7.
+  - **Not done / limits:** a workspace folder deleted by hand (outside
+    Atlas) can't be cleaned and keeps blocking Remove All Atlas Data. RC1
+    predates this work.
+  - **Pre-existing flakes seen while verifying (not caused by this work):**
+    - `test_workspace_cleanup_preview.py`
+      `test_significant_source_path_whitespace…`: several previews take
+      6–12.5 s on this Mac against the test client's 12 s limit, with
+      `main`'s runtime too, so it fails intermittently.
+    - Terminal `controlsRacingAnObservedExitReconcileWithoutGlobalErrors`
+      fails 4 of 5 filtered runs against `main`'s runtime after the terminal
+      panel change (`93dbf4d`); the full Terminal suite passes 2 of 3.
+  - **User-owned (pending):** the checklist's "Workspace Cleanup", then
+    cleaning up this Mac's stopped workspaces from the app. Two tigermonkey
+    workspaces hold real work (`2d8221f5` unmerged commit, `2ea34982`
+    uncommitted edits) and stay until the user decides.
+  - **Found outside the app:** about 80 preference files and 17
+    Application Support folders from earlier agents' private test builds
+    (`dev.thenoonlight.atlas.<fixture>`); deleting them is the user's call.
 - **October 16, terminal panel, one agent list, composer and notifications:
   integrated.**
   - **The user's request:**
@@ -70,21 +126,6 @@ Keep the existing project/task/terminal/diff/merge/map features. The October 12 
     codesign, also on the merge with `main`.
   - **Review:** round 1 FAIL (1 major: Locate); repaired and confirmed PASS.
   - **User-owned (pending):** the checklist's "Terminal, Tasks and composer".
-- **October 16 clean-cleanup review — delivered, decisions pending:** the
-  user asked what the workspaces under Application Support are and whether
-  Atlas leaves traces. [CLEANUP_PLAN.md](CLEANUP_PLAN.md) measures every
-  trace on this Mac (26 workspaces, 9.0 GB, 24 of them stopped and removed;
-  26 `atlas/<task>` branches and locked worktree registrations across three
-  repositories; ISO state and operation locks; 5 orphaned map caches; 22
-  leaked `/tmp/atlas-git-*` folders), shows why today's cleanup would
-  reclaim 79 MiB of 9.1 GB (ignored files, `.DS_Store`, empty folders and
-  `.claude/` all refuse), and defines **CL0–CL7**: crash-safe temporaries,
-  full-trace cleanup of a task (ignored files listed and deleted;
-  registration, merged branch and ISO entry removed), one batch window with
-  sizes, offers on remove, cache removal with the project, permanent task
-  deletion, "Remove All Atlas Data…" and docs. **Waiting on the user's
-  answers D1–D7** (recommended: CL0–CL3 are release blockers). Review and
-  documentation only; nothing deleted, no build, no app launch.
 - **October 15 parallel agents on the map (T1–T8):**
   - **The user's request:** see what each agent is looking at, with the agents
     in their own colors from the Noonlight theme. The old agent panel becomes

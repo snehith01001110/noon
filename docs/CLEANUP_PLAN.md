@@ -181,17 +181,18 @@ is the mechanism everything else uses.
 ### CL4 — project removal cleans Atlas's own caches
 
 - **Result:** removing a project deletes `architecture-v1/<project>`
-  (publications, cache, `last_run.json`, `settings.json`) and its
-  `repositories/<digest>.json` when no other project shares the digest, and
-  the `removed_project:` key when nothing else needs it. A re-added project
-  starts at generation 1 and regenerates its map (measured at most 5.4 s on
-  the corpus). The empty legacy `graph-cache-v1` folder is removed at
-  start-up.
-- **Decision:** this changes the SM13.1 choice to keep the last map for a
-  re-add. Recommended: delete; the map is cheap to rebuild and a removed
-  project should leave nothing.
-- **Checks:** architecture jobs/store tests; the refresh live suite's
-  removal case updated; `verify.sh`.
+  (publications, cache, `last_run.json`). Within one runtime a re-added
+  project maps again and continues its generation numbering; after a restart
+  it starts again at 1. Late reports and startup restores for a removed
+  project are ignored, and cleanup paths never recreate its folder. A removed
+  project can't be refreshed until it is re-added. At startup the runtime
+  deletes map folders of projects that are gone or removed, the whole
+  `architecture-v1/repositories` folder and per-project `settings.json` (no
+  version reads them since reading became automatic). The app deletes cached
+  geometry of projects no longer in Atlas once per launch. `graph-cache-v1`
+  stays: the legacy area graph still uses it.
+- **Checks:** architecture refresh suite (removal, startup sweep), Core map
+  tests.
 
 ### CL5 — delete a task's record (app + runtime)
 
@@ -228,7 +229,17 @@ is the mechanism everything else uses.
 - Add the new fixtures to `verify.sh`; the final release candidate must be
   rebuilt after CL1–CL3.
 
-## 5. Decisions needed from the user
+## 5. Decisions — answered October 16
+
+The user answered "implement recommended actions": D1–D7 below take their
+recommended answers. Two refinements made during implementation:
+- D4 also deletes `architecture-v1/repositories/*.json` and per-project
+  `settings.json`, which no version reads since the map-header change made
+  reading automatic (SM27's per-repository toggle).
+- CL5 deletes a task's record only after a full-trace cleanup (status
+  `RemovedAll`), so no Git or ISO bookkeeping can be orphaned.
+
+The table is kept as asked.
 
 Recommended answers first.
 
@@ -245,6 +256,28 @@ Recommended answers first.
 With D1–D3 as recommended, 22 of the 24 stopped workspaces on this Mac
 (about 9.1 GB) become cleanable from the app; the two tigermonkey workspaces
 with real work stay until the user merges or discards them.
+
+## 7. Implementation status (October 16)
+
+Implemented on the task branch, one light fresh review per ticket; see
+`docs/WORKTABLE.md` for commits, review results and integration.
+
+| Ticket | Commit | Result |
+| --- | --- | --- |
+| CL0 | `357e1cc`, `4b4ae0b` | Review PASS after a test-name repair. 20 leaked folders swept on this Mac by the first test runtime; live ones kept. |
+| CL1 | `265b410`, `fa5142a` | Review FAIL (own branch as target could delete unmerged work; >2,300 tracked files ran out of time); repaired; confirmation PASS. |
+| CL2 | `06fb113`, `1e1fc6e` | Review FAIL (confirmation not bound to what it showed; an interrupted-before-deletion cleanup treated as file-less; checks outliving the window); repaired; confirmation PASS. |
+| CL3 | `6f0501a`, `a2ca7d6` | Review FAIL (a sibling cleanup could strand an interrupted one by removing its lock; offers didn't list ignored files or ask for closed editors); repaired; confirmation PASS. |
+| CL4 | `c2d3d49`, `73d09db` | Review PASS; its minor notes applied. |
+| CL5 | `9ba1705`, `1e1fc6e` | Review FAIL (draft left behind); repaired; confirmation PASS. |
+| CL6 | `9ba1705`, `1e1fc6e` | Review FAIL (app and runtime disagreed on what blocks erasing); check-only erase added; confirmation PASS. Limit: a workspace folder deleted by hand keeps blocking erase. |
+| CL7 | `061afd3` and the closing docs commit | Guide (Uninstalling Atlas), checklist, ISO, README, PROTOCOL. Link and diff checks only. |
+
+Found during implementation, outside the app: about 80
+`~/Library/Preferences/dev.thenoonlight.atlas.<fixture>.plist` files and 17
+`~/Library/Application Support/dev.thenoonlight.atlas.<fixture>` folders
+(about 4 MB) left by earlier agents' private test builds. They are not
+created by the shipping app; deleting them is the user's call.
 
 ## 6. Out of scope
 

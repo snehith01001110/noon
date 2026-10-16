@@ -67,3 +67,19 @@ callback may remove only verified original workspace file entries; ISO entry,
 owner, state bytes, Git lock/registration and branches remain unchanged. No
 unlock, prune, generic deletion, sweep or restart retry is exposed. See
 `docs/R1_CLEANUP_HANDOFF.md` from the repository root.
+
+CL1 (October 16, 2026) adds `forget_cleaned`: after a confirmed version 2
+cleanup has removed an owned workspace's files and recorded its durable
+Forgetting phase, drop exactly that owned Locked entry under the state lock
+with checked callbacks. It returns false when the entry or the state home is
+already gone, so an interrupted forget can be repeated explicitly; a changed
+entry or state is refused and retained, and no other entry is touched. It
+never sweeps, unlocks Git, removes files or initializes state. See
+`docs/CLEANUP_PLAN.md` and `docs/PROTOCOL.md` (full-trace cleanup).
+
+CL3 (October 16, 2026) adds `remove_empty_home`: with the repository's common
+operation lock held, remove `atlas-iso` only when its state lists no active or
+stale worktree and no port lease and the folder holds nothing but
+`state.json` and `state.lock`. Anything else keeps the folder. Atlas then
+removes `atlas-operation.lock`; waiters fail the lock's post-flock identity
+check instead of sharing an unlinked inode, and a later Atlas recreates both.

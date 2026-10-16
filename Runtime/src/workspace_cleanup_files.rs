@@ -1,14 +1,19 @@
-//! Fixed-manifest removal for explicitly admitted cleanup only. No recursive
-//! sweeping, Git subprocesses, symlink traversal, recovery retry or discovery.
+//! Fixed-manifest removal for explicitly admitted cleanup only. No Git
+//! subprocesses, symlink traversal, recovery retry or discovery.
 //! The caller owns the journal, repository/ISO locks and stopped-session proof.
 //! External writers must remain closed throughout deletion (accepted boundary A).
+//!
+//! Disposable entries (CL1: Git-ignored files and folders, Finder and agent
+//! settings files) are listed by the caller and pinned by identity only. Their
+//! contents are not hashed; a disposable folder is removed descriptor-relative,
+//! never across a mount or through a symbolic link.
 use crate::inspection::check_cancelled;
 use anyhow::{bail, Context, Result};
 use iso_code::restricted::DirectoryIdentity;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     ffi::{CStr, CString, OsStr, OsString},
     fs::{self, File},
     io::Read,
@@ -20,8 +25,15 @@ use std::{
     path::{Component, Path, PathBuf},
     time::Instant,
 };
-const ENTRY_LIMIT: usize = 20_000;
-const BYTE_LIMIT: u64 = 1024 * 1024 * 1024;
+const ENTRY_LIMIT: usize = 200_000;
+const BYTE_LIMIT: u64 = 2 * 1024 * 1024 * 1024;
+const NAME_LIMIT: usize = 32 * 1024 * 1024;
+/// Entries inside one disposable folder, and in one of its directories.
+pub(crate) const DISPOSABLE_LIMIT: u64 = 2_000_000;
+const DISPOSABLE_DEPTH: usize = 120;
+/// Folder names whose nested repositories are package-manager clones that a
+/// build recreates (SwiftPM checkouts, Git dependencies of npm packages).
+const CACHE_FOLDERS: [&str; 2] = [".build", "node_modules"];
 
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 struct Stamp {
@@ -36,6 +48,20 @@ struct Stamp {
     changed: (i64, i64),
 }
 impl Stamp {
+    /// Identity only: what a disposable entry is, not what it contains.
+    fn identity(st: &libc::stat) -> Self {
+        Self {
+            device: st.st_dev as u64,
+            inode: st.st_ino,
+            mode: u32::from(st.st_mode),
+            uid: st.st_uid,
+            gid: st.st_gid,
+            links: 0,
+            size: 0,
+            modified: (0, 0),
+            changed: (0, 0),
+        }
+    }
     fn file(m: &fs::Metadata) -> Self {
         Self {
             device: m.dev(),
@@ -61,13 +87,20 @@ impl Stamp {
     }
 }
 #[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+enum Content {
+    Directory,
+    File(String),
+    /// Pinned by identity; a folder's contents are removed without a manifest.
+    Disposable,
+}
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 struct Node {
     stamp: Stamp,
-    digest: Option<String>,
+    content: Content,
 }
 impl Node {
     fn is_directory(&self) -> bool {
-        self.digest.is_none()
+        self.content == Content::Directory
     }
 }
 
@@ -78,6 +111,7 @@ pub(crate) struct Tree {
     parent: File,
     root_stamp: Stamp,
     nodes: BTreeMap<PathBuf, Node>,
+    disposable: BTreeSet<PathBuf>,
     deadline: Instant,
 }
 fn live(deadline: Instant) -> Result<()> {
@@ -141,6 +175,9 @@ fn errno() -> *mut libc::c_int {
     unsafe { libc::__errno_location() }
 }
 fn children(file: &File, deadline: Instant) -> Result<Vec<OsString>> {
+    children_up_to(file, deadline, ENTRY_LIMIT)
+}
+fn children_up_to(file: &File, deadline: Instant, limit: usize) -> Result<Vec<OsString>> {
     live(deadline)?;
     let fd = unsafe { libc::fcntl(file.as_raw_fd(), libc::F_DUPFD_CLOEXEC, 0) };
     if fd < 0 {
@@ -178,14 +215,14 @@ fn children(file: &File, deadline: Instant) -> Result<Vec<OsString>> {
             bail!("Invalid cleanup directory entry");
         }
         names.push(OsString::from_vec(bytes.to_vec()));
-        if names.len() > ENTRY_LIMIT {
+        if names.len() > limit {
             bail!("Cleanup entry limit exceeded; retained");
         }
     }
     names.sort();
     Ok(names)
 }
-fn named_stamp(parent: &File, leaf: &OsStr, is_directory: bool) -> Result<Stamp> {
+fn lstat_at(parent: &File, leaf: &OsStr) -> Result<libc::stat> {
     let mut stat = std::mem::MaybeUninit::<libc::stat>::uninit();
     if unsafe {
         libc::fstatat(
@@ -198,8 +235,14 @@ fn named_stamp(parent: &File, leaf: &OsStr, is_directory: bool) -> Result<Stamp>
     {
         return Err(std::io::Error::last_os_error().into());
     }
+    Ok(unsafe { stat.assume_init() })
+}
+fn is_directory_mode(st: &libc::stat) -> bool {
+    st.st_mode & libc::S_IFMT == libc::S_IFDIR
+}
+fn named_stamp(parent: &File, leaf: &OsStr, is_directory: bool) -> Result<Stamp> {
     // Open without following links, then bind the descriptor to fstatat's entry.
-    let stat = unsafe { stat.assume_init() };
+    let stat = lstat_at(parent, leaf)?;
     let file = open_at(parent, leaf, is_directory)?;
     let m = file.metadata()?;
     if m.dev() != stat.st_dev as u64 || m.ino() != stat.st_ino {
@@ -250,13 +293,15 @@ fn file_node(parent: &File, leaf: &OsStr, deadline: Instant, budget: &mut u64) -
     }
     Ok(Node {
         stamp,
-        digest: Some(format!("{:x}", hash.finalize())),
+        content: Content::File(format!("{:x}", hash.finalize())),
     })
 }
+#[allow(clippy::too_many_arguments)] // One recursive walk shared by capture and verify.
 fn walk(
     file: &File,
     prefix: &Path,
     result: &mut BTreeMap<PathBuf, Node>,
+    disposable: &BTreeSet<PathBuf>,
     deadline: Instant,
     device: u64,
     budget: &mut u64,
@@ -270,6 +315,20 @@ fn walk(
         let relative = prefix.join(&leaf);
         if result.len() >= ENTRY_LIMIT || relative.as_os_str().len() > 4096 {
             bail!("Cleanup manifest limit exceeded");
+        }
+        if disposable.contains(&relative) {
+            let stat = lstat_at(file, &leaf)?;
+            if stat.st_dev as u64 != device {
+                bail!("Cleanup refuses filesystem mount boundaries");
+            }
+            result.insert(
+                relative,
+                Node {
+                    stamp: Stamp::identity(&stat),
+                    content: Content::Disposable,
+                },
+            );
+            continue;
         }
         let child = open_at(file, &leaf, false)?;
         let m = child.metadata()?;
@@ -285,13 +344,14 @@ fn walk(
                 relative.clone(),
                 Node {
                     stamp,
-                    digest: None,
+                    content: Content::Directory,
                 },
             );
             walk(
                 &child,
                 &relative,
                 result,
+                disposable,
                 deadline,
                 device,
                 budget,
@@ -304,7 +364,13 @@ fn walk(
     Ok(())
 }
 impl Tree {
-    pub(crate) fn capture(path: &Path, deadline: Instant) -> Result<Self> {
+    /// `disposable` lists workspace-relative entries removed without a content
+    /// manifest; everything else is hashed and must be unchanged at removal.
+    pub(crate) fn capture(
+        path: &Path,
+        deadline: Instant,
+        disposable: BTreeSet<PathBuf>,
+    ) -> Result<Self> {
         live(deadline)?;
         let identity = DirectoryIdentity::capture(path)?;
         let parent_path = path.parent().context("Cleanup workspace parent missing")?;
@@ -326,12 +392,14 @@ impl Tree {
             parent,
             root_stamp,
             nodes: BTreeMap::new(),
+            disposable,
             deadline,
         };
         walk(
             &value.root,
             Path::new(""),
             &mut value.nodes,
+            &value.disposable,
             deadline,
             value.root_stamp.device,
             &mut 0,
@@ -342,12 +410,20 @@ impl Tree {
             .keys()
             .map(|p| p.as_os_str().len())
             .sum::<usize>()
-            > 4 * 1024 * 1024
+            > NAME_LIMIT
         {
             bail!("Cleanup manifest name budget exceeded");
         }
         value.verify()?;
         Ok(value)
+    }
+    /// Removal of a large admitted workspace may outlast the admission budget.
+    pub(crate) fn extend_deadline(&mut self, deadline: Instant) {
+        self.deadline = self.deadline.max(deadline);
+    }
+    /// Manifest entries (each validated before its own removal).
+    pub(crate) fn len(&self) -> usize {
+        self.nodes.len()
     }
     pub(crate) fn digest(&self) -> Result<String> {
         // Stable original evidence only; this digest never authorizes recovery.
@@ -381,6 +457,7 @@ impl Tree {
             &self.root,
             Path::new(""),
             &mut observed,
+            &self.disposable,
             self.deadline,
             self.root_stamp.device,
             &mut 0,
@@ -417,6 +494,8 @@ impl Tree {
     /// `validate` rechecks the original owner/locks/journal/administration. It
     /// runs after hashing and immediately before each exact unlink. A failure
     /// never falls back to recursive removal and may leave a partial workspace.
+    /// Returns the bytes removed. `validate` also runs every 1,000 entries
+    /// inside a disposable folder.
     pub(crate) fn remove(self, validate: impl Fn(bool) -> Result<()>) -> Result<u64> {
         self.remove_with(validate, |_| Ok(()))
     }
@@ -442,22 +521,43 @@ impl Tree {
             paths.push(PathBuf::from(".git"));
         }
         let mut removed = 0;
-        for path in paths {
+        // The caller's full proof (journal, locks, Git administration) costs
+        // milliseconds; it runs before the first and the last removal and then
+        // every 32 entries or 100 ms. Each entry's own identity, content and
+        // parent checks still run immediately before its unlink.
+        let last = paths.len().saturating_sub(1);
+        let mut checked = Instant::now();
+        for (index, path) in paths.into_iter().enumerate() {
             boundary(&path)?;
             let node = self.nodes.get(&path).context("Manifest entry missing")?;
             let parent = self.parent_for(&path)?;
             let leaf = path.file_name().context("Manifest leaf missing")?;
-            if node.is_directory() {
-                let child = open_at(&parent, leaf, true)?;
-                if !children(&child, self.deadline)?.is_empty() {
-                    bail!("Unexpected cleanup entries remain; retained");
+            match node.content {
+                Content::Directory => {
+                    let child = open_at(&parent, leaf, true)?;
+                    if !children(&child, self.deadline)?.is_empty() {
+                        bail!("Unexpected cleanup entries remain; retained");
+                    }
                 }
-            } else {
-                if file_node(&parent, leaf, self.deadline, &mut 0)? != *node {
-                    bail!("Cleanup file changed; retained");
+                Content::File(_) => {
+                    if file_node(&parent, leaf, self.deadline, &mut 0)? != *node {
+                        bail!("Cleanup file changed; retained");
+                    }
+                }
+                Content::Disposable => {
+                    if Stamp::identity(&lstat_at(&parent, leaf)?) != node.stamp {
+                        bail!("Cleanup disposable entry was replaced; retained");
+                    }
                 }
             }
-            validate(self.nodes.contains_key(Path::new(".git")))?;
+            if index == 0
+                || index == last
+                || index.is_multiple_of(32)
+                || checked.elapsed() >= std::time::Duration::from_millis(100)
+            {
+                validate(self.nodes.contains_key(Path::new(".git")))?;
+                checked = Instant::now();
+            }
             self.root_valid()?;
             let current_parent = self.parent_for(&path)?;
             if Stamp::directory(&current_parent.metadata()?)
@@ -465,21 +565,44 @@ impl Tree {
             {
                 bail!("Cleanup parent changed after validation; retained");
             }
-            if named_stamp(&current_parent, leaf, node.is_directory())? != node.stamp {
+            let disposable = node.content == Content::Disposable;
+            let stat = lstat_at(&current_parent, leaf)?;
+            if disposable {
+                if Stamp::identity(&stat) != node.stamp {
+                    bail!("Cleanup disposable entry was replaced; retained");
+                }
+            } else if named_stamp(&current_parent, leaf, node.is_directory())? != node.stamp {
                 bail!("Cleanup original entry changed; retained");
             }
-            let flags = if node.is_directory() {
-                libc::AT_REMOVEDIR
-            } else {
-                0
-            };
+            let folder = is_directory_mode(&stat);
+            if disposable && folder {
+                let child = open_at(&current_parent, leaf, true)?;
+                let opened = child.metadata()?;
+                if opened.dev() != stat.st_dev as u64 || opened.ino() != stat.st_ino {
+                    bail!("Cleanup disposable folder was replaced; retained");
+                }
+                let mut count = 0;
+                removed += empty_folder(
+                    &child,
+                    self.root_stamp.device,
+                    self.deadline,
+                    0,
+                    in_cache(&path),
+                    &mut count,
+                    &mut || validate(self.nodes.contains_key(Path::new(".git"))),
+                )?;
+            } else if disposable {
+                removed += allocated(&stat);
+            }
+            let flags = if folder { libc::AT_REMOVEDIR } else { 0 };
             if unsafe { libc::unlinkat(current_parent.as_raw_fd(), name(leaf)?.as_ptr(), flags) }
                 != 0
             {
                 return Err(std::io::Error::last_os_error().into());
             }
-            current_parent.sync_all()?;
-            if !node.is_directory() {
+            // One full flush of the workspace's parent follows the last removal;
+            // an interrupted removal is never resumed from these entries.
+            if !disposable && !folder {
                 removed += node.stamp.size;
             }
             self.nodes.remove(&path);
@@ -511,6 +634,235 @@ impl Tree {
     }
 }
 
+fn allocated(st: &libc::stat) -> u64 {
+    (st.st_blocks as u64).saturating_mul(512)
+}
+/// Whether a workspace-relative path lies inside a package-manager cache.
+fn in_cache(path: &Path) -> bool {
+    path.components().any(|component| {
+        matches!(component, Component::Normal(name) if CACHE_FOLDERS.iter().any(|cache| name == OsStr::new(cache)))
+    })
+}
+
+/// Space and entries under a folder, read without following links or leaving
+/// its filesystem.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Usage {
+    pub bytes: u64,
+    pub entries: u64,
+}
+
+/// Measure `path` (a workspace or one of its disposable folders). With
+/// `disposable`, refuse what cleanup must not delete wholesale: another Git
+/// repository outside a package-manager cache, a mount, or excessive depth.
+/// `relative` places `path` inside its workspace for the cache rule.
+pub(crate) fn measure(
+    path: &Path,
+    relative: &Path,
+    deadline: Instant,
+    disposable: bool,
+) -> Result<Usage> {
+    let root = directory(path)?;
+    let device = root.metadata()?.dev();
+    let mut usage = Usage::default();
+    let mut linked = BTreeSet::new();
+    measure_in(
+        &root,
+        relative,
+        device,
+        deadline,
+        0,
+        disposable,
+        &mut usage,
+        &mut linked,
+    )?;
+    Ok(usage)
+}
+
+#[allow(clippy::too_many_arguments)] // Recursive walk state.
+fn measure_in(
+    dir: &File,
+    relative: &Path,
+    device: u64,
+    deadline: Instant,
+    depth: usize,
+    disposable: bool,
+    usage: &mut Usage,
+    linked: &mut BTreeSet<(u64, u64)>,
+) -> Result<()> {
+    if depth > DISPOSABLE_DEPTH {
+        bail!(Uncleanable(
+            "A folder is nested too deeply for cleanup; retained".into()
+        ));
+    }
+    for leaf in children_up_to(dir, deadline, DISPOSABLE_LIMIT as usize)? {
+        live(deadline)?;
+        let path = relative.join(&leaf);
+        let stat = lstat_at(dir, &leaf)?;
+        usage.entries += 1;
+        if usage.entries > DISPOSABLE_LIMIT {
+            bail!(Uncleanable(format!(
+                "{} holds more than {DISPOSABLE_LIMIT} entries; retained",
+                relative.display()
+            )));
+        }
+        if disposable && leaf == ".git" && !in_cache(&path) {
+            bail!(Uncleanable(format!(
+                "{} contains another Git repository; retained",
+                relative.display()
+            )));
+        }
+        if stat.st_dev as u64 != device {
+            if disposable {
+                bail!(Uncleanable(format!(
+                    "{} contains a mounted volume; retained",
+                    relative.display()
+                )));
+            }
+            continue;
+        }
+        if is_directory_mode(&stat) {
+            let child = open_at(dir, &leaf, true)?;
+            measure_in(
+                &child,
+                &path,
+                device,
+                deadline,
+                depth + 1,
+                disposable,
+                usage,
+                linked,
+            )?;
+        } else if stat.st_nlink <= 1 || linked.insert((stat.st_dev as u64, stat.st_ino)) {
+            usage.bytes = usage.bytes.saturating_add(allocated(&stat));
+        }
+    }
+    Ok(())
+}
+
+/// A refusal reason for content cleanup must not delete wholesale.
+#[derive(Debug)]
+pub(crate) struct Uncleanable(pub String);
+impl std::fmt::Display for Uncleanable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+impl std::error::Error for Uncleanable {}
+
+/// Remove everything inside `dir` (descriptor-relative, without following
+/// links or crossing mounts). `check` runs every 1,000 entries. Returns bytes.
+fn empty_folder(
+    dir: &File,
+    device: u64,
+    deadline: Instant,
+    depth: usize,
+    cache: bool,
+    count: &mut u64,
+    check: &mut dyn FnMut() -> Result<()>,
+) -> Result<u64> {
+    if depth > DISPOSABLE_DEPTH {
+        bail!("Disposable folder is nested too deeply; remaining files retained");
+    }
+    // Some build tools leave read-only folders; entries can only be removed
+    // from a writable one. Only folders this user owns are changed.
+    let metadata = dir.metadata()?;
+    let writable = (metadata.mode() & 0o7777 | 0o700) as libc::mode_t;
+    if metadata.uid() == unsafe { libc::getuid() }
+        && metadata.mode() & 0o300 != 0o300
+        && unsafe { libc::fchmod(dir.as_raw_fd(), writable) } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut removed = 0;
+    for leaf in children_up_to(dir, deadline, DISPOSABLE_LIMIT as usize)? {
+        live(deadline)?;
+        if leaf == ".git" && !cache {
+            bail!(
+                "Another Git repository appeared in a disposable folder; remaining files retained"
+            );
+        }
+        let stat = lstat_at(dir, &leaf)?;
+        if stat.st_dev as u64 != device {
+            bail!("Cleanup refuses filesystem mount boundaries; remaining files retained");
+        }
+        let folder = is_directory_mode(&stat);
+        if folder {
+            let child = open_at(dir, &leaf, true)?;
+            let opened = child.metadata()?;
+            if opened.dev() != stat.st_dev as u64 || opened.ino() != stat.st_ino {
+                bail!("Disposable folder changed during cleanup; remaining files retained");
+            }
+            let nested = cache || CACHE_FOLDERS.iter().any(|name| leaf == OsStr::new(name));
+            removed += empty_folder(&child, device, deadline, depth + 1, nested, count, check)?;
+        } else {
+            removed += allocated(&stat);
+        }
+        let flags = if folder { libc::AT_REMOVEDIR } else { 0 };
+        if unsafe { libc::unlinkat(dir.as_raw_fd(), name(&leaf)?.as_ptr(), flags) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        *count += 1;
+        if (*count).is_multiple_of(1000) {
+            check()?;
+        }
+    }
+    Ok(removed)
+}
+
+/// Remove an Atlas-owned administrative folder (a task's worktree
+/// registration) and everything in it, descriptor-relative. Its parent must
+/// still be the identity the caller proved. Returns false if already absent.
+pub(crate) fn remove_folder(
+    parent: &DirectoryIdentity,
+    leaf: &OsStr,
+    deadline: Instant,
+) -> Result<bool> {
+    parent.validate()?;
+    let directory_file = directory(&parent.path)?;
+    let opened = directory_file.metadata()?;
+    if opened.dev() != parent.device || opened.ino() != parent.inode {
+        bail!("Registration parent changed; retained");
+    }
+    let stat = match lstat_at(&directory_file, leaf) {
+        Ok(stat) => stat,
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            return Ok(false)
+        }
+        Err(error) => return Err(error),
+    };
+    if !is_directory_mode(&stat) || stat.st_dev as u64 != parent.device {
+        bail!("Registration is not an original folder; retained");
+    }
+    let child = open_at(&directory_file, leaf, true)?;
+    let mut count = 0;
+    empty_folder(
+        &child,
+        parent.device,
+        deadline,
+        0,
+        false,
+        &mut count,
+        &mut || Ok(()),
+    )?;
+    if unsafe {
+        libc::unlinkat(
+            directory_file.as_raw_fd(),
+            name(leaf)?.as_ptr(),
+            libc::AT_REMOVEDIR,
+        )
+    } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    directory_file.sync_all()?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -525,8 +877,76 @@ mod tests {
         (t, p)
     }
     fn tree(p: &Path) -> Tree {
-        Tree::capture(p, Instant::now() + Duration::from_secs(5)).unwrap()
+        Tree::capture(p, Instant::now() + Duration::from_secs(5), BTreeSet::new()).unwrap()
     }
+    #[test]
+    fn disposable_folders_go_whole_without_following_links_or_crossing_into_repositories() {
+        use std::os::unix::fs::PermissionsExt;
+        let (_t, p) = fixture();
+        let outside = p.with_file_name("outside");
+        fs::create_dir(&outside).unwrap();
+        fs::write(outside.join("keep"), b"keep").unwrap();
+        let build = p.join("src/build");
+        fs::create_dir_all(build.join("deep/er")).unwrap();
+        fs::write(build.join("deep/er/out.o"), b"object").unwrap();
+        symlink(&outside, build.join("link")).unwrap();
+        fs::hard_link(outside.join("keep"), build.join("hard")).unwrap();
+        fs::create_dir(build.join("readonly")).unwrap();
+        fs::write(build.join("readonly/file"), b"x").unwrap();
+        fs::set_permissions(build.join("readonly"), fs::Permissions::from_mode(0o500)).unwrap();
+        fs::write(p.join(".DS_Store"), b"finder").unwrap();
+        let usage = measure(
+            &build,
+            Path::new("src/build"),
+            Instant::now() + Duration::from_secs(5),
+            true,
+        )
+        .unwrap();
+        assert_eq!(usage.entries, 7);
+        let a = Tree::capture(
+            &p,
+            Instant::now() + Duration::from_secs(5),
+            BTreeSet::from([PathBuf::from("src/build"), PathBuf::from(".DS_Store")]),
+        )
+        .unwrap();
+        a.remove(|_| Ok(())).unwrap();
+        assert!(!p.exists());
+        assert_eq!(fs::read(outside.join("keep")).unwrap(), b"keep");
+
+        // A repository inside an ignored folder is refused, except in caches.
+        let (_t, p) = fixture();
+        fs::create_dir_all(p.join("vendor/lib/.git")).unwrap();
+        fs::create_dir_all(p.join(".build/checkouts/pkg/.git")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        assert!(
+            measure(&p.join("vendor"), Path::new("vendor"), deadline, true)
+                .unwrap_err()
+                .downcast_ref::<Uncleanable>()
+                .is_some()
+        );
+        measure(&p.join(".build"), Path::new(".build"), deadline, true).unwrap();
+        let a = Tree::capture(&p, deadline, BTreeSet::from([PathBuf::from("vendor")])).unwrap();
+        assert!(a.remove(|_| Ok(())).is_err());
+        assert!(p.join("vendor/lib/.git").exists());
+    }
+
+    #[test]
+    fn replaced_disposable_entry_is_retained() {
+        let (_t, p) = fixture();
+        fs::create_dir(p.join("build")).unwrap();
+        let a = Tree::capture(
+            &p,
+            Instant::now() + Duration::from_secs(5),
+            BTreeSet::from([PathBuf::from("build")]),
+        )
+        .unwrap();
+        fs::rename(p.join("build"), p.with_file_name("moved")).unwrap();
+        fs::create_dir(p.join("build")).unwrap();
+        fs::write(p.join("build/new"), b"keep").unwrap();
+        assert!(a.remove(|_| Ok(())).is_err());
+        assert_eq!(fs::read(p.join("build/new")).unwrap(), b"keep");
+    }
+
     #[test]
     fn fixed_manifest_removes_only_original_files_and_root() {
         let (_t, p) = fixture();
@@ -586,10 +1006,17 @@ mod tests {
         let (_t, p) = fixture();
         let alias = p.with_file_name("alias");
         symlink(&p, &alias).unwrap();
-        assert!(Tree::capture(&alias, Instant::now() + Duration::from_secs(5)).is_err());
+        assert!(Tree::capture(
+            &alias,
+            Instant::now() + Duration::from_secs(5),
+            BTreeSet::new()
+        )
+        .is_err());
         let fifo = name(p.join("fifo").as_os_str()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
-        assert!(Tree::capture(&p, Instant::now() + Duration::from_secs(5)).is_err());
+        assert!(
+            Tree::capture(&p, Instant::now() + Duration::from_secs(5), BTreeSet::new()).is_err()
+        );
     }
     #[test]
     fn changed_nested_directory_never_follows_replacement() {

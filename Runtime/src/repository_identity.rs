@@ -67,6 +67,15 @@ impl Repository {
     pub fn common(&self) -> &Path {
         &self.common.path
     }
+    /// The recorded common Git directory, as ISO's identity type.
+    pub fn common_identity(&self) -> iso_code::restricted::DirectoryIdentity {
+        iso_code::restricted::DirectoryIdentity {
+            path: self.common.path.clone(),
+            device: self.common.device,
+            inode: self.common.inode,
+            extra: Default::default(),
+        }
+    }
     /// Check a historical binding without recapturing today's filesystem.
     pub fn validate_metadata(&self) -> Result<()> {
         if self.version != 1 {

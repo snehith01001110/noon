@@ -38,6 +38,16 @@ pub fn private_directory(path: &Path) -> Result<File> {
     Ok(dir)
 }
 
+/// Opens an existing private directory without following a link or creating
+/// it (CL4: cleanup and restore must not recreate a forgotten project's folder).
+pub fn existing_directory(path: &Path) -> Result<File> {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW | libc::O_CLOEXEC)
+        .open(path)
+        .with_context(|| format!("architecture directory {} is unavailable", path.display()))
+}
+
 pub fn file_name(generation: u64, tier: Tier) -> String {
     format!("{generation}.{}.json", tier.as_str())
 }

@@ -135,8 +135,8 @@ class ArchitectureRefreshTests(unittest.TestCase):
         second = self.wait_generation(first + 1)
         (self.repo / 'README.md').write_text('edited after restart\n')
         third = self.wait_generation(second + 1)
-        # Removal keeps the counter and the last map; a re-add (same identity,
-        # kept by a stopped session) shows it at once and continues numbering.
+        # CL4: removal deletes the project's map folder; a re-add (same identity,
+        # kept by a stopped session) maps again and continues numbering.
         session, _ = self.launch()
         self.wait_state(session['id'], {'exited', 'stopped', 'failed'})
         # The session's own branch is not this checkout's: no run.
@@ -144,11 +144,30 @@ class ArchitectureRefreshTests(unittest.TestCase):
         self.assertEqual(self.generation(), (third, 'idle'))
         self.client.call('project.remove', {'id': self.project})
         self.assertNotIn(self.project, self.client.call('activity.read', {'limit': 1})['architecture'])
+        self.assertFalse((self.directory / 'architecture-v1' / self.project).exists())
         self.assertEqual(self.client.call('project.add', {'path': str(self.repo)})['id'], self.project)
-        kept = self.client.call('project.architecture.read', {'id': self.project})
-        self.assertEqual((kept['full']['generation'], kept['job']['state']), (third, 'idle'))
+        self.assertNotIn('full', self.client.call('project.architecture.read', {'id': self.project}))
         self.client.call('project.architecture.refresh', {'id': self.project})
         self.wait_generation(third + 1)
+
+    def test_startup_deletes_maps_of_removed_projects_and_unread_settings(self):
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        self.wait_generation(1)
+        root = self.directory / 'architecture-v1'
+        orphan = root / '0eadea00-5d61-4429-9163-ec505d3b2581' / 'publications'
+        orphan.mkdir(parents=True); (orphan / 'old.json').write_text('{}')
+        (root / 'repositories').mkdir(); (root / 'repositories' / 'digest.json').write_text('{"read_everything":true}')
+        (root / self.project / 'settings.json').write_text('{"read_everything":false}')
+        (root / 'notes').mkdir()
+        self.restart({})
+        self.assertFalse(orphan.parent.exists()); self.assertFalse((root / 'repositories').exists())
+        self.assertFalse((root / self.project / 'settings.json').exists())
+        self.assertTrue((root / self.project / 'publications').exists()); self.assertTrue((root / 'notes').exists())
+        # Restored off the control loop.
+        deadline = time.monotonic() + 10
+        while 'full' not in self.client.call('project.architecture.read', {'id': self.project}):
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.05)
 
     def test_a_timed_out_project_is_not_restarted_by_hints(self):
         self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'hang', 'ATLAS_ARCHITECTURE_DEADLINE_MS': '1500',

@@ -261,3 +261,17 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     #expect(TaskCreationContext.resolve(selection: .entity(projectID: "p", entityID: "e"), canvasScope: .allProjects) == TaskCreationContext(projectID: "p", entityID: "e"))
     #expect(TaskCreationContext.resolve(selection: .mapEdge(projectID: "q", edgeID: "x"), canvasScope: .project("p")) == TaskCreationContext(projectID: "q"))
 }
+
+@Test func storedGeometryOfProjectsNoLongerInAtlasIsPruned() throws {
+    let root = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: root) }
+    let store = ArchitectureGeometryStore(dataDirectory: root)
+    try FileManager.default.createDirectory(at: store.directory, withIntermediateDirectories: true)
+    let kept = UUID().uuidString.lowercased(), removed = UUID().uuidString.lowercased()
+    for name in [kept + ".json", removed + ".json", "notes.txt", "not-a-project.json"] {
+        try Data("{}".utf8).write(to: store.directory.appendingPathComponent(name))
+    }
+    store.prune(keeping: [kept.uppercased()])
+    let left = Set(try FileManager.default.contentsOfDirectory(atPath: store.directory.path))
+    #expect(left == [kept + ".json", "notes.txt", "not-a-project.json"])
+}
