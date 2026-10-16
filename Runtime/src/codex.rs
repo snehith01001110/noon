@@ -393,6 +393,13 @@ impl Observer {
         })
     }
     pub fn args(&self, prompt: &str) -> Result<Vec<String>> {
+        let mut args = self.hook_args()?;
+        args.extend(["--".into(), prompt.into()]);
+        Ok(args)
+    }
+    /// `--no-daemon` and the hook configuration, without a prompt (for `codex
+    /// resume`, which takes the same options).
+    pub fn hook_args(&self) -> Result<Vec<String>> {
         let quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
         let executable = std::env::current_exe()?;
         let command = format!("{} codex-event", quote(&executable.to_string_lossy()));
@@ -403,7 +410,6 @@ impl Observer {
             // adds hooks alongside existing lower-layer hooks. Trust stays normal.
             args.extend(["-c".into(),format!("hooks.{event}=[{{matcher=\"\",hooks=[{{type=\"command\",command={command},timeout=2}}]}}]")]);
         }
-        args.extend(["--".into(), prompt.into()]);
         Ok(args)
     }
     /// The variables the hook reads; see `EVENTS_ENV`.
@@ -1143,7 +1149,8 @@ fn read_hook(input: impl Read, limit: u64, owner: &str, workspace: &str) -> Opti
             .zip(Path::new(workspace).canonicalize().ok())
             .is_some_and(|(cwd, root)| cwd == root)
         && (event == "UserPromptSubmit"
-            || event == "SessionStart" && text(&payload.source).as_deref() == Some("startup"));
+            || event == "SessionStart"
+                && matches!(text(&payload.source).as_deref(), Some("startup" | "resume")));
     let packet = Packet {
         owner: owner.into(),
         thread: thread.into(),

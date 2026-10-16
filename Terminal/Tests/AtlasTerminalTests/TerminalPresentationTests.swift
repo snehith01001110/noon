@@ -72,6 +72,33 @@ private func screen(_ value: TerminalPresentation) -> String {
 @Suite(.serialized)
 @MainActor
 struct TerminalPresentationTests {
+    @Test func aResumedSessionGetsAFreshEmulatorThatTakesInputAndSize() async throws {
+        let transport = FixtureTransport()
+        transport.append("old conversation\r\n")
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let ended = registry.presentation(identity: transport, transport: transport, sessionID: "resumed", state: .interrupted)
+        host.bind(ended); host.layoutSubtreeIfNeeded()
+        try await eventually { ended.outputCursor == 1 }
+        // An ended emulator never takes input or sizes the PTY, even if a snapshot says running.
+        #expect(registry.presentation(identity: transport, transport: transport, sessionID: "resumed", state: .running) === ended)
+        #expect(ended.state == .interrupted)
+        transport.append("resumed agent\r\n")
+        let resumed = registry.presentation(identity: transport, transport: transport, sessionID: "resumed", state: .running, generation: 1)
+        #expect(resumed !== ended)
+        #expect(ended.isAttached == false)
+        #expect(registry.presentationCount == 1)
+        host.bind(resumed); host.layoutSubtreeIfNeeded()
+        // The whole history replays into the new emulator.
+        try await eventually { resumed.outputCursor == 2 }
+        #expect(screen(resumed).contains("old conversation") && screen(resumed).contains("resumed agent"))
+        try await eventually { !transport.sizes.isEmpty }
+        resumed.send(source: resumed.terminalView, data: Array("hi".utf8)[...])
+        try await eventually { transport.inputs == [Data("hi".utf8)] }
+        // The same generation keeps the same emulator.
+        #expect(registry.presentation(identity: transport, transport: transport, sessionID: "resumed", state: .running, generation: 1) === resumed)
+    }
+
     @Test func accessibilityPreservesBlankCellsAndConcealsInvisibleText() async throws {
         let transport = FixtureTransport()
         transport.append("\u{1b}[1;5HX\r\n\u{1b}[8mSECRET日本\u{1b}[28m visible")

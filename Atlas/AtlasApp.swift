@@ -200,7 +200,7 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
         if store.activeSessionCount > 0 {
             let alert = NSAlert()
             alert.messageText = "Keep your tasks running?"
-            alert.informativeText = "Atlas has \(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces."
+            alert.informativeText = "Atlas has \(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces, and Resume continues each conversation when you open Atlas again."
             alert.addButton(withTitle: "Keep Atlas Running")
             alert.addButton(withTitle: "Stop Tasks and Quit")
             if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel }

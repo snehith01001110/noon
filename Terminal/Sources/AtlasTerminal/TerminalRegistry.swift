@@ -4,7 +4,9 @@ import CoreGraphics
 @MainActor
 public final class TerminalRegistry {
     private struct Key: Hashable { let client: ObjectIdentifier; let sessionID: String }
-    private struct Entry { let presentation: TerminalPresentation; var lastVisit: UInt64 }
+    /// `generation` is the session's resume count: a resumed agent gets a new emulator,
+    /// which replays the whole history, ended part included, and takes input again.
+    private struct Entry { let presentation: TerminalPresentation; var lastVisit: UInt64; let generation: Int }
     private var entries: [Key: Entry] = [:]
     private var visits: UInt64 = 0
     private let stoppedCacheLimit: Int
@@ -17,23 +19,29 @@ public final class TerminalRegistry {
     public init(stoppedCacheLimit: Int = 4) { self.stoppedCacheLimit = max(0, stoppedCacheLimit) }
     public var presentationCount: Int { entries.count }
 
-    public func presentation(client: RuntimeClient, sessionID: String, state: SessionState) -> TerminalPresentation {
-        presentation(identity: client, transport: RuntimeTerminalTransport(client), sessionID: sessionID, state: state)
+    public func presentation(client: RuntimeClient, sessionID: String, state: SessionState, generation: Int = 0) -> TerminalPresentation {
+        presentation(identity: client, transport: RuntimeTerminalTransport(client), sessionID: sessionID, state: state, generation: generation)
     }
 
-    func presentation(identity: AnyObject, transport: any TerminalTransport, sessionID: String, state: SessionState) -> TerminalPresentation {
+    func presentation(identity: AnyObject, transport: any TerminalTransport, sessionID: String, state: SessionState,
+                      generation: Int = 0) -> TerminalPresentation {
         let key = Key(client: ObjectIdentifier(identity), sessionID: sessionID)
         visits &+= 1
         if var existing = entries[key] {
-            existing.lastVisit = visits; entries[key] = existing
-            existing.presentation.update(state: state)
-            return existing.presentation
+            if existing.generation >= generation {
+                existing.lastVisit = visits; entries[key] = existing
+                existing.presentation.update(state: state)
+                return existing.presentation
+            }
+            // Resumed: the ended emulator never takes input again; replace it.
+            entries.removeValue(forKey: key)
+            existing.presentation.dispose()
         }
         let value = TerminalPresentation(sessionID: sessionID, state: state, transport: transport,
                                          onError: { [weak self] in self?.onError($0) },
                                          onIdle: { [weak self] in self?.trimStopped() })
         if fontSize != 13 { value.setFontSize(fontSize) }
-        entries[key] = Entry(presentation: value, lastVisit: visits)
+        entries[key] = Entry(presentation: value, lastVisit: visits, generation: generation)
         trimStopped(protecting: key)
         return value
     }

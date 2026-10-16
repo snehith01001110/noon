@@ -303,7 +303,25 @@ fn run_owned() -> Result<()> {
         .effective_prompt
         .as_deref()
         .unwrap_or(&session.title);
-    if let Some(observer) = &observer {
+    let resume = spec["resume"].as_bool() == Some(true);
+    let codex = matches!(
+        session.integration.as_deref(),
+        Some("codex_hooks" | "codex_terminal")
+    );
+    if resume {
+        // The task's conversation continues without its prompt being sent again:
+        // Claude Code by the session id Atlas gave it, Codex by its latest
+        // session in this workspace (Codex filters `--last` by folder).
+        match &observer {
+            Some(Observer::Claude(observer)) => command.args(observer.resume_args()),
+            Some(Observer::Codex(observer)) => {
+                command.args(["resume", "--last"]);
+                command.args(observer.hook_args()?);
+            }
+            None if codex => command.args(["resume", "--last", "--no-daemon"]),
+            None => anyhow::bail!("This task's agent can't be resumed"),
+        }
+    } else if let Some(observer) = &observer {
         match observer.args(prompt) {
             Ok(args) => command.args(args),
             Err(_) if session.integration.as_deref() == Some("codex_hooks") => {
@@ -311,10 +329,7 @@ fn run_owned() -> Result<()> {
             }
             Err(e) => return Err(e),
         }
-    } else if matches!(
-        session.integration.as_deref(),
-        Some("codex_hooks" | "codex_terminal")
-    ) {
+    } else if codex {
         command.args(["--no-daemon", "--", prompt]);
     }
     if let Some(Observer::Codex(observer)) = &observer {

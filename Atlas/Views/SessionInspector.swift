@@ -25,7 +25,8 @@ struct SessionInspector: View {
                     if let client = store.client {
                         ManagedTerminal(registry: store.terminalRegistry, client: client, sessionID: sessionID, state: session.state,
                             focusRequest: store.terminalFocusSessionID == sessionID ? store.terminalFocusRequest : nil,
-                            startingText: session.state == .preparing ? "Setting up the workspace…" : "Starting \(session.provider)…")
+                            startingText: session.state == .preparing ? "Setting up the workspace…" : "Starting \(session.provider)…",
+                            generation: session.resumes ?? 0)
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(8).background(AtlasTheme.background)
                     } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
@@ -120,7 +121,13 @@ struct SessionInspector: View {
                           text: "\(session.provider) is waiting for your \(session.agentState == "approval" ? "approval" : "answer"). Reply in the terminal.",
                           action: tab == .terminal ? nil : ("Show Terminal", { store.focusTerminal(sessionID: sessionID) }))
         }
-        if let error = session.error {
+        if session.canResume {
+            SessionBanner(symbol: "arrow.clockwise.circle", color: AtlasTheme.amber,
+                          text: resumeText(session),
+                          action: ("Resume", { store.resumeSession(session) }))
+        }
+        // The resume banner already says Atlas closed; other errors still show.
+        if let error = session.error, !(session.canResume && session.state == .interrupted && error.hasPrefix("Atlas ")) {
             AtlasIssueView(detail: error).padding(.horizontal, 12).padding(.top, 10)
         }
         if session.state == .running && session.agentState == "error" {
@@ -132,6 +139,16 @@ struct SessionInspector: View {
                           text: "\(count) \(count == 1 ? "file" : "files") changed.",
                           action: ("Show Changes", { store.workspace.setDetailTab(.changes, sessionID: sessionID) }))
         }
+    }
+
+    /// Why the agent isn't running, and that Resume continues its conversation.
+    private func resumeText(_ session: SessionRecord) -> String {
+        let why = switch session.state {
+        case .interrupted: "\(session.provider) stopped when Atlas closed."
+        case .stopped: "\(session.provider) was stopped."
+        default: "\(session.provider) exited."
+        }
+        return "\(why) Resume to continue its conversation in this workspace."
     }
 
     /// The branch, what Atlas observes, and the task's workspace tools.
@@ -179,6 +196,10 @@ struct SessionInspector: View {
             Button("Locate on Map") { store.locateAgent(session) }
             // Requests wait for the task service; while it is busy or disconnected they'd do nothing.
             let unavailable = store.busy || !store.runtimeReady
+            if session.canResume {
+                Divider()
+                Button("Resume Agent") { store.resumeSession(session) }.disabled(unavailable)
+            }
             if session.state.isActive {
                 Divider()
                 Button("Interrupt") { store.control("session.interrupt", id: sessionID) }.disabled(session.state != .running || unavailable)

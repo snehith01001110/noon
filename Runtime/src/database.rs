@@ -43,6 +43,13 @@ pub struct Session {
     pub requested_context: Option<crate::task_context::Context>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effective_prompt: Option<String>,
+    /// How many times the agent was resumed in this workspace after it ended
+    /// (`session.resume`); absent until the first resume.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub resumes: u32,
+}
+fn is_zero(value: &u32) -> bool {
+    *value == 0
 }
 pub struct Database(pub Connection);
 fn wal_checksum(bytes: &[u8], big_endian: bool, state: &mut [u32; 2]) {
@@ -370,7 +377,7 @@ impl Database {
         Ok(serde_json::from_str(&data)?)
     }
     pub fn save_session(&self, session: &Session) -> Result<()> {
-        self.save_session_binding(session, None)
+        self.save_session_binding(session, None, false)
     }
     /// Commit the worker's historical identity and creation baseline together.
     pub fn save_prepared_session(
@@ -387,12 +394,21 @@ impl Database {
         {
             bail!("Prepared workspace identity contradicts session; artifacts retained");
         }
-        self.save_session_binding(session, Some(worktree))
+        self.save_session_binding(session, Some(worktree), false)
+    }
+    /// An ended task whose agent starts again in its retained workspace. The
+    /// caller proved the workspace's identity and ownership unchanged.
+    pub fn save_resumed_session(&self, session: &Session) -> Result<()> {
+        if session.state != "running" || session.base_commit.is_none() {
+            bail!("A resumed task must be running in its prepared workspace");
+        }
+        self.save_session_binding(session, None, true)
     }
     fn save_session_binding(
         &self,
         session: &Session,
         worktree: Option<&crate::repository_identity::Worktree>,
+        resume: bool,
     ) -> Result<()> {
         let tx = self.0.unchecked_transaction()?;
         if let Some(worktree) = worktree {
@@ -413,7 +429,14 @@ impl Database {
             )
             .optional()?;
         let old: Option<Session> = previous.map(|s| serde_json::from_str(&s)).transpose()?;
-        validate_transition(old.as_ref().map(|s| s.state.as_str()), &session.state)?;
+        let old_state = old.as_ref().map(|s| s.state.as_str());
+        if resume {
+            if !matches!(old_state, Some("stopped" | "exited" | "interrupted")) {
+                bail!("Only a stopped or interrupted task can be resumed");
+            }
+        } else {
+            validate_transition(old_state, &session.state)?;
+        }
         tx.execute("INSERT INTO sessions(id,project_id,data) VALUES(?1,?2,?3) ON CONFLICT(id) DO UPDATE SET data=excluded.data",
             params![session.id,session.project_id,serde_json::to_string(session)?])?;
         tx.execute(

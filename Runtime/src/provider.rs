@@ -205,6 +205,15 @@ impl ClaudeObserver {
             prompt.into(),
         ]
     }
+    /// Continues the conversation this observer's session id names.
+    pub fn resume_args(&self) -> Vec<String> {
+        vec![
+            "--plugin-dir".into(),
+            self.directory.path().to_string_lossy().into_owned(),
+            "--resume".into(),
+            self.id.clone(),
+        ]
+    }
     pub fn poll(&mut self) -> Vec<Update> {
         let mut updates = Vec::new();
         // An extra byte makes oversized/truncated datagrams unambiguously invalid.

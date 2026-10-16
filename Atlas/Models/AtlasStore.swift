@@ -855,12 +855,12 @@ final class AtlasStore: ObservableObject {
             onStarted?()
         }
     }
-    /// Stops a running task after confirmation: its agent's conversation can't be continued.
+    /// Stops a running task after confirmation; Resume can continue its conversation later.
     func stopTask(_ session: SessionRecord) {
         guard runtimeReady, !busy else { return }
         let alert = NSAlert()
         alert.messageText = "Stop this task?"
-        alert.informativeText = "The agent working on “\(session.title)” stops, and its conversation can’t be continued. Its workspace and changes are kept."
+        alert.informativeText = "The agent working on “\(session.title)” stops. Its workspace and changes are kept, and Resume continues its conversation later."
         alert.addButton(withTitle: "Stop Task")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
@@ -871,6 +871,16 @@ final class AtlasStore: ObservableObject {
     /// clear a prompt that a sheet started.
     struct StartedTask: Equatable { let serial: Int; let title: String }
     @Published private(set) var startedTask = StartedTask(serial: 0, title: "")
+    /// Starts an ended task's agent again in its workspace, continuing its conversation,
+    /// and puts the cursor in its terminal.
+    func resumeSession(_ session: SessionRecord) {
+        guard session.canResume else { return }
+        perform { client in
+            _ = try await client.request("session.resume", params: .object(["id": .string(session.id)]))
+            try? await self.refresh()
+            self.focusTerminal(sessionID: session.id)
+        }
+    }
     func control(_ method: String, id: String) {
         perform { client in _ = try await client.request(method, params: .object(["id": .string(id)])) }
     }

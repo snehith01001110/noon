@@ -12,24 +12,26 @@ public struct ManagedTerminal: NSViewRepresentable {
     /// Shown over the terminal while its agent has printed nothing yet ("Starting Claude
     /// Code…"), so a new task doesn't look hung. Nil shows no notice.
     public let startingText: String?
+    /// The session's resume count (see `TerminalRegistry`).
+    public let generation: Int
 
     public init(registry: TerminalRegistry, client: RuntimeClient, sessionID: String, state: SessionState, focusRequest: UInt64? = nil,
-                startingText: String? = nil) {
+                startingText: String? = nil, generation: Int = 0) {
         self.registry = registry; self.client = client; self.sessionID = sessionID; self.state = state; self.focusRequest = focusRequest
-        self.startingText = startingText
+        self.startingText = startingText; self.generation = generation
     }
 
     public func makeNSView(context: Context) -> TerminalHostView {
         let host = TerminalHostView(frame: .zero)
         host.startingText = startingText
-        host.bind(registry.presentation(client: client, sessionID: sessionID, state: state))
+        host.bind(registry.presentation(client: client, sessionID: sessionID, state: state, generation: generation))
         host.requestFocus(focusRequest)
         return host
     }
 
     public func updateNSView(_ host: TerminalHostView, context: Context) {
         host.startingText = startingText
-        host.bind(registry.presentation(client: client, sessionID: sessionID, state: state))
+        host.bind(registry.presentation(client: client, sessionID: sessionID, state: state, generation: generation))
         host.requestFocus(focusRequest)
     }
 

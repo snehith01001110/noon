@@ -790,6 +790,66 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn('README.md', paths)
         self.assertIn('src/client/new.js', paths)
         self.assertEqual(result['file_count'],len(paths))
+    def test_resume_continues_an_interrupted_claude_task_in_its_workspace(self):
+        fake = self.root/'fake-claude-resume'
+        fake.write_text('''#!/usr/bin/env python3
+import json, pathlib, subprocess, sys, fcntl, struct, termios
+plugin = pathlib.Path(sys.argv[sys.argv.index('--plugin-dir')+1])
+resumed = '--resume' in sys.argv
+identity = sys.argv[sys.argv.index('--resume' if resumed else '--session-id')+1]
+hooks = json.loads((plugin/'hooks/hooks.json').read_text())['hooks']
+print('ARGS:'+json.dumps(sys.argv[1:]), flush=True)
+command=hooks['SessionStart'][0]['hooks'][0]['command']
+subprocess.run(command,shell=True,input=json.dumps({'hook_event_name':'SessionStart','session_id':identity,'source':'resume' if resumed else 'startup'}).encode(),check=True)
+for line in sys.stdin:
+    if line.strip()=='size':
+        rows,cols=struct.unpack('hh',fcntl.ioctl(0,termios.TIOCGWINSZ,b'0000'))
+        print(f'SIZE:{rows}x{cols}', flush=True)
+    else:
+        print('GOT:'+line.strip(), flush=True)
+''')
+        fake.chmod(0o700)
+        start = dict(id=str(uuid.uuid4()),project_id=self.project,title='resume me',provider='Claude Code',program=str(fake),args=[],integration='claude_hooks')
+        session = self.client.call('session.start',start)
+        identity = session['id']
+        self.wait_state(identity,{'running'})
+        self.wait_output(identity,b'ARGS:')
+        (Path(session['workspace'])/'work.txt').write_text('kept\n')
+        shell,_ = self.launch('printf done')
+        self.wait_state(shell['id'],{'exited'})
+        # Atlas killed (as when Xcode stops it): the agent ends, the task is interrupted.
+        self.client.process.kill();self.client.process.wait(timeout=5)
+        self.client.close();self.client=Client(self.directory)
+        self.assertEqual(self.state(identity)['state'],'interrupted')
+        self.assertIn('Only Claude Code and Codex', self.client.call('session.resume',{'id':shell['id']},error=True))
+        resumed = self.client.call('session.resume',{'id':identity})
+        self.assertEqual((resumed['state'],resumed['resumes'],resumed['exit_code'],resumed['error']),('running',1,None,None))
+        self.assertEqual(self.client.call('session.resume',{'id':identity})['resumes'],1)
+        output = self.wait_output(identity,b'"--resume"')
+        args = json.loads(output.rsplit(b'ARGS:',1)[1].split(b'\n',1)[0])
+        self.assertEqual(args[-2:],['--resume',identity])
+        self.assertNotIn('resume me',args)
+        self.assertIn(b'Resumed',output)
+        deadline=time.monotonic()+5
+        while self.state(identity).get('agent_state')!='ready' and time.monotonic()<deadline: time.sleep(.03)
+        self.assertEqual(self.state(identity)['agent_state'],'ready')
+        self.client.call('session.resize',{'id':identity,'rows':41,'cols':123})
+        time.sleep(.2)
+        for line in (b'hello\r',b'size\r'):
+            self.client.call('session.input',{'id':identity,'data':base64.b64encode(line).decode()})
+        self.wait_output(identity,b'GOT:hello');self.wait_output(identity,b'SIZE:41x123')
+        self.assertEqual((Path(session['workspace'])/'work.txt').read_text(),'kept\n')
+        self.client.call('session.stop',{'id':identity})
+        self.wait_state(identity,{'stopped','exited'})
+        self.assertEqual(self.client.call('session.resume',{'id':identity})['resumes'],2)
+        self.wait_state(identity,{'running'})
+    def wait_output(self, identity, needle):
+        deadline=time.monotonic()+10
+        while time.monotonic()<deadline:
+            output=self.output(identity)
+            if needle in output: return output
+            time.sleep(.05)
+        self.fail(f'{needle!r} not in output: {self.output(identity)[-2000:]!r}')
     def test_claude_observer_submits_literal_prompt_and_reports_attention_events(self):
         fake = self.root/'fake-claude'
         fake.write_text('''#!/usr/bin/env python3

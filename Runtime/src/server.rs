@@ -26,6 +26,11 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// Written into a resumed task's terminal history before its agent starts again:
+/// leave the alternate screen, reset modes the ended agent may have left on
+/// (mouse reporting, bracketed paste, focus events, hidden cursor), then a line.
+const RESUME_MARKER: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[<u\x1b[!p\x1b[?25h\x1b[0m\r\n\x1b[2m\u{2500}\u{2500} Resumed \u{2500}\u{2500}\x1b[0m\r\n";
+
 static TERMINATING: AtomicBool = AtomicBool::new(false);
 extern "C" fn terminate(_: i32) {
     TERMINATING.store(true, Ordering::SeqCst);
@@ -105,7 +110,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -393,6 +398,7 @@ impl Server {
                 Ok(json!({}))
             }
             "session.start" => self.start(request.params.clone()),
+            "session.resume" => self.resume(request.params.clone()),
             "session.input" | "session.resize" | "session.interrupt" | "session.stop" => {
                 let id = field(&request.params, "id")?;
                 let runner = self
@@ -799,6 +805,7 @@ impl Server {
             requested_scope: p.requested_scope,
             requested_context: p.requested_context,
             effective_prompt,
+            resumes: 0,
         };
         // Durable intent precedes any filesystem or process side effect.
         self.db.save_session(&session)?;
@@ -814,6 +821,127 @@ impl Server {
                 self.db.save_session(&failed)?;
                 return Err(error);
             }
+        }
+        Ok(serde_json::to_value(session)?)
+    }
+    /// Starts an ended Claude Code or Codex task's agent again in its retained
+    /// workspace, continuing its conversation (`claude --resume`, `codex resume
+    /// --last` in the task's own folder). The same task, branch and history; its
+    /// workspace must still be the one Atlas created and still own.
+    fn resume(&mut self, value: Value) -> Result<Value> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Resume {
+            id: String,
+        }
+        let p: Resume = serde_json::from_value(value)?;
+        let id = uuid::Uuid::parse_str(&p.id)?.to_string();
+        let mut session = self.db.session(&id)?;
+        if self.runners.contains_key(&id) || session.state == "running" {
+            // A repeated request after a late reply: the agent is already back.
+            if self.runners.contains_key(&id) && session.state == "running" {
+                return Ok(serde_json::to_value(session)?);
+            }
+            bail!("This task is still running");
+        }
+        if !matches!(session.state.as_str(), "stopped" | "exited" | "interrupted") {
+            bail!("Only a stopped or interrupted task can be resumed");
+        }
+        if session.archived {
+            bail!("This task was removed");
+        }
+        self.db.require_visible_project(&session.project_id)?;
+        let supported = match session.integration.as_deref() {
+            Some("claude_hooks") => session.provider == "Claude Code",
+            Some("codex_hooks" | "codex_terminal") => session.provider == "Codex",
+            _ => false,
+        };
+        if !supported || !session.args.is_empty() {
+            bail!("Only Claude Code and Codex tasks can be resumed");
+        }
+        let Some(base_commit) = session.base_commit.clone() else {
+            bail!("This task's workspace was never created; start a new task");
+        };
+        if self.runners.len() >= 8 {
+            bail!("Atlas supports at most 8 simultaneous sessions");
+        }
+        if self.merging || self.reconciling.values().any(|pending| pending == &id) {
+            bail!("A merge or workspace operation is in progress; resume after it finishes");
+        }
+        let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &id)?;
+        if !matches!(cleanup["kind"].as_str(), Some("not_requested" | "retained")) {
+            bail!("This task's workspace was cleaned up or has a cleanup pending; it can't be resumed");
+        }
+        let program = Path::new(&session.program);
+        if !program.is_absolute() || !executable(program) {
+            bail!(
+                "{} is no longer installed at {}; start a new task",
+                session.provider,
+                session.program
+            );
+        }
+        let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
+        match session.integration.as_deref() {
+            Some("codex_hooks") | Some("codex_terminal")
+                if !crate::codex::terminal_supported_checked(program, || {
+                    identity.validate_directories().is_ok()
+                }) =>
+            {
+                bail!("This version of Codex can't be resumed by Atlas; update Codex and try again")
+            }
+            _ => {}
+        }
+        identity.validate()?;
+        let worktree = crate::workspace_lifecycle::binding(&self.db.0, &id)?
+            .context("This task's workspace identity wasn't recorded; start a new task")?;
+        if !worktree.agrees(
+            Path::new(&session.workspace),
+            &format!("refs/heads/{}", session.branch),
+        ) {
+            bail!("Workspace identity contradicts the task; workspace retained");
+        }
+        worktree.validate_locked(&identity)?;
+        let owner_intent = iso_code::restricted::OwnerIntent::capture(
+            &id,
+            &session.project_id,
+            &self.dir,
+            identity.root(),
+            identity.common(),
+        )?;
+        let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
+        if owner_record.base_commit != base_commit {
+            bail!("Workspace ownership contradicts the task; workspace retained");
+        }
+        // The old agent may have left the terminal in a full-screen or special
+        // mode when it ended; reset those before its resumed output.
+        self.db.append_output(&id, RESUME_MARKER.as_bytes())?;
+        session.state = "running".into();
+        session.exit_code = None;
+        session.error = None;
+        session.attention = false;
+        session.agent_state =
+            (session.integration.as_deref() != Some("codex_terminal")).then(|| "connecting".into());
+        session.resumes = session.resumes.saturating_add(1);
+        self.db.save_resumed_session(&session)?;
+        if let Err(error) = self.supervise(
+            &session,
+            identity,
+            worktree,
+            owner_intent,
+            owner_record,
+            true,
+        ) {
+            self.runners.remove(&id);
+            // Interrupted, not failed, so Resume can be tried again.
+            let mut ended = self.db.session(&id)?;
+            ended.state = "interrupted".into();
+            ended.agent_state = None;
+            ended.error = Some(format!(
+                "Couldn't resume the agent: {error:#}. Workspace retained."
+            ));
+            ended.attention = true;
+            self.db.save_session(&ended)?;
+            return Err(error);
         }
         Ok(serde_json::to_value(session)?)
     }
@@ -908,6 +1036,26 @@ impl Server {
         let owner_record = iso_code::restricted::created_owner(&owner_intent)?;
         session.base_commit = Some(owner_record.base_commit.clone());
         self.db.save_prepared_session(&session, &worktree)?;
+        self.supervise(
+            &session,
+            identity,
+            worktree,
+            owner_intent,
+            owner_record,
+            false,
+        )
+    }
+    /// Starts the terminal supervisor for a session whose workspace is proven.
+    fn supervise(
+        &mut self,
+        session: &Session,
+        identity: crate::repository_identity::Repository,
+        worktree: crate::repository_identity::Worktree,
+        owner_intent: iso_code::restricted::OwnerIntent,
+        owner_record: iso_code::restricted::OwnerRecord,
+        resume: bool,
+    ) -> Result<()> {
+        let id = session.id.as_str();
         let mut child = Command::new(std::env::current_exe()?)
             .arg("supervise")
             .stdin(Stdio::piped())
@@ -924,7 +1072,8 @@ impl Server {
             repository_identity: identity.clone(),
             owner_intent,
         };
-        let mut specification = serde_json::to_value(&session)?;
+        let mut specification = serde_json::to_value(session)?;
+        specification["resume"] = json!(resume);
         specification["git_common_dir"] = json!(identity.common());
         specification["repository_identity"] = serde_json::to_value(identity)?;
         specification["worktree_identity"] = serde_json::to_value(worktree)?;

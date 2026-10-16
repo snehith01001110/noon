@@ -103,6 +103,8 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     public let requestedScope: TaskScope?
     public let requestedContext: ArchitectureTaskContext?
     public let effectivePrompt: String?
+    /// How many times its agent was resumed after it ended (`session.resume`); nil before.
+    public var resumes: Int? = nil
     public var isArchived: Bool { archived == true }
     public var statusLabel: String {
         guard state == .running else { return state.displayName }
@@ -118,7 +120,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         default: return state.displayName
         }
     }
-    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt" }
+    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes }
 }
 extension SessionRecord {
     /// The same record with its attention cleared, so an acknowledgement shows at once,
@@ -128,7 +130,17 @@ extension SessionRecord {
                       workspace: workspace, branch: branch, state: state, createdAt: createdAt, exitCode: exitCode,
                       error: error, attention: false, baseCommit: baseCommit, draftID: draftID, integration: integration,
                       agentState: agentState, archived: archived, requestedScope: requestedScope,
-                      requestedContext: requestedContext, effectivePrompt: effectivePrompt)
+                      requestedContext: requestedContext, effectivePrompt: effectivePrompt, resumes: resumes)
+    }
+    /// An ended Claude Code or Codex task whose agent can start again in its workspace,
+    /// continuing its conversation (`session.resume`).
+    public var canResume: Bool {
+        guard [.stopped, .exited, .interrupted].contains(state), !isArchived, baseCommit != nil, args.isEmpty else { return false }
+        switch integration {
+        case "claude_hooks": return provider == "Claude Code"
+        case "codex_hooks", "codex_terminal": return provider == "Codex"
+        default: return false
+        }
     }
     /// The agent waits for an answer in its terminal (an approval or input), whether or
     /// not its attention was acknowledged.
