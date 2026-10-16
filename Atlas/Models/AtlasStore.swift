@@ -353,8 +353,10 @@ final class AtlasStore: ObservableObject {
     /// task without an agent (removed) is "another task".
     func agentNames(_ sessionIDs: [String]) -> String {
         let ordered = Set(sessionIDs).sorted { (agent($0)?.slot ?? .max, $0) < (agent($1)?.slot ?? .max, $1) }
-        let names = ordered.map { agent($0)?.displayName ?? "another task" }
-        return ListFormatter.localizedString(byJoining: names.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } })
+        // Agents are listed even when two share a name; tasks without one are said once.
+        let named = ordered.compactMap { agent($0)?.displayName }
+        let names = named + (named.count < ordered.count ? ["another task"] : [])
+        return ListFormatter.localizedString(byJoining: names)
     }
     /// The other tasks whose changes share files with this one's.
     func overlapPartners(of sessionID: String) -> [String] {

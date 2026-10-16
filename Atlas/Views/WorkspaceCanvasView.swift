@@ -344,7 +344,8 @@ struct WorkspaceCanvasView: View {
                                       pan: { delta in setViewport(viewport.panned(by: delta)) })
                         .offset(x: origin.x, y: origin.y)
                 }
-                if store.runtimeReady, !showingWelcome, !agents.located.isEmpty, geometry.size.width >= 520 {
+                // From 600 pt, so the roster (bottom left) never meets the zoom controls (bottom right).
+                if store.runtimeReady, !showingWelcome, !agents.located.isEmpty, geometry.size.width >= 600 {
                     AgentRosterView(entries: agents.located.values
                                         .sorted { (store.agent($0.session.id)?.slot ?? .max, $0.session.id) < (store.agent($1.session.id)?.slot ?? .max, $1.session.id) }
                                         .map { AgentRosterEntry(session: $0.session, activity: $0.activity) },

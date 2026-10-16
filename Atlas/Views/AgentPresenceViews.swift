@@ -312,6 +312,7 @@ struct AgentRosterView: View {
             }
         }
         .frame(width: 270)
+        .accessibilityElement(children: .contain).accessibilityLabel("Agents")
         .background(AtlasTheme.raised.opacity(0.96), in: RoundedRectangle(cornerRadius: 9))
         .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(AtlasTheme.line))
     }
@@ -352,6 +353,7 @@ struct AgentRosterView: View {
                                  changed.map { "\($0) files changed" }, partners.isEmpty ? nil : "\(shared) files shared with \(store.agentNames(partners))"]
                 .compactMap { $0 }.joined(separator: ", "))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction(.default) { store.selectLiveSession(session) }
             Button { locate(session.id) } label: { Image(systemName: "scope").font(.system(size: 11)) }
                 .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).help("Show \(identity?.displayName ?? "this agent") on the map")
                 .accessibilityLabel("Locate \(identity?.displayName ?? "agent")")

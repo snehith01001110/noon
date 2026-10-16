@@ -192,7 +192,8 @@ struct ArchitectureAgentBadge: View {
         if badge.editedFiles > 0 { parts.append("edited \(badge.editedFiles)") }
         if !badge.requestedBy.isEmpty { parts.append("requested by \(badge.requestedBy.count) \(badge.requestedBy.count == 1 ? "task" : "tasks")") }
         if badge.overlappingFiles > 0 {
-            parts.append("\(badge.overlappingFiles) \(badge.overlappingFiles == 1 ? "file" : "files") changed by both \(store.agentNames(badge.overlapSessions)): their branches may conflict when merged")
+            let who = badge.overlapSessions.count == 2 ? "both" : "more than one of"
+            parts.append("\(badge.overlappingFiles) \(badge.overlappingFiles == 1 ? "file" : "files") changed by \(who) \(store.agentNames(badge.overlapSessions)): their branches may conflict when merged")
         }
         let sessions = badge.sessions
         return parts.joined(separator: ", ") + (sessions.isEmpty ? "" : " · \(store.agentNames(sessions))")
