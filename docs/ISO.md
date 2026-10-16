@@ -1,50 +1,118 @@
 # ISO integration
 
-Atlas depends on the open-source `iso-code` crate from the ISO repository (`https://github.com/snehith01001110/ISO-Framework`, local checkout `~/Documents/ISO`), pinned to one commit in `Runtime/Cargo.toml` and `Runtime/Cargo.lock`. The ISO repository is the single source of truth; Atlas carries no copy. Version 0.2.0 contains every change Atlas used to vendor (the safety fixes and the owned-worktree profile, `Manager::create_owned` and the `restricted` module); the history of those changes is in ISO's commits and CHANGELOG. Atlas turns iso-code's default features off (`default-features = false`), so the general `attach`, `delete`, `gc` and the built-in setup adapters are not compiled into the runtime at all. [ISO lifecycle contract](ISO_LIFECYCLE_CONTRACT.md) records ownership boundaries and acceptance slices. The worktable and bounded handoffs identify which implementations have passed independent review.
+Atlas creates and removes task workspaces through `iso-code` 0.2.0 from the
+open-source ISO repository (github.com/snehith01001110/ISO-Framework, local
+checkout `~/Documents/ISO`), pinned to commit `f93cdd1` in
+`Runtime/Cargo.toml` and `Runtime/Cargo.lock`. ISO is the source of truth and
+Atlas carries no copy; the safety fixes and the owned-worktree profile
+(`Manager::create_owned`, the `restricted` module) that Atlas used to vendor
+are in ISO's history. Atlas builds it with `default-features = false`, so
+`attach`, `delete`, `gc` and the built-in setup adapters aren't compiled in.
+The first build on a new machine fetches it from GitHub.
+
+## Who owns what
+
+- **Atlas** owns the session ID, the project's registered identity, the
+  private data directory, the workspace path and `atlas/<uuid>` branch, the
+  creation baseline, provider permissions, the supervisor and PTY, and the
+  task's history and lifecycle.
+- **ISO** owns worktree creation, its state file and locking.
+- **Git** owns the worktree registration and refs.
+
+All three must agree before anything is written. Metadata alone never grants
+deletion authority, and neither does a dead PID, a session's age or a stale
+timestamp.
+
+## What Atlas uses
+
+Atlas uses only a restricted profile. ISO's general setup hooks, port
+leasing, attach, generic delete and garbage collection can't be reached
+through the Atlas protocol. Those APIs have known unresolved issues: GC
+dry-run, stale-owner bookkeeping, setup timeouts, port checks and forced
+deletion of locked worktrees. Don't expose them by adding RPC methods; fix
+and test them first.
+
+**Creation:**
+1. Discover Git's root and common directory, including linked worktrees.
+2. Validate the project's stored registered identity (canonical paths plus
+   device and inode for the root and the common directory). A replaced or
+   moved repository is refused, never re-created or silently re-bound.
+3. Take `<git-common-dir>/atlas-operation.lock`. It is acquired without ever
+   creating a missing repository directory.
+4. Persist Atlas's launch intent, then ISO's Creating state, before
+   `git worktree add`. Any persistence failure is a failure, and files
+   already created are kept.
+5. Create the unique path and branch, lock the worktree through Git, and
+   record versioned Atlas owner metadata beside ISO's own.
+6. Preparation runs in a separate process with a 45-second deadline.
+   Timeouts and cancellation keep partial files.
+
+The creation baseline comes from the exact creation commit and is persisted
+before the provider starts. It is never recovered from a moving HEAD.
+
+**Merge and recovery** validate the same registered identity before any lock
+write or Git command. Each merge journals the repository identity it used,
+and restart recovery checks against that identity. A replaced repository is
+reported as needing attention and is never treated as recovered.
+
+**Reconciliation, adoption and incomplete-creation marking** are explicit,
+separately confirmed, non-destructive operations. Missing or contradictory
+evidence means "unknown": the files are kept and the reason is shown.
+Navigation, polling and startup never perform them.
+
+## Cleanup
+
+Cleanup removes only an eligible workspace: one whose task is stopped,
+exited, failed or interrupted, with no runner, preparation or merge. The
+workspace must also be clean, with its HEAD merged into the named target
+commit, and its Git registration, owner metadata, branch and path must match
+exactly. The confirmation binds the exact snapshot it showed. The commit step
+rechecks every guard under the operation lock and records Deleting before any
+effect. An interrupted cleanup is retried only for that workspace and never
+deletes unknown replacement files.
+
+Full-trace cleanup (request version 2) removes the workspace's files,
+including ignored ones, then its worktree registration, its exact ISO entry
+(`forget_cleaned`) and its merged branch. When no workspace or unfinished
+cleanup is left, `remove_empty_home` and the runtime remove `atlas-iso` and
+`atlas-operation.lock` from `.git`. Version 1 requests keep the older
+files-only behavior. External editors and terminals must stay closed until
+cleanup finishes. There is no automatic cleanup, GC or recovery copy.
+
+## Hardening in iso-code 0.2.0
+
+- No recursive path deletion after a failed `git worktree add`.
+- Creating and Active persistence errors propagate.
+- The worktree list doesn't fall back to raw Git when state is unreadable.
+- Corrupt JSON is preserved unchanged.
+- State writes fsync the containing directory after an atomic rename.
+- Permanent lock I/O errors are reported; only real contention is retried.
+- Setup environment is passed per call instead of through process globals.
+
+ISO's own suite runs in the ISO repository; four stress tests are opt-in.
+Atlas adds black-box tests with temporary repositories. Passing them covers
+the restricted integration, not every ISO feature.
+
+The on-disk names Atlas relies on (`atlas-iso`, `atlas-operation.lock`, the
+`atlas_owner` record, `atlas/<id>` branches, the `Atlas` creator and the lock
+reason) are fixed in ISO's owned-worktree profile because existing
+repositories already hold them.
 
 ## Changing iso-code
 
-1. Make and test the change in `~/Documents/ISO` (`cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --all --check`), following that repository's own rules, and commit it there. Get it reviewed like any Atlas change.
-2. The user pushes the ISO commit. Agents never push it. Merge it into ISO's `main` with a merge commit or fast-forward, never a squash or rebase, so the pinned commit stays reachable.
-3. In Atlas, set `rev` in `Runtime/Cargo.toml` to the new commit, run `cargo update -p iso-code --manifest-path Runtime/Cargo.toml`, rename any changed call sites, run the ISO-touching suites (see [the dependency plan](ISO_DEPENDENCY_PLAN.md)) and commit the manifest and lock together.
+1. Change, test (`cargo test --workspace`, `cargo clippy --workspace
+   --all-targets -- -D warnings`, `cargo fmt --all --check`) and commit in
+   `~/Documents/ISO`, with a review like any Atlas change.
+2. The user pushes it. Merge into ISO's `main` by merge commit or
+   fast-forward, never squash or rebase, so pinned commits stay reachable.
+3. In Atlas, set `rev` in `Runtime/Cargo.toml`, run `cargo update -p iso-code
+   --manifest-path Runtime/Cargo.toml`, run the ISO-touching suites listed in
+   the [ISO dependency plan](ISO_DEPENDENCY_PLAN.md), and commit the manifest
+   and lock together.
 
-For local iteration before the push, point Atlas at the checkout without committing it: either replace the dependency line with `iso-code = { path = "/Users/nayak/Documents/ISO/iso-code", default-features = false }`, or add an uncommitted `Runtime/.cargo/config.toml` with
+To try an unpushed ISO change, use an uncommitted `Runtime/.cargo/config.toml`:
 
 ```toml
 [patch."https://github.com/snehith01001110/ISO-Framework"]
 iso-code = { path = "/Users/nayak/Documents/ISO/iso-code" }
 ```
-
-(the patch form still needs GitHub to resolve the original commit once). Restore the Git dependency and lock before committing. Builds use `cargo build --locked`, so the lock pins the exact commit; the first build on a new machine fetches it from GitHub, later builds use Cargo's cache.
-
-The on-disk names Atlas relies on (`atlas-iso`, `atlas-operation.lock`, the `atlas_owner` record, `atlas/<id>` branches, the `Atlas` creator and the lock reason `Atlas workspace: retain until explicitly reviewed`) are fixed inside ISO's owned-worktree profile because existing repositories already hold them.
-
-## Active integration
-
-Atlas exposes restricted workspace creation and independently reviewed runtime recovery methods. General ISO setup, attachment, deletion and garbage collection remain unavailable through the Atlas protocol. The creation wrapper:
-
-1. Discovers Git's root and common directory, including linked worktrees.
-2. Acquires a repository-wide Atlas operation lock before constructing ISO.
-3. Uses explicit `<git-common-dir>/atlas-iso` state, ignoring unrelated ISO home overrides.
-4. Checks state before any reconciliation and persists Atlas's launch intent first.
-5. Creates a unique UUID branch/path and atomically locks the checkout through Git.
-6. Disables ecosystem hooks, port allocation, attach, deletion, and GC.
-7. Runs preparation in a separate process with a 45-second deadline and preserves files on failure/cancellation.
-
-iso-code 0.2.0 carries the safety fixes Atlas used to vendor: it removes recursive path deletion after failed `git worktree add`, propagates Creating/Active persistence errors, stops list from falling back to raw Git on unreadable state, preserves corrupt JSON unchanged, and fsyncs the containing directory after atomic state rename. The G13-B follow-up also preserves permanent lock I/O errors, retrying only actual contention so recovery cannot stall on an unwritable operation-lock file. Atlas takes `atlas-operation.lock` with `acquire_existing`, which never creates a missing repository directory (G13B-R10). Tests cover the retained corruption contract and actual Atlas failure paths.
-
-## Reviewed recovery boundaries
-
-L06.B1 closes the reproduced A12 replacement-repository gap with persistent registered filesystem identity and checked lock acquisition. Path equality alone does not prove ownership. L06.B3 adds durable original owner intent and locked-worktree launch validation; future/corrupt or conflicting metadata is retained.
-
-L06.B4.A provides read-only advisory workspace inspection. Independently reviewed B1/B2/B3 recovery slices provide separate explicit already-owned reconciliation, exact legacy owner adoption, and incomplete-creation annotation. They preserve original files/history/baselines, require their own capability and current evidence, and never authorize cleanup. No startup, navigation or polling performs those mutations. C1 transport/DTO freeze910 is independently accepted with parent/independent full1123 and actual signed338 checks. C2 native explicit inspection and separately confirmed metadata actions are independently accepted at freeze0a15/source335 with full1135+1135/signed338/14 and original-path native/refusal/relaunch evidence; navigation still grants no recovery or cleanup authority. See the worktable and L06.B4 handoffs for frozen commits and evidence.
-
-## Outstanding maintained-library hardening
-
-The earlier review found defects in ISO's general GC dry-run behavior, stale/active ownership bookkeeping, setup descendant timeouts, teardown loading, port availability and forced locked deletion. Those general-purpose APIs have **not** been declared safe for Atlas exposure. A04/L06.B2 independently fixes the process-global setup environment race using owned per-call context and explicit child environments; it does not resolve the other setup/attachment concerns. These general APIs remain unreachable through Atlas's protocol. Do not expose them by simply adding RPC methods; first fix and test their contracts.
-
-Atlas workspaces stay locked and are not automatically garbage-collected, including completed sessions. Reviewed R1 cleanup can explicitly remove eligible stopped, clean, merged workspace files under closed-external-writer boundary A. Full-trace cleanup (CL1, request version 2) also removes ignored files, then the task's worktree registration, its exact ISO entry (`forget_cleaned`) and its merged branch; once no Atlas workspace remains, `remove_empty_home` and the runtime remove `atlas-iso` and `atlas-operation.lock` (CL3). Version 1 requests keep the R1 behavior. Neither a stale PID nor a session's age is sufficient deletion authority. See [the cleanup plan](CLEANUP_PLAN.md) and [R1 handoff](R1_CLEANUP_HANDOFF.md); user acceptance remains pending.
-
-ISO's own suite, including four opt-in stress tests, runs in the ISO repository. Atlas adds black-box regression coverage with temporary repositories. Passing these tests establishes the restricted integration's behavior; it is not a claim that every ISO feature is production-ready.
-
-R1 combines the original advisory preview/no-effect journal with a separately reviewed fixed-manifest removal contract and dedicated exact Locked file-effect scope. It carries original raw file/index/configuration/ref and operation evidence through deletion, durably records Deleting before effects and never retries unresolved effects automatically. The generic Manager.delete path removes .DS_Store before its dirty check and logs some persistence failures rather than stopping; Atlas does not expose that path. Cleanup refuses dirty/untracked/ignored or unverifiable work and revalidates original identity before removal.

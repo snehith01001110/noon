@@ -1,145 +1,174 @@
 # Atlas architecture
 
-The native app is a client of a bundled Rust process. Storage, workspace creation, and agent lifetime are independent of SwiftUI view lifetime.
+The native app is a client of a bundled Rust runtime. Storage, workspaces and
+agent processes belong to the runtime, so they don't depend on SwiftUI view
+lifetimes.
 
 ```text
-SwiftUI app / AtlasStore
-  ├─ AtlasCore: typed records, async RPC, framing, deadlines
-  └─ AtlasTerminal: SwiftTerm view, incremental byte replay, input/resize
-             │ version 1 JSON lines over private stdio pipes
-       atlas-runtime serve
-         ├─ exclusive data-directory lock
-         ├─ SQLite: projects, drafts, sessions, lifecycle events, output, graph configuration
-         ├─ timed workspace workers → restricted ISO create → Git
-         └─ independent terminal supervisors → PTY → installed executable
+Atlas.app (SwiftUI)
+  ├─ AtlasStore, WorkspaceModel, InspectionCoordinator, ArchitectureMapController
+  ├─ AtlasCore      typed protocol, RuntimeClient, map projection and layout
+  ├─ AtlasTerminal  SwiftTerm views, TerminalRegistry, output replay, input/resize
+  └─ atlas-layout   signed helper process: ELK (elkjs) in JavaScriptCore
+        │ versioned JSON lines over private stdio pipes
+  atlas-runtime serve
+    ├─ exclusive data-directory lock; SQLite (WAL, FULL sync)
+    ├─ workspace-create worker → restricted ISO → git worktree
+    ├─ supervise: one supervisor per task → PTY → installed agent
+    │    └─ hook sockets (claude-event / codex-event), Git status and Trace2 workers
+    ├─ inspection lane: changes, diffs, merge preflight, map evidence
+    ├─ merge worker (git merge --no-ff, journaled)
+    └─ analyze: one map worker at a time → verified publications; file watcher
 ```
 
-## Ownership and protocol
+## Processes and ownership
 
-`Core` is a Foundation-only Swift package. `Terminal` is a separate AppKit/SwiftUI package with a vendored SwiftTerm 1.18.0 library and a documented macOS conceal-rendering patch. The upstream revision, license, source hashes and reversible patch are retained under `Terminal/vendor/SwiftTerm`. Neither package owns an agent process. `AtlasStore` owns a main-actor workspace model with explicit project/session/graph identities, independent canvas scope, and per-session presentation preferences. Global session selection survives project focus changes; a removed identity clears selection without choosing another session.
+- **The app** (`Atlas/`) holds presentation state only. `AtlasStore` owns
+  the runtime connection, `WorkspaceModel` the projects, tasks and selection,
+  `InspectionCoordinator` the shared queue for read-only Git and map requests,
+  and `ArchitectureMapController` the map's scenes and navigation. Navigation,
+  focus and closing panes never stop a process. Closing the window keeps the
+  app and its tasks running; Quit asks whether to stop them.
+- **AtlasCore** (`Core/`, Foundation only) holds the protocol types,
+  `RuntimeClient` with framing, deadlines and bounded queues, the map's pure
+  projection (`ArchitectureProjection`), layout (`LayoutHelperClient`, with
+  `NativeSceneLayout` as fallback), agent identities and presentation models.
+- **AtlasTerminal** (`Terminal/`) keeps one SwiftTerm view per visited task,
+  keyed by runtime client and session. A view keeps consuming output while
+  detached, holds its grid during a live resize and settles once into the
+  grid and the PTY.
+- **atlas-runtime** (`Runtime/`) is private to the app that launched it: no
+  TCP port and no shared daemon. Its subcommands are `serve` (the control
+  loop), `supervise`, `workspace-create`, `analyze`, `merge-output`,
+  `claude-event` and `codex-event`.
+- **atlas-layout** (`Helpers/AtlasLayout/`) runs pinned elkjs in
+  JavaScriptCore in its own process, with `allow-jit` on the helper only. The
+  client owns its PID, restarts it, recycles it above 768 MiB and stops it
+  after 60 s idle. See the [layout decision](LAYOUT_ENGINE_DECISION.md).
 
-The app also owns a `TerminalRegistry` keyed by runtime-client identity and session ID. Each visited active session retains one SwiftTerm view, a monotonic output cursor, a serialized input queue, and resize coordination. Switching screens detaches its AppKit host while output consumption and accepted input continue. Host transfers remove the old parent before attaching the new one; stale hosts cannot detach the current host. Only an attached visible host sends size changes, and zero-size layout states are ignored. Runtime shutdown precedes explicit registry disposal.
-
-The compact global agent dock reads attention-first session order from `WorkspaceModel`; project focus does not filter sessions. Its bounded row list pins the selected session and labels it when it belongs to another focused project. Search covers live and ended sessions plus saved drafts that remain available through the existing explicit draft/session link rules. Choosing a session changes selection; choosing a draft opens its explicit launch sheet, including its project and a remove-draft action. Neither selection launches, stops, or interrupts a process.
-
-The root now presents a native graph workspace with a 54-point toolbar, optional 200-point project rail, 64-point global dock, and resizable contextual details. Registered projects are separate named groups; demos are excluded from live graph, task, and session lists. Source paths and documentation remain in help, menus, and details. Project focus, collapse, and selection have no process-control behavior. New task has an explicit validated project picker, prefilled only from project focus or a single registered project.
-
-`WorkspaceCanvasView` uses SwiftUI Canvas for routed evidence-backed edges and native buttons for visible areas/project controls. An AppKit input surface handles background drag/scroll, pinch/Command-scroll zoom, arrow-key pan, and keyboard zoom/fit. Offscreen area controls are culled; below 40% zoom the surface shows project summaries. Selecting an area highlights immediate neighbors and lists its source membership, all cached attached sessions, and potential overlaps in `GraphInspector`. Clicking a connection opens source import evidence; the global searchable area/relationship list provides an equivalent selection path. No continuous animation is used. Arrange, node dragging, focus and viewport use the existing persisted world geometry. Independently arriving projects now retain their internal automatic layout and are placed together below existing groups, preserving existing coordinates.
-
-`SessionInspector(sessionID:)` shares the same contextual region. Terminal and Changes tabs, selected opaque file IDs, and native diff scroll positions survive session switches and closing details during the app lifetime. Expansion temporarily uses the content region; collapse restores the canvas and the dock stays visible. Session and graph expansion survive authoritative snapshots. Workspace, acknowledge, interrupt and stop actions use the inspector's explicit session ID. Selecting a dock session leaves project focus intact.
-
-`AtlasStore` owns `SessionReviewModel` and `InspectionCoordinator` independently of view lifetime. The coordinator uses the existing runtime client and one application-wide queue for graph, changes, diff, membership, and evidence pages: at most two requests execute and at most 64 wait. Identical work coalesces; a forced refresh has at most one queued follow-up per key. Selected detail gets priority with a bounded foreground streak and fair background project order. Invalidating a request rejects its publication without freeing its executing slot early. Snapshot, terminal I/O, and session control remain outside this queue.
-
-Only the selected relationship retains a paginated evidence preview, bounded to 2,000 records and an estimated 2 MiB including reserved error space. The first page loads on selection; further pages require Load more. Replies validate project, edge, revision, page progress, totals and exact file namespaces. Selection/revision changes invalidate old publication while leaving its executing queue slot occupied until completion. Failure retains matching evidence and exposes Retry; snapshot samples are labeled while a full page is unavailable.
-
-The coordinator retains successful data with stale messages on failure and validates session/file/project/revision identities before publishing. It refreshes at most 16 eligible sessions, preferring selected, active, and attention records, with a final refresh after a session ends. Unselected historical workspaces are not continuously scanned. Estimated cache budgets are 16 MiB each for graphs and reviews, plus 24 MiB for membership with an 8 MiB per-project limit; failure strings count toward these limits. Count bounds are 32 cached projects and 16 cached reviews, with up to 256 per-file scroll origins. Eviction favors focused/selected and active data; graph eviction releases indexed workspace structure while preserving saved coordinates. Authoritative removal prunes presentation state and invalidates request generations. Review preferences are not written into runtime session records or source repositories.
-
-`Runtime` is built and embedded as `Atlas.app/Contents/MacOS/atlas-runtime`. It accepts versioned requests with correlation IDs. Transport work runs off the main actor. Frame limits, bounded queues, deadlines, and explicit disconnection errors prevent silent hanging and unbounded buffering. The runtime is private to its launching app; there is no listening TCP port or shared daemon API.
-
-The runtime serializes authoritative state changes. Workspace preparation runs in a separate process, leaving other sessions controllable. Each terminal supervisor owns an unreaped PTY child and its original/foreground process groups. The supervisor peeks at exit state before reaping, preventing signals to a reused leader PID. Its independent control-pipe watchdog terminates the child on runtime death even when output is blocked. TERM escalates to KILL after 750 ms. Intentionally detached daemons that create a new session are outside this ownership contract; this is not an execution sandbox.
-
-G11-D gives each live supervisor two advisory Git workers: bounded read-only porcelain status sampling and continuous private Trace2 datagram draining. Both bind the retained ISO worktree to its registered Git common directory and pass only validated metadata through bounded queues. The runtime appends events for the current owned runner without changing lifecycle or provider attention. Existing trace configuration and includes are preserved; structured environment proof withholds redirected commands. Status uses the session's inherited configuration while suppressing repository helpers, and withholds samples when tracked paths require disabled content filters. Git state, provider reads/edits and the creation-baseline review remain distinct. The native app consumes the existing activity journal; it owns neither these workers nor their processes. Required Astra correctness review and 721 integrated checks pass. See PROTOCOL.md for limits and partial-observation semantics.
+The control loop serializes authoritative state changes. Slow work runs
+elsewhere: preparing workspaces, inspection, merges and map analysis. So one
+task's work never blocks another task's terminal. The app gives every request
+a local timeout. A timeout fails that request without disconnecting. Only a
+120 s watchdog or a real exit disconnects the runtime.
 
 ## Persistence and identity
 
-State is stored under `~/Library/Application Support/dev.thenoonlight.atlas/`, with mode 0700 and a private umask. SQLite uses WAL, FULL synchronization, foreign keys, startup integrity checks, and transactional schema migrations. A newer schema or corrupt database fails closed; Atlas never replaces it with an empty store. Schema version 2 adds explicit terminal-retention cursors; the additive 2→3 migration adds authoritative graph configuration without changing session records or creation baselines. Schema 4 adds a bounded activity journal and persistent stream cursor identity. It retains session transitions atomically, without backfilling provider observations from history. The existing lifecycle journal and retained terminal output remain intact.
+State lives in `~/Library/Application Support/dev.thenoonlight.atlas/`
+(mode 0700). SQLite runs with WAL, FULL synchronization, foreign keys, an
+integrity check at startup and transactional migrations. A newer or corrupt
+schema fails closed and is never replaced with an empty store.
 
-Projects use Git's canonical root and common directory. Subfolders, symlinks, and linked worktrees resolve to the same repository identity. Registration requires a commit. Projects with drafts/session history cannot be removed accidentally through metadata deletion.
-
-Each launch has a client-generated UUID, a unique workspace path, and branch `atlas/<uuid>`. Session intent commits before any side effect. Repeating an identical launch UUID returns its existing record; conflicting reuse fails. No automatic launch retry occurs after interruption. Draft IDs and project registration are also idempotent. Terminal input is never automatically retried.
-
-Session lifecycle changes and their journal entries commit together. Legal states are `preparing`, `running`, `stopping`, `stopped`, `exited`, `failed`, and `interrupted`; terminal states cannot become running again. On startup, unfinished sessions become interrupted. The runtime never kills or resumes a process using a PID from disk. Recovery restores records and workspaces, not an operating-system process or conversation.
-
-Legacy real-project preferences import transactionally and retain the original UserDefaults values. Invalid/missing repositories surface a migration error without wiping preferences or partially importing them. Legacy demo drafts remain in that backup and are not converted into runnable projects.
-
-G08 keeps graph presentation in `graph-layout-v1.json` in the same resolved Atlas application-data directory (including the Debug fixture override). It atomically saves project/area-keyed world positions, project focus, and independent per-scope viewports with private file permissions. Bounded, versioned decoding rejects invalid coordinates, duplicate identities, and unsupported schemas. A preference error belongs to the workspace model; automatic placement remains available and runtime/session storage is never reset. Viewport writes debounce for 250 ms and flush on application shutdown. Project graphs can arrive independently without discarding saved coordinates for projects that have not loaded yet.
-
-The Foundation-only layout engine ranks an iterative strongly connected component decomposition, stacks cycle members within a layer, and packs disconnected components and projects using stable identity order. Shared nodes start at 200×76 world units. Ordinary refresh retains surviving manual positions and adds nodes into unoccupied nearby grid slots; explicit Arrange recomputes placement. Scoped Arrange preserves other projects and avoids their group bounds. Edge routes are simple orthogonal paths, with overview self-loops suppressed; routing does not promise obstacle avoidance. Forward/inverse transforms, cursor-anchored zoom, pan, fit-all/selection, world bounds, hit testing, and visibility queries are shared with the future G09 canvas. The viewport's x/y are the world coordinates at the view's top-left; scale is view points per world unit, bounded from 1e-9 to 4 so deep graphs can fit. No force simulation, provider work, or new layout dependency is involved.
+- **Projects** are identified by Git's canonical root and common directory,
+  with device and inode recorded at registration. Subfolders, symlinks and
+  linked worktrees resolve to the same project. A replaced repository at the
+  same path is refused.
+- **Tasks (sessions)** have a client-generated UUID, the workspace
+  `workspaces/<uuid>` and the branch `atlas/<uuid>`. Intent is committed
+  before any side effect. Repeating a launch UUID returns the existing record.
+  States are `preparing`, `running`, `stopping`, `stopped`, `exited`,
+  `failed` and `interrupted`. On startup, unfinished tasks become
+  `interrupted`. The runtime never signals a PID read from disk.
+- **Resume** (`session.resume`) starts an ended Claude Code or Codex task
+  again in its workspace with the provider's own resume
+  (`claude --resume <id>`, `codex resume --last`), after proving the
+  workspace identity again.
+- **Agent identities** ("Agent N", color, custom name) are app-side, in
+  `agent-identities-v1.json`.
 
 ## Workspaces
 
-Atlas calls only ISO's guarded create path, with setup hooks and port leasing disabled. Each workspace is locked at creation, including after failure. Repository-wide Atlas locks cover the complete operation. Git common-directory discovery supports linked worktrees. Preparation has a 45-second deadline; timeout and cancellation preserve any files already created.
+Every task gets an ISO worktree created by a separate worker under the
+repository's `atlas-operation.lock`, with a 45 s deadline. Failures keep their
+files. Workspaces are locked and kept after a task ends. Explicit,
+confirmed cleanup removes them (see [ISO](ISO.md) for the guards). A
+workspace shares the repository's object store; it doesn't isolate
+credentials or OS privileges.
 
-Automatic GC, deletion, attach, setup/teardown adapters, and merge are not exposed. This keeps known unresolved ISO paths outside the runtime. Locked workspaces are retained for explicit review. ISO still uses Git worktrees and shares the repository's object store; it does not isolate credentials or operating-system privileges.
+## Terminals and output
 
-## Terminal and providers
+Output stays as bytes end to end (base64 on the wire). The runtime keeps 1 MiB
+per task, with monotonic cursors that report truncation. It stores a task's
+output every 40 ms or 64 KiB, and always before its next state change, a read
+of its output, or a request that changes or removes tasks. `session.output`
+pages carry up to 256 KiB, with a `more` flag. Terminal input is limited to
+4 KiB per request and is never retried automatically. An acknowledgement
+means accepted for delivery, not consumed. Interrupt goes through the TTY
+driver. Stop sends TERM to the process groups and escalates to KILL after
+750 ms. Each supervisor's watchdog kills its child if the runtime dies.
+Daemons that start a new session are outside this ownership; Atlas isn't a
+sandbox.
 
-Output remains bytes end to end, encoded as base64 on the wire. Retention is 1 MiB per session; queries use monotonic cursors and report truncation. Renderer scrollback is separately bounded to 5,000 lines. Visited active sessions continue consuming bounded pages with one output request per presentation. Full pages yield to other work. Terminal query replies produced during output consumption may be delivered while detached; ordinary keyboard/paste input requires a visible host. Active presentations are retained so navigation never replays already consumed query bytes. Ended-session replay does not send protocol replies.
+The terminal view keeps 5,000 lines of scrollback. Escape sequences can't
+touch the clipboard, and clicked links are limited to HTTP(S).
 
-Presentation lifecycle updates cannot rewind a session to an earlier state. Preparing presentations defer output consumption until startup queries can be answered. Finishing output drain requires a query initiated after the session ended, so an older in-flight response cannot hide final bytes. During synchronous output feed, SwiftTerm maintains selection as text scrolls; buffer switches and discarded text invalidate it. Same-column host layout preserves selection only when its text is unchanged; column reflow may clear selection.
+## Agent observation
 
-The registry retains up to four ended presentations, protecting attached views and accepted input while they finish. Evicted history is reconstructed from the bounded runtime transcript and explicitly marks trimmed output. Emulator state is retained during the running app's lifetime; it is not saved across full app termination. A replay after retention truncation may lack earlier full-screen application state.
+Atlas never reads transcripts, prompts or credentials, and never infers
+status from screen text.
 
-Process output is drained through bounded channels with fair polling. Terminal input is limited to 4 KiB per RPC with bounded queues; queue failure is surfaced. Input acknowledgements mean accepted for delivery, not proof of consumption by the agent. Resize is debounced; interrupt uses the TTY driver. Terminal escape sequences cannot read/write the app clipboard; clicked links are limited to HTTP(S).
+- **Claude Code** runs with a session-only hook plugin. **Codex** runs with
+  hook definitions that are identical for every task, so the user trusts them
+  once; task details travel in `ATLAS_CODEX_*` variables. The hooks run
+  `atlas-runtime claude-event`/`codex-event`. These send small datagrams over a
+  private Unix socket to the task's supervisor, which forwards normalized
+  events. Datagrams carry event and tool identifiers and file paths only.
+- These events drive Working, Needs input, Needs approval and Response
+  finished. A Claude turn that ends while background subagents run keeps the
+  task Working. When the hooks are unavailable, Atlas shows process status
+  only.
+- **Files touched:** tool events name the files read and edited. Finished
+  shell commands count only for plain, literal reads that certainly ran
+  (`shell_reads.rs`); the command itself is never stored.
+- **Git activity:** each supervisor runs a bounded `git status` sampler and a
+  private Trace2 reader on the task's worktree.
 
-Provider descriptors declare only implemented capabilities. The current generic adapter offers terminal/input/resize/interrupt for known installations and custom executable paths. It does not infer approval prompts, changed files, successful tasks, or provider resumption from arbitrary screen text. Authentication files are neither copied nor parsed; the installed command inherits the user environment.
+Activity is stored in a bounded journal (4,096 records, 8 MiB) and read by
+the app through `activity.read`. The exact versions and gaps are in the
+[provider contract](PROVIDER_RELEASE_CONTRACT.md).
 
-## App lifecycle
+## Review and merge
 
-Closing a window keeps the application and runtime alive. Quit with active sessions offers keeping Atlas running or stopping sessions. Shutdown signals all sessions, drains observed exits, then releases ownership. An observed requested termination records `stopped`; a crash or unobserved outcome records `interrupted`/`failed`. Workspace files are never removed by shutdown.
+`session.changes` reports the task branch against the project's branch, with
+ahead and behind counts, and lists files against their merge base: staged,
+unstaged, untracked, then committed. Diffs and the merge preflight
+(`git merge-tree --write-tree`) run on the inspection lane, at most two at a
+time. The app's `InspectionCoordinator` queues at most 64 requests and gives
+the selected task priority. The merge check runs automatically once per pair
+of commits.
 
-No independently installed background service survives full app exit. Notarization, updates, and beta distribution remain separate work.
+`session.integration.merge` runs `git merge --no-ff` in the clean worktree
+where the target branch is checked out, with the user's configuration and
+hooks (`--no-verify` is optional). One merge worker runs at a time under the
+operation lock. It journals `requested` and then `merging` before writing to
+Git, and recovery after a restart checks the journaled repository identity.
 
-## Review, mapping, and provider observation
+## The systems map
 
-Read-only Git inspection runs on at most two bounded runtime background jobs so map/diff work does not block terminal control. The app's shared coordinator schedules graph refresh every five seconds and eligible changes/selected diff every three seconds after completion; view redraws do not start inspection RPCs. Dock counts, area badges, and review share each session's cached changes. Errors and truncated previews are explicit. Review compares the combined working checkout against ISO’s exact creation commit, including later agent commits, and separately includes untracked files. Missing or mismatched workspace identities fail closed.
+`project.architecture.refresh` runs `atlas-runtime analyze`, a separate
+process with a deadline. It captures the repository using only
+repository-local ignore rules, never follows links or enters submodules,
+reads each file once and checks that nothing changed while it read. Adapters
+(`Runtime/src/architecture/`) turn manifests and source into facts:
 
-G05 adds schema-v1 `project.graph`, `project.graph.files`, and `project.graph.evidence` alongside the compatible `project.map`. The graph shares the existing registered source root/common-directory inspection boundary and two-worker cap. Raw Git path bytes determine project-namespaced area/file identities; display text may be lossy. A content revision includes HEAD, index entries, membership, regular-file bytes/executable bits, and symlink target bytes, excluding observation timestamps and session state. Root-relative descriptor reads refuse symlink parents and never follow symlink targets; submodule contents remain unavailable. Detectable concurrent mutations request a refresh rather than claiming an atomic snapshot.
+- **Structure tier:** source groups and declared packages (npm, Python,
+  Cargo, SwiftPM, Xcode).
+- **Full tier:** Compose, Dockerfiles, Kubernetes/Skaffold/Kustomize, Next.js,
+  Express/Fastify, FastAPI, OpenAPI clients, Go gRPC, web, Python and Swift
+  imports and references, process launches, Cloudflare Workers and Supabase.
 
-Graph overviews contain area counts, coverage, diagnostics, and no dependency edges in `inventory_only` coverage. Membership/evidence is paginated with revision/project/owner-bound cursors, a 200-record maximum, and a 256 KiB page budget; overview JSON is bounded to 1 MiB. Inventory scan/file/area limits fail visibly without dropping graph content or closing the bridge. The current Code map uses `project.graph` and cached membership pages; compatible `project.map` remains available.
+A relation is published only when its whole chain of evidence is proven.
+Anything short of that becomes a coverage note. The runtime verifies each
+publication (`architecture_map_v1`, in [PROTOCOL](PROTOCOL.md)), keeps the
+last good one per tier and serves records, children and evidence with
+redacted excerpts. A watcher reruns analysis 150 ms after changes settle,
+ignoring paths the repository's ignore rules exclude.
 
-G10-A adds a runtime-owned `GraphIndex` service alongside the app's presentation caches. It persists reconstructible file stamps/fingerprints, parser/settings-keyed extracted references and immutable published generations in a private, checksum-protected cache separate from authoritative SQLite/ISO state. Native watcher callbacks retain bounded coalesced hints; loss/error/overflow requests content reconciliation. The existing scheduler drives refresh, with no separate unbounded scan queue. Overviews validate registered identity, Git HEAD/index/inventory and descriptor-relative ctime/mtime/type/inode metadata; unchanged files reuse analysis and imports are re-resolved. Explicit refresh and periodic/loss recovery fingerprint all current inventory. In-place mutation checks now run before publication as well as during individual reads. All indexing Git commands and descriptor walks share a request deadline.
+In the app, `ArchitectureProjection` builds overview and focus scenes, the
+layout helper places them (results are cached in
+`architecture-geometry-v1/`), and SwiftUI draws them natively. Agent tokens
+sit on the system that owns the file each agent last touched. Limits and
+coverage are in the [support matrix](MAP_SUPPORT_MATRIX.md).
 
-The native client negotiates `project_graph_generations`, requests schema v2 when supported, and keeps v1 fallback. V2 detail pages address retained published generations without reading/enumerating source files; v1 pages validate current metadata and reject invalidation without rebuilding. Failed v2 refreshes expose stale/error state while retaining successful data and its pages. Eight resident project/watch caches, two generations per project, two admitted inspection workers and a 64 MiB serialized per-project index bound are separate from the app-side cache limits above. Older generations can expire earlier to satisfy the byte bound. Published state uses immutable shared file/reference/generation records and a short mutex; each project's separate refresh gate coalesces concurrent scans without blocking cached pages. Watcher creation/disk loading occur outside the project registry lock. Directory descriptors anchor cache IO through symlink/replacement checks, and cache payloads bind project identity. Saves are buffered and retried after failure. One maintenance worker with eight pending slots handles watcher/disk removal; saturation leaves bounded tombstones for worker eviction. Failed refresh candidates roll back to the last successful publication. The Astra review verifies these paths and the corresponding isolated regressions.
-
-Source-only watchers in this step neither observe provider tools nor own session-workspace Git operations. Logical grouping/language expansion and provider/Git workspace cards remain follow-on tasks.
-
-Changed files join areas only through exact project-namespaced identities derived from raw Git path bytes and loaded membership. Directory hints choose pages to request, never prove membership. New, deleted, or unverified files appear under a temporary workspace-only area. Revision changes stage attribution until relevant new membership completes, retaining the previous badges with a stale marker before publishing regrouping once. Repeated or invalid page cursors fail visibly, and failed pages have a retry cooldown. Shared exact file identities across sessions mean potential overlap; they do not establish a merge conflict.
-
-G06 adds pinned Tree-sitter JavaScript syntax parsing of the captured fingerprint bytes for `.js`/`.mjs`/`.cjs`. Only top-level static ES imports/re-exports naming exact relative regular inventory files resolve. Directory references and URL forms needing unsupported normalization remain unresolved. Parse results use a bounded process-wide content/settings cache; resolution and area aggregation rebuild each generation, including membership/branch changes. Each import retains source/target identities and source location; repeated imports aggregate and cycles remain. Unsupported syntax/resolution and parser budgets produce partial coverage with omission diagnostics. Dependency edges may be omitted explicitly to fit the overview budget while preserving inventory; published evidence remains revision-bound. No package script, project code, external resolver, or project dependency download executes. Protocol docs define the supported scope and distinct inventory/analysis limits. G06's Astra parser/resolver review is verified. Evidence locations count JavaScript line terminators with UTF-8 byte columns, and root/HEAD/index/membership validation runs after aggregation and serialization, immediately before publication.
-
-New session records link to their originating draft, and launches of an already-used draft are rejected unless the previous attempt failed or was interrupted. Original drafts remain durable but are hidden from the runnable draft list after launch. Historical unlinked records are not guessed from matching titles.
-
-Observed Claude launches add a local, session-only plugin and literal initial prompt. A temporary private Unix socket connects its hooks to the PTY supervisor, which forwards normalized events through the existing runtime channel. User settings and project files are not changed. Hooks output no permission decisions. Only event and tool identifiers cross this side channel; transcript contents and credentials are not read. The plugin/socket lifetime follows the supervisor. Other providers retain generic terminal behavior. Hooks disabled by provider policy cannot be observed; initial status remains explicit and asks users to inspect the terminal.
-
-Real G02 acceptance exposed question/permission classification and correlation gaps. The observer now tracks PreToolUse IDs for all tools, scoped to the emitting agent. A PermissionRequest without a tool-use ID records its matching in-flight candidates; completion clears it only after those candidates finish, preserving unrelated or other-agent requests. This is conservative when several calls to the same tool overlap. AskUserQuestion remains input even if a permission event or delayed generic permission notification arrives. Generic notifications cannot override an identified pending request for the same agent. The observer still emits no permission decisions, and no runtime session or lifecycle protocol changes.
-
-G13-A adds a read-only integration preflight (`Runtime/src/integration.rs`). It reuses the review ownership check (workspace top level, common directory and creation commit), runs `merge-tree --write-tree` through the scrubbed, deadline-bound `GitReader` on the existing two-slot inspection path, resolves the session and target refs exactly (no short-name fallback to remote or tag refs), and re-reads both refs afterwards so a result never describes commits that moved. The Changes tab labels a displayed result as outdated when a newer workspace review shows the session branch at another commit. It refuses custom merge drivers and filtered content rather than running repository commands. The app enqueues it only on an explicit Check merge request, because each run may add unreachable objects; the refresh timer never schedules it. A failed check clears the previous answer. Results live in `SessionReviewModel` beside the session's changes and share its cache budget.
-
-G13-B adds the explicit merge (`Runtime/src/merge.rs`). It is the merge the user would run: `git merge --no-ff` in the clean worktree where the target branch is checked out, with the user's configuration and repository hooks (Skip hooks adds `--no-verify`). Hooks can take minutes, so attempts never run on the control loop or in the inspection slots. One merge worker runs one attempt at a time under `atlas-operation.lock`, journaling `requested` and then `merging` in the schema-5 `integrations` table before any Git write. Outcomes are classified by commit structure, because hooks and timestamps make the merge OID unknowable in advance. Failures are restored with `merge --abort` or `reset --merge` after refreshing the index's stat data (so metadata-only changes such as macOS extended attributes do not block it) and verified, never `reset --hard`. Git outlives a runtime that crashes or quits. Before Git may start, the attempt journals PID/start-time identities for Git and an output collector, the runtime itself in its unbuffered `merge-output` mode. Only the collector owns the regular spool-file descriptor, strictly limiting it to 64 MiB even when background hooks survive Git or Atlas; Git writes to the collector's pipe, which survives runtime exit. The collector writes each read immediately, so stopping it never discards output it has read, and the reason for closing capture early is journaled (`output_cutoff`) before the collector is stopped, so recovery after a crash still reports the cutoff. Once Git exits, output drains for at most two seconds; reading the resulting spool uses a fixed, bounded size snapshot. Startup recovery abandons attempts still `requested` (no Git ran) without the lock or repository state. For `merging` attempts it acquires the repository lock, waits for the exact Git process (stopping it only past the original deadline or output cap), then drains the matching collector and classifies with fsmonitor, hooks and filters disabled. It never re-runs, aborts or resets a merge. Permanent lock errors propagate immediately, and taking the lock never recreates a moved or deleted repository's Git directory; failure to obtain the lock leads to process supervision and an actionable `needs_attention` result without Git classification, rather than indefinite retry. Completed outcomes also name leftover Git lock files without deleting them. The app polls the attempt through `session.integration.status` and derives "Integrated into <target>" labels from the journal; session records and baselines are untouched.
-
-Editable logical areas, further dependency adapters and graph UI integration, additional structured provider adapters, conversation resumption, and test-result reporting remain future work. Demo fixtures are kept separate from runtime records.
-
-## References
-
-- [portable-pty API](https://docs.rs/portable-pty/0.9.0/portable_pty/)
-- [SQLite synchronization](https://www.sqlite.org/pragma.html#pragma_synchronous)
-- [SwiftTerm 1.18.0 source](https://github.com/migueldeicaza/SwiftTerm/tree/v1.18.0)
-
-- [Git diff options and formats](https://git-scm.com/docs/git-diff)
-- [Git file inventory](https://git-scm.com/docs/git-ls-files)
-- [Claude CLI reference](https://code.claude.com/docs/en/cli-reference)
-- [Claude hook events](https://code.claude.com/docs/en/hooks)
-- [Claude plugin manifest](https://code.claude.com/docs/en/plugins-reference)
-
-## Source grouping and edits (G10-B)
-
-`graph_config` separates inventory discovery from user-owned grouping. Git inventory supplies conventional source/module folders, manifest locations and branching source subsystems within large wrappers. Directory identities retain raw path bytes; logical identities use stable UUIDs. Parent folder context preserves hierarchy without treating same-name folders as related or claiming compiler target resolution. Discovery obeys the graph deadline and explicit path/depth/prefix budgets.
-
-Authoritative SQLite configuration stores a monotonic revision, logical names and single-primary overrides. The control loop applies validated, bounded edits in one transaction with an expected revision. Reset/delete affect metadata only. Absent paths stay available for repair. Graph inspection workers receive immutable configuration snapshots; an older admitted request cannot replace a newer published configuration. Snapshot revisions include configuration and grouping settings. Extracted references are reused and resolved/aggregated against actual membership; historical v2 pages stay immutable.
-
-The native editor uses the existing shared inspection queue for membership. It waits for complete source membership before classifying absent assignments, preserves visible errors/limits, and does not retry stale mutations automatically. Membership changes use ordinary regroup refreshes rather than forcing full source parsing. Source nodes show folder context; assignment changes flow through revision staging to session overlays. Existing terminal/runtime ownership and session baselines are unchanged. Language target resolution, new dependency adapters, declared links and activity/Git cards remain their separate tasks.
-
-
-### Session observation presentation (G11-E)
-
-`SessionActivityPresentation` is a pure bounded Core projection of the coordinator’s retained activity. It validates and filters exact session/project/integration ownership, keeps provider file evidence separate from tool and Git metadata, and renders the latest 20 records in a session inspector popover. Cards continue to use SessionRecord for lifecycle and SessionReviewModel for creation-baseline change counts. Historical command starts and file-clean transitions are never converted into live command state or a complete clean-worktree verdict. Errors, pending pages, history truncation and observer gaps remain explicit. Display paths escape controls and are never used as file identity or access paths. No additional runtime requests or process ownership are introduced.
-
-Workspace cards use a deterministic vertical lane beyond the source-group right edge. Static card height and spacing accommodate provider/Git summaries without horizontal cascading. Observation changes never affect source placements, graph revisions or terminal presentation ownership.
-
-
-### Requested scope and keyboard flow (G11-F)
-
-`TaskScope` captures optional project-owned area identities and names independently of source membership and provider/Git observations. The task sheet resolves an explicit node owner before canvas focus, clears target selections when the destination changes, and sends scope through the existing draft/launch methods. The runtime stores draft scope atomically in the existing metadata table and session scope/effective prompt in its existing JSON record. No database or wire version changed. Observed-provider arguments append labeled context after the exact literal instructions; retries compare immutable scope and effective prompt. Terminal-only providers keep context in Atlas.
-
-Canvas requested badges respect the existing selected-session filter and exact project/area owner. Area details provide separate Requested by and Observed agents sections; requested tasks remain reachable before edits exist. Session details retain captured names and flag unavailable current IDs. Quick Open searches areas, relationships and live/ended sessions across projects; attention has a focused searchable list. Command-1 requests focus on the existing retained terminal, Command-2 opens its review, and Command-Shift-I opens attention. The focus counter only changes first responder on a visible host; it does not create transports or change runtime/session ownership.
+The older `project.graph`/`project.map` methods and their area configuration
+still exist for compatibility. The app reads them only on demand.

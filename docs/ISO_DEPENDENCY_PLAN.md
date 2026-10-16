@@ -1,5 +1,8 @@
 # iso-code as a dependency — plan (IS1–IS5)
 
+**Status (October 16):** IS1, IS2, IS3 and IS5 are done; Atlas pins ISO
+commit `f93cdd1`. IS4 (crates.io) is optional. See [ISO.md](ISO.md).
+
 October 16, 2026. The user asked why Atlas carries so much Rust and whether
 the copied `iso-code` can leave the repo. Decision: **keep iso-code open
 source and make the ISO repository the single source of truth; Atlas depends
