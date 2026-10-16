@@ -26,6 +26,17 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16 panel tweaks: integrated `9355271`.**
+  - **The user's request:** remove the blue outline around the terminal,
+    make the focused agent's color more apparent in the agent panel header,
+    and remove the "Find in Workspace" bar from the toolbar.
+  - **What changed:** no focus border on the terminal; the task panel header
+    has a bar and a fading wash in the agent's color; the toolbar button is
+    gone (Edit menu item and ⌘F stay).
+  - **Model check:** Sonnet 5.5 / high, the user's selection; these tweaks
+    carry no tag.
+  - **Checks:** Terminal 28; the Debug build. Fresh light review PASS.
+  - **User-owned (pending):** seeing it on screen.
 - **October 16, the git panel speaks `git status`: integrated.**
   - **The user's report:** after main was pushed, the Changes tab still
     showed changes. It was wordy and needed manual refreshes. They asked for
