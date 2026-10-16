@@ -61,7 +61,18 @@
              let renderCodePoint = character.unicodeScalars.count == 1
                  ? character.unicodeScalars.first!.value : UInt32(ch.code)
  
-@@ -2270,7 +2275,7 @@
+@@ -2018,7 +2023,9 @@
+ #if os(macOS)
+         // Fills gaps at the end with the default terminal background
+         let box = CGRect (x: 0, y: 0, width: bounds.width, height: bounds.height.truncatingRemainder(dividingBy: cellHeight))
+-        if dirtyRect.intersects(box) {
++        // Atlas: while smooth-scrolled the rows are shifted up and the extra row fills
++        // that gap; the fill would cover it.
++        if dirtyRect.intersects(box) && effectiveSmoothScrollOffset == 0 {
+             nativeBackgroundColor.setFill()
+             context.fill ([box])
+         }
+@@ -2270,7 +2277,7 @@
          let lineOrigin = CGPoint(x: 0, y: offset)
          #else
          let offset = (cellDimension.height * (CGFloat(buffer.y-(buffer.yDisp-buffer.yBase)+1)))
@@ -70,7 +81,7 @@
          #endif
          let charUnderCursor = buffer.lines [vy][buffer.x]
          // Span the caret across the full character so a block cursor covers a
-@@ -2470,6 +2475,16 @@
+@@ -2470,6 +2477,16 @@
          resetManualScrollOffsetWithinRow()
  #endif
          updateUserScrollingState(for: targetRow, in: displayBuffer)

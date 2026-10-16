@@ -2023,7 +2023,9 @@ extension TerminalView {
 #if os(macOS)
         // Fills gaps at the end with the default terminal background
         let box = CGRect (x: 0, y: 0, width: bounds.width, height: bounds.height.truncatingRemainder(dividingBy: cellHeight))
-        if dirtyRect.intersects(box) {
+        // Atlas: while smooth-scrolled the rows are shifted up and the extra row fills
+        // that gap; the fill would cover it.
+        if dirtyRect.intersects(box) && effectiveSmoothScrollOffset == 0 {
             nativeBackgroundColor.setFill()
             context.fill ([box])
         }

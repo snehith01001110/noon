@@ -97,9 +97,18 @@ struct TerminalSmoothScrollTests {
         #expect(view.smoothScrollOffset == 0 && view.effectiveSmoothScrollOffset == 0)
     }
 
-    @Test func drawingWithAnOffsetRendersTheRevealedRow() throws {
-        let view = view()
-        view.scrollWheel(with: try trackpad(5))
+    @Test func drawingWithAnOffsetRendersTheRevealedRowWithoutTheGapFill() throws {
+        _ = NSApplication.shared
+        // 400 pt is not a whole number of 12 pt rows, so SwiftTerm has a bottom gap it fills.
+        let view = TerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400),
+            font: .monospacedSystemFont(ofSize: 12, weight: .regular))
+        view.nativeForegroundColor = .white
+        view.nativeBackgroundColor = .black
+        view.feed(text: Array(repeating: "\u{2588}\u{2588}", count: 300).joined(separator: "\r\n"))
+        let cellHeight = try #require(view.cellDimension?.height)
+        let gap = view.bounds.height.truncatingRemainder(dividingBy: cellHeight)
+        #expect(gap > 1)
+        view.scrollWheel(with: try trackpad(4))
         let offset = view.effectiveSmoothScrollOffset
         #expect(offset > 0)
         let width = Int(view.bounds.width), height = Int(view.bounds.height)
@@ -110,12 +119,15 @@ struct TerminalSmoothScrollTests {
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
         view.draw(view.bounds)
         NSGraphicsContext.restoreGraphicsState()
-        // Text ("line N") is drawn inside the bottom band that only exists while offset.
         let data = try #require(context.data).assumingMemoryBound(to: UInt8.self)
-        let band = Int(offset.rounded(.down))
-        var inked = false
-        // Bitmap rows run top-down; the bottom `band` rows are the revealed row's top.
-        for y in (height - band)..<height { for x in 0..<min(width, 60) where data[(y * context.bytesPerRow) + x * 4 + 3] > 0 { inked = true } }
-        #expect(inked)
+        // Every row is solid blocks, so the column is foreground from the revealed row's
+        // bottom edge up, including the band [offset, offset + gap) that SwiftTerm's
+        // gap fill used to cover. Below that edge no buffer row exists, as at the live
+        // bottom. Bitmap rows run top-down; view y maps to bitmap row height - 1 - y.
+        let revealedBottom = Int((gap + offset - cellHeight).rounded(.up))
+        #expect(revealedBottom < Int(offset))
+        for y in max(1, revealedBottom + 1)..<Int((offset + gap).rounded(.down)) {
+            #expect(data[(height - 1 - y) * context.bytesPerRow + 2 * 4] > 128, "view y \(y)")
+        }
     }
 }
