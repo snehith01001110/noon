@@ -521,7 +521,13 @@ impl Tree {
             paths.push(PathBuf::from(".git"));
         }
         let mut removed = 0;
-        for path in paths {
+        // The caller's full proof (journal, locks, Git administration) costs
+        // milliseconds; it runs before the first and the last removal and then
+        // every 32 entries or 100 ms. Each entry's own identity, content and
+        // parent checks still run immediately before its unlink.
+        let last = paths.len().saturating_sub(1);
+        let mut checked = Instant::now();
+        for (index, path) in paths.into_iter().enumerate() {
             boundary(&path)?;
             let node = self.nodes.get(&path).context("Manifest entry missing")?;
             let parent = self.parent_for(&path)?;
@@ -544,7 +550,14 @@ impl Tree {
                     }
                 }
             }
-            validate(self.nodes.contains_key(Path::new(".git")))?;
+            if index == 0
+                || index == last
+                || index.is_multiple_of(32)
+                || checked.elapsed() >= std::time::Duration::from_millis(100)
+            {
+                validate(self.nodes.contains_key(Path::new(".git")))?;
+                checked = Instant::now();
+            }
             self.root_valid()?;
             let current_parent = self.parent_for(&path)?;
             if Stamp::directory(&current_parent.metadata()?)

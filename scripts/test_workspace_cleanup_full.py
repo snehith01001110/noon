@@ -120,6 +120,28 @@ class FullCleanupTests(unittest.TestCase):
         began=time.monotonic();answer=self.call_commit(r);elapsed=time.monotonic()-began
         self.assertEqual(answer['kind'],'removed');self.assertFalse(p.exists());self.assertLess(elapsed,30)
 
+    def test_a_tasks_own_branch_is_never_its_target_and_unmerged_work_keeps_its_branch(self):
+        s=self.ended();p=Path(s['workspace']);(p/'work.md').write_text('unmerged');self.wgit(s,'add','work.md');self.wgit(s,'commit','-qm','unmerged work')
+        head=self.wgit(s,'rev-parse','HEAD')
+        a=self.client.call('session.workspace.cleanup.preview',{'id':s['id']});self.assertEqual(a['reason'],'unmerged_commits')
+        own='refs/heads/'+s['branch']
+        a=self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':own});self.assertEqual(a['reason'],'target_invalid',a)
+        r=dict(version=2,request_id=str(uuid.uuid4()),confirmed=True,session_id=s['id'],workspace=s['workspace'],branch=s['branch'],
+               base_commit=s['base_commit'],expected_head=head,target_ref=own,expected_target=head)
+        self.assertIn('invalid',self.call_commit(r,error=True))
+        self.assertTrue((p/'work.md').exists());self.assertIn(s['branch'],self.git('branch','--contains',head))
+
+    def test_five_thousand_tracked_files_are_removed_within_the_budget(self):
+        for d in range(50):
+            folder=self.repo/'src'/('m%02d'%d);folder.mkdir(parents=True)
+            for i in range(100):(folder/('f%03d.txt'%i)).write_text('tracked %d %d\n'%(d,i))
+        self.git('add','.');self.git('commit','-qm','five thousand files')
+        s=self.ended();a,r=self.request_for(s)
+        began=time.monotonic();answer=self.call_commit(r);elapsed=time.monotonic()-began
+        self.assertEqual(answer['kind'],'removed',answer);self.assertFalse(Path(s['workspace']).exists())
+        self.assertTrue(answer['branch_deleted']);self.assertLess(elapsed,60)
+        print(f'\n5,000 tracked files removed in {elapsed:.1f} s',end=' ')
+
     def bookkeeping(self):
         return [p.name for p in (self.repo/'.git').iterdir() if p.name.startswith('atlas-')]
 

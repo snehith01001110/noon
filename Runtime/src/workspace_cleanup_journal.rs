@@ -81,6 +81,8 @@ impl Request {
                 .split('/')
                 .any(|s| s.is_empty() || s == "." || s == "..")
             || self.target_ref.contains(['\n', '\r', '\0'])
+            // A branch is never "merged" into itself.
+            || self.target_ref == format!("refs/heads/{}", self.branch)
         {
             bail!("Explicit original cleanup request is invalid; retained");
         }
@@ -1076,14 +1078,18 @@ pub fn commit(
         mut administration,
         disposable_entries,
     } = manifest.context("Fresh cleanup admission proof unavailable")?;
-    // Removal checks every manifest entry and every 1,000 disposable entries;
-    // a large admitted workspace gets time in proportion, up to 15 minutes.
+    // Removal checks each manifest entry (rehashing tracked files) and runs
+    // the full proof periodically; a large admitted workspace gets time in
+    // proportion, up to 15 minutes.
     let deadline = deadline.max(
         Instant::now()
             + (Duration::from_secs(30)
-                + Duration::from_millis(5 * tree.len() as u64 + disposable_entries / 2))
+                + Duration::from_millis(8 * tree.len() as u64 + disposable_entries / 2))
             .min(Duration::from_secs(15 * 60)),
     );
+    // Recording the outcome always has time of its own, so a removal that ran
+    // out of time is recorded as uncertain rather than left in Deleting.
+    let record_deadline = deadline + Duration::from_secs(20);
     tree.extend_deadline(deadline);
     administration.extend_deadline(deadline);
     if previous.is_none() {
@@ -1097,7 +1103,7 @@ pub fn commit(
             |_| Ok(()),
         )?;
     }
-    let conn = open_mode(data, &files, deadline, true, true)?;
+    let conn = open_mode(data, &files, record_deadline, true, true)?;
     let raw = text(&conn, &key)?.context("Original cleanup intent missing")?;
     let mut journal: Journal = serde_json::from_str(&raw)?;
     if !matches!(
@@ -1210,7 +1216,7 @@ pub fn commit(
                     &key,
                     &deleting_raw,
                     phase,
-                    deadline,
+                    record_deadline,
                     || {
                         common.validate_held()?;
                         pinned()?;
@@ -1231,6 +1237,9 @@ pub fn commit(
     )?;
     if full_trace && result.get("kind").is_none() {
         // Files removed under the ISO scope; its entry is unchanged until here.
+        // Forgetting gets its own time and connection.
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let conn = open_mode(data, &files, deadline, true, true)?;
         return forget_and_complete(
             &conn,
             &files,
@@ -1399,8 +1408,17 @@ fn forget_branch(
 ) -> Result<Option<String>> {
     let root = GitReader::original_objects_until(repository.root(), deadline)?;
     let reference = format!("refs/heads/{}", journal.request.branch);
+    if journal.request.target_ref == reference {
+        return Ok(Some("it was its own target".into()));
+    }
     let Some(current) = integration::commit(&root, &reference)? else {
-        return Ok(None);
+        let (missing, _, _) =
+            root.status_bytes(&["show-ref", "--verify", "--quiet", &reference], 4096)?;
+        return Ok(if missing {
+            None
+        } else {
+            Some("it doesn't point to a commit".into())
+        });
     };
     if current != journal.request.expected_head {
         return Ok(Some(
@@ -1421,6 +1439,19 @@ fn forget_branch(
         return Ok(Some(
             "its work is no longer in the branch it was merged into".into(),
         ));
+    }
+    // Its work must stay reachable from some other ref after the deletion.
+    let containing = root.bytes(&[
+        "for-each-ref",
+        "--format=%(refname)",
+        "--contains",
+        &current,
+    ])?;
+    if !String::from_utf8_lossy(&containing)
+        .lines()
+        .any(|name| !name.is_empty() && name != reference)
+    {
+        return Ok(Some("no other branch contains its work".into()));
     }
     let listing = root.bytes(&["worktree", "list", "--porcelain", "-z"])?;
     let checked_out = format!("branch {reference}");

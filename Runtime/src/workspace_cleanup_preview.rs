@@ -652,6 +652,12 @@ fn preview_inner(
                 target
             }
         };
+        if target == format!("refs/heads/{}", current.branch) {
+            return Err(refuse(
+                "target_invalid",
+                "A task's work is never merged into its own branch; name the branch it was merged into",
+            ));
+        }
         if !target.starts_with("refs/heads/") || integration::target_ref(&target)? != target {
             return Err(refuse(
                 "target_invalid",
