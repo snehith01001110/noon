@@ -700,7 +700,7 @@ final class AtlasStore: ObservableObject {
     /// that fallback at submission so a recovered CLI gets its activity hooks.
     /// Explicit unobserved/custom launches never enter this path.
     private func refreshedLaunchMode(_ mode: AgentLaunchMode?, program: String, launchID: String, client: RuntimeClient) async throws -> AgentLaunchMode? {
-        if let frozen = launchModes[launchID] { return frozen }
+        if let frozen = launchModes[launchID] { return try frozen.retryMode(for: mode) }
         var selected = mode
         if mode == .codexTerminal {
             try await loadTools(client)
@@ -708,10 +708,10 @@ final class AtlasStore: ObservableObject {
         }
         // A timed-out launch may already exist in the runtime. Its exact
         // integration must survive retries even if discovery changes meanwhile.
-        if let selected { launchModes[launchID] = selected }
+        if let mode, let selected { launchModes[launchID] = AgentLaunchAttempt(requested: mode, selected: selected) }
         return selected
     }
-    private var launchModes: [String: AgentLaunchMode] = [:]
+    private var launchModes: [String: AgentLaunchAttempt] = [:]
     /// Looks for Git and the agents again, after the user installs or updates one.
     func rescanTools() {
         guard runtimeReady, let client, !rescanning else { return }

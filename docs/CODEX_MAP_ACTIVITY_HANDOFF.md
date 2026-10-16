@@ -19,7 +19,9 @@ The observation check now has a shared two-second deadline, retaining the output
 limit and owned-process-group cleanup. Composer and saved-draft managed fallback
 launches refresh discovery before choosing hooks. The selected integration is frozen
 per pending launch ID through local timeouts, then cleared on a confirmed result;
-a retry cannot change a launch already admitted by the runtime. Explicit observation-off/custom
+a retry cannot change a launch already admitted by the runtime. Changed explicit
+observation-off/custom intent is rejected instead of silently reusing hooks, with
+the pending selection retained. Explicit observation-off/custom
 launches stay unobserved. No hook definitions, trust records, permissions, session
 identities or running processes are changed. Existing terminal-only tasks cannot
 acquire hooks while running; the updated build's new tasks use this repair.
@@ -40,9 +42,11 @@ Commands run in this worktree; logs under `build/CodexMapActivity/`:
 | `python3 -m unittest discover -s scripts -p test_codex_activity.py` | Exit 0; 16 pass, one prior-runtime archive check skipped (archive not supplied); `codex-tests.log` |
 | `python3 scripts/check_codex_hooks_installed.py` | Exit 0; actual Codex 0.162.1, private CODEX_HOME, local stand-in model: trust persists, every hook arrives, ready/working/tool/read/review journal sequence passes; `installed-codex.log` |
 | `swift test --package-path Core --filter 'supportedAgentsGetTheirLaunchModes|ArchitectureOverlayTests|ActivityTests|SessionActivityPresentation'` | Exit 0; 29 pass; `core-tests.log` |
+| `swift test --package-path Core --filter 'aSlowLaunch|launchesReject'` | Exit 0; three slow/duplicate launch transport checks pass; `launch-transport-tests.log` |
+| `swift test --package-path Core --filter 'pendingLaunchKeeps|supportedAgentsGetTheirLaunchModes|aSlowLaunch|launchesReject'` | Pending final repair check; `launch-repair-tests.log` |
 | `cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D warnings` | Exit 0; `clippy.log` |
 | `cargo fmt --manifest-path Runtime/Cargo.toml -- --check` | Exit 0; `fmt.log` |
-| Private Debug `xcodebuild` | Initial build and deep/strict/all-architectures codesign exit 0; final Swift retry repair rebuild pending; `app-build.log`, `codesign.log` |
+| Private Debug `xcodebuild` | Exit 0, including the final Swift retry repair; deep/strict/all-architectures codesign exit 0; `app-build.log`, `codesign.log` |
 
 The first Rust run retained an old assertion that a hanging probe took less than
 two seconds; it failed at the new two-second deadline. Its assertion now allows
@@ -52,6 +56,11 @@ regression covers discovery and start plus working → finished → working turn
 Existing Codex fixtures cover trust, approvals, owner/turn isolation, late callbacks,
 terminal fallback, restart and live PTY continuity. No new persistence schema.
 
-Review pending. User visual acceptance of the pulse and token movement remains
+Initial fresh review found one P2: an observation-off retry could silently reuse
+frozen hooks. Repaired by retaining requested/selected modes together and rejecting
+changed intent with a `pending` failure (which preserves the frozen attempt).
+`AgentLaunchAttempt` has a regression for observation-off, provider changes,
+automatic upgrades and attempts to add hooks to an admitted terminal launch.
+Targeted repair re-review pending. User visual acceptance of the pulse and token movement remains
 pending. No app launch, GUI automation, paid provider task, production interruption,
 push or publication. Release candidate needs rebuilding for the changed runtime.

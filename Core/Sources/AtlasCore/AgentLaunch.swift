@@ -25,6 +25,23 @@ public enum AgentLaunchMode: String, Equatable, Sendable {
     case codexTerminal = "codex_terminal"
 }
 
+/// The integration of a managed launch whose result may still be pending.
+/// Discovery can upgrade terminal mode to hooks, but a retry cannot silently
+/// change an explicit observation choice or change an already-admitted launch.
+public struct AgentLaunchAttempt: Sendable {
+    public let requested: AgentLaunchMode
+    public let selected: AgentLaunchMode
+    public init(requested: AgentLaunchMode, selected: AgentLaunchMode) {
+        self.requested = requested; self.selected = selected
+    }
+    public func retryMode(for mode: AgentLaunchMode?) throws -> AgentLaunchMode {
+        guard mode == requested || mode == selected else {
+            throw RuntimeFailure("This task was already submitted with different observation settings. Open it from Tasks, or close and reopen Run Task before starting a different launch.", code: "pending")
+        }
+        return selected
+    }
+}
+
 /// One supported agent as the composer and New Task offer it: ready to start a
 /// task, or the reason it cannot, in words a user can act on.
 public struct AgentChoice: Equatable, Sendable, Identifiable {

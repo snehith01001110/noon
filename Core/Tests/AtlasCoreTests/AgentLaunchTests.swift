@@ -22,6 +22,21 @@ private let installed = """
     #expect(AgentLaunch.choices(providers: hooks, git: nil)[1].mode == .codexHooks)
 }
 
+@Test func pendingLaunchKeepsItsIntegrationWithoutOverridingObservationOff() throws {
+    let upgraded = AgentLaunchAttempt(requested: .codexTerminal, selected: .codexHooks)
+    #expect(try upgraded.retryMode(for: .codexTerminal) == .codexHooks)
+    // Discovery publishes the upgraded choice; the same task can still retry.
+    #expect(try upgraded.retryMode(for: .codexHooks) == .codexHooks)
+    for changed: AgentLaunchMode? in [nil, .claudeHooks] {
+        do { _ = try upgraded.retryMode(for: changed); Issue.record("Changed observation choice was ignored") }
+        catch { #expect(RuntimeClient.isAwaitingReply(error)) }
+    }
+    // A turn already submitted without hooks cannot gain them on a retry.
+    let terminal = AgentLaunchAttempt(requested: .codexTerminal, selected: .codexTerminal)
+    #expect(throws: RuntimeFailure.self) { try terminal.retryMode(for: .codexHooks) }
+    #expect(try terminal.retryMode(for: .codexTerminal) == .codexTerminal)
+}
+
 @Test func missingOrUnsupportedAgentsSayWhatToDo() throws {
     let missing = try providers(#"[{"name":"Claude Code","program":null,"capabilities":["terminal"],"structured_attention":false,"resume":false}]"#)
     let choices = AgentLaunch.choices(providers: missing, git: nil)
