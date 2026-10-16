@@ -16,6 +16,7 @@ mod inspection;
 mod integration;
 mod js_index;
 mod merge;
+mod private_tmp;
 mod protocol;
 mod provider;
 mod python_index;

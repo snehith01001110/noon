@@ -351,7 +351,7 @@ struct PendingApproval {
 }
 
 pub struct Observer {
-    directory: tempfile::TempDir,
+    directory: crate::private_tmp::Folder,
     socket: UnixDatagram,
     owner: String,
     workspace: std::path::PathBuf,
@@ -370,9 +370,7 @@ pub struct Observer {
 }
 impl Observer {
     pub fn new(owner: &str, workspace: &Path) -> Result<Self> {
-        let directory = tempfile::Builder::new()
-            .prefix("atlas-codex-")
-            .tempdir_in("/tmp")?;
+        let directory = crate::private_tmp::Folder::create("atlas-codex-")?;
         let socket = UnixDatagram::bind(directory.path().join("events.sock"))?;
         socket.set_nonblocking(true)?;
         Ok(Self {

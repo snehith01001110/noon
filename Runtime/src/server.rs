@@ -1612,6 +1612,8 @@ pub fn run() -> Result<()> {
         crate::workspace_reconciliation::DatabaseFiles::capture(&db.0, &dir)
             .map_err(|error| format!("{error:#}"));
     std::fs::create_dir_all(dir.join("workspaces"))?;
+    // Observer folders of supervisors that were killed or crashed.
+    crate::private_tmp::sweep();
     unsafe {
         libc::signal(libc::SIGTERM, terminate as *const () as usize);
         libc::signal(libc::SIGINT, terminate as *const () as usize);

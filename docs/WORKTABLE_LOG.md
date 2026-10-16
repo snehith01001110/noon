@@ -795,3 +795,4 @@ Release follow-up: one real live-session/restart check passed against the exact 
   - shared files named by agent.
   - Five fresh reviews plus one confirmation: two FAILs repaired and
     confirmed. Core 251, harnesses, Debug build. The runtime is unchanged.
+- 2026-10-16 — Clean-cleanup review (Fable 5.1 / high, user-selected): read-only measurement of every trace Atlas leaves (workspaces, repo branches/registrations/ISO state, SQLite rows, map caches, `/tmp` sockets, Claude transcripts) and the cleanup code paths; wrote `docs/CLEANUP_PLAN.md` with tickets CL0–CL7 and decisions D1–D7. No deletion, implementation, build or app launch. The two running workspaces and the two tigermonkey workspaces with unmerged/uncommitted work were identified and left alone.

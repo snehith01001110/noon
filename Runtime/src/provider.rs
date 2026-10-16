@@ -118,7 +118,7 @@ struct PendingRequest {
     candidates: BTreeSet<String>,
 }
 pub struct ClaudeObserver {
-    directory: tempfile::TempDir,
+    directory: crate::private_tmp::Folder,
     socket: UnixDatagram,
     id: String,
     state: String,
@@ -132,9 +132,7 @@ pub struct ClaudeObserver {
 impl ClaudeObserver {
     pub fn new(id: &str, workspace: &Path, observe_batches: bool) -> Result<Self> {
         // macOS Unix socket paths are limited to 104 bytes; private short /tmp path.
-        let directory = tempfile::Builder::new()
-            .prefix("atlas-hooks-")
-            .tempdir_in("/tmp")?;
+        let directory = crate::private_tmp::Folder::create("atlas-hooks-")?;
         let endpoint = directory.path().join("events.sock");
         let socket = UnixDatagram::bind(&endpoint)?;
         socket.set_nonblocking(true)?;

@@ -26,6 +26,21 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16 clean-cleanup review — delivered, decisions pending:** the
+  user asked what the workspaces under Application Support are and whether
+  Atlas leaves traces. [CLEANUP_PLAN.md](CLEANUP_PLAN.md) measures every
+  trace on this Mac (26 workspaces, 9.0 GB, 24 of them stopped and removed;
+  26 `atlas/<task>` branches and locked worktree registrations across three
+  repositories; ISO state and operation locks; 5 orphaned map caches; 22
+  leaked `/tmp/atlas-git-*` folders), shows why today's cleanup would
+  reclaim 79 MiB of 9.1 GB (ignored files, `.DS_Store`, empty folders and
+  `.claude/` all refuse), and defines **CL0–CL7**: crash-safe temporaries,
+  full-trace cleanup of a task (ignored files listed and deleted;
+  registration, merged branch and ISO entry removed), one batch window with
+  sizes, offers on remove, cache removal with the project, permanent task
+  deletion, "Remove All Atlas Data…" and docs. **Waiting on the user's
+  answers D1–D7** (recommended: CL0–CL3 are release blockers). Review and
+  documentation only; nothing deleted, no build, no app launch.
 - **October 15 parallel agents on the map (T1–T8):**
   - **The user's request:** see what each agent is looking at, with the agents
     in their own colors from the Noonlight theme. The old agent panel becomes

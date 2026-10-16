@@ -466,7 +466,7 @@ impl TraceReducer {
 }
 
 pub struct Observer {
-    _directory: tempfile::TempDir,
+    _directory: crate::private_tmp::Folder,
     stop: Arc<AtomicBool>,
     trace_pressure: Arc<AtomicBool>,
     status_pressure: Arc<AtomicBool>,
@@ -500,9 +500,7 @@ fn bind_trace_socket(path: &Path) -> std::io::Result<UnixDatagram> {
 impl Observer {
     pub fn new(root: &Path, common: &Path) -> Result<Self> {
         let binding = Binding::new(root, common)?;
-        let directory = tempfile::Builder::new()
-            .prefix("atlas-git-")
-            .tempdir_in("/tmp")?;
+        let directory = crate::private_tmp::Folder::create("atlas-git-")?;
         let socket_path = directory.path().join("trace.sock");
         let socket = bind_trace_socket(&socket_path)?;
         let stop = Arc::new(AtomicBool::new(false));
