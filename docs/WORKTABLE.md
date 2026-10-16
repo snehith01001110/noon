@@ -26,6 +26,36 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, background subagents keep a task Working: integrated.**
+  - **The user's report:** when an agent starts a subagent that works in the
+    background, Atlas said "Response finished" while the subagent still ran.
+  - **The cause:** "Response finished" came only from Claude's root `Stop`
+    hook, which fires when the main agent's reply ends, including "I started
+    a background agent". The subagent's events never brought the task back
+    to Working.
+  - **What changed:** a hook probe on Claude Code 2.1.301 showed the root
+    Stop lists running work in `background_tasks`. The hook now sends only
+    the count of background subagents and workflows; shells such as dev
+    servers don't count. With any left, the task stays Working, with no
+    attention or notification, and their approvals and questions still
+    show. The first reply ending with none left gives "Response finished".
+    No new hooks; older versions behave as before.
+  - **Codex: not covered (follow-up).** Its Stop lists no background work.
+    Codex 0.162.1 has SubagentStart/SubagentStop, but using them changes
+    Atlas's hook definitions (one more trust prompt) and needs checks of its
+    real payloads. Recorded in the provider contract.
+  - **Model check:** Fable 5.1, then Opus 5.5 (session metadata); effort not
+    reported. The work carries no tag.
+  - **Checks:** Rust 365 + 1 (5 new), clippy; runtime 58, with a live
+    background-agent case; identity 17, task scope 7, task context 5,
+    ownership 15; the Debug build and codesign on the merge with `main`.
+    The Resume test's fixture read the terminal size into a 4-byte buffer
+    and failed on Python 3.14; it now uses 8. Logs: `build/BackgroundSubagent/`.
+  - **Review:** one fresh light review: PASS; its doc notes were applied.
+    [Plan and handoff](BACKGROUND_SUBAGENT_PLAN.md).
+  - **User-owned (pending):** the checklist's "Background subagents", with a
+    real Claude Code task.
+  - **RC1 must be rebuilt:** the runtime changed.
 - **October 16, shared-file notices leave the agent list: integrated `daa0b16`.**
   - **User decision:** remove routine shared-file warnings from the Tasks
     rows; keep context in Changes and conflict guidance during merging.
