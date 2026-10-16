@@ -287,14 +287,17 @@ struct WorkspaceCanvasView: View {
                         }
                     }
                     let origin = viewport.viewPoint(from: block.frame.origin)
-                    // The header sits just above its scene, in the space between projects, so at
-                    // low zoom it never covers the first row of cards.
+                    // The title sits at the top of the project's panel, just above its scene. When
+                    // the panel's top is too short for it (zoomed out), it sits just above the
+                    // panel's edge, in the space between projects, so no line runs through it
+                    // and it never covers the first row of cards.
                     let sceneTop = origin.y + ArchitectureMapPacking.header * viewport.scale
-                    if origin.x < geometry.size.width, sceneTop - 60 < geometry.size.height,
-                       origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, sceneTop > 0 {
+                    let headerBottom = viewport.scale >= 0.75 ? sceneTop : origin.y - 10 * viewport.scale
+                    if origin.x < geometry.size.width, headerBottom - 60 < geometry.size.height,
+                       origin.x + max(block.frame.size.width * viewport.scale, 360) > 0, headerBottom > 0 {
                         // Keep project navigation and coverage visible within the canvas.
                         let headerWidth = max(280, min(max(360, min(block.frame.size.width * viewport.scale, 760)), geometry.size.width - max(8, origin.x) - 8))
-                        ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed, outside: overlays[block.projectID]?.outside,
+                        ArchitectureMapHeader(projectID: block.projectID, collapsed: $collapsed,
                                               // Between projects there is room for the status line only from about 0.4×.
                                               showsStatus: blocks.count == 1 || viewport.scale >= 0.4,
                                               showCoverage: { coverageProjectID = block.projectID },
@@ -304,7 +307,7 @@ struct WorkspaceCanvasView: View {
                                 ArchitectureCoverageView(projectID: block.projectID)
                             }
                             .frame(width: headerWidth, height: 160, alignment: .bottomLeading)
-                            .offset(x: max(8, origin.x), y: sceneTop - 160)
+                            .offset(x: max(8, origin.x), y: headerBottom - 160)
                     }
                 }
                 ForEach(blocks, id: \.projectID) { block in

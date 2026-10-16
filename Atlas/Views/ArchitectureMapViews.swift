@@ -226,13 +226,15 @@ struct ArchitecturePortView: View {
     }
 }
 
-/// A project's header above its scene: navigation, activity, coverage and status.
+/// A project's title above its scene: its name and breadcrumbs, with Back and collapse,
+/// and the map's status. It has no box of its own; it reads as the title of the project's
+/// panel, like a focus group's title. Map coverage (ⓘ) shows on hover, and always when the
+/// map is partial or failed.
 struct ArchitectureMapHeader: View {
     @EnvironmentObject private var store: AtlasStore
     let projectID: String
     @Binding var collapsed: Set<String>
-    /// Agent activity on files this view doesn't draw (SM09).
-    var outside: ArchitectureNodeBadge? = nil
+    @State private var hovering = false
     /// Informational notes on the status line; hidden when projects are packed too
     /// tightly for them. Failures, Retry and a partial map always show.
     var showsStatus = true
@@ -248,17 +250,17 @@ struct ArchitectureMapHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 6) {
                 Button { if collapsed.contains(projectID) { collapsed.remove(projectID) } else { collapsed.insert(projectID) } } label: {
-                    Image(systemName: collapsed.contains(projectID) ? "chevron.right" : "chevron.down").frame(width: 22, height: 24).contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
+                    Image(systemName: collapsed.contains(projectID) ? "chevron.right" : "chevron.down")
+                        .font(.system(size: 11, weight: .semibold)).foregroundStyle(AtlasTheme.muted)
+                        .frame(width: 22, height: 24).contentShape(Rectangle())
+                }.buttonStyle(.plain).help(collapsed.contains(projectID) ? "Show this project’s map" : "Collapse this project’s map")
+                    .accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
                 if map.navigation[projectID]?.canGoBack == true {
                     Button { map.back(projectID: projectID); fitScene() } label: { Image(systemName: "chevron.backward") }
                         .buttonStyle(.plain).help("Back (⌘[)").accessibilityLabel("Back")
                 }
                 breadcrumbs.layoutPriority(1)
                 Spacer(minLength: 4)
-                if let outside, !outside.isEmpty {
-                    ArchitectureAgentBadge(badge: outside).help("Outside this view: \(ArchitectureAgentBadge.describe(outside, store: store))")
-                }
                 if map.laidOut[projectID]?.fallback == true {
                     Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
                         .help("Atlas couldn’t use its usual layout for this view, so it shows a simpler one.")
@@ -267,6 +269,8 @@ struct ArchitectureMapHeader: View {
                 if state?.publication != nil || state?.read?.settings != nil {
                     Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
                         .buttonStyle(.plain).help("What Atlas mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
+                        .opacity(hovering || status.isPartial || status.offersRetry ? 1 : 0)
+                        .animation(.easeOut(duration: 0.12), value: hovering)
                 }
             }
             let layoutError = map.layoutErrors[projectID].map({ "Couldn’t lay out this view. \($0)" })
@@ -288,15 +292,15 @@ struct ArchitectureMapHeader: View {
                 }
             }
         }
-        .font(.system(size: 13)).padding(6)
-        .background(AtlasTheme.background.opacity(0.94), in: RoundedRectangle(cornerRadius: 7))
+        .font(.system(size: 13)).padding(.horizontal, 4).padding(.vertical, 2)
+        .contentShape(Rectangle()).onHover { hovering = $0 }
     }
 
     @ViewBuilder private var breadcrumbs: some View {
         let scene = map.laidOut[projectID]?.scene
         HStack(spacing: 3) {
             Button { store.workspace.focus(.project(projectID)); map.home(projectID: projectID) } label: {
-                Text(projectName).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                Text(projectName).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
             }.buttonStyle(.plain).help("Focus \(projectName) and show its overview")
             ForEach(scene?.breadcrumbs ?? [], id: \.self) { id in
                 Image(systemName: "chevron.compact.right").foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
