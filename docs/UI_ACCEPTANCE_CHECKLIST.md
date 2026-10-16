@@ -192,7 +192,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     and how long ago, files changed and files another agent also changed.
     Move onto the card and click Open Task or Show Changes; it stays while the
     pointer is on the token or card and goes shortly after leaving both. No
-    system tooltip appears over the token;
+    system tooltip appears over the token. With two or more agents parked
+    beside a project, move slowly from the top agent's token onto its card and
+    click Show Changes: the card stays the top agent's;
   - a card's badge tooltip names the files two agents both changed.
 - [ ] **Opened systems are rectangles:** open a system with many unconnected
   children, such as a structure-only repository's root package. Its cards form

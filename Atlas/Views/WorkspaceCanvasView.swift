@@ -643,34 +643,33 @@ struct WorkspaceCanvasView: View {
         }
     }
 
-    /// An agent's card appears once the pointer rests on its token, and moves at once to
-    /// another token while one shows.
+    /// An agent's card appears once the pointer rests on its token. While one shows,
+    /// another token takes it after a shorter rest, so crossing a neighbor's edge on the
+    /// way to the card (parked tokens stack 4 pt apart) never takes it.
     private func tokenHovered(_ id: String, _ inside: Bool) {
         if inside {
             hoveredToken = id
-            agentCardTask?.cancel()
-            if agentCard != nil { agentCard = id; return }
-            agentCardTask = Task { @MainActor in
-                do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
-                if hoveredToken == id { agentCard = id }
-            }
+            if agentCard == id { agentCardTask?.cancel(); return }
+            settleAgentCard(after: agentCard == nil ? 400 : 200)
         } else {
             // Another token's leaving (or going) never touches this one's pending card.
             guard hoveredToken == id || agentCard == id else { return }
             if hoveredToken == id { hoveredToken = nil }
-            hideAgentCardSoon()
+            settleAgentCard(after: 250)
         }
     }
+    /// The pointer on the card is on no token, whatever lies under the card.
     private func agentCardHover(_ inside: Bool) {
         agentCardHovered = inside
-        if inside { agentCardTask?.cancel() } else { hideAgentCardSoon() }
+        if inside { hoveredToken = nil; agentCardTask?.cancel() } else { settleAgentCard(after: 250) }
     }
-    /// Leaves time to move between the token and its card.
-    private func hideAgentCardSoon() {
+    /// After a pause, the card follows the pointer: the token it rests on, or none.
+    /// The pause leaves time to move between a token and its card.
+    private func settleAgentCard(after milliseconds: Int) {
         agentCardTask?.cancel()
         agentCardTask = Task { @MainActor in
-            do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-            if hoveredToken == nil && !agentCardHovered { agentCard = nil }
+            do { try await Task.sleep(for: .milliseconds(milliseconds)) } catch { return }
+            if !agentCardHovered { agentCard = hoveredToken }
         }
     }
     private func closeAgentCard() {
