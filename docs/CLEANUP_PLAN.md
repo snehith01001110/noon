@@ -181,17 +181,18 @@ is the mechanism everything else uses.
 ### CL4 — project removal cleans Atlas's own caches
 
 - **Result:** removing a project deletes `architecture-v1/<project>`
-  (publications, cache, `last_run.json`, `settings.json`) and its
-  `repositories/<digest>.json` when no other project shares the digest, and
-  the `removed_project:` key when nothing else needs it. A re-added project
-  starts at generation 1 and regenerates its map (measured at most 5.4 s on
-  the corpus). The empty legacy `graph-cache-v1` folder is removed at
-  start-up.
-- **Decision:** this changes the SM13.1 choice to keep the last map for a
-  re-add. Recommended: delete; the map is cheap to rebuild and a removed
-  project should leave nothing.
-- **Checks:** architecture jobs/store tests; the refresh live suite's
-  removal case updated; `verify.sh`.
+  (publications, cache, `last_run.json`). Within one runtime a re-added
+  project maps again and continues its generation numbering; after a restart
+  it starts again at 1. Late reports and startup restores for a removed
+  project are ignored, and cleanup paths never recreate its folder. A removed
+  project can't be refreshed until it is re-added. At startup the runtime
+  deletes map folders of projects that are gone or removed, the whole
+  `architecture-v1/repositories` folder and per-project `settings.json` (no
+  version reads them since reading became automatic). The app deletes cached
+  geometry of projects no longer in Atlas once per launch. `graph-cache-v1`
+  stays: the legacy area graph still uses it.
+- **Checks:** architecture refresh suite (removal, startup sweep), Core map
+  tests.
 
 ### CL5 — delete a task's record (app + runtime)
 

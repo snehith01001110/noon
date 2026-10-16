@@ -133,9 +133,12 @@ struct Project {
     /// When the project's last run ended (completed, failed or timed out); hint
     /// pacing and reconciliation count from here.
     finished: Option<Instant>,
-    /// Removed with its project (CL4): late reports and restores are dropped
-    /// rather than recreating its folder, until a refresh brings it back.
+    /// Removed with its project (CL4): late reports are dropped rather than
+    /// recreating its folder, until a refresh brings it back.
     forgotten: bool,
+    /// Removed at least once in this runtime: any startup restore arriving
+    /// later is stale (its folder is gone) and never shown.
+    restores_stale: bool,
 }
 
 /// A retained publication and its header, built once rather than on every `read`.
@@ -197,7 +200,9 @@ pub fn sweep(data: &Path, visible: &std::collections::BTreeSet<String>) {
         let name = entry.file_name().to_string_lossy().into_owned();
         if name == "repositories" {
             remove_folder(&entry.path());
-        } else if super::text::is_uuid(&name) {
+        } else if super::text::is_uuid(&name)
+            && std::fs::symlink_metadata(entry.path()).is_ok_and(|m| m.is_dir())
+        {
             if visible.contains(&name) {
                 let _ = std::fs::remove_file(entry.path().join("settings.json"));
             } else {
@@ -284,7 +289,7 @@ impl Jobs {
                     if !super::text::is_uuid(&project_id) {
                         continue;
                     }
-                    let Ok(dir) = files::private_directory(&project.path().join("publications"))
+                    let Ok(dir) = files::existing_directory(&project.path().join("publications"))
                     else {
                         continue;
                     };
@@ -500,7 +505,7 @@ impl Jobs {
     pub fn complete(&mut self, completion: Completion) {
         if let Outcome::Restored(publication) = completion.outcome {
             let project = self.projects.entry(completion.project_id).or_default();
-            if !project.forgotten {
+            if !project.forgotten && !project.restores_stale {
                 project.retain(publication);
             }
             return;
@@ -737,11 +742,13 @@ impl Jobs {
     /// is deleted. Generation numbering continues if it is added again.
     pub fn forget(&mut self, project_id: &str) {
         self.remove(project_id);
-        if let Some(project) = self.projects.get_mut(project_id) {
-            project.structure = None;
-            project.full = None;
-            project.forgotten = true;
-        }
+        // An entry even when nothing was refreshed yet, so a startup restore
+        // that arrives after the removal is ignored.
+        let project = self.projects.entry(project_id.to_owned()).or_default();
+        project.structure = None;
+        project.full = None;
+        project.forgotten = true;
+        project.restores_stale = true;
         if super::text::is_uuid(project_id) {
             remove_folder(&project_directory(&self.data, project_id));
         }
@@ -838,7 +845,7 @@ pub fn spawn(input: &worker::Input, deadline: Duration, notify: Notify) -> Resul
                 },
             };
             if !matches!(outcome, Outcome::Published { .. }) {
-                if let Ok(dir) = files::private_directory(&output_dir) {
+                if let Ok(dir) = files::existing_directory(&output_dir) {
                     let _ = files::remove_generation(&dir, generation);
                 }
             }

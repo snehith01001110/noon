@@ -134,7 +134,8 @@ class ArchitectureProtocolTests(unittest.TestCase):
         self.client.call('project.architecture.refresh', {'id': self.project})
         state = self.wait_read(lambda s: s.get('full', {}).get('generation', 0) > generation and s['job']['state'] == 'idle')
         self.assertEqual(state['full']['profile']['id'], 'everything')
-        self.assertEqual(saved.read_text(), '{"read_everything":false}', 'legacy data is left intact')
+        # CL4: no version reads the old per-project setting; a start deletes it.
+        self.assertFalse(saved.exists(), 'unread legacy setting removed at startup')
         self.client.call('project.remove', {'id': self.project})
         self.project = self.client.call('project.add', {'path': str(self.repo)})['id']
         self.assertTrue(self.read()['settings']['read_everything'])

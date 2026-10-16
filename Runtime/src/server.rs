@@ -127,6 +127,8 @@ impl Server {
                     id: String,
                 }
                 let p: Refresh = serde_json::from_value(request.params.clone())?;
+                // A removed project is never mapped again until it is re-added.
+                self.db.require_visible_project(&p.id)?;
                 let name: String =
                     self.db
                         .0
