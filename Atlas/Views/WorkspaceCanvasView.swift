@@ -144,6 +144,7 @@ struct WorkspaceCanvasView: View {
                                    onBack: { back() },
                                    onFit: { fit() },
                                    focusRequest: store.mapKeyFocusRequest)
+                    .frame(width: geometry.size.width, height: geometry.size.height)
                 }
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
@@ -228,6 +229,10 @@ struct WorkspaceCanvasView: View {
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+            // Display-sized cards can exceed the pane at high zoom. Keep drawing,
+            // SwiftUI hit testing and the native gesture surface inside the pane.
+            .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
+            .contentShape(Rectangle())
             .coordinateSpace(name: "atlasGraphCanvas")
             .clipped()
             .onChange(of: store.mapBackRequest) { _, _ in back() }
