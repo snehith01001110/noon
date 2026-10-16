@@ -696,6 +696,14 @@ final class AtlasStore: ObservableObject {
             providers = try await client.request("providers").decode([ProviderDescriptor].self); git = nil
         }
     }
+    /// A startup probe can time out and cache Codex as terminal-only. Recheck
+    /// that fallback at submission so a recovered CLI gets its activity hooks.
+    /// Explicit unobserved/custom launches never enter this path.
+    private func refreshedLaunchMode(_ mode: AgentLaunchMode?, program: String, client: RuntimeClient) async throws -> AgentLaunchMode? {
+        guard mode == .codexTerminal else { return mode }
+        try await loadTools(client)
+        return agentChoices.first { $0.name == "Codex" && $0.program == program && $0.available }?.mode ?? mode
+    }
     /// Looks for Git and the agents again, after the user installs or updates one.
     func rescanTools() {
         guard runtimeReady, let client, !rescanning else { return }
@@ -735,13 +743,14 @@ final class AtlasStore: ObservableObject {
         perform { client in
           do {
             guard try await self.confirmProjectIfNeeded(destination, client: client) else { return }
+            let launchMode = try await self.refreshedLaunchMode(mode, program: program, client: client) ?? mode
             let draft = try await self.draftParams(id: draftID, projectID: projectID, title: title, provider: agent.name,
                                                    scope: requestedScope, context: requestedContext, client: client)
             _ = try await client.request("draft.save", params: .object(draft))
             var start: [String: JSONValue] = [
                 "id": .string(sessionID), "project_id": .string(projectID), "draft_id": .string(draftID),
                 "title": .string(title), "provider": .string(agent.name), "program": .string(program),
-                "args": .array([]), "integration": .string(mode.rawValue), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
+                "args": .array([]), "integration": .string(launchMode.rawValue), "requested_scope": try requestedScope.map(JSONValue.encode) ?? .null
             ]
             // The launch carries exactly what the draft saved.
             if let context = draft["requested_context"] { start["requested_context"] = context }
@@ -842,10 +851,12 @@ final class AtlasStore: ObservableObject {
     func launch(draft: TaskDraft, provider: String, program: String, args: [String], launchID: UUID, observeClaude: Bool = false, observeCodex: Bool = false, submitCodexPrompt: Bool = false, onStarted: (() -> Void)? = nil) {
         perform { client in
             guard try await self.confirmProjectIfNeeded(draft.projectID, client: client) else { return }
+            let mode: AgentLaunchMode? = observeClaude ? .claudeHooks : observeCodex ? .codexHooks : submitCodexPrompt ? .codexTerminal : nil
+            let launchMode = try await self.refreshedLaunchMode(mode, program: program, client: client)
             var start: [String: JSONValue] = [
                 "id": .string(launchID.uuidString.lowercased()), "project_id": .string(draft.projectID.uuidString.lowercased()),
                 "draft_id": .string(draft.id.uuidString.lowercased()),
-                "integration": observeClaude ? .string("claude_hooks") : observeCodex ? .string("codex_hooks") : submitCodexPrompt ? .string("codex_terminal") : .null,
+                "integration": launchMode.map { .string($0.rawValue) } ?? .null,
                 "title": .string(draft.title), "provider": .string(provider), "program": .string(program), "args": .array(args.map(JSONValue.string)),
                 "requested_scope": try draft.requestedScope.map(JSONValue.encode) ?? .null
             ]

@@ -26,7 +26,7 @@ class CodexActivityTests(unittest.TestCase):
     wait_state = runtime.RuntimeTests.wait_state
     output = runtime.RuntimeTests.output
 
-    def fake_provider(self, version='0.160.0', hooks=True):
+    def fake_provider(self, version='0.160.0', hooks=True, probe_delay=0):
         fake = self.root / 'fake-codex'
         body = fake.with_suffix('.py')
         body.write_text('''import json, os, pathlib, shlex, subprocess, sys, tomllib, tty
@@ -62,13 +62,14 @@ for line in sys.stdin: emit(json.loads(line))
 ''')
         # Metadata probes do not pay Python interpreter/import startup costs.
         fake.write_text('''#!/bin/sh
+/bin/sleep PROBE_DELAY
 case \"$*\" in
   --version) echo 'codex-cli VERSION'; exit 0;;
   --help) echo '--no-daemon --config [PROMPT]'; exit 0;;
   'features list') echo 'hooks stable ENABLED'; exit 0;;
 esac
 exec python3 BODY \"$0\" \"$@\"
-'''.replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))))
+'''.replace('PROBE_DELAY', str(probe_delay)).replace('VERSION', version).replace('ENABLED', 'true' if hooks else 'false').replace('BODY', shlex.quote(str(body))))
         fake.chmod(0o700)
         return fake
 
@@ -405,6 +406,26 @@ exec python3 BODY \"$0\" \"$@\"
                 self.assertIsNone(provider['problem'])
             else:
                 self.assertEqual(provider['problem'], 'Codex 0.159.0 is older than Atlas supports. Update Codex to 0.160.0 or later, then click Rescan.')
+
+    def test_slow_metadata_keeps_codex_activity_enabled_at_discovery_and_launch(self):
+        # Each probe succeeds promptly, but together they exceed the old 450 ms
+        # startup budget. Discovery must not cache this Codex as terminal-only.
+        fake = self.fake_provider('0.162.1', probe_delay=.2)
+        (self.root/'codex').symlink_to(fake)
+        self.client.close()
+        previous_path = os.environ['PATH']
+        try:
+            os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
+            self.client = Client(self.directory)
+        finally:
+            os.environ['PATH'] = previous_path
+        provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
+        self.assertIn('codex_hooks_v1', provider['capabilities'])
+        session, _ = self.start_codex(fake)
+        self.emit(session, 'Stop')
+        self.wait_agent(session, 'review')
+        self.emit(session, 'UserPromptSubmit', turn_id='next-turn')
+        self.wait_agent(session, 'working')
 
     def test_discovery_advertises_only_the_verified_metadata_and_trust_capabilities(self):
         import os

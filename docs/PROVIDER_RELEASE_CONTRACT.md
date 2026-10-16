@@ -94,6 +94,12 @@ definitions (one more trust prompt) and is a separate follow-up. Until then a
 Codex task may show "Response finished" while a subagent still works. See
 [the plan](BACKGROUND_SUBAGENT_PLAN.md).
 
+Codex discovery allows two seconds total for the version/help/features checks.
+A managed launch whose cached choice is terminal-only checks again at submission,
+so a temporary startup timeout does not keep later tasks without activity hooks.
+Custom launches and an explicit observation-off choice keep their existing behavior.
+Already-running terminal-only tasks cannot acquire hooks in place.
+
 **When Codex ships a release,** run two checks:
 - `scripts/check_codex_hooks_upstream.py` compares the upstream files that
   define what Atlas's hooks receive and how they are configured, trusted and

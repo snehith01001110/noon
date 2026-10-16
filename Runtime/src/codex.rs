@@ -23,6 +23,10 @@ const EVENTS_ENV: &str = "ATLAS_CODEX_EVENTS";
 const OWNER_ENV: &str = "ATLAS_CODEX_OWNER";
 const WORKSPACE_ENV: &str = "ATLAS_CODEX_WORKSPACE";
 const TRACKING_LIMIT: usize = 256;
+// Three separate Codex startups, including config/plugin discovery, must fit.
+// A cold launch can exceed the former 450 ms total even though every
+// probe succeeds; silently losing hooks then lasts for the app's cached choice.
+const CAPABILITY_BUDGET: Duration = Duration::from_secs(2);
 const EVENTS: [&str; 7] = [
     "SessionStart",
     "UserPromptSubmit",
@@ -46,7 +50,7 @@ pub fn supported(program: &Path) -> bool {
     supported_checked(program, || true)
 }
 pub fn supported_checked(program: &Path, validate: impl Fn() -> bool) -> bool {
-    let deadline = Instant::now() + Duration::from_millis(450);
+    let deadline = Instant::now() + CAPABILITY_BUDGET;
     supported_with_probes(program, validate, deadline, probe)
 }
 /// The oldest Codex whose launch Atlas has checked. Newer versions are
@@ -1587,7 +1591,7 @@ mod tests {
         write("exec /bin/sleep 90");
         let start = Instant::now();
         assert!(!supported(&fake));
-        assert!(start.elapsed() < Duration::from_secs(2));
+        assert!(start.elapsed() < CAPABILITY_BUDGET + Duration::from_secs(1));
         write("exec /usr/bin/yes x");
         assert!(!supported(&fake));
     }
@@ -1705,12 +1709,13 @@ mod tests {
     fn review_capability_budget_is_shared_independent_of_test_scheduling() {
         for (durations, expected, expected_calls) in [
             ([200, 0, 0], true, 3),
-            ([400, 200, 200], false, 2),
-            ([200, 200, 200], false, 3),
-            ([450, 0, 0], false, 1),
+            ([600, 600, 600], true, 3),
+            ([1000, 1000, 0], false, 2),
+            ([800, 800, 800], false, 3),
+            ([2000, 0, 0], false, 1),
         ] {
             let start = Instant::now();
-            let deadline = start + Duration::from_millis(450);
+            let deadline = start + CAPABILITY_BUDGET;
             let program = Path::new("/private/capability-budget-fixture");
             let mut calls = 0;
             let mut elapsed = Duration::ZERO;
@@ -1860,8 +1865,10 @@ mod tests {
         );
         let all_slow = known.replace("case", "/bin/sleep 0.2; case");
         std::fs::write(&fake, format!("#!/bin/sh\n{all_slow}\n")).unwrap();
+        assert!(supported(&fake), "three successful cold probes retain hooks");
+        std::fs::write(&fake, "#!/bin/sh\n/bin/sleep 3\n").unwrap();
         let start = Instant::now();
         assert!(!supported(&fake));
-        assert!(start.elapsed() < Duration::from_secs(1));
+        assert!(start.elapsed() < Duration::from_secs(3));
     }
 }
