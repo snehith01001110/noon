@@ -442,7 +442,8 @@ struct WorkspaceCanvasView: View {
                 }
                 .frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
                 .modifier(CameraTransform(camera: camera, viewSize: viewSize))
-                // Headers keep their size: a camera move only carries them along.
+                // Headers keep their size: each frame of a camera move places them for the
+                // camera then (clamped to the left edge, above or in the panel).
                 ForEach(blocks, id: \.projectID) { block in
                     let placement = headerPlacement(block, layout, in: geometry.size)
                     if placement.onCanvas || camera.map({ headerPlacement(block, $0.from, in: geometry.size).onCanvas }) == true {
@@ -458,7 +459,10 @@ struct WorkspaceCanvasView: View {
                             }
                             .frame(width: placement.width, height: 160, alignment: .bottomLeading)
                             .offset(x: placement.x, y: placement.bottom - 160)
-                            .modifier(CameraTransform(camera: camera, viewSize: viewSize, anchor: CGPoint(x: placement.x, y: placement.bottom)))
+                            .modifier(CameraTransform(camera: camera, viewSize: viewSize, place: { viewport in
+                                let placed = headerPlacement(block, viewport, in: geometry.size)
+                                return CGPoint(x: placed.x, y: placed.bottom)
+                            }))
                     }
                 }
                 // Hover cards, above everything they describe. A connection's card is display
@@ -1016,21 +1020,24 @@ struct WorkspaceCanvasView: View {
 }
 
 /// Shows content laid out for the end of a camera move where the camera is now, each
-/// frame, without laying it out again: scaled and moved, or, with `anchor` (a point of
-/// content that keeps its size, like a project's header), only moved along with it.
+/// frame, without laying it out again: scaled and moved, or, with `place` (where content
+/// that keeps its size, like a project's header, sits for a viewport), only moved to
+/// where `place` puts it for the camera now, so its placement rules apply every frame.
 private struct CameraTransform: ViewModifier {
     let camera: WorkspaceCanvasView.CameraMove?
     let viewSize: GraphSize
-    var anchor: CGPoint?
+    var place: ((WorkspaceViewport) -> CGPoint)?
     func body(content: Content) -> some View {
         // Always the same view, so starting and ending a move keeps the content's state.
         TimelineView(.animation(paused: camera == nil)) { timeline in
-            let transform = camera?.transform(at: timeline.date, viewSize: viewSize) ?? .identity
-            if let anchor {
-                let moved = anchor.applying(transform)
-                content.offset(x: moved.x - anchor.x, y: moved.y - anchor.y)
+            if let place {
+                let offset = camera.map { camera -> CGSize in
+                    let now = place(camera.viewport(at: timeline.date, viewSize: viewSize)), end = place(camera.to)
+                    return CGSize(width: now.x - end.x, height: now.y - end.y)
+                } ?? .zero
+                content.offset(offset)
             } else {
-                content.transformEffect(transform)
+                content.transformEffect(camera?.transform(at: timeline.date, viewSize: viewSize) ?? .identity)
             }
         }
     }
