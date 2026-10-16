@@ -957,7 +957,8 @@ impl Server {
             owner_record,
             true,
         ) {
-            self.flush_output(&id)?;
+            // Never left registered as running because a write failed.
+            let _ = self.flush_output(&id);
             self.runners.remove(&id);
             // Interrupted, not failed, so Resume can be tried again.
             let mut ended = self.db.session(&id)?;
