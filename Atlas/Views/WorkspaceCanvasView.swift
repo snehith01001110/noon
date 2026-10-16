@@ -51,9 +51,7 @@ struct WorkspaceCanvasView: View {
     private var viewport: WorkspaceViewport {
         let stored = store.workspace.state.viewportByScope[scope] ?? WorkspaceViewport()
         guard let camera, camera.scope == scope else { return stored }
-        let t = min(1, max(0, Date().timeIntervalSince(camera.start) / camera.duration))
-        let eased = t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
-        return camera.from.interpolated(to: camera.to, fraction: eased, viewSize: GraphSize(width: size.width, height: size.height))
+        return camera.from.interpolated(to: camera.to, fraction: camera.eased(at: Date()), viewSize: GraphSize(width: size.width, height: size.height))
     }
     private var mapSessions: [SessionRecord] {
         store.liveSessions.filter { !$0.isArchived && ($0.state.isActive || $0.attention || $0.id == store.selectedLiveSessionID) }
@@ -209,7 +207,26 @@ struct WorkspaceCanvasView: View {
         let to: WorkspaceViewport
         let start: Date
         let duration: Double
+        /// How fast the move starts (the eased fraction's slope at 0, at most 3): above 0,
+        /// it carries on the speed of the move it replaces instead of starting from rest.
+        var initialSlope = 0.0
         let id = UUID()
+
+        private func time(_ date: Date) -> Double { min(1, max(0, date.timeIntervalSince(start) / duration)) }
+        /// The eased fraction: ease in and out from rest, or ease out from `initialSlope`.
+        func eased(at date: Date) -> Double {
+            let t = time(date)
+            if initialSlope > 0 { return initialSlope * (t - 2 * t * t + t * t * t) + 3 * t * t - 2 * t * t * t }
+            return t < 0.5 ? 4 * t * t * t : 1 - pow(-2 * t + 2, 3) / 2
+        }
+        /// The zoom speed now, in natural log of scale per second (positive zooming in).
+        func zoomRate(at date: Date) -> Double {
+            let t = time(date)
+            guard t < 1, from.scale > 0, to.scale > 0 else { return 0 }
+            let slope = initialSlope > 0 ? initialSlope * (1 - 4 * t + 3 * t * t) + 6 * t - 6 * t * t
+                : t < 0.5 ? 12 * t * t : 12 * (1 - t) * (1 - t)
+            return slope * log(to.scale / from.scale) / duration
+        }
     }
     /// The box a navigation starts from: opening, the card that becomes the next scene's
     /// group; going back, the group that becomes a card of the scene above.
@@ -496,6 +513,15 @@ struct WorkspaceCanvasView: View {
             .onChange(of: geometry.size) { old, value in
                 size = value
                 let focusMode = store.workspace.panes.focusMode
+                // Opening a system selects it, which can show the inspector and narrow the
+                // canvas mid-zoom. The handoff owns the camera: re-aim the open at the new
+                // size and let the arriving scene fit, instead of jumping and fitting the
+                // scene being left.
+                if let handoff {
+                    lastFocusMode = focusMode
+                    if handoff.opening { aimOpening(handoff.world) }
+                    return
+                }
                 if focusMode != .workspace || focusMode != lastFocusMode {
                     // Temporary focus/restore changes pane space, never the saved viewpoint.
                     lastFocusMode = focusMode
@@ -787,15 +813,20 @@ struct WorkspaceCanvasView: View {
             try? await Task.sleep(for: .seconds(3))
             if handoff?.id == next.id { endHandoff() }
         }
-        let center = GraphPoint(x: size.width / 2, y: size.height / 2)
         if opening {
-            let middle = GraphRect(origin: GraphPoint(x: size.width * 0.2, y: size.height * 0.2),
-                                   size: GraphSize(width: size.width * 0.6, height: size.height * 0.6))
-            let placed = WorkspaceViewport.placing(world, in: middle)
-            move(to: placed.zoom(to: min(placed.scale, 3), anchoredAt: center), animated: true, duration: 0.3)
+            aimOpening(world)
         } else {
             move(to: viewport.zoom(to: viewport.scale * 0.85, anchoredAt: viewport.viewPoint(from: world.center)), animated: true, duration: 0.3)
         }
+    }
+
+    /// Zooms toward the card being opened, centered in the canvas at its current size.
+    private func aimOpening(_ world: GraphRect) {
+        let center = GraphPoint(x: size.width / 2, y: size.height / 2)
+        let middle = GraphRect(origin: GraphPoint(x: size.width * 0.2, y: size.height * 0.2),
+                               size: GraphSize(width: size.width * 0.6, height: size.height * 0.6))
+        let placed = WorkspaceViewport.placing(world, in: middle)
+        move(to: placed.zoom(to: min(placed.scale, 3), anchoredAt: center), animated: true, duration: 0.3)
     }
 
     /// The next scene arrived: draw its box where the old one is on screen (opening, the
@@ -819,12 +850,20 @@ struct WorkspaceCanvasView: View {
             let lineage = [handoff.entityID] + (map.projection(handoff.projectID)?.ancestors(of: handoff.entityID, request: scene.request) ?? [])
             node = lineage.lazy.compactMap { id in scene.cards.first { $0.entityID == id }?.nodeID }.first
         }
+        // The zoom still running carries on into the fit at its speed, so open and back
+        // read as one move instead of stopping and starting again.
+        let rate = camera.map { $0.scope == scope ? $0.zoomRate(at: Date()) : 0 } ?? 0
         if let node, let frame = laidOut.frames[node] {
             let now = viewport, origin = now.viewPoint(from: handoff.world.origin)
             let onScreen = GraphRect(origin: origin, size: GraphSize(width: handoff.world.size.width * now.scale, height: handoff.world.size.height * now.scale))
             move(to: .placing(block.world(frame), in: onScreen), animated: false)
         }
-        applyFit(animated: true)
+        let target = fitted.normalized, duration = 0.45
+        let span = log(target.scale / viewport.scale)
+        // The fit's starting slope that keeps the zoom speed; none when the fit turns the
+        // zoom around or barely zooms.
+        let slope = abs(span) > 0.05 && rate * span > 0 ? min(3, rate * duration / span) : 0
+        move(to: target, animated: true, duration: duration, initialSlope: slope)
         return true
     }
 
@@ -891,10 +930,10 @@ struct WorkspaceCanvasView: View {
     }
     /// Moves the camera. Animated, the stored viewport becomes `target` at once and the
     /// canvas draws the way there; otherwise it jumps, stopping any move.
-    private func move(to target: WorkspaceViewport, animated: Bool, duration: Double = 0.4) {
+    private func move(to target: WorkspaceViewport, animated: Bool, duration: Double = 0.4, initialSlope: Double = 0) {
         let from = viewport, target = target.normalized
         if animated, !reduceMotion, size.width > 0, from != target {
-            let next = CameraMove(scope: scope, from: from, to: target, start: Date(), duration: duration)
+            let next = CameraMove(scope: scope, from: from, to: target, start: Date(), duration: duration, initialSlope: initialSlope)
             camera = next
             Task { @MainActor in
                 try? await Task.sleep(for: .seconds(duration))
@@ -994,7 +1033,7 @@ private final class CanvasGestureView: NSView {
     override init(frame: NSRect) {
         super.init(frame: frame)
         setAccessibilityElement(true); setAccessibilityRole(.group); setAccessibilityLabel("Systems map")
-        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ goes back. The Outline lists every system and connection.")
+        setAccessibilityHelp("Drag or use two-finger trackpad scrolling to pan. Mouse wheel, pinch or Command-scroll zoom. Arrow keys pan; plus and minus zoom; F fits. Return opens the selected system; Command-[ or the mouse's back button goes back. The Outline lists every system and connection.")
         // Pointer moves are generated over the whole canvas; the monitor reads them.
         addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
                                        owner: self, userInfo: nil))
@@ -1007,7 +1046,7 @@ private final class CanvasGestureView: NSView {
         // SwiftUI cards sit above this surface. Route trackpad gestures for the
         // canvas rectangle before those cards can swallow the scroll event, and
         // follow the pointer over the cards too (pointer moves pass on unchanged).
-        gestureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .mouseMoved]) { [weak self] event in
+        gestureMonitor = NSEvent.addLocalMonitorForEvents(matching: [.scrollWheel, .magnify, .mouseMoved, .otherMouseUp]) { [weak self] event in
             guard let self, let window = self.window, event.window === window,
                   window.attachedSheet == nil, !self.isHiddenOrHasHiddenAncestor else { return event }
             let point = self.convert(event.locationInWindow, from: nil)
@@ -1020,6 +1059,12 @@ private final class CanvasGestureView: NSView {
                 return event
             }
             guard self.visibleRect.contains(point) else { return event }
+            // A mouse's back button (button 4), anywhere over the map, goes back.
+            if event.type == .otherMouseUp {
+                guard event.buttonNumber == 3 else { return event }
+                self.onBack?()
+                return nil
+            }
             if event.type == .magnify { self.magnify(with: event) }
             else { self.scrollWheel(with: event) }
             return nil

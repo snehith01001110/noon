@@ -183,9 +183,16 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   (two per row; one alone fills the row), not a list; clicking a box shows
   its details. Opening a card (for example AtlasTerminal) zooms into it, and
   its outer box takes the card's place, then the view settles on the whole
-  inside. Back and ⌘[ zoom out the same way, onto the card. Fit glides.
-  Dragging or zooming during a move stops it at once, and with Reduce Motion
-  on the view jumps instead.
+  inside, in one continuous move. Do it from the card's chevron with nothing
+  selected (the inspector opens as it zooms) and with the inspector hidden:
+  the view never snaps back out before the inside appears, and the blue
+  outline stays on the box it belongs to. Back and ⌘[ zoom out the same way,
+  onto the card. Fit glides. Dragging or zooming during a move stops it at
+  once, and with Reduce Motion on the view jumps instead.
+- [ ] **Back inside a system:** a labeled Back button sits first in the
+  project's title row, separate from the collapse chevron, and highlights
+  under the pointer; its whole button takes the click. The mouse's side back
+  button over the map goes back too. Breadcrumbs click anywhere on their name.
 - [ ] **Hover:**
   - point at a card: its arrows turn blue and thicker, the cards at their
     other ends get a blue outline, and its other arrows fade. A card without

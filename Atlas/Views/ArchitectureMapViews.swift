@@ -107,7 +107,7 @@ struct ArchitectureCardView: View {
         .background(selected ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale))
         .overlay(RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale)
             .stroke(selected ? AtlasTheme.blue : related ? AtlasTheme.blue.opacity(0.75) : AtlasTheme.line,
-                    style: StrokeStyle(lineWidth: (selected ? 2 : related ? 1.5 : 1) * scale, dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
+                    style: StrokeStyle(lineWidth: (selected ? 2 : related ? 1.5 : 1) * min(scale, 1), dash: card.kind == .externalEndpoint ? [5 * scale, 3 * scale] : [])))
         .overlay {
             if touched {
                 RoundedRectangle(cornerRadius: (card.kind == .datastore ? 14 : 10) * scale).stroke(touchColor, lineWidth: 2.5 * scale)
@@ -329,6 +329,9 @@ struct ArchitectureMapHeader: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
+                if map.navigation[projectID]?.canGoBack == true {
+                    MapBackButton(action: goBack).fixedSize()
+                }
                 HStack(spacing: 6) {
                     Button { if collapsed.contains(projectID) { collapsed.remove(projectID) } else { collapsed.insert(projectID) } } label: {
                         Image(systemName: collapsed.contains(projectID) ? "chevron.right" : "chevron.down")
@@ -336,10 +339,6 @@ struct ArchitectureMapHeader: View {
                             .frame(width: 22, height: 24).contentShape(Rectangle())
                     }.buttonStyle(.plain).help(collapsed.contains(projectID) ? "Show this project’s map" : "Collapse this project’s map")
                         .accessibilityLabel("\(collapsed.contains(projectID) ? "Expand" : "Collapse") \(projectName)")
-                    if map.navigation[projectID]?.canGoBack == true {
-                        Button(action: goBack) { Image(systemName: "chevron.backward") }
-                            .buttonStyle(.plain).help("Back (⌘[)").accessibilityLabel("Back")
-                    }
                     breadcrumbs.layoutPriority(1)
                     // Coverage stays available even when the repository exceeds the reading limits.
                     if state?.publication != nil || state?.read?.settings != nil {
@@ -395,6 +394,7 @@ struct ArchitectureMapHeader: View {
         HStack(spacing: 3) {
             Button { store.workspace.focus(.project(projectID)); map.home(projectID: projectID) } label: {
                 Text(projectName).font(.system(size: 15, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+                    .padding(.vertical, 4).contentShape(Rectangle())
             }.buttonStyle(.plain).help("Focus \(projectName) and show its overview")
             ForEach(scene?.breadcrumbs ?? [], id: \.self) { id in
                 Image(systemName: "chevron.compact.right").foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
@@ -403,6 +403,7 @@ struct ArchitectureMapHeader: View {
                     else { map.enter(projectID: projectID, entityID: id); fitScene() }
                 } label: {
                     Text(map.projection(projectID)?.entities[id]?.name ?? "…").lineLimit(1).truncationMode(.middle)
+                        .padding(.vertical, 4).padding(.horizontal, 2).contentShape(Rectangle())
                 }.buttonStyle(.plain)
             }
         }
@@ -413,6 +414,28 @@ struct ArchitectureMapHeader: View {
               let scene = map.laidOut[projectID]?.scene,
               scene.edges.isEmpty, counts.count(.all) == 0 else { return nil }
         return "No connections mapped in this view."
+    }
+}
+
+/// Back out of the system shown: a labeled button with a full-size target and a hover
+/// highlight, easy to hit with a mouse.
+struct MapBackButton: View {
+    let action: () -> Void
+    @State private var hovering = false
+    var body: some View {
+        Button(action: action) {
+            Label("Back", systemImage: "chevron.backward").labelStyle(.titleAndIcon)
+                .font(.system(size: 12, weight: .semibold))
+                .padding(.horizontal, 10).frame(height: 28)
+                .background(hovering ? AtlasTheme.accent.opacity(0.22) : AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 7))
+                .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(hovering ? AtlasTheme.accent.opacity(0.6) : AtlasTheme.line))
+                .contentShape(RoundedRectangle(cornerRadius: 7))
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.1), value: hovering)
+        .help("Back (⌘[ or the mouse’s back button)")
+        .accessibilityLabel("Back")
     }
 }
 
