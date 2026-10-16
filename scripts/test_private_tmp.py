@@ -4,12 +4,14 @@
 A runtime start removes this user's atlas-git-/atlas-hooks-/atlas-codex- folders
 whose socket has no listener; a folder with a live socket is kept.
 """
-import os, socket, tempfile, time, unittest
+import os, secrets, socket, tempfile, time, unittest
 from pathlib import Path
 import test_runtime as runtime
 
 def folder(prefix, sock, live, contents=()):
-    path = Path(tempfile.mkdtemp(prefix=prefix, dir='/tmp'))
+    # The runtime's own form: letters and digits after the prefix.
+    path = Path('/tmp') / (prefix + secrets.token_hex(3))
+    os.mkdir(path, 0o700)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
     s.bind(str(path / sock))
     if not live:
