@@ -213,10 +213,62 @@ struct TerminalPresentationTests {
         selection.setSelection(start: Position(col: 60, row: 0), end: Position(col: 66, row: 0))
         let selectedBefore = selection.getSelectedText()
         #expect(selectedBefore == "TARGET")
+        // After the first size settled: a single change applies at once.
+        try await Task.sleep(for: .milliseconds(150))
         window.setContentSize(NSSize(width: 350, height: 400))
         host.layoutSubtreeIfNeeded()
         let selectedAfter = selection.active ? selection.getSelectedText() : nil
         #expect(selectedAfter == nil || selectedAfter == "TARGET")
+    }
+
+    @Test func continuousResizeHoldsTheGridThenSettlesOnceIntoGridAndPTY() async throws {
+        let transport = FixtureTransport()
+        transport.append((0..<200).map { "line \($0) " + String(repeating: "w", count: 70) + "\r\n" }.joined())
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "drag", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { transport.sizes.count == 1 && value.outputCursor == 1 }
+        let initial = value.terminalView.getTerminal().cols
+        // A divider drag: many sizes in quick succession. Only the first step reaches the grid.
+        for width in stride(from: 620, through: 380, by: -20) {
+            window.setContentSize(NSSize(width: CGFloat(width), height: 400)); host.layoutSubtreeIfNeeded()
+        }
+        #expect(host.isHoldingSize)
+        let held = value.terminalView.getTerminal().cols
+        #expect(value.terminalView.frame.size != host.bounds.size)
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(value.terminalView.getTerminal().cols == held)
+        #expect(transport.sizes.count == 1)
+        // Settled: the grid takes the final size, and the PTY gets that one size.
+        try await eventually { host.layoutSubtreeIfNeeded(); return !host.isHoldingSize }
+        #expect(value.terminalView.frame.size == host.bounds.size)
+        let settled = value.terminalView.getTerminal().cols
+        #expect(settled < held && held <= initial)
+        try await eventually { transport.sizes.count == 2 }
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(transport.sizes.count == 2)
+        #expect(transport.sizes[1].0 == settled && transport.sizes[1].1 == value.terminalView.getTerminal().rows)
+        // A single change after the size has held applies at once.
+        window.setContentSize(NSSize(width: 520, height: 400)); host.layoutSubtreeIfNeeded()
+        #expect(!host.isHoldingSize && value.terminalView.frame.size == host.bounds.size)
+        try await eventually { transport.sizes.count == 3 }
+    }
+
+    @Test func latestButtonShowsOnlyWhileEarlierOutputIsOnScreen() async throws {
+        let transport = FixtureTransport()
+        transport.append((0..<200).map { "line \($0)\r\n" }.joined())
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let (window, host) = visibleHost(); defer { window.close() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "latest", state: .running)
+        host.bind(value); host.layoutSubtreeIfNeeded()
+        try await eventually { value.outputCursor == 1 }
+        #expect(!host.showsLatestButton)
+        value.terminalView.scrollTo(row: 10)
+        #expect(host.showsLatestButton)
+        value.terminalView.scroll(toPosition: 1)
+        #expect(!host.showsLatestButton)
+        #expect(transport.inputs.isEmpty)
     }
 
     @Test func endedSessionDrainsOutputAfterAnOlderRequestFinishes() async throws {

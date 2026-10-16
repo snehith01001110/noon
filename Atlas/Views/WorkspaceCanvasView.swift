@@ -20,6 +20,9 @@ struct WorkspaceCanvasView: View {
     @State private var fitPending = false
     /// Lines from where agents were to where they went, fading out.
     @State private var trails: [String: AgentTrail] = [:]
+    /// Locate on Map for an agent whose token isn't placed yet (its project's scene is
+    /// still being laid out after switching to it).
+    @State private var pendingLocate: String?
     @Binding var collapsed: Set<String>
 
     private var map: ArchitectureMapController { store.architectureMap }
@@ -87,9 +90,10 @@ struct WorkspaceCanvasView: View {
         var overflow: [ArchitectureTokenPlacement.Overflow] = []
         /// Each agent's host, and its token's leading point, for trails.
         var spots: [String: AgentSpot] = [:]
-        /// Every agent on this canvas, a "+N" one included: where Locate goes, and what
-        /// the roster says.
-        var located: [String: (session: SessionRecord, rect: GraphRect, activity: String)] = [:]
+        /// Every agent on this canvas, a "+N" one included: where Locate goes.
+        var located: [String: GraphRect] = [:]
+        /// What each agent that has touched a file last did, for the Tasks list.
+        var activity: [String: String] = [:]
         var rects: [GraphRect] { tokens.map(\.placed.rect) + overflow.map(\.rect) }
     }
     struct AgentSpot: Equatable {
@@ -165,12 +169,13 @@ struct WorkspaceCanvasView: View {
             layout.tokens.append(AgentToken(session: session, placed: placed, presence: presences[id], place: titles[placed.host], scene: scene))
             layout.spots[id] = AgentSpot(host: placed.host, point: GraphPoint(x: placed.rect.minX, y: placed.rect.center.y),
                                          scene: scene, live: presences[id]?.live ?? false)
-            layout.located[id] = (session, placed.rect, agentActivity(touch: presences[id]?.touch, place: titles[placed.host]))
+            layout.located[id] = placed.rect
+            if let touch = presences[id]?.touch { layout.activity[id] = agentActivity(touch: touch, place: titles[placed.host]) }
         }
         for overflow in result.overflow {
-            for id in overflow.hidden {
-                guard let session = sessions[id] else { continue }
-                layout.located[id] = (session, overflow.rect, agentActivity(touch: presences[id]?.touch, place: titles[overflow.host]))
+            for id in overflow.hidden where sessions[id] != nil {
+                layout.located[id] = overflow.rect
+                if let touch = presences[id]?.touch { layout.activity[id] = agentActivity(touch: touch, place: titles[overflow.host]) }
             }
         }
         return layout
@@ -346,15 +351,6 @@ struct WorkspaceCanvasView: View {
                                       pan: { delta in setViewport(viewport.panned(by: delta)) })
                         .offset(x: origin.x, y: origin.y)
                 }
-                // From 600 pt, so the roster (bottom left) never meets the zoom controls (bottom right).
-                if store.runtimeReady, !showingWelcome, !agents.located.isEmpty, geometry.size.width >= 600 {
-                    AgentRosterView(entries: agents.located.values
-                                        .sorted { (store.agent($0.session.id)?.slot ?? .max, $0.session.id) < (store.agent($1.session.id)?.slot ?? .max, $1.session.id) }
-                                        .map { AgentRosterEntry(session: $0.session, activity: $0.activity) },
-                                    locate: { id in if let rect = agents.located[id]?.rect { locate(rect) } })
-                        .padding(16)
-                        .frame(width: geometry.size.width, height: geometry.size.height, alignment: .bottomLeading)
-                }
                 if !store.runtimeReady {
                     VStack(spacing: 10) {
                         if store.connecting {
@@ -384,7 +380,17 @@ struct WorkspaceCanvasView: View {
             .onChange(of: store.mapFitRequest) { _, _ in fit() }
             .onChange(of: store.mapNavigatedRequest) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
-            .onChange(of: agents.spots) { old, new in trace(from: old, to: new) }
+            .onChange(of: agents.spots) { old, new in
+                trace(from: old, to: new)
+                if let id = pendingLocate, let rect = agents.located[id] { pendingLocate = nil; locateNow(rect) }
+            }
+            .onChange(of: agents.activity, initial: true) { _, activity in
+                if store.agentBoard.activity != activity { store.agentBoard.activity = activity }
+            }
+            .onChange(of: store.mapLocateRequest) { _, request in
+                guard let id = request?.sessionID else { return }
+                if let rect = agents.located[id] { pendingLocate = nil; locateNow(rect) } else { pendingLocate = id }
+            }
             .onAppear { size = geometry.size; lastFocusMode = store.workspace.panes.focusMode; fitInitially() }
             .onChange(of: geometry.size) { old, value in
                 size = value
@@ -571,6 +577,12 @@ struct WorkspaceCanvasView: View {
 
     // MARK: Agents
 
+    /// Locate on Map: wins over a fit still pending from switching projects.
+    private func locateNow(_ rect: GraphRect) {
+        pendingFit?.cancel(); autoFitScopes.remove(scope); fitPending = false
+        locate(rect)
+    }
+
     /// Centers the map on an agent, zooming in enough to read its token.
     private func locate(_ rect: GraphRect) {
         let scale = min(max(viewport.scale, 0.8), 2), center = rect.center
@@ -595,7 +607,7 @@ struct WorkspaceCanvasView: View {
     }
     private func projectName(_ id: String) -> String { store.projects.first { $0.id.uuidString.lowercased() == id }?.name ?? "Unavailable project" }
     private func setViewport(_ value: WorkspaceViewport) {
-        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false
+        autoFitScopes.remove(scope); pendingFit?.cancel(); fitPending = false; pendingLocate = nil
         store.workspace.setViewport(value, scope: scope)
     }
     private func zoom(_ factor: Double) { setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: GraphPoint(x: size.width / 2, y: size.height / 2))) }

@@ -58,6 +58,23 @@ private struct ComposerProbe: View {
             hosted.setMarkedText("日本", selectedRange: NSRange(location: 2, length: 0), replacementRange: NSRange(location: NSNotFound, length: 0))
         }
         window.close()
+        // The composer grows with its text: the reported height rises with each line.
+        let growing = PromptTextView(frame: NSRect(x: 0, y: 0, width: 300, height: 40))
+        growing.font = .systemFont(ofSize: 14)
+        growing.textContainerInset = NSSize(width: 8, height: 10)
+        growing.textContainer?.widthTracksTextView = true
+        var heights: [CGFloat] = []
+        growing.onContentHeight = { heights.append($0) }
+        growing.reportHeight()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        growing.string = "one\ntwo\nthree\nfour"
+        growing.didChangeText()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        precondition(heights.count == 2 && heights[0] >= 30 && heights[1] > heights[0] + 40, "The composer must grow with its lines: \(heights)")
+        growing.didChangeText()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))
+        precondition(heights.count == 2, "An unchanged height must not be reported again")
+        print("PASS the composer reports its height as lines are added")
         print("PASS hosted button/key-equivalent dispatch cannot bypass IME composition")
         print("PASS Return, Command-Return, keypad Enter, Shift-Return, retained text and IME composition")
     }

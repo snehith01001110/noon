@@ -188,6 +188,12 @@ final class WorkspaceModel: ObservableObject {
         } catch { layoutError = error.localizedDescription }
     }
 
+    /// Shows a task's attention as cleared until the runtime's snapshot confirms it.
+    func acknowledgeLocally(_ sessionID: String) {
+        guard let index = sessions.firstIndex(where: { $0.id == sessionID && $0.attention }) else { return }
+        sessions[index] = sessions[index].acknowledged()
+    }
+
     func update(projectIDs: Set<String>, sessions: [SessionRecord]) {
         if self.sessions != sessions { self.sessions = sessions }
         if let focus = lastSelectedArea, !projectIDs.contains(focus.projectID) { lastSelectedArea = nil }

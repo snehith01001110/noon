@@ -34,6 +34,53 @@ public final class TerminalHostView: NSView {
     private(set) var presentation: TerminalPresentation?
     private var pendingFocus: UInt64?
     private var consumedFocus: UInt64?
+
+    /// While the host is resized continuously (a divider drag, a live window resize), the
+    /// emulator keeps its grid, pinned to the bottom left and clipped, and the PTY keeps
+    /// its size. Both change once, together, when the size has held this long. Each step
+    /// would otherwise reflow up to 5,000 lines of scrollback and make the agent redraw
+    /// its screen for a size it keeps for a few milliseconds.
+    static let settleDelay: TimeInterval = 0.12
+    /// When the host's size last changed (system uptime); 0 when the next change applies
+    /// at once (a single change, such as showing a pane, is not deferred).
+    private var lastSizeChange: TimeInterval = 0
+    private var settleTask: Task<Void, Never>?
+    /// The size held back while resizing, if any.
+    private(set) var isHoldingSize = false
+    private let sizeBadge = TerminalSizeBadge()
+    private var badgeHide: Task<Void, Never>?
+    private var badgeGeneration = 0
+    private let latestButton = NSButton()
+
+    public override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        clipsToBounds = true
+        layer?.cornerRadius = 6
+        layer?.backgroundColor = TerminalPresentation.backgroundColor.cgColor
+        layer?.borderColor = NSColor(calibratedRed: 0.435, green: 0.643, blue: 1, alpha: 0.5).cgColor
+        sizeBadge.isHidden = true
+        latestButton.isBordered = false
+        latestButton.wantsLayer = true
+        latestButton.layer?.cornerRadius = 11
+        latestButton.layer?.backgroundColor = NSColor(calibratedRed: 0.18, green: 0.196, blue: 0.227, alpha: 0.96).cgColor
+        latestButton.layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.14).cgColor
+        latestButton.layer?.borderWidth = 1
+        latestButton.image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 10, weight: .semibold))
+        latestButton.imagePosition = .imageLeading
+        latestButton.contentTintColor = NSColor(calibratedWhite: 0.94, alpha: 1)
+        latestButton.attributedTitle = NSAttributedString(string: " Latest", attributes: [
+            .font: NSFont.systemFont(ofSize: 11, weight: .medium), .foregroundColor: NSColor(calibratedWhite: 0.94, alpha: 1)])
+        latestButton.target = self
+        latestButton.action = #selector(scrollToLatest)
+        latestButton.toolTip = "Scroll to the latest output"
+        latestButton.setAccessibilityLabel("Scroll to the latest output")
+        latestButton.isHidden = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
     func requestFocus(_ request: UInt64?) {
         guard let request else { pendingFocus = nil; return }
         guard request != consumedFocus else { return }
@@ -51,43 +98,190 @@ public final class TerminalHostView: NSView {
     func install(_ value: TerminalPresentation) {
         presentation = value
         addSubview(value.terminalView)
+        // Above the emulator.
+        addSubview(latestButton)
+        addSubview(sizeBadge)
+        (value.terminalView as? AccessibleTerminalView)?.onFocusChange = { [weak self] focused in self?.showFocus(focused) }
+        showFocus(value.terminalView.hasFocus)
+        // A terminal shown here takes this host's size at once.
+        lastSizeChange = 0
         needsLayout = true
+        updateLatestButton()
     }
 
     func remove(_ value: TerminalPresentation) {
         guard presentation === value else { return }
+        settleTask?.cancel(); settleTask = nil; isHoldingSize = false
+        (value.terminalView as? AccessibleTerminalView)?.onFocusChange = nil
         value.terminalView.removeFromSuperview()
+        latestButton.removeFromSuperview(); sizeBadge.removeFromSuperview()
         presentation = nil
+        showFocus(false)
     }
 
     var isVisibleHost: Bool { window?.isVisible == true && !isHiddenOrHasHiddenAncestor && bounds.width > 0 && bounds.height > 0 }
 
     public override func layout() {
         super.layout()
+        layoutAccessories()
         guard isVisibleHost, let presentation else { return }
         presentation.applyRequestedFont()
+        let view = presentation.terminalView
         // Zero-size intermediate hosts never resize the retained emulator or PTY.
-        if presentation.terminalView.frame != bounds {
-            let selection = presentation.terminalView.selection!
-            let active = selection.active; let start = selection.start; let end = selection.end
-            let columns = presentation.terminalView.getTerminal().cols
-            let selectedText = active ? selection.getSelectedText() : nil
-            presentation.terminalView.frame = bounds
-            // Reflow changes buffer coordinates. Keep SwiftTerm's invalidation
-            // in that case instead of selecting different text at old positions.
-            if active && presentation.terminalView.getTerminal().cols == columns {
-                selection.setSelection(start: start, end: end)
-                if selection.getSelectedText() != selectedText { selection.selectNone() }
-            }
+        if view.frame.size != bounds.size {
+            let now = ProcessInfo.processInfo.systemUptime
+            let continuous = lastSizeChange > 0 && now - lastSizeChange < Self.settleDelay
+            lastSizeChange = now
+            if continuous { hold(view) } else { apply(presentation) }
+        } else {
+            if view.frame.origin != .zero { view.setFrameOrigin(.zero) }
+            if isHoldingSize { isHoldingSize = false; hideSizeBadgeSoon() }
         }
-        presentation.requestVisibleResize()
+        if !isHoldingSize { presentation.requestVisibleResize() }
         if let request = pendingFocus, window?.makeFirstResponder(presentation.terminalView) == true {
             consumedFocus = request; pendingFocus = nil
         }
     }
 
+    /// Keeps the grid while the size changes; settles once it holds still.
+    private func hold(_ view: NSView) {
+        isHoldingSize = true
+        // A size sent for the first step of a drag would be stale by now.
+        presentation?.cancelPendingResize()
+        // Bottom left (this view isn't flipped): the latest lines and the agent's prompt
+        // stay in view; the right and top are clipped or show the background.
+        if view.frame.origin != .zero { view.setFrameOrigin(.zero) }
+        showSizeBadge(for: bounds.size)
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(Self.settleDelay))
+            guard let self, !Task.isCancelled else { return }
+            self.settleTask = nil
+            self.lastSizeChange = 0
+            self.needsLayout = true
+        }
+    }
+
+    /// Sizes the emulator to this host: one reflow, then one PTY resize.
+    private func apply(_ presentation: TerminalPresentation) {
+        settleTask?.cancel(); settleTask = nil
+        let view = presentation.terminalView
+        let selection = view.selection!
+        let active = selection.active; let start = selection.start; let end = selection.end
+        let columns = view.getTerminal().cols
+        let selectedText = active ? selection.getSelectedText() : nil
+        view.frame = bounds
+        // Reflow changes buffer coordinates. Keep SwiftTerm's invalidation
+        // in that case instead of selecting different text at old positions.
+        if active && view.getTerminal().cols == columns {
+            selection.setSelection(start: start, end: end)
+            if selection.getSelectedText() != selectedText { selection.selectNone() }
+        }
+        if isHoldingSize {
+            isHoldingSize = false
+            showSizeBadge(for: bounds.size)
+            hideSizeBadgeSoon()
+        }
+        updateLatestButton()
+    }
+
+    public override func viewDidEndLiveResize() {
+        super.viewDidEndLiveResize()
+        // The window stopped resizing: settle now rather than after the delay.
+        lastSizeChange = 0
+        needsLayout = true
+    }
+
     public override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         needsLayout = true
+    }
+
+    // MARK: Accessories
+
+    private func layoutAccessories() {
+        let badge = sizeBadge.fittingSize
+        sizeBadge.frame = NSRect(x: (bounds.width - badge.width) / 2, y: (bounds.height - badge.height) / 2,
+                                 width: badge.width, height: badge.height).integral
+        let width = latestButton.fittingSize.width + 18
+        latestButton.frame = NSRect(x: bounds.width - width - 24, y: 12, width: width, height: 22).integral
+    }
+
+    /// "120 × 36": the grid the terminal takes at this size, while resizing.
+    private func showSizeBadge(for size: CGSize) {
+        guard let presentation, let grid = presentation.grid(fitting: size) else { return }
+        badgeHide?.cancel(); badgeHide = nil
+        badgeGeneration += 1
+        sizeBadge.text = "\(grid.columns) × \(grid.rows)"
+        sizeBadge.alphaValue = 1
+        sizeBadge.isHidden = false
+        layoutAccessories()
+    }
+
+    private func hideSizeBadgeSoon() {
+        badgeHide?.cancel()
+        let generation = badgeGeneration
+        badgeHide = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(450))
+            guard let self, !Task.isCancelled, generation == self.badgeGeneration else { return }
+            self.badgeHide = nil
+            NSAnimationContext.runAnimationGroup({ context in
+                context.duration = 0.2
+                self.sizeBadge.animator().alphaValue = 0
+            }, completionHandler: { [weak self] in
+                // Not if it was shown again meanwhile.
+                MainActor.assumeIsolated { if let self, generation == self.badgeGeneration { self.sizeBadge.isHidden = true } }
+            })
+        }
+    }
+
+    private func showFocus(_ focused: Bool) {
+        layer?.borderWidth = focused ? 1 : 0
+    }
+
+    var showsLatestButton: Bool { !latestButton.isHidden }
+
+    /// Shown while earlier output is on screen and later output exists below it.
+    func updateLatestButton() {
+        guard let view = presentation?.terminalView else { latestButton.isHidden = true; return }
+        let hidden = !view.canScroll || view.scrollPosition >= 0.999
+        if latestButton.isHidden != hidden { latestButton.isHidden = hidden }
+    }
+
+    @objc private func scrollToLatest() {
+        presentation?.terminalView.scroll(toPosition: 1)
+        updateLatestButton()
+    }
+}
+
+/// The grid size shown in the middle of a terminal while it is resized.
+@MainActor
+final class TerminalSizeBadge: NSView {
+    private let label = NSTextField(labelWithString: "")
+    var text: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue; invalidateIntrinsicContentSize() }
+    }
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        layer?.cornerRadius = 7
+        layer?.backgroundColor = NSColor(calibratedWhite: 0.16, alpha: 0.92).cgColor
+        layer?.borderColor = NSColor(calibratedWhite: 1, alpha: 0.12).cgColor
+        layer?.borderWidth = 1
+        label.font = .monospacedDigitSystemFont(ofSize: 13, weight: .medium)
+        label.textColor = NSColor(calibratedWhite: 0.94, alpha: 1)
+        addSubview(label)
+        setAccessibilityElement(false)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    override var fittingSize: NSSize {
+        let size = label.fittingSize
+        return NSSize(width: size.width + 20, height: size.height + 10)
+    }
+    override func layout() {
+        super.layout()
+        let size = label.fittingSize
+        label.frame = NSRect(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2, width: size.width, height: size.height)
     }
 }

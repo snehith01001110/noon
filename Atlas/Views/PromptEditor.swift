@@ -7,7 +7,12 @@ struct PromptEditor: NSViewRepresentable {
     var placeholder = "Describe a task…"
     var canSubmit: Bool
     var focusOnAppear = false
+    /// Changing it puts the keyboard focus in the editor.
+    var focusRequest = 0
     var onSubmit: () -> Void
+    /// The text's height in points, insets included, for an editor that grows with it.
+    var onHeightChange: ((CGFloat) -> Void)? = nil
+    var onFocusChange: ((Bool) -> Void)? = nil
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
@@ -35,6 +40,9 @@ struct PromptEditor: NSViewRepresentable {
         editor.delegate = context.coordinator
         editor.setAccessibilityLabel("Task instructions")
         editor.setAccessibilityHelp("Return sends. Shift-Return inserts a new line.")
+        editor.onContentHeight = { [weak coordinator = context.coordinator] in coordinator?.parent.onHeightChange?($0) }
+        editor.onFocusChange = { [weak coordinator = context.coordinator] in coordinator?.parent.onFocusChange?($0) }
+        context.coordinator.focusRequest = focusRequest
         scroll.documentView = editor
         updateNSView(scroll, context: context)
         return scroll
@@ -42,13 +50,26 @@ struct PromptEditor: NSViewRepresentable {
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         context.coordinator.parent = self
         guard let editor = scroll.documentView as? PromptTextView else { return }
-        if editor.string != text && !editor.hasMarkedText() { editor.string = text }
+        if editor.string != text && !editor.hasMarkedText() {
+            editor.string = text
+            // Set from outside (a suggestion, or cleared after sending): measure again.
+            editor.reportHeight()
+        }
         editor.placeholder = placeholder
         editor.submit = { if context.coordinator.parent.canSubmit { context.coordinator.parent.onSubmit() } }
         editor.needsDisplay = true
+        if context.coordinator.focusRequest != focusRequest {
+            context.coordinator.focusRequest = focusRequest
+            DispatchQueue.main.async { [weak editor] in
+                guard let editor else { return }
+                editor.window?.makeFirstResponder(editor)
+                editor.setSelectedRange(NSRange(location: (editor.string as NSString).length, length: 0))
+            }
+        }
     }
     final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: PromptEditor
+        var focusRequest = 0
         init(_ parent: PromptEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard let editor = notification.object as? NSTextView else { return }
@@ -61,12 +82,16 @@ struct PromptEditor: NSViewRepresentable {
 final class PromptTextView: NSTextView {
     var placeholder = ""
     var focusesWhenAttached = false
+    var onContentHeight: ((CGFloat) -> Void)?
+    var onFocusChange: ((Bool) -> Void)?
+    private var reportedHeight: CGFloat = -1
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if focusesWhenAttached, let window {
             focusesWhenAttached = false
             window.makeFirstResponder(self)
         }
+        reportHeight()
     }
     var submit: (() -> Void)?
     override func keyDown(with event: NSEvent) {
@@ -87,5 +112,40 @@ final class PromptTextView: NSTextView {
             (placeholder as NSString).draw(at: NSPoint(x: textContainerInset.width + 5, y: textContainerInset.height),
                 withAttributes: [.font: font ?? NSFont.systemFont(ofSize: 14), .foregroundColor: NSColor(AtlasTheme.muted)])
         }
+    }
+
+    // MARK: Growing with the text
+
+    override func didChangeText() {
+        super.didChangeText()
+        reportHeight()
+    }
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = newSize.width != frame.width
+        super.setFrameSize(newSize)
+        // Rewrapping at a new width changes the height.
+        if widthChanged { reportHeight() }
+    }
+    /// Reports the laid-out text's height (at least one line), after the current update.
+    func reportHeight() {
+        guard onContentHeight != nil, let layoutManager, let textContainer else { return }
+        layoutManager.ensureLayout(for: textContainer)
+        let lineHeight = layoutManager.defaultLineHeight(for: font ?? .systemFont(ofSize: 14))
+        let height = ceil(max(layoutManager.usedRect(for: textContainer).height, lineHeight) + textContainerInset.height * 2)
+        guard height != reportedHeight else { return }
+        reportedHeight = height
+        let report = onContentHeight
+        DispatchQueue.main.async { report?(height) }
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted { onFocusChange?(true) }
+        return accepted
+    }
+    override func resignFirstResponder() -> Bool {
+        let accepted = super.resignFirstResponder()
+        if accepted { onFocusChange?(false) }
+        return accepted
     }
 }

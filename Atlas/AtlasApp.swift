@@ -90,6 +90,9 @@ struct AtlasWorkspaceActions {
     let openSystem: () -> Void
     let changeTextSize: (Double) -> Void
     let resetTextSize: () -> Void
+    /// Opens the next (1) or previous (-1) task in the Tasks list's order.
+    let hasTasks: Bool
+    let selectAdjacentTask: (Int) -> Void
 }
 
 private struct AtlasWorkspaceActionsKey: FocusedValueKey {
@@ -136,6 +139,10 @@ struct AtlasWorkspaceCommands: Commands {
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
             Button("Task Changes") { actions?.showChanges() }
                 .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
+            Button("Next Task") { actions?.selectAdjacentTask(1) }
+                .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
+            Button("Previous Task") { actions?.selectAdjacentTask(-1) }
+                .keyboardShortcut(.upArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
             Button("Attention Inbox") { actions?.showAttention() }
                 .keyboardShortcut("i", modifiers: [.command, .shift]).disabled(actions == nil)
             Button("All Tasks…") { actions?.showTasks() }
