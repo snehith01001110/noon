@@ -26,6 +26,31 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, terminal panel, one agent list, composer and notifications:
+  integrated.**
+  - **The user's request:**
+    - a more responsive terminal on the right (resizing glitched);
+    - a new task composer;
+    - one list instead of the map roster beside the Tasks list;
+    - notifications that clear when a task is opened;
+    - a minimal "working" animation on the agent token;
+    - anything else the app needs.
+  - **Model check:** the effort couldn't be verified; the user chose
+    "Continue (override)".
+  - **What changed:** see the [handoff](TERMINAL_PANEL_HANDOFF.md).
+    - **Notifications:** opening a task acknowledges it everywhere, including
+      a new Dock badge. Waiting agents keep their state.
+    - **Resizing:** the dividers save on release; the terminal holds its grid
+      while resizing and settles once into grid and PTY, with a size badge.
+    - **Tasks rows:** the map roster is merged into them.
+    - **The panel:** a compact header, tabs, banners and a status bar.
+    - **The composer:** it grows with the text and has chips.
+    - **Also:** a working pulse; Next and Previous Task.
+  - **Checks:** Terminal 28 and Core 253; the session-inspector,
+    prompt-editor, map and coordinator harnesses; the Debug build and
+    codesign, also on the merge with `main`.
+  - **Review:** round 1 FAIL (1 major: Locate); repaired and confirmed PASS.
+  - **User-owned (pending):** the checklist's "Terminal, Tasks and composer".
 - **October 16 clean-cleanup review — delivered, decisions pending:** the
   user asked what the workspaces under Application Support are and whether
   Atlas leaves traces. [CLEANUP_PLAN.md](CLEANUP_PLAN.md) measures every

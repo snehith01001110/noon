@@ -135,7 +135,23 @@ runtime suites are reused. No app launch or GUI automation.
 
 ## Review
 
-Pending.
+One fresh reviewer (Claude Opus, no inherited context), kept light:
+- **Round 1: FAIL, 1 major.** Locate on Map was undone when it switched
+  projects: the project's fit ran after it in the same update. It also did
+  nothing when the map came back from Focus Details.
+- **The fix (`80f260b`):**
+  - Locate now runs after the update and cancels the pending fit;
+  - a map created afterwards acts on a newer request only;
+  - pending locates expire after 3 s.
+- **Minor notes applied:** a task counts as viewed only while Atlas's window
+  is on screen; a pane hidden mid-drag ends its drag; the status bar shows on
+  both tabs.
+- **Confirmation: PASS.** The reviewer re-ran its own headless ordering probe.
+- **Files:** `build/TerminalPanel/review-1/` (`review.md`, `confirmation.md`
+  and the probes).
+
+**Merged with `main`** (CL0 runtime changes, `4b4ae0b`) at `5417ea7`. The
+combined Debug build succeeds and codesign verifies.
 
 ## Limits
 
