@@ -811,3 +811,4 @@ Release follow-up: one real live-session/restart check passed against the exact 
   check runs by itself once per commit pair, with no Refresh or Check
   buttons. One fresh review (2 majors repaired, confirmed PASS). Rust 358 + 1,
   runtime 57, integration, Core 257, harnesses, Debug build.
+- 2026-10-16 — iso-code dependency: assessed the vendored copy against ~/Documents/ISO (copy is ahead; all changes generic), recommended pinned-commit dependency with ISO as source of truth, and split it into backlog tasks IS1–IS5 (docs/ISO_DEPENDENCY_PLAN.md). Documentation only.

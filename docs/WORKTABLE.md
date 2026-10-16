@@ -26,6 +26,14 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16 iso-code dependency plan — delivered; IS1 is the next
+  backlog task.** The user asked whether the copied iso-code can leave the
+  repo. Finding: the copy is ahead of the ISO repo by about 2,300 lines of
+  generic safety work and the owned-worktree profile, all of which can move
+  back; nothing forces the copy. Decision: ISO stays open source and becomes
+  the source of truth; Atlas depends on a pinned commit, later the published
+  crate. Split into IS1–IS5 in [ISO_DEPENDENCY_PLAN.md](ISO_DEPENDENCY_PLAN.md)
+  and the backlog table. Documentation only; nothing moved yet.
 - **October 16 panel tweaks: integrated `9355271`.**
   - **The user's request:** remove the blue outline around the terminal,
     make the focused agent's color more apparent in the agent panel header,
@@ -1305,6 +1313,22 @@ One implementation task at a time. These R IDs are release-sized slices of the e
 | R4 | Installable public candidate / L10 | Historical signed candidate retained; current source needs rebuild, notices, notarization and acceptance | Apple Silicon Release artifact, existing signing credentials verified, notarization/stapling and package integrity checked; install/upgrade preserves history and data. |
 | R5 | Final verification + user acceptance / L09, L11 | Historical backend gate passed; new frozen source needs matching gate and acceptance | One matching final backend regression, migrations, embedded-runtime checks, independent release review and the user's manual UI/real-provider checks; no open release blocker. |
 | R6 | Publish the accepted artifact / L10 | Await explicit user release instruction after R5 | Publish the exact accepted download/checksum/release notes only when instructed. A public-release target is not itself permission to push or publish now. |
+
+### iso-code as a dependency (IS1–IS5) — October 16, user decision
+
+The copied `Runtime/vendor/iso-code` leaves this repo; the user's open-source
+ISO repository becomes the source of truth and Atlas depends on a pinned
+commit, later on a published 0.2.x. Tasks, findings and rules:
+[ISO_DEPENDENCY_PLAN.md](ISO_DEPENDENCY_PLAN.md). Pick them up in order;
+each is one session with one light fresh review.
+
+| Task | Status | Result |
+| --- | --- | --- |
+| IS1 | Open | Atlas's iso-code changes (safety fixes, owned-worktree profile, tests) become commits in `~/Documents/ISO`; 0.2.0 tagged locally. |
+| IS2 | Blocked on the user pushing IS1 | Atlas depends on the pinned Git commit; the vendored copy and provenance patches are deleted; notices and docs updated; full ISO-touching regression passes. |
+| IS3 | After IS2 | `docs/ISO.md` describes the edit-in-ISO, bump-in-Atlas workflow. Docs only. |
+| IS4 | Optional, later | Publish 0.2.0 to crates.io (user runs `cargo publish`); Atlas depends on the crate. |
+| IS5 | Optional, later | Feature-gate the parts Atlas never uses in ISO. |
 
 ### R1 — cleanup: three bounded deliverables
 
