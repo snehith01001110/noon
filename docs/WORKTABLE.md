@@ -59,7 +59,9 @@ Local `main` contains:
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
 list, and cleanup acceptance instructions. Local Markdown links and
 `git diff --check` pass (exit 0). Documentation only; no build or runtime
-checks rerun. Manual acceptance remains pending.
+checks rerun. Manual acceptance remains pending. Documentation commit
+`1596edf` was pushed to `origin/main` at the user's request; no release was
+published.
 
 **Release candidate 1** (`f6f189f`, `build/RC1`) passed its backend regression
 and an independent release review, but it predates most of the work above,
