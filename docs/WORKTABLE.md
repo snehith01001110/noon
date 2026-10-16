@@ -49,6 +49,11 @@ Local `main` contains:
   that hits it now says so plainly, with an Open Workspace Cleanup button;
   the help explains it. Runtime 60, Core 267, review PASS
   (`build/WorkspaceLimit/`).
+- **Cleanup confirmations' checkbox:** the "editors and terminals are
+  closed" checkbox didn't draw, so Delete Workspaces could never be enabled.
+  It is now the alert's built-in checkbox; removing a merged task offers
+  Remove Only / Remove and Delete Workspace. Debug build; review PASS with an
+  off-screen layout probe (`build/CleanupAlert/`). Visual check pending.
 
 **Release candidate 1** (`f6f189f`, `build/RC1`) passed its backend regression
 and an independent release review, but it predates most of the work above,
