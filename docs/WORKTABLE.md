@@ -26,6 +26,36 @@ The sequential scope interview is complete. Target: a public, limited-feature re
 Keep the existing project/task/terminal/diff/merge/map features. The October 12 user request now authorizes a thorough UI revision, including layout, typography, map/keyboard interactions and actionable errors; it supersedes the earlier visual-polish deferral. The subsequent October 12 interview authorizes thorough local systems-map research and planning, superseding the earlier diagram-planning deferral; implementation has not started. Keep additional provider features outside v1. Fix actual blockers and the user's reported UI defects. Preserve the native app, Rust runtime, ISO, terminal and existing identities/baselines.
 
 ## Now
+- **October 16, terminals stay responsive with several agents: integrated.**
+  - **The user's report:** with four agents running, no terminal took typing,
+    though the rest of the app worked. They want several agents on different
+    projects at once.
+  - **The cause:** `atlas-runtime serve` sat at 99% CPU; 2,578 of 2,610
+    main-thread samples were in `append_output`, whose retention query
+    summed the session's whole retained history on every chunk (~18 ms at
+    Codex's 19,000 tiny chunks). Keystrokes share the control loop's queue,
+    so they waited behind those writes and the app's local timeouts gave up.
+  - **What changed:** retention keeps a running total per session in
+    memory (no schema change, so older builds still open the data); the
+    supervisor merges reads drained together (32 KiB, under the frame
+    limit); the server stores a task's output every 40 ms or 64 KiB, and
+    always before its next state change, a read of its output, and requests
+    that change or remove tasks; `session.output` pages carry up to 256 KiB
+    with a `more` flag. A runtime killed outright can lose up to 40 ms of a
+    task's output.
+  - **Model check:** Opus 5.5 / Fable 5.1 (session metadata); effort not
+    reported. No tag.
+  - **Checks:** Rust 368 + 1 (3 new: retention vs the old rule across
+    reopen and deletion; flat cost over 20,000 appends, where the old query
+    took 15.8 s for the last 1,000; paging), clippy; runtime 59 with a new
+    live test (four streaming tasks while typing: fails on main's runtime at
+    p95 1.1 s, passes with the fix), integration 41 (2 skipped), Core 264,
+    Terminal 31; the Debug build and codesign. Logs: `build/OutputBatching/`.
+  - **Review:** one fresh light review: PASS (`build/OutputBatching/review.md`);
+    two minor notes applied (resume-failure flush, protocol wording).
+  - **User-owned (pending):** run several Claude Code and Codex tasks at once
+    and type in each terminal while they stream.
+  - **RC1 must be rebuilt:** the runtime changed.
 - **October 16, Codex map token activity: repaired and reviewed; integrated.**
   - **User report:** Codex's token neither moves nor glows during tasks;
     Claude Code's does. The running Codex tasks' read-only metadata showed
