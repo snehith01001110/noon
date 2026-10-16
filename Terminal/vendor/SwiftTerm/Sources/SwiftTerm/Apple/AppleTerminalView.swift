@@ -2275,7 +2275,7 @@ extension TerminalView {
         let lineOrigin = CGPoint(x: 0, y: offset)
         #else
         let offset = (cellDimension.height * (CGFloat(buffer.y-(buffer.yDisp-buffer.yBase)+1)))
-        let lineOrigin = CGPoint(x: 0, y: frame.height - offset)
+        let lineOrigin = CGPoint(x: 0, y: frame.height - offset + effectiveSmoothScrollOffset)
         #endif
         let charUnderCursor = buffer.lines [vy][buffer.x]
         // Span the caret across the full character so a block cursor covers a
@@ -2475,6 +2475,16 @@ extension TerminalView {
         resetManualScrollOffsetWithinRow()
 #endif
         updateUserScrollingState(for: targetRow, in: displayBuffer)
+#if os(macOS)
+        // Line scrolls land on whole rows.
+        if smoothScrollOffset != 0 {
+            smoothScrollOffset = 0
+            if targetRow == displayBuffer.yDisp {
+                updateCursorPosition()
+                setNeedsDisplay(bounds)
+            }
+        }
+#endif
 
         if targetRow != displayBuffer.yDisp {
             terminal.setViewYDisp (targetRow)

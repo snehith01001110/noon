@@ -1025,7 +1025,72 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         guard let currentContext = getCurrentGraphicsContext() else {
             return
         }
+        let offset = effectiveSmoothScrollOffset
+        if offset > 0 {
+            // Atlas: draw the rows shifted up by the sub-row offset, including the
+            // partly revealed row below the last full one. AppKit clips to dirtyRect.
+            currentContext.saveGState()
+            currentContext.translateBy(x: 0, y: offset)
+            drawTerminalContents (dirtyRect: CGRect (x: 0, y: -offset, width: bounds.width, height: bounds.height),
+                                  context: currentContext, bufferOffset: terminal.displayBuffer.yDisp)
+            currentContext.restoreGState()
+            return
+        }
         drawTerminalContents (dirtyRect: dirtyRect, context: currentContext, bufferOffset: terminal.displayBuffer.yDisp)
+    }
+
+    /// Atlas: how far, in points, precise (trackpad) scrolling has moved the content
+    /// up past `yDisp`, so the scrollback moves with the fingers instead of in
+    /// whole-row jumps. Always below one cell height; line scrolls reset it.
+    var smoothScrollOffset: CGFloat = 0
+
+    /// The offset that drawing and hit-testing apply: zero on the Metal path, the
+    /// alternate screen, the live bottom row, or after a font change made it stale.
+    var effectiveSmoothScrollOffset: CGFloat {
+        guard smoothScrollOffset > 0, let cellHeight = cellDimension?.height,
+              smoothScrollOffset < cellHeight, !terminal.isDisplayBufferAlternate else {
+            return 0
+        }
+#if canImport(MetalKit)
+        if metalView != nil {
+            return 0
+        }
+#endif
+        let displayBuffer = terminal.displayBuffer
+        return displayBuffer.yDisp < displayBuffer.lines.count - displayBuffer.rows ? smoothScrollOffset : 0
+    }
+
+    /// Rows move with the content while offset, so any partial invalidation
+    /// (selection, link hover, output) repaints the whole view.
+    override open func setNeedsDisplay(_ invalidRect: NSRect) {
+        super.setNeedsDisplay(effectiveSmoothScrollOffset > 0 ? bounds : invalidRect)
+    }
+
+    /// Scrolls the normal screen by `delta` points (positive reveals earlier output).
+    private func smoothScroll(by delta: CGFloat, cellHeight: CGFloat) {
+        let displayBuffer = terminal.displayBuffer
+        let maxRow = max(0, displayBuffer.lines.count - displayBuffer.rows)
+        let scale = window?.backingScaleFactor ?? 2
+        let current = CGFloat(displayBuffer.yDisp) * cellHeight + effectiveSmoothScrollOffset
+        // Round to device pixels so glyphs stay crisp at every offset.
+        let target = (min(max(0, current - delta), CGFloat(maxRow) * cellHeight) * scale).rounded() / scale
+        var row = min(maxRow, Int(target / cellHeight))
+        var offset = target - CGFloat(row) * cellHeight
+        if offset >= cellHeight - 0.5 / scale {
+            row = min(maxRow, row + 1)
+            offset = 0
+        }
+        if row >= maxRow || offset < 0.5 / scale {
+            offset = 0
+        }
+        if row != displayBuffer.yDisp {
+            scrollTo(row: row)
+        }
+        if offset != smoothScrollOffset {
+            smoothScrollOffset = offset
+            updateCursorPosition()
+            super.setNeedsDisplay(bounds)
+        }
     }
     
     public override func cursorUpdate(with event: NSEvent)
@@ -2187,7 +2252,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
     open func characterIndex(for point: NSPoint) -> Int {
         let local = convert(point, from: nil)
         let col = Int(local.x / cellDimension.width)
-        let row = Int((bounds.height - local.y) / cellDimension.height)
+        let row = Int((bounds.height - local.y + effectiveSmoothScrollOffset) / cellDimension.height)
         return row * terminal.cols + col
     }
     
@@ -2465,7 +2530,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         }
         let displayBuffer = terminal.displayBuffer
         let col = Int (point.x / cellDimension.width)
-        let row = Int ((frame.height-point.y) / cellDimension.height)
+        let row = Int ((frame.height-point.y+effectiveSmoothScrollOffset) / cellDimension.height)
         var colValue = min (max (0, col), terminal.cols-1)
         let bufferRow = row + displayBuffer.yDisp
         let maxRow = max (0, displayBuffer.lines.count - 1)
@@ -2899,6 +2964,16 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         // jumped a full page on fast flicks — the cause of the visible line
         // "skipping" during fast scrolls. `scrollSensitivity` scales the delta.
         let scaledDelta = event.scrollingDeltaY * scrollSensitivity
+        let reportsMouse = allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode != .off
+        var smoothScrolls = event.hasPreciseScrollingDeltas && !reportsMouse && !terminal.isDisplayBufferAlternate
+#if canImport(MetalKit)
+        smoothScrolls = smoothScrolls && metalView == nil
+#endif
+        if smoothScrolls {
+            scrollAccumulator = 0
+            smoothScroll(by: scaledDelta, cellHeight: cellHeight)
+            return
+        }
         let lines: Int
         if event.hasPreciseScrollingDeltas {
             scrollAccumulator += scaledDelta
@@ -2917,7 +2992,7 @@ open class TerminalView: NSView, NSTextInputClient, NSUserInterfaceValidations, 
         let scrollingUp = lines > 0
         let magnitude = abs(lines)
 
-        if allowMouseReporting && !shiftBypassesMouseReporting(for: event) && terminal.mouseMode != .off {
+        if reportsMouse {
             let hit = calculateMouseHit(with: event)
             let displayBuffer = terminal.displayBuffer
             let screenRow = max (0, min (displayBuffer.rows - 1, hit.grid.row - displayBuffer.yDisp))

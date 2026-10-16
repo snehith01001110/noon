@@ -10,7 +10,9 @@ included; Atlas runs its own terminal acceptance and renderer regressions.
 manifest exposes only the macOS library and its existing shader resource; the
 unused executables/documentation plugin and their dependencies are omitted.
 
-`provenance/atlas-conceal.patch` contains the only library-source changes:
+`provenance/atlas.patch` contains the only library-source changes.
+
+**Conceal (SGR 8):**
 
 - SGR 8 cells render as spaces, preserving cell widths, backgrounds and selection.
 - Concealed cells omit underline, strikethrough and hyperlink decorations.
@@ -23,6 +25,18 @@ copy/selection semantics and process ownership are unchanged. SGR 28 restores
 normal rendering for subsequent characters. This is terminal display behavior,
 not a secrecy boundary for stored output or clipboard copies. The patch targets
 Atlas's macOS renderer; iOS caret behavior is outside this app's support scope.
+
+**Smooth trackpad scrolling:** precise (trackpad) deltas on the normal screen
+move the scrollback by points instead of whole rows. The AppKit renderer draws
+with a sub-row offset (`smoothScrollOffset`, always below one cell height) and
+one extra partly visible row; the caret, mouse hit-testing and IME character
+index apply the same offset, and any invalidation repaints the whole view while
+offset. Line scrolls (wheel notches, scroller, keyboard, Scroll to Latest) land
+on whole rows. The alternate screen, mouse-reporting applications and the Metal
+path keep upstream row-based behavior. Atlas's `Package.swift` also builds the
+library with `-O` in Debug, since an unoptimized full redraw takes about 3.5x
+longer and drops frames while scrolling. `TerminalSmoothScrollTests.swift`
+covers it.
 
 `scripts/check_swiftterm_vendor.py` reverses the recorded patch in a temporary
 copy and verifies every upstream library/license hash. The full gate runs it.

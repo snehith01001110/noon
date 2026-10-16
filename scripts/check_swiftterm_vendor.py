@@ -24,4 +24,4 @@ with tempfile.TemporaryDirectory(prefix='atlas-swiftterm-provenance-') as direct
     subprocess.run(['git', 'apply', '--reverse', str(patch)], cwd=restored, check=True)
     for name, expected in files.items():
         assert hashlib.sha256((restored / name).read_bytes()).hexdigest() == expected, name
-print('SwiftTerm provenance: 85 upstream library/license files match 1.18.0 after reversing the recorded conceal patch')
+print('SwiftTerm provenance: 85 upstream library/license files match 1.18.0 after reversing the recorded Atlas patch')
