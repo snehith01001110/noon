@@ -77,6 +77,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
 
     var isAttached: Bool { host != nil }
     var canEvict: Bool { !state.isActive && host == nil && inputTask == nil && outputTask == nil }
+    /// Whether a PTY size is still waiting to be sent.
+    var isResizing: Bool { resizeTask != nil }
 
     init(sessionID: String, state: SessionState, transport: any TerminalTransport,
          onError: @escaping @MainActor (String) -> Void, onIdle: @escaping @MainActor () -> Void) {

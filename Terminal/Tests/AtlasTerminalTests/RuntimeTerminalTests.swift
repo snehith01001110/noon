@@ -109,7 +109,10 @@ struct RuntimeTerminalTests {
                 defer { window.close() }
                 let host = TerminalHostView(frame: window.contentView!.bounds)
                 window.contentView = host; window.orderFront(nil); host.bind(value)
-                try await waitFor { text(value).contains("READY") }
+                // The host's first PTY size goes out 50 ms after layout; sent after the
+                // exit, it would reconcile the exit before the control under test.
+                host.layoutSubtreeIfNeeded()
+                try await waitFor { text(value).contains("READY") && !value.isResizing }
                 _ = try await fixture.client.request("session.input", params: .object(["id": .string(id), "data": .string(Data("exit\n".utf8).base64EncodedString())]))
                 // Deliberately leave the presentation on an older Running snapshot.
                 for _ in 0..<200 {
