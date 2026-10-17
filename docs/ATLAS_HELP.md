@@ -12,8 +12,9 @@ settings allow, so review its approval requests.
 ## What you need
 
 - **An Apple Silicon Mac with macOS 27.0 or later.**
-- **Git from Apple's Command Line Tools.** Atlas uses `/usr/bin/git`; you
-  don't need the full Xcode app.
+- **Git from Apple's Command Line Tools.** Atlas uses `/usr/bin/git`, and the
+  `git` first on your `PATH` to set up workspaces (the same Git when you open
+  Atlas from the Finder); you don't need the full Xcode app.
 - **At least one agent, installed and signed in:** Claude Code, or Codex
   0.160.0 or later. Atlas works with the latest versions as you update them;
   if a Codex update changes how Codex starts, Atlas says so. Older Codex
@@ -52,8 +53,11 @@ npm, nvm, Volta and bun folders.
   for you.
 - **Text size:** View → Bigger Text (⌘= or ⌘+), Smaller Text (⌘−) and Default
   Text Size change the terminals and diffs. Atlas remembers the size.
-- **Stop Task…** (in the task's actions menu) ends the agent. Its
-  conversation can't be continued, but its workspace and changes are kept.
+- **Stop Task…** (in the task's actions menu) ends the agent; its workspace
+  and changes are kept. For Claude Code and Codex, task actions → **Resume
+  Agent** starts the agent again in that workspace with its conversation (for
+  Codex, its newest conversation there). A task that stopped when Atlas
+  closed shows **Resume**.
 - **What Atlas shows about an agent:**
   - Claude Code: what it reads, edits and asks.
   - Codex: its tools and when it needs you, through Codex hooks. The first
@@ -84,26 +88,42 @@ npm, nvm, Volta and bun folders.
 
 ## Removing tasks and projects
 
-- **Removing a task** hides it. You can't reopen it in Atlas, so Atlas asks
-  first unless the task has been merged from Atlas. Its workspace files stay on
-  disk.
+- **Removing a task** hides it; its history is kept. You can't reopen it in
+  Atlas, so Atlas asks first unless the task has been merged from Atlas. When
+  its work is merged, Atlas offers **Remove and Delete Workspace** besides
+  **Remove Only**: deleting works like Workspace Cleanup (below). Otherwise
+  its workspace stays on disk until you free it there.
 - **Removing a project** (once its tasks are inactive) doesn't delete its
-  source.
+  source. Atlas offers to clean up its finished, merged tasks' workspaces
+  too (**Clean Up and Remove**), or **Remove Only**.
 
 ## Cleaning up workspaces
 
-File → Workspace Cleanup… permanently deletes the workspace files of stopped
-tasks whose changes are merged and whose workspace holds nothing else: no
-uncommitted changes, and no untracked or ignored files such as build output or
-`node_modules`.
-- **Before you start:** close any editors or terminals using that workspace.
-- **Enter the branch the work was merged into,** then click Check
-  Eligibility.
-- **Confirm** that editors and terminals are closed, then confirm the
-  deletion.
-- **There is no recovery copy.**
-- **What stays:** branches, your source repositories and the task history.
-- **If cleanup is interrupted,** it says so and never retries on its own.
+File → Workspace Cleanup… shows how much space finished tasks' workspaces
+take and frees it with one button. It checks each finished workspace against
+the branch its work went into (the branch Atlas merged it into, else the
+project's checked-out branch, else main or master) and lists it under **Can
+be freed** or **Kept**, with the reason. Running tasks are never touched.
+After a merge, the task's Changes tab offers **Free This Workspace…**, which
+opens the same window.
+- **What is deleted:** all of the workspace's files, **including files Git
+  ignores**, such as build output, `node_modules` and local settings like
+  `.env.local` (the largest are listed with their sizes first), then the
+  task's Git registration and, when its work is merged and nothing else has
+  it checked out, its `atlas/…` branch. **There is no recovery copy.** Move
+  any ignored file you want to keep out of the workspace first.
+- **What keeps a workspace:** uncommitted, staged or untracked (not ignored)
+  files, unmerged commits, tracked symbolic links, and another Git
+  repository inside an ignored folder. The reason is shown.
+- **Before you confirm:** close any editors or terminals using those
+  workspaces; the confirmation asks you to tick that they are closed.
+- **What stays:** your source repositories, other branches and the task
+  history. After cleanup, a task's history can be deleted for good from the
+  window's … menu.
+- **Tasks from older Atlas versions** need one confirmed **Check Older
+  Tasks…** step first (in the … menu).
+- **If cleanup is interrupted,** it says so and never retries the deletion on
+  its own; cleaning up again finishes an interrupted Git bookkeeping step.
 - **A project has room for 20 workspaces.** Finished tasks keep theirs until
   you free them, and other Git worktrees of the project count too. When a new
   task can't start for this reason, its panel says so and offers **Open
