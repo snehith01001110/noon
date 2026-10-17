@@ -11,7 +11,7 @@
 //! reads file contents, never writes to the workspace and never runs anything
 //! but Git's read-only ignore check.
 use crate::architecture::watch::{
-    below_any, classify, file_name, nested_root, query, under, under_ignored, Places,
+    below_any, classify, file_name, nested_root, query, under, under_ignored, Classified, Places,
 };
 use crate::git_activity::Metadata;
 use notify::event::ModifyKind;
@@ -38,6 +38,9 @@ const QUEUE: usize = 256;
 const POLL_EVENTS: usize = 16;
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 const CLASSIFY_DEADLINE: Duration = Duration::from_secs(2);
+/// A refused query of at most this many paths is asked again path by path (each
+/// alone costs about 30 ms of Git, well inside [`CLASSIFY_DEADLINE`]).
+const MAX_SPLIT: usize = 16;
 
 /// The vocabulary: `edit` (`write`, with a file), `observer_state` and `observer_gap`.
 pub fn valid(kind: &str, value: &str) -> bool {
@@ -364,7 +367,7 @@ impl Worker {
             let answer = if asked.is_empty() {
                 Ok((BTreeSet::new(), vec![]))
             } else {
-                classify(&self.places, &asked, CLASSIFY_DEADLINE)
+                classify_batch(&self.places, &asked)
             };
             match answer {
                 // Never emit unverified edits: a failed classification drops the batch.
@@ -424,6 +427,14 @@ impl Worker {
     /// Emits edits under the rate cap, with one tracking-limit gap per episode (an
     /// episode ends after a full second under the cap).
     fn emit(&mut self, edits: Vec<String>, overflow: bool) {
+        // A quiet second ends the episode even without a batch under the cap, so
+        // the next burst reports its own gap.
+        if self
+            .limited_at
+            .is_some_and(|t| t.elapsed() >= Duration::from_secs(1))
+        {
+            self.limited_at = None;
+        }
         let mut limited = overflow;
         for file in edits {
             let now = Instant::now();
@@ -441,18 +452,51 @@ impl Worker {
             self.emitted.push_back(now);
             self.send(metadata("edit", "write", Some(file)));
         }
-        let now = Instant::now();
         if limited {
             if self.limited_at.is_none() {
                 self.send(metadata("observer_gap", "tracking_limit", None));
             }
-            self.limited_at = Some(now);
-        } else if self
-            .limited_at
-            .is_some_and(|t| now.duration_since(t) >= Duration::from_secs(1))
-        {
-            self.limited_at = None;
+            self.limited_at = Some(Instant::now());
         }
+    }
+}
+
+/// `classify`, or, when Git refuses the whole query, each path alone within the
+/// same deadline. One path can fail a query of paths that are fine: one inside a
+/// submodule folder that isn't checked out (an empty folder in every new
+/// workspace: "Pathspec … is in submodule") or beyond a symbolic link. A path
+/// refused alone is never one that counts, so it's answered as ignored. An error
+/// when no path gets an answer (Git failing), when the deadline runs out (a path
+/// cut off isn't refused, so nothing is answered), or when the query is too long
+/// to split.
+fn classify_batch(places: &Places, asked: &[Vec<u8>]) -> anyhow::Result<Classified> {
+    let deadline = Instant::now() + CLASSIFY_DEADLINE;
+    let whole = classify(places, asked, CLASSIFY_DEADLINE);
+    if whole.is_ok() || asked.len() < 2 || asked.len() > MAX_SPLIT {
+        return whole;
+    }
+    let (mut ignored, mut learned, mut answered) = (BTreeSet::new(), vec![], false);
+    for path in asked {
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return whole;
+        }
+        match classify(places, std::slice::from_ref(path), left) {
+            Ok((paths, directories)) => {
+                answered = true;
+                ignored.extend(paths);
+                learned.extend(directories);
+            }
+            Err(_) if Instant::now() >= deadline => return whole,
+            Err(_) => {
+                ignored.insert(path.clone());
+            }
+        }
+    }
+    if answered {
+        Ok((ignored, learned))
+    } else {
+        whole
     }
 }
 
@@ -634,6 +678,87 @@ mod tests {
         let later = collect(&mut watcher, 5, |e| !edits(e).is_empty());
         assert_eq!(edits(&later), ["f00.txt"]);
         assert!(!later.iter().any(|m| m.kind == "observer_gap"));
+    }
+
+    #[test]
+    fn a_second_burst_after_a_quiet_second_reports_its_own_gap() {
+        let (_dir, root) = repository();
+        let names: Vec<String> = (0..40).map(|i| format!("f{i:02}.txt")).collect();
+        for name in &names {
+            std::fs::write(root.join(name), "x").unwrap();
+        }
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let gaps = |seen: &[Metadata]| {
+            seen.iter()
+                .filter(|m| m.kind == "observer_gap" && m.value == "tracking_limit")
+                .count()
+        };
+        observe(&shared, &root, event(write(), &root, &refs));
+        let first = collect(&mut watcher, 5, |e| gaps(e) == 1);
+        assert_eq!(gaps(&first), 1, "{first:?}");
+        // No batch in between: the quiet second alone ends the episode.
+        std::thread::sleep(Duration::from_millis(1300));
+        let quiet = watcher.poll();
+        assert_eq!(gaps(&quiet), 0);
+        observe(&shared, &root, event(write(), &root, &refs));
+        let second = collect(&mut watcher, 5, |e| gaps(e) == 1);
+        assert_eq!(gaps(&second), 1, "{second:?}");
+        assert_eq!(edits(&second).len(), RATE_LIMIT);
+    }
+
+    #[test]
+    fn a_path_git_refuses_alone_never_drops_the_rest_of_its_batch() {
+        let (_dir, root) = repository();
+        let head = Command::new("/usr/bin/git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&root)
+            .output()
+            .unwrap();
+        let head = String::from_utf8(head.stdout).unwrap();
+        // A gitlink never checked out (an empty folder, as in a new workspace),
+        // with no `.gitmodules` entry; and a stale `.gitmodules` entry naming a
+        // tracked folder, which must hide nothing.
+        git(
+            &root,
+            &[
+                "update-index",
+                "--add",
+                "--cacheinfo",
+                &format!("160000,{},emb", head.trim()),
+            ],
+        );
+        std::fs::write(
+            root.join(".gitmodules"),
+            "[submodule \"src\"]\n\tpath = src\n",
+        )
+        .unwrap();
+        std::fs::create_dir_all(root.join("emb")).unwrap();
+        std::fs::create_dir_all(root.join("src")).unwrap();
+        std::fs::create_dir_all(root.join("real")).unwrap();
+        std::os::unix::fs::symlink(root.join("real"), root.join("linked")).unwrap();
+        for file in ["emb/x.c", "src/a.rs", "real/b.rs", "new.txt"] {
+            std::fs::write(root.join(file), "x").unwrap();
+        }
+        let mut watcher = Watcher::detached(&root, &root.join(".git"));
+        let shared = Arc::clone(&watcher.shared);
+        observe(
+            &shared,
+            &root,
+            event(
+                write(),
+                &root,
+                &["emb/x.c", "linked/b.rs", "src/a.rs", "new.txt"],
+            ),
+        );
+        let seen = collect(&mut watcher, 5, |e| edits(e).len() >= 2);
+        std::thread::sleep(Duration::from_millis(400));
+        let seen: Vec<Metadata> = seen.into_iter().chain(watcher.poll()).collect();
+        assert_eq!(edits(&seen), ["new.txt", "src/a.rs"], "{seen:?}");
+        assert!(!seen.iter().any(|m| m.kind == "observer_gap"), "{seen:?}");
+        // Answered once: the refused path is cached, not asked again.
+        assert_eq!(shared.lock().cache.get(b"emb/x.c".as_slice()), Some(&true));
     }
 
     #[test]

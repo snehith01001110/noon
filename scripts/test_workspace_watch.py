@@ -93,6 +93,24 @@ class WorkspaceWatchTests(unittest.TestCase):
         files = {e['file_id'] for e in self.edits(session, before)}
         self.assertEqual(files, {file_id('control.txt')})
 
+    def test_writes_in_a_submodule_folder_never_drop_the_batch(self):
+        # A declared submodule a new workspace never checks out: an empty folder.
+        self.git('update-index', '--add', '--cacheinfo', f"160000,{self.git('rev-parse', 'HEAD')},vendor/lib")
+        (self.repo/'.gitmodules').write_text('[submodule "lib"]\n\tpath = vendor/lib\n\turl = ../lib\n')
+        self.git('add', '.gitmodules')
+        self.git('commit', '-qm', 'submodule')
+        session = self.start_shell()
+        workspace = Path(session['workspace'])
+        self.assertTrue((workspace/'vendor/lib').is_dir())
+        before = self.mark(session)
+        (workspace/'vendor/lib/x.c').write_text('inside the submodule\n')
+        (workspace/'control.txt').write_text('control\n')
+        self.wait_event(session, 'workspace_watch', 'edit', 'write', 'control.txt', after=before)
+        time.sleep(1)
+        later = [e for e in self.events(session) if e['seq'] > before and e['source'] == 'workspace_watch']
+        self.assertEqual({e['file_id'] for e in later if e['kind'] == 'edit'}, {file_id('control.txt')})
+        self.assertEqual([e for e in later if e['kind'] == 'observer_gap'], [])
+
     def test_two_sessions_keep_their_own_workspaces(self):
         first = self.start_shell()
         second = self.start_shell()
