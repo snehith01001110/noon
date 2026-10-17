@@ -270,7 +270,8 @@ private struct MergeAttemptView: View {
             }
             // Merged and stopped: its workspace can likely go. Workspace Cleanup
             // checks it and asks first; nothing is deleted from here.
-            if attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }), !session.state.isActive {
+            if attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }), !session.state.isActive,
+               !store.cleanedWorkspaces.contains(session.id) {
                 Button("Free This Workspace…") {
                     store.workspaceCleanupSelection = session.id; store.showWorkspaceCleanup = true
                 }.controlSize(.small)
@@ -286,6 +287,13 @@ private struct MergeAttemptView: View {
             } else if !attempt.state.isPending, attempt.detail == nil, attempt.state != .completed || attempt.reason != nil {
                 Button("Show git output") { store.loadMergeDetails(sessionID: attempt.sessionID) }.buttonStyle(.link)
             }
+        }
+        // A workspace cleaned before this launch: ask once whether it is gone.
+        .task(id: attempt.state == .completed ? attempt.sessionID : "") {
+            guard attempt.state == .completed, !store.cleanedWorkspaces.contains(attempt.sessionID), let client = store.client,
+                  let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(attempt.sessionID)])),
+                  status["kind"].string == "removed" else { return }
+            store.cleanedWorkspaces.insert(attempt.sessionID)
         }
     }
     private var symbol: String {

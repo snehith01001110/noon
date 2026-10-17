@@ -322,6 +322,7 @@ struct WorkspaceCleanupView: View {
             model.load(sessions: store.liveSessions, client: store.client)
         }
         .onDisappear { model.stop() }
+        .onChange(of: model.deletable) { _, ids in store.cleanedWorkspaces.formUnion(ids) }
         .alert("Delete task history?", isPresented: Binding(get: { historyDeletion != nil }, set: { if !$0 { historyDeletion = nil } }), presenting: historyDeletion) { ids in
             Button("Delete History", role: .destructive) { if let client = store.client { Task { await model.deleteHistory(ids, client: client) } } }
             Button("Cancel", role: .cancel) { }
