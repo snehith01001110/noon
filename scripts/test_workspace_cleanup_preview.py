@@ -43,7 +43,8 @@ class CleanupPreviewTests(unittest.TestCase):
         return records,files,self.git('rev-parse','HEAD'),self.git('show-ref'),self.git('worktree','list','--porcelain')
 
     def preview(self,s,target='refs/heads/main'):
-        before=self.protected();answer=self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':target});self.assertEqual(self.protected(),before)
+        # A preview has the runtime's 30 s read deadline; padded fixtures take 6-13 s.
+        before=self.protected();answer=self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':target},timeout=33);self.assertEqual(self.protected(),before)
         self.assertFalse(answer['mutation_performed']);self.assertFalse(answer['cleanup_authorized']);self.assertEqual(answer['session_id'],s['id']);self.assertEqual(answer['target_ref'],target)
         self.assertEqual(answer['eligible'],answer['kind']=='ready')
         return answer

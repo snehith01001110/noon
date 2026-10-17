@@ -49,11 +49,11 @@ class Client:
         self.reader = threading.Thread(target=receive, daemon=True)
         self.reader.start()
         self.counter = 0
-    def call(self, method, params=None, version=1, error=False):
+    def call(self, method, params=None, version=1, error=False, timeout=12):
         self.counter += 1
         self.process.stdin.write(json.dumps(dict(version=version, id=str(self.counter), method=method, params=params or {})).encode() + b'\n')
         self.process.stdin.flush()
-        response = self.messages.get(timeout=12)
+        response = self.messages.get(timeout=timeout)
         if response is None:
             raise AssertionError('runtime disconnected: ' + self.process.stderr.read().decode())
         assert response['id'] == str(self.counter), response
