@@ -94,6 +94,25 @@ Local `main` contains:
   them (`932db41`); project headers follow their placement rules on every
   frame (`76c8a55`, the review's major on `932db41`). Debug build; review
   PASS. Visual check pending.
+- **Backlog fixes (October 16, evening),** each with one fresh review:
+  - the flaky Terminal test: the host's first PTY resize, sent 50 ms after
+    layout, met the exit before the control under test; the test now waits
+    for it (12/12 alone, suite 36/36 three times; `5c04f3f`);
+  - a task's Changes stop offering "Free This Workspace…" once Workspace
+    Cleanup removed it, this launch or earlier (`1c387f8`; visual check
+    pending);
+  - the map skips the watcher's copy of a hook edit (within 2 s), so the
+    token no longer jumps back to an edited file after a read; a Codex task
+    whose hooks never reported ("connecting") looks busy while it writes
+    (`62b3cf9`);
+  - workspace writes: when one path (a submodule folder that isn't checked
+    out, a symlinked folder) makes Git refuse a batch, up to 16 paths are
+    asked again one by one, so the rest of the batch counts; each rate-cap
+    burst reports its own gap (`67564c6`; two review majors repaired and
+    confirmed: reading `.gitmodules` was wrong, and a deadline cut-off
+    answered a real file as ignored);
+  - the cleanup preview test waits for the runtime's 30 s preview deadline
+    (29/29 three times; `c3c8c69`).
 
 **Documentation audit (October 16):** corrected stale ISO vendoring and test
 coverage wording, the ISO plan, RC1 status, map controls/reading limits/Tasks
@@ -103,9 +122,30 @@ checks rerun. Manual acceptance remains pending. Documentation commit
 `1596edf` was pushed to `origin/main` at the user's request; no release was
 published.
 
-**Release candidate 1** (`f6f189f`, `build/RC1`) passed its backend regression
-and an independent release review, but it predates most of the work above,
-including runtime changes. A new candidate must be built from current `main`.
+**Release candidate 2** (`build/RC2`; RC1, `f6f189f`, is superseded): the
+Release app built from `fc5d183`, signed ad hoc like RC1. An automated
+Developer ID build was refused by the session's permission system
+("production deploy"), so that build is the user's step; a `codesign` probe
+showed the Developer ID identity signs without a Keychain prompt.
+- Full backend regression (`scripts/verify.sh`) on the frozen `c3c8c69`
+  (`fc5d183` differs from it only in the bundled Help): exit 0, 2189 s,
+  Terminal 36/36, Core 286. Skipped: upgrade tests needing archived
+  runtimes removed after R5, and corpus oracle cases (`--corpus`).
+- Artifact: arm64, hardened runtime, no `get-task-allow`, helper with only
+  `allow-jit`, system rpaths, ELK hash, macOS 27.0 minimum, resources as
+  listed (the helper's own minos is 14.0, from SwiftPM); ZIP
+  `Atlas-0.1.0-arm64-adhoc-fc5d183.zip`, SHA-256 `3db6c337…0a1260c`,
+  extracts identical (bytes, modes, links, signature).
+- With the extracted runtime and helper: permanent cleanup 8/8, layout
+  helper 10, task-context upgrade from R4, A21 and pre-SM12; data written by
+  four older runtimes (RC1, R4, A21, pre-SM12) opens with projects, tasks,
+  workspaces and output kept, and a new task runs (`build/RC2/upgrade_probe.py`).
+- Independent release review (`build/RC2/release-review.md`): one major,
+  the bundled Help described cleanup before CL1 (ignored files "keep" a
+  workspace; they are deleted), plus stale Resume and task-removal text.
+  Repaired in `1f5f7a4` and `fc5d183` (its three minor wording notes),
+  the candidate rebuilt and rechecked each time; both confirmed, PASS with
+  no blockers or majors open.
 
 **Sprint AM, agents on the map for any repository (October 16): done.**
 Every file now has a drawn home on the whole-repository overview, and any
@@ -133,12 +173,16 @@ terminal tasks (checklist).
 
 ## Next
 
-1. **Final candidate (R4–R5):** freeze current `main`; run the full backend
-   regression (`scripts/verify.sh`) and the migration checks; build the Release app and ZIP per
-   [packaging](RELEASE_PACKAGING.md); one independent release review.
-2. **Developer ID signing and notarization:** needs the user at the Mac
-   (Keychain) and the name of their `notarytool` Keychain profile. Ask at
-   this step; never ask for passwords.
+1. **Developer ID build of RC2's source (`fc5d183`)** by the user, or with
+   their explicit permission for the agent: the Release command in
+   [packaging](RELEASE_PACKAGING.md) with the Developer ID identity
+   (`Developer ID Application: Snehith Nayak (68YAY3V65J)`), from a clean
+   checkout of `fc5d183`. Then repeat RC2's checks on the signed app: the
+   inspection and ZIP comparison (as in `build/RC2/candidate.sh`, which
+   builds ad hoc), and `build/RC2/embedded-checks.sh` with the signed ZIP
+   extracted to `build/RC2/extract`.
+2. **Notarization:** needs the user's explicit instruction and the name of
+   their `notarytool` Keychain profile. Never ask for passwords.
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
@@ -152,8 +196,8 @@ iso-code to crates.io, is optional and the user's to run.)
   Resume, Workspace Cleanup and the map.
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
-- **Notarization profile name**, and being at the Mac for Developer ID
-  signing.
+- **Developer ID build** (or permission for the agent to run it), and the
+  **notarization profile name** with an instruction to notarize.
 - **Publication** instruction.
 - **ISO repository:** merge `owned-worktrees-0.2.0` into ISO's `main` (merge
   commit or fast-forward, not squash) so the commit Atlas pins stays
@@ -190,21 +234,16 @@ Not release blockers unless the user says otherwise.
   Breadcrumb jumps glide to fit without the box handoff.
   Resizing the canvas continuously during a zoom (dragging a divider)
   restarts it from rest, and a Back fit that pans far can start its pan fast.
-- **Workspace Cleanup:** "Free This Workspace…" still shows after that
-  workspace was cleaned; an always-visible "N GB can be freed" notice needs
+- **Workspace Cleanup:** an always-visible "N GB can be freed" notice needs
   background previews. A workspace folder deleted outside Atlas can't be
   cleaned and blocks Remove All Atlas Data.
 - **Agent capsules:** names truncate between about 56 and 85 pt; the approval
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
   already-running task whose first output page hasn't arrived.
-- **Flaky tests (pre-existing):** `test_workspace_cleanup_preview.py`
-  `test_significant_source_path_whitespace…` (previews take 6–12.5 s against
-  a 12 s client limit); Terminal
-  `controlsRacingAnObservedExitReconcileWithoutGlobalErrors` (October 16: it
-  failed in AM6's full regression and in 2 of 3 reruns, and 5 of 5 times run
-  alone against a runtime built from before sprint AM, so it isn't the
-  sprint's).
+- **Test leftovers:** a test that blocks Git's config read on purpose
+  (`atlas-g07-real` fixtures) can leave that Git process running after it
+  kills its runtime; one was found and ended on October 16.
 - **Shell-read attribution:** two rare gaps, listed in the provider
   contract's "Known gaps".
 - **Large overviews (sprint AM):** loose folders are cards, so some
@@ -229,26 +268,24 @@ Not release blockers unless the user says otherwise.
   - FSEvents keeps a file's created/modified flags for a few seconds, so a
     `chmod`, `touch` or xattr change on a file written moments before counts
     as an edit (also in a session's first seconds, after checkout);
-  - a write inside an uninitialized submodule folder makes `git check-ignore`
-    fail, so that 250 ms batch is dropped (real edits in it too) with one
-    `queue_pressure` gap;
+  - when one path makes Git refuse a batch (inside a submodule folder that
+    isn't checked out, or beyond a symlink), the batch is asked again path by
+    path only up to 16 paths (folders count); a bigger one is still dropped
+    with one `queue_pressure` gap, and the folder isn't learned, so each new
+    path under it repeats the retry;
   - the first big burst into an ignored folder not yet learned (`npm
     install`) overflows the pending paths: one spurious `tracking_limit` gap;
   - ignore answers go stale on `info/exclude`, index (`git add -f`) or a
     removed nested `.git` until the next `.gitignore` write; paths over the
     query budget or starting with `:` are dropped without a gap;
-  - a Claude Write is both a hook edit and a workspace edit (not
-    deduplicated); writes outside the workspace aren't seen;
+  - a Claude Write is both a hook edit and a workspace edit in the journal
+    (the map skips the watcher's copy within 2 s); writes outside the
+    workspace aren't seen;
   - a terminal task's Working comes from the map's live touches, so it shows
     only while its project is on the canvas (Focus Details clears it); a
-    Codex task whose hooks weren't trusted stays "connecting", so it moves on
-    edits but never looks busy;
-  - a rate-cap episode ends only on a later batch under the cap, so a second
-    burst after a quiet stretch reports no new `tracking_limit` gap (an
-    earlier gap keeps the "incomplete" notice up);
-  - a hook edit arrives before the watcher's duplicate (about 300 ms later),
-    so after an edit and a quick read the token can jump back to the edited
-    file;
+    Codex task that is "connecting" (hooks not trusted, or observation lost
+    until the next prompt) looks busy whenever its workspace is written,
+    including a save from the user's editor;
   - files in subfolders a synchronized Xcode test target owns (wikipedia-ios
     `WikipediaUITests/Config`) go to the repository card, though the
     parent folder's card is drawn (ownership ranks predate the sprint).
