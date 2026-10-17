@@ -56,8 +56,8 @@ npm, nvm, Volta and bun folders.
 - **Stop Task…** (in the task's actions menu) ends the agent; its workspace
   and changes are kept. For Claude Code and Codex, task actions → **Resume
   Agent** starts the agent again in that workspace with its conversation (for
-  Codex, its newest conversation there). A task that stopped when Atlas
-  closed shows **Resume**.
+  Codex, its newest conversation there). A task that can be resumed, such
+  as one that stopped when Atlas closed, also shows **Resume**.
 - **What Atlas shows about an agent:**
   - Claude Code: what it reads, edits and asks.
   - Codex: its tools and when it needs you, through Codex hooks. The first
@@ -108,13 +108,16 @@ After a merge, the task's Changes tab offers **Free This Workspace…**, which
 opens the same window.
 - **What is deleted:** all of the workspace's files, **including files Git
   ignores**, such as build output, `node_modules` and local settings like
-  `.env.local` (the largest are listed with their sizes first), then the
-  task's Git registration and, when its work is merged and nothing else has
-  it checked out, its `atlas/…` branch. **There is no recovery copy.** Move
-  any ignored file you want to keep out of the workspace first.
+  `.env.local` (the largest are listed with their sizes first), Finder's
+  `.DS_Store` files, Claude Code's `.claude/settings.local.json`, empty
+  folders, and Git repositories that package managers cloned inside
+  `node_modules` or `.build`. Then it removes the task's Git registration
+  and, when its work is merged and nothing else has it checked out, its
+  `atlas/…` branch. **There is no recovery copy.** Move any ignored file you
+  want to keep out of the workspace first.
 - **What keeps a workspace:** uncommitted, staged or untracked (not ignored)
   files, unmerged commits, tracked symbolic links, and another Git
-  repository inside an ignored folder. The reason is shown.
+  repository inside any other ignored folder. The reason is shown.
 - **Before you confirm:** close any editors or terminals using those
   workspaces; the confirmation asks you to tick that they are closed.
 - **What stays:** your source repositories, other branches and the task
