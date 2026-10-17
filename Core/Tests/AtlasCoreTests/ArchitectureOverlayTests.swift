@@ -296,3 +296,25 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
         "source": .string("workspace_watch"), "kind": .string("edit"), "value": .string("write"), "file_id": .string(file)]).decode(ActivityObservation.self)
     #expect(ArchitectureOverlaySession.observedFiles([foreign], of: task).touches.isEmpty)
 }
+
+@Test func aWatcherEchoOfAHookEditNeverPullsTheAgentBack() throws {
+    let task = try JSONValue.object(["id": .string("s1"), "project_id": .string("p"), "title": .string("Claude"), "provider": .string("Claude Code"),
+        "integration": .string("claude_hooks"), "program": .string("/bin/claude"), "args": .array([]), "workspace": .string("/fixture"),
+        "branch": .string("atlas/s1"), "state": .string("running"), "created_at": .number(1), "attention": .bool(false)]).decode(SessionRecord.self)
+    func event(_ seq: Int, _ at: Int64, _ source: String, _ kind: String, _ file: String) throws -> ActivityObservation {
+        try JSONValue.object(["seq": .number(Double(seq)), "session_id": .string("s1"), "project_id": .string("p"), "at": .number(Double(at)),
+            "source": .string(source), "kind": .string(kind), "value": .string(source == "workspace_watch" ? "write" : "Write"),
+            "file_id": .string(Data(file.utf8).base64EncodedString())]).decode(ActivityObservation.self)
+    }
+    // Edit a.swift, read b.swift; the watcher reports a.swift 300 ms after the edit.
+    let echoed = ArchitectureOverlaySession.observedFiles([
+        try event(1, 1_000, "claude_hooks", "edit", "a.swift"), try event(2, 1_100, "claude_hooks", "read", "b.swift"),
+        try event(3, 1_300, "workspace_watch", "edit", "a.swift"), try event(4, 1_300, "workspace_watch", "edit", "c.swift")], of: task)
+    #expect(echoed.edited == [raw("a.swift"), raw("c.swift")], "the echo isn't a second edit; another file's write counts")
+    #expect(echoed.touches.map(\.path) == [raw("a.swift"), raw("b.swift"), raw("c.swift")])
+    // Later than the window, a write of the same file is a new edit (a formatter, a script).
+    let later = ArchitectureOverlaySession.observedFiles([
+        try event(1, 1_000, "claude_hooks", "edit", "a.swift"),
+        try event(2, 1_000 + ArchitectureOverlaySession.hookEchoWindow + 1, "workspace_watch", "edit", "a.swift")], of: task)
+    #expect(later.touches.count == 2 && later.edited.count == 2)
+}

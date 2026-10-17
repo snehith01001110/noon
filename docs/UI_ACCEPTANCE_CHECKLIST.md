@@ -254,7 +254,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     say "Edits are observed from the workspace; reads need hooks";
   - in a Claude Code task, ask for an edit made with `sed -i`: its token moves
     to the file's card. A Codex task in terminal mode (hooks not trusted)
-    moves on edits too;
+    moves on edits too and shows Working while it writes;
   - the Tasks list shows each agent's last activity and files changed, with
     Locate on hover;
   - rename an agent in the task header, then quit and reopen Atlas: the name

@@ -17,8 +17,8 @@ checks do not establish that a paid task succeeds with a user's account.
   Gemini CLI, OpenCode, custom commands): edits and Git state; the task looks
   busy (Working, a glowing token) while a write is under five seconds old and
   its project is on the map. No reads, approvals or finished turns. A Codex
-  task whose hooks weren't trusted stays "Waiting for Codex status": it moves
-  on edits but never looks busy.
+  task whose hooks weren't trusted stays "Waiting for Codex status" and
+  counts as this tier: it moves on edits and looks busy while it writes.
 - **Tier C, manual:** observation unavailable (the watcher couldn't start); process
   status only.
 

@@ -90,16 +90,22 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
     /// A session's observed files (AM5): reads, searches and edits that name a file, from
     /// any source that observes them: hooks, and the workspace watcher's writes
     /// (`workspace_watch/edit`), so a terminal task's edits move its agent too. Other
-    /// sessions' and invalid records are ignored.
+    /// sessions' and invalid records are ignored. A watcher write of a file a hook
+    /// reported edited within `hookEchoWindow` is that edit seen again (it arrives about
+    /// 300 ms later) and is skipped, so it can't pull the agent back from a later read.
     public static func observedFiles(_ events: [ActivityObservation], of session: SessionRecord)
         -> (read: [[UInt8]], edited: [[UInt8]], touches: [ArchitectureTouch]) {
         var read: [[UInt8]] = [], edited: [[UInt8]] = [], touches: [ArchitectureTouch] = []
+        var hookEdits: [[UInt8]: Int64] = [:]
         for event in events where event.belongs(to: session) {
             guard let id = event.fileID, let path = path(fileID: id) else { continue }
             let kind: ArchitectureTouchKind
             switch event.kind {
             case "read": kind = .read; read.append(path)
-            case "edit": kind = .edit; edited.append(path)
+            case "edit" where event.source == "workspace_watch":
+                if let hooked = hookEdits[path], event.at - hooked <= hookEchoWindow { continue }
+                kind = .edit; edited.append(path)
+            case "edit": kind = .edit; edited.append(path); hookEdits[path] = event.at
             case "search": kind = .search
             default: continue
             }
@@ -107,6 +113,9 @@ public struct ArchitectureOverlaySession: Equatable, Sendable {
         }
         return (read, edited, touches)
     }
+
+    /// How long after a hook edit the watcher's write of the same file is its echo (ms).
+    public static let hookEchoWindow: Int64 = 2_000
 
     /// The legacy area key of a requested area ID (`<kind>:<project>:<suffix>`).
     public static func areaKey(_ areaID: String, projectID: String) -> String? {
