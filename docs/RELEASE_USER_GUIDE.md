@@ -228,7 +228,12 @@ pre-merge-commit and commit-msg.
 During the initial friends rollout, report problems directly to the person who
 gave you the Atlas download. Include Atlas/macOS/provider versions, the action
 you took, the observed result and a small reproduction in a disposable project.
-Share only relevant excerpts of terminal output; inspect them for sensitive
-information before sharing. Describe UI click/trackpad/layout problems so they
+Attach Atlas's log (Help → Reveal Logs shows `runtime.log` and the previous
+`runtime.log.1` in Finder; it records task starts, ends and failures, never
+instructions or terminal output) and, if Atlas quit unexpectedly, the newest
+crash report named `Atlas…` or `atlas-runtime…` from
+`~/Library/Logs/DiagnosticReports`. Share only relevant excerpts of terminal
+output; inspect them, the log and crash reports for sensitive information
+such as file paths before sharing. Describe UI click/trackpad/layout problems so they
 can be reproduced manually. A public support contact/link must accompany the
 download before broader publication; no address has been invented here.

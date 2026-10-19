@@ -1,6 +1,6 @@
 # Local runtime protocol v1
 
-Launch `atlas-runtime serve --data-dir /absolute/private/directory`. Only one owner may serve a directory. One JSON object per line, UTF-8, maximum request frame 64 KiB including newline. Stdout contains responses only; diagnostics go to stderr. This is Atlas's versioned RPC format, not a JSON-RPC 2.0 endpoint.
+Launch `atlas-runtime serve --data-dir /absolute/private/directory`. Only one owner may serve a directory. One JSON object per line, UTF-8, maximum request frame 64 KiB including newline. Stdout contains responses only; diagnostics go to stderr, one line each (the runtime starting to serve; a task's start, resume, exit or stop, error, failure and lost supervisor, by task ID and provider, never instructions or output; merge and analysis failures). The app appends them, stamped, to `<data>/Logs/runtime.log` (under 4 MiB, one previous copy `runtime.log.1`). This is Atlas's versioned RPC format, not a JSON-RPC 2.0 endpoint.
 
 ```json
 {"version":1,"id":"request-uuid","method":"hello","params":{}}
