@@ -171,6 +171,11 @@ changes for acceptance: the repository card and loose-folder cards, a
 package beside loose folders opening on its overview (tigermonkey), busy
 terminal tasks (checklist).
 
+**Release review (October 18):** a code review of the app for its first
+users (install, first task, a long prompt, a problem report, an upgrade,
+removal) found the gaps ticketed under **Release gaps** below. No code
+changed.
+
 ## Next
 
 1. **Developer ID build of RC2's source (`fc5d183`)** by the user, or with
@@ -186,14 +191,112 @@ terminal tasks (checklist).
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
-Independent work while waiting: the follow-ups below. (IS4, publishing
-iso-code to crates.io, is optional and the user's to run.)
+Independent work while waiting: the **Release gaps** tickets below, in
+order (RG2–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
+publishing iso-code to crates.io, is optional and the user's to run.) A
+release gap fixed after `fc5d183` means a new candidate and a rerun of
+RC2's checks.
+
+## Release gaps (October 18 review)
+
+Each is one ticket: define the result and checks, implement on a task
+branch, run the checks and a Debug build, get one fresh review, fast-forward
+`main`, update Play, then remove the ticket here. RG4 is documentation
+only (link check and `git diff --check`, no review or build, except for
+its one-line project change).
+
+- **RG1 — Agents get the user's shell environment (decision pending).**
+  The runtime inherits the app's Finder environment plus a fixed PATH
+  (`Core/Sources/AtlasCore/RuntimeClient.swift:93`, `RuntimeEnvironment.path`
+  in `AgentLaunch.swift`), and a session adds only `TERM` and
+  `ATLAS_SESSION_ID` (`Runtime/src/supervisor.rs:356`). Nothing from
+  `.zshrc`/`.zprofile` reaches an agent: no `ANTHROPIC_API_KEY` or
+  `OPENAI_API_KEY`, proxies, `NODE_EXTRA_CA_CERTS` or `LANG`, and no PATH
+  entries from pnpm, fnm, mise/asdf, pyenv, rbenv, `/usr/local/go/bin`,
+  conda or SDKMAN, so an agent's `pnpm test` says "command not found" and
+  it flails. Recommended result: at runtime start, resolve the login shell's
+  environment once (`$SHELL -l -c 'env -0'` under a 5 s deadline, as VS
+  Code does), fall back to today's PATH when that fails, and give sessions
+  that environment; Atlas's own variables and the hook variables still win.
+  Checks: a runtime test with a private HOME whose profile exports a
+  variable and a PATH folder sees both in a session started from a minimal
+  environment; a profile that hangs or exits non-zero falls back within the
+  deadline; `tools.check` finds an agent that is only on the profile's
+  PATH; Debug build. Help "What you need" then says agents run with your
+  login shell's environment.
+- **RG2 — Long instructions.** The composer's text is the task title
+  (`Atlas/Views/ContentView.swift:537`), which the runtime refuses over
+  4,096 bytes (`Runtime/src/server.rs:356`, `:742`) with "task title must be
+  nonempty and at most 4096 bytes"; the composer has no guard, so a pasted
+  brief or error log fails with that wording. Result: instructions up to
+  32 KiB (the request frame is 64 KiB, `RuntimeClient.swift:196`; the
+  effective prompt with its task context must still fit the frame and
+  `claude`'s argument); the Tasks row and inspector title show the first
+  line; past the limit the composer shows a plain message and keeps the
+  text. Checks: runtime test at the new bound and one byte over; Core test
+  for the composer rule and the first-line title; Debug build.
+- **RG3 — A log file and Reveal Logs.** The runtime writes nine
+  `eprintln!` lines in all, the app keeps only their last 8 KiB in memory
+  (`RuntimeClient.swift:129`) and logs nothing itself, so a problem report
+  has one alert's Copy Details and nothing else. Result: the app appends
+  the runtime's stderr to `<data>/Logs/runtime.log` as it reads it (under
+  4 MiB, one rotated copy); the runtime logs one line each for a session's
+  start, exit and launch failure, an analysis worker failure and a lost
+  supervisor; Help → Reveal Logs opens the folder in Finder; Help's
+  "Reporting a problem" names the file and macOS's crash reports
+  (`~/Library/Logs/DiagnosticReports`). Checks: Core test for the bounded
+  writer and its rotation; runtime test that a failing launch writes its
+  line; Debug build; Help link check.
+- **RG4 — Help: what a workspace is, Git LFS, updates, copyright.** Help
+  never says that a task's workspace is a fresh checkout of the project's
+  current commit: uncommitted edits aren't there, nor ignored files
+  (`.env`, `node_modules`, `.venv`, build output); the agent installs what it
+  needs; every workspace takes space until freed (ISO's setup hooks are
+  compiled out, [ISO](ISO.md)). Add that to "Getting started" and the
+  Tasks welcome text; add the Git filter limit (RG5) under "Reviewing and
+  merging"; say how updates arrive (the person who gave you Atlas sends a
+  new version; replace the app as under Upgrading); give About a copyright
+  (`INFOPLIST_KEY_NSHumanReadableCopyright` in `atlas.xcodeproj`, now
+  empty). Same facts in [the user guide](RELEASE_USER_GUIDE.md). Checks:
+  link check and `git diff --check`; the project change needs a Debug
+  build.
+- **RG5 — Repositories with a Git filter say so.** When any tracked file
+  uses a clean/process filter (Git LFS), the Changes status is withheld
+  (`Runtime/src/git_activity.rs:217`), the merge check and Merge are
+  unavailable (`Runtime/src/integration.rs:126`, `:156`; `merge.rs:907`)
+  and cleanup keeps the workspace, with no explanation in Changes. Result:
+  the Changes tab shows one sentence instead of an error ("This repository
+  uses a Git filter such as Git LFS, so Atlas can't show its changes or
+  merge here. Review and merge with your own Git tools.") and the task row
+  doesn't look broken. Checks: a runtime fixture with `filter.lfs.required`
+  and one tracked path using it reports a `content_filter` reason; a Core
+  test maps it to the sentence; Debug build.
+- **RG6 — Workspaces out of Time Machine.** Nothing sets
+  `isExcludedFromBackupKey`, so backups copy every checkout (this Mac's
+  data folder is 15 GB). Result: when the app configures its data folder
+  it marks `workspaces`, `architecture-v1`, `architecture-geometry-v1` and
+  `graph-cache-v1` excluded (`URLResourceValues.isExcludedFromBackup`);
+  Help "Your data and privacy" says so. Checks: a Core test reads the
+  resource value back on a private data folder; `tmutil isexcluded` on the
+  Debug app's folder; Debug build.
 
 ## Waiting on the user
 
+- **The first real task with each provider.** No authenticated Claude Code
+  or Codex task has ever run through Atlas; all provider evidence is from
+  fixtures and a stand-in model. Run one of each in a disposable repository
+  and report: whether Claude Code asks "Do you trust the files in this
+  folder?" in the new workspace and what Atlas shows meanwhile (Needs input
+  or only Starting…); Codex's "Hooks need review" prompt; approvals, Stop,
+  Resume, Changes and Merge. Each finding becomes a ticket.
+- **RG1 decision:** give agents the login shell's environment (recommended,
+  see Release gaps), or keep the fixed PATH and document it.
 - **UI acceptance:** everything in the [checklist](UI_ACCEPTANCE_CHECKLIST.md),
-  including real Claude Code and Codex tasks, several agents typing at once,
-  Resume, Workspace Cleanup and the map.
+  including several agents typing at once, Resume, Workspace Cleanup and
+  the map.
+- **Clean-Mac install check** of the notarized ZIP: Gatekeeper, no Command
+  Line Tools (Install Command Line Tools and Rescan), no agents installed,
+  then add a project and run a task.
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
 - **Developer ID build** (or permission for the agent to run it), and the
@@ -214,6 +317,14 @@ iso-code to crates.io, is optional and the user's to run.)
 
 Not release blockers unless the user says otherwise.
 
+- **Repositories with a Git filter (Git LFS):** no Changes status, merge
+  check, Merge or cleanup for them; RG5 adds the explanation, support is
+  deferred.
+- **Agent environment:** until RG1, agents run without the login shell's
+  environment and with the fixed PATH in `RuntimeEnvironment.path`.
+- **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
+  the window needs 1120 × 720 pt, more than a display set to "Larger
+  Text" offers.
 - **Codex background subagents** don't keep a task Working: its Stop event
   lists no background work. Using SubagentStart/SubagentStop changes Atlas's
   hook definitions (one more trust prompt) and needs checks of real payloads.
