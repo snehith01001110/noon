@@ -320,7 +320,8 @@ pub fn record(
         return Ok(answer(false));
     }
     let bytes = serde_json::to_string(&annotation)?;
-    if bytes.len() > 64 * 1024 {
+    // It copies the session record.
+    if bytes.len() > crate::database::EMBEDDED_RECORD_LIMIT {
         bail!("Incomplete annotation exceeds its limit; retained");
     }
     let validate = || -> Result<()> {

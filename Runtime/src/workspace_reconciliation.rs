@@ -26,6 +26,10 @@ use std::{
 };
 
 const LIMIT: i64 = 64 * 1024;
+/// `text` reads any workspace record, including a cleanup journal or an
+/// incomplete annotation that copies the session record; their writers keep
+/// their own bounds.
+const READ_LIMIT: i64 = crate::database::EMBEDDED_RECORD_LIMIT as i64;
 
 /// Runtime-lifetime file descriptors pin the current SQLite/WAL/SHM inodes.
 /// This is an admission token, not persisted migration identity. Never recapture
@@ -186,14 +190,14 @@ pub(crate) fn text(conn: &Connection, key: &str) -> Result<Option<String>> {
     let record: Option<(i64, Option<String>)> = conn
         .query_row(
             "SELECT length(CAST(value AS BLOB)),CASE WHEN length(CAST(value AS BLOB))<=?2 THEN value END FROM metadata WHERE key=?1",
-            params![key, LIMIT],
+            params![key, READ_LIMIT],
             |r| Ok((r.get(0)?, r.get(1)?)),
         )
         .optional()?;
     let Some((length, value)) = record else {
         return Ok(None);
     };
-    if !(0..=LIMIT).contains(&length) {
+    if !(0..=READ_LIMIT).contains(&length) {
         bail!("Reconciliation record exceeds its limit; existing bytes retained");
     }
     Ok(Some(value.context(
@@ -203,11 +207,11 @@ pub(crate) fn text(conn: &Connection, key: &str) -> Result<Option<String>> {
 
 pub(crate) fn session(conn: &Connection, expected: &Session) -> Result<(Session, Value)> {
     let (project, length, data): (String, i64, Option<String>) = conn.query_row(
-        "SELECT project_id,length(CAST(data AS BLOB)),CASE WHEN length(CAST(data AS BLOB))<=131072 THEN data END FROM sessions WHERE id=?1",
-        [&expected.id],
+        "SELECT project_id,length(CAST(data AS BLOB)),CASE WHEN length(CAST(data AS BLOB))<=?2 THEN data END FROM sessions WHERE id=?1",
+        params![&expected.id, crate::database::SESSION_RECORD_LIMIT as i64],
         |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
     )?;
-    if !(0..=128 * 1024).contains(&length) {
+    if !(0..=crate::database::SESSION_RECORD_LIMIT as i64).contains(&length) {
         bail!("Retained session exceeds its limit");
     }
     let data = data.context("Retained session is unavailable")?;

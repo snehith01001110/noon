@@ -178,7 +178,7 @@ class WorkspaceIncompleteTests(unittest.TestCase):
 
     def test_corrupt_future_oversized_and_unknown_annotation_is_never_rewritten(self):
         session=self.partial();key='workspace_incomplete:'+session['id']
-        for text in ('broken','null','x'*65537,'{"version":99}',json.dumps({'version':1,'unsupported':True})):
+        for text in ('broken','null','x'*(1088*1024+1),'{"version":99}',json.dumps({'version':1,'unsupported':True})):
             self.sql('INSERT INTO metadata(key,value) VALUES(?,?)',(key,text));self.refusal(session)
             self.sql('DELETE FROM metadata WHERE key=?',(key,))
 

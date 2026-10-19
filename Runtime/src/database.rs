@@ -51,6 +51,17 @@ pub struct Session {
 fn is_zero(value: &u32) -> bool {
     *value == 0
 }
+/// The largest stored session record any reader accepts. A launch request
+/// fits a 64 KiB frame, so a new record (its instructions, the effective
+/// prompt that repeats them with the requested scope and systems, and those
+/// objects) stays under about 200 KiB; `session.start` refuses one over
+/// `SESSION_START_LIMIT`, leaving room for later errors.
+pub const SESSION_RECORD_LIMIT: usize = 512 * 1024;
+pub const SESSION_START_LIMIT: usize = 256 * 1024;
+/// The largest record that copies a session record: a cleanup journal holds
+/// it as an escaped string (at most twice as long), an incomplete annotation
+/// as a value, each with at most 64 KiB of identities beside it.
+pub const EMBEDDED_RECORD_LIMIT: usize = 2 * SESSION_RECORD_LIMIT + 64 * 1024;
 /// How much of a task's instructions the snapshot carries; it is read every
 /// second, and instructions reach 32 KiB (RG2). The session record keeps them
 /// whole.

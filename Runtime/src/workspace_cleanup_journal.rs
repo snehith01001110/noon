@@ -41,7 +41,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-const RECORD_LIMIT: usize = 64 * 1024;
+/// A journal copies the session record (`raw_session`).
+const RECORD_LIMIT: usize = crate::database::EMBEDDED_RECORD_LIMIT;
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -568,9 +569,9 @@ fn open_mode(
 
 fn raw_session(conn: &Connection, expected: &Session) -> Result<String> {
     let (project, size, raw): (String, i64, Option<String>) = conn.query_row(
-        "SELECT project_id,length(CAST(data AS BLOB)),CASE WHEN length(CAST(data AS BLOB))<=131072 THEN data END FROM sessions WHERE id=?1",
-        [&expected.id], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
-    if !(0..=131072).contains(&size) {
+        "SELECT project_id,length(CAST(data AS BLOB)),CASE WHEN length(CAST(data AS BLOB))<=?2 THEN data END FROM sessions WHERE id=?1",
+        rusqlite::params![&expected.id, crate::database::SESSION_RECORD_LIMIT as i64], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+    if !(0..=crate::database::SESSION_RECORD_LIMIT as i64).contains(&size) {
         bail!("Original session exceeds its bound; retained");
     }
     let raw = raw.context("Original session is missing")?;

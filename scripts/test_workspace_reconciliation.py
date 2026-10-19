@@ -393,7 +393,7 @@ class WorkspaceReconciliationTests(unittest.TestCase):
             key='workspace_reconciliation:'+session['id']
             if change=='missing':self.sql('DELETE FROM metadata WHERE key=?',(key,))
             else:
-                value=('broken' if change=='corrupt' else 'x'*65537 if change=='oversized'
+                value=('broken' if change=='corrupt' else 'x'*(1088*1024+1) if change=='oversized'
                        else json.dumps(dict(journal,version=99)) if change=='future'
                        else json.dumps(dict(journal,session_id=str(uuid.uuid4()))) if change=='conflict'
                        else json.dumps(dict(journal,unsupported=True)) if change=='unknown'

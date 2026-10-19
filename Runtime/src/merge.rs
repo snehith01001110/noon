@@ -1709,10 +1709,16 @@ fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Out
 }
 
 /// The merge commit's name for a task: the first line of its instructions
-/// with text, without control characters, at most 120 characters.
+/// with text, without control characters, at most 120 characters. Lines end
+/// where the app's name for the task ends them (Swift's `isNewline`).
 fn commit_subject(instructions: &str) -> String {
     let line = instructions
-        .lines()
+        .split(|c| {
+            matches!(
+                c,
+                '\n' | '\r' | '\u{0B}' | '\u{0C}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+            )
+        })
         .find(|line| !line.trim().is_empty())
         .unwrap_or_default();
     let subject: String = line
@@ -1735,6 +1741,8 @@ mod tests {
             "Fix the login bug"
         );
         assert_eq!(commit_subject("a\tb\r\nc"), "a b");
+        assert_eq!(commit_subject("one\rtwo"), "one");
+        assert_eq!(commit_subject("\u{2028}one\u{2029}two"), "one");
         assert_eq!(commit_subject(&"é".repeat(200)), "é".repeat(120));
     }
 

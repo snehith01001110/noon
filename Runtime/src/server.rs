@@ -833,6 +833,9 @@ impl Server {
             effective_prompt,
             resumes: 0,
         };
+        if serde_json::to_vec(&session)?.len() > crate::database::SESSION_START_LIMIT {
+            bail!("These task instructions are too large to store; shorten them");
+        }
         // Durable intent precedes any filesystem or process side effect.
         self.db.save_session(&session)?;
         match self.prepare(&session, &identity) {
