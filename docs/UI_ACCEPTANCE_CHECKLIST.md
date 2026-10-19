@@ -21,9 +21,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - the welcome shows three steps;
   - Rescan works;
   - Add Project… is enabled once connected.
-- [ ] **The app icon** in the Dock and Finder; **About Atlas**.
-- [ ] **Help menu:** Atlas Help, What the Map Understands and Third-Party
-  Notices each open.
+- [ ] **The app icon** in the Dock and Finder; **About Atlas** shows
+  "Copyright © 2026 Snehith Nayak. All rights reserved."
+- [ ] **Help menu:** Atlas Help, What the Map Understands, Reveal Logs and
+  Third-Party Notices each open.
+- [ ] **Tasks welcome:** with a project and no tasks, the text says a task's
+  workspace is a fresh checkout without uncommitted edits or ignored files,
+  and fits the sidebar at its default and narrowest widths.
 
 ## Agents and starting tasks
 

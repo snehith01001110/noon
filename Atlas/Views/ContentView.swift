@@ -667,7 +667,7 @@ private struct TaskListWelcome: View {
             Image(systemName: "sparkles").font(.system(size: 20, weight: .light)).foregroundStyle(AtlasTheme.accent)
             Text("Your agents work here").font(.system(size: 13, weight: .semibold))
             if hasProjects {
-                Text("Each task runs in its own workspace. Describe one below, or start from an idea:")
+                Text("Each task runs in its own workspace: a fresh checkout of the project’s last commit, without uncommitted edits or ignored files like .env. Describe one below, or start from an idea:")
                     .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
                 VStack(alignment: .leading, spacing: 6) {
                     ForEach(Self.suggestions, id: \.self) { suggestion in

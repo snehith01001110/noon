@@ -41,9 +41,16 @@ npm, nvm, Volta and bun folders.
    can also pick systems from the map as context for the agent. Instructions
    can be up to 32 KB, enough for a pasted brief or error log; the task is
    named by their first line.
-3. **Work with the agent:** each task gets its own workspace (a Git worktree
-   on its own branch). Answer the agent's questions and approvals in its
+3. **Work with the agent:** answer its questions and approvals in its
    terminal.
+
+**What a task's workspace holds:** each task works in its own workspace, a
+fresh checkout of your project's current commit on its own branch (a Git
+worktree). Edits you haven't committed aren't in it, and neither are files
+Git ignores, such as `.env`, `node_modules`, `.venv` or build output, so the
+agent installs or creates what it needs there. Commit what the agent should
+start from before you start the task. Each workspace takes disk space until
+you free it in Workspace Cleanup.
 
 ## Working with tasks
 
@@ -87,6 +94,12 @@ npm, nvm, Volta and bun folders.
    in its workspace: task actions → Open Workspace.
 4. Click **Merge…**, review, and confirm. Atlas creates a merge commit on
    your project's branch. Nothing is pushed.
+
+**Git LFS and other Git filters:** when your repository's tracked files use a
+Git filter (Git LFS sets one up), Atlas can't show a task's changes or merge
+it, and Workspace Cleanup keeps its workspace. Review and merge that work
+with your own Git tools, in the task's workspace (task actions → Open
+Workspace).
 
 ## Removing tasks and projects
 
@@ -183,8 +196,10 @@ and what it says when a map is partial.
 
 ## Upgrading
 
-Finish or stop your tasks and quit Atlas, then replace the app. Your data and
-repositories stay where they are.
+Atlas doesn't update itself. When there's a new version, the person who
+gave you Atlas sends it. Finish or stop your tasks and quit Atlas, then
+replace the app with the new one. Your data and repositories stay where they
+are.
 
 ## Reporting a problem
 

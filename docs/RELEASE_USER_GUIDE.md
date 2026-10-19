@@ -117,7 +117,8 @@ Atlas works with the latest Claude Code and Codex as you update them.
 To start, add a Git repository with an initial commit, create a task, and
 answer approvals or questions in its terminal.
 
-For an upgrade, finish or explicitly stop tasks and quit the old app before
+Atlas doesn't update itself: the person who gave you Atlas sends each new
+version. For an upgrade, finish or explicitly stop tasks and quit the old app before
 replacing the application bundle. Keep its Application Support data and original
 project repositories; replacing the app is not a data reset. Install/upgrade
 retention must still be accepted by the user on the final candidate.
@@ -134,7 +135,13 @@ longer follow. A finished response does not establish
 that tests passed. Map connections represent bounded static source evidence.
 
 Every task works in its own copy of its project (a Git worktree) under Atlas's
-application data. Removing a task hides it while keeping its history; if its
+application data: a fresh checkout of the project's current commit on its own
+branch. Uncommitted edits and files Git ignores (`.env`, `node_modules`,
+`.venv`, build output) aren't in it, so the agent installs or creates what it
+needs; each workspace takes disk space until Workspace Cleanup frees it.
+In a repository whose tracked files use a Git filter (Git LFS sets one up),
+Atlas can't show a task's changes or merge it and cleanup keeps its
+workspace; review and merge that work with your own Git tools. Removing a task hides it while keeping its history; if its
 work is merged, Atlas offers to delete its workspace too. Removing a project
 offers the same for its finished, merged tasks. Projects with only inactive
 tasks can be removed without deleting their source.
