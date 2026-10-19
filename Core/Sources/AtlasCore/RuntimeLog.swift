@@ -1,0 +1,93 @@
+import Foundation
+import Darwin
+
+/// The task service's diagnostics on disk (RG3): `<data>/Logs/runtime.log`,
+/// each line stamped with the time it arrived, kept under `limit` bytes with
+/// one previous copy, `runtime.log.1`. It never creates the data folder, so a
+/// late line after Remove All Atlas Data can't bring it back, and a write that
+/// fails is dropped: the log never affects the connection. Not thread-safe;
+/// `RuntimeClient` uses it on its own queue.
+public final class RuntimeLogFile {
+    public static let defaultLimit = 4 * 1024 * 1024
+    /// A line longer than this is written in pieces, so memory stays bounded.
+    static let longestLine = 16 * 1024
+
+    public let dataDirectory: URL
+    public let limit: Int
+    public var directory: URL { Self.directory(dataDirectory: dataDirectory) }
+    public var url: URL { directory.appendingPathComponent("runtime.log") }
+    public var previousURL: URL { directory.appendingPathComponent("runtime.log.1") }
+    private var descriptor: Int32 = -1
+    private var size = 0
+    private var partial = Data()
+    private let clock: () -> Date
+
+    public static func directory(dataDirectory: URL) -> URL {
+        dataDirectory.appendingPathComponent("Logs", isDirectory: true)
+    }
+
+    public init(dataDirectory: URL, limit: Int = RuntimeLogFile.defaultLimit, clock: @escaping () -> Date = Date.init) {
+        self.dataDirectory = dataDirectory; self.limit = max(limit, 1024); self.clock = clock
+    }
+    deinit { if descriptor >= 0 { Darwin.close(descriptor) } }
+
+    /// Atlas's own line, such as which version started the task service.
+    public func note(_ text: String) { write(line: Data(("Atlas: " + text).utf8)) }
+
+    /// Bytes from the task service's standard error; a line is written once its
+    /// newline arrives.
+    public func append(_ data: Data) {
+        partial.append(data)
+        while let newline = partial.firstIndex(of: 10) {
+            write(line: Data(partial[partial.startIndex..<newline]))
+            partial.removeSubrange(partial.startIndex...newline)
+        }
+        while partial.count >= Self.longestLine {
+            write(line: Data(partial.prefix(Self.longestLine)))
+            partial.removeFirst(Self.longestLine)
+        }
+    }
+
+    /// Writes what is left of an unfinished line (the task service ended).
+    public func finish() {
+        if !partial.isEmpty { write(line: partial); partial.removeAll() }
+    }
+
+    private let stamp: ISO8601DateFormatter = {
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        formatter.timeZone = .current
+        return formatter
+    }()
+
+    private func write(line: Data) {
+        var entry = Data((stamp.string(from: clock()) + " ").utf8)
+        entry.append(line); entry.append(10)
+        guard open() else { return }
+        if size > 0, size + entry.count > limit { rotate(); guard open() else { return } }
+        let written = entry.withUnsafeBytes { Darwin.write(descriptor, $0.baseAddress, $0.count) }
+        if written > 0 { size += written }
+        if written != entry.count { Darwin.close(descriptor); descriptor = -1 }
+    }
+
+    /// Opens (or reopens) the log inside an existing data folder, creating only
+    /// `Logs` (0700) and the file (0600); never follows a symbolic link.
+    private func open() -> Bool {
+        if descriptor >= 0 { return true }
+        var isDirectory: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: dataDirectory.path, isDirectory: &isDirectory), isDirectory.boolValue else { return false }
+        if mkdir(directory.path, 0o700) != 0 && errno != EEXIST { return false }
+        let fd = Darwin.open(url.path, O_WRONLY | O_APPEND | O_CREAT | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return false }
+        var info = stat()
+        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG else { Darwin.close(fd); return false }
+        descriptor = fd; size = Int(info.st_size)
+        return true
+    }
+
+    /// The current log becomes the previous copy; the one before is deleted.
+    private func rotate() {
+        Darwin.close(descriptor); descriptor = -1
+        _ = Darwin.rename(url.path, previousURL.path)
+    }
+}

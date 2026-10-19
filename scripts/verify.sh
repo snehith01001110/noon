@@ -40,6 +40,7 @@ python3 scripts/measure_map_coverage.py --out build/verify-map-coverage --gate 1
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py
 python3 scripts/test_task_instructions.py
+python3 scripts/test_runtime_log.py
 ATLAS_PRE_CONTEXT_RUNTIME="${ATLAS_PRE_CONTEXT_RUNTIME:-${PWD}/build/SM12/atlas-runtime-pre-sm12}" python3 scripts/test_task_context.py
 python3 scripts/test_workspace_cleanup_commit.py
 python3 scripts/test_workspace_cleanup_full.py

@@ -1066,6 +1066,27 @@ final class AtlasStore: ObservableObject {
     /// Opens the bundled user guide (Atlas Help).
     func openDocumentation() { Self.openBundled("ATLAS_HELP") }
 
+    /// Help → Reveal Logs (RG3): `runtime.log` selected in Finder, or its
+    /// folder; before the task service ever started there is none yet.
+    func revealLogs() {
+        let directory = runtimeLocation?.directory ?? (try? AtlasLaunchConfiguration.resolve(
+            bundleIdentifier: Bundle.main.bundleIdentifier, environment: ProcessInfo.processInfo.environment,
+            applicationSupportDirectory: {
+                try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: false)
+            }))?.dataDirectory
+        let log = directory.map { RuntimeLogFile(dataDirectory: $0) }
+        if let log, FileManager.default.fileExists(atPath: log.url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([log.url])
+        } else if let log, FileManager.default.fileExists(atPath: log.directory.path) {
+            NSWorkspace.shared.open(log.directory)
+        } else {
+            let alert = NSAlert()
+            alert.messageText = "There’s no log yet"
+            alert.informativeText = "Atlas starts its log when its task service first starts. Open Atlas and add a project, then try again."
+            alert.runModal()
+        }
+    }
+
     /// Opens a Markdown document shipped in the app's resources.
     static func openBundled(_ name: String) {
         if let url = Bundle.main.url(forResource: name, withExtension: "md") {

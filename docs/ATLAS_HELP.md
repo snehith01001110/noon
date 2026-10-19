@@ -192,6 +192,14 @@ Tell the person who gave you Atlas. Include:
 - your Atlas, macOS and agent versions;
 - what you did and what happened, ideally reproduced in a small throwaway
   project;
-- the error's Copy Details.
+- the error's Copy Details;
+- Atlas's log: Help → Reveal Logs shows `runtime.log` in Finder
+  (`runtime.log.1` is the one before it). It records when tasks start, end
+  and fail and what went wrong, but never your instructions or the
+  terminals' output;
+- if Atlas quit unexpectedly, its crash report: in Finder choose Go → Go to
+  Folder, enter `~/Library/Logs/DiagnosticReports`, and attach the newest
+  file whose name starts with `Atlas` or `atlas-runtime`.
 
-Check any terminal output for sensitive information before sharing it.
+Check the log, crash reports and any terminal output for sensitive
+information, such as file paths, before sharing them.

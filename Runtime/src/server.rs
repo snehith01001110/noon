@@ -843,6 +843,8 @@ impl Server {
                 self.runners.insert(id, runner);
             }
             Err(error) => {
+                // The runtime's stderr is the app's log (RG3); never instructions.
+                eprintln!("session {id}: couldn't start: {error:#}");
                 let mut failed = session.clone();
                 failed.state = "failed".into();
                 failed.error = Some(format!("{error:#}"));
@@ -964,6 +966,7 @@ impl Server {
             let _ = self.flush_output(&id);
             self.runners.remove(&id);
             // Interrupted, not failed, so Resume can be tried again.
+            eprintln!("session {id}: couldn't resume: {error:#}");
             let mut ended = self.db.session(&id)?;
             ended.state = "interrupted".into();
             ended.agent_state = None;
@@ -974,6 +977,7 @@ impl Server {
             self.db.save_session(&ended)?;
             return Err(error);
         }
+        eprintln!("session {id}: resumed ({})", session.provider);
         Ok(serde_json::to_value(session)?)
     }
     fn prepare(
@@ -1502,6 +1506,7 @@ impl Server {
         match event {
             Event::Started => {
                 if session.state == "preparing" {
+                    eprintln!("session {id}: started ({})", session.provider);
                     session.state = "running".into();
                     session.attention = matches!(
                         session.integration.as_deref(),
@@ -1512,6 +1517,7 @@ impl Server {
             Event::Exited { code } => {
                 let stopped = session.state == "stopping";
                 session.state = if stopped { "stopped" } else { "exited" }.into();
+                eprintln!("session {id}: {} with exit code {code}", session.state);
                 session.exit_code = Some(code);
                 session.attention = !stopped
                     && (code != 0
@@ -1522,6 +1528,7 @@ impl Server {
                 self.runners.remove(id);
             }
             Event::Error { message } => {
+                eprintln!("session {id}: error: {message}");
                 session.error = Some(message);
                 session.attention = true;
             }
@@ -1629,6 +1636,7 @@ impl Server {
             .min())
     }
     fn fail(&mut self, id: &str, error: String) -> Result<()> {
+        eprintln!("session {id}: failed: {error}");
         self.flush_output(id)?;
         self.runners.remove(id);
         let mut session = self.db.session(id)?;
@@ -1934,6 +1942,11 @@ pub fn run() -> Result<()> {
     if unsafe { libc::flock(owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
         bail!("another Atlas runtime owns this data directory");
     }
+    eprintln!(
+        "atlas-runtime {} serving, process {}",
+        env!("CARGO_PKG_VERSION"),
+        std::process::id()
+    );
     // Keep lock inode and descriptor until every managed child has stopped.
     let _owner: File = owner;
     let db = Database::open(&dir.join("atlas.sqlite3"))?;
@@ -2112,6 +2125,7 @@ pub fn run() -> Result<()> {
             Ok(Message::Session(id, event)) => server.event(&id, event)?,
             Ok(Message::Lost(id)) => {
                 if server.runners.get(&id).is_some_and(|r| !r.preparing) {
+                    eprintln!("session {id}: its terminal supervisor disconnected");
                     let session = server.db.session(&id)?;
                     let error = (session.state == "preparing").then_some(session.error).flatten().unwrap_or_else(|| "Terminal supervisor disconnected before reporting an exit. Workspace retained.".into());
                     server.fail(&id, error)?;

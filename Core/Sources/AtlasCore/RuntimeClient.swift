@@ -14,6 +14,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private var framer = LineFramer()
     private var closed = false
     private var stderr = Data()
+    /// The task service's diagnostics on disk (RG3), written on `queue`.
+    private let log: RuntimeLogFile
     private var graphVersion = 1
     private var graphCoverageAvailable = false
     private var activityAvailable = false
@@ -85,6 +87,7 @@ public final class RuntimeClient: @unchecked Sendable {
     }
 
     public init(executable: URL, dataDirectory: URL) throws {
+        log = RuntimeLogFile(dataDirectory: dataDirectory)
         process.executableURL = executable
         process.arguments = ["serve", "--data-dir", dataDirectory.path]
         process.standardInput = input
@@ -119,6 +122,8 @@ public final class RuntimeClient: @unchecked Sendable {
                             guard let self else { return }
                             self.fail(RuntimeFailure("Runtime disconnected. \(String(decoding: self.stderr, as: UTF8.self)) Workspaces retained."))
                         }
+                    } else {
+                        self?.queue.async { [weak self] in self?.log.finish() }
                     }
                     break
                 }
@@ -126,7 +131,10 @@ public final class RuntimeClient: @unchecked Sendable {
         }
     }
     private func received(_ data: Data, isDiagnostic: Bool) {
-        if isDiagnostic { stderr.append(data); if stderr.count > 8192 { stderr = Data(stderr.suffix(8192)) }; return }
+        if isDiagnostic {
+            log.append(data)
+            stderr.append(data); if stderr.count > 8192 { stderr = Data(stderr.suffix(8192)) }; return
+        }
         guard !closed else { return }
         do {
             for frame in try framer.append(data) {
@@ -152,6 +160,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private func fail(_ error: any Error) {
         guard !closed else { return }
         closed = true
+        log.note("Disconnected from the task service: \(error.localizedDescription)")
         let waiting = pending.values
         pending.removeAll()
         activityRequestID = nil
@@ -314,6 +323,13 @@ public final class RuntimeClient: @unchecked Sendable {
             }
         }
     }
+    /// Atlas's version and the macOS version, for the log's connection line.
+    static var appDescription: String {
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "development"
+        let build = info["CFBundleVersion"] as? String
+        return "Atlas \(version)\(build.map { " (\($0))" } ?? "") on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+    }
     public func handshake() async throws {
         // A failed or unsupported hello must not retain earlier recovery permission.
         let generation: UInt64 = await withCheckedContinuation { continuation in
@@ -329,6 +345,10 @@ public final class RuntimeClient: @unchecked Sendable {
         }
         let hello = try await request("hello")
         guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Atlas runtime") }
+        let runtimeVersion = hello["runtime_version"].string ?? "unknown"
+        queue.async { [self] in
+            log.note("\(Self.appDescription) connected to task service \(runtimeVersion), process \(process.processIdentifier)")
+        }
         let version: Int
         if case .array(let capabilities) = hello["capabilities"], capabilities.contains(.string("project_graph_generations")) { version = 2 } else { version = 1 }
         await withCheckedContinuation { continuation in

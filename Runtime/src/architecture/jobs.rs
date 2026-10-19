@@ -621,7 +621,10 @@ impl Jobs {
             }
             Outcome::Failed { reason, detail } => {
                 // The runtime's stderr is the app's bounded diagnostic stream.
-                eprintln!("architecture analysis failed ({reason}): {detail}");
+                eprintln!(
+                    "architecture analysis of project {} failed ({reason}): {detail}",
+                    completion.project_id
+                );
                 project.state = Some(State::Failed);
                 project.reason = Some(reason);
             }

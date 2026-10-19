@@ -48,6 +48,17 @@ class Client:
             self.messages.put(None)
         self.reader = threading.Thread(target=receive, daemon=True)
         self.reader.start()
+        # Drained as it arrives, like the app does (RG3), so the runtime's log
+        # lines can never fill the pipe and stall it.
+        self.diagnostics = []
+        def diagnose():
+            try:
+                for line in self.process.stderr:
+                    self.diagnostics.append(line)
+            except (OSError, ValueError):
+                pass  # closed by close() or a test that kills the runtime
+        self.diagnostic_reader = threading.Thread(target=diagnose, daemon=True)
+        self.diagnostic_reader.start()
         self.counter = 0
     def call(self, method, params=None, version=1, error=False, timeout=12):
         self.counter += 1
@@ -55,13 +66,16 @@ class Client:
         self.process.stdin.flush()
         response = self.messages.get(timeout=timeout)
         if response is None:
-            raise AssertionError('runtime disconnected: ' + self.process.stderr.read().decode())
+            self.diagnostic_reader.join(timeout=2)
+            raise AssertionError('runtime disconnected: ' + self.diagnostic_text())
         assert response['id'] == str(self.counter), response
         if error:
             assert 'error' in response, response
             return response['error']['message']
         assert 'error' not in response, response
         return response['result']
+    def diagnostic_text(self):
+        return b''.join(self.diagnostics).decode(errors='replace')
     def close(self):
         if self.process.poll() is None:
             try:
@@ -69,6 +83,7 @@ class Client:
             finally:
                 self.process.stdin.close()
                 self.process.wait(timeout=8)
+        self.diagnostic_reader.join(timeout=1)
         for stream in (self.process.stdin,self.process.stdout,self.process.stderr):
             stream.close()
         self.reader.join(timeout=1)
