@@ -185,6 +185,16 @@ fit (the review's one major, repaired and confirmed). New
 `test_task_instructions.py`, Core 290, workspace suites, Debug build; review
 PASS (`build/RG2/`). Visual check pending (checklist "Long instructions").
 
+**RG3, a log file (October 18; `f141b08`, `bb2027c`):** the app keeps
+the runtime's stderr, stamped, in `<data>/Logs/runtime.log` (4 MiB, one
+previous copy); the runtime logs each task's start, resume, end, failure and
+lost supervisor, never instructions or output; Help → Reveal Logs and
+"Reporting a problem" (log and crash reports). The review's major (log lines
+panicked on a closed stderr when the app vanished) is fixed with a
+never-panicking `diag!`; confirmed. New `test_runtime_log.py`, Core 296,
+full regression on `f141b08` (exit 0, 2280 s), Debug build; review PASS
+(`build/RG3/`). Reveal Logs needs a hands-on check.
+
 ## Next
 
 1. **Developer ID build of RC2's source (`fc5d183`)** by the user, or with
@@ -201,7 +211,7 @@ PASS (`build/RG2/`). Visual check pending (checklist "Long instructions").
 4. **Publish (R6)** only on an explicit instruction from the user.
 
 Independent work while waiting: the **Release gaps** tickets below, in
-order (RG3–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
+order (RG4–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
 publishing iso-code to crates.io, is optional and the user's to run.) A
 release gap fixed after `fc5d183` means a new candidate and a rerun of
 RC2's checks.
@@ -233,18 +243,6 @@ its one-line project change).
   deadline; `tools.check` finds an agent that is only on the profile's
   PATH; Debug build. Help "What you need" then says agents run with your
   login shell's environment.
-- **RG3 — A log file and Reveal Logs.** The runtime writes nine
-  `eprintln!` lines in all, the app keeps only their last 8 KiB in memory
-  (`RuntimeClient.swift:129`) and logs nothing itself, so a problem report
-  has one alert's Copy Details and nothing else. Result: the app appends
-  the runtime's stderr to `<data>/Logs/runtime.log` as it reads it (under
-  4 MiB, one rotated copy); the runtime logs one line each for a session's
-  start, exit and launch failure, an analysis worker failure and a lost
-  supervisor; Help → Reveal Logs opens the folder in Finder; Help's
-  "Reporting a problem" names the file and macOS's crash reports
-  (`~/Library/Logs/DiagnosticReports`). Checks: Core test for the bounded
-  writer and its rotation; runtime test that a failing launch writes its
-  line; Debug build; Help link check.
 - **RG4 — Help: what a workspace is, Git LFS, updates, copyright.** Help
   never says that a task's workspace is a fresh checkout of the project's
   current commit: uncommitted edits aren't there, nor ignored files
