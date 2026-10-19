@@ -193,7 +193,7 @@ public final class RuntimeClient: @unchecked Sendable {
         let id = UUID().uuidString
         var bytes = try JSONEncoder().encode(RPCRequest(id: id, method: method, params: params))
         bytes.append(10)
-        guard bytes.count <= 65536 else { throw RuntimeFailure("Request exceeds 64 KiB") }
+        guard bytes.count <= 65536 else { throw RuntimeFailure("Request exceeds 64 KiB", code: RuntimeFailure.requestTooLarge) }
         let frame = bytes
         let inspection: InspectionRequest?
         if admittedInspection || admittedArchitecture {

@@ -297,7 +297,7 @@ struct ContentView: View {
                         Text("Drafts").font(.caption).foregroundStyle(AtlasTheme.muted).padding(.top, 8)
                         ForEach(drafts) { draft in
                             Button { launchDraft = draft } label: {
-                                Label(draft.title, systemImage: "square.and.pencil").font(.system(size: 12))
+                                Label(draft.headline, systemImage: "square.and.pencil").font(.system(size: 12))
                                     .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading).padding(9).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                                 .contextMenu {
@@ -528,9 +528,11 @@ private struct QuickTaskComposer: View {
 
     private var project: AtlasProject? { projects.first { $0.id == projectID } }
     private var canSendQuickTask: Bool {
-        projectID != nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        projectID != nil && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && instructionsProblem == nil
             && !store.busy && store.runtimeReady && store.taskAgent.available
     }
+    /// Over the limit the text stays, with a plain message instead of a runtime refusal.
+    private var instructionsProblem: String? { TaskInstructions.problem(draft.text) }
     private func sendQuickTask() {
         guard canSendQuickTask else { return }
         let submitted = draft.text
@@ -565,6 +567,10 @@ private struct QuickTaskComposer: View {
             }
             .background(AtlasTheme.background, in: RoundedRectangle(cornerRadius: 12))
             .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(focused ? AtlasTheme.accent.opacity(0.55) : AtlasTheme.line))
+            if let problem = instructionsProblem {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+            }
             if store.runtimeReady, let problem = store.taskAgent.problem {
                 ToolsProblemView(problem: problem)
             }
@@ -718,12 +724,12 @@ private struct AttentionInboxView: View {
                                         // New until opened; a waiting agent stays listed after.
                                         if session.attention { Circle().fill(AtlasTheme.amber).frame(width: 7, height: 7).accessibilityHidden(true) }
                                     }
-                                    Text(session.title)
+                                    Text(session.headline)
                                     Text("\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)").foregroundStyle(session.awaitsUser ? AtlasTheme.amber : AtlasTheme.muted)
                                 }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
                                     .background(selectedID == session.id ? AtlasTheme.blue.opacity(0.16) : AtlasTheme.panel, in: RoundedRectangle(cornerRadius: 7))
                             }.buttonStyle(.plain).id(session.id)
-                                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.attention ? "new, " : "")\(session.title), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
+                                .accessibilityLabel("\(store.agent(session.id)?.displayName ?? "Agent"), \(session.attention ? "new, " : "")\(session.headline), \(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
                                 .accessibilityAddTraits(selectedID == session.id ? .isSelected : [])
                         }
                     }
@@ -774,7 +780,7 @@ struct WorkspaceSearchView: View {
     private var entries: [Entry] {
         var result = mapEntries
         result += store.liveSessions.filter { !$0.isArchived }.map { session in
-            Entry(id: "session:\(session.id)", title: session.title,
+            Entry(id: "session:\(session.id)", title: session.headline,
                 subtitle: (store.agent(session.id).map { "\($0.displayName) · " } ?? "") + "\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)",
                 selection: .session(session.id))
         }
@@ -896,7 +902,8 @@ struct NewTaskView: View {
         canSave && store.taskAgent.available
     }
     private var canSave: Bool {
-        projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !store.busy && store.runtimeReady
+        projectID != nil && scopeValid && contextValid && !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            && TaskInstructions.problem(title) == nil && !store.busy && store.runtimeReady
     }
     private func submitTask() {
         guard canSubmit else { return }
@@ -971,6 +978,10 @@ struct NewTaskView: View {
                 .frame(height: 130).atlasPanel()
             Text("Return to run · Shift-Return for a new line")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
+            if let problem = TaskInstructions.problem(title) {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .font(.caption).foregroundStyle(AtlasTheme.amber).fixedSize(horizontal: false, vertical: true)
+            }
             if let error = store.runtimeError { AtlasIssueView(detail: error) }
             if store.runtimeReady, let problem = store.taskAgent.problem {
                 ToolsProblemView(problem: problem)

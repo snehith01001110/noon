@@ -33,6 +33,8 @@ public struct RuntimeFailure: Error, LocalizedError, Sendable {
     public let code: String?
     public init(_ message: String, code: String? = nil) { self.message = message; self.code = code }
     public var errorDescription: String? { message }
+    /// A request over the 64 KiB frame, refused before it was sent.
+    public static let requestTooLarge = "request_too_large"
 }
 struct RPCRequest: Encodable { let version = 1; let id: String; let method: String; let params: JSONValue }
 struct RPCResponse: Decodable {
@@ -105,7 +107,12 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
     public let effectivePrompt: String?
     /// How many times its agent was resumed after it ended (`session.resume`); nil before.
     public var resumes: Int? = nil
+    /// The snapshot carries the first 4 KiB of longer instructions, without the
+    /// effective prompt that repeats them (RG2); the agent received them whole.
+    public var instructionsTruncated: Bool? = nil
     public var isArchived: Bool { archived == true }
+    /// The name the task goes by: the first line of its instructions.
+    public var headline: String { TaskInstructions.headline(title) }
     public var statusLabel: String {
         guard state == .running else { return state.displayName }
         let observedProvider = integration == "codex_hooks" ? "Codex" : "Claude"
@@ -120,7 +127,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         default: return state.displayName
         }
     }
-    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes }
+    enum CodingKeys: String, CodingKey { case id, title, provider, program, args, workspace, branch, state, error, attention, integration, archived; case projectID = "project_id", createdAt = "created_at", exitCode = "exit_code", baseCommit = "base_commit", draftID = "draft_id", agentState = "agent_state", requestedScope = "requested_scope", requestedContext = "requested_context", effectivePrompt = "effective_prompt", resumes, instructionsTruncated = "instructions_truncated" }
 }
 extension SessionRecord {
     /// The same record with its attention cleared, so an acknowledgement shows at once,
@@ -130,7 +137,8 @@ extension SessionRecord {
                       workspace: workspace, branch: branch, state: state, createdAt: createdAt, exitCode: exitCode,
                       error: error, attention: false, baseCommit: baseCommit, draftID: draftID, integration: integration,
                       agentState: agentState, archived: archived, requestedScope: requestedScope,
-                      requestedContext: requestedContext, effectivePrompt: effectivePrompt, resumes: resumes)
+                      requestedContext: requestedContext, effectivePrompt: effectivePrompt, resumes: resumes,
+                      instructionsTruncated: instructionsTruncated)
     }
     /// An ended Claude Code or Codex task whose agent can start again in its workspace,
     /// continuing its conversation (`session.resume`).

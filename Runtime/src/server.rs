@@ -353,7 +353,7 @@ impl Server {
                 }
                 self.db.require_visible_project(&p.project_id)?;
                 uuid::Uuid::parse_str(&p.id)?;
-                protocol::nonempty(&p.title, "task title", 4096)?;
+                protocol::nonempty(&p.title, "task instructions", protocol::INSTRUCTIONS_LIMIT)?;
                 protocol::nonempty(&p.provider, "provider", 128)?;
                 if let Some(scope) = &p.requested_scope {
                     scope.validate(&p.project_id)?;
@@ -739,7 +739,7 @@ impl Server {
         if self.runners.len() >= 8 {
             bail!("Atlas supports at most 8 simultaneous sessions");
         }
-        protocol::nonempty(&p.title, "task title", 4096)?;
+        protocol::nonempty(&p.title, "task instructions", protocol::INSTRUCTIONS_LIMIT)?;
         protocol::nonempty(&p.provider, "provider", 128)?;
         if let Some(draft_id) = &p.draft_id {
             let (project, title): (String, String) = self

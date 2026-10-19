@@ -51,6 +51,28 @@ pub struct Session {
 fn is_zero(value: &u32) -> bool {
     *value == 0
 }
+/// How much of a task's instructions the snapshot carries; it is read every
+/// second, and instructions reach 32 KiB (RG2). The session record keeps them
+/// whole.
+pub const SNAPSHOT_INSTRUCTIONS: usize = 4096;
+/// A session as the snapshot sends it: longer instructions are cut at a
+/// character boundary and marked `instructions_truncated`, and the effective
+/// prompt that repeats them is left out.
+fn snapshot_session(session: &Session) -> Result<Value> {
+    let mut value = serde_json::to_value(session)?;
+    if session.title.len() > SNAPSHOT_INSTRUCTIONS {
+        let mut end = SNAPSHOT_INSTRUCTIONS;
+        while !session.title.is_char_boundary(end) {
+            end -= 1;
+        }
+        value["title"] = json!(session.title[..end]);
+        value["instructions_truncated"] = json!(true);
+        if let Some(fields) = value.as_object_mut() {
+            fields.remove("effective_prompt");
+        }
+    }
+    Ok(value)
+}
 /// The connection, and each session's retained output size (see `append_output`).
 pub struct Database(
     pub Connection,
@@ -641,6 +663,14 @@ impl Database {
     }
 
     pub fn snapshot(&self) -> Result<Value> {
+        let sessions = self.sessions()?;
+        // A draft a task started from can't start another (`session.start`) and
+        // the app doesn't list it, so only drafts that can still launch are sent.
+        let launched: std::collections::HashSet<&str> = sessions
+            .iter()
+            .filter(|s| !matches!(s.state.as_str(), "failed" | "interrupted"))
+            .filter_map(|s| s.draft_id.as_deref())
+            .collect();
         let mut stmt = self
             .0
             .prepare("SELECT id,name,path,NOT EXISTS(SELECT 1 FROM metadata WHERE key='repository_identity:' || projects.id) FROM projects WHERE NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id) ORDER BY rowid")?;
@@ -660,6 +690,9 @@ impl Database {
         let mut drafts = Vec::new();
         for row in rows {
             let (id, project, title, provider, created) = row?;
+            if launched.contains(id.as_str()) {
+                continue;
+            }
             let mut draft = json!({"id":id,"project_id":project,"title":title,"provider":provider,"created_at":created});
             if let Some(scope) = self.draft_scope(&id)? {
                 draft["requested_scope"] = serde_json::to_value(scope)?;
@@ -669,11 +702,10 @@ impl Database {
             }
             drafts.push(draft);
         }
-        Ok(
-            json!({"projects":projects,"drafts":drafts,"sessions":self.sessions()?,
+        Ok(json!({"projects":projects,"drafts":drafts,
+            "sessions":sessions.iter().map(snapshot_session).collect::<Result<Vec<_>>>()?,
             "integrations":crate::merge::recent(&self.0)?,
-            "integrated":crate::merge::integrated(&self.0)?}),
-        )
+            "integrated":crate::merge::integrated(&self.0)?}))
     }
     pub fn draft_context(&self, id: &str) -> Result<Option<crate::task_context::Context>> {
         let data: Option<String> = self

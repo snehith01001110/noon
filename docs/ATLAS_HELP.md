@@ -38,7 +38,9 @@ npm, nvm, Volta and bun folders.
 2. **Start a task:** type your instructions in the New Task box in the Tasks
    list and press Return, or use New Task (⌘N) for more options. Choose
    Claude Code or Codex in the agent menu; Atlas remembers your choice. You
-   can also pick systems from the map as context for the agent.
+   can also pick systems from the map as context for the agent. Instructions
+   can be up to 32 KB, enough for a pasted brief or error log; the task is
+   named by their first line.
 3. **Work with the agent:** each task gets its own workspace (a Git worktree
    on its own branch). Answer the agent's questions and approvals in its
    terminal.

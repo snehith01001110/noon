@@ -59,8 +59,8 @@ struct SessionInspector: View {
                 Button { store.workspace.hideDetails() } label: { Image(systemName: "xmark") }
                     .buttonStyle(AtlasIconButtonStyle()).accessibilityLabel("Hide task details").help("Hide details (⌘⇧W)")
             }
-            Text(session.title).font(.system(size: 13)).foregroundStyle(AtlasTheme.text.opacity(0.92))
-                .lineLimit(2).help(session.title).textSelection(.enabled)
+            Text(session.headline).font(.system(size: 13)).foregroundStyle(AtlasTheme.text.opacity(0.92))
+                .lineLimit(2).help(session.instructionsTruncated == true ? session.title + "…" : session.title).textSelection(.enabled)
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 6)
         // The agent's color: a solid bar along the top and a wash fading down from it, so
@@ -282,7 +282,7 @@ private struct SessionWorkspaceRecoveryButton: View {
                     Text("Workspace inspection").font(.headline)
                     ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
-                    Text(session.title).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Text(session.headline).font(.subheadline).fixedSize(horizontal: false, vertical: true)
                     Text(session.workspace).font(.caption).textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                     Label(session.branch, systemImage: "arrow.triangle.branch").font(.caption).textSelection(.enabled)
@@ -361,7 +361,7 @@ private struct SessionActivityButton: View {
             .popover(isPresented: $showingActivity, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Recent observations").font(.headline)
-                    Text(session.title).font(.subheadline).lineLimit(2)
+                    Text(session.headline).font(.subheadline).lineLimit(2)
                     Text(activity.fileSummary).font(.caption)
                     if let note = activity.fileActivityNote {
                         Text(note).font(.caption).foregroundStyle(AtlasTheme.muted)
@@ -422,6 +422,8 @@ private struct RequestedScopeButton: View {
                     }
                     if let prompt = session.effectivePrompt {
                         DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled) }.frame(maxHeight: 120) }
+                    } else if session.instructionsTruncated == true, session.integration != nil {
+                        Text("These instructions are too long to show here; the agent received them in full.").font(.caption).foregroundStyle(AtlasTheme.muted)
                     } else { Text("Instructions were entered in the terminal.").font(.caption).foregroundStyle(AtlasTheme.muted) }
                     Button("Done") { showing = false }.keyboardShortcut(.cancelAction)
                 }.padding(16).frame(width: 340)

@@ -272,7 +272,7 @@ struct AgentHoverCard: View {
                 Text(status.text).font(.system(size: 11, weight: .medium)).foregroundStyle(status.color).lineLimit(1)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(session.title).font(.system(size: 12)).lineLimit(2)
+                Text(session.headline).font(.system(size: 12)).lineLimit(2)
                 Text("\(store.projectName(for: session)) · \(session.provider)").font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1)
             }
             Divider()
@@ -478,7 +478,7 @@ struct AgentTaskRow: View {
                 .padding(.vertical, 8).padding(.leading, 16).contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("\(session.title)\n\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
+            .help("\(session.headline)\n\(store.projectName(for: session)) · \(session.provider) · \(session.statusLabel)")
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(accessibility(status: status.text, activity: activity, changed: changed))
             .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
@@ -532,7 +532,7 @@ struct AgentTaskRow: View {
     }
 
     private func accessibility(status: String, activity: String?, changed: Int?) -> String {
-        [name, session.attention ? "new" : nil, session.title, activity ?? status, store.projectName(for: session), session.provider,
+        [name, session.attention ? "new" : nil, session.headline, activity ?? status, store.projectName(for: session), session.provider,
          changed.map { "\($0) files changed" }]
             .compactMap { $0 }.joined(separator: ", ")
     }

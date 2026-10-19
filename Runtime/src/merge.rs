@@ -611,13 +611,7 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
         );
     }
     worktree_identity.validate(&job.repository_identity)?;
-    let title: String = job
-        .session
-        .title
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .take(120)
-        .collect();
+    let title = commit_subject(&job.session.title);
     Ok(Ok(Plan {
         target: Target {
             worktree,
@@ -631,9 +625,7 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
         preflight_tree: inspection.tree,
         message: format!(
             "Merge Atlas session \"{}\" into {name}\n\nAtlas-Session: {}\nAtlas-Source: {}",
-            title.trim(),
-            job.session.id,
-            request.expected_source
+            title, job.session.id, request.expected_source
         ),
         skip_hooks: request.skip_hooks,
         log: spool(&job.database, &request.request_id),
@@ -1716,9 +1708,35 @@ fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Out
     )
 }
 
+/// The merge commit's name for a task: the first line of its instructions
+/// with text, without control characters, at most 120 characters.
+fn commit_subject(instructions: &str) -> String {
+    let line = instructions
+        .lines()
+        .find(|line| !line.trim().is_empty())
+        .unwrap_or_default();
+    let subject: String = line
+        .trim()
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .take(120)
+        .collect();
+    subject.trim_end().to_owned()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_merge_is_named_by_the_first_line_of_its_instructions() {
+        assert_eq!(
+            commit_subject("\n  Fix the login bug  \n\nLog:\nerror at x"),
+            "Fix the login bug"
+        );
+        assert_eq!(commit_subject("a\tb\r\nc"), "a b");
+        assert_eq!(commit_subject(&"é".repeat(200)), "é".repeat(120));
+    }
 
     fn git(dir: &Path, args: &[&str]) -> String {
         let out = Command::new("/usr/bin/git")

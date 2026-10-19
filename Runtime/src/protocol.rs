@@ -5,6 +5,14 @@ use std::io::BufRead;
 
 pub const VERSION: u32 = 1;
 pub const MAX_FRAME: usize = 64 * 1024;
+/// A task's instructions (its title), in bytes (RG2). With its requested scope
+/// and systems the launch request still fits a frame unless most of the text
+/// needs JSON escaping.
+pub const INSTRUCTIONS_LIMIT: usize = 32 * 1024;
+/// The supervisor's session specification: the session record, whose
+/// instructions and effective prompt each reach 32 KiB and more once escaped,
+/// with the repository identities.
+pub const SPECIFICATION_FRAME: usize = 1024 * 1024;
 pub const OUTPUT_LIMIT: i64 = 1024 * 1024;
 
 #[derive(Debug, Deserialize)]
@@ -70,6 +78,9 @@ impl Response {
 }
 // A frame is bounded before allocation; oversized input terminates this connection.
 pub fn read_frame(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
+    read_frame_limited(reader, MAX_FRAME)
+}
+pub fn read_frame_limited(reader: &mut impl BufRead, limit: usize) -> Result<Option<Vec<u8>>> {
     let mut bytes = Vec::new();
     loop {
         let buffer = reader.fill_buf()?;
@@ -81,8 +92,8 @@ pub fn read_frame(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
         }
         let end = buffer.iter().position(|b| *b == b'\n').map(|n| n + 1);
         let count = end.unwrap_or(buffer.len());
-        if bytes.len() + count > MAX_FRAME {
-            bail!("protocol frame exceeds 64 KiB");
+        if bytes.len() + count > limit {
+            bail!("protocol frame exceeds {} KiB", limit / 1024);
         }
         bytes.extend_from_slice(&buffer[..count]);
         reader.consume(count);

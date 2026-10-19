@@ -36,7 +36,7 @@ struct LaunchSessionView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             Text("Run Task").font(.title2)
-            Text(draft.title).font(.headline).lineLimit(3).help(draft.title)
+            Text(draft.headline).font(.headline).lineLimit(3)
             Text(store.projects.first { $0.id == draft.projectID }?.name ?? "Unavailable project")
                 .font(.caption).foregroundStyle(AtlasTheme.muted)
             if let scope = draft.requestedScope {
@@ -81,6 +81,9 @@ struct LaunchSessionView: View {
             if (usesClaudeObservation || usesCodexObservation || usesCodexTerminal),
                let prompt = (try? ArchitectureTaskContext.effectivePrompt(instructions: draft.title, scope: draft.requestedScope, context: draft.requestedContext)) ?? nil {
                 DisclosureGroup("Instructions sent to agent") { ScrollView { Text(prompt).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
+            } else if draft.title.trimmingCharacters(in: .whitespacesAndNewlines) != draft.headline {
+                // The heading shows the first line; the rest is here.
+                DisclosureGroup("Instructions") { ScrollView { Text(draft.title).font(.caption).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 100) }
             }
             if let error = error ?? store.runtimeError { AtlasIssueView(detail: error) }
             HStack {
@@ -335,7 +338,7 @@ struct WorkspaceCleanupView: View {
             Button("Cancel", role: .cancel) { }
         } message: { selected in
             Text("Tasks from an older Atlas need their ownership recorded before cleanup can check them:\n" +
-                 selected.prefix(6).map { item in "• " + (store.liveSessions.first { $0.id == item.id }?.title ?? "Task") }.joined(separator: "\n") +
+                 selected.prefix(6).map { item in "• " + (store.liveSessions.first { $0.id == item.id }?.headline ?? "Task") }.joined(separator: "\n") +
                  (selected.count > 6 ? "\nand \(selected.count - 6) more" : "") +
                  "\n\nNothing is deleted and no agent starts; files, branches and history are kept.")
         }
@@ -478,7 +481,7 @@ struct WorkspaceCleanupView: View {
         let reason = item.section == .kept || item.isResumable ? WorkspaceCleanupText.shortReason(item.state) : nil
         return VStack(alignment: .leading, spacing: 3) {
             HStack(alignment: .firstTextBaseline) {
-                Text(session?.title ?? "Task").lineLimit(1)
+                Text(session?.headline ?? "Task").lineLimit(1)
                 Spacer(minLength: 8)
                 if item.state == .cleaning || item.state == .checking {
                     ProgressView().controlSize(.mini)
@@ -495,7 +498,7 @@ struct WorkspaceCleanupView: View {
         .padding(8).frame(maxWidth: .infinity, alignment: .leading)
         .background(shownID == item.id ? AtlasTheme.accent.opacity(0.18) : Color.clear)
         .contentShape(Rectangle())
-        .help(session?.title ?? "")
+        .help(session?.headline ?? "")
         .accessibilityElement(children: .combine)
     }
 
@@ -505,7 +508,7 @@ struct WorkspaceCleanupView: View {
         if let item = model.item(shownID), let session = store.liveSessions.first(where: { $0.id == item.id }) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(session.title).font(.headline).lineLimit(3).help(session.title)
+                    Text(session.headline).font(.headline).lineLimit(3)
                     switch item.state {
                     case .checking: ProgressView("Checking this workspace…").controlSize(.small)
                     case .running: Text("This task’s agent is still running. Its workspace is kept until it stops.")
@@ -637,7 +640,7 @@ struct RemoveAtlasDataView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 4) {
                         ForEach(blocking, id: \.id) { entry in
-                            Text("• " + (store.liveSessions.first { $0.id == entry.id }?.title ?? "Task") + " — " + entry.reason)
+                            Text("• " + (store.liveSessions.first { $0.id == entry.id }?.headline ?? "Task") + " — " + entry.reason)
                                 .lineLimit(3)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)

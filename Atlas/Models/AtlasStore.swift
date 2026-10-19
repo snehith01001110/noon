@@ -29,6 +29,8 @@ struct TaskDraft: Identifiable, Codable, Equatable {
         self.id = id; self.projectID = projectID; self.title = title; self.provider = provider; self.createdAt = createdAt; self.requestedScope = requestedScope
         self.requestedContext = requestedContext
     }
+    /// The name the draft goes by: the first line of its instructions.
+    var headline: String { TaskInstructions.headline(title) }
 }
 
 /// What each agent on the map last did and where ("Read Map.swift in AtlasCore"), as
@@ -693,9 +695,16 @@ final class AtlasStore: ObservableObject {
         perform { client in
             let params = try await self.draftParams(id: UUID().uuidString.lowercased(), projectID: projectID, title: title, provider: provider,
                                                     scope: requestedScope, context: requestedContext, client: client)
-            _ = try await client.request("draft.save", params: .object(params))
+            do { _ = try await client.request("draft.save", params: .object(params)) }
+            catch { throw Self.explainingSize(error) }
             self.showNewTask = false; self.workspace.showTasks()
         }
+    }
+    /// A launch or draft too large for the request frame, said plainly (RG2):
+    /// within the instructions limit, only heavily escaped text or many
+    /// selected systems get there.
+    private static func explainingSize(_ error: any Error) -> any Error {
+        (error as? RuntimeFailure)?.code == RuntimeFailure.requestTooLarge ? RuntimeFailure(TaskInstructions.tooLargeToSend) : error
     }
     /// Apple's Git and the installed agents. An older runtime reports agents only.
     private func loadTools(_ client: RuntimeClient) async throws {
@@ -783,7 +792,7 @@ final class AtlasStore: ObservableObject {
                 self.launchIDs[submission] = nil
                 self.launchModes[sessionID] = nil
             }
-            throw error
+            throw Self.explainingSize(error)
           }
         }
     }
@@ -891,7 +900,7 @@ final class AtlasStore: ObservableObject {
             onStarted?()
           } catch {
             if !RuntimeClient.isAwaitingReply(error) { self.launchModes[sessionID] = nil }
-            throw error
+            throw Self.explainingSize(error)
           }
         }
     }
@@ -900,7 +909,7 @@ final class AtlasStore: ObservableObject {
         guard runtimeReady, !busy else { return }
         let alert = NSAlert()
         alert.messageText = "Stop this task?"
-        alert.informativeText = "The agent working on “\(session.title)” stops. Its workspace and changes are kept, and Resume continues its conversation later."
+        alert.informativeText = "The agent working on “\(session.headline)” stops. Its workspace and changes are kept, and Resume continues its conversation later."
         alert.addButton(withTitle: "Stop Task")
         alert.addButton(withTitle: "Cancel")
         alert.alertStyle = .warning
@@ -929,7 +938,7 @@ final class AtlasStore: ObservableObject {
         if session.state.isActive {
             let alert = NSAlert()
             alert.messageText = "Stop and remove this task?"
-            alert.informativeText = "“\(session.title)” still has a live process. Only this task will stop. It will disappear from your task list. Its workspace files and changes will stay on disk."
+            alert.informativeText = "“\(session.headline)” still has a live process. Only this task will stop. It will disappear from your task list. Its workspace files and changes will stay on disk."
             alert.addButton(withTitle: "Stop and Remove")
             alert.addButton(withTitle: "Cancel")
             alert.alertStyle = .warning
@@ -950,7 +959,7 @@ final class AtlasStore: ObservableObject {
             if eligible, let preview {
                 let alert = NSAlert()
                 alert.messageText = "Remove this task?"
-                alert.informativeText = "“\(session.title)” will disappear from your task list; its history is kept. Its work is merged, so its workspace can go too, with its merged branch."
+                alert.informativeText = "“\(session.headline)” will disappear from your task list; its history is kept. Its work is merged, so its workspace can go too, with its merged branch."
                     + (WorkspaceCleanupFormat.ignoredList([preview]).map { " Files Git ignores would be deleted too: \($0)." } ?? "")
                     + " There is no recovery copy."
                 // The safe choice is the default; deleting needs the acknowledgement.
@@ -970,7 +979,7 @@ final class AtlasStore: ObservableObject {
                 // A removed task can't be reopened in Atlas; a merged one has nothing left to lose.
                 let alert = NSAlert()
                 alert.messageText = "Remove this task?"
-                alert.informativeText = "You can’t reopen “\(session.title)” in Atlas. Its workspace files and any unmerged changes stay on disk, but you can’t review or merge them here."
+                alert.informativeText = "You can’t reopen “\(session.headline)” in Atlas. Its workspace files and any unmerged changes stay on disk, but you can’t review or merge them here."
                 alert.addButton(withTitle: "Remove")
                 alert.addButton(withTitle: "Cancel")
                 alert.alertStyle = .warning

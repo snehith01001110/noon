@@ -21,6 +21,10 @@ public struct AtlasIssue: Sendable {
     }
 
     public var message: String {
+        // The runtime's backstop for the composer's limit (RG2).
+        if detail.contains("task instructions must be nonempty and at most") {
+            return "Instructions can be up to 32 KB. Shorten them, or commit the details to a file in the project and refer to it."
+        }
         if needsWorkspaceCleanup {
             return "This project has too many worktrees to start another task. Free finished task workspaces in Workspace Cleanup, or remove other Git worktrees of this project, then start the task again."
         }

@@ -38,6 +38,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Text is kept:** type in the composer, switch the navigator to
   Projects and back. The text is still there.
 - [ ] **More Options… → Run** starts the task and clears the composer.
+- [ ] **Long instructions:** paste a multi-line brief or error log of a few
+  KB and send it. The Tasks row, the task's header and Stop's alert show its
+  first line; the agent receives all of it. Paste more than 32 KB: a plain
+  message appears under the composer, Send stays off and the text is kept.
 - [ ] **New Task:** Return and Run behave the same; the agent picker works.
 
 ## Working with a task

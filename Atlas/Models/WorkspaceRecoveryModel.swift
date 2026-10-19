@@ -128,7 +128,7 @@ final class WorkspaceRecoveryModel: ObservableObject {
         guard let session = sessions[sessionID], let fingerprint = WorkspaceRecoveryFingerprint(session),
               let operation = suggestedAction(sessionID: sessionID),
               let reportID = snapshot(sessionID: sessionID).reportID else { return }
-        confirmation = WorkspaceRecoveryConfirmation(id: UUID(), sessionID: sessionID, title: session.title,
+        confirmation = WorkspaceRecoveryConfirmation(id: UUID(), sessionID: sessionID, title: session.headline,
             workspace: session.workspace, branch: session.branch, operation: operation,
             fingerprint: fingerprint, connection: connection, reportID: reportID)
     }

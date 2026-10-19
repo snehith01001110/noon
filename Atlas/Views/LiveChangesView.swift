@@ -234,7 +234,7 @@ private struct MergeLine: View {
             }
         }
         .sheet(item: $confirming) { check in
-            MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.title ?? "This task",
+            MergeConfirmationSheet(check: check, title: store.liveSessions.first { $0.id == sessionID }?.headline ?? "This task",
                                    running: store.liveSessions.first { $0.id == sessionID }?.state.isActive == true,
                                    overlappingFiles: store.inspections.overlappingFileCounts[sessionID] ?? 0,
                                    overlapWith: store.agentNames(store.overlapPartners(of: sessionID))) { skipHooks in

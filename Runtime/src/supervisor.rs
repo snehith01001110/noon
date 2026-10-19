@@ -247,7 +247,9 @@ pub fn run() -> Result<()> {
 }
 fn run_owned() -> Result<()> {
     let mut input = BufReader::new(std::io::stdin());
-    let first = read_frame(&mut input)?.context("missing session specification")?;
+    let first =
+        crate::protocol::read_frame_limited(&mut input, crate::protocol::SPECIFICATION_FRAME)?
+            .context("missing session specification")?;
     let session: Session = serde_json::from_slice(&first)?;
     let spec: serde_json::Value = serde_json::from_slice(&first)?;
     let identity: crate::repository_identity::Repository =
