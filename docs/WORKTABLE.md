@@ -204,7 +204,31 @@ work with Git filters) is corrected and confirmed, and RG5 re-scoped. Links,
 `git diff --check`, Debug build. Visual check pending (checklist: About,
 Help menu, Tasks welcome).
 
+**Three-agent hang investigation (October 18, 23:36–23:38 PDT):** the user
+reported a freeze requiring a restart. macOS detected a spin in Atlas PID
+53333 at 23:36:47.798 but declined to sample it (`conditions 0x400000010`);
+Xcode's debugserver killed it at 23:38:01.222. The runtime kept recording
+hook/Git/workspace activity during the freeze, then stopped all three tasks
+within one second of the app's death. This localizes the symptom to the UI;
+the exact blocked function and trigger remain **unconfirmed**. Before the
+freeze, SwiftUI logged 114 state-publication-during-view-update warnings
+(23:30:35 and 23:30:44), a lead rather than a proven cause. The old debug
+dylib's UUID differs from the rebuilt app and no matching local binary was
+found, so its warning backtraces cannot yet be reliably symbolicated. No
+recent Atlas crash report was found; the new runtime log begins after the
+restart. A read-only 3 s sample of the restarted app showed an idle-capable
+main thread, 218 MiB footprint, 251 MiB peak; this cannot establish the old
+run's memory use. Isolated five-task streaming/input and bounded-output
+tests both PASS (exit 0, 18.2 s). Evidence: `build/HangInvestigation/`.
+No application code changed, no GUI automation, no production launch or
+session interruption. Investigation untagged; active model/effort unknown.
+
 ## Next
+
+Priority follow-up to the reported hang: reproduce the UI spin with private
+data using backend/off-screen probes, trace state publication during view
+updates, and retain matching symbols and a stack if it recurs. Do not call
+the warning its cause or mark the hang fixed without that evidence.
 
 1. **Developer ID build of RC2's source (`fc5d183`)** by the user, or with
    their explicit permission for the agent: the Release command in
