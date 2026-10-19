@@ -256,17 +256,19 @@ its one-line project change).
   empty). Same facts in [the user guide](RELEASE_USER_GUIDE.md). Checks:
   link check and `git diff --check`; the project change needs a Debug
   build.
-- **RG5 — Repositories with a Git filter say so.** When any tracked file
-  uses a clean/process filter (Git LFS), the Changes status is withheld
-  (`Runtime/src/git_activity.rs:217`), the merge check and Merge are
-  unavailable (`Runtime/src/integration.rs:126`, `:156`; `merge.rs:907`)
-  and cleanup keeps the workspace, with no explanation in Changes. Result:
-  the Changes tab shows one sentence instead of an error ("This repository
-  uses a Git filter such as Git LFS, so Atlas can't show its changes or
-  merge here. Review and merge with your own Git tools.") and the task row
-  doesn't look broken. Checks: a runtime fixture with `filter.lfs.required`
-  and one tracked path using it reports a `content_filter` reason; a Core
-  test maps it to the sentence; Debug build.
+- **RG5 — Changes says when a Git filter is in play (re-scoped October
+  18).** The release review's premise was wrong (RG4's fact check): the
+  Changes tab works in a filtered repository, reading files with filters
+  switched off (`Runtime/src/review.rs`); the merge check refuses only when
+  the changed files use a filter, with a plain sentence (`filtered_content`
+  in `Protocol.swift`); cleanup keeps the workspace with a plain reason.
+  What's missing: Changes doesn't say that filtered files can show as
+  changed when they aren't. Result: when the task's repository has tracked
+  files that use a Git filter, the Changes tab shows one sentence ("This
+  repository uses a Git filter such as Git LFS. Atlas reads files without
+  it, so filtered files can show as changed when they aren't."). Checks: a
+  runtime fixture with a filtered tracked path reports it and one without
+  doesn't; a Core test maps it to the sentence; Debug build.
 - **RG6 — Workspaces out of Time Machine.** Nothing sets
   `isExcludedFromBackupKey`, so backups copy every checkout (this Mac's
   data folder is 15 GB). Result: when the app configures its data folder
@@ -313,9 +315,10 @@ its one-line project change).
 
 Not release blockers unless the user says otherwise.
 
-- **Repositories with a Git filter (Git LFS):** no Changes status, merge
-  check, Merge or cleanup for them; RG5 adds the explanation, support is
-  deferred.
+- **Repositories with a Git filter (Git LFS):** files are read with filters
+  off, so Changes can show filtered files as changed and can't count
+  uncommitted files; a merge whose changed files use the filter can't be
+  checked or made; cleanup keeps the workspace. Full support is deferred.
 - **Long instructions (RG2):** a launch that fails for good keeps its
   draft, which the snapshot sends whole every second; one whose
   `session.start` alone overflows the 64 KiB frame leaves its saved draft.

@@ -50,7 +50,7 @@ worktree). Edits you haven't committed aren't in it, and neither are files
 Git ignores, such as `.env`, `node_modules`, `.venv` or build output, so the
 agent installs or creates what it needs there. Commit what the agent should
 start from before you start the task. Each workspace takes disk space until
-you free it in Workspace Cleanup.
+you free it, in Workspace Cleanup or when you remove a merged task.
 
 ## Working with tasks
 
@@ -91,15 +91,18 @@ you free it in Workspace Cleanup.
 3. **Only commits merge.** Files under "Changes to be committed", "Changes
    not staged for commit" or "Untracked files" aren't included. Ask the
    agent in its terminal to commit them, or, if the task has stopped, commit
-   in its workspace: task actions → Open Workspace.
+   in its workspace: task actions → Open Workspace in Finder.
 4. Click **Merge…**, review, and confirm. Atlas creates a merge commit on
    your project's branch. Nothing is pushed.
 
 **Git LFS and other Git filters:** when your repository's tracked files use a
-Git filter (Git LFS sets one up), Atlas can't show a task's changes or merge
-it, and Workspace Cleanup keeps its workspace. Review and merge that work
-with your own Git tools, in the task's workspace (task actions → Open
-Workspace).
+Git filter (Git LFS sets one up), Atlas reads them without running it.
+Changes still lists a task's files, but filtered files can show as changed
+when they aren't, and Atlas can't count uncommitted files. When the files a
+merge would bring in use the filter, Atlas can't check or make the merge:
+merge that work with your own Git tools, from the task's workspace (task
+actions → Open Workspace in Finder). Workspace Cleanup keeps these
+workspaces.
 
 ## Removing tasks and projects
 

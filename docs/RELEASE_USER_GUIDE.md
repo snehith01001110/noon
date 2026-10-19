@@ -138,10 +138,12 @@ Every task works in its own copy of its project (a Git worktree) under Atlas's
 application data: a fresh checkout of the project's current commit on its own
 branch. Uncommitted edits and files Git ignores (`.env`, `node_modules`,
 `.venv`, build output) aren't in it, so the agent installs or creates what it
-needs; each workspace takes disk space until Workspace Cleanup frees it.
-In a repository whose tracked files use a Git filter (Git LFS sets one up),
-Atlas can't show a task's changes or merge it and cleanup keeps its
-workspace; review and merge that work with your own Git tools. Removing a task hides it while keeping its history; if its
+needs; each workspace takes disk space until Workspace Cleanup, or removing
+a merged task, frees it. In a repository whose tracked files use a Git
+filter (Git LFS sets one up), Atlas reads files without running it: Changes
+can show filtered files as changed when they aren't, uncommitted files
+can't be counted, a merge whose changed files use the filter can't be
+checked or made (use your own Git tools), and cleanup keeps the workspace. Removing a task hides it while keeping its history; if its
 work is merged, Atlas offers to delete its workspace too. Removing a project
 offers the same for its finished, merged tasks. Projects with only inactive
 tasks can be removed without deleting their source.
