@@ -23,7 +23,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (October 16, 2026)
+## State (October 18, 2026)
 
 Local `main` contains:
 - **The systems map:** SM00–SM27 done (SM15.2, file-level Rust/Swift imports,
@@ -173,8 +173,17 @@ terminal tasks (checklist).
 
 **Release review (October 18):** a code review of the app for its first
 users (install, first task, a long prompt, a problem report, an upgrade,
-removal) found the gaps ticketed under **Release gaps** below. No code
-changed.
+removal) found the gaps ticketed under **Release gaps** below.
+
+**RG2, long instructions (October 18; `efb2c42`, `2069ccb`):** a task's
+instructions reach 32 KiB; past that the composer and New Task say so and
+keep the text. Rows, headers and alerts show the first line; so does the
+merge commit. The supervisor's specification frame is 1 MiB, the snapshot
+sends at most 4 KiB of instructions and no launched drafts, and the records
+Workspace Cleanup and incomplete annotations copy a session into grew to
+fit (the review's one major, repaired and confirmed). New
+`test_task_instructions.py`, Core 290, workspace suites, Debug build; review
+PASS (`build/RG2/`). Visual check pending (checklist "Long instructions").
 
 ## Next
 
@@ -192,7 +201,7 @@ changed.
 4. **Publish (R6)** only on an explicit instruction from the user.
 
 Independent work while waiting: the **Release gaps** tickets below, in
-order (RG2–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
+order (RG3–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
 publishing iso-code to crates.io, is optional and the user's to run.) A
 release gap fixed after `fc5d183` means a new candidate and a rerun of
 RC2's checks.
@@ -224,17 +233,6 @@ its one-line project change).
   deadline; `tools.check` finds an agent that is only on the profile's
   PATH; Debug build. Help "What you need" then says agents run with your
   login shell's environment.
-- **RG2 — Long instructions.** The composer's text is the task title
-  (`Atlas/Views/ContentView.swift:537`), which the runtime refuses over
-  4,096 bytes (`Runtime/src/server.rs:356`, `:742`) with "task title must be
-  nonempty and at most 4096 bytes"; the composer has no guard, so a pasted
-  brief or error log fails with that wording. Result: instructions up to
-  32 KiB (the request frame is 64 KiB, `RuntimeClient.swift:196`; the
-  effective prompt with its task context must still fit the frame and
-  `claude`'s argument); the Tasks row and inspector title show the first
-  line; past the limit the composer shows a plain message and keeps the
-  text. Checks: runtime test at the new bound and one byte over; Core test
-  for the composer rule and the first-line title; Debug build.
 - **RG3 — A log file and Reveal Logs.** The runtime writes nine
   `eprintln!` lines in all, the app keeps only their last 8 KiB in memory
   (`RuntimeClient.swift:129`) and logs nothing itself, so a problem report
@@ -320,6 +318,9 @@ Not release blockers unless the user says otherwise.
 - **Repositories with a Git filter (Git LFS):** no Changes status, merge
   check, Merge or cleanup for them; RG5 adds the explanation, support is
   deferred.
+- **Long instructions (RG2):** a launch that fails for good keeps its
+  draft, which the snapshot sends whole every second; one whose
+  `session.start` alone overflows the 64 KiB frame leaves its saved draft.
 - **Agent environment:** until RG1, agents run without the login shell's
   environment and with the fixed PATH in `RuntimeEnvironment.path`.
 - **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
