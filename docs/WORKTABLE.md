@@ -223,6 +223,21 @@ tests both PASS (exit 0, 18.2 s). Evidence: `build/HangInvestigation/`.
 No application code changed, no GUI automation, no production launch or
 session interruption. Investigation untagged; active model/effort unknown.
 
+**Running in background (October 18):** a turn that ends while a command
+the agent started still runs (a background test run, a build, a dev server)
+showed "Response finished" with a notification. It now shows "Running in
+background" (new provider state `background`: busy, no attention), and
+"Response finished" comes once the commands end; a command holds only the
+reply that left it running (a dev server holds no later reply). Claude:
+Stop's `background_tasks` shells and monitors, sent as a count. Codex: the
+supervisor reads the agent's process tree (`background.rs`; a child of the
+agent's process group in a session of its own, older than 1 s). Rust 386 +
+1, clippy, runtime suite 60, Codex suite 18 (1 skip), real Codex 0.162.1
+end to end (`check_codex_hooks_installed.py` step 5), Core 297, Debug build;
+review: one major (a dev server held every later reply) repaired and
+confirmed (`build/BackgroundCommands/`). Visual check pending (checklist
+"Commands left running").
+
 ## Next
 
 Priority follow-up to the reported hang: reproduce the UI spin with private
@@ -345,6 +360,28 @@ Not release blockers unless the user says otherwise.
 - **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
   the window needs 1120 × 720 pt, more than a display set to "Larger
   Text" offers.
+- **Running in background:** a command holds only the reply that left it
+  running (a dev server holds no later reply). Claude sends counts, so a
+  command from a held reply that ends during the user's next turn makes
+  that turn read as Claude's wake, so its reply stays held by the rest (a
+  dev server) until the next prompt; a new command started in a turn that
+  ended another isn't held. Codex: an interrupted turn doesn't settle the
+  commands it started, so the next reply is held once by a dev server. An older runtime
+  (RC2) stops reading the activity feed on this build's `background`
+  records, so run older candidates on their own data folder. Codex: a command
+  that detached from the agent's tree (a daemon, `nohup … &` from a finished
+  shell) isn't seen, nor one started under a second before the turn ended;
+  the rule rests on Codex 0.162.1's process layout, rechecked by
+  `check_codex_hooks_installed.py`. Claude relies on Claude waking its agent
+  when the commands end.
+- **Stop and background commands (to check):** stopping a task signals the
+  agent's process group and the terminal's foreground group
+  (`signal_unreaped` in `supervisor.rs`), not commands in sessions of their
+  own (Claude's background shells, Codex's commands, Codex's MCP servers in
+  their own groups). They end only if the agent ends them within the 750 ms
+  before SIGKILL (not yet checked with either real agent). Process
+  ownership: check real Claude Code and Codex, then decide whether Stop
+  should end the agent's whole tree (`background.rs` finds it).
 - **Codex background subagents** don't keep a task Working: its Stop event
   lists no background work. Using SubagentStart/SubagentStop changes Atlas's
   hook definitions (one more trust prompt) and needs checks of real payloads.

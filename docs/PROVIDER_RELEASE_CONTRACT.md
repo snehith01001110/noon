@@ -112,10 +112,13 @@ it ends. Claude Code lists them in Stop's `background_tasks` (shells and
 monitors) and wakes its agent when they end. Codex's hooks don't list them,
 so Atlas reads the agent's process tree: a child of the agent's process group
 in a session of its own is a command (Codex 0.162.1 starts each command that
-way; its MCP servers get process groups of their own and don't count). A dev
-server left running keeps the task in Running in background until it stops
-or the user sends a prompt. `check_codex_hooks_installed.py` checks this
-against the installed Codex, since the process layout isn't a Codex promise.
+way; its MCP servers get process groups of their own and don't count). A
+command holds only the reply that left it running: one still running when
+the next turn starts (a dev server) holds no later reply, and a new one
+holds again. For Claude a prompt after a held reply is told apart from
+Claude waking the agent by the next Stop: fewer commands means one ended.
+`check_codex_hooks_installed.py` checks the Codex rule against the installed
+Codex, since the process layout isn't a Codex promise.
 
 Codex discovery allows two seconds total for the version/help/features checks.
 A managed launch whose cached choice is terminal-only checks again at submission,

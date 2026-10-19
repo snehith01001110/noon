@@ -1000,8 +1000,19 @@ for line in sys.stdin:
         emit('UserPromptSubmit')
         emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'}])
         self.assertFalse(wait_agent('background')['attention'])
+        # A command still running when the next turn starts (a dev server) holds
+        # no later reply; a new one does, and Claude's wake when it ends finishes.
         emit('UserPromptSubmit');wait_agent('working')
-        emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'completed','command':'SECRET_COMMAND'}])
+        emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'}])
+        self.assertTrue(wait_agent('review')['attention'])
+        self.client.call('session.acknowledge',{'id':session['id']})
+        emit('UserPromptSubmit');wait_agent('working')
+        emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'},
+                                      {'id':'t','type':'shell','status':'running','command':'SECRET_TESTS'}])
+        self.assertFalse(wait_agent('background')['attention'])
+        emit('UserPromptSubmit');wait_agent('working')
+        emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'},
+                                      {'id':'t','type':'shell','status':'completed','command':'SECRET_TESTS'}])
         self.assertTrue(wait_agent('review')['attention'])
         self.assertIn('background',[e['value'] for e in self.client.call('activity.read')['events'] if e['kind']=='provider_state'])
         self.assertFalse(any('SECRET_' in json.dumps(e) for e in self.client.call('activity.read')['events']))

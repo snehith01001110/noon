@@ -143,6 +143,14 @@ pub struct ClaudeObserver {
     failed_turn: bool,
     /// The last root turn ended with agents still running in the background.
     background: bool,
+    /// Commands the last root Stop reported still running.
+    commands: u16,
+    /// Commands that were running when the current turn started (a dev server the
+    /// user moved on from): only more than these hold a reply.
+    settled_commands: u16,
+    /// The baseline before a prompt that followed a held reply, restored if that
+    /// prompt turns out to be Claude waking the agent because a command ended.
+    unsettled: Option<u16>,
 }
 impl ClaudeObserver {
     pub fn new(id: &str, workspace: &Path, observe_batches: bool) -> Result<Self> {
@@ -209,6 +217,9 @@ impl ClaudeObserver {
             tracking_gap: false,
             failed_turn: false,
             background: false,
+            commands: 0,
+            settled_commands: 0,
+            unsettled: None,
         })
     }
     pub fn args(&self, prompt: &str) -> Vec<String> {
@@ -309,6 +320,16 @@ impl ClaudeObserver {
             "UserPromptSubmit" if root => {
                 self.failed_turn = false;
                 self.recent.clear();
+                // The user moves on from the commands still running, unless this
+                // is Claude waking the agent: after background agents it usually
+                // is; after a held reply, the next Stop tells (`commands_held`).
+                self.unsettled = None;
+                if !self.background {
+                    if self.state == "background" {
+                        self.unsettled = Some(self.settled_commands);
+                    }
+                    self.settled_commands = self.commands;
+                }
                 if self.background {
                     // Background agents from the last turn may still be waiting
                     // for an answer (this prompt is often Claude waking the main
@@ -481,6 +502,7 @@ impl ClaudeObserver {
                 self.pending.retain(|key, _| !key.actor().is_empty());
                 self.active_tools.retain(|(actor, _), _| !actor.is_empty());
                 self.background = true;
+                self.commands_held(event.commands);
                 self.state = "working".into();
             }
             "Stop" if root => {
@@ -492,7 +514,7 @@ impl ClaudeObserver {
                 // A reply that leaves commands running (tests, a build, a dev
                 // server) is not finished work: "Running in background", with no
                 // attention. Claude wakes the main agent when the last one ends.
-                self.state = if event.commands > 0 {
+                self.state = if self.commands_held(event.commands) {
                     "background"
                 } else {
                     "review"
@@ -524,6 +546,22 @@ impl ClaudeObserver {
         } else if !self.pending.is_empty() || self.untracked_attention.is_some() {
             self.state = "input".into();
         }
+    }
+    /// Records the commands a root Stop reports still running; true when more run
+    /// than when this turn started, so they hold its reply. Ones that were already
+    /// running (a dev server from an earlier turn) don't, so each later reply
+    /// finishes as usual; ones that ended make room for new ones. Fewer than at the
+    /// held reply before means Claude woke the agent because one ended: the rest
+    /// still hold.
+    fn commands_held(&mut self, commands: u16) -> bool {
+        if let Some(previous) = self.unsettled.take() {
+            if commands < self.commands {
+                self.settled_commands = previous;
+            }
+        }
+        self.settled_commands = self.settled_commands.min(commands);
+        self.commands = commands;
+        commands > self.settled_commands
     }
     fn overflow_attention(&mut self, state: &'static str) {
         self.tracking_gap = true;
@@ -1302,6 +1340,31 @@ mod tests {
         assert_eq!(observer.state, "working");
         observer.reduce(tool_event("Stop", "", None, "bg"));
         assert_eq!(observer.state, "working");
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(2));
+        assert_eq!(observer.state, "background");
+        // One of them ends and Claude wakes the agent: the other still holds.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(1));
+        assert_eq!(observer.state, "background");
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(0));
+        assert_eq!(observer.state, "review");
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(2));
+        assert_eq!(observer.state, "background");
+        // A dev server left running holds only the reply that started it: once the
+        // next turn starts, later replies finish as usual while it runs. A new
+        // command holds again; one that ended makes room for the next.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(2));
+        assert_eq!(observer.state, "review");
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(3));
+        assert_eq!(observer.state, "background");
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(1));
+        assert_eq!(observer.state, "review");
         observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
         observer.reduce(commands(2));
         assert_eq!(observer.state, "background");

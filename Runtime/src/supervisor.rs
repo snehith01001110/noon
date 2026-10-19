@@ -482,9 +482,13 @@ fn run_owned() -> Result<()> {
     let mut exit_code = None;
     let mut drain_deadline = None;
     // Codex's hooks don't list the commands a finished turn left running (Claude's
-    // Stop does): its "review" waits for them, checked from the process tree.
+    // Stop does): its "review" waits for them, checked from the process tree. Ones
+    // still running when the next turn starts (a dev server) settle: they hold no
+    // later reply.
     let held_for_commands = matches!(observer, Some(Observer::Codex(_)));
     let mut held_review: Option<Instant> = None;
+    let mut left_running = std::collections::BTreeSet::new();
+    let mut settled_commands = std::collections::BTreeSet::new();
     loop {
         if stopping.is_none() && exit_code.is_none() {
             if let Some(observer) = &mut git_observer {
@@ -503,15 +507,23 @@ fn run_owned() -> Result<()> {
                 match update {
                     crate::provider::Update::State(state) => {
                         held_review = None;
+                        if held_for_commands && state == "review" {
+                            left_running =
+                                crate::background::commands(pid, crate::background::SETTLED);
+                            settled_commands.retain(|c| left_running.contains(c));
+                        }
                         if held_for_commands
                             && state == "review"
-                            && crate::background::commands(pid, crate::background::SETTLED) > 0
+                            && !left_running.is_subset(&settled_commands)
                         {
                             held_review = Some(Instant::now() + crate::background::SAMPLE);
                             emit(Event::Agent {
                                 state: "background".into(),
                             })?;
                         } else {
+                            if state != "review" {
+                                settled_commands.append(&mut left_running);
+                            }
                             emit(Event::Agent { state })?;
                         }
                     }
@@ -522,15 +534,16 @@ fn run_owned() -> Result<()> {
             }
         }
         if held_review.is_some_and(|at| Instant::now() >= at) {
-            if stopping.is_some() || exit_code.is_some() {
-                held_review = None;
-            } else if crate::background::commands(pid, crate::background::SETTLED) > 0 {
-                held_review = Some(Instant::now() + crate::background::SAMPLE);
-            } else {
-                held_review = None;
-                emit(Event::Agent {
-                    state: "review".into(),
-                })?;
+            held_review = None;
+            if stopping.is_none() && exit_code.is_none() {
+                left_running = crate::background::commands(pid, crate::background::SETTLED);
+                if left_running.is_subset(&settled_commands) {
+                    emit(Event::Agent {
+                        state: "review".into(),
+                    })?;
+                } else {
+                    held_review = Some(Instant::now() + crate::background::SAMPLE);
+                }
             }
         }
         if disconnected.load(Ordering::SeqCst) && stopping.is_none() {

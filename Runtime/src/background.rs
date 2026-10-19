@@ -8,7 +8,10 @@
 //! left running. Not seen: a command that detached from the tree (`nohup … &` from
 //! a finished shell, a daemon), and anything an MCP server starts.
 
-use std::{collections::BTreeSet, time::Duration};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    time::Duration,
+};
 
 /// How long a command must have run to count: a hook process still exiting as the
 /// turn ends is not work left running.
@@ -18,24 +21,26 @@ pub const SAMPLE: Duration = Duration::from_millis(500);
 /// Bounds one walk of the agent's tree.
 const PROCESS_LIMIT: usize = 4096;
 
-/// How many commands (one per session) the agent left running that have run for at
+/// A command left running: its session, and when its first process found started
+/// (microseconds since the epoch), so a reused session ID is another command.
+pub type Command = (i32, u64);
+
+/// The commands (one per session) the agent left running that have run for at
 /// least `settled`.
-pub fn commands(agent: i32, settled: Duration) -> usize {
+pub fn commands(agent: i32, settled: Duration) -> BTreeSet<Command> {
     let session = unsafe { libc::getsid(agent) };
     let group = unsafe { libc::getpgid(agent) };
     if session <= 0 || group <= 0 {
-        return 0;
+        return BTreeSet::new();
     }
-    let now = crate::merge::now_micros();
-    let settled = u64::try_from(settled.as_micros()).unwrap_or(u64::MAX);
-    let mut sessions = BTreeSet::new();
+    let mut sessions = BTreeMap::new();
     let mut walk = vec![agent];
     let mut visited = 0;
-    while let Some(parent) = walk.pop() {
+    'walk: while let Some(parent) = walk.pop() {
         for child in children(parent) {
             visited += 1;
             if visited > PROCESS_LIMIT {
-                return sessions.len();
+                break 'walk;
             }
             // Zombies and processes gone since the listing are skipped.
             let Some(started) = crate::merge::process_started(child as u32) else {
@@ -47,15 +52,19 @@ pub fn commands(agent: i32, settled: Duration) -> usize {
                 continue;
             }
             if child_session != session {
-                if now.saturating_sub(started) >= settled {
-                    sessions.insert(child_session);
-                }
+                let first = sessions.entry(child_session).or_insert(started);
+                *first = (*first).min(started);
             } else if child_group == group {
                 walk.push(child);
             }
         }
     }
-    sessions.len()
+    let now = crate::merge::now_micros();
+    let settled = u64::try_from(settled.as_micros()).unwrap_or(u64::MAX);
+    sessions
+        .into_iter()
+        .filter(|(_, started)| now.saturating_sub(*started) >= settled)
+        .collect()
 }
 
 fn children(parent: i32) -> Vec<i32> {
@@ -101,7 +110,7 @@ mod tests {
     fn wait_for(agent: &Child, settled: Duration, expected: usize) -> usize {
         let deadline = Instant::now() + Duration::from_secs(5);
         loop {
-            let found = commands(agent.id() as i32, settled);
+            let found = commands(agent.id() as i32, settled).len();
             if found == expected || Instant::now() >= deadline {
                 return found;
             }
@@ -146,7 +155,7 @@ mod tests {
              wait",
         );
         std::thread::sleep(Duration::from_millis(300));
-        assert_eq!(commands(helpers.id() as i32, Duration::ZERO), 0);
+        assert!(commands(helpers.id() as i32, Duration::ZERO).is_empty());
         stop(helpers);
 
         // Two commands with sessions of their own, one with a child of its own:
@@ -157,8 +166,13 @@ mod tests {
              wait",
         );
         assert_eq!(wait_for(&agent, Duration::ZERO, 2), 2);
-        assert_eq!(commands(agent.id() as i32, Duration::from_secs(3600)), 0);
-        assert_eq!(commands(-1, Duration::ZERO), 0);
+        // The same commands each time they are found.
+        assert_eq!(
+            commands(agent.id() as i32, Duration::ZERO),
+            commands(agent.id() as i32, Duration::ZERO)
+        );
+        assert!(commands(agent.id() as i32, Duration::from_secs(3600)).is_empty());
+        assert!(commands(-1, Duration::ZERO).is_empty());
         stop(agent);
     }
 

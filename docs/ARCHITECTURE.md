@@ -116,7 +116,8 @@ status from screen text.
 - These events drive Working, Needs input, Needs approval and Response
   finished. A Claude turn that ends while background subagents run keeps the
   task Working. A turn that ends while a command it started still runs (tests,
-  a build, a dev server) shows Running in background until the command ends:
+  a build, a dev server) shows Running in background until the command ends
+  (one still running when the next turn starts holds no later reply):
   Claude's Stop lists such commands; for Codex the supervisor finds them in
   the agent's process tree (`background.rs`). When the hooks are unavailable,
   Atlas shows process status only.

@@ -102,6 +102,7 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         case "approval_requested": return "\(event.value) requested approval"
         case "input_requested": return "\(event.value) requested input"
         case "turn_failed": return "\(name) turn failed: \(event.value)"
+        case "provider_state" where event.value == "background": return "\(name) left commands running"
         case "provider_state": return "\(name) reported \(event.value)"
         case "read": return "\(name) read a file"
         case "edit": return "\(name) edited a file"

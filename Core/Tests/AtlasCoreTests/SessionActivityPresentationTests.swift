@@ -127,3 +127,11 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     let providerMap = AgentMapActivity.observed(events, sessions: [try session("claude_hooks")])
     #expect(providerMap.readFiles.count == 1 && providerMap.editedFiles.isEmpty)
 }
+
+@Test func aReplyThatLeftCommandsRunningSaysSoNotThatTheProviderReportedIt() throws {
+    let events = try [observation(1, "codex_hooks", "provider_state", "background"),
+                      observation(2, "codex_hooks", "provider_state", "review")]
+    let value = SessionActivityPresentation(session: try session(), observations: events)
+    #expect(value.rows.map(\.title) == ["Codex reported review", "Codex left commands running"],
+            "Atlas finds Codex's commands in its process tree; Codex doesn't report them")
+}

@@ -80,8 +80,9 @@ you free it, in Workspace Cleanup or when you remove a merged task.
     see what it reads.
   - When an agent's reply ends while a command it started still runs (tests,
     a build, a dev server), the task shows **Running in background** and
-    notifies you only when the command ends. A dev server keeps it there
-    until it stops or you send a prompt.
+    notifies you only when the command ends. A command still running when
+    you send your next prompt, such as a dev server, holds no later reply:
+    those finish as usual.
   - A finished response doesn't mean the tests passed.
 
 ## Reviewing and merging

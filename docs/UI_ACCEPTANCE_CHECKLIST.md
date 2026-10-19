@@ -99,7 +99,11 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - when the command ends the task shows "Response finished" once, with one
     notification (Claude first reports on the command);
   - a task whose agent starts an MCP server or other helper but leaves no
-    command running shows "Response finished" as before.
+    command running shows "Response finished" as before;
+  - with a dev server left running ("start the dev server in the
+    background"), the first reply shows "Running in background"; after you
+    send another prompt, its reply shows "Response finished" with a
+    notification while the server keeps running.
 - [ ] **Notifications clear when opened:**
   - when two agents finish, both show an amber dot in Tasks, the bell counts
     two and the Dock icon shows 2;

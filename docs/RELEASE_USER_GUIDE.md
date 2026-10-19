@@ -132,7 +132,8 @@ when a Codex version's hooks aren't available, Atlas shows process status. If a
 Codex update sends an event this version of Atlas can't read, Atlas shows
 "Waiting for Codex status" until the next prompt instead of a status it can no
 longer follow. A reply that ends while a command the agent started still
-runs shows "Running in background" until the command ends. A finished
+runs shows "Running in background" until the command ends; one still running
+when you send your next prompt (a dev server) holds no later reply. A finished
 response does not establish that tests passed. Map connections represent bounded static source evidence.
 
 Every task works in its own copy of its project (a Git worktree) under Atlas's

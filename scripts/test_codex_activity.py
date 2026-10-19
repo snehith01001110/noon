@@ -327,9 +327,26 @@ exec python3 BODY \"$0\" \"$@\"
         # With only the MCP server left, a turn is finished at once.
         self.emit(session, 'Stop', turn_id='turn-three')
         self.wait_agent(session, 'review')
+        # A dev server holds the reply that left it running, but no later one; a
+        # new command still holds while the server runs.
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-four')
+        self.emit(session, 'Spawn', spawn={'seconds': 10, 'own': 'session'})
+        time.sleep(1.2)
+        self.emit(session, 'Stop', turn_id='turn-four')
+        self.wait_agent(session, 'background')
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-five')
+        self.emit(session, 'Stop', turn_id='turn-five')
+        self.assertTrue(self.wait_agent(session, 'review')['attention'])
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-six')
+        self.emit(session, 'Spawn', spawn={'seconds': 2, 'own': 'session'})
+        time.sleep(1.2)
+        self.emit(session, 'Stop', turn_id='turn-six')
+        self.assertFalse(self.wait_agent(session, 'background')['attention'])
+        self.assertTrue(self.wait_agent(session, 'review')['attention'])
         states = [e['value'] for e in self.events() if e['kind'] == 'provider_state' and e['source'] == 'codex_hooks']
         self.assertEqual(states[states.index('background'):],
-                         ['background', 'review', 'working', 'background', 'working', 'review'])
+                         ['background', 'review', 'working', 'background', 'working', 'review',
+                          'working', 'background', 'working', 'review', 'working', 'background', 'review'])
 
     def test_an_unreadable_stop_does_not_leave_the_task_working(self):
         session, _ = self.start_codex()
