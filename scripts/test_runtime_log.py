@@ -3,6 +3,7 @@
 has one line for each task's start, end and failure and a lost supervisor,
 never its instructions or terminal output. Real isolated runtime, disposable
 repositories; no provider."""
+import json
 import os
 import signal
 import subprocess
@@ -74,6 +75,45 @@ class RuntimeLogTests(unittest.TestCase):
         self.wait_state(record['id'], {'failed'})
         self.logged(f'session {record["id"]}: its terminal supervisor disconnected')
         self.logged(f'session {record["id"]}: failed: Terminal supervisor disconnected')
+
+    def test_the_runtime_stops_its_tasks_cleanly_when_the_app_vanishes(self):
+        """The app crashing or being stopped closes the runtime's stdin, stdout
+        and stderr at once; its log lines must not stop the shutdown (RG3 review)."""
+        self.client.close()
+        process = subprocess.Popen([str(runtime.BINARY), 'serve', '--data-dir', str(self.directory)],
+                                   stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        counter = 0
+
+        def call(method, params):
+            nonlocal counter
+            counter += 1
+            process.stdin.write(json.dumps(dict(version=1, id=str(counter), method=method, params=params)).encode() + b'\n')
+            process.stdin.flush()
+            while True:
+                reply = json.loads(process.stdout.readline())
+                if reply['id'] == str(counter):
+                    self.assertNotIn('error', reply, reply)
+                    return reply['result']
+        try:
+            call('hello', {})
+            record = call('session.start', dict(id=str(uuid.uuid4()), project_id=self.project, title='Vanishing app',
+                                                provider='Shell', program='/bin/sh', args=['-c', 'printf ready; sleep 30']))
+            deadline = time.monotonic() + 10
+            while next(s for s in call('snapshot', {})['sessions'] if s['id'] == record['id'])['state'] != 'running':
+                self.assertLess(time.monotonic(), deadline)
+                time.sleep(.05)
+            # Nobody reads stderr from here on: its next line meets a closed pipe.
+            for stream in (process.stderr, process.stdout, process.stdin):
+                stream.close()
+            self.assertEqual(process.wait(timeout=15), 0)
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait(timeout=5)
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+        ended = self.state(record['id'])
+        self.assertEqual((ended['state'], ended['attention']), ('stopped', False), ended)
 
 
 if __name__ == '__main__':

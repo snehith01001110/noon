@@ -550,7 +550,7 @@ impl Jobs {
                             match files::promote(dir, &pending, &name) {
                                 Ok(()) => Some((pending, publication)),
                                 Err(error) => {
-                                    eprintln!("architecture full tier not promoted: {error}");
+                                    diag!("architecture full tier not promoted: {error}");
                                     None
                                 }
                             }
@@ -621,7 +621,7 @@ impl Jobs {
             }
             Outcome::Failed { reason, detail } => {
                 // The runtime's stderr is the app's bounded diagnostic stream.
-                eprintln!(
+                diag!(
                     "architecture analysis of project {} failed ({reason}): {detail}",
                     completion.project_id
                 );

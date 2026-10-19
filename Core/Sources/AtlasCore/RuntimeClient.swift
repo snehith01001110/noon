@@ -13,7 +13,6 @@ public final class RuntimeClient: @unchecked Sendable {
     private var pending: [String: CheckedContinuation<JSONValue, any Error>] = [:]
     private var framer = LineFramer()
     private var closed = false
-    private var stderr = Data()
     /// The task service's diagnostics on disk (RG3), written on `queue`.
     private let log: RuntimeLogFile
     private var graphVersion = 1
@@ -120,7 +119,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     if !isDiagnostic {
                         self?.queue.async { [weak self] in
                             guard let self else { return }
-                            self.fail(RuntimeFailure("Runtime disconnected. \(String(decoding: self.stderr, as: UTF8.self)) Workspaces retained."))
+                            self.fail(RuntimeFailure("Runtime disconnected. \(String(decoding: self.log.notable, as: UTF8.self)) Workspaces retained."))
                         }
                     } else {
                         self?.queue.async { [weak self] in self?.log.finish() }
@@ -132,8 +131,7 @@ public final class RuntimeClient: @unchecked Sendable {
     }
     private func received(_ data: Data, isDiagnostic: Bool) {
         if isDiagnostic {
-            log.append(data)
-            stderr.append(data); if stderr.count > 8192 { stderr = Data(stderr.suffix(8192)) }; return
+            log.append(data); return
         }
         guard !closed else { return }
         do {
@@ -160,7 +158,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private func fail(_ error: any Error) {
         guard !closed else { return }
         closed = true
-        log.note("Disconnected from the task service: \(error.localizedDescription)")
+        log.note("Disconnected from the task service: " + String(error.localizedDescription.prefix(300)))
         let waiting = pending.values
         pending.removeAll()
         activityRequestID = nil

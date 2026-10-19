@@ -497,7 +497,7 @@ pub fn run(job: Job, deadline: Duration) {
     if let Err(error) = result {
         // The journal itself failed. Leave the row pending so startup recovery
         // classifies it from Git state rather than guessing here.
-        eprintln!("merge {request_id}: {error:#}");
+        diag!("merge {request_id}: {error:#}");
     }
 }
 
@@ -1049,7 +1049,7 @@ fn finish_output(
                 };
                 if let Err(error) = cutoff(why) {
                     // Capture still closes; only a crash before finalizing loses the reason.
-                    eprintln!("merge output cutoff not journaled: {error:#}");
+                    diag!("merge output cutoff not journaled: {error:#}");
                 }
                 let _ = output.kill();
                 let _ = output.wait();
@@ -1351,7 +1351,7 @@ fn quit(target: &Target) -> Result<()> {
 /// runtime would have. Otherwise read-only: it never re-runs, aborts or resets a merge.
 pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
     let Ok(conn) = journal(database) else {
-        eprintln!("merge recovery: database unavailable");
+        diag!("merge recovery: database unavailable");
         return;
     };
     for (row, common) in rows {
@@ -1414,7 +1414,7 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
             Ok(()) => {
                 let _ = fs::remove_file(&log);
             }
-            Err(error) => eprintln!("merge recovery {request_id}: {error:#}"),
+            Err(error) => diag!("merge recovery {request_id}: {error:#}"),
         }
     }
 }
@@ -1587,7 +1587,7 @@ fn recover_processes(
                     "output_background_timeout"
                 };
                 if let Err(error) = cutoff(why) {
-                    eprintln!("merge recovery output cutoff not journaled: {error:#}");
+                    diag!("merge recovery output cutoff not journaled: {error:#}");
                 }
                 output_stopped = Some(why);
                 output.stop();

@@ -81,3 +81,31 @@ func theTaskServicesDiagnosticsReachTheLogFile() async throws {
     #expect(written.contains(" Atlas: Atlas ") && written.contains(" connected to task service "), "Atlas's connection line")
     #expect(written.contains("Atlas: Disconnected from the task service: Atlas shut down"))
 }
+
+@Test func routineLinesStayOutOfTheDisconnectMessage() throws {
+    let data = try freshDataDirectory(); defer { try? FileManager.default.removeItem(at: data) }
+    let log = RuntimeLogFile(dataDirectory: data)
+    log.append(Data("atlas-runtime 0.1.0 serving, process 7\nsession a: started (Shell)\n".utf8))
+    log.append(Data("session a: failed: Too many task workspaces.\natlas-runtime: database is locked\n".utf8))
+    #expect(String(decoding: log.notable, as: UTF8.self) == "atlas-runtime: database is locked\n")
+    #expect(text(log.url).contains("session a: started (Shell)"), "the file keeps every line")
+    #expect(AtlasIssue("Runtime disconnected. " + String(decoding: log.notable, as: UTF8.self)).needsWorkspaceCleanup == false)
+}
+
+@Test func rotationStaysBoundedWhenRenamingFailsOrTwoClientsWrite() throws {
+    let data = try freshDataDirectory(); defer { try? FileManager.default.removeItem(at: data) }
+    let blocked = RuntimeLogFile(dataDirectory: data, limit: 2048)
+    // A folder where the previous copy goes makes the rename fail.
+    try FileManager.default.createDirectory(at: blocked.previousURL.appendingPathComponent("keep"), withIntermediateDirectories: true)
+    for index in 0..<200 { blocked.append(Data("blocked \(index) \(String(repeating: "x", count: 40))\n".utf8)) }
+    #expect(try Data(contentsOf: blocked.url).count <= 2048)
+    try FileManager.default.removeItem(at: blocked.previousURL)
+    // A reconnect overlaps two clients' logs on one file.
+    let first = RuntimeLogFile(dataDirectory: data, limit: 2048), second = RuntimeLogFile(dataDirectory: data, limit: 2048)
+    for index in 0..<300 {
+        (index % 2 == 0 ? first : second).append(Data("writer \(index % 2) line \(index) \(String(repeating: "z", count: 30))\n".utf8))
+    }
+    #expect(try Data(contentsOf: first.url).count <= 2048 && Data(contentsOf: first.previousURL).count <= 2048)
+    #expect(text(first.url).contains("line 299 ") && text(first.url).contains("line 298 "), "both write to the current file")
+    #expect(try FileManager.default.contentsOfDirectory(atPath: first.directory.path).sorted() == ["runtime.log", "runtime.log.1"])
+}

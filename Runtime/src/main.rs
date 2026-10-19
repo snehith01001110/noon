@@ -1,3 +1,13 @@
+/// One diagnostic line on standard error, which the app keeps as its log
+/// (RG3). Unlike `eprintln!` it never panics: when the app is gone, stderr is a
+/// closed pipe, and the runtime must still stop its tasks and exit cleanly.
+macro_rules! diag {
+    ($($arg:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($arg)*);
+    }};
+}
+
 mod activity;
 // Analysis worker (SM04); the publication store and methods arrive in SM05.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -67,7 +77,7 @@ fn main() {
         )),
     };
     if let Err(error) = result {
-        eprintln!("atlas-runtime: {error:#}");
+        diag!("atlas-runtime: {error:#}");
         std::process::exit(1);
     }
 }
