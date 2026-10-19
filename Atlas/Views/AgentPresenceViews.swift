@@ -117,7 +117,7 @@ func agentStateGlyph(_ session: SessionRecord, busy: Bool = false) -> (symbol: S
     case .preparing: return ("hourglass", AtlasTheme.muted)
     case .running:
         switch session.agentState {
-        case "working": return nil
+        case "working", "background": return nil
         case "connecting": return ("hourglass", AtlasTheme.muted)
         case nil: return busy ? nil : ("terminal", AtlasTheme.muted)
         default: return ("checkmark.circle", AtlasTheme.muted)

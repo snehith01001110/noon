@@ -32,7 +32,7 @@ public struct ActivityObservation: Codable, Equatable, Sendable, Identifiable {
         switch (source, kind) {
         case ("runtime", "process_state"): valid = SessionState(rawValue: value) != nil
         case ("runtime", "session_error"): valid = value == "reported"
-        case ("claude_hooks", "provider_state"), ("codex_hooks", "provider_state"): valid = ["ready", "working", "approval", "input", "review", "error"].contains(value)
+        case ("claude_hooks", "provider_state"), ("codex_hooks", "provider_state"): valid = ["ready", "working", "background", "approval", "input", "review", "error"].contains(value)
         case ("claude_hooks", "turn_failed"):
             valid = ["rate_limit", "overloaded", "authentication_failed", "oauth_org_not_allowed", "account_on_hold", "billing_error", "invalid_request", "model_not_found", "server_error", "max_output_tokens", "cloud_credential_error", "unknown"].contains(value)
         case ("claude_hooks", "tool_started"), ("claude_hooks", "tool_finished"), ("claude_hooks", "tool_failed"),

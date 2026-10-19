@@ -78,6 +78,10 @@ you free it, in Workspace Cleanup or when you remove a merged task.
   - Any other agent or command (Gemini CLI, OpenCode, your own): which files
     it writes, as it writes them, and "Working" while it does. Atlas can't
     see what it reads.
+  - When an agent's reply ends while a command it started still runs (tests,
+    a build, a dev server), the task shows **Running in background** and
+    notifies you only when the command ends. A dev server keeps it there
+    until it stops or you send a prompt.
   - A finished response doesn't mean the tests passed.
 
 ## Reviewing and merging

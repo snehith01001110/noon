@@ -1543,7 +1543,14 @@ impl Server {
                 }
                 if !matches!(
                     state.as_str(),
-                    "connecting" | "ready" | "working" | "approval" | "input" | "review" | "error"
+                    "connecting"
+                        | "ready"
+                        | "working"
+                        | "background"
+                        | "approval"
+                        | "input"
+                        | "review"
+                        | "error"
                 ) {
                     bail!("Unknown provider state");
                 }

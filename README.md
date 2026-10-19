@@ -19,8 +19,9 @@ shipped as a signed, notarized direct download. See the
   navigation and relaunch. After Atlas quits, an ended Claude Code or Codex
   task can be resumed in its workspace.
 - **Agent activity.** Atlas reads Claude Code and Codex hook events, never
-  transcripts or prompts. It shows Working, Needs input, Needs approval and
-  Response finished, plus the files each agent reads and edits. When hooks
+  transcripts or prompts. It shows Working, Running in background (a reply
+  that left a command running), Needs input, Needs approval and Response
+  finished, plus the files each agent reads and edits. When hooks
   aren't available, it shows only the process status and never guesses from
   screen text.
 - **A systems map.** Atlas builds each project's map from its files,

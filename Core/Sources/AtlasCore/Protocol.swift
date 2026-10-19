@@ -120,6 +120,7 @@ public struct SessionRecord: Codable, Equatable, Identifiable, Sendable {
         case "connecting": return "Waiting for \(observedProvider) status"
         case "ready": return "\(observedProvider) ready"
         case "working": return "Working"
+        case "background": return "Running in background"
         case "approval": return "Needs approval"
         case "input": return "Needs input"
         case "review": return "Response finished"
@@ -153,8 +154,9 @@ extension SessionRecord {
     /// The agent waits for an answer in its terminal (an approval or input), whether or
     /// not its attention was acknowledged.
     public var awaitsUser: Bool { state == .running && (agentState == "approval" || agentState == "input") }
-    /// The agent is working on a turn (observed agents only).
-    public var isWorking: Bool { state == .running && agentState == "working" }
+    /// The agent is working on a turn, or its reply ended while commands it started
+    /// still run (`background`: tests, a build, a dev server); observed agents only.
+    public var isWorking: Bool { state == .running && (agentState == "working" || agentState == "background") }
     /// The agent looks busy (AM5): an observed agent working on a turn, or, with no
     /// provider state yet (a terminal task, or hooks that never reported, such as Codex
     /// hooks not trusted), one whose files changed recently (`liveTouch`: a write within

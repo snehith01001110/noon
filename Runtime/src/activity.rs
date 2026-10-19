@@ -106,7 +106,7 @@ fn validate(event: &Observation) -> Result<()> {
         ("runtime", "session_error") => event.value == "reported",
         ("claude_hooks" | "codex_hooks", "provider_state") => matches!(
             event.value.as_str(),
-            "ready" | "working" | "approval" | "input" | "review" | "error"
+            "ready" | "working" | "background" | "approval" | "input" | "review" | "error"
         ),
         ("claude_hooks", "turn_failed") => {
             event.value == crate::provider::failure_kind(&event.value)

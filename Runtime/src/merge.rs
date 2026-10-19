@@ -776,7 +776,7 @@ impl Process {
 
 /// Start time of a live process in microseconds since the epoch; `None` when no such
 /// process is running. A PID with a different start time is a different process.
-fn process_started(pid: u32) -> Option<u64> {
+pub(crate) fn process_started(pid: u32) -> Option<u64> {
     const SZOMB: u32 = 5;
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
     let size = std::mem::size_of::<libc::proc_bsdinfo>() as i32;
@@ -793,7 +793,7 @@ fn process_started(pid: u32) -> Option<u64> {
         .then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
 }
 
-fn now_micros() -> u64 {
+pub(crate) fn now_micros() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_micros() as u64)

@@ -89,7 +89,17 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     with no amber dot, bell count or notification;
   - when the subagent ends and Claude reports, the task shows "Response
     finished" once, with one notification;
-  - a background shell such as a dev server doesn't keep it Working.
+  - a background shell such as a dev server doesn't keep it Working (see the
+    next item).
+- [ ] **Commands left running:** ask a Claude Code task, then a Codex task,
+  to start a slow command in the background and reply at once (for example
+  "run `sleep 60` in the background and tell me when it's done"):
+  - after the reply the row says "Running in background" with a breathing
+    bar, and there is no amber dot, bell count or notification;
+  - when the command ends the task shows "Response finished" once, with one
+    notification (Claude first reports on the command);
+  - a task whose agent starts an MCP server or other helper but leaves no
+    command running shows "Response finished" as before.
 - [ ] **Notifications clear when opened:**
   - when two agents finish, both show an amber dot in Tasks, the bell counts
     two and the Dock icon shows 2;

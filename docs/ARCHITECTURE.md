@@ -115,8 +115,11 @@ status from screen text.
   events. Datagrams carry event and tool identifiers and file paths only.
 - These events drive Working, Needs input, Needs approval and Response
   finished. A Claude turn that ends while background subagents run keeps the
-  task Working. When the hooks are unavailable, Atlas shows process status
-  only.
+  task Working. A turn that ends while a command it started still runs (tests,
+  a build, a dev server) shows Running in background until the command ends:
+  Claude's Stop lists such commands; for Codex the supervisor finds them in
+  the agent's process tree (`background.rs`). When the hooks are unavailable,
+  Atlas shows process status only.
 - **Files touched:** tool events name the files read and edited. Finished
   shell commands count only for plain, literal reads that certainly ran
   (`shell_reads.rs`); the command itself is never stored.

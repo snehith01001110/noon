@@ -182,6 +182,10 @@ private func atlasPublication() throws -> ArchitecturePublication {
     #expect(try !task("running", agentState: "ready").isBusy(liveTouch: true), "a hooked task that finished never glows from a late write")
     #expect(try !task("running", agentState: "review").isBusy(liveTouch: true))
     #expect(try task("running", agentState: "working").isBusy(liveTouch: false), "hooks decide for observed agents")
+    let background = try task("running", agentState: "background")
+    #expect(background.isWorking && background.isBusy(liveTouch: false) && !background.awaitsUser,
+            "a reply that left commands running (tests, a dev server) still looks busy")
+    #expect(background.statusLabel == "Running in background")
     #expect(try task("running", agentState: "connecting").isBusy(liveTouch: true), "hooks that never reported (Codex not trusted): writes decide")
     #expect(try !task("running", agentState: "connecting").isBusy(liveTouch: false))
     #expect(try !task("stopped", agentState: nil).isBusy(liveTouch: true))

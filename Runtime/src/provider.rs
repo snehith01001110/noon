@@ -104,6 +104,11 @@ pub struct HookEvent {
     /// pending). The turn has ended but the task's work has not.
     #[serde(default, skip_serializing_if = "is_zero")]
     background: u16,
+    /// On a root Stop only: how many commands Claude reports still running in the
+    /// background (`background_tasks` of type shell or monitor, running or pending).
+    /// The reply has ended; Claude wakes the main agent when they finish.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    commands: u16,
 }
 fn is_zero(value: &u16) -> bool {
     *value == 0
@@ -484,7 +489,15 @@ impl ClaudeObserver {
                 self.active_tools.clear();
                 self.untracked_attention = None;
                 self.tracking_gap = false;
-                self.state = "review".into();
+                // A reply that leaves commands running (tests, a build, a dev
+                // server) is not finished work: "Running in background", with no
+                // attention. Claude wakes the main agent when the last one ends.
+                self.state = if event.commands > 0 {
+                    "background"
+                } else {
+                    "review"
+                }
+                .into();
             }
             "StopFailure" if root => {
                 self.background = false;
@@ -570,6 +583,7 @@ fn valid_packet(event: &HookEvent) -> bool {
         && (!shell_event(event) || (event.file_id.is_some() && event.successful))
         && (event.actor.is_empty() || safe_id(&event.actor, 256))
         && (event.background == 0 || (event.event == "Stop" && event.actor.is_empty()))
+        && (event.commands == 0 || (event.event == "Stop" && event.actor.is_empty()))
         && event.call_id.as_ref().is_none_or(|id| safe_id(id, 512))
         && event
             .file_id
@@ -748,6 +762,11 @@ pub fn forward_hook() -> Result<()> {
         } else {
             0
         },
+        commands: if event == "Stop" && agent.is_empty() {
+            background_commands(&value)
+        } else {
+            0
+        },
     };
     let mut packets = vec![packet];
     if successful && tool == "Bash" {
@@ -767,6 +786,7 @@ pub fn forward_hook() -> Result<()> {
                     successful: true,
                     file_id: Some(file),
                     background: 0,
+                    commands: 0,
                 });
             }
         }
@@ -791,6 +811,7 @@ fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec<HookEvent>
                 file_id: None,
                 successful: false,
                 background: 0,
+                commands: 0,
             };
             valid_packet(&packet).then_some(packet)
         })
@@ -799,16 +820,29 @@ fn batch_packets(value: &Value, session_id: &str, actor: &str) -> Vec<HookEvent>
 
 /// Agents still working in the background when the main agent's turn ends, from the
 /// Stop payload's `background_tasks` (Claude Code lists subagents there under their
-/// `agent_id`). Background shells, monitors and teammates don't count: a dev server
-/// left running is not the task still working. Absent on older versions: 0.
+/// `agent_id`). Shells and monitors are counted apart (`background_commands`);
+/// teammates don't count. Absent on older versions: 0.
 fn background_agents(value: &Value) -> u16 {
+    running_tasks(value, &["subagent", "workflow"])
+}
+
+/// Commands still running in the background when the main agent's turn ends: the
+/// Stop payload's shells and monitors. Only the count leaves the hook, never the
+/// command. Absent on older versions: 0.
+fn background_commands(value: &Value) -> u16 {
+    running_tasks(value, &["shell", "monitor"])
+}
+
+fn running_tasks(value: &Value, types: &[&str]) -> u16 {
     let Some(tasks) = value["background_tasks"].as_array() else {
         return 0;
     };
     let count = tasks
         .iter()
         .filter(|task| {
-            matches!(task["type"].as_str(), Some("subagent" | "workflow"))
+            task["type"]
+                .as_str()
+                .is_some_and(|kind| types.contains(&kind))
                 && matches!(task["status"].as_str(), Some("running" | "pending"))
         })
         .count();
@@ -897,6 +931,7 @@ mod tests {
             successful: true,
             file_id: Some(id(i)),
             background: 0,
+            commands: 0,
         };
         // The command's own return, then a file per packet: more than the socket's
         // 4 KiB buffer holds, drained as the supervisor does, every 10 ms.
@@ -1156,6 +1191,7 @@ mod tests {
             file_id: None,
             successful: name == "PostToolUse",
             background: 0,
+            commands: 0,
         }
     }
     #[test]
@@ -1186,6 +1222,7 @@ mod tests {
             file_id: None,
             successful: name == "PostToolUse",
             background: 0,
+            commands: 0,
         }
     }
 
@@ -1210,9 +1247,72 @@ mod tests {
             {"id": "x", "type": "subagent", "status": "killed"}
         ]});
         assert_eq!(background_agents(&value), 2);
+        assert_eq!(background_commands(&value), 2);
         assert_eq!(background_agents(&json!({"background_tasks": []})), 0);
         assert_eq!(background_agents(&json!({})), 0);
         assert_eq!(background_agents(&json!({"background_tasks": "x"})), 0);
+        assert_eq!(background_commands(&json!({})), 0);
+        let finished = json!({"background_tasks": [
+            {"id": "s", "type": "shell", "status": "completed", "command": "sleep 1"},
+            {"id": "f", "type": "shell", "status": "failed"},
+            {"id": "u", "type": "shell"}
+        ]});
+        assert_eq!(background_commands(&finished), 0);
+    }
+
+    #[test]
+    fn a_reply_that_leaves_commands_running_is_not_finished_until_claude_wakes() {
+        let commands = |count: u16| HookEvent {
+            commands: count,
+            ..root_stop(0)
+        };
+        assert!(valid_packet(&commands(1)));
+        let mut child = commands(1);
+        child.actor = "child".into();
+        assert!(!valid_packet(&child));
+        assert!(!valid_packet(&HookEvent {
+            commands: 1,
+            ..tool_event("UserPromptSubmit", "", None, "")
+        }));
+        assert!(!serde_json::to_string(&root_stop(0))
+            .unwrap()
+            .contains("commands"));
+
+        let mut observer = ClaudeObserver::new("fixture", Path::new("/fixture"), true).unwrap();
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(tool_event("PreToolUse", "Bash", Some("tests"), ""));
+        observer.reduce(tool_event("PermissionRequest", "Bash", Some("other"), ""));
+        // The reply ends while its test run goes on: no attention, and the root's
+        // own requests are settled as by any Stop.
+        observer.reduce(commands(1));
+        assert_eq!(observer.state, "background");
+        assert!(observer.pending.is_empty() && observer.active_tools.is_empty());
+        // Claude wakes the main agent when the run ends; its reply finishes the turn.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        assert_eq!(observer.state, "working");
+        observer.reduce(commands(0));
+        assert_eq!(observer.state, "review");
+        // A background agent still means Working, commands or not; a child's
+        // Stop never ends the main agent's turn.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(HookEvent {
+            commands: 2,
+            ..root_stop(1)
+        });
+        assert_eq!(observer.state, "working");
+        observer.reduce(tool_event("Stop", "", None, "bg"));
+        assert_eq!(observer.state, "working");
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(commands(2));
+        assert_eq!(observer.state, "background");
+        // A failed turn still wins.
+        observer.reduce(tool_event("UserPromptSubmit", "", None, ""));
+        observer.reduce(HookEvent {
+            tool: "server_error".into(),
+            ..tool_event("StopFailure", "", None, "")
+        });
+        observer.reduce(commands(1));
+        assert_eq!(observer.state, "error");
     }
 
     #[test]

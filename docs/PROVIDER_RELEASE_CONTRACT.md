@@ -5,8 +5,8 @@ checks do not establish that a paid task succeeds with a user's account.
 
 | Provider/version | Atlas launch and observation contract | Current evidence |
 | --- | --- | --- |
-| Claude Code, any version (installed 2.1.299; earlier 2.1.296) | Literal prompt, isolated CWD, session-only hook plugin, existing login/permissions. Base hook observations remain; PostToolBatch is enabled from the inspected 2.1.289 contract onward. A turn that ends while a subagent it started runs in the background stays Working (Stop's `background_tasks`; observed on 2.1.301). Files: Read/Edit/Write/Grep/Glob, and the files a finished Bash command plainly read or searched. | Installed version checked, and the installed 2.1.299 binary names the PostToolBatch event; base prompt, attention, privacy and concurrent terminal fixtures pass. Real authenticated task pending. |
-| Codex 0.160.0 and later with stable hooks (installed 0.162.1) | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, and the files a finished shell command plainly read or searched (never edits). Hook definitions are identical for every task, so the user trusts them once. | Adapter regression fixtures pass, including identical definitions across tasks. Version/help/features admission; installed 0.162.1 discovery checked. Upstream hook files compared between 0.160.0 and 0.162.1. Real trust prompt and authenticated task pending. |
+| Claude Code, any version (installed 2.1.299; earlier 2.1.296) | Literal prompt, isolated CWD, session-only hook plugin, existing login/permissions. Base hook observations remain; PostToolBatch is enabled from the inspected 2.1.289 contract onward. A turn that ends while a subagent it started runs in the background stays Working; one that leaves only shells or monitors running shows Running in background (Stop's `background_tasks`; observed on 2.1.301, shells on 2.1.303). Files: Read/Edit/Write/Grep/Glob, and the files a finished Bash command plainly read or searched. | Installed version checked, and the installed 2.1.299 binary names the PostToolBatch event; base prompt, attention, privacy and concurrent terminal fixtures pass. Real authenticated task pending. |
+| Codex 0.160.0 and later with stable hooks (installed 0.162.1) | `codex_hooks`: foreground literal prompt and invocation-only hooks; tools/attention/finished turns, and the files a finished shell command plainly read or searched (never edits). A turn that leaves a command running shows Running in background until it ends (the agent's process tree; checked end to end on 0.162.1). Hook definitions are identical for every task, so the user trusts them once. | Adapter regression fixtures pass, including identical definitions across tasks. Version/help/features admission; installed 0.162.1 discovery checked. Upstream hook files compared between 0.160.0 and 0.162.1. Real trust prompt and authenticated task pending. |
 | Codex 0.160.0 and later whose hooks aren't stable | `codex_terminal`: `--no-daemon -- <literal prompt>`, isolated CWD, terminal replies/approvals and process status. No hook/config/permission override is added. Files the agent writes are observed from its workspace (AM4); reads need hooks. | Disposable launch/input/stop/restart/scope fixtures pass, including a newer fixture version. |
 | Codex older than 0.160.0 or without the options, custom commands, Gemini/OpenCode | Manual terminal/process fallback; no inferred structured activity beyond files the agent writes, observed from its workspace (AM4); reads need hooks. User supplies instructions/options. Background/daemon behavior of arbitrary commands is outside the managed provider contract. | Experimental; no exhaustive version compatibility claim. |
 
@@ -104,6 +104,18 @@ covered: its Stop payload doesn't list running agents. Codex 0.162.1 has
 SubagentStart/SubagentStop hooks, but using them changes Atlas's hook
 definitions (one more trust prompt) and is a separate follow-up. Until then a
 Codex task may show "Response finished" while a subagent still works.
+
+**Commands left running (October 18):** a turn that ends while a command the
+agent started still runs (tests, a build, a dev server) shows "Running in
+background", busy and without attention, and "Response finished" comes once
+it ends. Claude Code lists them in Stop's `background_tasks` (shells and
+monitors) and wakes its agent when they end. Codex's hooks don't list them,
+so Atlas reads the agent's process tree: a child of the agent's process group
+in a session of its own is a command (Codex 0.162.1 starts each command that
+way; its MCP servers get process groups of their own and don't count). A dev
+server left running keeps the task in Running in background until it stops
+or the user sends a prompt. `check_codex_hooks_installed.py` checks this
+against the installed Codex, since the process layout isn't a Codex promise.
 
 Codex discovery allows two seconds total for the version/help/features checks.
 A managed launch whose cached choice is terminal-only checks again at submission,

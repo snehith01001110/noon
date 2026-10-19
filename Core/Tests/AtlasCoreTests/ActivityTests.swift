@@ -73,13 +73,14 @@ private func member(_ path: Data) throws -> GraphFile {
 @Test func codexAttentionAndGapMetadataRemainValidWithoutTranscriptContent() throws {
     var records: [JSONValue] = []
     for (index, pair) in [("provider_state", "approval"), ("approval_requested", "Bash"),
-                          ("observer_gap", "tracking_limit"), ("observer_gap", "correlation_conflict"), ("provider_state", "review")].enumerated() {
+                          ("observer_gap", "tracking_limit"), ("observer_gap", "correlation_conflict"), ("provider_state", "background"),
+                          ("provider_state", "review")].enumerated() {
         records.append(.object(["seq": .number(Double(index + 1)), "session_id": .string("s"), "project_id": .string("p"),
             "at": .number(1), "source": .string("codex_hooks"), "kind": .string(pair.0), "value": .string(pair.1)]))
     }
     var timeline = ActivityTimeline()
-    try timeline.apply(activityPage(records, position: 5), requestedCursor: nil)
-    #expect(timeline.observations.count == 5)
+    try timeline.apply(activityPage(records, position: 6), requestedCursor: nil)
+    #expect(timeline.observations.count == 6)
     #expect(timeline.observations.allSatisfy { $0.fileID == nil })
     let map = AgentMapActivity.observed(timeline.observations, sessions: [try owner(integration: "codex_hooks")])
     #expect(map.readFiles.isEmpty && map.editedFiles.isEmpty)

@@ -983,9 +983,11 @@ for line in sys.stdin:
         self.assertNotIn('literal',json.dumps(observations))
         emit('UserPromptSubmit');wait_agent('working')
         # A reply that ends while a subagent it started still runs in the
-        # background is not finished: Working, no attention. A background shell
-        # (a dev server) doesn't count. Claude wakes the main agent when the
-        # subagent ends; that turn's Stop reports nothing left.
+        # background is not finished: Working, no attention. Claude wakes the
+        # main agent when the subagent ends; a reply that then leaves only a
+        # command running (tests, a dev server) is Running in background, still
+        # without attention, until Claude wakes it again and its reply leaves
+        # nothing running.
         emit('Stop',background_tasks=[
             {'id':'bg','type':'subagent','status':'running','agent_type':'general-purpose','description':'SECRET_TASK'},
             {'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'}])
@@ -997,7 +999,11 @@ for line in sys.stdin:
         time.sleep(.1);self.assertEqual(self.state(session['id'])['agent_state'],'working')
         emit('UserPromptSubmit')
         emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'running','command':'SECRET_COMMAND'}])
+        self.assertFalse(wait_agent('background')['attention'])
+        emit('UserPromptSubmit');wait_agent('working')
+        emit('Stop',background_tasks=[{'id':'sh','type':'shell','status':'completed','command':'SECRET_COMMAND'}])
         self.assertTrue(wait_agent('review')['attention'])
+        self.assertIn('background',[e['value'] for e in self.client.call('activity.read')['events'] if e['kind']=='provider_state'])
         self.assertFalse(any('SECRET_' in json.dumps(e) for e in self.client.call('activity.read')['events']))
         self.client.call('session.acknowledge',{'id':session['id']})
         emit('UserPromptSubmit');wait_agent('working')

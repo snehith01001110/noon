@@ -16,6 +16,9 @@ model provider is a stand-in server on 127.0.0.1, in a throwaway repository.
 4. A task started through Atlas's runtime (`integration: codex_hooks`) is
    observed: ready, working, the tool's start and return, the read of
    README.md, and review.
+5. A turn that leaves a command running (Codex's exec returns while it
+   sleeps) shows "Running in background" (`background`) until the command
+   ends, then review.
 
     check_codex_hooks_installed.py [--codex PATH]
 
@@ -44,9 +47,10 @@ EVENTS = ['SessionStart', 'UserPromptSubmit', 'PreToolUse', 'PermissionRequest',
 
 
 class StandInModel(http.server.BaseHTTPRequestHandler):
-    """Asks for one shell command that reads README.md, then answers; never
-    reads the request."""
+    """Asks for one shell command (by default one that reads README.md), then
+    answers; never reads the request."""
     requests = 0
+    arguments = {'cmd': 'echo atlas-hooks-check; cat README.md'}
 
     def log_message(self, *args):
         pass
@@ -60,7 +64,7 @@ class StandInModel(http.server.BaseHTTPRequestHandler):
         StandInModel.requests += 1
         number = StandInModel.requests
         item = ({'type': 'function_call', 'call_id': 'atlas-check-call', 'name': 'exec_command',
-                 'arguments': json.dumps({'cmd': 'echo atlas-hooks-check; cat README.md'})} if number == 1 else
+                 'arguments': json.dumps(StandInModel.arguments)} if number == 1 else
                 {'type': 'message', 'role': 'assistant', 'id': 'atlas-check-message',
                  'content': [{'type': 'output_text', 'text': 'done'}]})
         usage = {'input_tokens': 0, 'input_tokens_details': None, 'output_tokens': 0,
@@ -171,7 +175,7 @@ def main():
         subprocess.run(['/usr/bin/git', '-C', str(repo), 'commit', '-qm', 'fixture'], check=True)
         state = root / 'state'
         state.mkdir()
-        session = str(uuid.uuid4())
+        session, left_running = str(uuid.uuid4()), str(uuid.uuid4())
         workspace = state / 'workspaces' / session
         home = root / 'codex-home'
         home.mkdir()
@@ -188,6 +192,8 @@ stream_max_retries = 0
 supports_websockets = false
 requires_openai_auth = false
 [projects."{workspace}"]
+trust_level = "trusted"
+[projects."{state / 'workspaces' / left_running}"]
 trust_level = "trusted"
 ''')
         environment = {k: v for k, v in os.environ.items()
@@ -258,7 +264,8 @@ trust_level = "trusted"
                         if e.get('session_id') == session and e.get('source') == 'codex_hooks']
             events = [(e['kind'], e['value']) for e in observed]
             print(f'  observed: {events}')
-            check(states[-1:] == ['review'], 'the task reaches “review” from Codex’s own hooks', json.dumps(states))
+            check(states[-1:] == ['review'] and 'background' not in states,
+                  'the task reaches “review” from Codex’s own hooks', json.dumps(states))
             expected = [('provider_state', 'ready'), ('provider_state', 'working'), ('tool_started', 'Bash'),
                         ('tool_finished', 'Bash'), ('read', 'Bash'), ('provider_state', 'review')]
             remaining = iter(events)
@@ -267,6 +274,26 @@ trust_level = "trusted"
             reads = [base64.b64decode(e['file_id']).decode() for e in observed if e['kind'] == 'read']
             check(reads == ['README.md'], 'the read names the workspace’s README.md', json.dumps(reads))
             client.call('session.stop', {'id': session})
+
+            StandInModel.requests = 0
+            StandInModel.arguments = {'cmd': 'sleep 8', 'yield_time_ms': 1500}
+            client.call('session.start', dict(id=left_running, project_id=project, title='atlas hooks check',
+                                              provider='Codex', program=options.codex, args=[], integration='codex_hooks'))
+            states, started, deadline = [], time.monotonic(), time.monotonic() + 60
+            while time.monotonic() < deadline:
+                current = next(s for s in client.call('snapshot')['sessions'] if s['id'] == left_running)
+                agent = current.get('agent_state')
+                if not states or states[-1][0] != agent:
+                    states.append((agent, round(time.monotonic() - started, 1), current['attention']))
+                if agent == 'review' or current['state'] in ('exited', 'stopped'):
+                    break
+                time.sleep(.1)
+            print(f'  states (state, seconds, attention): {states}')
+            held = [s for s in states if s[0] == 'background']
+            check(held and not held[0][2] and states[-1][0] == 'review' and states[-1][2]
+                  and states[-1][1] - held[0][1] >= 4,
+                  'a command the turn left running holds “review” until it ends', json.dumps(states))
+            client.call('session.stop', {'id': left_running})
         finally:
             client.close()
         check(StandInModel.requests >= 2, 'every model request went to the stand-in server', str(StandInModel.requests))

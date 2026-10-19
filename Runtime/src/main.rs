@@ -12,6 +12,7 @@ mod activity;
 // Analysis worker (SM04); the publication store and methods arrive in SM05.
 #[cfg_attr(not(test), allow(dead_code))]
 mod architecture;
+mod background;
 mod code_map;
 mod codex;
 mod database;

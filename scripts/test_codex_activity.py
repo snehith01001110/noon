@@ -55,10 +55,17 @@ def emit(event):
     result = subprocess.run(shlex.split(command), input=json.dumps(event).encode(), capture_output=True)
     assert result.returncode == 0 and result.stdout == b'' and result.stderr == b'', result
     print('ACK:'+str(counter)+':'+str(os.getpid())+':retained-marker', flush=True)
+def spawn(seconds, own):
+    # Codex starts a command in a session of its own, an MCP server in a group of its own.
+    subprocess.Popen(['/bin/sleep', str(seconds)], start_new_session=own == 'session',
+                     process_group=0 if own == 'group' else None)
+    print('ACK:spawn', flush=True)
 emit({'hook_event_name':'SessionStart', 'source':'startup'})
 emit({'hook_event_name':'UserPromptSubmit'})
 print('PROMPT:'+sys.argv[-1], flush=True)
-for line in sys.stdin: emit(json.loads(line))
+for line in sys.stdin:
+    event = json.loads(line)
+    spawn(**event['spawn']) if 'spawn' in event else emit(event)
 ''')
         # Metadata probes do not pay Python interpreter/import startup costs.
         fake.write_text('''#!/bin/sh
@@ -295,6 +302,34 @@ exec python3 BODY \"$0\" \"$@\"
         self.wait_agent(session, 'review')
         self.assertFalse(any(e['kind']=='observer_gap' and e['source']=='codex_hooks' for e in self.events()))
         self.assertIn(('tool_finished','mcp__browser__screenshot'), [(e['kind'], e['value']) for e in self.events()])
+
+    def test_commands_a_turn_left_running_hold_response_finished_until_they_end(self):
+        session, _ = self.start_codex()
+        # An MCP server never holds a turn; a command left running does, once it
+        # is older than a hook process still exiting.
+        self.emit(session, 'Spawn', spawn={'seconds': 10, 'own': 'group'})
+        self.emit(session, 'Spawn', spawn={'seconds': 3, 'own': 'session'})
+        time.sleep(1.2)
+        self.emit(session, 'Stop')
+        self.assertFalse(self.wait_agent(session, 'background')['attention'])
+        self.assertTrue(self.wait_agent(session, 'review')['attention'])
+        # A new prompt replaces a held turn; the command's end doesn't finish it.
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-two')
+        self.wait_agent(session, 'working')
+        self.emit(session, 'Spawn', spawn={'seconds': 2, 'own': 'session'})
+        time.sleep(1.2)
+        self.emit(session, 'Stop', turn_id='turn-two')
+        self.wait_agent(session, 'background')
+        self.emit(session, 'UserPromptSubmit', turn_id='turn-three')
+        self.wait_agent(session, 'working')
+        time.sleep(1.5)
+        self.assertEqual(self.state(session['id'])['agent_state'], 'working')
+        # With only the MCP server left, a turn is finished at once.
+        self.emit(session, 'Stop', turn_id='turn-three')
+        self.wait_agent(session, 'review')
+        states = [e['value'] for e in self.events() if e['kind'] == 'provider_state' and e['source'] == 'codex_hooks']
+        self.assertEqual(states[states.index('background'):],
+                         ['background', 'review', 'working', 'background', 'working', 'review'])
 
     def test_an_unreadable_stop_does_not_leave_the_task_working(self):
         session, _ = self.start_codex()
