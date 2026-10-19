@@ -195,6 +195,15 @@ never-panicking `diag!`; confirmed. New `test_runtime_log.py`, Core 296,
 full regression on `f141b08` (exit 0, 2280 s), Debug build; review PASS
 (`build/RG3/`). Reveal Logs needs a hands-on check.
 
+**RG4, Help (October 18; `3f63160`, `2fd6a30`):** Help, the Tasks
+welcome and the user guide say what a task's workspace holds (a fresh
+checkout of the current commit, without uncommitted edits or ignored
+files), how Git filters behave, and that updates come from whoever gave you
+Atlas; About has a copyright. The fact check's major (Changes and Merge do
+work with Git filters) is corrected and confirmed, and RG5 re-scoped. Links,
+`git diff --check`, Debug build. Visual check pending (checklist: About,
+Help menu, Tasks welcome).
+
 ## Next
 
 1. **Developer ID build of RC2's source (`fc5d183`)** by the user, or with
@@ -211,7 +220,7 @@ full regression on `f141b08` (exit 0, 2280 s), Debug build; review PASS
 4. **Publish (R6)** only on an explicit instruction from the user.
 
 Independent work while waiting: the **Release gaps** tickets below, in
-order (RG4–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
+order (RG5–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
 publishing iso-code to crates.io, is optional and the user's to run.) A
 release gap fixed after `fc5d183` means a new candidate and a rerun of
 RC2's checks.
@@ -220,9 +229,7 @@ RC2's checks.
 
 Each is one ticket: define the result and checks, implement on a task
 branch, run the checks and a Debug build, get one fresh review, fast-forward
-`main`, update Play, then remove the ticket here. RG4 is documentation
-only (link check and `git diff --check`, no review or build, except for
-its one-line project change).
+`main`, update Play, then remove the ticket here.
 
 - **RG1 — Agents get the user's shell environment (decision pending).**
   The runtime inherits the app's Finder environment plus a fixed PATH
@@ -243,19 +250,6 @@ its one-line project change).
   deadline; `tools.check` finds an agent that is only on the profile's
   PATH; Debug build. Help "What you need" then says agents run with your
   login shell's environment.
-- **RG4 — Help: what a workspace is, Git LFS, updates, copyright.** Help
-  never says that a task's workspace is a fresh checkout of the project's
-  current commit: uncommitted edits aren't there, nor ignored files
-  (`.env`, `node_modules`, `.venv`, build output); the agent installs what it
-  needs; every workspace takes space until freed (ISO's setup hooks are
-  compiled out, [ISO](ISO.md)). Add that to "Getting started" and the
-  Tasks welcome text; add the Git filter limit (RG5) under "Reviewing and
-  merging"; say how updates arrive (the person who gave you Atlas sends a
-  new version; replace the app as under Upgrading); give About a copyright
-  (`INFOPLIST_KEY_NSHumanReadableCopyright` in `atlas.xcodeproj`, now
-  empty). Same facts in [the user guide](RELEASE_USER_GUIDE.md). Checks:
-  link check and `git diff --check`; the project change needs a Debug
-  build.
 - **RG5 — Changes says when a Git filter is in play (re-scoped October
   18).** The release review's premise was wrong (RG4's fact check): the
   Changes tab works in a filtered repository, reading files with filters
