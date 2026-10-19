@@ -353,6 +353,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 - [ ] **Reconnect:** quit the private app's `atlas-runtime` in Activity
   Monitor, then click Reconnect. Tasks, the map and history come back.
+- [ ] **Reveal Logs:** after running and stopping a task, Help → Reveal
+  Logs selects `runtime.log` in Finder. It has stamped lines for the
+  runtime starting, the task starting and stopping, and Atlas connecting,
+  and none of the task's instructions or output.
 - [ ] **Missing folder:** rename a disposable project's folder. The header
   and navigator say Atlas can't find it, with no Retry.
 - [ ] **Hidden window:** close or minimize the window during a task, then
