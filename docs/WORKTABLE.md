@@ -264,6 +264,36 @@ build; review PASS (`build/RG6/` in the `atlas-rg6` worktree). Pending:
 `tmutil isexcluded` on the real data folder's four folders once the user
 runs this build from Play (it was [Included], 28 GB).
 
+**Map review of Atlas's own repository (October 19; MR1, MR2):** the
+user imported Atlas into Atlas and saw the "atlas · repository" card hold a
+copy of the whole map. Analyzing this checkout with the release runtime and
+projecting the scenes with `AtlasCore` confirmed two defects. MR1: the card
+previewed its five leftover folders but opened into 15 cards, every
+parentless package and target drawn beside it again, because the
+repository's inside was "everything with no scene parent" while its card
+held only what no other card shows. Now the repository's inside is what its
+card holds (`insideMembers` in `ArchitectureProjection.swift`; the
+everything rule stays as `heldByRepository` for the card's members and for
+a repository with no card), systems a member relates to are boundary ports,
+and the inspector's Contains matches. MR2: an "architecture" application
+card was a false Docker image: `is_dockerfile` took any `dockerfile.<ext>`,
+so `Runtime/src/architecture/dockerfile.rs` was parsed and its `from = …`
+assignment became `FROM =` (present since SM25). A Dockerfile variant with a
+source or text extension is no longer one, a FROM base must look like an
+image reference, and the `atlas-current` oracle forbids the entity. On this
+checkout the overview now has 10 cards and the repository opens on its five
+folders. Checks: Core 298 (exit 0), Rust 389 + 1 and clippy (exit 0),
+rustfmt, oracles 19 passed with `atlas-current` against a clone of
+`02c4af4` (exit 0), citation check (exit 0), drawn-homes gate 15 of 15 at
+100% (exit 0), runtime worker 9 and protocol 7 suites (exit 0), Debug build (exit 0), `git diff --check`;
+logs under `build/MapReview/`. Review (`557cc7c`): one major, a loose
+folder drawn beside the card still counted inside the repository group,
+so a connection from the card to it vanished when the card was opened;
+repaired in `9333c9e` (such a folder is a port too; Core 299, gate, Debug
+build, exit 0), confirmed; PASS. Visual check pending
+(checklist "Loose folders and the repository's card"). Model: Claude Fable
+5.1 (untagged work).
+
 ## Next
 
 Priority follow-up to the reported hang: the first watch (October 19,
@@ -456,8 +486,15 @@ Not release blockers unless the user says otherwise.
   but whose descendants do leaves those files homeless (none in the corpus);
   a publication whose folder groups were dropped for the budget has
   repository-owned files with no card; the repository card's members that
-  aren't its direct children don't get the boundary preview rank; opening
-  the repository card opens the repository's whole inside.
+  aren't its direct children don't get the boundary preview rank; when no
+  repository card is drawn (every root file is some package's), opening the
+  repository (from the outline) shows everything it holds (MR1).
+- **Folder groups under a classic Xcode app folder (AM3):** `Atlas/` gets no
+  nested folder groups (`Views` 11 files, `Models` 7), so the `atlas` app
+  card's inside is one `Atlas` folder card with no file count plus its two
+  build steps; an agent editing `Atlas/Views/*.swift` stands on that folder
+  card. Found while reviewing the map (October 19); the grouping rule
+  (`graph_config::discover`) wasn't investigated.
 - **Xcode folder claims (AM3):** the ambiguity rule is per project (two
   projects compiling one folder each claim it; the owner rule picks the
   smallest ID); a file reference the group walk can't resolve is skipped;
