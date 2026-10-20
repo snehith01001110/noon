@@ -317,7 +317,7 @@ the previous runtime; review PASS, two minor notes fixed (no legacy
 pointers; the user guide's wording). Hands-on check with real Git LFS
 pending (checklist "Git LFS files").
 
-**RG1, agents get the login shell's environment (October 19):** at start
+**RG1, agents get the login shell's environment (October 19; `5e451b0`, `922f70b`):** at start
 the runtime runs the account's shell once, interactive and login (`-i -l
 -c`, as Terminal and VS Code), in a session of its own with a 5 s
 deadline, and reads `env -0` between random marks; sessions get it over the
@@ -330,8 +330,14 @@ Finder-like environment, a fake `claude` only on the profile's PATH is
 found, a hung profile falls back within the deadline with its shell ended,
 a failing one at once); three Codex discovery tests now put their fake
 `codex` first through a private `.zprofile` (one of them had silently
-started testing the real Codex). Rust 393 + 1, runtime 63, Codex 18 (1
-skip), git activity 21, Terminal 36, Core 302, Debug build (exit 0).
+started testing the real Codex). Review: two majors with one cause (a
+probe waited for the shell inside its own deadline, and any process could
+start the shell: supervisors re-ran it per Claude task and could drop the
+batch hook; the first agent check could say the Command Line Tools were
+missing): only `serve` reads the shell, probes never wait, the checks wait
+before their deadlines; repair confirmed. Rust 394 + 1, runtime 64, Codex
+18 (1 skip), git activity 21, Terminal 36, Core 302, Debug build (exit 0).
+Hands-on check from the Finder with the user's own profile pending.
 
 ## Next
 
@@ -423,7 +429,9 @@ Not release blockers unless the user says otherwise.
   loading (up to 5 s after Atlas starts) pauses the task service until it
   finishes; csh/tcsh and non-UTF-8 variables keep the basic environment;
   a profile that starts daemons (ssh-agent) starts them once per Atlas
-  launch. Workspace creation still uses the `git` on Atlas's own PATH.
+  launch. Workspace creation still uses the `git` on Atlas's own PATH, and
+  the supervisor's Claude batch-hook probe runs without the login
+  environment (a `claude` needing the profile's `node` fails it, as before).
 - **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
   the window needs 1120 × 720 pt, more than a display set to "Larger
   Text" offers.
