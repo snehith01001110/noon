@@ -305,6 +305,18 @@ workspace `ce8dcbb0` (left untouched). Rust 386 + 1, clippy, runtime suite
 60, Core 300, Debug build; review PASS (`build/RG5/` in the `atlas-rg6`
 worktree). Visual check pending (checklist "Git filter note").
 
+**LF1, Changes checks Git LFS files (October 19; `32bbf3e` + review
+notes):** an LFS file whose working-tree content matches its pointer's
+size and SHA-256 is no longer listed (it was, whenever Git's stat cache was
+stale, because Atlas reads with filters off); a committed or staged LFS
+change shows its pointer diff. Never runs Git LFS or writes the index;
+digests cached per file stamp, 2 s of hashing per refresh, resumed next
+time. Rust 392 + 1, runtime 61, git activity 21, integration 41, cleanup
+preview 29, Core 302, Debug build (exit 0); the new runtime test fails on
+the previous runtime; review PASS, two minor notes fixed (no legacy
+pointers; the user guide's wording). Hands-on check with real Git LFS
+pending (checklist "Git LFS files").
+
 ## Next
 
 Priority follow-up to the reported hang: the first watch (October 19,
@@ -331,13 +343,11 @@ without causal evidence.
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
-Independent work while waiting: **LF1** (Changes verifies Git LFS files
-itself, so an unchanged one isn't listed; the user asked for it October 19;
-plan in `~/.claude/plans/i-want-to-make-parsed-locket.md`), then **RG1**
-below, then the follow-ups. (IS4,
+Independent work while waiting: **RG1** below, then the follow-ups
+(including LF2, cleanup of LFS workspaces, and LF3, merging LFS changes). (IS4,
 publishing iso-code to crates.io, is optional and the user's to run.) A
 release gap fixed after `fc5d183` means a new candidate and a rerun of
-RC2's checks; RG2–RG4 and RG6 already landed after it.
+RC2's checks; RG2–RG6 and LF1 already landed after it.
 
 ## Release gaps (October 18 review)
 
@@ -410,7 +420,10 @@ Not release blockers unless the user says otherwise.
   refresh, or a large file whose hash, 2 s per refresh, is still
   continuing), can show as changed. Uncommitted files can't be counted; a merge
   whose changed files use a filter can't be checked or made; cleanup keeps
-  the workspace (follow-ups LF2, cleanup, and LF3, merge).
+  the workspace (follow-ups LF2, cleanup, and LF3, merge). LF1 edge cases:
+  an LFS file staged by real Git LFS between a review's listings can be
+  missing for one refresh; a committed change whose revert is staged keeps
+  its earlier status and shows an empty patch.
 - **Long instructions (RG2):** a launch that fails for good keeps its
   draft, which the snapshot sends whole every second; one whose
   `session.start` alone overflows the 64 KiB frame leaves its saved draft.

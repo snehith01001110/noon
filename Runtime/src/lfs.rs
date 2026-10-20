@@ -34,9 +34,9 @@ pub fn parse_pointer(blob: &[u8]) -> Option<Pointer> {
         return None;
     }
     let text = std::str::from_utf8(blob).ok()?;
-    let rest = text
-        .strip_prefix("version https://git-lfs.github.com/spec/v1\n")
-        .or_else(|| text.strip_prefix("version https://hawser.github.com/spec/v1\n"))?;
+    // Not the pre-1.0 `hawser.github.com` line: Git LFS rewrites such a pointer
+    // on the next `git add`, so its file would change in Git's eyes.
+    let rest = text.strip_prefix("version https://git-lfs.github.com/spec/v1\n")?;
     let (hex, rest) = rest.strip_prefix("oid sha256:")?.split_once('\n')?;
     let size = rest.strip_prefix("size ")?.strip_suffix('\n')?;
     if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
@@ -195,7 +195,7 @@ mod tests {
             <[u8; 32]>::from(Sha256::digest(b"model weights\n"))
         );
         let legacy = text.replace("git-lfs.github.com", "hawser.github.com");
-        assert!(parse_pointer(legacy.as_bytes()).is_some());
+        assert!(parse_pointer(legacy.as_bytes()).is_none());
         let hex = format!("{:x}", Sha256::digest(b"x"));
         for bad in [
             format!("version https://git-lfs.github.com/spec/v1\nsize 1\noid sha256:{hex}\n"),
