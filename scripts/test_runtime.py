@@ -5,6 +5,7 @@ No installed agent is invoked and no user repository is modified.
 import base64
 from contextlib import closing
 import errno
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -772,6 +773,53 @@ class RuntimeTests(unittest.TestCase):
         files = {f['path']:f for f in summary['files']}
         self.assertIn('+safe review',self.diff(session,files['README.md'])['patch'])
         self.assertTrue(summary['content_filter'], 'a listed file uses a configured filter (RG5)')
+        self.assertFalse(marker.exists())
+    def test_review_checks_git_lfs_files_against_their_pointers(self):
+        pointer = lambda data: (f'version https://git-lfs.github.com/spec/v1\noid sha256:{hashlib.sha256(data).hexdigest()}\nsize {len(data)}\n').encode()
+        # The fixture itself never runs Git LFS, whatever the Mac's global setup.
+        for key in ['clean','smudge','process']:
+            self.git('config', f'filter.lfs.{key}', '')
+        self.git('config', 'filter.lfs.required', 'false')
+        model, weights = b'model\0weights' * 4096, b'new\0weights' * 3000
+        (self.repo/'.gitattributes').write_text('*.bin filter=lfs diff=lfs merge=lfs -text\n')
+        (self.repo/'model.bin').write_bytes(pointer(model))
+        (self.repo/'weights.bin').write_bytes(pointer(b'old weights'))
+        (self.repo/'plain.bin').write_text('stored without Git LFS\n')
+        self.git('add', '.gitattributes', 'model.bin', 'weights.bin', 'plain.bin')
+        self.git('commit', '-qm', 'lfs pointers')
+        session, workspace = self.review_fixture()
+        # The agent commits a new pointer (plumbing: no filter runs).
+        oid = subprocess.run(['/usr/bin/git','-C',str(workspace),'hash-object','-w','--no-filters','--stdin'], input=pointer(weights), capture_output=True, check=True).stdout.decode().strip()
+        self.workgit(workspace, 'update-index', '--cacheinfo', f'100644,{oid},weights.bin')
+        self.workgit(workspace, 'commit', '-qm', 'new weights')
+        # From here Atlas runs with Git LFS set up; its commands must never run.
+        marker = self.root/'lfs-ran'
+        for key in ['clean','process']:
+            self.git('config', f'filter.lfs.{key}', f'touch "{marker}"')
+        self.git('config', 'filter.lfs.required', 'true')
+        # The real content in place of each pointer, as `git lfs pull` leaves it.
+        (workspace/'model.bin').write_bytes(model)
+        (workspace/'weights.bin').write_bytes(weights)
+        (workspace/'plain.bin').write_text('edited, not a pointer\n')
+        summary = self.changes(session)
+        files = {f['path']:f for f in summary['files']}
+        self.assertNotIn('model.bin', files, 'content matching its pointer is unchanged')
+        self.assertEqual((files['weights.bin']['status'], files['weights.bin']['head_status'], files['weights.bin']['worktree_status']), ('M','M',None))
+        patch = self.diff(session, files['weights.bin'])
+        self.assertIn(f'+oid sha256:{hashlib.sha256(weights).hexdigest()}', patch['patch'], 'the committed pointer change')
+        self.assertFalse(patch['binary'])
+        self.assertEqual(files['plain.bin']['worktree_status'], 'M')
+        self.assertTrue(summary['content_filter'], 'plain.bin uses the filter and has no pointer to check')
+        (workspace/'plain.bin').write_text('stored without Git LFS\n')
+        (workspace/'model.bin').write_bytes(model + b'!')
+        summary = self.changes(session)
+        files = {f['path']:f for f in summary['files']}
+        self.assertEqual(files['model.bin']['worktree_status'], 'M', 'a real change stays listed')
+        self.assertNotIn('plain.bin', files)
+        self.assertFalse(summary['content_filter'], 'every listed LFS file was checked')
+        (workspace/'model.bin').write_bytes(model)
+        files = {f['path'] for f in self.changes(session)['files']}
+        self.assertEqual(files, {'weights.bin'})
         self.assertFalse(marker.exists())
     def test_review_deleted_and_untracked_replacement_are_both_visible(self):
         session, workspace = self.review_fixture()

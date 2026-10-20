@@ -156,11 +156,15 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
-- [ ] **Git filter note:** in a disposable repository with Git LFS (or a
-  configured `filter.<name>.clean` and a matching `.gitattributes` line),
-  change a filtered file in a task. Changes shows "This repository uses a
-  Git filter such as Git LFS…" under the status lines; while the list has
-  no filtered file, it doesn't.
+- [ ] **Git LFS files (LF1):** in a disposable repository with Git LFS
+  installed and a few LFS files, start a task and `touch` an LFS file in its
+  workspace (or run `git lfs pull` there): Changes doesn't list it. Edit one
+  and it is listed. Commit a new LFS file in the task: it is listed and its
+  diff is the pointer's.
+- [ ] **Git filter note:** with a configured `filter.<name>.clean` that isn't
+  Git LFS and a matching `.gitattributes` line, change a filtered file in a
+  task. Changes shows "This repository uses a Git filter such as Git LFS…"
+  under the status lines; while the list has no such file, it doesn't.
 - [ ] **It reads like `git status`:** "On branch atlas/…", then "Your branch
   is ahead of 'main' by N commits." (or up to date, behind, diverged), and
   the files under git's headings with `git status --short` codes: Changes to

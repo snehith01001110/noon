@@ -230,8 +230,9 @@ public struct WorkspaceChanges: Decodable, Sendable {
     /// project is detached, on a remote ref, on the task's own branch, or shares no history.
     public var targetRef: String? = nil; public var targetCommit: String? = nil
     public var ahead: Int? = nil; public var behind: Int? = nil
-    /// A listed file uses a configured Git filter (Git LFS), which the runtime
-    /// reads with filters off (RG5); absent from older runtimes.
+    /// A file listed for a working-tree change uses a configured Git filter,
+    /// which the runtime reads with filters off (RG5), and couldn't be checked:
+    /// Git LFS files are compared with their pointers (LF1); absent from older runtimes.
     public var contentFilter: Bool? = nil
     enum CodingKeys: String, CodingKey {
         case files, ahead, behind

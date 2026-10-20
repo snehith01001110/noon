@@ -26,6 +26,7 @@ mod graph_index;
 mod inspection;
 mod integration;
 mod js_index;
+mod lfs;
 mod merge;
 mod private_tmp;
 mod protocol;

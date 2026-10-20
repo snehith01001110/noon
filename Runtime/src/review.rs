@@ -18,6 +18,10 @@ use std::{
 
 const LIST_LIMIT: usize = 4 * 1024 * 1024;
 const PATCH_LIMIT: usize = 256 * 1024;
+/// LF1: working-tree changes checked against Git LFS pointers per review, and
+/// the time spent hashing them.
+const LFS_CANDIDATES: usize = 2048;
+const LFS_SECONDS: Duration = Duration::from_secs(2);
 
 pub struct GitReader {
     pub root: PathBuf,
@@ -322,6 +326,17 @@ impl GitReader {
         if self.disabled_filters.is_empty() || paths.is_empty() {
             return Ok(false);
         }
+        Ok(self.filter_values(paths, source)?.iter().any(|(_, value)| {
+            std::str::from_utf8(value).is_ok_and(|name| self.disabled_filters.contains(name))
+        }))
+    }
+    /// Each path's `filter` attribute value, in order (`check-attr -z --stdin
+    /// filter`); `paths` are NUL-terminated raw paths.
+    fn filter_values(
+        &self,
+        paths: Vec<u8>,
+        source: Option<&str>,
+    ) -> Result<Vec<(Vec<u8>, Vec<u8>)>> {
         let mut args = vec!["check-attr".to_owned(), "-z".into()];
         if let Some(source) = source {
             args.push(format!("--source={source}"));
@@ -346,16 +361,14 @@ impl GitReader {
         if truncated || fields.len() != paths.len() * 3 {
             bail!("Incomplete Git filter attributes");
         }
+        let mut values = Vec::with_capacity(paths.len());
         for (path, fields) in paths.iter().zip(fields.chunks_exact(3)) {
             if fields[0] != *path || fields[1] != b"filter" {
                 bail!("Mismatched Git filter attributes");
             }
-            if std::str::from_utf8(fields[2]).is_ok_and(|name| self.disabled_filters.contains(name))
-            {
-                return Ok(true);
-            }
+            values.push((path.to_vec(), fields[2].to_vec()));
         }
-        Ok(false)
+        Ok(values)
     }
     pub fn has_trace_configuration(&self) -> Result<bool> {
         // Trace2 reads system/global configuration only. Local overrides and
@@ -722,6 +735,11 @@ pub struct ChangedFile {
     pub index_status: Option<String>,
     /// `git diff`: changes not staged for commit.
     pub worktree_status: Option<String>,
+    /// LF1: the working-tree bytes were compared with the file's Git LFS
+    /// pointer, so the disabled filter leaves nothing uncertain. With no
+    /// `worktree_status` left they matched, and the file's diff is the staged one.
+    #[serde(skip)]
+    pub lfs_checked: bool,
 }
 pub struct Review {
     git: GitReader,
@@ -882,18 +900,14 @@ impl Review {
             "--",
         ]
     }
-    pub fn files(&self) -> Result<Vec<ChangedFile>> {
-        let mut files: BTreeMap<Vec<u8>, ChangedFile> = BTreeMap::new();
-        let mut args = self.diff_args("--name-status");
-        args.insert(2, "-z");
-        let raw = self.git.bytes(&args)?;
-        let mut parts = raw.split(|b| *b == 0).filter(|p| !p.is_empty());
-        while let Some(status) = parts.next() {
-            let path = parts.next().context("Incomplete Git file listing")?;
-            files.insert(path.to_vec(), changed(path, std::str::from_utf8(status)?));
-        }
+    /// Line counts against the compare commit, working tree included, or with
+    /// `cached` the index only, for files already in `files`.
+    fn numstat(&self, cached: bool, files: &mut BTreeMap<Vec<u8>, ChangedFile>) -> Result<()> {
         let mut args = self.diff_args("--numstat");
         args.insert(2, "-z");
+        if cached {
+            args.insert(2, "--cached");
+        }
         for record in self
             .git
             .bytes(&args)?
@@ -910,6 +924,19 @@ impl Review {
                 file.deletions = std::str::from_utf8(removed)?.parse().ok();
             }
         }
+        Ok(())
+    }
+    pub fn files(&self) -> Result<Vec<ChangedFile>> {
+        let mut files: BTreeMap<Vec<u8>, ChangedFile> = BTreeMap::new();
+        let mut args = self.diff_args("--name-status");
+        args.insert(2, "-z");
+        let raw = self.git.bytes(&args)?;
+        let mut parts = raw.split(|b| *b == 0).filter(|p| !p.is_empty());
+        while let Some(status) = parts.next() {
+            let path = parts.next().context("Incomplete Git file listing")?;
+            files.insert(path.to_vec(), changed(path, std::str::from_utf8(status)?));
+        }
+        self.numstat(false, &mut files)?;
         for path in self
             .git
             .bytes(&["ls-files", "--others", "--exclude-standard", "-z"])?
@@ -959,7 +986,200 @@ impl Review {
         if files.len() > 10_000 {
             bail!("More than 10,000 changed files; review in an external editor");
         }
+        self.check_lfs(&mut files);
         Ok(files.into_values().collect())
+    }
+    /// LF1: a working-tree change to a Git LFS file is checked against its
+    /// pointer (size and SHA-256), never by running Git LFS. Matching content
+    /// leaves the list, or, when the file is also committed or staged, is listed
+    /// by that change alone. Anything that can't be checked (no pointer in the
+    /// index, a link, the time running out) stays listed as before.
+    fn check_lfs(&self, files: &mut BTreeMap<Vec<u8>, ChangedFile>) {
+        // Only when the user's Git has LFS set up: then Atlas's disabled filter is
+        // what makes such a file look changed.
+        if !self.git.disabled_filters.contains("lfs") {
+            return;
+        }
+        let candidates: Vec<Vec<u8>> = files
+            .iter()
+            .filter(|(key, file)| {
+                key.last() != Some(&0)
+                    && file.status != "U"
+                    && file.worktree_status.as_deref() == Some("M")
+            })
+            .map(|(key, _)| key.clone())
+            .take(LFS_CANDIDATES)
+            .collect();
+        if candidates.is_empty() {
+            return;
+        }
+        let Ok(pointers) = self.lfs_pointers(&candidates) else {
+            return;
+        };
+        // Smallest first, for at most two seconds per review so Changes stays
+        // quick (a large file continues next time), and never into the last
+        // second of the review's deadline.
+        let deadline = self
+            .deadline
+            .checked_sub(Duration::from_secs(1))
+            .unwrap_or(self.deadline)
+            .min(Instant::now() + LFS_SECONDS);
+        let mut unchanged = Vec::new();
+        for (path, pointer) in pointers {
+            let Ok(mut file) = self.workspace_file(&path) else {
+                continue;
+            };
+            let key = (self.git.root.clone(), path.clone());
+            let Ok(same) = crate::lfs::matches(&mut file, key, &pointer, deadline) else {
+                continue;
+            };
+            let Some(entry) = files.get_mut(&path) else {
+                continue;
+            };
+            entry.lfs_checked = true;
+            if same {
+                entry.worktree_status = None;
+                if entry.head_status.is_none() && entry.index_status.is_none() {
+                    files.remove(&path);
+                } else {
+                    unchanged.push(path);
+                }
+            }
+        }
+        if unchanged.is_empty() {
+            return;
+        }
+        // Committed or staged too: what's listed is the compare commit against the
+        // index, the working tree being the same as it.
+        let mut staged: BTreeMap<Vec<u8>, ChangedFile> = unchanged
+            .iter()
+            .filter_map(|path| Some((path.clone(), files.remove(path)?)))
+            .collect();
+        if let Ok(statuses) = self.name_status(&["--cached"], &[&self.compare]) {
+            for (path, file) in staged.iter_mut() {
+                if let Some(status) = statuses.get(path) {
+                    file.status = status.clone();
+                }
+            }
+        }
+        let _ = self.numstat(true, &mut staged);
+        files.extend(staged);
+    }
+    /// The index pointers of `paths` whose `filter` attribute is `lfs`, smallest
+    /// content first. A path whose index entry isn't a regular file unchanged in
+    /// mode, or whose blob isn't a pointer, is left out.
+    fn lfs_pointers(&self, paths: &[Vec<u8>]) -> Result<Vec<(Vec<u8>, crate::lfs::Pointer)>> {
+        let mut input = Vec::new();
+        for path in paths {
+            input.extend_from_slice(path);
+            input.push(0);
+        }
+        let lfs: BTreeSet<Vec<u8>> = self
+            .git
+            .filter_values(input, None)?
+            .into_iter()
+            .filter(|(_, value)| value == b"lfs")
+            .map(|(path, _)| path)
+            .collect();
+        if lfs.is_empty() {
+            return Ok(vec![]);
+        }
+        // The index side of `git diff --raw`: object IDs as hex only, so no path
+        // ever enters Git's object syntax.
+        let raw = self.git.bytes(&[
+            "diff",
+            "--raw",
+            "-z",
+            "--no-abbrev",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--ignore-submodules=none",
+            "--",
+        ])?;
+        let mut blobs: BTreeMap<Vec<u8>, String> = BTreeMap::new();
+        let mut parts = raw.split(|b| *b == 0).filter(|p| !p.is_empty());
+        while let Some(meta) = parts.next() {
+            let path = parts.next().context("Incomplete Git raw listing")?;
+            let meta = std::str::from_utf8(meta)?;
+            let fields: Vec<&str> = meta.trim_start_matches(':').split(' ').collect();
+            let [source_mode, target_mode, oid, _, status] = fields[..] else {
+                bail!("Unexpected Git raw listing");
+            };
+            if status == "M"
+                && source_mode == target_mode
+                && matches!(source_mode, "100644" | "100755")
+                && lfs.contains(path)
+            {
+                blobs.insert(path.to_vec(), validate_oid(oid)?);
+            }
+        }
+        let oids: BTreeSet<&String> = blobs.values().collect();
+        let mut request = String::new();
+        for oid in &oids {
+            request.push_str(oid);
+            request.push('\n');
+        }
+        let (sizes, truncated) = self.git.command_with_config(
+            &["cat-file", "--batch-check"],
+            LIST_LIMIT,
+            false,
+            self.git.preserve_config,
+            Some(request.into_bytes()),
+        )?;
+        if truncated {
+            bail!("Incomplete Git object listing");
+        }
+        let small: Vec<&str> = std::str::from_utf8(&sizes)?
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split(' ');
+                let (oid, kind, size) = (fields.next()?, fields.next()?, fields.next()?);
+                (kind == "blob" && size.parse::<u64>().ok()? <= crate::lfs::POINTER_LIMIT)
+                    .then_some(oid)
+            })
+            .collect();
+        let mut contents: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        if !small.is_empty() {
+            let request: String = small.iter().map(|oid| format!("{oid}\n")).collect();
+            let (output, truncated) = self.git.command_with_config(
+                &["cat-file", "--batch"],
+                LIST_LIMIT,
+                false,
+                self.git.preserve_config,
+                Some(request.into_bytes()),
+            )?;
+            if truncated {
+                bail!("Incomplete Git object contents");
+            }
+            // `<oid> blob <size>\n<content>\n`, in request order.
+            let mut rest = &output[..];
+            while !rest.is_empty() {
+                let end = rest
+                    .iter()
+                    .position(|b| *b == b'\n')
+                    .context("Incomplete Git object header")?;
+                let header = std::str::from_utf8(&rest[..end])?;
+                let mut fields = header.split(' ');
+                let (Some(oid), Some("blob"), Some(size)) =
+                    (fields.next(), fields.next(), fields.next())
+                else {
+                    bail!("Unexpected Git object header");
+                };
+                let size: usize = size.parse()?;
+                let body = rest
+                    .get(end + 1..end + 1 + size)
+                    .context("Incomplete Git object")?;
+                contents.insert(oid.to_owned(), body.to_vec());
+                rest = rest.get(end + 2 + size..).unwrap_or_default();
+            }
+        }
+        let mut pointers: Vec<(Vec<u8>, crate::lfs::Pointer)> = blobs
+            .into_iter()
+            .filter_map(|(path, oid)| Some((path, crate::lfs::parse_pointer(contents.get(&oid)?)?)))
+            .collect();
+        pointers.sort_by_key(|(_, pointer)| pointer.size);
+        Ok(pointers)
     }
     pub fn summary(&self) -> Result<Value> {
         let head = match &self.head {
@@ -969,11 +1189,15 @@ impl Review {
         let (target, counts) = (&self.target, self.counts);
         let files = self.files()?;
         // RG5: files are read with configured Git filters switched off, so a
-        // listed file that uses one (Git LFS) can show as changed when it isn't.
-        // Only the listed tracked files are checked; an unreadable answer leaves
-        // the note out rather than failing the review.
+        // working-tree change to a file that uses one can be listed when there is
+        // none (committed and staged changes compare stored blobs, unaffected).
+        // Git LFS files checked against their pointers (LF1) are certain. An
+        // unreadable answer leaves the note out rather than failing the review.
         let mut listed = Vec::new();
-        for file in files.iter().filter(|f| f.status != "?") {
+        for file in files
+            .iter()
+            .filter(|f| f.status != "?" && f.worktree_status.is_some() && !f.lfs_checked)
+        {
             if let Ok(path) = STANDARD.decode(&file.id) {
                 listed.extend(path);
                 listed.push(0);
@@ -1009,6 +1233,10 @@ impl Review {
                 .map(OsString::from)
                 .collect();
             args.insert(2, "--no-color".into());
+            // LF1: the working tree matched the LFS pointer; show what's staged.
+            if file.lfs_checked && file.worktree_status.is_none() {
+                args.insert(2, "--cached".into());
+            }
             args.push(OsStr::from_bytes(&path).to_owned());
             self.git.command(&args, PATCH_LIMIT, false)?
         };
@@ -1019,8 +1247,9 @@ impl Review {
             "binary":binary, "truncated":truncated, "observed_at":crate::protocol::now()}),
         )
     }
-    fn untracked(&self, raw: &[u8]) -> Result<(Vec<u8>, bool)> {
-        // Do not follow symlinks out of the workspace or block on FIFOs/devices.
+    /// The workspace path of raw `relative`, each parent a real folder, so a
+    /// symlink never leads out of the workspace.
+    fn workspace_path(&self, raw: &[u8]) -> Result<PathBuf> {
         let relative = Path::new(OsStr::from_bytes(raw));
         let mut path = self.git.root.clone();
         let components: Vec<_> = relative.components().collect();
@@ -1034,6 +1263,24 @@ impl Review {
                 bail!("File's parent changed; refresh the review");
             }
         }
+        Ok(path)
+    }
+    /// A tracked regular file of the workspace, opened without following a link
+    /// or blocking on a FIFO or device.
+    fn workspace_file(&self, raw: &[u8]) -> Result<File> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.workspace_path(raw)?)?;
+        if !file.metadata()?.is_file() {
+            bail!("Not a regular file");
+        }
+        Ok(file)
+    }
+    fn untracked(&self, raw: &[u8]) -> Result<(Vec<u8>, bool)> {
+        // Do not follow symlinks out of the workspace or block on FIFOs/devices.
+        let relative = Path::new(OsStr::from_bytes(raw));
+        let path = self.workspace_path(raw)?;
         let metadata = path.symlink_metadata()?;
         let bytes = if metadata.file_type().is_symlink() {
             std::fs::read_link(path)?.as_os_str().as_bytes().to_vec()
@@ -1084,5 +1331,6 @@ fn changed(path: &[u8], status: &str) -> ChangedFile {
         head_status: None,
         index_status: None,
         worktree_status: None,
+        lfs_checked: false,
     }
 }

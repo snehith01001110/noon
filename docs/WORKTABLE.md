@@ -405,9 +405,12 @@ branch, run the checks and a Debug build, get one fresh review, fast-forward
 Not release blockers unless the user says otherwise.
 
 - **Repositories with a Git filter (Git LFS):** files are read with filters
-  off, so Changes can show filtered files as changed and can't count
-  uncommitted files; a merge whose changed files use the filter can't be
-  checked or made; cleanup keeps the workspace. Full support is deferred.
+  off. Changes checks Git LFS files against their pointers (LF1); files under
+  other filters, and LFS files it hasn't checked yet (over 2,048 per
+  refresh, or a large file whose hash, 2 s per refresh, is still
+  continuing), can show as changed. Uncommitted files can't be counted; a merge
+  whose changed files use a filter can't be checked or made; cleanup keeps
+  the workspace (follow-ups LF2, cleanup, and LF3, merge).
 - **Long instructions (RG2):** a launch that fails for good keeps its
   draft, which the snapshot sends whole every second; one whose
   `session.start` alone overflows the 64 KiB frame leaves its saved draft.
