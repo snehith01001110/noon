@@ -73,12 +73,17 @@ pub fn start() {
 
 /// The environment agents start with, added over the runtime's own: the login
 /// shell's, PATH first from the shell then the runtime's other folders. None
-/// when the shell gave none. Waits for it, at most the shell's deadline.
+/// when the shell gave none, or in a process that never started reading it
+/// (a supervisor, a hook helper, a unit test): only `serve` runs the shell.
+/// Waits for it, at most the shell's deadline; callers with a deadline of
+/// their own call this before starting it.
 pub fn environment() -> Option<Environment> {
-    start();
     let (lock, ready) = shared();
     let until = Instant::now() + DEADLINE + Duration::from_secs(1);
     let mut state = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if !state.started {
+        return None;
+    }
     while !state.done {
         let now = Instant::now();
         if now >= until {
@@ -105,9 +110,15 @@ pub fn path() -> OsString {
         .unwrap_or_default()
 }
 
-/// Gives `command` the login environment (the agent check's probes).
+/// Gives `command` the login environment once it has been read (the agent
+/// check's probes), never waiting: a probe's own deadline is already running.
 pub fn apply(command: &mut Command) {
-    for (name, value) in environment().unwrap_or_default() {
+    let (lock, _) = shared();
+    let state = lock.lock().unwrap_or_else(|e| e.into_inner());
+    if !state.done {
+        return;
+    }
+    for (name, value) in state.environment.iter().flatten() {
         command.env(name, value);
     }
 }
@@ -203,7 +214,8 @@ fn resolve() -> Option<Environment> {
     let status = loop {
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
-            Ok(None) if body.is_some() && started.elapsed() < DEADLINE => {
+            // Also when the output ended without marks: the shell is exiting.
+            Ok(None) if started.elapsed() < DEADLINE => {
                 std::thread::sleep(Duration::from_millis(10))
             }
             _ => break None,
@@ -306,5 +318,16 @@ mod tests {
             parse(b"KEY=value\0").is_none(),
             "no PATH: not an environment"
         );
+    }
+
+    #[test]
+    fn only_a_process_that_started_reading_waits_or_runs_the_shell() {
+        // Unit tests, like supervisors and hook helpers, never call `start`.
+        let begun = Instant::now();
+        assert!(environment().is_none());
+        let mut command = Command::new("/usr/bin/true");
+        apply(&mut command);
+        assert_eq!(command.get_envs().count(), 0);
+        assert!(begun.elapsed() < Duration::from_millis(100));
     }
 }

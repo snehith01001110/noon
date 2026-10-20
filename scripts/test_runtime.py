@@ -195,6 +195,14 @@ class RuntimeTests(unittest.TestCase):
         _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
         self.assertLess(time.monotonic()-started, 4, 'a failing profile falls back at once')
         self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
+    def test_a_slow_profile_delays_the_first_agent_check_without_failing_it(self):
+        client, project, home = self.login_runtime('export PATH="$HOME/tools:$PATH"\n', 'sleep 3\n')
+        (home/'tools').mkdir()
+        (home/'tools'/'claude').write_text('#!/bin/sh\necho fake claude\n'); (home/'tools'/'claude').chmod(0o755)
+        tools = client.call('tools.check')
+        self.assertTrue(tools['git']['available'], 'probes start their deadlines after the profile')
+        claude = next(p for p in tools['providers'] if p['name']=='Claude Code')
+        self.assertEqual(claude['program'], str(home/'tools'/'claude'))
     def test_protocol_and_validation(self):
         self.assertIn('unsupported protocol',self.client.call('hello',version=99,error=True))
         self.assertIn('unknown method',self.client.call('not.real',error=True))

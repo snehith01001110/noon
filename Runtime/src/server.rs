@@ -149,7 +149,10 @@ impl Server {
                 reply["architecture"] = self.architecture.statuses();
                 Ok(reply)
             }
-            "providers" => Ok(json!(providers())),
+            "providers" => {
+                crate::login_env::environment();
+                Ok(json!(providers()))
+            }
             "tools.check" => Ok(tools_check()),
             "project.architecture.refresh" => {
                 #[derive(Deserialize)]
@@ -781,7 +784,9 @@ impl Server {
         }
         let identity = crate::repository_identity::load(&self.db.0, &p.project_id)?;
         // Validate the entire launch before invoking the selected executable,
-        // even for a read-only capability probe.
+        // even for a read-only capability probe (with the login environment
+        // read first, RG1, so the probe's deadline doesn't run meanwhile).
+        crate::login_env::environment();
         if let Some(integration) = &p.integration {
             match integration.as_str() {
                 "claude_hooks" if p.provider == "Claude Code" && p.args.is_empty() => {}
@@ -912,6 +917,7 @@ impl Server {
             );
         }
         let identity = crate::repository_identity::load(&self.db.0, &session.project_id)?;
+        crate::login_env::environment();
         match session.integration.as_deref() {
             Some("codex_hooks") | Some("codex_terminal")
                 if !crate::codex::terminal_supported_checked(program, || {
@@ -1814,6 +1820,8 @@ fn executable(path: &Path) -> bool {
 /// What Atlas needs from the Mac, checked without side effects: Apple's Git from
 /// the Command Line Tools, and the installed agents.
 fn tools_check() -> Value {
+    // RG1: the login environment first, so no probe's deadline runs meanwhile.
+    crate::login_env::environment();
     json!({"git": git_check(), "providers": providers()})
 }
 
