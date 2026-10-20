@@ -306,6 +306,8 @@ final class AtlasStore: ObservableObject {
                 // started itself is released (and so terminated), a reused one kept.
                 guard current() else { return }
                 self.client = client
+                // The task service has created the data folder by now (RG6).
+                Task.detached(priority: .utility) { DataFolderBackup.exclude(dataDirectory: directory) }
                 try await self.loadTools(client)
                 guard current() else { return }
                 do { if importPreferences { try await self.importLegacy(using: client) } }

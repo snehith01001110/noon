@@ -117,6 +117,12 @@ Data lives in `~/Library/Application Support/dev.thenoonlight.atlas/`:
 - `agent-identities-v1.json`, `graph-layout-v1.json`, map geometry caches and
   the per-project architecture store.
 
+After each runtime handshake the app marks `workspaces`, `architecture-v1`,
+`architecture-geometry-v1` and `graph-cache-v1` excluded from Time Machine
+(`DataFolderBackup`), creating a missing one with mode 0700. It never creates
+the data folder or marks through a link. `tmutil isexcluded <folder>` shows
+the result.
+
 In each project, ISO state is `<git-common-dir>/atlas-iso` and the operation
 lock is `<git-common-dir>/atlas-operation.lock`. Both are removed once no
 workspace or unfinished cleanup is left. Neither age nor process exit deletes

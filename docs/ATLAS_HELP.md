@@ -190,6 +190,10 @@ and what it says when a map is partial.
   deleting the app, doesn't erase those records, your repositories or kept
   workspaces. To remove everything Atlas keeps, choose Atlas → Remove All
   Atlas Data… before deleting the app.
+- **Time Machine** skips task workspaces and the map's caches, so backups
+  don't copy your repository once per task. A workspace's commits live in
+  your repository and are backed up with it; its uncommitted changes aren't,
+  so commit or merge work you want in your backups.
 - **What agents send:** Atlas starts your installed agents with your
   instructions in the task's workspace. Those agents may send prompts, code
   and other information to their providers, under each provider's settings

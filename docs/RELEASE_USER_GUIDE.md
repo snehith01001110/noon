@@ -185,8 +185,10 @@ Atlas stores project/session metadata, drafts, baselines, terminal output,
 operation records, maps and agent names in local application data
 (`~/Library/Application Support/dev.thenoonlight.atlas`). Workspace files are
 local Git worktrees there; they share the source repository's object store.
-Removing a task keeps its record until you delete its history after cleanup.
-Removing a project deletes its map.
+Time Machine skips the workspaces and the map's caches; a workspace's
+uncommitted changes are therefore not in your backups. Removing a task keeps
+its record until you delete its history after cleanup. Removing a project
+deletes its map.
 
 Inside each project's own `.git`, Atlas keeps:
 - for each task, an `atlas/<task>` branch and a locked worktree registration;
