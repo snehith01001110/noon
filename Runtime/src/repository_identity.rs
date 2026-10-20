@@ -13,6 +13,9 @@ use std::{
 };
 
 const LIMIT: usize = 16 * 1024;
+/// How long workspace creation and launch wait for the project's operation
+/// lock, inside the runtime's 45 s preparation deadline (PF1).
+pub const PREPARATION_LOCK_WAIT: Duration = Duration::from_secs(40);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -111,12 +114,37 @@ impl Repository {
         })
     }
     pub fn locked(&self) -> Result<iso_code::lock::StateLock> {
+        self.locked_within(Duration::from_secs(5))
+    }
+    /// Waits up to `timeout` for the project's operation lock. Workspace
+    /// creation and launch wait their turn within the 45 s preparation
+    /// deadline: tasks started together queue behind each checkout (PF1).
+    pub fn locked_within(&self, timeout: Duration) -> Result<iso_code::lock::StateLock> {
         self.validate()?;
-        let lock = iso_code::lock::StateLock::acquire_existing_checked(
-            &self.common().join("atlas-operation.lock"),
-            5000,
-            || self.validate_lock(),
-        )?;
+        let start = Instant::now();
+        // iso-code gives up after 15 attempts (about 8 s of back-off) whatever
+        // the timeout, so contention is retried here until `timeout`.
+        let lock = loop {
+            let left = timeout.saturating_sub(start.elapsed());
+            match iso_code::lock::StateLock::acquire_existing_checked(
+                &self.common().join("atlas-operation.lock"),
+                left.as_millis().max(1) as u64,
+                || self.validate_lock(),
+            ) {
+                Err(iso_code::WorktreeError::StateLockContention { .. })
+                    if start.elapsed() < timeout =>
+                {
+                    crate::inspection::check_cancelled()?;
+                }
+                Err(iso_code::WorktreeError::StateLockContention { .. }) => {
+                    return Err(iso_code::WorktreeError::StateLockContention {
+                        timeout_ms: timeout.as_millis() as u64,
+                    }
+                    .into())
+                }
+                other => break other?,
+            }
+        };
         self.validate()?;
         Ok(lock)
     }

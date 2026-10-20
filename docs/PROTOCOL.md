@@ -139,7 +139,7 @@ positive. Activity/workspace reservations retain their existing separate limits.
 EOF, protocol/write failure and ordinary control/handshake timeouts still close
 the bridge. No operation is cancelled, retried or repeated by this policy.
 
-At most eight sessions prepare/run at once. Workspace creation has a 45-second deadline. Request handling rejects a full control queue rather than allocating indefinitely. Runtime mutation methods are not a public plugin API and should remain reachable only over the app-owned pipes.
+At most 20 sessions prepare/run at once (`max_sessions` in `hello`; PF1 measured 20 with the app's request pattern); starts beyond it are refused with a plain sentence. Workspace creation and launch wait up to 40 s for the project's operation lock, so tasks started together queue behind each checkout. Workspace creation has a 45-second deadline. Request handling rejects a full control queue rather than allocating indefinitely. Runtime mutation methods are not a public plugin API and should remain reachable only over the app-owned pipes.
 
 Project records in `snapshot` include the additive `requires_folder_confirmation` boolean.
 It is true only when no `repository_identity:<id>` metadata record exists; false does not

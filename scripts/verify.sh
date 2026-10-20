@@ -13,6 +13,7 @@ cargo clippy --locked --manifest-path Runtime/Cargo.toml --all-targets -- -D war
 cargo test --locked --manifest-path Runtime/Cargo.toml
 cargo build --locked --manifest-path Runtime/Cargo.toml
 python3 scripts/test_runtime.py
+python3 scripts/measure_load.py --agents 10 --seconds 20 --json "${ATLAS_TEST_TMPDIR}/load-10.json"
 python3 scripts/test_terminal_shutdown.py
 python3 scripts/test_codex_activity.py
 python3 scripts/test_git_activity.py

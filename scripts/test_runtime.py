@@ -432,6 +432,35 @@ class RuntimeTests(unittest.TestCase):
             retained = self.output(session['id'])
             self.assertGreater(len(retained), 0)
             self.assertLessEqual(len(retained), 1024*1024)
+    def test_tasks_started_together_wait_their_turn_for_workspaces(self):
+        # PF1: each checkout holds the project's operation lock; with a slow
+        # checkout (about 1 s), eight starts at once queued past the old 5 s wait
+        # and the last ones failed with "state lock contention".
+        self.git('config', 'filter.slow.smudge', 'sleep 1; cat')
+        self.git('config', 'filter.slow.clean', 'cat')
+        (self.repo/'.gitattributes').write_text('slow.txt filter=slow\n')
+        (self.repo/'slow.txt').write_text('slow checkout\n')
+        self.git('add', '.gitattributes', 'slow.txt')
+        self.git('commit', '-qm', 'slow checkout')
+        started = [self.launch('sleep 30')[0] for _ in range(8)]
+        for session in started:
+            state = self.wait_state(session['id'], {'running', 'failed'})
+            self.assertEqual(state['state'], 'running', state)
+        for session in started:
+            self.client.call('session.stop', {'id':session['id']})
+        for session in started:
+            self.wait_state(session['id'], {'exited', 'stopped'})
+    def test_twenty_tasks_run_at_once_and_the_next_is_refused_plainly(self):
+        started = [self.launch('sleep 60')[0] for _ in range(20)]
+        for session in started:
+            state = self.wait_state(session['id'], {'running', 'failed'})
+            self.assertEqual(state['state'], 'running', state)
+        message = self.client.call('session.start', dict(id=str(uuid.uuid4()), project_id=self.project, title='One too many', provider='Shell', program='/bin/sh', args=['-c', 'true']), error=True)
+        self.assertEqual(message, 'Atlas runs at most 20 tasks at once. Stop or finish a task, then start this one.')
+        for session in started:
+            self.client.call('session.stop', {'id':session['id']})
+        for session in started:
+            self.wait_state(session['id'], {'exited', 'stopped'})
     def test_worktree_limit_points_to_workspace_cleanup(self):
         # iso-code counts every other worktree of the repository, not only Atlas's.
         for index in range(20):

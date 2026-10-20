@@ -82,6 +82,13 @@ impl Drop for Runner {
         }
     }
 }
+/// Tasks preparing or running at once (PF1): 20 measured smoothly with the
+/// app's request pattern (`scripts/measure_load.py`); a project can hold 20
+/// workspaces in any case.
+const MAX_RUNNING: usize = 20;
+const RUNNING_LIMIT: &str =
+    "Atlas runs at most 20 tasks at once. Stop or finish a task, then start this one.";
+
 struct Server {
     db: Database,
     reconciliation_database:
@@ -136,7 +143,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1",crate::task_context::CAPABILITY],"max_sessions":8}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -739,8 +746,8 @@ impl Server {
             }
             return Ok(serde_json::to_value(existing)?);
         }
-        if self.runners.len() >= 8 {
-            bail!("Atlas supports at most 8 simultaneous sessions");
+        if self.runners.len() >= MAX_RUNNING {
+            bail!("{RUNNING_LIMIT}");
         }
         protocol::nonempty(&p.title, "task instructions", protocol::INSTRUCTIONS_LIMIT)?;
         protocol::nonempty(&p.provider, "provider", 128)?;
@@ -898,8 +905,8 @@ impl Server {
         let Some(base_commit) = session.base_commit.clone() else {
             bail!("This task's workspace was never created; start a new task");
         };
-        if self.runners.len() >= 8 {
-            bail!("Atlas supports at most 8 simultaneous sessions");
+        if self.runners.len() >= MAX_RUNNING {
+            bail!("{RUNNING_LIMIT}");
         }
         if self.merging || self.reconciling.values().any(|pending| pending == &id) {
             bail!("A merge or workspace operation is in progress; resume after it finishes");

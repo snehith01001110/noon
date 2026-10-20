@@ -264,7 +264,7 @@ fn run_owned() -> Result<()> {
     }
     identity.validate()?;
     worktree.validate_locked(&identity)?;
-    let launch_lock = identity.locked()?;
+    let launch_lock = identity.locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)?;
     worktree.validate_locked(&identity)?;
     let owner_record: iso_code::restricted::OwnerRecord =
         serde_json::from_value(spec["atlas_owner_record"].clone())?;

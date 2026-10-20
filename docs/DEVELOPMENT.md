@@ -65,6 +65,12 @@ Test notes:
   observer variables, and `python3` may be the system 3.9. Run the runtime
   suites with
   `env -u GIT_TRACE2_EVENT -u GIT_TRACE2_ENV_VARS -u GIT_TRACE2_PARENT_SID -u ATLAS_SESSION_ID PATH="/opt/homebrew/bin:$PATH" python3 scripts/<suite>.py`.
+- `scripts/measure_load.py` (PF1) drives N stand-in agents (output floods,
+  redraw loops, workspace writers, typing) with the app's request pattern
+  and reports latencies, CPU and memory; `verify.sh` runs it at 10 agents
+  against its targets (typing p95 0.15 s and max 1 s, snapshot and output
+  p95 0.15 s, Changes p95 1.5 s). `--agents 20 --no-targets` reports the
+  limit's load.
 - Every runtime reads the login shell's environment once at start
   (`Runtime/src/login_env.rs`: `$SHELL -i -l -c`, 5 s, in a session of its
   own) and gives it to agents and the agent check. Test runtimes read yours

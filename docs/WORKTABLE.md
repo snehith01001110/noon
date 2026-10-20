@@ -366,6 +366,72 @@ workspaces, and LF3, merging LFS changes). (IS4, publishing iso-code to
 crates.io, is optional and the user's to run.) A fix after `be79cae` means
 a new candidate and a rerun of RC3's checks.
 
+## Performance pass (the user's goal, October 20: 10 agents smooth, before release)
+
+**PF1, the runtime under many agents (October 20):** `scripts/measure_load.py`
+drives N stand-in agents (2 echoes, 2 output floods, 3 redraw loops, 3
+workspace writers per 10) with the app's request pattern (snapshot 1 s,
+open terminal's output 100 ms, every task's Changes 3 s, activity feed,
+typing). 95th percentiles at 10 agents: typing 2 ms (max 21 ms), snapshot
+9 ms, output 9 ms, Changes 0.23 s; runtime 17% CPU, 25 MiB; supervisors
+12%, 160 MiB. At 20: typing 17 ms (max 86 ms), snapshot 42 ms, Changes 0.27
+s, runtime 46%, all started in 12 s. Two fixes: (1) tasks started together
+failed with "state lock contention" (1 run in 5 at 8 tasks): workspace
+creation holds the project's operation lock for the checkout and others
+gave up after iso-code's ~8 s of attempts; creation and launch now retry
+for up to 40 s inside the 45 s preparation deadline. (2) The limit of 8
+running tasks is now 20 (a project holds 20 workspaces), refused with a
+plain sentence. `verify.sh` runs the load test at 10 agents against its
+targets. Logs: `build/PF1/` in the `atlas-rg6` worktree.
+
+The runtime handles 20 agents with the app's request pattern (PF1). The
+app's main thread is unmeasured and is where the October 18 freeze
+happened; a read-only map of its per-agent work (October 20) found no
+stall diagnostics and these hotspots, worst first. One ticket each, in
+order; each defines its measurement first. A fix after `be79cae` means a
+new candidate.
+
+- **PF2 — Freeze detector.** A main-thread watchdog in the app: a stall
+  over 250 ms is logged to `runtime.log` with its length; one over 2 s also
+  samples the app (`/usr/bin/sample`, off the main thread) into the Logs
+  folder. Gives causal evidence from the user's own use (and the next
+  freeze). Check: a Core test drives the watchdog with an injected stall.
+- **PF3 — Hidden terminals stop feeding.** Every opened running terminal
+  polls at 10 Hz and feeds SwiftTerm on the main thread, chunk by chunk,
+  visible or not (`TerminalPresentation.swift:142-200`); each schedules its
+  own 60 fps display update. Result: hidden terminals pause and catch up
+  in one batch when shown. Check: Terminal tests with 10 sessions count
+  feeds while hidden.
+- **PF4 — One change re-renders one thing.** `AtlasStore` forwards every
+  sub-model's `objectWillChange` (`AtlasStore.swift:198-202`), so any
+  activity page, inspection result or architecture read re-renders the
+  whole window, and the map rebuilds its overlay, tokens and badges from
+  scratch per render (`WorkspaceCanvasView.swift:78-211`,
+  `ArchitectureOverlay.swift:217-302`); `architecture[id]` is written even
+  when unchanged (`InspectionCoordinator.swift:627`). Result: memoized
+  overlay keyed by its inputs, unchanged writes skipped, narrower
+  observation. Check: a Core benchmark of the overlay at 20 agents × 1,000
+  files, and a count of renders per activity page.
+- **PF5 — Terminal accessibility text cached.** `AccessibleTerminalView`
+  rebuilds the whole screen's text on every accessibility call while
+  SwiftTerm posts value-changed notifications per display update: with any
+  accessibility client attached, typing can stall (a candidate for the
+  freeze). Result: text cached per display generation.
+- **PF6 — No fsync on the main thread.** Preference writes
+  (`WorkspacePreferenceFile.write`, fsync) run on main from the tab picker
+  (no unchanged check; the earlier "publishing changes from within view
+  updates" warnings), selection and layout. Result: skipped when unchanged,
+  written off the main thread.
+- **PF7 — Smaller per-tick work.** `rebuildAttributions`/`trimCaches` after
+  every inspection result and every refresh (`InspectionCoordinator.swift`),
+  `ActivityTimeline.apply` JSON-encoding up to 512 events per page
+  (`Activity.swift:161-175`), and three repeating animations per working
+  agent (`AgentPresenceViews.swift:54,88,407`; one animates padding, so
+  layout runs every frame).
+
+Note: Play builds Debug, where the app and AtlasCore are unoptimized
+(`-Onone`; SwiftTerm is `-O`); judge speed on the Release candidate.
+
 ## Waiting on the user
 
 - **The first real task with each provider.** No authenticated Claude Code

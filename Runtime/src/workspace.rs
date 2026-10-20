@@ -100,7 +100,7 @@ pub fn create() -> Result<()> {
     if Path::new(repo) != identity.root() {
         bail!("Workspace request contradicts repository identity");
     }
-    let _lock = identity.locked()?;
+    let _lock = identity.locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)?;
     let root = identity.root();
     let common = identity.common();
     let owner: iso_code::restricted::OwnerIntent =
