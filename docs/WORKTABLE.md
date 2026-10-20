@@ -294,6 +294,17 @@ build, exit 0), confirmed; PASS. Visual check pending
 (checklist "Loose folders and the repository's card"). Model: Claude Fable
 5.1 (untagged work).
 
+**RG5, Changes names a Git filter (October 19; `c7a3cc5`):** when a listed
+tracked file uses a configured clean/process filter, `session.changes`
+reports `content_filter` and Changes says "This repository uses a Git
+filter such as Git LFS. Atlas reads files without it, so filtered files can
+show as changed when they aren't." Only listed files are checked (no
+`ls-files` of the whole repository per refresh); untracked files aren't.
+Carried over, at the user's request, from the interrupted Atlas task in
+workspace `ce8dcbb0` (left untouched). Rust 386 + 1, clippy, runtime suite
+60, Core 300, Debug build; review PASS (`build/RG5/` in the `atlas-rg6`
+worktree). Visual check pending (checklist "Git filter note").
+
 ## Next
 
 Priority follow-up to the reported hang: the first watch (October 19,
@@ -320,8 +331,10 @@ without causal evidence.
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
-Independent work while waiting: the **Release gaps** tickets below, in
-order (RG5 now; RG1 once the user decides), then the follow-ups. (IS4,
+Independent work while waiting: **LF1** (Changes verifies Git LFS files
+itself, so an unchanged one isn't listed; the user asked for it October 19;
+plan in `~/.claude/plans/i-want-to-make-parsed-locket.md`), then **RG1**
+below, then the follow-ups. (IS4,
 publishing iso-code to crates.io, is optional and the user's to run.) A
 release gap fixed after `fc5d183` means a new candidate and a rerun of
 RC2's checks; RG2–RG4 and RG6 already landed after it.
@@ -332,7 +345,8 @@ Each is one ticket: define the result and checks, implement on a task
 branch, run the checks and a Debug build, get one fresh review, fast-forward
 `main`, update Play, then remove the ticket here.
 
-- **RG1 — Agents get the user's shell environment (decision pending).**
+- **RG1 — Agents get the user's shell environment (the user chose the
+  recommended result, October 19).**
   The runtime inherits the app's Finder environment plus a fixed PATH
   (`Core/Sources/AtlasCore/RuntimeClient.swift:93`, `RuntimeEnvironment.path`
   in `AgentLaunch.swift`), and a session adds only `TERM` and
@@ -351,24 +365,6 @@ branch, run the checks and a Debug build, get one fresh review, fast-forward
   deadline; `tools.check` finds an agent that is only on the profile's
   PATH; Debug build. Help "What you need" then says agents run with your
   login shell's environment.
-- **RG5 — Changes says when a Git filter is in play (re-scoped October
-  18).** The release review's premise was wrong (RG4's fact check): the
-  Changes tab works in a filtered repository, reading files with filters
-  switched off (`Runtime/src/review.rs`); the merge check refuses only when
-  the changed files use a filter, with a plain sentence (`filtered_content`
-  in `Protocol.swift`); cleanup keeps the workspace with a plain reason.
-  What's missing: Changes doesn't say that filtered files can show as
-  changed when they aren't. Result: when the task's repository has tracked
-  files that use a Git filter, the Changes tab shows one sentence ("This
-  repository uses a Git filter such as Git LFS. Atlas reads files without
-  it, so filtered files can show as changed when they aren't."). Checks: a
-  runtime fixture with a filtered tracked path reports it and one without
-  doesn't; a Core test maps it to the sentence; Debug build. An interrupted
-  Atlas task already started it: workspace `ce8dcbb0` (branch
-  `rg5-filter-note`) holds about 57 uncommitted lines from October 18, 23:29
-  (review.rs, Protocol.swift, LiveChangesView, GitStatusTests,
-  test_runtime.py, Help, PROTOCOL, checklist). Don't redo or discard them;
-  see Waiting on the user.
 
 ## Waiting on the user
 
@@ -379,8 +375,6 @@ branch, run the checks and a Debug build, get one fresh review, fast-forward
   folder?" in the new workspace and what Atlas shows meanwhile (Needs input
   or only Starting…); Codex's "Hooks need review" prompt; approvals, Stop,
   Resume, Changes and Merge. Each finding becomes a ticket.
-- **RG1 decision:** give agents the login shell's environment (recommended,
-  see Release gaps), or keep the fixed PATH and document it.
 - **UI acceptance:** everything in the [checklist](UI_ACCEPTANCE_CHECKLIST.md),
   including several agents typing at once, Resume, Workspace Cleanup and
   the map.
@@ -400,8 +394,8 @@ branch, run the checks and a Debug build, get one fresh review, fast-forward
 - **Two tigermonkey workspaces hold real work** (`2d8221f5`: an unmerged
   commit; `2ea34982`: uncommitted edits). They stay until the user decides.
 - **Interrupted RG5 task:** Atlas workspace `ce8dcbb0` (`rg5-filter-note`)
-  holds RG5's uncommitted start (see Release gaps). Resume that task in
-  Atlas, or tell an agent to carry its diff onto a branch of its own.
+  still holds RG5's uncommitted start; RG5 landed from a copy, so the task
+  can be removed and its workspace cleaned up when the user wants.
 - **Leftover test data on this Mac:** about 80 preference files and 17
   Application Support folders from earlier private builds
   (`dev.thenoonlight.atlas.<fixture>`). Deleting them is the user's call.
