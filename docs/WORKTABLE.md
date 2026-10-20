@@ -251,15 +251,31 @@ review: one major (a dev server held every later reply) repaired and
 confirmed (`build/BackgroundCommands/`). Visual check pending (checklist
 "Commands left running").
 
+**RG6, workspaces out of Time Machine (October 19; `3907d38`):** after
+each runtime handshake the app marks `workspaces`, `architecture-v1`,
+`architecture-geometry-v1` and `graph-cache-v1` excluded from backups
+(`DataFolderBackup`), creating a missing one 0700, never the data folder,
+never through a link; the database and records stay in backups. Help, the
+user guide and DEVELOPMENT say so, including that a workspace's
+uncommitted changes aren't backed up. New `DataFolderBackupTests` (also
+with `ATLAS_TEST_TMPDIR` in a backed-up folder: `tmutil` reports the four
+[Excluded], the data folder [Included]), Core 299 (15 skipped), Debug
+build; review PASS (`build/RG6/` in the `atlas-rg6` worktree). Pending:
+`tmutil isexcluded` on the real data folder's four folders once the user
+runs this build from Play (it was [Included], 28 GB).
+
 ## Next
 
-Priority follow-up to the reported hang: inspect
-`build/HangInvestigation/watch-long.log` and any `live-hang-*.sample.txt`
-first. Certainty is blocked on a stack during the freeze or a deterministic
-reproduction; the retained data replay did not reproduce it. If no capture
-exists and the watcher expired, re-arm it for the exact current Atlas PID
-with matching symbols. Do not call the SwiftUI warnings the cause or mark
-the hang fixed without causal evidence.
+Priority follow-up to the reported hang: the first watch (October 19,
+00:16) captured nothing. It was re-armed for Atlas PID 6392 on October 19
+at 20:38 for at most 3 hours (`watch-long.log`; it runs under the agent
+session that started it, so it also ends with that session). Inspect
+`watch-long.log` and any `live-hang-*.sample.txt` first. Certainty is
+blocked on a stack during the freeze or a deterministic reproduction; the
+retained data replay did not reproduce it. If no capture exists and the
+watcher expired, re-arm it for the exact current Atlas PID with matching
+symbols. Do not call the SwiftUI warnings the cause or mark the hang fixed
+without causal evidence.
 
 1. **Developer ID build of RC2's source (`fc5d183`)** by the user, or with
    their explicit permission for the agent: the Release command in
@@ -275,10 +291,10 @@ the hang fixed without causal evidence.
 4. **Publish (R6)** only on an explicit instruction from the user.
 
 Independent work while waiting: the **Release gaps** tickets below, in
-order (RG5–RG6 now; RG1 once the user decides), then the follow-ups. (IS4,
+order (RG5 now; RG1 once the user decides), then the follow-ups. (IS4,
 publishing iso-code to crates.io, is optional and the user's to run.) A
 release gap fixed after `fc5d183` means a new candidate and a rerun of
-RC2's checks.
+RC2's checks; RG2–RG4 and RG6 already landed after it.
 
 ## Release gaps (October 18 review)
 
@@ -317,15 +333,12 @@ branch, run the checks and a Debug build, get one fresh review, fast-forward
   repository uses a Git filter such as Git LFS. Atlas reads files without
   it, so filtered files can show as changed when they aren't."). Checks: a
   runtime fixture with a filtered tracked path reports it and one without
-  doesn't; a Core test maps it to the sentence; Debug build.
-- **RG6 — Workspaces out of Time Machine.** Nothing sets
-  `isExcludedFromBackupKey`, so backups copy every checkout (this Mac's
-  data folder is 15 GB). Result: when the app configures its data folder
-  it marks `workspaces`, `architecture-v1`, `architecture-geometry-v1` and
-  `graph-cache-v1` excluded (`URLResourceValues.isExcludedFromBackup`);
-  Help "Your data and privacy" says so. Checks: a Core test reads the
-  resource value back on a private data folder; `tmutil isexcluded` on the
-  Debug app's folder; Debug build.
+  doesn't; a Core test maps it to the sentence; Debug build. An interrupted
+  Atlas task already started it: workspace `ce8dcbb0` (branch
+  `rg5-filter-note`) holds about 57 uncommitted lines from October 18, 23:29
+  (review.rs, Protocol.swift, LiveChangesView, GitStatusTests,
+  test_runtime.py, Help, PROTOCOL, checklist). Don't redo or discard them;
+  see Waiting on the user.
 
 ## Waiting on the user
 
@@ -356,6 +369,9 @@ branch, run the checks and a Debug build, get one fresh review, fast-forward
   Atlas. A public address is needed before a wider release.
 - **Two tigermonkey workspaces hold real work** (`2d8221f5`: an unmerged
   commit; `2ea34982`: uncommitted edits). They stay until the user decides.
+- **Interrupted RG5 task:** Atlas workspace `ce8dcbb0` (`rg5-filter-note`)
+  holds RG5's uncommitted start (see Release gaps). Resume that task in
+  Atlas, or tell an agent to carry its diff onto a branch of its own.
 - **Leftover test data on this Mac:** about 80 preference files and 17
   Application Support folders from earlier private builds
   (`dev.thenoonlight.atlas.<fixture>`). Deleting them is the user's call.
@@ -420,7 +436,9 @@ Not release blockers unless the user says otherwise.
   restarts it from rest, and a Back fit that pans far can start its pan fast.
 - **Workspace Cleanup:** an always-visible "N GB can be freed" notice needs
   background previews. A workspace folder deleted outside Atlas can't be
-  cleaned and blocks Remove All Atlas Data.
+  cleaned and blocks Remove All Atlas Data. Since RG6 a Time Machine restore
+  brings back the database without its workspaces, which then hit the same
+  limit (restores already failed the workspaces' inode ownership checks).
 - **Agent capsules:** names truncate between about 56 and 85 pt; the approval
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
