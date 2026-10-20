@@ -68,8 +68,8 @@ Test notes:
 - `scripts/measure_load.py` (PF1) drives N stand-in agents (output floods,
   redraw loops, workspace writers, typing) with the app's request pattern
   and reports latencies, CPU and memory; `verify.sh` runs it at 10 agents
-  against its targets (typing p95 0.15 s and max 1 s, snapshot and output
-  p95 0.15 s, Changes p95 1.5 s). `--agents 20 --no-targets` reports the
+  against its targets (a keystroke back from its agent p95 0.15 s and max
+  1 s, snapshot and output p95 0.15 s, Changes p95 1.5 s). `--agents 20 --no-targets` reports the
   limit's load.
 - Every runtime reads the login shell's environment once at start
   (`Runtime/src/login_env.rs`: `$SHELL -i -l -c`, 5 s, in a session of its

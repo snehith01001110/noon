@@ -372,14 +372,17 @@ a new candidate and a rerun of RC3's checks.
 drives N stand-in agents (2 echoes, 2 output floods, 3 redraw loops, 3
 workspace writers per 10) with the app's request pattern (snapshot 1 s,
 open terminal's output 100 ms, every task's Changes 3 s, activity feed,
-typing). 95th percentiles at 10 agents: typing 2 ms (max 21 ms), snapshot
-9 ms, output 9 ms, Changes 0.23 s; runtime 17% CPU, 25 MiB; supervisors
-12%, 160 MiB. At 20: typing 17 ms (max 86 ms), snapshot 42 ms, Changes 0.27
-s, runtime 46%, all started in 12 s. Two fixes: (1) tasks started together
+typing). 95th percentiles at 10 agents: a keystroke back from its agent
+34 ms (max 45 ms, polled every 10 ms), snapshot 9 ms, output 9 ms, Changes
+0.23 s; runtime 17% CPU, 25 MiB; supervisors 12%, 160 MiB. At 20 (before
+the echo measurement): input request 17 ms (max 86 ms), snapshot 42 ms,
+Changes 0.27 s, runtime 46%, all started in 12 s. Two fixes: (1) tasks started together
 failed with "state lock contention" (1 run in 5 at 8 tasks): workspace
 creation holds the project's operation lock for the checkout and others
 gave up after iso-code's ~8 s of attempts; creation and launch now retry
-for up to 40 s inside the 45 s preparation deadline. (2) The limit of 8
+for up to 40 s, and the 45 s preparation deadline restarts when the
+checkout starts (review: it had counted the wait, killing a queued
+checkout partway; repaired). (2) The limit of 8
 running tasks is now 20 (a project holds 20 workspaces), refused with a
 plain sentence. `verify.sh` runs the load test at 10 agents against its
 targets. Logs: `build/PF1/` in the `atlas-rg6` worktree.

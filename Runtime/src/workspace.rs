@@ -101,6 +101,10 @@ pub fn create() -> Result<()> {
         bail!("Workspace request contradicts repository identity");
     }
     let _lock = identity.locked_within(crate::repository_identity::PREPARATION_LOCK_WAIT)?;
+    // The runtime's 45 s preparation deadline restarts here, for the checkout.
+    let mut out = std::io::stdout();
+    out.write_all(crate::server::WORKSPACE_LOCKED.as_bytes())?;
+    out.flush()?;
     let root = identity.root();
     let common = identity.common();
     let owner: iso_code::restricted::OwnerIntent =

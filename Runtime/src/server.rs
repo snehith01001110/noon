@@ -40,6 +40,9 @@ enum Message {
     Request(Request),
     Invalid(String),
     Workspace(String, Result<crate::repository_identity::Worktree>),
+    /// The workspace creator holds the project's operation lock: its checkout
+    /// starts now, and the preparation deadline counts from here (PF1).
+    WorkspaceLocked(String),
     Session(String, Event),
     Lost(String),
     Inspection(u64, Response),
@@ -86,6 +89,8 @@ impl Drop for Runner {
 /// app's request pattern (`scripts/measure_load.py`); a project can hold 20
 /// workspaces in any case.
 const MAX_RUNNING: usize = 20;
+/// The workspace creator's first line once it holds the operation lock.
+pub const WORKSPACE_LOCKED: &str = "{\"locked\":true}\n";
 const RUNNING_LIMIT: &str =
     "Atlas runs at most 20 tasks at once. Stop or finish a task, then start this one.";
 
@@ -1027,6 +1032,21 @@ impl Server {
         let stdout = child.stdout.take().unwrap();
         let tx = self.tx.clone();
         let id = session.id.clone();
+        // The worker's first line says it holds the operation lock (its checkout
+        // starts); the rest is the workspace identity.
+        let locked_tx = self.tx.clone();
+        let locked_id = id.clone();
+        let reader = std::thread::spawn(move || -> Result<Vec<u8>> {
+            let mut stdout = BufReader::new(stdout.take(16384 + 64));
+            let mut first = Vec::new();
+            std::io::BufRead::read_until(&mut stdout, b'\n', &mut first)?;
+            if first == WORKSPACE_LOCKED.as_bytes() {
+                let _ = locked_tx.send(Message::WorkspaceLocked(locked_id));
+                first.clear();
+            }
+            stdout.read_to_end(&mut first)?;
+            Ok(first)
+        });
         // The worker's stderr closes only on exit. Drain continuously, retain a bounded diagnostic.
         std::thread::spawn(move || {
             let mut error = Vec::new();
@@ -1039,10 +1059,11 @@ impl Server {
                     error.extend_from_slice(&buffer[..n.min(8192 - error.len())]);
                 }
             }
+            let output = reader.join();
             let result = if error.is_empty() {
                 (|| {
-                    let mut bytes = Vec::new();
-                    stdout.take(16385).read_to_end(&mut bytes)?;
+                    let bytes =
+                        output.map_err(|_| anyhow::anyhow!("Workspace output reader failed"))??;
                     if bytes.len() > 16384 {
                         bail!("Workspace identity exceeds its size limit");
                     }
@@ -2119,6 +2140,11 @@ pub fn run() -> Result<()> {
                 responses
                     .try_send(response)
                     .context("client is not consuming review responses")?;
+            }
+            Ok(Message::WorkspaceLocked(id)) => {
+                if let Some(runner) = server.runners.get_mut(&id).filter(|r| r.preparing) {
+                    runner.since = Instant::now();
+                }
             }
             Ok(Message::Workspace(id, diagnostic)) => {
                 if server.runners.get(&id).is_some_and(|r| r.preparing) {

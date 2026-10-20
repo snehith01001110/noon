@@ -155,7 +155,9 @@ def run(agents, seconds):
         raise SystemExit(f'{len(failed)} of {agents} agents did not start: {json.dumps(failed, indent=2)}')
     start_seconds = round(time.monotonic() - started_at, 1)
     time.sleep(5)  # warm up: floods fill their retention, writers fill Changes
-    latency = {name: [] for name in ('input', 'snapshot', 'output', 'changes', 'activity')}
+    # `input`: from sending a keystroke until the echo task's output shows it
+    # (polled every 10 ms); `input_request`: the session.input reply alone.
+    latency = {name: [] for name in ('input', 'input_request', 'snapshot', 'output', 'changes', 'activity')}
     errors = []
     stop = time.monotonic() + seconds
     echoes = [i for i, kind in sessions if kind == 'echo']
@@ -195,13 +197,23 @@ def run(agents, seconds):
         latency['activity'].append(took)
         cursor['activity'] = result.get('next_cursor', cursor['activity'])
 
+    echo_cursor = {identity: 0 for identity in echoes}
+
     def typing():
         for identity in echoes:
-            data = base64.b64encode(b'typed\n').decode()
+            token = f'typed-{uuid.uuid4().hex[:12]}'.encode()
             started = time.monotonic()
-            call('session.input', {'id': identity, 'data': data})
-            call('snapshot')
-            latency['input'].append(time.monotonic() - started)
+            latency['input_request'].append(
+                call('session.input', {'id': identity, 'data': base64.b64encode(token + b'\n').decode()})[1])
+            seen = b''
+            while token not in seen and time.monotonic() - started < 2:
+                page = call('session.output', {'id': identity, 'after': echo_cursor[identity]})[0]
+                for chunk in page['chunks']:
+                    seen += base64.b64decode(chunk['data'])
+                    echo_cursor[identity] = chunk['seq']
+                if token not in seen:
+                    time.sleep(.01)
+            latency['input'].append(time.monotonic() - started)  # 2 s when it never came back
 
     def sample():
         usage.append(tree_usage(client.process.pid))

@@ -14,7 +14,9 @@ use std::{
 
 const LIMIT: usize = 16 * 1024;
 /// How long workspace creation and launch wait for the project's operation
-/// lock, inside the runtime's 45 s preparation deadline (PF1).
+/// lock (PF1). It ends before the runtime's 45 s preparation deadline, which
+/// restarts for the checkout once the lock is held, so a queued task fails at
+/// the lock, never partway through a checkout.
 pub const PREPARATION_LOCK_WAIT: Duration = Duration::from_secs(40);
 
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
@@ -116,9 +118,8 @@ impl Repository {
     pub fn locked(&self) -> Result<iso_code::lock::StateLock> {
         self.locked_within(Duration::from_secs(5))
     }
-    /// Waits up to `timeout` for the project's operation lock. Workspace
-    /// creation and launch wait their turn within the 45 s preparation
-    /// deadline: tasks started together queue behind each checkout (PF1).
+    /// Waits up to `timeout` for the project's operation lock: tasks started
+    /// together queue behind each checkout (PF1).
     pub fn locked_within(&self, timeout: Duration) -> Result<iso_code::lock::StateLock> {
         self.validate()?;
         let start = Instant::now();

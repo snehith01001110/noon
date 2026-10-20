@@ -450,6 +450,28 @@ class RuntimeTests(unittest.TestCase):
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
+    def test_a_queued_checkout_gets_its_full_preparation_time(self):
+        # PF1 review: the 45 s preparation deadline counted the wait for the
+        # lock too, so the second of two 24 s checkouts was killed partway
+        # through (a half-made workspace). It now restarts once the lock is held.
+        self.git('config', 'filter.slow.smudge', 'sleep 24; cat')
+        self.git('config', 'filter.slow.clean', 'cat')
+        (self.repo/'.gitattributes').write_text('slow.txt filter=slow\n')
+        (self.repo/'slow.txt').write_text('slow checkout\n')
+        self.git('add', '.gitattributes', 'slow.txt')
+        self.git('commit', '-qm', 'slow checkout')
+        started = [self.launch('sleep 60')[0] for _ in range(2)]
+        deadline = time.monotonic() + 80
+        while time.monotonic() < deadline:
+            states = [self.state(s['id']) for s in started]
+            if all(s['state'] in ('running', 'failed') for s in states):
+                break
+            time.sleep(.5)
+        self.assertEqual([s['state'] for s in states], ['running', 'running'], [s.get('error') for s in states])
+        for session in started:
+            self.client.call('session.stop', {'id':session['id']})
+        for session in started:
+            self.wait_state(session['id'], {'exited', 'stopped'})
     def test_twenty_tasks_run_at_once_and_the_next_is_refused_plainly(self):
         started = [self.launch('sleep 60')[0] for _ in range(20)]
         for session in started:
