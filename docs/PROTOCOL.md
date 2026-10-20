@@ -2218,8 +2218,11 @@ scene's `external_relations` and in the outline.
 - **The repository's inside** (MR1) is what its overview card holds (AM2):
   the folders and path-owning entities no other card shows. Its focus scene,
   outline and inspector's "Contains" list those members and nothing the
-  overview draws beside the card, so opening the card shows its previews; a
-  system a member relates to is a boundary port of the group. The overview's
+  overview draws beside the card, so opening the card shows its previews. A
+  card beside it (a system, or a loose folder the card doesn't hold) is
+  outside the group: one a held member relates to is a boundary port, so no
+  connection the overview draws from the card vanishes inside it, and a
+  relation between two cards beside it isn't drawn there. The overview's
   outline lists the repository last with those members. With no systems and
   nothing loose, the card alone holds everything the repository holds (its
   children and every member with no scene parent), and so does its inside; when

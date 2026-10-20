@@ -761,13 +761,45 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
         if let card = overview.cards.first(where: { $0.kind == .repository }) {
             #expect(shown == Set(card.previews.map(\.entityID) + card.hidden), "\(name): the inside is the card's members")
             #expect(shown.isDisjoint(with: beside), "\(name): nothing beside the card is repeated inside it")
-            #expect(Set(inside.ports.map(\.entityID)).isSubset(of: beside), "\(name): ports are the overview's other cards")
+            // No fixture relates a held member to a card beside the repository on
+            // the whole-repository scope; `aHeldMembersConnectionToACardBesideTheRepositoryIsAPort` covers ports.
             let details = try #require(projection.details(entity: repository, request: ArchitectureSceneRequest(focus: repository)))
             #expect(Set(details.children.map(\.entityID)) == shown, "\(name): the inspector lists the same members")
         } else {
             #expect(shown == Set(projection.heldByRepository(repository, projection.scope(nil))), "\(name): with no card, everything")
         }
     }
+}
+
+@Test func aHeldMembersConnectionToACardBesideTheRepositoryIsAPort() throws {
+    // MR1 (review): `docs` is held by the repository's card; `src` and `tools` are
+    // loose folders and `pkg` and `svc` parentless systems, all cards beside it on
+    // the overview. Inside the repository, each of them a held member relates to
+    // is a port, whether it is a system or a loose folder, so no connection the
+    // overview draws from the card vanishes when the card is opened; a relation
+    // between two cards beside it isn't the repository's to draw.
+    func group(_ id: String, sources: UInt64) -> ArchitectureEntity {
+        var e = entity(id, .sourceGroup); e.fileCount = sources; e.sourceFileCount = sources; return e
+    }
+    let projection = synthetic(
+        [folder("test:g.docs", key: "dir:ZG9jcw"), group("test:g.src", sources: 30), group("test:g.tools", sources: 5),
+         entity("test:pkg", .library), group("test:g.pkg", sources: 20), entity("test:svc", .application)],
+        [relation(.contains, "test:repo", "test:g.docs"), relation(.contains, "test:repo", "test:g.src"),
+         relation(.contains, "test:repo", "test:g.tools"), relation(.contains, "test:pkg", "test:g.pkg"),
+         relation(.imports, "test:g.docs", "test:g.src"), relation(.imports, "test:g.docs", "test:g.pkg"),
+         relation(.calls, "test:svc", "test:g.docs"), relation(.imports, "test:g.src", "test:g.tools")])
+    let overview = projection.scene(.initialOverview(projection.publication))
+    #expect(overview.cards.map(\.entityID) == ["test:g.src", "test:g.tools", "test:pkg", "test:svc", "test:repo"])
+    #expect(Set(overview.edges.map { "\($0.sourceNode)>\($0.targetNode)" }) == ["test:repo>test:g.src", "test:repo>test:pkg", "test:svc>test:repo", "test:g.src>test:g.tools"])
+    let inside = projection.scene(ArchitectureSceneRequest(focus: "test:repo"))
+    _ = try SceneValidator.validate(inside.input)
+    #expect(inside.cards.map(\.entityID) == ["test:g.docs"])
+    #expect(inside.ports.map(\.entityID) == ["test:g.src", "test:pkg", "test:svc"])
+    #expect(Set(inside.edges.flatMap(\.members)) == ["relation:imports-test:g.docs-test:g.src", "relation:imports-test:g.docs-test:g.pkg", "relation:calls-test:svc-test:g.docs"])
+    #expect(inside.internalRelations == 0, "a relation between two cards beside the repository isn't inside it")
+    // The view's connection count sees them: one interaction and two dependencies.
+    let counts = ArchitectureConnectionCounts(inside)
+    #expect(counts.interactions == 1 && counts.dependencies == 2)
 }
 
 @Test func aChosenWorkspaceContextOpensOnItsPackage() throws {

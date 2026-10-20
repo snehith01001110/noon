@@ -609,13 +609,14 @@ public struct ArchitectureProjection: Sendable {
         var below = [String: String](), outside = Set<String>()
         // Inside the repository, a member with no scene parent in the scope sits
         // directly under it when the repository holds it (as `insideMembers` lists
-        // it); a system drawn beside the repository's card is outside, so its
-        // relations reach the group through ports (MR1).
+        // it). What the overview draws beside the repository's card, a system or a
+        // loose folder (a child the card doesn't hold), is outside, so a relation
+        // between a held member and it reaches the group through a port (MR1).
         let repositoryFocus = entities[focus]?.kind == .repository
         let held = repositoryFocus ? Set(insideMembers(focus, scope)) : []
         func parent(_ id: String) -> String? {
             guard repositoryFocus, id != focus else { return scope.parent[id] }
-            if let p = scope.parent[id], scope.members.contains(p) { return p }
+            if let p = scope.parent[id], scope.members.contains(p) { return p == focus && !held.contains(id) ? nil : p }
             return held.contains(id) ? focus : nil
         }
         for id in scope.members where id != focus {
