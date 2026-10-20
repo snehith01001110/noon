@@ -1115,6 +1115,7 @@ impl Server {
         };
         let mut specification = serde_json::to_value(session)?;
         specification["resume"] = json!(resume);
+        specification["login_environment"] = json!(crate::login_env::environment());
         specification["git_common_dir"] = json!(identity.common());
         specification["repository_identity"] = serde_json::to_value(identity)?;
         specification["worktree_identity"] = serde_json::to_value(worktree)?;
@@ -1835,10 +1836,9 @@ fn git_check() -> Value {
 /// Where agents are installed, beyond PATH: an app opened from Finder gets only
 /// the system PATH, so the usual per-user and package-manager folders are added.
 fn search_paths() -> Vec<PathBuf> {
-    let mut paths: Vec<PathBuf> =
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
-            .filter(|p| p.is_absolute())
-            .collect();
+    let mut paths: Vec<PathBuf> = std::env::split_paths(&crate::login_env::path())
+        .filter(|p| p.is_absolute())
+        .collect();
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
         paths.extend(
@@ -1901,7 +1901,7 @@ fn interpreter_problem(name: &str, program: &Path) -> Option<String> {
     let found = if interpreter.contains('/') {
         executable(Path::new(interpreter))
     } else {
-        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        std::env::split_paths(&crate::login_env::path())
             .any(|dir| executable(&dir.join(interpreter)))
     };
     (!found).then(|| {
@@ -1963,6 +1963,8 @@ pub fn run() -> Result<()> {
         crate::workspace_reconciliation::DatabaseFiles::capture(&db.0, &dir)
             .map_err(|error| format!("{error:#}"));
     std::fs::create_dir_all(dir.join("workspaces"))?;
+    // RG1: the login shell's environment for agents, read meanwhile.
+    crate::login_env::start();
     // Observer folders of supervisors that were killed or crashed.
     crate::private_tmp::sweep();
     unsafe {

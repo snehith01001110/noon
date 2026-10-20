@@ -317,6 +317,22 @@ the previous runtime; review PASS, two minor notes fixed (no legacy
 pointers; the user guide's wording). Hands-on check with real Git LFS
 pending (checklist "Git LFS files").
 
+**RG1, agents get the login shell's environment (October 19):** at start
+the runtime runs the account's shell once, interactive and login (`-i -l
+-c`, as Terminal and VS Code), in a session of its own with a 5 s
+deadline, and reads `env -0` between random marks; sessions get it over the
+runtime's own environment (PATH: the shell's first, then Atlas's folders),
+Atlas's variables still win, and `tools.check` and the Codex probes search
+and run with it. A hanging, failing or csh/tcsh shell keeps the old
+environment and logs why. New `login_env.rs` (unit test), runtime tests with
+a private HOME (profile and rc variables and PATH reach a session from a
+Finder-like environment, a fake `claude` only on the profile's PATH is
+found, a hung profile falls back within the deadline with its shell ended,
+a failing one at once); three Codex discovery tests now put their fake
+`codex` first through a private `.zprofile` (one of them had silently
+started testing the real Codex). Rust 393 + 1, runtime 63, Codex 18 (1
+skip), git activity 21, Terminal 36, Core 302, Debug build (exit 0).
+
 ## Next
 
 Priority follow-up to the reported hang: the first watch (October 19,
@@ -343,38 +359,13 @@ without causal evidence.
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
-Independent work while waiting: **RG1** below, then the follow-ups
-(including LF2, cleanup of LFS workspaces, and LF3, merging LFS changes). (IS4,
+The October 18 release gaps are all closed. Independent work while waiting:
+**a new release candidate** (RC3: RG2–RG6, LF1 and RG1 landed after RC2's
+source) with the full regression, then the follow-ups (including LF2,
+cleanup of LFS workspaces, and LF3, merging LFS changes). (IS4,
 publishing iso-code to crates.io, is optional and the user's to run.) A
 release gap fixed after `fc5d183` means a new candidate and a rerun of
 RC2's checks; RG2–RG6 and LF1 already landed after it.
-
-## Release gaps (October 18 review)
-
-Each is one ticket: define the result and checks, implement on a task
-branch, run the checks and a Debug build, get one fresh review, fast-forward
-`main`, update Play, then remove the ticket here.
-
-- **RG1 — Agents get the user's shell environment (the user chose the
-  recommended result, October 19).**
-  The runtime inherits the app's Finder environment plus a fixed PATH
-  (`Core/Sources/AtlasCore/RuntimeClient.swift:93`, `RuntimeEnvironment.path`
-  in `AgentLaunch.swift`), and a session adds only `TERM` and
-  `ATLAS_SESSION_ID` (`Runtime/src/supervisor.rs:356`). Nothing from
-  `.zshrc`/`.zprofile` reaches an agent: no `ANTHROPIC_API_KEY` or
-  `OPENAI_API_KEY`, proxies, `NODE_EXTRA_CA_CERTS` or `LANG`, and no PATH
-  entries from pnpm, fnm, mise/asdf, pyenv, rbenv, `/usr/local/go/bin`,
-  conda or SDKMAN, so an agent's `pnpm test` says "command not found" and
-  it flails. Recommended result: at runtime start, resolve the login shell's
-  environment once (`$SHELL -l -c 'env -0'` under a 5 s deadline, as VS
-  Code does), fall back to today's PATH when that fails, and give sessions
-  that environment; Atlas's own variables and the hook variables still win.
-  Checks: a runtime test with a private HOME whose profile exports a
-  variable and a PATH folder sees both in a session started from a minimal
-  environment; a profile that hangs or exits non-zero falls back within the
-  deadline; `tools.check` finds an agent that is only on the profile's
-  PATH; Debug build. Help "What you need" then says agents run with your
-  login shell's environment.
 
 ## Waiting on the user
 
@@ -427,8 +418,12 @@ Not release blockers unless the user says otherwise.
 - **Long instructions (RG2):** a launch that fails for good keeps its
   draft, which the snapshot sends whole every second; one whose
   `session.start` alone overflows the 64 KiB frame leaves its saved draft.
-- **Agent environment:** until RG1, agents run without the login shell's
-  environment and with the fixed PATH in `RuntimeEnvironment.path`.
+- **Agent environment (RG1):** read once per runtime start, so a profile
+  change needs Atlas reopened; a task started while a slow profile is still
+  loading (up to 5 s after Atlas starts) pauses the task service until it
+  finishes; csh/tcsh and non-UTF-8 variables keep the basic environment;
+  a profile that starts daemons (ssh-agent) starts them once per Atlas
+  launch. Workspace creation still uses the `git` on Atlas's own PATH.
 - **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
   the window needs 1120 × 720 pt, more than a display set to "Larger
   Text" offers.

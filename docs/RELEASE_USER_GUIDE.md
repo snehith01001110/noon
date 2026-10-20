@@ -89,8 +89,10 @@ something is missing, the task composer and New Task say what to install:
 
 You can also run `xcode-select --install` yourself; see
 [Apple's installation instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools).
-Atlas looks for agents in your PATH and in `~/.local/bin`, Homebrew, npm,
-nvm, Volta and bun folders, including when it is opened from the Finder. The
+Agents run with your login shell's environment (what `.zprofile` and
+`.zshrc` set, read once when Atlas starts, within 5 seconds), including when
+Atlas is opened from the Finder. Atlas looks for agents in that PATH and in
+`~/.local/bin`, Homebrew, npm, nvm, Volta and bun folders. The
 release still needs a check on a clean Mac.
 
 Install and authenticate Claude Code or Codex separately using the provider's

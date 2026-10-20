@@ -181,7 +181,10 @@ pub(crate) fn probe(program: &Path, args: &[&str], deadline: Instant) -> Option<
     if Instant::now() >= deadline {
         return None;
     }
-    let mut child = Command::new(program)
+    let mut command = Command::new(program);
+    // RG1: as the agent will run, for example finding `node` on the user's PATH.
+    crate::login_env::apply(&mut command);
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())

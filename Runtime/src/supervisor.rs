@@ -316,6 +316,13 @@ fn run_owned() -> Result<()> {
     })?;
     let mut command = CommandBuilder::new(&session.program);
     command.args(&session.args);
+    // RG1: the user's login shell environment, as the runtime read it; Atlas's
+    // own variables below still win.
+    for pair in spec["login_environment"].as_array().into_iter().flatten() {
+        if let (Some(name), Some(value)) = (pair[0].as_str(), pair[1].as_str()) {
+            command.env(name, value);
+        }
+    }
     let prompt = session
         .effective_prompt
         .as_deref()

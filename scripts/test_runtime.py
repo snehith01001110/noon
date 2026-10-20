@@ -40,8 +40,8 @@ def as_archived_schema(directory):
         db.close()
 
 class Client:
-    def __init__(self, directory):
-        self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    def __init__(self, directory, env=None):
+        self.process = subprocess.Popen([str(BINARY), 'serve', '--data-dir', str(directory)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env)
         self.messages = queue.Queue()
         def receive():
             for line in self.process.stdout:
@@ -141,6 +141,60 @@ class RuntimeTests(unittest.TestCase):
             self.assertIn(tools['git']['reason'], ('command_line_tools_missing', 'git_unusable'))
         self.assertEqual([p['name'] for p in tools['providers']], [p['name'] for p in self.client.call('providers')])
 
+    FINDER_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
+    def login_runtime(self, profile, rc=''):
+        """A second runtime started from a Finder-like environment whose home has
+        this .zprofile and .zshrc (RG1), with its own repository and data."""
+        name = uuid.uuid4().hex[:8]
+        home = self.root/f'home-{name}'; home.mkdir()
+        (home/'.zprofile').write_text(profile); (home/'.zshrc').write_text(rc)
+        repo = self.root/f'repo-{name}'; repo.mkdir()
+        for args in (['init','-q','-b','main'], ['-c','user.email=a@b','-c','user.name=t','commit','-q','--allow-empty','-m','x']):
+            subprocess.run(['/usr/bin/git','-C',str(repo),*args], check=True, capture_output=True)
+        env = {'HOME':str(home), 'PATH':self.FINDER_PATH, 'USER':os.environ.get('USER',''), 'LOGNAME':os.environ.get('LOGNAME','')}
+        client = Client(self.root/f'state-{name}', env=env)
+        self.addCleanup(client.close)
+        client.call('hello')
+        project = client.call('project.add', {'path':str(repo)})['id']
+        return client, project, home
+    def login_session(self, client, project, command):
+        identity = str(uuid.uuid4())
+        client.call('session.start', dict(id=identity, project_id=project, title='Environment', provider='Shell', program='/bin/sh', args=['-c', command]))
+        deadline = time.monotonic()+15
+        while time.monotonic()<deadline:
+            if next(x for x in client.call('snapshot')['sessions'] if x['id']==identity)['state']=='exited':
+                break
+            time.sleep(.05)
+        page = client.call('session.output', {'id':identity,'after':0})
+        return identity, b''.join(base64.b64decode(c['data']) for c in page['chunks']).decode()
+    def test_agents_get_the_login_shell_environment(self):
+        client, project, home = self.login_runtime(
+            'echo profile noise\nexport RG1_PROFILE=from-profile\nexport PATH="$HOME/tools:$PATH"\nexport TERM=dumb ATLAS_SESSION_ID=from-profile\n',
+            'export RG1_RC=from-rc\n')
+        (home/'tools').mkdir()
+        (home/'tools'/'claude').write_text('#!/bin/sh\necho fake claude\n'); (home/'tools'/'claude').chmod(0o755)
+        claude = next(p for p in client.call('tools.check')['providers'] if p['name']=='Claude Code')
+        self.assertEqual(claude['program'], str(home/'tools'/'claude'), 'found on the profile\'s PATH only')
+        identity, text = self.login_session(client, project, 'printf "[%s|%s|%s|%s|%s]" "$RG1_PROFILE" "$RG1_RC" "$TERM" "$ATLAS_SESSION_ID" "$PATH"')
+        fields = text[text.index('[')+1:text.rindex(']')].split('|')
+        self.assertEqual(fields[:4], ['from-profile', 'from-rc', 'xterm-256color', identity], 'Atlas\'s own variables win')
+        path = fields[4].split(':')
+        self.assertEqual(path[0], str(home/'tools'))
+        self.assertTrue(set(self.FINDER_PATH.split(':')) <= set(path), 'the runtime\'s folders are kept')
+    def test_a_login_shell_that_hangs_or_fails_leaves_the_runtime_environment(self):
+        started = time.monotonic()
+        client, project, _ = self.login_runtime('export RG1_PROFILE=from-profile\n', 'sleep 31.25\n')
+        _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
+        self.assertLess(time.monotonic()-started, 10, 'the 5 s deadline, not the profile')
+        self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
+        time.sleep(.3)
+        self.assertEqual(subprocess.run(['/usr/bin/pgrep','-f','sleep 31.25'], capture_output=True).stdout, b'', 'the hung shell and its children are ended')
+        self.assertIn('login shell environment unavailable', client.diagnostic_text())
+        started = time.monotonic()
+        client, project, _ = self.login_runtime('export RG1_PROFILE=from-profile\nexit 3\n')
+        _, text = self.login_session(client, project, 'printf "[%s|%s]" "$RG1_PROFILE" "$PATH"')
+        self.assertLess(time.monotonic()-started, 4, 'a failing profile falls back at once')
+        self.assertEqual(text[text.index('[')+1:text.rindex(']')], '|' + self.FINDER_PATH)
     def test_protocol_and_validation(self):
         self.assertIn('unsupported protocol',self.client.call('hello',version=99,error=True))
         self.assertIn('unknown method',self.client.call('not.real',error=True))

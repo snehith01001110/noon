@@ -28,7 +28,15 @@ say what to install:
 - **Rescan** looks again once you've installed or updated a tool, so you
   don't need to restart Atlas.
 
-Atlas looks for agents in your PATH and in `~/.local/bin`, Homebrew, and the
+Agents run with your login shell's environment, as in Terminal: what your
+`.zprofile` and `.zshrc` set (API keys, proxies, and PATH folders from tools
+such as pnpm, fnm, mise or pyenv) reaches them, even when you open Atlas from
+the Finder. Atlas reads it once when it starts; after changing your profile,
+quit and reopen Atlas. If your profile takes longer than 5 seconds or fails,
+agents get only Atlas's basic environment, and Help → Reveal Logs says so. A
+profile can skip slow steps when `ATLAS_RESOLVING_ENVIRONMENT` is set.
+
+Atlas looks for agents in that PATH and in `~/.local/bin`, Homebrew, and the
 npm, nvm, Volta and bun folders.
 
 ## Getting started

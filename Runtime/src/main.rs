@@ -27,6 +27,7 @@ mod inspection;
 mod integration;
 mod js_index;
 mod lfs;
+mod login_env;
 mod merge;
 mod private_tmp;
 mod protocol;

@@ -442,18 +442,20 @@ exec python3 BODY \"$0\" \"$@\"
         self.client.call('session.stop', {'id':session['id']})
         self.wait_state(session['id'], {'stopped','exited'})
 
+    def client_finding_codex_here(self):
+        """A runtime that finds this test's `codex` first: on its own PATH and on
+        its login shell's (RG1), from a private .zprofile (zsh's ZDOTDIR)."""
+        dotfiles = self.root/'zdotdir'; dotfiles.mkdir(exist_ok=True)
+        # As a user's profile does (`brew shellenv`): Homebrew's python3 before the system's.
+        (dotfiles/'.zprofile').write_text(f'export PATH="{self.root}:{os.environ["PATH"]}"\n')
+        return Client(self.directory, env=dict(os.environ, ZDOTDIR=str(dotfiles), PATH=str(self.root)+os.pathsep+os.environ['PATH']))
     def test_current_discovery_advertises_prompt_but_not_structured_observation(self):
         import os
         (self.root/'codex').symlink_to(self.root/'fake-codex')
         for version, accepted in [('0.162.0', True), ('0.163.4', True), ('0.159.0', False)]:
             self.fake_provider(version, False)
             self.client.close()
-            previous_path = os.environ['PATH']
-            try:
-                os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
-                self.client = Client(self.directory)
-            finally:
-                os.environ['PATH'] = previous_path
+            self.client = self.client_finding_codex_here()
             provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
             self.assertEqual(provider['program'], str(self.root/'codex'))
             self.assertEqual({'initial_prompt','codex_terminal_v1'}.issubset(provider['capabilities']), accepted, version)
@@ -472,12 +474,7 @@ exec python3 BODY \"$0\" \"$@\"
         fake = self.fake_provider('0.162.1', probe_delay=.2)
         (self.root/'codex').symlink_to(fake)
         self.client.close()
-        previous_path = os.environ['PATH']
-        try:
-            os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
-            self.client = Client(self.directory)
-        finally:
-            os.environ['PATH'] = previous_path
+        self.client = self.client_finding_codex_here()
         provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
         self.assertIn('codex_hooks_v1', provider['capabilities'])
         session, _ = self.start_codex(fake)
@@ -491,12 +488,7 @@ exec python3 BODY \"$0\" \"$@\"
         fake = self.fake_provider()
         (self.root/'codex').symlink_to(fake)
         self.client.close()
-        previous_path = os.environ['PATH']
-        try:
-            os.environ['PATH'] = str(self.root)+os.pathsep+previous_path
-            self.client = Client(self.directory)
-        finally:
-            os.environ['PATH'] = previous_path
+        self.client = self.client_finding_codex_here()
         provider = next(p for p in self.client.call('providers') if p['name']=='Codex')
         self.assertEqual(provider['program'], str(self.root/'codex'))
         self.assertTrue(provider['structured_attention'])

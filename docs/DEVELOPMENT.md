@@ -65,6 +65,10 @@ Test notes:
   observer variables, and `python3` may be the system 3.9. Run the runtime
   suites with
   `env -u GIT_TRACE2_EVENT -u GIT_TRACE2_ENV_VARS -u GIT_TRACE2_PARENT_SID -u ATLAS_SESSION_ID PATH="/opt/homebrew/bin:$PATH" python3 scripts/<suite>.py`.
+- Every runtime reads the login shell's environment once at start
+  (`Runtime/src/login_env.rs`: `$SHELL -i -l -c`, 5 s, in a session of its
+  own) and gives it to agents and the agent check. Test runtimes read yours
+  too; the RG1 tests start runtimes with a private `HOME` instead.
 - Starting a test runtime sweeps dead `/tmp/atlas-{git,hooks,codex}-*`
   folders on the machine. Live ones are kept.
 
