@@ -122,30 +122,25 @@ checks rerun. Manual acceptance remains pending. Documentation commit
 `1596edf` was pushed to `origin/main` at the user's request; no release was
 published.
 
-**Release candidate 2** (`build/RC2`; RC1, `f6f189f`, is superseded): the
-Release app built from `fc5d183`, signed ad hoc like RC1. An automated
-Developer ID build was refused by the session's permission system
-("production deploy"), so that build is the user's step; a `codesign` probe
-showed the Developer ID identity signs without a Keychain prompt.
-- Full backend regression (`scripts/verify.sh`) on the frozen `c3c8c69`
-  (`fc5d183` differs from it only in the bundled Help): exit 0, 2189 s,
-  Terminal 36/36, Core 286. Skipped: upgrade tests needing archived
-  runtimes removed after R5, and corpus oracle cases (`--corpus`).
-- Artifact: arm64, hardened runtime, no `get-task-allow`, helper with only
-  `allow-jit`, system rpaths, ELK hash, macOS 27.0 minimum, resources as
-  listed (the helper's own minos is 14.0, from SwiftPM); ZIP
-  `Atlas-0.1.0-arm64-adhoc-fc5d183.zip`, SHA-256 `3db6c337…0a1260c`,
-  extracts identical (bytes, modes, links, signature).
-- With the extracted runtime and helper: permanent cleanup 8/8, layout
-  helper 10, task-context upgrade from R4, A21 and pre-SM12; data written by
-  four older runtimes (RC1, R4, A21, pre-SM12) opens with projects, tasks,
-  workspaces and output kept, and a new task runs (`build/RC2/upgrade_probe.py`).
-- Independent release review (`build/RC2/release-review.md`): one major,
-  the bundled Help described cleanup before CL1 (ignored files "keep" a
-  workspace; they are deleted), plus stale Resume and task-removal text.
-  Repaired in `1f5f7a4` and `fc5d183` (its three minor wording notes),
-  the candidate rebuilt and rechecked each time; both confirmed, PASS with
-  no blockers or majors open.
+**Release candidate 3** (`build/RC3`, October 19; RC2, `fc5d183`, is
+superseded): the Release app built from `be79cae` (RG1–RG6, LF1 and the map
+review on top of RC2) in a clean checkout, signed ad hoc like RC2; the
+Developer ID build stays the user's step.
+- Full backend regression (`scripts/verify.sh`) on the frozen `be79cae`:
+  exit 0, 2439 s; Terminal 36, Core 302, every suite passing. Skipped, as
+  for RC2: upgrade tests needing archived runtimes removed after R5, and
+  corpus oracle cases (`--corpus`).
+- Artifact checks as RC2's (`build/RC3/inspect.txt`, `package.txt`):
+  signature verifies, ZIP `Atlas-0.1.0-arm64-adhoc-be79cae.zip`, SHA-256
+  `e2827f79…c7cac8da88`, extracts identical (bytes, modes, links,
+  signature); the bundled Help matches the source; notices check exit 0.
+- With the extracted runtime and helper: permanent cleanup, layout helper,
+  task-context upgrade from R4, A21 and pre-SM12 (exit 0); data written by
+  five older runtimes (RC2, RC1, R4, A21, pre-SM12) opens with projects,
+  tasks, workspaces and output kept, and a new task runs
+  (`build/RC3/upgrade-probe.log`).
+- Each change since RC2 had its own fresh review; no separate release
+  review was run for RC3 (RC2's covered the first-user flows).
 
 **Sprint AM, agents on the map for any repository (October 16): done.**
 Every file now has a drawn home on the whole-repository overview, and any
@@ -352,26 +347,24 @@ watcher expired, re-arm it for the exact current Atlas PID with matching
 symbols. Do not call the SwiftUI warnings the cause or mark the hang fixed
 without causal evidence.
 
-1. **Developer ID build of RC2's source (`fc5d183`)** by the user, or with
+1. **Developer ID build of RC3's source (`be79cae`)** by the user, or with
    their explicit permission for the agent: the Release command in
    [packaging](RELEASE_PACKAGING.md) with the Developer ID identity
    (`Developer ID Application: Snehith Nayak (68YAY3V65J)`), from a clean
-   checkout of `fc5d183`. Then repeat RC2's checks on the signed app: the
-   inspection and ZIP comparison (as in `build/RC2/candidate.sh`, which
-   builds ad hoc), and `build/RC2/embedded-checks.sh` with the signed ZIP
-   extracted to `build/RC2/extract`.
+   checkout of `be79cae`. Then repeat RC3's checks on the signed app: the
+   inspection and ZIP comparison (as in `build/RC3/candidate.sh`, which
+   builds ad hoc), and `build/RC3/embedded-checks.sh` with the signed ZIP
+   extracted to `build/RC3/extract`.
 2. **Notarization:** needs the user's explicit instruction and the name of
    their `notarytool` Keychain profile. Never ask for passwords.
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
-The October 18 release gaps are all closed. Independent work while waiting:
-**a new release candidate** (RC3: RG2–RG6, LF1 and RG1 landed after RC2's
-source) with the full regression, then the follow-ups (including LF2,
-cleanup of LFS workspaces, and LF3, merging LFS changes). (IS4,
-publishing iso-code to crates.io, is optional and the user's to run.) A
-release gap fixed after `fc5d183` means a new candidate and a rerun of
-RC2's checks; RG2–RG6 and LF1 already landed after it.
+The October 18 release gaps are all closed and RC3 is built. Independent
+work while waiting: the follow-ups (including LF2, cleanup of LFS
+workspaces, and LF3, merging LFS changes). (IS4, publishing iso-code to
+crates.io, is optional and the user's to run.) A fix after `be79cae` means
+a new candidate and a rerun of RC3's checks.
 
 ## Waiting on the user
 
