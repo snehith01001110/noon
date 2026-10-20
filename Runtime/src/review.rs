@@ -967,13 +967,30 @@ impl Review {
             None => self.git.text(&["rev-parse", "HEAD"])?,
         };
         let (target, counts) = (&self.target, self.counts);
+        let files = self.files()?;
+        // RG5: files are read with configured Git filters switched off, so a
+        // listed file that uses one (Git LFS) can show as changed when it isn't.
+        // Only the listed tracked files are checked; an unreadable answer leaves
+        // the note out rather than failing the review.
+        let mut listed = Vec::new();
+        for file in files.iter().filter(|f| f.status != "?") {
+            if let Ok(path) = STANDARD.decode(&file.id) {
+                listed.extend(path);
+                listed.push(0);
+            }
+        }
+        let content_filter = self
+            .git
+            .paths_use_disabled_filter(listed, None)
+            .unwrap_or(false);
         Ok(
             json!({"session_id":self.session.id, "base_commit":self.base,
             "compare_commit":self.compare, "head_commit":head,
             "target_ref":target.as_ref().map(|t| t.0.clone()),
             "target_commit":target.as_ref().map(|t| t.1.clone()),
             "ahead":counts.map(|c| c.0), "behind":counts.map(|c| c.1),
-            "files":self.files()?, "observed_at":crate::protocol::now()}),
+            "files":files, "content_filter":content_filter,
+            "observed_at":crate::protocol::now()}),
         )
     }
     pub fn patch(&self, id: &str) -> Result<Value> {

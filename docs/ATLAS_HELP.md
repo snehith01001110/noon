@@ -103,9 +103,9 @@ you free it, in Workspace Cleanup or when you remove a merged task.
 **Git LFS and other Git filters:** when your repository's tracked files use a
 Git filter (Git LFS sets one up), Atlas reads them without running it.
 Changes still lists a task's files, but filtered files can show as changed
-when they aren't, and Atlas can't count uncommitted files. When files
-changed on either branch since the task started use the filter, Atlas can't
-check or make the merge:
+when they aren't (Changes says so when one is listed), and Atlas can't count
+uncommitted files. When files changed on either branch since the task
+started use the filter, Atlas can't check or make the merge:
 merge that work with your own Git tools, from the task's workspace (task
 actions → Open Workspace in Finder). Workspace Cleanup keeps these
 workspaces.

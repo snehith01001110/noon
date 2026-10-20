@@ -70,3 +70,15 @@ private func file(_ path: String, status: String = "M", head: String? = nil, ind
     #expect(!before.sameContent(as: after))
     #expect(before.sameContent(as: try changes(ahead: 1, behind: 0)))
 }
+
+@Test func aListedFileUnderAGitFilterGetsOnePlainSentence() throws {
+    let fields: [String: JSONValue] = ["session_id": .string("s"), "base_commit": .string("b"), "head_commit": .string("h"),
+                                       "observed_at": .number(1), "files": .array([file("model.bin")])]
+    let filtered = try JSONValue.object(fields.merging(["content_filter": .bool(true)]) { $1 }).decode(WorkspaceChanges.self)
+    #expect(filtered.filterNote == "This repository uses a Git filter such as Git LFS. Atlas reads files without it, so filtered files can show as changed when they aren’t.")
+    let plain = try JSONValue.object(fields.merging(["content_filter": .bool(false)]) { $1 }).decode(WorkspaceChanges.self)
+    let older = try JSONValue.object(fields).decode(WorkspaceChanges.self)
+    #expect(plain.filterNote == nil && older.filterNote == nil && older.contentFilter == nil)
+    // The note appearing is new content, so the view updates.
+    #expect(!filtered.sameContent(as: plain))
+}

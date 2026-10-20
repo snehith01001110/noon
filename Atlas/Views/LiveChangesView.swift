@@ -65,6 +65,10 @@ struct SessionChangesContent: View {
                 if changes.workingTreeClean, changes.hasStatusDetail {
                     Text("nothing to commit, working tree clean").foregroundStyle(AtlasTheme.muted)
                 }
+                if let note = changes.filterNote {
+                    Label(note, systemImage: "info.circle").foregroundStyle(AtlasTheme.muted)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
             if let error = snapshot.changesError {
                 Label(AtlasIssue(error).message, systemImage: "exclamationmark.triangle").foregroundStyle(AtlasTheme.amber).textSelection(.enabled)

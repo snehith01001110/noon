@@ -676,6 +676,7 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotEqual(review['head_commit'], base)
         files = {f['path']:f for f in review['files']}
         self.assertEqual(set(files), {'README.md','staged.txt','new.txt'})
+        self.assertFalse(review['content_filter'], 'no listed file uses a Git filter (RG5)')
         self.assertIn('+committed edit', self.diff(session, files['README.md'])['patch'])
         self.assertIn('+unstaged edit', self.diff(session, files['README.md'])['patch'])
         self.assertIn('+untracked edit', self.diff(session, files['new.txt'])['patch'])
@@ -765,9 +766,12 @@ class RuntimeTests(unittest.TestCase):
             self.git('config', key, command)
         self.git('config', 'filter.hostile.required', 'true')
         (workspace/'.gitattributes').write_text('README.md filter=hostile diff=hostile\n')
+        self.assertFalse(self.changes(session)['content_filter'], 'configured, but no listed tracked file uses it (RG5)')
         (workspace/'README.md').write_text('safe review\n')
-        files = {f['path']:f for f in self.changes(session)['files']}
+        summary = self.changes(session)
+        files = {f['path']:f for f in summary['files']}
         self.assertIn('+safe review',self.diff(session,files['README.md'])['patch'])
+        self.assertTrue(summary['content_filter'], 'a listed file uses a configured filter (RG5)')
         self.assertFalse(marker.exists())
     def test_review_deleted_and_untracked_replacement_are_both_visible(self):
         session, workspace = self.review_fixture()

@@ -230,16 +230,26 @@ public struct WorkspaceChanges: Decodable, Sendable {
     /// project is detached, on a remote ref, on the task's own branch, or shares no history.
     public var targetRef: String? = nil; public var targetCommit: String? = nil
     public var ahead: Int? = nil; public var behind: Int? = nil
+    /// A listed file uses a configured Git filter (Git LFS), which the runtime
+    /// reads with filters off (RG5); absent from older runtimes.
+    public var contentFilter: Bool? = nil
     enum CodingKeys: String, CodingKey {
         case files, ahead, behind
         case sessionID = "session_id", baseCommit = "base_commit", headCommit = "head_commit", observedAt = "observed_at"
-        case targetRef = "target_ref", targetCommit = "target_commit"
+        case targetRef = "target_ref", targetCommit = "target_commit", contentFilter = "content_filter"
+    }
+    /// What Changes says when a listed file uses a Git filter.
+    public var filterNote: String? {
+        contentFilter == true
+            ? "This repository uses a Git filter such as Git LFS. Atlas reads files without it, so filtered files can show as changed when they aren’t."
+            : nil
     }
     /// The same files and commits, whenever observed. Any head change differs, so
     /// keeping the older observation can't hide a moved source from a merge check.
     public func sameContent(as other: WorkspaceChanges) -> Bool {
         sessionID == other.sessionID && baseCommit == other.baseCommit && headCommit == other.headCommit && files == other.files
             && targetRef == other.targetRef && targetCommit == other.targetCommit && ahead == other.ahead && behind == other.behind
+            && contentFilter == other.contentFilter
     }
 
     // MARK: As `git status` says it
