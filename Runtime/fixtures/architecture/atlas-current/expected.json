@@ -190,7 +190,23 @@
     ]
   },
   "forbidden": {
-    "entities": [],
+    "entities": [
+      {
+        "kind": "application",
+        "name": "architecture",
+        "reason": "Runtime/src/architecture/dockerfile.rs is Rust source named like a Dockerfile variant; its `from = …` assignment is not a FROM instruction, so there is no Docker image to show (MR2).",
+        "cite": [
+          {
+            "path": "Runtime/src/architecture/dockerfile.rs",
+            "lines": [
+              368,
+              368
+            ],
+            "text": "                            from = Some(value.to_owned());"
+          }
+        ]
+      }
+    ],
     "relations": [],
     "text": []
   }

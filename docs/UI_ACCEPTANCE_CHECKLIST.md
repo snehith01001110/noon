@@ -191,9 +191,12 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **Loose folders and the repository's card (AM2):** on Atlas's own map,
   `scripts` is a card beside the packages, and the last card, "atlas ·
   repository", holds `atlas.xcodeproj`, `docs`, "Project files", `.claude` and
-  `.github`. The `atlas` app card keeps its plain name and previews the
-  `Atlas` folder (AM3); opening it shows `Views`, `Models` and the other
-  folders of the app, and an agent editing `Atlas/Views/*.swift` stands on
+  `.github`; opening it shows those five folders only, none of the packages
+  repeated inside, and Back returns to the overview (MR1). No "architecture"
+  card: `Runtime/src/architecture/dockerfile.rs` is not a Dockerfile (MR2).
+  The `atlas` app card keeps its plain name and previews the
+  `Atlas` folder (AM3); opening it shows the `Atlas` folder and the two
+  build steps, and an agent editing `Atlas/Views/*.swift` stands on
   the `atlas` card.
 - [ ] **Project title:** each project's name sits on its panel like a group
   title, with no dark box, agent dots or pencil counts. The ⓘ button shows

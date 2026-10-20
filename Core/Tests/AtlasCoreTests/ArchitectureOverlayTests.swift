@@ -236,6 +236,10 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
     var inRepository = ArchitectureDrawnHomes(repositoryScene, projection: projection, ownership: ownership)
     let docs = try #require(repositoryScene.cards.first { $0.title == "docs" })
     #expect(inRepository.node(of: raw("docs/WORKTABLE.md")) == docs.nodeID)
+    // MR1: the packages aren't drawn inside the repository (they are the cards beside
+    // it), so a Core file parks beside the project there, as inside any other system.
+    #expect(!repositoryScene.cards.contains { $0.entityID == core.id })
+    #expect(inRepository.node(of: raw("Core/Sources/AtlasCore/ArchitectureMap.swift")) == nil)
 }
 
 @Test func everyOwnerHasADrawnHomeWhereSystemsCoverTheRepository() throws {

@@ -170,10 +170,9 @@ pub fn is_declaration(path: &[u8]) -> bool {
         // `tsconfig.base.json`, decide how imports resolve.
         || ((lower.starts_with(b"tsconfig") || lower.starts_with(b"jsconfig"))
             && (lower.ends_with(b".json") || lower.ends_with(b".jsonc")))
-        || lower.starts_with(b"dockerfile")
-        || lower.ends_with(b".dockerfile")
-        // SM25: a Podman-style Dockerfile.
-        || lower == b"containerfile"
+        // SM25: a Podman-style Containerfile too; a source file named like a
+        // Dockerfile variant (`dockerfile.rs`) isn't one (MR2).
+        || super::dockerimage::is_dockerfile(path)
         || ((lower.starts_with(b"compose") || lower.starts_with(b"docker-compose"))
             && (lower.ends_with(b".yml") || lower.ends_with(b".yaml")))
         || supabase_declaration(path)

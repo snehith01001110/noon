@@ -591,11 +591,13 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(scene.cards.first { $0.title == "solo-web" }?.previews.count == 4, "the package keeps its scripts")
     #expect(projection.openingFocus(overview) == nil)
     let repository = try #require(web.entities.first { $0.kind == .repository }).id
+    // MR1: opening the repository's card shows what it holds, not the cards beside it.
     let inside = projection.scene(ArchitectureSceneRequest(focus: repository, lens: .dependency))
-    #expect(Set(inside.cards.map(\.title)) == ["solo-web", "src/client", "src/shared", "worker", "test", "scripts", "Project files", ".github"],
-            "the repository's inside still shows everything")
+    #expect(Set(inside.cards.map(\.title)) == ["Project files", ".github"], "the repository's inside is its card's members")
+    #expect(Set(inside.group?.previews.map(\.name) ?? []) == ["Project files", ".github"])
+    _ = try SceneValidator.validate(inside.input)
     let outline = projection.outline(ArchitectureSceneRequest(focus: repository))
-    #expect(Set(outline.entityIDs) == Set(web.entities.map(\.id)), "the repository's inside lists everything")
+    #expect(outline.entityIDs.count == 3 && outline.entityIDs.contains(repository), "the repository's outline lists it and its members")
     // A package that gathers the folders opens on its own inside.
     let python = try publication("solo-python.full")
     let pythonFocus = try #require(ArchitectureProjection(python).openingFocus(.initialOverview(python)))
@@ -615,12 +617,12 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     let hidden = card.hidden.compactMap { projection.entities[$0]?.name }
     #expect(Set(hidden) == ["supabase/migrations", "deploy", "Project files", ".github", "assets", "docs"], "hidden keep canonical order")
     #expect(card.hidden == card.hidden.sorted(by: SceneOrder.precedes))
-    // Inside the web repository: folders by source files, peripheral ones last.
+    // Inside the web repository, the inspector lists what its card holds (MR1).
     let web = try publication("solo-web.full")
     let webProjection = ArchitectureProjection(web)
     let repository = try #require(web.entities.first { $0.kind == .repository })
     let details = try #require(webProjection.details(entity: repository.id, request: ArchitectureSceneRequest(focus: repository.id)))
-    #expect(details.children.map(\.name) == ["src/client", "src/shared", "test", "scripts", "worker", "solo-web", "Project files", ".github"])
+    #expect(details.children.map(\.name) == ["Project files", ".github"])
     // On the overview, the repository's card (AM2) holds only what no other card shows.
     let onOverview = try #require(webProjection.details(entity: repository.id, request: .initialOverview(web)))
     #expect(onOverview.children.map(\.name) == ["Project files", ".github"])
@@ -730,12 +732,42 @@ private func synthetic(_ entities: [ArchitectureEntity], _ relations: [Architect
     #expect(scene.cards.map(\.entityID) == ["test:db", "test:g.scripts", "test:repo"])
     #expect(projection.overviewCards(projection.scope("test:compose")).members == ["test:g.api", "test:g.docs", "test:g.web"])
     #expect(projection.openingFocus(overview) == nil)
+    // MR1: inside, the repository shows those members; the database and the loose
+    // folder, cards beside it on the overview, aren't repeated.
     let inside = projection.scene(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose"))
-    #expect(Set(inside.cards.map(\.entityID)) == ["test:db", "test:g.api", "test:g.web", "test:g.docs", "test:g.scripts"])
+    #expect(inside.cards.map(\.entityID) == ["test:g.api", "test:g.docs", "test:g.web"])
     #expect(inside.cards.first { $0.entityID == "test:g.api" }?.previews.map(\.entityID) == ["test:g.api.routes"])
     _ = try SceneValidator.validate(inside.input)
     let outline = Set(projection.outline(ArchitectureSceneRequest(focus: "test:repo", contextID: "test:compose")).entityIDs)
-    #expect(outline.isSuperset(of: ["test:g.api", "test:g.api.routes", "test:g.web", "test:g.docs", "test:g.scripts", "test:db"]))
+    #expect(outline.isSuperset(of: ["test:g.api", "test:g.api.routes", "test:g.web", "test:g.docs"]))
+    #expect(outline.isDisjoint(with: ["test:db", "test:g.scripts"]))
+}
+
+@Test func openingTheRepositoryCardShowsWhatItHoldsAndPortsTheRest() throws {
+    // MR1: the repository's inside is its overview card's members, so a card that
+    // previews five folders opens on those folders, never on the systems drawn
+    // beside it; a system a member relates to is a port of the group. With no
+    // repository card (every root file is some package's), the inside is everything
+    // the repository holds, as before.
+    for name in ["atlas.full", "atlas.structure", "solo-web.full", "fastapi-default.full", "online-boutique.full", "solo-python.full"] {
+        let p = try publication(name)
+        let projection = ArchitectureProjection(p)
+        let overview = projection.scene(.initialOverview(p))
+        let repository = try #require(p.entities.first { $0.kind == .repository }).id
+        let inside = projection.scene(ArchitectureSceneRequest(focus: repository))
+        _ = try SceneValidator.validate(inside.input)
+        let shown = Set(inside.cards.map(\.entityID))
+        let beside = Set(overview.cards.map(\.entityID)).subtracting([repository])
+        if let card = overview.cards.first(where: { $0.kind == .repository }) {
+            #expect(shown == Set(card.previews.map(\.entityID) + card.hidden), "\(name): the inside is the card's members")
+            #expect(shown.isDisjoint(with: beside), "\(name): nothing beside the card is repeated inside it")
+            #expect(Set(inside.ports.map(\.entityID)).isSubset(of: beside), "\(name): ports are the overview's other cards")
+            let details = try #require(projection.details(entity: repository, request: ArchitectureSceneRequest(focus: repository)))
+            #expect(Set(details.children.map(\.entityID)) == shown, "\(name): the inspector lists the same members")
+        } else {
+            #expect(shown == Set(projection.heldByRepository(repository, projection.scope(nil))), "\(name): with no card, everything")
+        }
+    }
 }
 
 @Test func aChosenWorkspaceContextOpensOnItsPackage() throws {

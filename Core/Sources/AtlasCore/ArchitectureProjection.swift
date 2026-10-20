@@ -425,12 +425,23 @@ public struct ArchitectureProjection: Sendable {
 
     var repositoryID: String? { publication.entities.first { $0.kind == .repository }?.id }
 
-    /// An entity's scene children, in canonical order. The repository's inside also
-    /// holds every member with no scene parent in the scope (its packages and
-    /// services beside its loose folders, and the folders of a package another
-    /// context holds), so nothing in scope is left out of it.
+    /// An entity's scene children, in canonical order. The repository's inside is
+    /// what its overview card holds (AM2, MR1): the folders and path-owning entities
+    /// no other card shows, so opening the card shows its previews and nothing the
+    /// overview draws beside it. With nothing else drawn that is everything the
+    /// repository holds, and so it is when no repository card is drawn (every root
+    /// file is some package's), so the repository can still be opened.
     func insideMembers(_ id: String, _ scope: Scope) -> [String] {
         guard entities[id]?.kind == .repository else { return scope.children[id] ?? [] }
+        let layout = overviewCards(scope)
+        return layout.repository == id ? layout.members : heldByRepository(id, scope)
+    }
+
+    /// Everything the repository holds in a scope: its children and every member
+    /// with no scene parent in the scope (its packages and services beside its loose
+    /// folders, and the folders of a package another context holds), so nothing in
+    /// scope is left out of the overview's cards.
+    func heldByRepository(_ id: String, _ scope: Scope) -> [String] {
         let top = scope.members.filter { member in
             member != id && scope.parent[member].map { !scope.members.contains($0) } ?? true
         }
@@ -476,7 +487,7 @@ public struct ArchitectureProjection: Sendable {
     /// whose package is outside the scope, and anything else owning paths with no
     /// parent (an Xcode test target), when any is left. With no systems and nothing
     /// loose, the repository's card alone holds everything. `members` is the repository
-    /// card's (nil `repository`: no such card).
+    /// card's (nil `repository`: no such card), and what its inside shows (MR1).
     func overviewCards(_ scope: Scope) -> (cards: [String], repository: String?, members: [String]) {
         let systems = systems(scope)
         guard let repository = repositoryID, scope.members.contains(repository) else { return (systems, nil, []) }
@@ -486,9 +497,9 @@ public struct ArchitectureProjection: Sendable {
             return !Self.isPeripheralGroup(e) && !isThin(e, scope: scope)
         }
         let drawn = (systems.filter { $0 != repository } + loose).sorted(by: SceneOrder.precedes)
-        if drawn.isEmpty { return ([repository], repository, insideMembers(repository, scope)) }
+        if drawn.isEmpty { return ([repository], repository, heldByRepository(repository, scope)) }
         let shown = Set(drawn)
-        let members = insideMembers(repository, scope).filter { id in
+        let members = heldByRepository(repository, scope).filter { id in
             guard !shown.contains(id), let e = entities[id] else { return false }
             return e.kind == .sourceGroup || !e.ownedPaths.isEmpty
         }
@@ -597,11 +608,15 @@ public struct ArchitectureProjection: Sendable {
         inside[focus] = focus
         var below = [String: String](), outside = Set<String>()
         // Inside the repository, a member with no scene parent in the scope sits
-        // directly under it (as `insideMembers` lists it).
+        // directly under it when the repository holds it (as `insideMembers` lists
+        // it); a system drawn beside the repository's card is outside, so its
+        // relations reach the group through ports (MR1).
         let repositoryFocus = entities[focus]?.kind == .repository
+        let held = repositoryFocus ? Set(insideMembers(focus, scope)) : []
         func parent(_ id: String) -> String? {
             guard repositoryFocus, id != focus else { return scope.parent[id] }
-            return scope.parent[id].flatMap { scope.members.contains($0) ? $0 : nil } ?? focus
+            if let p = scope.parent[id], scope.members.contains(p) { return p }
+            return held.contains(id) ? focus : nil
         }
         for id in scope.members where id != focus {
             var path = [id], current = id, seen: Set<String> = [id], result: String?

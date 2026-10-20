@@ -284,6 +284,23 @@ pub fn absolute(base: &str, path: &str) -> String {
     format!("/{}", parts.join("/"))
 }
 
+/// Whether a FROM base can name an image or a stage: `scratch`, `python:3.14`,
+/// `ghcr.io/org/app@sha256:…`, `${BASE}`, `builder`; never `=`, a quoted word or
+/// one with punctuation no reference allows.
+fn plausible_image_reference(base: &str) -> bool {
+    let bytes = base.as_bytes();
+    bytes
+        .first()
+        .is_some_and(|b| b.is_ascii_alphanumeric() || *b == b'$')
+        && bytes.iter().all(|b| {
+            b.is_ascii_alphanumeric()
+                || matches!(
+                    b,
+                    b'.' | b'_' | b'-' | b':' | b'/' | b'@' | b'$' | b'{' | b'}'
+                )
+        })
+}
+
 pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
     let text = std::str::from_utf8(source).map_err(|_| Failure {
         line: 1,
@@ -321,6 +338,12 @@ pub fn parse(source: &[u8]) -> Result<Dockerfile, Failure> {
                     file.unsupported.push(at);
                     continue;
                 };
+                // `from = …` in a source file, or a sentence starting with "from"
+                // in a document, names no image or stage (MR2).
+                if !plausible_image_reference(&base) {
+                    file.unsupported.push(at);
+                    continue;
+                }
                 let name = match words.get(1).map(|w| w.to_ascii_uppercase()) {
                     Some(ref k) if k == "AS" => words.get(2).cloned(),
                     _ => None,
@@ -617,6 +640,33 @@ mod tests {
         assert!(parse(many.as_bytes()).is_err());
         // An instruction before any FROM (other than ARG) is not understood.
         assert_eq!(parse(b"COPY a b\nFROM x\n").unwrap().unsupported.len(), 1);
+    }
+
+    #[test]
+    fn a_from_whose_base_names_no_image_starts_no_stage() {
+        // MR2: a Rust assignment and a sentence; each is unsupported, and the file
+        // builds nothing.
+        let file = parse(
+            b"let mut from = None;\nfrom = Some(value.to_owned());\nFROM (the start)\nCOPY x y\n",
+        )
+        .unwrap();
+        assert!(file.stages.is_empty(), "{:?}", file.stages);
+        assert_eq!(file.unsupported.len(), 4);
+        assert_eq!(file.built(None), None);
+        // Real references, ARG substitutions and stage names still start stages.
+        let file = parse(b"ARG BASE=python:3.14\nFROM ${BASE} AS build\nFROM ghcr.io/org/app@sha256:0123456789abcdef AS runtime\nFROM --platform=linux/arm64 scratch\nFROM build\n").unwrap();
+        assert_eq!(
+            file.stages
+                .iter()
+                .map(|s| s.base.as_str())
+                .collect::<Vec<_>>(),
+            [
+                "${BASE}",
+                "ghcr.io/org/app@sha256:0123456789abcdef",
+                "scratch",
+                "build"
+            ]
+        );
     }
 
     #[test]

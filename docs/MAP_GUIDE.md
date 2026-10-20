@@ -14,7 +14,8 @@ values (for `.env` files it reads the names only).
   The repository's card, listed last and named after the repository, holds
   the rest: the files at the top of the repository, documentation, hidden
   folders and the Xcode project bundle. So every file in the repository is on
-  a card of the whole-repository view.
+  a card of the whole-repository view. Opening the repository's card shows
+  just those folders; the packages drawn beside it aren't repeated inside it.
 - **A project with one system and no loose folders** opens on that system's
   inside, so you see its folders and how they connect straight away. Back
   shows the overview.

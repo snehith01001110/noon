@@ -36,13 +36,65 @@ fn file_name(path: &[u8]) -> &[u8] {
     path.rsplit(|b| *b == b'/').next().unwrap_or(path)
 }
 
-/// `Dockerfile`, `Dockerfile.<x>`, `<x>.Dockerfile` or `Containerfile`.
+/// `Dockerfile`, `Dockerfile.<variant>`, `<x>.Dockerfile` or `Containerfile`. A
+/// `Dockerfile.<variant>` whose variant is a source or text extension is that
+/// kind of file (`dockerfile.rs` is Rust, `Dockerfile.md` is a document), not a
+/// Dockerfile (MR2).
 pub fn is_dockerfile(path: &[u8]) -> bool {
     let name = file_name(path).to_ascii_lowercase();
     name == b"dockerfile"
         || name == b"containerfile"
-        || name.starts_with(b"dockerfile.")
         || name.ends_with(b".dockerfile")
+        || name
+            .strip_prefix(b"dockerfile.")
+            .is_some_and(|variant| !is_source_or_text_extension(variant))
+}
+
+/// Extensions of source code, scripts, documents and data files (lowercase).
+fn is_source_or_text_extension(extension: &[u8]) -> bool {
+    matches!(
+        extension,
+        b"rs"
+            | b"py"
+            | b"pyi"
+            | b"swift"
+            | b"go"
+            | b"js"
+            | b"mjs"
+            | b"cjs"
+            | b"jsx"
+            | b"ts"
+            | b"mts"
+            | b"cts"
+            | b"tsx"
+            | b"java"
+            | b"kt"
+            | b"kts"
+            | b"rb"
+            | b"php"
+            | b"c"
+            | b"h"
+            | b"cc"
+            | b"cpp"
+            | b"hpp"
+            | b"cs"
+            | b"sh"
+            | b"bash"
+            | b"zsh"
+            | b"md"
+            | b"txt"
+            | b"rst"
+            | b"json"
+            | b"jsonc"
+            | b"yaml"
+            | b"yml"
+            | b"toml"
+            | b"xml"
+            | b"html"
+            | b"css"
+            | b"lock"
+            | b"log"
+    )
 }
 
 /// The line holding byte `at`, for citations.
@@ -807,6 +859,54 @@ mod tests {
         assert!(out.notes[ADAPTER]
             .iter()
             .any(|n| n.code == "scripted_build_unresolved"));
+    }
+
+    #[test]
+    fn a_dockerfile_name_is_the_docker_convention_not_a_source_file() {
+        for path in [
+            "Dockerfile",
+            "deploy/Dockerfile.prod",
+            "DOCKERFILE.dev",
+            "images/app.Dockerfile",
+            "Containerfile",
+        ] {
+            assert!(is_dockerfile(path.as_bytes()), "{path}");
+        }
+        // MR2: Atlas's own `Runtime/src/architecture/dockerfile.rs` was read as a
+        // Dockerfile, and its `from = …` statement as a FROM.
+        for path in [
+            "Runtime/src/architecture/dockerfile.rs",
+            "docs/Dockerfile.md",
+            "tools/dockerfile.py",
+            "Dockerfile.json",
+            "Dockerfile.txt",
+            "dockerfiles.txt",
+            "src/dockerfile_test.go",
+        ] {
+            assert!(!is_dockerfile(path.as_bytes()), "{path}");
+        }
+    }
+
+    #[test]
+    fn a_source_file_named_like_a_dockerfile_is_no_image() {
+        // The parser module of the Dockerfile adapter itself, and a document.
+        let files = [
+            (
+                "src/dockerfile.rs",
+                "pub fn parse() {\n    let mut from = None;\n    from = Some(value.to_owned());\n    COPY_LIMIT;\n}\n",
+            ),
+            ("docs/Dockerfile.md", "FROM here on, the build.\n"),
+            ("src/lib.rs", ""),
+        ];
+        let out = declarations(
+            &inventory(&files),
+            ROOMY,
+            &BTreeSet::new(),
+            &BTreeSet::new(),
+            &known(),
+        );
+        assert!(out.contexts.is_empty(), "{:?}", out.contexts);
+        assert!(out.entities.is_empty(), "{:?}", out.entities);
     }
 
     #[test]

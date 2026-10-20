@@ -2215,11 +2215,16 @@ scene's `external_relations` and in the outline.
     repository's inside).
   - The choice is made again for each publication until the user navigates,
     and when a context is chosen.
-- **The repository's inside:** its focus scene, outline and inspector hold its
-  children and every other member with no scene parent, so its packages and
-  services sit beside its loose folders. On an overview, the repository's card
-  (AM2) holds only what no other card shows; the outline lists it last with
-  those members, and the inspector's "Contains" lists those members.
+- **The repository's inside** (MR1) is what its overview card holds (AM2):
+  the folders and path-owning entities no other card shows. Its focus scene,
+  outline and inspector's "Contains" list those members and nothing the
+  overview draws beside the card, so opening the card shows its previews; a
+  system a member relates to is a boundary port of the group. The overview's
+  outline lists the repository last with those members. With no systems and
+  nothing loose, the card alone holds everything the repository holds (its
+  children and every member with no scene parent), and so does its inside; when
+  no repository card is drawn (every root file is some package's), its inside
+  is that whole set too, so the repository can still be opened.
 
 ### Identifiers, paths and text
 

@@ -19,7 +19,7 @@ guessed.
 | Stack | Mapped | Not mapped in v1 |
 | --- | --- | --- |
 | Docker Compose | Contexts per file and profile, services with catalog technology, published ports, configured endpoints on shared networks, `depends_on` ordering | Values from `.env` or `env_file` (names only); services across contexts |
-| Dockerfile, Traefik | Build stages, `COPY --from` packaging, Traefik routes from Docker labels, standalone Dockerfiles as images that package the code they copy (SM25) | What `RUN` steps produce; Dockerfiles in hidden folders (dev environments); copied paths outside the Dockerfile's folder |
+| Dockerfile, Traefik | Build stages, `COPY --from` packaging, Traefik routes from Docker labels, standalone Dockerfiles as images that package the code they copy (SM25) | What `RUN` steps produce; Dockerfiles in hidden folders (dev environments); copied paths outside the Dockerfile's folder; a `Dockerfile.<x>` whose `<x>` is a source or text extension (`dockerfile.rs`, `Dockerfile.md`) is never read as one |
 | Supabase | Edge functions, the Postgres database the migrations declare (its tables), functions' literal reads and writes through proven postgres.js and supabase-js clients (SM25) | Computed tables, clients on other URLs, `rpc` and `unsafe`, GitHub Actions and Cloud Run scripts |
 | Python / FastAPI | Router registration with literal prefixes, serving through the image, settings bound to services, module-level imports between folders (the dependency lens, SM22) | HTTP client calls (`requests`, `httpx`): after release. Imports inside functions or conditions, dynamic imports, imports through a package whose `__init__.py` has such imports, projects packaged with `setup.py`, Poetry or another non-Hatch, non-setuptools backend |
 | TypeScript / JavaScript | npm workspaces, Next.js routes, Express and Fastify registration, generated OpenAPI client calls, the import (dependency) lens with literal dynamic imports and web pages, Cloudflare Workers and their Durable Objects (SM24) | Dynamic imports with computed targets, most CommonJS forms, bare package imports across projects, calls to Workers (deferred) |
@@ -228,6 +228,11 @@ on the whole-repository overview:
 - Overviews grew where loose folders became cards: cal.com has 137 cards,
   nest 71, flutter-samples 69, immich 64, Online Boutique 44, nowinandroid 42.
   Layout stays within its limits (largest overview 137 nodes / 283 edges, 0.5 s).
+- `atlas`'s eleventh overview card was a false Docker image: the Rust module
+  `Runtime/src/architecture/dockerfile.rs` was read as a `Dockerfile.<x>` and
+  its `from = …` assignment as a FROM. Fixed October 19 (MR2: a Dockerfile
+  variant with a source or text extension isn't a Dockerfile, and a FROM base
+  must look like an image reference); the overview has 10 cards.
 - Classic Xcode: app code moved onto target cards (files on application cards:
   Atlas 306 → 341, ios-oss 0 → 482, firefox-ios 131 → 565, flutter-samples
   47 → 770); a folder two targets compile from stays a folder card
