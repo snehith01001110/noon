@@ -475,7 +475,7 @@ unchanged, when graphs load on demand (the app). `ActivityTimeline.apply`
 costs about 1 ms per page with 512 retained events: left as is. The three
 repeating animations per working agent (one animating a background
 capsule's padding) are left for a visual pass: changing them needs the
-user's eyes. Debug build (exit 0).
+user's eyes. Debug build (exit 0); review PASS.
 
 Note: Play builds Debug, where the app and AtlasCore are unoptimized
 (`-Onone`; SwiftTerm is `-O`); judge speed on the Release candidate.
