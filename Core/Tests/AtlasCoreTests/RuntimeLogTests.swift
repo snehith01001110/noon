@@ -82,6 +82,27 @@ func theTaskServicesDiagnosticsReachTheLogFile() async throws {
     #expect(written.contains("Atlas: Disconnected from the task service: Atlas shut down"))
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME for the live log test"))
+func aRequestedShutdownIsLoggedAsSuchEvenWhenTheOutputClosesFirst() async throws {
+    // The task service's output closing and Atlas's own record of the stop race on
+    // the client's queue; under load the closing used to win, logging a normal quit
+    // as "Runtime disconnected" (RC4). Repeated to give the race chances to lose.
+    guard let binary = ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] else { return }
+    for _ in 0..<5 {
+        let data = try freshDataDirectory(); defer { try? FileManager.default.removeItem(at: data) }
+        let client = try RuntimeClient(executable: URL(fileURLWithPath: binary), dataDirectory: data)
+        try await client.handshake()
+        try await client.shutdown()
+        #expect(await client.waitForExit(seconds: 10))
+        let log = RuntimeLogFile(dataDirectory: data)
+        let deadline = Date().addingTimeInterval(5)
+        while !text(log.url).contains("Disconnected from the task service"), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
+        let written = text(log.url)
+        #expect(written.contains("Atlas: Disconnected from the task service: Atlas shut down"), "\(written)")
+        #expect(!written.contains("Runtime disconnected"))
+    }
+}
+
 @Test func routineLinesStayOutOfTheDisconnectMessage() throws {
     let data = try freshDataDirectory(); defer { try? FileManager.default.removeItem(at: data) }
     let log = RuntimeLogFile(dataDirectory: data)

@@ -13,6 +13,9 @@ public final class RuntimeClient: @unchecked Sendable {
     private var pending: [String: CheckedContinuation<JSONValue, any Error>] = [:]
     private var framer = LineFramer()
     private var closed = false
+    /// Atlas asked the task service to stop (`shutdown`): its output closing is then
+    /// that stop, not a disconnect. Touched only on `queue`.
+    private var shutdownRequested = false
     /// The task service's diagnostics on disk (RG3), written on `queue`.
     private let log: RuntimeLogFile
     private var graphVersion = 1
@@ -119,7 +122,10 @@ public final class RuntimeClient: @unchecked Sendable {
                     if !isDiagnostic {
                         self?.queue.async { [weak self] in
                             guard let self else { return }
-                            self.fail(RuntimeFailure("Runtime disconnected. \(String(decoding: self.log.notable, as: UTF8.self)) Workspaces retained."))
+                            // After Atlas asked it to stop, its output closing is that stop,
+                            // whichever of the two this queue sees first.
+                            self.fail(RuntimeFailure(self.shutdownRequested ? "Atlas shut down"
+                                : "Runtime disconnected. \(String(decoding: self.log.notable, as: UTF8.self)) Workspaces retained."))
                         }
                     } else {
                         self?.queue.async { [weak self] in self?.log.finish() }
@@ -529,6 +535,7 @@ public final class RuntimeClient: @unchecked Sendable {
         return try await request("activity.read", params: .object(params), timeout: 5).decode(ActivityPage.self)
     }
     public func shutdown() async throws {
+        queue.async { [self] in shutdownRequested = true }
         // Close the connection even when the reply is late.
         defer { queue.async { [self] in fail(RuntimeFailure("Atlas shut down")) } }
         _ = try await request("shutdown", timeout: 30)

@@ -122,6 +122,20 @@ checks rerun. Manual acceptance remains pending. Documentation commit
 `1596edf` was pushed to `origin/main` at the user's request; no release was
 published.
 
+**Release candidate 4** (`build/RC4`, October 20–21; from `b36c240`, the
+performance pass): the Release build, inspection, ZIP comparison, embedded
+checks and the upgrade probe (six older runtimes, RC3 added) pass, but the
+full regression failed three times in Core's live-runtime tests, each
+passing alone (10/10) and in Core runs alone (8/8):
+`inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory` twice
+("Runtime disconnected" when the restarted task service starts; cause not
+found, the test now prints the task services' log when it fails) and
+`theTaskServicesDiagnosticsReachTheLogFile` once (a real race: after a
+requested shutdown the output closing could be logged as "Runtime
+disconnected" instead of "Atlas shut down"; fixed). RC4 is not a valid
+candidate; RC5 follows the fix's review. One run spanned 10 hours because
+the Mac slept.
+
 **Release candidate 3** (`build/RC3`, October 19; RC2, `fc5d183`, is
 superseded): the Release app built from `be79cae` (RG1–RG6, LF1 and the map
 review on top of RC2) in a clean checkout, signed ad hoc like RC2; the

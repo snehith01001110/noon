@@ -164,5 +164,15 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
             try fixtureGit(repository, ["diff", "--exit-code", "HEAD"])
             try await restarted.shutdown()
         } catch { try? await restarted.shutdown(); throw error }
-    } catch { try? await client.shutdown(); throw error }
+    } catch {
+        try? await client.shutdown()
+        // It failed intermittently in full regressions only (RC4, "Runtime
+        // disconnected"); the task services' own log names the cause next time.
+        try? await Task.sleep(for: .seconds(1))
+        for name in ["runtime.log.1", "runtime.log"] {
+            let log = (try? String(contentsOf: dataDirectory.appendingPathComponent("Logs/\(name)"), encoding: .utf8)) ?? "(none)"
+            print("Task service log \(name):\n\(log)")
+        }
+        throw error
+    }
 }
