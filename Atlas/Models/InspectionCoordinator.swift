@@ -850,7 +850,35 @@ final class InspectionCoordinator: ObservableObject {
         }
     }
 
+    /// What `rebuildAttributions` reads when graphs load on demand (the app): each
+    /// project's sessions' Changes (a stored result's `observedAt` changes only with
+    /// it) and graph state. It runs after nearly every inspection result and each
+    /// refresh, and comparing 20 agents' 1,000 changed files costs about 30 ms, so an
+    /// unchanged input skips it (PF7).
+    private struct AttributionInputs: Equatable {
+        let projects: Set<String>
+        let changes: [String: String]
+        let graphs: [String: String]
+    }
+    private var lastAttributionInputs: AttributionInputs?
+
     private func rebuildAttributions() {
+        if graphDemand != nil {
+            var changes: [String: String] = [:]
+            for session in sessions where projectIDs.contains(session.projectID) {
+                if let value = reviews.snapshot(sessionID: session.id).changes {
+                    changes[session.id] = "\(session.projectID) \(value.observedAt)"
+                }
+            }
+            let graphState = Dictionary(projectIDs.map { id in
+                (id, "\(graphs[id]?.error != nil) \(graphs[id]?.snapshot?.revision ?? "")")
+            }, uniquingKeysWith: { first, _ in first })
+            let inputs = AttributionInputs(projects: Set(projectIDs), changes: changes, graphs: graphState)
+            if inputs == lastAttributionInputs { return }
+            lastAttributionInputs = inputs
+        } else {
+            lastAttributionInputs = nil
+        }
         var next: [String: WorkspaceAttribution] = [:]
         var stale: Set<String> = []
         var overlaps: [String: Int] = [:]

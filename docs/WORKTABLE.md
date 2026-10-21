@@ -465,12 +465,17 @@ Data never races one). Core 312 (3 new), Debug build (exit 0). Review: one
 major (a save accepted after the shutdown flush could land in the folder
 being deleted) repaired.
 
-- **PF7 — Smaller per-tick work.** `rebuildAttributions`/`trimCaches` after
-  every inspection result and every refresh (`InspectionCoordinator.swift`),
-  `ActivityTimeline.apply` JSON-encoding up to 512 events per page
-  (`Activity.swift:161-175`), and three repeating animations per working
-  agent (`AgentPresenceViews.swift:54,88,407`; one animates padding, so
-  layout runs every frame).
+**PF7, per-tick work (October 20):** measured each suspect off-screen
+(`build/PF7/` in `atlas-rg6`). The shared-file check that
+`rebuildAttributions` runs after nearly every inspection result and each
+refresh cost 27 ms (Release) / 34 ms (Debug) for 20 agents × 1,000 changed
+files, almost always on unchanged data: it now returns at once when its
+inputs (projects, each session's Changes by `observedAt`, graph state) are
+unchanged, when graphs load on demand (the app). `ActivityTimeline.apply`
+costs about 1 ms per page with 512 retained events: left as is. The three
+repeating animations per working agent (one animating a background
+capsule's padding) are left for a visual pass: changing them needs the
+user's eyes. Debug build (exit 0).
 
 Note: Play builds Debug, where the app and AtlasCore are unoptimized
 (`-Onone`; SwiftTerm is `-O`); judge speed on the Release candidate.
