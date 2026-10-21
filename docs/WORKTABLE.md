@@ -409,8 +409,11 @@ terminal output, map overlays, map agent tokens, save layout/presentation;
 also Instruments signposts); a stall over 2 s samples the app into
 `Logs/stall-<time>.txt` (one per 10 minutes, newest three, when macOS
 allows it). Stalls under 1 s are summed into one line per 10 s; a stall
-passing 2 s is logged at once as ongoing. Help says so. Core 307 (5 new),
-Terminal 36, Debug build (exit 0). Hands-on: the user's next long stall
+passing 2 s is logged at once as ongoing. Help says so. Core 308 (6 new),
+Terminal 36, Debug build (exit 0). Review: three majors (stall time
+included the watchdog queue's delay and sleep; a never-ending freeze left
+no line; short stalls could flood the log) repaired in `14aa578`,
+confirmed. Hands-on: the user's next long stall
 should leave a log line and, from Play, a sample.
 
 - **PF3 — Hidden terminals stop feeding.** Every opened running terminal
