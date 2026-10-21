@@ -11,9 +11,30 @@ final class AccessibleTerminalView: TerminalView {
         set { super.hasFocus = newValue; onFocusChange?(newValue) }
     }
 
-    private var visibleText: TerminalAccessibleText {
+    /// Bumped after output is parsed (`TerminalPresentation.feed`): the screen's text
+    /// may have changed. Scrolling, resizing and the alternate screen are in the key.
+    private var contentGeneration = 0
+    private struct TextKey: Equatable { let generation, rows, columns, top: Int; let alternate: Bool }
+    private var cachedText: (key: TextKey, text: TerminalAccessibleText)?
+
+    func contentChanged() { contentGeneration &+= 1 }
+
+    /// The visible text, built once per change (PF5). SwiftTerm posts accessibility
+    /// notifications on every display update, and a client walking the text asks
+    /// for it once per character or line; rebuilding up to 256 × 512 cells on each
+    /// question could stall typing whenever an accessibility client is attached.
+    var visibleText: TerminalAccessibleText {
         let terminal = getTerminal()
         let dims = terminal.getDims()
+        let key = TextKey(generation: contentGeneration, rows: dims.rows, columns: dims.cols,
+                          top: terminal.getTopVisibleRow(), alternate: terminal.isCurrentBufferAlternate)
+        if let cachedText, cachedText.key == key { return cachedText.text }
+        let text = buildVisibleText(terminal: terminal, dims: dims)
+        cachedText = (key, text)
+        return text
+    }
+
+    private func buildVisibleText(terminal: Terminal, dims: (cols: Int, rows: Int)) -> TerminalAccessibleText {
         var lines: [String] = []
         var units = 0
         for row in 0..<min(dims.rows, 256) {
@@ -88,7 +109,7 @@ final class AccessibleTerminalView: TerminalView {
 }
 
 /// AppKit text offsets are UTF-16, including composed and wide terminal characters.
-private struct TerminalAccessibleText {
+struct TerminalAccessibleText {
     let text: NSString
     let lines: [NSRange]
 

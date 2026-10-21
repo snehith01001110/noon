@@ -195,6 +195,7 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
         defer { terminalView.allowMouseReporting = mouseReporting; feedingOutput = false }
         let alternate = terminalView.getTerminal().isCurrentBufferAlternate
         terminalView.feed(byteArray: Array(bytes)[...])
+        (terminalView as? AccessibleTerminalView)?.contentChanged()
         if alternate != terminalView.getTerminal().isCurrentBufferAlternate {
             terminalView.selection.selectNone()
         }

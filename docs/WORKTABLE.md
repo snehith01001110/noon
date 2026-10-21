@@ -440,11 +440,18 @@ IDs per render was 26 ms in Debug), and an architecture read that found
 nothing new no longer redraws the window. Probe: `build/PF4/`. Core 309,
 Debug build (exit 0); review PASS (its overflow note fixed).
 
-- **PF5 — Terminal accessibility text cached.** `AccessibleTerminalView`
-  rebuilds the whole screen's text on every accessibility call while
-  SwiftTerm posts value-changed notifications per display update: with any
-  accessibility client attached, typing can stall (a candidate for the
-  freeze). Result: text cached per display generation.
+**PF5, terminal accessibility text built once per change (October 20):**
+`AccessibleTerminalView` rebuilt the whole visible screen's text (up to 256
+× 512 cells) on every accessibility question, while SwiftTerm posts
+value-changed notifications on each display update; 2,000 questions (a
+client walking a 172 × 56 screen) took 3,334 ms, now 3.1 ms. The text is
+cached by a content generation (bumped after each parsed output batch),
+size, scroll position and the alternate screen. A strong candidate for the
+October 18 freeze while typing (any accessibility client attached:
+VoiceOver, text tools, window managers, "work with apps" helpers), not
+proven; PF2 would log it. Terminal 37 (1 new), Debug build (exit 0); probe
+in `build/PF5/`.
+
 - **PF6 — No fsync on the main thread.** Preference writes
   (`WorkspacePreferenceFile.write`, fsync) run on main from the tab picker
   (no unchanged check; the earlier "publishing changes from within view

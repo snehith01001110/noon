@@ -138,6 +138,27 @@ struct TerminalPresentationTests {
         #expect(transport.inputs.isEmpty)
     }
 
+    @Test func accessibilityTextIsBuiltOncePerChangeAndFollowsOutputAndScrolling() async throws {
+        let transport = FixtureTransport()
+        transport.append((0..<80).map { "line \($0)\r\n" }.joined())
+        let registry = TerminalRegistry(); defer { registry.dispose() }
+        let value = registry.presentation(identity: transport, transport: transport, sessionID: "cached-text", state: .running)
+        try await eventually { value.outputCursor == 1 }
+        let view = try #require(value.terminalView as? AccessibleTerminalView)
+        let first = view.visibleText.text
+        // PF5: every accessibility question between changes reads the same text.
+        _ = view.accessibilityNumberOfCharacters(); _ = view.accessibilityLine(for: 3); _ = view.accessibilityRange(forLine: 2)
+        #expect(view.visibleText.text === first)
+        transport.append("fresh output\r\n")
+        try await eventually { value.outputCursor == 2 }
+        #expect(view.visibleText.text !== first)
+        #expect((view.accessibilityValue() as? String)?.contains("fresh output") == true)
+        let afterOutput = view.visibleText.text
+        view.scrollTo(row: 5)
+        #expect((view.accessibilityValue() as? String)?.hasPrefix("line 5") == true, "scrolling is part of the key")
+        #expect(view.visibleText.text !== afterOutput)
+    }
+
     @Test func accessibilityRangesUseUTF16AndRejectInvalidRequests() async throws {
         let transport = FixtureTransport(); transport.append("A👩‍💻日本語\r\nsecond")
         let registry = TerminalRegistry(); defer { registry.dispose() }
@@ -205,6 +226,8 @@ struct TerminalPresentationTests {
         #expect(terminal.getDims().rows == 300)
         let oversizedCell = Character("e" + String(repeating: "\u{301}", count: 70_000))
         terminal.getLine(row: 0)?[0] = terminal.makeCharData(attribute: .empty, char: oversizedCell, size: 1)
+        // Written straight into the buffer, not through output: say so, as feeding does (PF5).
+        (value.terminalView as? AccessibleTerminalView)?.contentChanged()
         let oversizedText = value.terminalView.accessibilityValue() as? String
         #expect(oversizedText == "") // Whole-row truncation, including a single oversized grapheme.
         #expect(transport.inputs.isEmpty)
