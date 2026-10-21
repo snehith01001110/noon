@@ -385,7 +385,14 @@ checkout starts (review: it had counted the wait, killing a queued
 checkout partway; repaired). (2) The limit of 8
 running tasks is now 20 (a project holds 20 workspaces), refused with a
 plain sentence. `verify.sh` runs the load test at 10 agents against its
-targets. Logs: `build/PF1/` in the `atlas-rg6` worktree.
+targets. Logs: `build/PF1/` in the `atlas-rg6` worktree. Review: two
+majors (a queued checkout could be killed partway; "typing" timed only the
+request) repaired in `25a2380` and confirmed (9 tasks with 6 s checkouts:
+7 run, 2 fail cleanly at the lock, none killed partway); `d37bb17` makes the
+tests wait for a started group as one. Checks on the result: Rust 394 + 1
+(six full runs; one earlier run had one failure whose name wasn't
+captured), runtime 67, Core 302, Debug build (exit 0). A queued task can
+now take up to about 85 s to fail (40 s for the lock, 45 s checkout).
 
 The runtime handles 20 agents with the app's request pattern (PF1). The
 app's main thread is unmeasured and is where the October 18 freeze
