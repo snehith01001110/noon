@@ -438,7 +438,7 @@ the inputs compare in 0.4 ms (Debug). Changed paths are decoded once per
 Changes result (`SessionReviewSnapshot.changedPaths`; decoding 20 × 1,000
 IDs per render was 26 ms in Debug), and an architecture read that found
 nothing new no longer redraws the window. Probe: `build/PF4/`. Core 309,
-Debug build (exit 0).
+Debug build (exit 0); review PASS (its overflow note fixed).
 
 - **PF5 — Terminal accessibility text cached.** `AccessibleTerminalView`
   rebuilds the whole screen's text on every accessibility call while
