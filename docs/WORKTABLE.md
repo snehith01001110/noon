@@ -122,44 +122,24 @@ checks rerun. Manual acceptance remains pending. Documentation commit
 `1596edf` was pushed to `origin/main` at the user's request; no release was
 published.
 
-**Release candidate 4** (`build/RC4`, October 20–21; from `b36c240`, the
-performance pass): the Release build, inspection, ZIP comparison, embedded
-checks and the upgrade probe (six older runtimes, RC3 added) pass, but the
-full regression failed three times in Core's live-runtime tests, each
-passing alone (10/10) and in Core runs alone (8/8):
-`inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory` twice
-("Runtime disconnected" when the restarted task service starts; cause not
-found, the test now prints the task services' log when it fails) and
-`theTaskServicesDiagnosticsReachTheLogFile` once (a real race: after a
-requested shutdown the output closing could be logged as "Runtime
-disconnected" instead of "Atlas shut down"; fixed). RC4 is not a valid
-candidate; RC5 follows the fix's review. One run spanned 10 hours because
-the Mac slept. **RC5** (`575e000`): Core passed (313), but the
-regression stopped at `scripts/test_layout_workspace.sh`, an app-level
-fixture that read the layout file right after `persistLayout()`; PF6 saves
-off the main thread, and RC4's runs never reached that step. The fixture
-now waits (`WorkspaceModel.flushSaves()`) before each read, as the app's
-shutdown does; every step after it passes. RC6 follows.
+**Release candidate 6** (`build/RC6`, October 21; RC3 `be79cae` is
+superseded): the Release app built ad hoc from `8d836ca` (RC3 plus the
+performance pass PF1–PF7 and two fixes found by RC4/RC5) in a clean
+checkout. Full backend regression (`scripts/verify.sh`) on `8d836ca`:
+exit 0, 2315 s, every suite passing (Core 313, Terminal 37, the 10-agent
+load gate). Artifact checks as RC3's: signature verifies, ZIP
+`Atlas-0.1.0-arm64-adhoc-8d836ca.zip`, SHA-256 `6f1f0eac…e49f8d0db7`
+(`build/RC6/package.txt`), extracts identical; data written by six older
+runtimes (RC3, RC2, RC1, R4, A21, pre-SM12) opens with projects, tasks,
+workspaces and output kept and a new task runs; embedded checks pass.
+On the way: RC4's regression failed in Core's live tests (a real race:
+a requested shutdown could be logged as "Runtime disconnected", fixed in
+`575e000`; and `inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory`
+failed twice with its cause unfound, passing in RC5 and RC6; it now
+prints the task services' log if it fails); RC5's stopped at the
+workspace fixture, which read files before PF6's background saves
+finished (fixed in `ddb1836`, `8d836ca`). No separate release review.
 
-**Release candidate 3** (`build/RC3`, October 19; RC2, `fc5d183`, is
-superseded): the Release app built from `be79cae` (RG1–RG6, LF1 and the map
-review on top of RC2) in a clean checkout, signed ad hoc like RC2; the
-Developer ID build stays the user's step.
-- Full backend regression (`scripts/verify.sh`) on the frozen `be79cae`:
-  exit 0, 2439 s; Terminal 36, Core 302, every suite passing. Skipped, as
-  for RC2: upgrade tests needing archived runtimes removed after R5, and
-  corpus oracle cases (`--corpus`).
-- Artifact checks as RC2's (`build/RC3/inspect.txt`, `package.txt`):
-  signature verifies, ZIP `Atlas-0.1.0-arm64-adhoc-be79cae.zip`, SHA-256
-  `e2827f79…c7cac8da88`, extracts identical (bytes, modes, links,
-  signature); the bundled Help matches the source; notices check exit 0.
-- With the extracted runtime and helper: permanent cleanup, layout helper,
-  task-context upgrade from R4, A21 and pre-SM12 (exit 0); data written by
-  five older runtimes (RC2, RC1, R4, A21, pre-SM12) opens with projects,
-  tasks, workspaces and output kept, and a new task runs
-  (`build/RC3/upgrade-probe.log`).
-- Each change since RC2 had its own fresh review; no separate release
-  review was run for RC3 (RC2's covered the first-user flows).
 
 **Sprint AM, agents on the map for any repository (October 16): done.**
 Every file now has a drawn home on the whole-repository overview, and any
@@ -366,24 +346,24 @@ watcher expired, re-arm it for the exact current Atlas PID with matching
 symbols. Do not call the SwiftUI warnings the cause or mark the hang fixed
 without causal evidence.
 
-1. **Developer ID build of RC3's source (`be79cae`)** by the user, or with
+1. **Developer ID build of RC6's source (`8d836ca`)** by the user, or with
    their explicit permission for the agent: the Release command in
    [packaging](RELEASE_PACKAGING.md) with the Developer ID identity
    (`Developer ID Application: Snehith Nayak (68YAY3V65J)`), from a clean
-   checkout of `be79cae`. Then repeat RC3's checks on the signed app: the
-   inspection and ZIP comparison (as in `build/RC3/candidate.sh`, which
-   builds ad hoc), and `build/RC3/embedded-checks.sh` with the signed ZIP
-   extracted to `build/RC3/extract`.
+   checkout of `8d836ca`. Then repeat RC6's checks on the signed app: the
+   inspection and ZIP comparison (as in `build/RC6/candidate.sh`, which
+   builds ad hoc), and `build/RC6/embedded-checks.sh` with the signed ZIP
+   extracted to `build/RC6/extract`.
 2. **Notarization:** needs the user's explicit instruction and the name of
    their `notarytool` Keychain profile. Never ask for passwords.
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
-The October 18 release gaps are all closed and RC3 is built. Independent
+The October 18 release gaps and the performance pass are closed, and RC6 is built. Independent
 work while waiting: the follow-ups (including LF2, cleanup of LFS
 workspaces, and LF3, merging LFS changes). (IS4, publishing iso-code to
-crates.io, is optional and the user's to run.) A fix after `be79cae` means
-a new candidate and a rerun of RC3's checks.
+crates.io, is optional and the user's to run.) A fix after `8d836ca` means
+a new candidate and a rerun of RC6's checks.
 
 ## Performance pass (the user's goal, October 20: 10 agents smooth, before release)
 
@@ -417,8 +397,8 @@ The runtime handles 20 agents with the app's request pattern (PF1). The
 app's main thread is unmeasured and is where the October 18 freeze
 happened; a read-only map of its per-agent work (October 20) found no
 stall diagnostics and these hotspots, worst first. One ticket each, in
-order; each defines its measurement first. A fix after `be79cae` means a
-new candidate.
+order; each defines its measurement first. All done (October 20); RC6
+carries them.
 
 **PF2, freeze detector (October 20):** the app pings its main thread
 every 100 ms from a queue of its own (`MainThreadWatchdog`); an answer
