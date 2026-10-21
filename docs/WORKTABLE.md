@@ -453,11 +453,16 @@ proven; PF2 would log it. Terminal 37 (1 new), Debug build (exit 0); probe
 in `build/PF5/`. Review PASS; its note (a resize and back without output)
 fixed: resizing bumps the generation too.
 
-- **PF6 — No fsync on the main thread.** Preference writes
-  (`WorkspacePreferenceFile.write`, fsync) run on main from the tab picker
-  (no unchanged check; the earlier "publishing changes from within view
-  updates" warnings), selection and layout. Result: skipped when unchanged,
-  written off the main thread.
+**PF6, settings saved off the main thread (October 20):** layout and
+presentation saves wrote and fsync'ed their file on the main thread on
+each change (tab, selection, widths, viewport), slow while agents keep the
+disk busy, and the sidebar's tab picker set its tab (and saved) during
+redraws even when unchanged. Now an unchanged tab publishes nothing,
+unchanged settings aren't written, and saves run on a background queue
+(`CoalescingWriter`: per file in order, only the newest pending one),
+flushed when Atlas quits and before Remove All Atlas Data. Core 311 (2
+new), Debug build (exit 0).
+
 - **PF7 — Smaller per-tick work.** `rebuildAttributions`/`trimCaches` after
   every inspection result and every refresh (`InspectionCoordinator.swift`),
   `ActivityTimeline.apply` JSON-encoding up to 512 events per page

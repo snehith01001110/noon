@@ -88,7 +88,8 @@ public final class MainThreadWatchdog: @unchecked Sendable {
             let clock = clock
             ping { [weak self] in
                 let answeredAt = clock.now  // on the main thread
-                self?.queue.async { self?.answered(sentAt: now, at: answeredAt) }
+                guard let self else { return }
+                queue.async { self.answered(sentAt: now, at: answeredAt) }
             }
             return
         }

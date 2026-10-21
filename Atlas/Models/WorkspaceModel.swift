@@ -48,6 +48,12 @@ final class WorkspaceModel: ObservableObject {
     private var savedPlacements = GraphLayout()
     private var knownProjectIDs: Set<String> = []
     private var pendingSave: Task<Void, Never>?
+    /// Saves run off the main thread, newest first (PF6); what was last handed to
+    /// them, so unchanged settings aren't written again (the tab picker sets its tab
+    /// on redraws).
+    private let saves = CoalescingWriter()
+    private var savedPresentation: WorkspacePresentationPreferences?
+    private var savedLayout: WorkspaceLayoutPreferences?
     var onPresentationChange: (() -> Void)?
 
     func configureLayoutStorage(dataDirectory: URL, legacyPanePreferences: WorkspacePresentationPreferences? = nil) {
@@ -127,7 +133,12 @@ final class WorkspaceModel: ObservableObject {
         panes.restore(); panes.preferences.navigatorVisible = true; panes.preferences.navigatorTab = .agents
         persistPresentation()
     }
-    func setNavigatorTab(_ tab: WorkspaceNavigatorTab) { panes.preferences.navigatorTab = tab; persistPresentation() }
+    func setNavigatorTab(_ tab: WorkspaceNavigatorTab) {
+        // The sidebar's picker can set its tab during a redraw; an unchanged tab
+        // publishes nothing, so it can't start another redraw (PF6).
+        guard panes.preferences.navigatorTab != tab else { return }
+        panes.preferences.navigatorTab = tab; persistPresentation()
+    }
     func setNavigatorWidth(_ width: Double) {
         guard width.isFinite else { return }
         panes.preferences.navigatorWidth = min(max(200, width), 400); persistPresentation()
@@ -138,9 +149,17 @@ final class WorkspaceModel: ObservableObject {
     }
     func persistPresentation() {
         guard let presentationStorage, !presentationWritesBlocked else { return }
-        do { try MainThreadActivity.run("save presentation") { try presentationStorage.save(panes.preferences) }; presentationError = nil }
-        catch { presentationError = error.localizedDescription }
+        let preferences = panes.preferences
+        guard preferences != savedPresentation else { return }
+        savedPresentation = preferences
+        if presentationError != nil { presentationError = nil }
+        saves.enqueue("presentation", { try presentationStorage.save(preferences) }, onError: { error in
+            let message = error.localizedDescription
+            Task { @MainActor [weak self] in self?.savedPresentation = nil; self?.presentationError = message }
+        })
     }
+    /// Waits for pending saves (quitting, and before Remove All Atlas Data deletes them).
+    func flushSaves() { saves.flush() }
     func resetLayout() {
         pendingSave?.cancel(); pendingSave = nil
         panes = WorkspacePaneState()
@@ -181,13 +200,14 @@ final class WorkspaceModel: ObservableObject {
     func persistLayout() {
         pendingSave?.cancel(); pendingSave = nil
         guard let storage, !layoutWritesBlocked else { return }
-        do {
-            try MainThreadActivity.run("save layout") {
-                try storage.save(WorkspaceLayoutPreferences(focus: state.canvasScope,
-                                                           viewports: state.viewportByScope, layout: savedPlacements))
-            }
-            layoutError = nil
-        } catch { layoutError = error.localizedDescription }
+        let preferences = WorkspaceLayoutPreferences(focus: state.canvasScope, viewports: state.viewportByScope, layout: savedPlacements)
+        guard preferences != savedLayout else { return }
+        savedLayout = preferences
+        if layoutError != nil { layoutError = nil }
+        saves.enqueue("layout", { try storage.save(preferences) }, onError: { error in
+            let message = error.localizedDescription
+            Task { @MainActor [weak self] in self?.savedLayout = nil; self?.layoutError = message }
+        })
     }
 
     /// Shows a task's attention as cleared until the runtime's snapshot confirms it.

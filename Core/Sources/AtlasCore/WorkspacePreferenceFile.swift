@@ -33,3 +33,35 @@ enum WorkspacePreferenceFile {
         POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
 }
+
+/// Runs preference saves off the main thread (PF6): each save writes and flushes
+/// (fsync) a file, which can take hundreds of milliseconds while agents keep the
+/// disk busy. Saves for one key run in order and only the newest pending one runs:
+/// a later save replaces an earlier one that hasn't started.
+public final class CoalescingWriter: @unchecked Sendable {
+    private struct Save { let work: @Sendable () throws -> Void; let onError: @Sendable (any Error) -> Void }
+    private let queue: DispatchQueue
+    private let lock = NSLock()
+    private var pending: [String: Save] = [:]
+
+    public init(label: String = "dev.thenoonlight.atlas.preferences") {
+        queue = DispatchQueue(label: label, qos: .utility)
+    }
+
+    public func enqueue(_ key: String, _ work: @escaping @Sendable () throws -> Void,
+                        onError: @escaping @Sendable (any Error) -> Void = { _ in }) {
+        let scheduled = lock.withLock {
+            let scheduled = pending[key] != nil
+            pending[key] = Save(work: work, onError: onError)
+            return scheduled
+        }
+        guard !scheduled else { return }
+        queue.async { [self] in
+            guard let save = lock.withLock({ pending.removeValue(forKey: key) }) else { return }
+            do { try save.work() } catch { save.onError(error) }
+        }
+    }
+
+    /// Waits until every enqueued save has run (quitting, erasing).
+    public func flush() { queue.sync {} }
+}
