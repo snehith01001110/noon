@@ -222,7 +222,10 @@ public struct ArchitectureOverlay: Equatable, Sendable {
             for touch in session.touches {
                 // Live while at - window <= now < at + window: it changes as `now`
                 // reaches either boundary.
-                for boundary in [touch.at - ArchitectureTouch.liveWindow, touch.at + ArchitectureTouch.liveWindow] {
+                // Saturating: a corrupt `at` near Int64's ends must not trap.
+                let low = touch.at.subtractingReportingOverflow(ArchitectureTouch.liveWindow)
+                let high = touch.at.addingReportingOverflow(ArchitectureTouch.liveWindow)
+                for boundary in [low.overflow ? Int64.min : low.partialValue, high.overflow ? Int64.max : high.partialValue] {
                     if boundary > now { until = min(until, boundary) } else { from = max(from, boundary) }
                 }
             }

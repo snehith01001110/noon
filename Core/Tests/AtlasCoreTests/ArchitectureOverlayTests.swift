@@ -343,4 +343,8 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
     #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions, now: span.upperBound) != built,
             "s1's touch expires at the span's end")
     #expect(ArchitectureOverlay.validity(sessions: [ArchitectureOverlaySession(sessionID: "idle")], now: now) == Int64.min..<Int64.max)
+    // A corrupt time at Int64's ends saturates instead of trapping.
+    let corrupt = [ArchitectureOverlaySession(sessionID: "s3", touches: [ArchitectureTouch(path: file, seq: 3, at: .max, kind: .read),
+                                                                          ArchitectureTouch(path: file, seq: 4, at: .min, kind: .read)])]
+    #expect(ArchitectureOverlay.validity(sessions: corrupt, now: now).contains(now))
 }
