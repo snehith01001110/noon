@@ -134,7 +134,12 @@ found, the test now prints the task services' log when it fails) and
 requested shutdown the output closing could be logged as "Runtime
 disconnected" instead of "Atlas shut down"; fixed). RC4 is not a valid
 candidate; RC5 follows the fix's review. One run spanned 10 hours because
-the Mac slept.
+the Mac slept. **RC5** (`575e000`): Core passed (313), but the
+regression stopped at `scripts/test_layout_workspace.sh`, an app-level
+fixture that read the layout file right after `persistLayout()`; PF6 saves
+off the main thread, and RC4's runs never reached that step. The fixture
+now waits (`WorkspaceModel.flushSaves()`) before each read, as the app's
+shutdown does; every step after it passes. RC6 follows.
 
 **Release candidate 3** (`build/RC3`, October 19; RC2, `fc5d183`, is
 superseded): the Release app built from `be79cae` (RG1–RG6, LF1 and the map

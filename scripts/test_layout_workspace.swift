@@ -62,17 +62,19 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         let viewport = WorkspaceViewport(x: -27, y: 882, scale: 1.75)
         model.setViewport(viewport, scope: .project("q"))
         try await Task.sleep(for: .milliseconds(400))
+        // Saves are written off the main thread (PF6): wait for them before reading files.
+        model.flushSaves()
         let restored = WorkspaceModel(); restored.configureLayoutStorage(dataDirectory: directory)
         try check(restored.state.canvasScope == .project("q") && restored.state.viewportByScope[.project("q")] == viewport,
                   "debounced viewport or focus did not survive reload")
         model.setViewport(WorkspaceViewport(x: 111), scope: .allProjects)
-        model.persistLayout() // The same flush used by application shutdown.
+        model.persistLayout(); model.flushSaves() // As application shutdown saves, then waits.
         let flushed = try storage.load()
         try check(flushed.viewports[.allProjects]?.x == 111, "shutdown flush lost last viewport")
         print("PASS debounce, reload and explicit shutdown flush")
 
         model.select(.session("fixture-running"))
-        model.update(projectIDs: ["p"], sessions: [])
+        model.update(projectIDs: ["p"], sessions: []); model.flushSaves()
         try check(model.state.canvasScope == .allProjects && model.state.viewportByScope[.project("q")] == nil, "removed project focus was not reconciled")
         try check(try storage.load().focus == .allProjects, "focus reconciliation was not persisted")
         try check(try storage.load().layout == saved, "project removal pruned retired placements")
@@ -86,10 +88,10 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         try check(corrupt.layoutError != nil, "a graph cleared the load error")
         corrupt.focus(.allProjects)
         corrupt.setViewport(WorkspaceViewport(x: 123), scope: .allProjects); corrupt.persistLayout()
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(300)); corrupt.flushSaves()
         try check(try Data(contentsOf: storage.fileURL) == Data("broken layout".utf8) && corrupt.layoutError != nil,
                   "ordinary presentation action replaced invalid bytes")
-        corrupt.resetLayout()
+        corrupt.resetLayout(); corrupt.flushSaves()
         try check(corrupt.layoutError == nil && (try storage.load()).layout.positions.isEmpty,
                   "explicit reset did not replace invalid data")
         try check(corrupt.state.selection == .session("untouched"), "reset discarded selected session")
@@ -103,13 +105,14 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         panes.focus(.project("p")); panes.select(.session("owned-shell"))
         panes.setDetailTab(.changes, sessionID: "owned-shell"); panes.setSelectedFile("opaque-file", sessionID: "owned-shell")
         let selected = panes.state
+        panes.flushSaves()
         let layoutBytes = try Data(contentsOf: paneLayoutStorage.fileURL)
         panes.setNavigatorWidth(370); panes.setDetailWidth(720); panes.setNavigatorTab(.agents)
         panes.hideDetails(); panes.toggleNavigator()
         let ordinary = panes.panes.preferences
         panes.focusMap(); panes.focusMap(); panes.focusDetails(); panes.focusDetails()
         panes.select(.session("another-shell")); panes.select(.session("owned-shell"))
-        panes.restoreWorkspace()
+        panes.restoreWorkspace(); panes.flushSaves()
         try check(panes.panes.preferences == ordinary && !panes.detailsVisible && !panes.panes.navigatorVisible,
                   "focus/select/restore replaced the first ordinary pane arrangement")
         try check(panes.state == selected && (try Data(contentsOf: paneLayoutStorage.fileURL)) == layoutBytes,
@@ -119,7 +122,7 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         print("PASS hide/show and repeated focus/select/restore preserve identity, tabs, files and geometry")
 
         panes.relationshipCategories = [.types, .resources]; panes.relationshipsAtSelectedAreaOnly = true
-        panes.focusMap(); panes.persistLayout(); panes.persistPresentation()
+        panes.focusMap(); panes.persistLayout(); panes.persistPresentation(); panes.flushSaves()
         let paneReload = WorkspaceModel(); paneReload.configureLayoutStorage(dataDirectory: paneDirectory)
         try check(paneReload.panes.focusMode == .workspace && paneReload.state.selection == .none &&
                   !paneReload.panes.navigatorVisible && paneReload.panes.preferences.navigatorWidth == 370 &&
@@ -134,6 +137,7 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         let imported = WorkspacePresentationPreferences.migrating(navigatorVisible: false, navigatorTab: "agents", detailWidth: 630)
         let migration = WorkspaceModel(); migration.configureLayoutStorage(dataDirectory: migrationDirectory, legacyPanePreferences: imported)
         try check(migration.panes.preferences == imported, "one-time old preferences import")
+        migration.flushSaves()
         let secondMigration = WorkspaceModel(); secondMigration.configureLayoutStorage(dataDirectory: migrationDirectory, legacyPanePreferences: .init())
         try check(secondMigration.panes.preferences == imported, "relaunch imported global defaults over existing private preferences")
         let privateFixture = WorkspaceModel(); privateFixture.configureLayoutStorage(dataDirectory: directory.appendingPathComponent("private"))
@@ -146,10 +150,10 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         corruptPanes.updateGraph(try graph("p", areas: ["a", "b"]))
         corruptPanes.select(.session("retained")); corruptPanes.setNavigatorWidth(320); corruptPanes.setDetailWidth(800)
         corruptPanes.toggleNavigator(); corruptPanes.hideDetails(); corruptPanes.focusDetails(); corruptPanes.restoreWorkspace()
-        corruptPanes.relationshipCategories = []; corruptPanes.persistPresentation()
+        corruptPanes.relationshipCategories = []; corruptPanes.persistPresentation(); corruptPanes.flushSaves()
         try check(corruptPanes.presentationError != nil && (try Data(contentsOf: paneStorage.fileURL)) == corruptPaneBytes,
                   "ordinary controls or migration overwrote failed-load presentation bytes")
-        corruptPanes.resetLayout()
+        corruptPanes.resetLayout(); corruptPanes.flushSaves()
         try check(corruptPanes.presentationError == nil && (try paneStorage.load()) == .init() &&
                   corruptPanes.state.selection == .session("retained"), "explicit reset failed private presentation replacement")
         print("PASS failed-load presentation bytes remain intact until explicit reset")
@@ -159,14 +163,14 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         panes.configureLayoutStorage(dataDirectory: paneDirectory)
         panes.setViewport(WorkspaceViewport(x: 500, y: 400, scale: 2), scope: .project("p"))
         let resetState = panes.state
-        panes.resetLayout()
+        panes.resetLayout(); panes.flushSaves()
         try check(panes.panes.preferences == .init() && panes.panes.focusMode == .workspace &&
                   panes.relationshipFocus == nil && panes.state.viewportByScope.isEmpty && (try paneLayoutStorage.load()).layout == saved,
                   "Reset Layout did not restore panes, filters and initial fit, or dropped retired placements")
         try check(panes.state.canvasScope == resetState.canvasScope && panes.state.selection == resetState.selection &&
                   panes.state.detailTabBySessionID == resetState.detailTabBySessionID && panes.state.selectedFileBySessionID == resetState.selectedFileBySessionID &&
                   (try Data(contentsOf: database)) == sentinel, "Reset Layout crossed into identity, tab, focus or runtime data")
-        try await Task.sleep(for: .milliseconds(300))
+        try await Task.sleep(for: .milliseconds(300)); panes.flushSaves()
         try check((try paneLayoutStorage.load()).viewports.isEmpty, "pending old viewport save ran after reset")
         print("PASS reset scope preserves project, identities, tabs, files and runtime bytes while cancelling pending geometry")
 

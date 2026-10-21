@@ -158,6 +158,8 @@ final class WorkspaceModel: ObservableObject {
             Task { @MainActor [weak self] in self?.savedPresentation = nil; self?.presentationError = message }
         })
     }
+    /// Waits until the saves handed off so far are written (fixtures reading the files).
+    func flushSaves() { saves.flush() }
     /// The last saves: the debounced viewport save is dropped, later changes aren't
     /// saved, and the ones already handed off finish (quitting; Remove All Atlas
     /// Data deletes the folder next, so no save may start after this).
