@@ -401,11 +401,17 @@ stall diagnostics and these hotspots, worst first. One ticket each, in
 order; each defines its measurement first. A fix after `be79cae` means a
 new candidate.
 
-- **PF2 — Freeze detector.** A main-thread watchdog in the app: a stall
-  over 250 ms is logged to `runtime.log` with its length; one over 2 s also
-  samples the app (`/usr/bin/sample`, off the main thread) into the Logs
-  folder. Gives causal evidence from the user's own use (and the next
-  freeze). Check: a Core test drives the watchdog with an injected stall.
+**PF2, freeze detector (October 20):** the app pings its main thread
+every 100 ms from a queue of its own (`MainThreadWatchdog`); an answer
+later than 250 ms is logged to `Logs/runtime.log` with its length and the
+innermost `MainThreadActivity` label (refresh, activity, inspection result,
+terminal output, map overlays, map agent tokens, save layout/presentation;
+also Instruments signposts); a stall over 2 s samples the app into
+`Logs/stall-<time>.txt` (one per 10 minutes, newest three; Debug builds
+only, where `sample` can read the app). Help says so. Core 307 (5 new),
+Terminal 36, Debug build (exit 0). Hands-on: the user's next long stall
+should leave a log line and, from Play, a sample.
+
 - **PF3 — Hidden terminals stop feeding.** Every opened running terminal
   polls at 10 Hz and feeds SwiftTerm on the main thread, chunk by chunk,
   visible or not (`TerminalPresentation.swift:142-200`); each schedules its

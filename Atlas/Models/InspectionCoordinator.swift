@@ -224,13 +224,15 @@ final class InspectionCoordinator: ObservableObject {
             let page = try await activityLoader.activity(cursor: cursor)
             guard !activityStopped, !Task.isCancelled else { return }
             // An empty page leaves the timeline as it was: publish (and redraw) only changes.
-            var next = activity
-            if try next.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
-            let changed = next != activity
-            if changed { activity = next }
-            if activityError != nil { activityError = nil }
-            adoptArchitectureStatuses(page.architecture)
-            if changed { rebuildActivityTargets() }
+            try MainThreadActivity.run("activity") {
+                var next = activity
+                if try next.apply(page, requestedCursor: cursor) { activityRecoveryGeneration += 1 }
+                let changed = next != activity
+                if changed { activity = next }
+                if activityError != nil { activityError = nil }
+                adoptArchitectureStatuses(page.architecture)
+                if changed { rebuildActivityTargets() }
+            }
         } catch {
             guard !activityStopped, !Task.isCancelled else { return }
             let message = String(error.localizedDescription.prefix(2048))
@@ -559,6 +561,9 @@ final class InspectionCoordinator: ObservableObject {
     }
 
     private func receive(_ key: InspectionKey, result: Result<InspectionReply, any Error>) {
+        MainThreadActivity.run("inspection result") { receiveNow(key, result: result) }
+    }
+    private func receiveNow(_ key: InspectionKey, result: Result<InspectionReply, any Error>) {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial

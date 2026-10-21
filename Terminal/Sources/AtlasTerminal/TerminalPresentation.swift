@@ -182,6 +182,9 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     }
 
     private func feed(_ bytes: Data) {
+        MainThreadActivity.run("terminal output") { feedNow(bytes) }
+    }
+    private func feedNow(_ bytes: Data) {
         feedingOutput = true
         let mouseReporting = terminalView.allowMouseReporting
         // SwiftTerm clears selection at feed/linefeed when this view option is

@@ -65,6 +65,16 @@ Test notes:
   observer variables, and `python3` may be the system 3.9. Run the runtime
   suites with
   `env -u GIT_TRACE2_EVENT -u GIT_TRACE2_ENV_VARS -u GIT_TRACE2_PARENT_SID -u ATLAS_SESSION_ID PATH="/opt/homebrew/bin:$PATH" python3 scripts/<suite>.py`.
+- The app watches its main thread (PF2, `MainThreadWatchdog` in AtlasCore):
+  a ping every 100 ms; an answer later than 250 ms is logged to
+  `Logs/runtime.log` as `Atlas: main thread stalled N s (in <activity>)`,
+  where the activity is the innermost `MainThreadActivity.run("…")` label
+  (refresh, activity, inspection result, terminal output, map overlays, map
+  agent tokens, save layout/presentation). Those labels are also signpost
+  intervals (subsystem `dev.thenoonlight.atlas`, category `MainThread`) in
+  Instruments. A stall over 2 s runs `/usr/bin/sample` on the app into
+  `Logs/stall-<time>.txt` (at most one per 10 minutes, newest three kept);
+  only a debuggable (Debug) build can be sampled, otherwise the log says so.
 - `scripts/measure_load.py` (PF1) drives N stand-in agents (output floods,
   redraw loops, workspace writers, typing) with the app's request pattern
   and reports latencies, CPU and memory; `verify.sh` runs it at 10 agents

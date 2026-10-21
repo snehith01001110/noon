@@ -138,7 +138,7 @@ final class WorkspaceModel: ObservableObject {
     }
     func persistPresentation() {
         guard let presentationStorage, !presentationWritesBlocked else { return }
-        do { try presentationStorage.save(panes.preferences); presentationError = nil }
+        do { try MainThreadActivity.run("save presentation") { try presentationStorage.save(panes.preferences) }; presentationError = nil }
         catch { presentationError = error.localizedDescription }
     }
     func resetLayout() {
@@ -182,8 +182,10 @@ final class WorkspaceModel: ObservableObject {
         pendingSave?.cancel(); pendingSave = nil
         guard let storage, !layoutWritesBlocked else { return }
         do {
-            try storage.save(WorkspaceLayoutPreferences(focus: state.canvasScope,
-                                                       viewports: state.viewportByScope, layout: savedPlacements))
+            try MainThreadActivity.run("save layout") {
+                try storage.save(WorkspaceLayoutPreferences(focus: state.canvasScope,
+                                                           viewports: state.viewportByScope, layout: savedPlacements))
+            }
             layoutError = nil
         } catch { layoutError = error.localizedDescription }
     }

@@ -253,6 +253,17 @@ final class AtlasStore: ObservableObject {
     /// Each connection attempt's number: an attempt that is no longer the latest
     /// (cancelled by a newer one) writes no shared state.
     private var connectionGeneration = 0
+    private var stallWatch: MainThreadWatchdog?
+
+    /// PF2: a main thread that stops answering is logged (with what it was
+    /// doing), and a stall over 2 s is sampled where macOS allows it.
+    private func startStallWatch(dataDirectory: URL) {
+        guard stallWatch == nil else { return }
+        let recorder = StallRecorder(dataDirectory: dataDirectory)
+        let watch = MainThreadWatchdog(report: { recorder.record($0) }, sample: { recorder.sample(during: $0) })
+        watch.start()
+        stallWatch = watch
+    }
 
     private func connect(firstLaunch: Bool, reusing existing: RuntimeClient? = nil) {
         connecting = true
@@ -285,6 +296,7 @@ final class AtlasStore: ObservableObject {
                     workspace.configureLayoutStorage(dataDirectory: directory, legacyPanePreferences: legacyPanes)
                     architectureMap.configure(dataDirectory: directory)
                     configureAgents(dataDirectory: directory)
+                    startStallWatch(dataDirectory: directory)
                     if case .project(let id) = workspace.state.canvasScope, let projectID = UUID(uuidString: id) {
                         selectedProjectID = projectID
                     }
@@ -374,6 +386,10 @@ final class AtlasStore: ObservableObject {
         let activityRecovery = inspections.activityRecoveryToken
         let serial = acknowledgements.beginRefresh()
         let snapshot = try await client.snapshot()
+        try MainThreadActivity.run("refresh") { try apply(snapshot, serial: serial, activityRecovery: activityRecovery, client: client) }
+    }
+
+    private func apply(_ snapshot: RuntimeSnapshot, serial: Int, activityRecovery: UInt64?, client: RuntimeClient) throws {
         let sessions = acknowledgements.apply(snapshot.sessions, serial: serial)
         // A Claude submission whose session now exists has landed; forget its IDs.
         let started = Set(snapshot.sessions.map(\.id))

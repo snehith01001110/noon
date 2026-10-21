@@ -340,8 +340,8 @@ struct WorkspaceCanvasView: View {
         GeometryReader { geometry in
             let _ = liveTick
             let blocks = self.blocks
-            let overlays = self.overlays(blocks)
-            let agents = self.agentTokens(blocks, overlays)
+            let overlays = MainThreadActivity.run("map overlays") { self.overlays(blocks) }
+            let agents = MainThreadActivity.run("map agent tokens") { self.agentTokens(blocks, overlays) }
             // A camera move is laid out once, for its end (`layout`); each frame only
             // transforms that layer and redraws the connections.
             let camera = self.activeCamera, layout = self.layoutViewport

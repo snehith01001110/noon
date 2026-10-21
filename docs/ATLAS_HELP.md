@@ -234,7 +234,10 @@ Tell the person who gave you Atlas. Include:
 - Atlas's log: Help → Reveal Logs shows `runtime.log` in Finder
   (`runtime.log.1` is the one before it). It records when tasks start, end
   and fail and what went wrong, but never your instructions or the
-  terminals' output;
+  terminals' output. If Atlas's window stops responding for more than a
+  quarter of a second, the log says for how long and what Atlas was doing;
+  a pause over 2 seconds may also leave a `stall-…txt` file beside it
+  (at most three are kept), which helps find the cause;
 - if Atlas quit unexpectedly, its crash report: in Finder choose Go → Go to
   Folder, enter `~/Library/Logs/DiagnosticReports`, and attach the newest
   file whose name starts with `Atlas` or `atlas-runtime`.
