@@ -407,8 +407,9 @@ later than 250 ms is logged to `Logs/runtime.log` with its length and the
 innermost `MainThreadActivity` label (refresh, activity, inspection result,
 terminal output, map overlays, map agent tokens, save layout/presentation;
 also Instruments signposts); a stall over 2 s samples the app into
-`Logs/stall-<time>.txt` (one per 10 minutes, newest three; Debug builds
-only, where `sample` can read the app). Help says so. Core 307 (5 new),
+`Logs/stall-<time>.txt` (one per 10 minutes, newest three, when macOS
+allows it). Stalls under 1 s are summed into one line per 10 s; a stall
+passing 2 s is logged at once as ongoing. Help says so. Core 307 (5 new),
 Terminal 36, Debug build (exit 0). Hands-on: the user's next long stall
 should leave a log line and, from Play, a sample.
 

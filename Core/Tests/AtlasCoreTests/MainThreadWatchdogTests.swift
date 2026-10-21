@@ -55,7 +55,11 @@ private func watchdog(answering delay: @escaping @Sendable () -> TimeInterval, r
     dog.stop()
     let (stalls, samples) = reports.all
     #expect(samples == ["canvas overlays"])
-    #expect(stalls.count == 1 && stalls[0].seconds >= 0.69)
+    // Reported as it passes `sampleAfter` (a freeze that never ends still
+    // leaves a line), then with its full length once the main thread answers.
+    #expect(stalls.count == 2, "\(stalls)")
+    #expect(stalls.first.map { $0.ongoing && $0.seconds >= 0.4 && $0.activity == "canvas overlays" } == true)
+    #expect(stalls.last.map { !$0.ongoing && $0.seconds >= 0.69 } == true)
 }
 
 @Test func labelledWorkNamesTheInnermostActivityAndRestoresTheOuter() {
@@ -68,6 +72,31 @@ private func watchdog(answering delay: @escaping @Sendable () -> TimeInterval, r
         #expect(MainThreadActivity.name == "refresh")
     }
     #expect(MainThreadActivity.name == nil)
+}
+
+private func logText(_ recorder: StallRecorder) -> String {
+    recorder.drain()
+    return (try? String(contentsOf: recorder.directory.appendingPathComponent("runtime.log"), encoding: .utf8)) ?? ""
+}
+
+@Test func shortStallsShareOneLineAndLongOnesAreWrittenAtOnce() throws {
+    let data = atlasFixtureDirectory.appendingPathComponent("stalls-" + UUID().uuidString, isDirectory: true)
+    try FileManager.default.createDirectory(at: data, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: data) }
+    let recorder = StallRecorder(dataDirectory: data, summaryInterval: 1)
+    recorder.record(.init(seconds: 0.3, activity: "refresh"))
+    recorder.record(.init(seconds: 0.6, activity: "map overlays"))
+    recorder.record(.init(seconds: 0.4, activity: "refresh"))
+    recorder.record(.init(seconds: 2.5, activity: "terminal output", ongoing: true))
+    recorder.record(.init(seconds: 1.5, activity: "save layout"))
+    var text = logText(recorder)
+    #expect(text.contains("Atlas: main thread not answering for 2.50 s so far (in terminal output)"))
+    #expect(text.contains("Atlas: main thread stalled 1.50 s (in save layout)"))
+    #expect(!text.contains("0.30"), "short stalls wait for their summary")
+    Thread.sleep(forTimeInterval: 1.3)
+    text = logText(recorder)
+    #expect(text.contains("Atlas: main thread stalled 3 times under 1 s in 1 s, longest 0.60 s (in map overlays)"))
+    #expect(text.components(separatedBy: "\n").filter { $0.contains("Atlas: main thread") }.count == 3)
 }
 
 @Test func stallsGoToTheLogAndOnlyThreeSamplesStay() throws {

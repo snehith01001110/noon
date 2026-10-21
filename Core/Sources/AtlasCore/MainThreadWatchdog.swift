@@ -29,18 +29,22 @@ public enum MainThreadActivity {
 }
 
 /// Notices when the main thread stops answering (PF2). It is pinged every
-/// `interval` from a queue of its own; an answer later than `threshold` is a
-/// stall, reported with its length and what the main thread was doing when
-/// it crossed the threshold. A stall still going after `sampleAfter` asks for
-/// one sample of the app while it is stuck.
+/// `interval` from a queue of its own; the main thread stamps its answer, so
+/// a busy watchdog queue never counts, and the clock stops while the Mac
+/// sleeps. An answer later than `threshold` is a stall, reported with its
+/// length and what the main thread was doing when it crossed the threshold.
+/// A stall still going after `sampleAfter` is reported at once as ongoing
+/// (a freeze that never ends still leaves a line) and asks for one sample.
 public final class MainThreadWatchdog: @unchecked Sendable {
     public struct Stall: Sendable, Equatable {
         public let seconds: Double
         public let activity: String?
+        /// Still not answering (reported at `sampleAfter`).
+        public var ongoing = false
     }
 
-    private let queue = DispatchQueue(label: "dev.thenoonlight.atlas.watchdog", qos: .utility)
-    private let clock = ContinuousClock()
+    private let queue = DispatchQueue(label: "dev.thenoonlight.atlas.watchdog", qos: .userInitiated)
+    private let clock = SuspendingClock()
     private let threshold: Duration, sampleAfter: Duration, interval: Duration
     private let ping: @Sendable (@escaping @Sendable () -> Void) -> Void
     private let activityName: @Sendable () -> String?
@@ -48,7 +52,7 @@ public final class MainThreadWatchdog: @unchecked Sendable {
     private let sample: (@Sendable (String?) -> Void)?
     // Touched only on `queue`.
     private var timer: DispatchSourceTimer?
-    private var sent: ContinuousClock.Instant?
+    private var sent: SuspendingClock.Instant?
     private var activity: String?
     private var sampled = false
 
@@ -81,31 +85,39 @@ public final class MainThreadWatchdog: @unchecked Sendable {
         let now = clock.now
         guard let sent else {
             sent = now; activity = nil; sampled = false
-            ping { [weak self] in self?.queue.async { self?.answered(sentAt: now) } }
+            let clock = clock
+            ping { [weak self] in
+                let answeredAt = clock.now  // on the main thread
+                self?.queue.async { self?.answered(sentAt: now, at: answeredAt) }
+            }
             return
         }
         let waited = sent.duration(to: now)
         if waited >= threshold, activity == nil { activity = activityName() }
         if waited >= sampleAfter, !sampled {
             sampled = true
-            sample?(activity ?? activityName())
+            let name = activity ?? activityName()
+            report(Stall(seconds: Self.seconds(waited), activity: name, ongoing: true))
+            sample?(name)
         }
     }
 
-    private func answered(sentAt: ContinuousClock.Instant) {
+    private func answered(sentAt: SuspendingClock.Instant, at answeredAt: SuspendingClock.Instant) {
         guard sent == sentAt else { return }
         sent = nil
-        let waited = sentAt.duration(to: clock.now)
+        let waited = sentAt.duration(to: answeredAt)
         guard waited >= threshold else { return }
-        let seconds = Double(waited.components.seconds) + Double(waited.components.attoseconds) / 1e18
-        report(Stall(seconds: seconds, activity: activity ?? activityName()))
+        report(Stall(seconds: Self.seconds(waited), activity: activity ?? activityName()))
+    }
+
+    private static func seconds(_ duration: Duration) -> Double {
+        Double(duration.components.seconds) + Double(duration.components.attoseconds) / 1e18
     }
 }
 
 /// Writes stalls into the app's log (`Logs/runtime.log`, the file Help → Reveal
 /// Logs shows) and keeps a few samples of long ones beside it (PF2). Samples
-/// come from `/usr/bin/sample`, which can read Atlas only in a debuggable
-/// (Debug) build; elsewhere the log line says none was taken.
+/// come from `/usr/bin/sample`; when macOS refuses one, the log says so.
 public final class StallRecorder: @unchecked Sendable {
     public static let sampleLimit = 3
     public static let sampleSpacing: TimeInterval = 600
@@ -114,21 +126,49 @@ public final class StallRecorder: @unchecked Sendable {
     private let queue = DispatchQueue(label: "dev.thenoonlight.atlas.stalls", qos: .utility)
     private let processID: Int32
     private let sampler: URL
+    private let summaryInterval: TimeInterval
     private var lastSample: Date?
+    // Stalls under a second, written as one line per `summaryInterval` so
+    // frequent short ones never push the task history out of the log.
+    private var shortCount = 0
+    private var shortLongest: MainThreadWatchdog.Stall?
+    private var summaryScheduled = false
 
     public init(dataDirectory: URL, processID: Int32 = ProcessInfo.processInfo.processIdentifier,
-                sampler: URL = URL(fileURLWithPath: "/usr/bin/sample")) {
+                sampler: URL = URL(fileURLWithPath: "/usr/bin/sample"), summaryInterval: TimeInterval = 10) {
         log = RuntimeLogFile(dataDirectory: dataDirectory)
         self.processID = processID
         self.sampler = sampler
+        self.summaryInterval = summaryInterval
     }
 
     public var directory: URL { log.directory }
 
     public func record(_ stall: MainThreadWatchdog.Stall) {
-        let text = String(format: "main thread stalled %.2f s", stall.seconds)
-            + (stall.activity.map { " (in \($0))" } ?? "")
-        queue.async { [self] in log.note(text) }
+        queue.async { [self] in
+            let place = stall.activity.map { " (in \($0))" } ?? ""
+            if stall.ongoing {
+                log.note(String(format: "main thread not answering for %.2f s so far", stall.seconds) + place)
+            } else if stall.seconds >= 1 {
+                log.note(String(format: "main thread stalled %.2f s", stall.seconds) + place)
+            } else {
+                shortCount += 1
+                if stall.seconds > (shortLongest?.seconds ?? 0) { shortLongest = stall }
+                guard !summaryScheduled else { return }
+                summaryScheduled = true
+                queue.asyncAfter(deadline: .now() + summaryInterval) { [self] in writeSummary() }
+            }
+        }
+    }
+
+    private func writeSummary() {
+        summaryScheduled = false
+        guard shortCount > 0, let longest = shortLongest else { return }
+        let place = longest.activity.map { " (in \($0))" } ?? ""
+        log.note(shortCount == 1
+            ? String(format: "main thread stalled %.2f s", longest.seconds) + place
+            : String(format: "main thread stalled %d times under 1 s in %.0f s, longest %.2f s", shortCount, summaryInterval, longest.seconds) + place)
+        shortCount = 0; shortLongest = nil
     }
 
     /// Samples the app for 3 s into `Logs/stall-<time>.txt`, at most once every
@@ -151,12 +191,15 @@ public final class StallRecorder: @unchecked Sendable {
             process.terminationHandler = { [self] finished in
                 let saved = finished.terminationStatus == 0 && FileManager.default.fileExists(atPath: file.path)
                 queue.async { [self] in
-                    log.note(saved ? "sampled the stall\(activity.map { " (in \($0))" } ?? "") into \(file.lastPathComponent)"
-                                   : "couldn't sample the stall (sample exited \(finished.terminationStatus))")
+                    let place = activity.map { " (in \($0))" } ?? ""
+                    log.note(saved ? "sampled the stall\(place) into \(file.lastPathComponent)"
+                                   : "couldn't sample the stall\(place) (sample exited \(finished.terminationStatus))")
                     prune()
                 }
             }
-            do { try process.run() } catch { log.note("couldn't sample the stall: \(error.localizedDescription)") }
+            do { try process.run() } catch {
+                log.note("couldn't sample the stall\(activity.map { " (in \($0))" } ?? ""): \(error.localizedDescription)")
+            }
         }
     }
 
