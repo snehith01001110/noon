@@ -1037,7 +1037,7 @@ final class AtlasStore: ObservableObject {
             workspace.persistLayout()
             workspace.persistPresentation()
         }
-        workspace.flushSaves()
+        workspace.closeSaves()
         shuttingDown = true; runtimeReady = false; polling?.cancel()
         inspections.shutdown()
         workspaceRecovery.disconnect()

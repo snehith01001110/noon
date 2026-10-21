@@ -153,13 +153,19 @@ final class WorkspaceModel: ObservableObject {
         guard preferences != savedPresentation else { return }
         savedPresentation = preferences
         if presentationError != nil { presentationError = nil }
-        saves.enqueue("presentation", { try presentationStorage.save(preferences) }, onError: { error in
+        saves.enqueue("presentation", { try presentationStorage.save(preferences) }, onError: { [weak self] error in
             let message = error.localizedDescription
             Task { @MainActor [weak self] in self?.savedPresentation = nil; self?.presentationError = message }
         })
     }
-    /// Waits for pending saves (quitting, and before Remove All Atlas Data deletes them).
-    func flushSaves() { saves.flush() }
+    /// The last saves: the debounced viewport save is dropped, later changes aren't
+    /// saved, and the ones already handed off finish (quitting; Remove All Atlas
+    /// Data deletes the folder next, so no save may start after this).
+    func closeSaves() {
+        pendingSave?.cancel(); pendingSave = nil
+        layoutWritesBlocked = true; presentationWritesBlocked = true
+        saves.close()
+    }
     func resetLayout() {
         pendingSave?.cancel(); pendingSave = nil
         panes = WorkspacePaneState()
@@ -204,7 +210,7 @@ final class WorkspaceModel: ObservableObject {
         guard preferences != savedLayout else { return }
         savedLayout = preferences
         if layoutError != nil { layoutError = nil }
-        saves.enqueue("layout", { try storage.save(preferences) }, onError: { error in
+        saves.enqueue("layout", { try storage.save(preferences) }, onError: { [weak self] error in
             let message = error.localizedDescription
             Task { @MainActor [weak self] in self?.savedLayout = nil; self?.layoutError = message }
         })

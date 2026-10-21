@@ -43,6 +43,7 @@ public final class CoalescingWriter: @unchecked Sendable {
     private let queue: DispatchQueue
     private let lock = NSLock()
     private var pending: [String: Save] = [:]
+    private var closed = false
 
     public init(label: String = "dev.thenoonlight.atlas.preferences") {
         queue = DispatchQueue(label: label, qos: .utility)
@@ -51,6 +52,7 @@ public final class CoalescingWriter: @unchecked Sendable {
     public func enqueue(_ key: String, _ work: @escaping @Sendable () throws -> Void,
                         onError: @escaping @Sendable (any Error) -> Void = { _ in }) {
         let scheduled = lock.withLock {
+            guard !closed else { return true }
             let scheduled = pending[key] != nil
             pending[key] = Save(work: work, onError: onError)
             return scheduled
@@ -62,6 +64,13 @@ public final class CoalescingWriter: @unchecked Sendable {
         }
     }
 
-    /// Waits until every enqueued save has run (quitting, erasing).
+    /// Waits until every enqueued save has run.
     public func flush() { queue.sync {} }
+
+    /// Refuses later saves, then waits for the ones already enqueued: after this no
+    /// save can start (quitting; Remove All Atlas Data deletes the folder next).
+    public func close() {
+        lock.withLock { closed = true }
+        flush()
+    }
 }

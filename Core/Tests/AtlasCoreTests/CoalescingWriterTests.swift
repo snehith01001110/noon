@@ -33,3 +33,14 @@ private final class Log: @unchecked Sendable {
     writer.flush()
     #expect(log.all == ["failed: true"])
 }
+
+@Test func noSaveRunsAfterTheWriterCloses() {
+    let writer = CoalescingWriter(label: "test")
+    let log = Log()
+    writer.enqueue("a") { Thread.sleep(forTimeInterval: 0.05); log.add("before") }
+    writer.close()
+    #expect(log.all == ["before"], "close waits for saves already handed off")
+    writer.enqueue("a") { log.add("after") }
+    writer.flush()
+    #expect(log.all == ["before"], "and refuses later ones")
+}

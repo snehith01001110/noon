@@ -460,8 +460,10 @@ disk busy, and the sidebar's tab picker set its tab (and saved) during
 redraws even when unchanged. Now an unchanged tab publishes nothing,
 unchanged settings aren't written, and saves run on a background queue
 (`CoalescingWriter`: per file in order, only the newest pending one),
-flushed when Atlas quits and before Remove All Atlas Data. Core 311 (2
-new), Debug build (exit 0).
+closed when Atlas shuts down (no save starts after it, so Remove All Atlas
+Data never races one). Core 312 (3 new), Debug build (exit 0). Review: one
+major (a save accepted after the shutdown flush could land in the folder
+being deleted) repaired.
 
 - **PF7 — Smaller per-tick work.** `rebuildAttributions`/`trimCaches` after
   every inspection result and every refresh (`InspectionCoordinator.swift`),
