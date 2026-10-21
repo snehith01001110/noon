@@ -623,13 +623,19 @@ final class InspectionCoordinator: ObservableObject {
                 try publishPage(json.decode(GraphFilesPage.self), key: key, cost: cost)
             case .architecture(let id):
                 let read = try ArchitectureRead(json)
-                var state = architecture[id] ?? ArchitectureProjectState()
+                let previous = architecture[id]
+                var state = previous ?? ArchitectureProjectState()
                 state.read = read; state.error = nil
                 if let header = read.preferred,
                    let publication = architectureSnapshots.publication(projectID: id, publicationID: header.publicationID) {
                     state.publication = publication
                 }
-                architecture[id] = state
+                // A read that found nothing new publishes nothing: each write redraws
+                // the whole window (PF4). Publications compare by their ID.
+                if previous == nil || previous?.read != read || previous?.error != nil
+                    || previous?.publication?.publicationID != state.publication?.publicationID {
+                    architecture[id] = state
+                }
             }
         } catch {
             if case .changes(let id) = key { finalRefreshIDs.remove(id) }

@@ -36,7 +36,7 @@ final class ArchitectureMapController: ObservableObject {
     @Published private(set) var navigation: [String: ArchitectureMapNavigation] = [:]
     /// The latest laid-out scene per project. A failed or pending layout keeps the
     /// previous one on screen.
-    @Published private(set) var laidOut: [String: ArchitectureLaidOutScene] = [:]
+    @Published private(set) var laidOut: [String: ArchitectureLaidOutScene] = [:] { didSet { overlayCache.removeAll() } }
     @Published private(set) var layoutErrors: [String: String] = [:]
     /// The current view's connections of each kind (SM20), whatever the lens shows.
     @Published private(set) var connectionCounts: [String: ArchitectureConnectionCounts] = [:]
@@ -44,9 +44,9 @@ final class ArchitectureMapController: ObservableObject {
     /// actor, and each row's entity (for selection).
     @Published private(set) var outlineRows: [String: [ArchitectureOutlineRow]] = [:]
     private(set) var outlineTargets: [String: [String: String]] = [:]
-    private(set) var projections: [String: ArchitectureProjection] = [:]
+    private(set) var projections: [String: ArchitectureProjection] = [:] { didSet { overlayCache.removeAll() } }
     /// Path → owner per project, for the agent overlay (SM09).
-    private(set) var ownership: [String: ArchitectureOwnershipIndex] = [:]
+    private(set) var ownership: [String: ArchitectureOwnershipIndex] = [:] { didSet { overlayCache.removeAll() } }
     private var publicationIDs: [String: String] = [:]
     private var tasks: [String: Task<Void, Never>] = [:]
     private var tokens: [String: Int] = [:]
@@ -252,8 +252,17 @@ final class ArchitectureMapController: ObservableObject {
     /// the drawn systems that own them, and each session's anchor (SM09).
     func overlay(projectID: String, sessions: [ArchitectureOverlaySession], now: Int64) -> ArchitectureOverlay? {
         guard let laidOut = laidOut[projectID], let projection = projections[projectID], let ownership = ownership[projectID] else { return nil }
-        return ArchitectureOverlay.build(laidOut, projection: projection, ownership: ownership, sessions: sessions, now: now)
+        // The canvas asks on every redraw, several times a second with busy agents;
+        // the overlay changes only with the sessions' files or a touch's liveness (PF4).
+        if let cached = overlayCache[projectID], cached.span.contains(now), cached.sessions == sessions { return cached.overlay }
+        let overlay = ArchitectureOverlay.build(laidOut, projection: projection, ownership: ownership, sessions: sessions, now: now)
+        overlayCache[projectID] = (sessions, ArchitectureOverlay.validity(sessions: sessions, now: now), overlay)
+        return overlay
     }
+    /// The last overlay per project, its inputs and the span of `now` it holds for.
+    /// Not published: filling it during a redraw must not start another. Cleared
+    /// whenever a project's scene, projection or ownership changes.
+    private var overlayCache: [String: (sessions: [ArchitectureOverlaySession], span: Range<Int64>, overlay: ArchitectureOverlay)] = [:]
 
     /// Find across projects, in project order.
     func find(_ query: String, order: [String], limit: Int = 200) -> [(projectID: String, result: ArchitectureFindResult)] {

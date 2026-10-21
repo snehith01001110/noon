@@ -322,3 +322,25 @@ private func fixture(_ name: String) throws -> ArchitecturePublication {
         try event(2, 1_000 + ArchitectureOverlaySession.hookEchoWindow + 1, "workspace_watch", "edit", "a.swift")], of: task)
     #expect(later.touches.count == 2 && later.edited.count == 2)
 }
+
+@Test func anOverlayStaysTheSameForItsWholeValiditySpan() throws {
+    let p = try atlasPublication()
+    let projection = ArchitectureProjection(p), ownership = ArchitectureOwnershipIndex(p)
+    let overview = try laidOut(projection, ArchitectureSceneRequest())
+    let file = raw("Core/Sources/AtlasCore/ArchitectureMap.swift")
+    let sessions = [
+        ArchitectureOverlaySession(sessionID: "s1", touches: [ArchitectureTouch(path: file, seq: 1, at: 10_000, kind: .edit)]),
+        ArchitectureOverlaySession(sessionID: "s2", touches: [ArchitectureTouch(path: raw("Runtime/src/server.rs"), seq: 2, at: 12_000, kind: .read)]),
+    ]
+    let now: Int64 = 14_000
+    let span = ArchitectureOverlay.validity(sessions: sessions, now: now)
+    // s1's touch stops being live at 15,000, s2's at 17,000; s2 became live at 7,000.
+    #expect(span == 7_000..<15_000)
+    let built = ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions, now: now)
+    for t in [span.lowerBound, 9_999, 14_999] {
+        #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions, now: t) == built, "\(t)")
+    }
+    #expect(ArchitectureOverlay.build(overview, projection: projection, ownership: ownership, sessions: sessions, now: span.upperBound) != built,
+            "s1's touch expires at the span's end")
+    #expect(ArchitectureOverlay.validity(sessions: [ArchitectureOverlaySession(sessionID: "idle")], now: now) == Int64.min..<Int64.max)
+}

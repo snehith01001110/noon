@@ -416,22 +416,30 @@ no line; short stalls could flood the log) repaired in `14aa578`,
 confirmed. Hands-on: the user's next long stall
 should leave a log line and, from Play, a sample.
 
-- **PF3 — Hidden terminals stop feeding.** Every opened running terminal
-  polls at 10 Hz and feeds SwiftTerm on the main thread, chunk by chunk,
-  visible or not (`TerminalPresentation.swift:142-200`); each schedules its
-  own 60 fps display update. Result: hidden terminals pause and catch up
-  in one batch when shown. Check: Terminal tests with 10 sessions count
-  feeds while hidden.
-- **PF4 — One change re-renders one thing.** `AtlasStore` forwards every
-  sub-model's `objectWillChange` (`AtlasStore.swift:198-202`), so any
-  activity page, inspection result or architecture read re-renders the
-  whole window, and the map rebuilds its overlay, tokens and badges from
-  scratch per render (`WorkspaceCanvasView.swift:78-211`,
-  `ArchitectureOverlay.swift:217-302`); `architecture[id]` is written even
-  when unchanged (`InspectionCoordinator.swift:627`). Result: memoized
-  overlay keyed by its inputs, unchanged writes skipped, narrower
-  observation. Check: a Core benchmark of the overlay at 20 agents × 1,000
-  files, and a count of renders per activity page.
+**PF3, hidden terminals (October 20): measured, not changed.** Hidden
+terminals must keep reading output: their emulator answers the agent's
+terminal queries (`send` replies while detached), so pausing would stall a
+hidden agent and later type stale replies into it. Measured off-screen
+(`build/PF3/probe-hidden-cost.swift` in `atlas-rg6`): parsing costs about
+31 ms per MB on the main thread, batching a page into one feed changes
+nothing (0.355 vs 0.354 s for 10 MB), and a detached view's display work is
+about 4 ms per 10 MB. Realistic agents (tens of KB/s each) cost about 3% of
+the main thread at 10; only output floods (a verbose build) are expensive,
+which is inherent while hidden agents stay answerable.
+
+**PF4, the map's overlay once per change (October 20):** the overlay (agent
+badges, tokens' homes) was rebuilt on every canvas render: in Debug (Play)
+5 ms for 10 agents × 100 changed files, 47 ms for 10 × 1,000, 89 ms for
+20 × 1,000 (Release 1, 9, 18 ms), several times a second with busy agents.
+Now `ArchitectureMapController.overlay` reuses a project's overlay while
+its scene and the sessions' files are unchanged and `now` stays inside
+`ArchitectureOverlay.validity` (until the next touch's live window ends);
+the inputs compare in 0.4 ms (Debug). Changed paths are decoded once per
+Changes result (`SessionReviewSnapshot.changedPaths`; decoding 20 × 1,000
+IDs per render was 26 ms in Debug), and an architecture read that found
+nothing new no longer redraws the window. Probe: `build/PF4/`. Core 309,
+Debug build (exit 0).
+
 - **PF5 — Terminal accessibility text cached.** `AccessibleTerminalView`
   rebuilds the whole screen's text on every accessibility call while
   SwiftTerm posts value-changed notifications per display update: with any

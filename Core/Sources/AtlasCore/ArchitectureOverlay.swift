@@ -212,6 +212,24 @@ public struct ArchitectureOverlay: Equatable, Sendable {
     /// Where each session with any touch last worked.
     public let presence: [String: ArchitecturePresence]
 
+    /// The span of `now` (Unix ms, end exclusive) over which `build` gives the same
+    /// overlay for these sessions: until the next touch stops (or starts) being live
+    /// (`ArchitectureTouch.isLive`). A canvas redraws many times a second; within this
+    /// span it can reuse the overlay instead of building it again (PF4).
+    public static func validity(sessions: [ArchitectureOverlaySession], now: Int64) -> Range<Int64> {
+        var from = Int64.min, until = Int64.max
+        for session in sessions {
+            for touch in session.touches {
+                // Live while at - window <= now < at + window: it changes as `now`
+                // reaches either boundary.
+                for boundary in [touch.at - ArchitectureTouch.liveWindow, touch.at + ArchitectureTouch.liveWindow] {
+                    if boundary > now { until = min(until, boundary) } else { from = max(from, boundary) }
+                }
+            }
+        }
+        return from..<until
+    }
+
     /// Attributes each file to its drawn home (`ArchitectureDrawnHomes`); files with
     /// none count on the project. `now` (Unix ms) decides which touches are live.
     public static func build(_ laidOut: ArchitectureLaidOutScene, projection: ArchitectureProjection,

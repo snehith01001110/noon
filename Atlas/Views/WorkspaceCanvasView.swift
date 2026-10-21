@@ -83,7 +83,7 @@ struct WorkspaceCanvasView: View {
             let (read, edited, observed) = ArchitectureOverlaySession.observedFiles(observations[session.id] ?? [], of: session)
             var touches = observed
             if let change = store.agentChangeTouches[session.id] { touches.append(change) }
-            let changed = store.sessionReviews.snapshot(sessionID: session.id).changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
+            let changed = store.sessionReviews.snapshot(sessionID: session.id).changedPaths
             let keys = session.requestedScope?.areas.compactMap { ArchitectureOverlaySession.areaKey($0.id, projectID: projectID) } ?? []
             let systems = session.requestedContext?.systems.map(\.id) ?? []
             return ArchitectureOverlaySession(sessionID: session.id, changedFiles: changed, readFiles: read, editedFiles: edited,
