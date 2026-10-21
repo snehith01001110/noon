@@ -285,6 +285,8 @@ public final class TerminalPresentation: NSObject, @preconcurrency TerminalViewD
     }
 
     public func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+        // Reflow can change the text at the same top row and size (A → B → A).
+        (terminalView as? AccessibleTerminalView)?.contentChanged()
         guard !disposed, state == .running, host?.isVisibleHost == true, newCols > 0, newRows > 0 else { return }
         pendingSize = Size(columns: min(500, newCols), rows: min(500, newRows))
         guard resizeTask == nil else { return }

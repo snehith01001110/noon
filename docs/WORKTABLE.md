@@ -450,7 +450,8 @@ size, scroll position and the alternate screen. A strong candidate for the
 October 18 freeze while typing (any accessibility client attached:
 VoiceOver, text tools, window managers, "work with apps" helpers), not
 proven; PF2 would log it. Terminal 37 (1 new), Debug build (exit 0); probe
-in `build/PF5/`.
+in `build/PF5/`. Review PASS; its note (a resize and back without output)
+fixed: resizing bumps the generation too.
 
 - **PF6 — No fsync on the main thread.** Preference writes
   (`WorkspacePreferenceFile.write`, fsync) run on main from the tab picker
