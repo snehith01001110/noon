@@ -123,6 +123,16 @@ class RuntimeTests(unittest.TestCase):
                 return state
             time.sleep(.04)
         self.fail(f'timed out: {state}')
+    def wait_all_started(self, sessions, seconds):
+        """Waits for tasks started together: turns for the project's workspace
+        lock aren't served in order, so the group is waited for as one (PF1)."""
+        deadline = time.monotonic() + seconds
+        while time.monotonic() < deadline:
+            states = [self.state(s['id']) for s in sessions]
+            if all(s['state'] in ('running', 'failed') for s in states):
+                break
+            time.sleep(.25)
+        self.assertEqual([s['state'] for s in states], ['running'] * len(sessions), [s.get('error') for s in states])
     def output(self, identity):
         chunks=[]; after=0
         while True:
@@ -443,9 +453,7 @@ class RuntimeTests(unittest.TestCase):
         self.git('add', '.gitattributes', 'slow.txt')
         self.git('commit', '-qm', 'slow checkout')
         started = [self.launch('sleep 30')[0] for _ in range(8)]
-        for session in started:
-            state = self.wait_state(session['id'], {'running', 'failed'})
-            self.assertEqual(state['state'], 'running', state)
+        self.wait_all_started(started, 45)
         for session in started:
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
@@ -461,22 +469,14 @@ class RuntimeTests(unittest.TestCase):
         self.git('add', '.gitattributes', 'slow.txt')
         self.git('commit', '-qm', 'slow checkout')
         started = [self.launch('sleep 60')[0] for _ in range(2)]
-        deadline = time.monotonic() + 80
-        while time.monotonic() < deadline:
-            states = [self.state(s['id']) for s in started]
-            if all(s['state'] in ('running', 'failed') for s in states):
-                break
-            time.sleep(.5)
-        self.assertEqual([s['state'] for s in states], ['running', 'running'], [s.get('error') for s in states])
+        self.wait_all_started(started, 80)
         for session in started:
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
             self.wait_state(session['id'], {'exited', 'stopped'})
     def test_twenty_tasks_run_at_once_and_the_next_is_refused_plainly(self):
         started = [self.launch('sleep 60')[0] for _ in range(20)]
-        for session in started:
-            state = self.wait_state(session['id'], {'running', 'failed'})
-            self.assertEqual(state['state'], 'running', state)
+        self.wait_all_started(started, 45)
         message = self.client.call('session.start', dict(id=str(uuid.uuid4()), project_id=self.project, title='One too many', provider='Shell', program='/bin/sh', args=['-c', 'true']), error=True)
         self.assertEqual(message, 'Atlas runs at most 20 tasks at once. Stop or finish a task, then start this one.')
         for session in started:
