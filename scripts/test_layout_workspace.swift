@@ -43,6 +43,7 @@ private func graph(_ project: String, areas: [String], revision: String = "first
         model.updateGraph(try graph("p", areas: ["a"]))
         model.updateGraph(try graph("q", areas: []))
         model.focus(.allProjects); model.focus(.project("q"))
+        model.flushSaves()
         try check(try storage.load().layout == saved, "graph arrival or a save changed retired placements")
         print("PASS focus restoration; retired placements stay on disk unchanged")
         let oldRevision = model.focusRevision
