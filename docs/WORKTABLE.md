@@ -135,8 +135,10 @@ workspaces and output kept and a new task runs; embedded checks pass.
 On the way: RC4's regression failed in Core's live tests (a real race:
 a requested shutdown could be logged as "Runtime disconnected", fixed in
 `575e000`; and `inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory`
-failed twice with its cause unfound, passing in RC5 and RC6; it now
-prints the task services' log if it fails); RC5's stopped at the
+failed twice: its test proxy closed the runtime's input right after
+`shutdown`, which a busy runtime drops unanswered; the proxy now waits for
+the reply as the app does, `422eb8b`, test only, review PASS,
+`build/FlakyRestart/`); RC5's stopped at the
 workspace fixture, which read files before PF6's background saves
 finished (fixed in `ddb1836`, `8d836ca`). No separate release review.
 
@@ -335,16 +337,10 @@ Hands-on check from the Finder with the user's own profile pending.
 
 ## Next
 
-Priority follow-up to the reported hang: the first watch (October 19,
-00:16) captured nothing. It was re-armed for Atlas PID 6392 on October 19
-at 20:38 for at most 3 hours (`watch-long.log`; it runs under the agent
-session that started it, so it also ends with that session). Inspect
-`watch-long.log` and any `live-hang-*.sample.txt` first. Certainty is
-blocked on a stack during the freeze or a deterministic reproduction; the
-retained data replay did not reproduce it. If no capture exists and the
-watcher expired, re-arm it for the exact current Atlas PID with matching
-symbols. Do not call the SwiftUI warnings the cause or mark the hang fixed
-without causal evidence.
+The October 18 hang watcher expired (October 21) without a capture; the
+app's own freeze detector (PF2) replaces it: a long stall leaves a line in
+`Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
+without that evidence.
 
 1. **Developer ID build of RC6's source (`8d836ca`)** by the user, or with
    their explicit permission for the agent: the Release command in
@@ -566,6 +562,11 @@ Not release blockers unless the user says otherwise.
 - **Codex background subagents** don't keep a task Working: its Stop event
   lists no background work. Using SubagentStart/SubagentStop changes Atlas's
   hook definitions (one more trust prompt) and needs checks of real payloads.
+- **Runtime input closing:** requests still queued when the runtime's input
+  closes are dropped unanswered, including a `shutdown` sent just before
+  (the control loop checks the closed flag before each message). The app
+  always waits for its shutdown reply, so only scripts that close input early
+  see it (`422eb8b` fixed the one test that did).
 - **Output batching:** a runtime killed outright can lose up to 40 ms of a
   task's output.
 - **Resume:** a supervisor that fails after starting marks the task `failed`,
