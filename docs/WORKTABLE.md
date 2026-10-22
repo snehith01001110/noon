@@ -143,6 +143,19 @@ workspace fixture, which read files before PF6's background saves
 finished (fixed in `ddb1836`, `8d836ca`). No separate release review.
 
 
+**LF2, Workspace Cleanup with Git LFS (October 21; `9879ca8`):** a
+workspace in a Git LFS repository could never be freed (any filter
+attribute refused it). Now only filters other than `lfs` are refused; an
+LFS file must match its index blob, or hold exactly its pointer's content
+(size and SHA-256, never running Git LFS) with an identical copy in the
+repository's `lfs/objects`; else `workspace_dirty`, `lfs_content_missing`
+or `lfs_checking` (hashing stops 5 s before the deadline and continues next
+check). The app explains both new reasons. Rust 394 + 1, clippy, cleanup
+preview 30, commit 9, full 15, deletion boundary 4, runtime 67, git
+activity 21, integration 41, Core 313, Debug build (exit 0); review PASS
+(`build/LF2/` in `atlas-rg6`). Hands-on check with real Git LFS pending
+(checklist "Cleanup with Git LFS").
+
 **Sprint AM, agents on the map for any repository (October 16): done.**
 Every file now has a drawn home on the whole-repository overview, and any
 agent that writes a file moves its token and looks busy, whatever the
@@ -356,10 +369,12 @@ without that evidence.
 4. **Publish (R6)** only on an explicit instruction from the user.
 
 The October 18 release gaps and the performance pass are closed, and RC6 is built. Independent
-work while waiting: the follow-ups (including LF2, cleanup of LFS
-workspaces, and LF3, merging LFS changes). (IS4, publishing iso-code to
-crates.io, is optional and the user's to run.) A fix after `8d836ca` means
-a new candidate and a rerun of RC6's checks.
+work while waiting: the follow-ups (including LF3, merging LFS changes).
+(IS4, publishing iso-code to crates.io, is optional and the user's to run.)
+A fix after `8d836ca` means a new candidate and a rerun of RC6's checks.
+**`main` has moved past RC6 with product code: LF2 (`9879ca8`).** Whether
+v1 ships RC6 as is or a new candidate with LF2 is the user's decision; ask
+before building the Developer ID artifact.
 
 ## Performance pass (the user's goal, October 20: 10 agents smooth, before release)
 
@@ -518,8 +533,14 @@ Not release blockers unless the user says otherwise.
   other filters, and LFS files it hasn't checked yet (over 2,048 per
   refresh, or a large file whose hash, 2 s per refresh, is still
   continuing), can show as changed. Uncommitted files can't be counted; a merge
-  whose changed files use a filter can't be checked or made; cleanup keeps
-  the workspace (follow-ups LF2, cleanup, and LF3, merge). LF1 edge cases:
+  whose changed files use a filter can't be checked or made (follow-up LF3).
+  Cleanup frees a workspace whose filtered files are all Git LFS files
+  holding their pointer or exactly its content stored in the repository's
+  own `lfs/objects` (LF2); relocated storage (`lfs.storage`) keeps it. A
+  workspace whose content (LFS included) exceeds the confirmed cleanup's
+  2 GiB/30 s hashing budget can show ready and then be kept at confirm, as
+  before for large files. LF1 and LF2 share one 4,096-entry digest cache,
+  so heavy Changes refreshes can evict a cleanup's partial progress. LF1 edge cases:
   an LFS file staged by real Git LFS between a review's listings can be
   missing for one refresh; a committed change whose revert is staged keeps
   its earlier status and shows an empty patch.
