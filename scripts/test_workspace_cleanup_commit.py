@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Confirmed deletion only in disposable original owned Git workspaces."""
 from contextlib import closing
-import base64, fcntl, json, os, sqlite3, time, unittest, uuid
+import base64, fcntl, hashlib, json, os, sqlite3, time, unittest, uuid
 from pathlib import Path
 import test_runtime as runtime
 import test_workspace_cleanup_preview as preview
@@ -62,6 +62,17 @@ class CleanupCommitTests(unittest.TestCase):
         again=self.call_commit(r);self.assertFalse(again['mutation_performed']);self.assertEqual(again['outcome']['kind'],'Removed')
         self.client.close();self.client=runtime.Client(self.directory);self.client.call('hello')
         self.assertEqual(self.client.call('session.workspace.cleanup.status',{'id':s['id']})['kind'],'files_removed');self.assertEqual(self.records(),before)
+    def test_git_lfs_content_whose_object_is_stored_is_removed_and_the_object_kept(self):
+        # LF2: the workspace holds Git LFS content in place of its pointer.
+        content=b'weights\n'*8192;oid=hashlib.sha256(content).hexdigest()
+        pointer=('version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n'%(oid,len(content))).encode()
+        (self.repo/'.gitattributes').write_text('*.bin filter=lfs -text\n');(self.repo/'model.bin').write_bytes(pointer)
+        self.git('add','.gitattributes','model.bin');self.git('commit','-qm','lfs')
+        stored=self.repo/'.git/lfs/objects'/oid[:2]/oid[2:4]/oid;stored.parent.mkdir(parents=True);stored.write_bytes(content)
+        s=self.ended();Path(s['workspace'],'model.bin').write_bytes(content);r=self.request_for(s)
+        answer=self.call_commit(r);self.assertEqual(answer['kind'],'removed');self.assertFalse(Path(s['workspace']).exists())
+        self.assertEqual(stored.read_bytes(),content);self.assertEqual((self.repo/'model.bin').read_bytes(),pointer)
+
     def test_missing_confirmation_external_writer_ack_or_changed_request_never_removes_files(self):
         s=self.ended();r=self.request_for(s);before=self.protected()
         self.assertIn('Close external',self.call_commit(r,closed=False,error=True));self.assertEqual(self.protected(),before)

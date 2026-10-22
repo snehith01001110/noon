@@ -149,7 +149,9 @@ compares Git LFS files with their stored size and fingerprint, but files
 under other filters, and LFS files it hasn't checked yet, can show as
 changed when they aren't, uncommitted files
 can't be counted, a merge whose changed files use the filter can't be
-checked or made (use your own Git tools), and cleanup keeps the workspace. Removing a task hides it while keeping its history; if its
+checked or made (use your own Git tools), and cleanup keeps the workspace
+unless its only filtered files are Git LFS files holding exactly their
+content, with that content also in the repository's Git LFS storage. Removing a task hides it while keeping its history; if its
 work is merged, Atlas offers to delete its workspace too. Removing a project
 offers the same for its finished, merged tasks. Projects with only inactive
 tasks can be removed without deleting their source.

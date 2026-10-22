@@ -198,6 +198,8 @@ public enum WorkspaceCleanupText {
             case "target_invalid": return "Couldn’t find its branch"
             case "cleanup_intent_present": return "An earlier cleanup didn’t finish"
             case "content_uncertain": return "A tracked file is missing or changed"
+            case "lfs_checking": return "Still checking Git LFS files"
+            case "lfs_content_missing": return "Git LFS content isn’t stored locally"
             default: return preview.kind == .unavailable ? "Couldn’t check" : "Atlas can’t check it safely"
             }
         }
@@ -239,7 +241,11 @@ public enum WorkspaceCleanupText {
         case "branch_uncertain":
             return "Kept: this task’s branch was changed into a link to another branch." + yourself
         case "content_filter":
-            return "Kept: a tracked file uses a Git filter (for example Git LFS), which Atlas can’t check safely." + yourself
+            return "Kept: a tracked file uses a Git filter other than Git LFS, which Atlas can’t check safely." + yourself
+        case "lfs_checking":
+            return "Kept for now: Atlas is still checking this workspace’s large Git LFS files. Check again to continue where it stopped."
+        case "lfs_content_missing":
+            return "Kept: a Git LFS file in this workspace holds content that isn’t in this repository’s Git LFS storage, so deleting the workspace could lose it." + yourself
         case "baseline_conflict":
             return "Kept: this workspace’s history was rewritten after Atlas created it." + yourself
         case "index_uncertain":

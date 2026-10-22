@@ -231,6 +231,41 @@ class CleanupPreviewTests(unittest.TestCase):
             self.wgit(s,'update-index',flag,'README.md');self.assertEqual(self.preview(s)['reason'],'index_uncertain');self.wgit(s,'update-index',undo,'README.md')
         self.assertEqual(self.preview(s)['kind'],'ready');self.assertFalse(marker.exists())
 
+    def test_git_lfs_files_holding_their_stored_content_are_ready_without_running_git_lfs(self):
+        # LF2: a pointer checked out as is, or replaced by exactly the content it
+        # names while that content is in the repository's Git LFS storage.
+        content=b'model weights\n'*4096;oid=hashlib.sha256(content).hexdigest()
+        pointer=('version https://git-lfs.github.com/spec/v1\noid sha256:%s\nsize %d\n'%(oid,len(content))).encode()
+        (self.repo/'.gitattributes').write_text('*.bin filter=lfs diff=lfs merge=lfs -text\n');(self.repo/'model.bin').write_bytes(pointer)
+        (self.repo/'plain.bin').write_bytes(b'not a pointer\n');self.git('add','.gitattributes','model.bin','plain.bin');self.git('commit','-qm','lfs')
+        s=self.ended();p=Path(s['workspace']);marker=self.root/'lfs-ran'
+        for key in ['clean','smudge','process']:
+            self.git('config','filter.lfs.'+key,'/usr/bin/touch '+shlex.quote(str(marker)))
+        self.assertEqual(p.joinpath('model.bin').read_bytes(),pointer)
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        p.joinpath('model.bin').write_bytes(content)
+        self.assertEqual(self.preview(s)['reason'],'lfs_content_missing')
+        stored=self.repo/'.git/lfs/objects'/oid[:2]/oid[2:4]/oid;stored.parent.mkdir(parents=True);stored.write_bytes(content)
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        self.assertEqual(self.preview(s)['kind'],'ready')  # from the digest cache
+        p.joinpath('model.bin').write_bytes(content[:-1]+b'!')
+        self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        p.joinpath('model.bin').write_bytes(content+b'more')
+        self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        p.joinpath('model.bin').write_bytes(content)
+        for damaged in [content[:-1],content[:-1]+b'?']:
+            stored.write_bytes(damaged);self.assertEqual(self.preview(s)['reason'],'lfs_content_missing')
+        stored.write_bytes(content);self.assertEqual(self.preview(s)['kind'],'ready')
+        # Any other filter still needs manual inspection.
+        attributes=self.repo/'.git/info/attributes';attributes.write_text('README.md filter=demo\n')
+        self.assertEqual(self.preview(s)['reason'],'content_filter');attributes.unlink()
+        # A file under the lfs attribute whose blob isn't a pointer must match it.
+        p.joinpath('plain.bin').write_bytes(b'not a pointer, changed\n')
+        self.assertEqual(self.preview(s)['reason'],'workspace_dirty')
+        p.joinpath('plain.bin').write_bytes(b'not a pointer\n');p.joinpath('model.bin').write_bytes(pointer)
+        self.assertEqual(self.preview(s)['kind'],'ready')
+        self.assertFalse(marker.exists())
+
     def test_active_session_refused_and_live_terminal_controls_preserved(self):
         s,_=self.launch('printf LIVE_READY; while IFS= read -r line; do printf "REPLY=%s\\n" "$line"; done');s=self.wait_state(s['id'],{'running'})
         self.assertIn('Stop',self.client.call('session.workspace.cleanup.preview',{'id':s['id'],'target_ref':'refs/heads/main'},error=True))

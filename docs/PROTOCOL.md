@@ -664,10 +664,21 @@ metadata removal, unlock or removal runs. Named Git administrative identities ar
 captured before direct-ref/commit resolution and compared after slow diagnostics.
 This includes each worktree administration directory's gitdir and commondir
 leaves and the registered root's .git pointer when the root is a linked worktree.
-Cleanup uses check-attr --all and refuses every emitted filter attribute, including
-unconfigured, empty and reserved names. Negative -filter is indistinguishable
-from literal filter=unset and is retained for manual inspection; actual absence
-and explicit !filter reset remain eligible for the other clean checks.
+Cleanup uses check-attr --all and refuses every emitted filter attribute other
+than `lfs`, including unconfigured, empty and reserved names. Negative -filter is
+indistinguishable from literal filter=unset and is retained for manual
+inspection; actual absence and explicit !filter reset remain eligible for the
+other clean checks. A tracked file whose attribute is `filter=lfs` (LF2) passes
+the raw-bytes check either by matching its index blob, or, when it doesn't,
+when that blob is a Git LFS pointer (as for `session.changes`), the regular
+file (opened without following links, the inventory's device and inode) has
+the pointer's size and SHA-256 (hashed without running Git LFS, cached per file
+stamp, stopping 5 s before the preview's deadline with reason `lfs_checking`
+and continuing at the next preview), and the object
+`<common-dir>/lfs/objects/<oid[0:2]>/<oid[2:4]>/<oid>` is a regular file with
+the same size and SHA-256 (checked the same way); otherwise the reason is `workspace_dirty` (no pointer, different
+content) or `lfs_content_missing` (not stored). The final attribute diagnostic
+must return the same filtered paths and values.
 Bounded active configuration origins, default system/global configuration and
 attribute filenames, local configuration/info attributes, and declared include
 paths (including empty/missing and conditional sources) are pinned. Include

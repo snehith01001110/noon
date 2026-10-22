@@ -107,6 +107,95 @@ fn stat(m: &fs::Metadata) -> Stat {
         m.ctime_nsec(),
     )
 }
+/// LF2: tracked files whose bytes differ from their index blob only because
+/// Git LFS put the content in place of its pointer. Each must hold exactly the
+/// content its pointer names (size and SHA-256, checked without running Git
+/// LFS), and the repository's own Git LFS storage must hold an identical copy
+/// (checked the same way), so removing the workspace loses nothing. The hashing stops 5 s
+/// before the preview's deadline and continues at the next check.
+fn lfs_content_kept(
+    workspace: &GitReader,
+    common: &Path,
+    checkout: &Path,
+    before: &Inventory,
+    files: &[(&PathBuf, &String)],
+    deadline: Instant,
+) -> Result<()> {
+    if files.is_empty() {
+        return Ok(());
+    }
+    let pointers =
+        workspace.lfs_pointer_blobs(files.iter().map(|(_, oid)| (*oid).clone()).collect())?;
+    let hashing = deadline
+        .checked_sub(Duration::from_secs(5))
+        .unwrap_or(deadline);
+    for (path, oid) in files {
+        let pointer = pointers.get(*oid).ok_or_else(|| {
+            refuse(
+                "workspace_dirty",
+                "Workspace bytes differ from the saved index or require content conversion; retained",
+            )
+        })?;
+        let mut file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(checkout.join(path))?;
+        let metadata = file.metadata()?;
+        let seen = before
+            .get(*path)
+            .context("Tracked file is absent; retained")?;
+        if !metadata.is_file() || (metadata.dev(), metadata.ino()) != (seen.0, seen.1) {
+            bail!("{} changed during the check; refresh", path.display());
+        }
+        let key = (checkout.to_owned(), path.as_os_str().as_bytes().to_vec());
+        let hex: String = pointer.oid.iter().map(|b| format!("{b:02x}")).collect();
+        let stored = common
+            .join("lfs/objects")
+            .join(&hex[0..2])
+            .join(&hex[2..4])
+            .join(&hex);
+        if !lfs_holds(&mut file, key, pointer, hashing)? {
+            return Err(refuse(
+                "workspace_dirty",
+                "A Git LFS file differs from its committed content; retained",
+            ));
+        }
+        // The stored copy is checked as strictly: it is what remains.
+        let kept = match fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(&stored)
+        {
+            Ok(mut copy) if copy.metadata()?.is_file() => {
+                lfs_holds(&mut copy, (stored.clone(), Vec::new()), pointer, hashing)?
+            }
+            _ => false,
+        };
+        if !kept {
+            return Err(refuse(
+                "lfs_content_missing",
+                "A Git LFS file's content isn't in the repository's Git LFS storage; retained",
+            ));
+        }
+    }
+    Ok(())
+}
+/// Whether `file` holds the pointer's content; running out of time is a refusal
+/// to check again (the hashing continues where it stopped).
+fn lfs_holds(
+    file: &mut fs::File,
+    key: (PathBuf, Vec<u8>),
+    pointer: &crate::lfs::Pointer,
+    deadline: Instant,
+) -> Result<bool> {
+    match crate::lfs::matches(file, key, pointer, deadline) {
+        Err(_) if Instant::now() >= deadline => Err(refuse(
+            "lfs_checking",
+            "Git LFS files are still being checked; check again to continue",
+        )),
+        other => other,
+    }
+}
 fn retention_lock(git_dir: &Path) -> Result<()> {
     let file = fs::OpenOptions::new()
         .read(true)
@@ -705,7 +794,10 @@ fn preview_inner(
         crate::review::validate_oid(&head)?;
         report["workspace_head"] = json!(head);
         report["target_commit"] = json!(target_commit);
-        if workspace.has_filter_attributes()? {
+        // LF2: Git LFS files are checked against their pointers below; any other
+        // filter needs manual inspection.
+        let filtered = workspace.filter_attributes()?;
+        if filtered.values().any(|value| value != b"lfs") {
             return Err(refuse("content_filter", "Tracked content has a filter attribute; cleanup requires manual inspection without executing it"));
         }
         // Ignored entries (a whole ignored folder is one entry) and litter.
@@ -929,18 +1021,35 @@ fn preview_inner(
         );
         report["disposable_bytes"] = json!(disposable_bytes);
         let paths: Vec<_> = tracked.keys().collect();
+        let mut lfs = Vec::new();
         for batch in paths.chunks(64) {
             let mut args = vec!["hash-object".to_owned(), "--no-filters".into(), "--".into()];
             args.extend(batch.iter().map(|p| format!("./{}", p.to_str().unwrap())));
             let args: Vec<_> = args.iter().map(String::as_str).collect();
             let hashes = workspace.text(&args)?;
             let values: Vec<_> = hashes.lines().collect();
-            if values.len() != batch.len()
-                || batch.iter().zip(values).any(|(p, h)| tracked[*p] != h)
-            {
+            if values.len() != batch.len() {
                 return Err(refuse("workspace_dirty", "Workspace bytes differ from the saved index or require content conversion; retained"));
             }
+            for (path, hash) in batch.iter().zip(values) {
+                if tracked[*path] == hash {
+                    continue;
+                }
+                // Git LFS replaced its pointer with the content: checked below.
+                if !filtered.contains_key(path.as_os_str().as_bytes()) {
+                    return Err(refuse("workspace_dirty", "Workspace bytes differ from the saved index or require content conversion; retained"));
+                }
+                lfs.push((*path, &tracked[*path]));
+            }
         }
+        lfs_content_kept(
+            &workspace,
+            repository.common(),
+            Path::new(&current.workspace),
+            &before,
+            &lfs,
+            deadline,
+        )?;
         let (unmerged, _, truncated) = root.status_bytes(
             &["merge-base", "--is-ancestor", &head, &target_commit],
             4096,
@@ -976,7 +1085,8 @@ fn preview_inner(
             bail!("Root Git directory changed during preview; retained");
         }
         if GitReader::original_objects_until(Path::new(&current.workspace), deadline)?
-            .has_filter_attributes()?
+            .filter_attributes()?
+            != filtered
         {
             return Err(refuse(
                 "content_filter",

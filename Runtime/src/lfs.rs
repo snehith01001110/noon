@@ -20,7 +20,7 @@ pub const POINTER_LIMIT: u64 = 1024;
 /// Digests kept across reviews, oldest dropped first.
 const CACHE_ENTRIES: usize = 4096;
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pointer {
     pub oid: [u8; 32],
     pub size: u64,

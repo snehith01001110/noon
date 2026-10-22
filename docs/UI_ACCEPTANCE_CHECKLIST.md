@@ -161,6 +161,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   workspace (or run `git lfs pull` there): Changes doesn't list it. Edit one
   and it is listed. Commit a new LFS file in the task: it is listed and its
   diff is the pointer's.
+- [ ] **Cleanup with Git LFS (LF2):** in that repository, merge a task
+  that changed only ordinary files while its workspace holds the LFS files'
+  content (Git LFS installed when the task started, or `git lfs pull` in
+  it): Workspace Cleanup lists it under "Can be freed" and frees it; the
+  project still has the files' content (`git lfs ls-files`, the files
+  open). A task whose LFS file was edited and not committed is kept as
+  having uncommitted changes.
 - [ ] **Git filter note:** with a configured `filter.<name>.clean` that isn't
   Git LFS and a matching `.gitattributes` line, change a filtered file in a
   task. Changes shows "This repository uses a Git filter such as Git LFS…"

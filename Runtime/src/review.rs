@@ -272,13 +272,14 @@ impl GitReader {
         let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
         self.paths_use_disabled_filter(paths, None)
     }
-    /// Cleanup retains every observed filter attribute. `--all` distinguishes
-    /// absent attributes from literal "unspecified"; "unset" remains ambiguous
-    /// with a negative attribute and is conservatively retained as well.
-    pub fn has_filter_attributes(&self) -> Result<bool> {
+    /// Every tracked path with a `filter` attribute, and its value. Cleanup
+    /// retains every filter but Git LFS's. `--all` distinguishes absent
+    /// attributes from literal "unspecified"; "unset" remains ambiguous with a
+    /// negative attribute and is conservatively retained as well.
+    pub fn filter_attributes(&self) -> Result<BTreeMap<Vec<u8>, Vec<u8>>> {
         let paths = self.bytes(&["ls-files", "--cached", "-z"])?;
         if paths.is_empty() {
-            return Ok(false);
+            return Ok(BTreeMap::new());
         }
         let names = paths
             .strip_suffix(&[0])
@@ -295,8 +296,9 @@ impl GitReader {
         if truncated {
             bail!("Git attributes exceed the inspection limit");
         }
+        let mut filtered = BTreeMap::new();
         if output.is_empty() {
-            return Ok(false);
+            return Ok(filtered);
         }
         let fields = output
             .strip_suffix(&[0])
@@ -316,10 +318,10 @@ impl GitReader {
                 bail!("Mismatched Git attribute response");
             }
             if record[1] == b"filter" {
-                return Ok(true);
+                filtered.insert(record[0].to_vec(), record[2].to_vec());
             }
         }
-        Ok(false)
+        Ok(filtered)
     }
     /// NUL-terminated raw paths; attributes come from `source` when given.
     pub fn paths_use_disabled_filter(&self, paths: Vec<u8>, source: Option<&str>) -> Result<bool> {
@@ -369,6 +371,80 @@ impl GitReader {
             values.push((path.to_vec(), fields[2].to_vec()));
         }
         Ok(values)
+    }
+    /// The Git LFS pointers among the blobs `oids` (hex object IDs), by ID
+    /// (LF1, LF2). A blob larger than a pointer, or not one in git-lfs's own
+    /// layout, is left out. Only object IDs reach Git, never paths.
+    pub fn lfs_pointer_blobs(
+        &self,
+        oids: BTreeSet<String>,
+    ) -> Result<BTreeMap<String, crate::lfs::Pointer>> {
+        if oids.is_empty() {
+            return Ok(BTreeMap::new());
+        }
+        let mut request = String::new();
+        for oid in &oids {
+            request.push_str(oid);
+            request.push('\n');
+        }
+        let (sizes, truncated) = self.command_with_config(
+            &["cat-file", "--batch-check"],
+            LIST_LIMIT,
+            false,
+            self.preserve_config,
+            Some(request.into_bytes()),
+        )?;
+        if truncated {
+            bail!("Incomplete Git object listing");
+        }
+        let small: Vec<&str> = std::str::from_utf8(&sizes)?
+            .lines()
+            .filter_map(|line| {
+                let mut fields = line.split(' ');
+                let (oid, kind, size) = (fields.next()?, fields.next()?, fields.next()?);
+                (kind == "blob" && size.parse::<u64>().ok()? <= crate::lfs::POINTER_LIMIT)
+                    .then_some(oid)
+            })
+            .collect();
+        let mut contents: BTreeMap<String, Vec<u8>> = BTreeMap::new();
+        if !small.is_empty() {
+            let request: String = small.iter().map(|oid| format!("{oid}\n")).collect();
+            let (output, truncated) = self.command_with_config(
+                &["cat-file", "--batch"],
+                LIST_LIMIT,
+                false,
+                self.preserve_config,
+                Some(request.into_bytes()),
+            )?;
+            if truncated {
+                bail!("Incomplete Git object contents");
+            }
+            // `<oid> blob <size>\n<content>\n`, in request order.
+            let mut rest = &output[..];
+            while !rest.is_empty() {
+                let end = rest
+                    .iter()
+                    .position(|b| *b == b'\n')
+                    .context("Incomplete Git object header")?;
+                let header = std::str::from_utf8(&rest[..end])?;
+                let mut fields = header.split(' ');
+                let (Some(oid), Some("blob"), Some(size)) =
+                    (fields.next(), fields.next(), fields.next())
+                else {
+                    bail!("Unexpected Git object header");
+                };
+                let size: usize = size.parse()?;
+                let body = rest
+                    .get(end + 1..end + 1 + size)
+                    .context("Incomplete Git object")?;
+                contents.insert(oid.to_owned(), body.to_vec());
+                rest = rest.get(end + 2 + size..).unwrap_or_default();
+            }
+        }
+        Ok(contents
+            .iter()
+            .filter_map(|(oid, blob)| Some((oid.clone(), crate::lfs::parse_pointer(blob)?)))
+            .collect())
     }
     pub fn has_trace_configuration(&self) -> Result<bool> {
         // Trace2 reads system/global configuration only. Local overrides and
@@ -1114,69 +1190,12 @@ impl Review {
                 blobs.insert(path.to_vec(), validate_oid(oid)?);
             }
         }
-        let oids: BTreeSet<&String> = blobs.values().collect();
-        let mut request = String::new();
-        for oid in &oids {
-            request.push_str(oid);
-            request.push('\n');
-        }
-        let (sizes, truncated) = self.git.command_with_config(
-            &["cat-file", "--batch-check"],
-            LIST_LIMIT,
-            false,
-            self.git.preserve_config,
-            Some(request.into_bytes()),
-        )?;
-        if truncated {
-            bail!("Incomplete Git object listing");
-        }
-        let small: Vec<&str> = std::str::from_utf8(&sizes)?
-            .lines()
-            .filter_map(|line| {
-                let mut fields = line.split(' ');
-                let (oid, kind, size) = (fields.next()?, fields.next()?, fields.next()?);
-                (kind == "blob" && size.parse::<u64>().ok()? <= crate::lfs::POINTER_LIMIT)
-                    .then_some(oid)
-            })
-            .collect();
-        let mut contents: BTreeMap<String, Vec<u8>> = BTreeMap::new();
-        if !small.is_empty() {
-            let request: String = small.iter().map(|oid| format!("{oid}\n")).collect();
-            let (output, truncated) = self.git.command_with_config(
-                &["cat-file", "--batch"],
-                LIST_LIMIT,
-                false,
-                self.git.preserve_config,
-                Some(request.into_bytes()),
-            )?;
-            if truncated {
-                bail!("Incomplete Git object contents");
-            }
-            // `<oid> blob <size>\n<content>\n`, in request order.
-            let mut rest = &output[..];
-            while !rest.is_empty() {
-                let end = rest
-                    .iter()
-                    .position(|b| *b == b'\n')
-                    .context("Incomplete Git object header")?;
-                let header = std::str::from_utf8(&rest[..end])?;
-                let mut fields = header.split(' ');
-                let (Some(oid), Some("blob"), Some(size)) =
-                    (fields.next(), fields.next(), fields.next())
-                else {
-                    bail!("Unexpected Git object header");
-                };
-                let size: usize = size.parse()?;
-                let body = rest
-                    .get(end + 1..end + 1 + size)
-                    .context("Incomplete Git object")?;
-                contents.insert(oid.to_owned(), body.to_vec());
-                rest = rest.get(end + 2 + size..).unwrap_or_default();
-            }
-        }
+        let found = self
+            .git
+            .lfs_pointer_blobs(blobs.values().cloned().collect())?;
         let mut pointers: Vec<(Vec<u8>, crate::lfs::Pointer)> = blobs
             .into_iter()
-            .filter_map(|(path, oid)| Some((path, crate::lfs::parse_pointer(contents.get(&oid)?)?)))
+            .filter_map(|(path, oid)| Some((path, found.get(&oid)?.clone())))
             .collect();
         pointers.sort_by_key(|(_, pointer)| pointer.size);
         Ok(pointers)

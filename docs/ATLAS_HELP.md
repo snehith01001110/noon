@@ -117,8 +117,11 @@ isn't (Changes says so when one is listed), and Atlas can't count
 uncommitted files. When files changed on either branch since the task
 started use the filter, Atlas can't check or make the merge:
 merge that work with your own Git tools, from the task's workspace (task
-actions → Open Workspace in Finder). Workspace Cleanup keeps these
-workspaces.
+actions → Open Workspace in Finder). Workspace Cleanup checks Git LFS
+files the same way: a workspace whose LFS files hold exactly their stored
+content can be freed when that content is also in your repository's own Git
+LFS storage (where `git lfs pull` puts it), so nothing is lost. A workspace
+with files under another filter is kept.
 
 ## Removing tasks and projects
 
