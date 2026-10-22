@@ -59,12 +59,17 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
     child = subprocess.Popen([binary] + sys.argv[1:], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=sys.stderr)
     lock = threading.Lock()
     delayed, held, releasing, release_request = set(), [], False, None
+    # Like the app, keep the runtime's input open until its shutdown reply:
+    # a runtime whose input closes first may exit without replying.
+    shutdown_id, replied = None, threading.Event()
     def emit(response):
         print(json.dumps(response), flush=True)
     def read():
         global release_request
         for line in child.stdout:
             response = json.loads(line)
+            if response['id'] == shutdown_id:
+                replied.set()
             with lock:
                 if response['id'] in delayed and not releasing:
                     held.append(response)
@@ -74,6 +79,7 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
                 if releasing and not delayed and release_request is not None:
                     emit({'version': 1, 'id': release_request['id'], 'result': {}})
                     release_request = None
+        replied.set()
     reader = threading.Thread(target=read)
     reader.start()
     for line in sys.stdin:
@@ -92,6 +98,8 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
             continue
         if request['method'] == 'exit':
             request['method'] = 'shutdown'
+        if request['method'] == 'shutdown':
+            shutdown_id = request['id']
         with lock:
             if request['method'] in ('project.graph', 'session.changes'):
                 delayed.add(request['id'])
@@ -99,6 +107,7 @@ func inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory() async throws
         child.stdin.flush()
         if request['method'] == 'shutdown':
             break
+    replied.wait(timeout=8)
     child.stdin.close()
     child.wait(timeout=8)
     reader.join(timeout=8)
