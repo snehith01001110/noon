@@ -1019,6 +1019,12 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
+        // The checkout runs with the agents' environment (RG1): from the
+        // Finder, the runtime's own PATH has no `git-lfs`, so a required LFS
+        // filter would fail every checkout. Atlas's Git variables win, below.
+        for (name, value) in crate::login_env::environment().into_iter().flatten() {
+            command.env(name, value);
+        }
         workspace::clean_git(&mut command);
         let mut child = command.spawn()?;
         let mut input = child.stdin.take().unwrap();
@@ -1560,7 +1566,7 @@ impl Server {
                             session.integration.as_deref(),
                             Some("claude_hooks" | "codex_hooks")
                         ));
-                self.runners.remove(id);
+                self.reap(id);
             }
             Event::Error { message } => {
                 diag!("session {id}: error: {message}");
@@ -1677,10 +1683,20 @@ impl Server {
             .map(|(_, since)| OUTPUT_BATCH_DELAY.saturating_sub(since.elapsed()))
             .min())
     }
+    /// Removes an ended task's runner without waiting for its supervisor on
+    /// the control loop: `Runner::drop` waits up to 3 s for the process, whose
+    /// exit joins a Git status sample that can take its 2 s deadline on a
+    /// large or filtered repository, and meanwhile no other task's output or
+    /// typing would move. Shutdown still waits, so the reply follows the stop.
+    fn reap(&mut self, id: &str) {
+        if let Some(runner) = self.runners.remove(id) {
+            std::thread::spawn(move || drop(runner));
+        }
+    }
     fn fail(&mut self, id: &str, error: String) -> Result<()> {
         diag!("session {id}: failed: {error}");
         self.flush_output(id)?;
-        self.runners.remove(id);
+        self.reap(id);
         let mut session = self.db.session(id)?;
         session.state = "failed".into();
         session.error = Some(error);

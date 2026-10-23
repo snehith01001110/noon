@@ -151,6 +151,25 @@ class RuntimeTests(unittest.TestCase):
             self.assertIn(tools['git']['reason'], ('command_line_tools_missing', 'git_unusable'))
         self.assertEqual([p['name'] for p in tools['providers']], [p['name'] for p in self.client.call('providers')])
 
+    def test_a_task_ending_never_stalls_other_tasks_on_a_slow_status_sample(self):
+        """A supervisor's Git status sample can take its whole 2 s deadline on a
+        large or filtered repository; here a FIFO .gitattributes blocks every
+        sample. The runtime must not wait for that supervisor on its control
+        loop: every other task's output and typing would stop meanwhile."""
+        stay, _ = self.launch('while IFS= read -r l; do echo "$l"; done')
+        ending, _ = self.launch('sleep 2.5; exit 0')
+        self.wait_all_started([stay, ending], 60)
+        os.mkfifo(Path(self.state(ending['id'])['workspace'])/'.gitattributes')
+        worst, exited, deadline = 0.0, None, time.monotonic()+12
+        while time.monotonic() < deadline and (exited is None or time.monotonic() < exited+1.5):
+            started = time.monotonic()
+            self.client.call('session.output', {'id':stay['id'],'after':0})
+            state = self.state(ending['id'])['state']
+            worst = max(worst, time.monotonic()-started)
+            if state == 'exited' and exited is None:
+                exited = time.monotonic()
+        self.assertIsNotNone(exited, 'the ending task exited')
+        self.assertLess(worst, 0.5, 'other tasks are answered while the ended supervisor finishes its sample')
     FINDER_PATH = '/usr/bin:/bin:/usr/sbin:/sbin'
     def login_runtime(self, profile, rc=''):
         """A second runtime started from a Finder-like environment whose home has
@@ -172,11 +191,40 @@ class RuntimeTests(unittest.TestCase):
         client.call('session.start', dict(id=identity, project_id=project, title='Environment', provider='Shell', program='/bin/sh', args=['-c', command]))
         deadline = time.monotonic()+15
         while time.monotonic()<deadline:
-            if next(x for x in client.call('snapshot')['sessions'] if x['id']==identity)['state']=='exited':
+            if next(x for x in client.call('snapshot')['sessions'] if x['id']==identity)['state'] in ('exited','failed'):
                 break
             time.sleep(.05)
         page = client.call('session.output', {'id':identity,'after':0})
         return identity, b''.join(base64.b64decode(c['data']) for c in page['chunks']).decode()
+    def test_workspace_creation_runs_no_repository_hook_and_uses_the_login_path(self):
+        client, project, home = self.login_runtime('export PATH="$HOME/tools:$PATH"\n')
+        repo = home.with_name('repo-' + home.name.removeprefix('home-'))
+        git = lambda *args: subprocess.run(['/usr/bin/git','-C',str(repo),'-c','user.email=a@b','-c','user.name=t',*args], check=True, capture_output=True, text=True).stdout.strip()
+        # A required filter whose program is only on the profile's PATH, as
+        # `git lfs install` leaves it with git-lfs in Homebrew's folder.
+        (repo/'.gitattributes').write_text('*.bin filter=standin\n')
+        (repo/'data.bin').write_text('payload\n')
+        git('add', '.gitattributes', 'data.bin'); git('commit', '-qm', 'filtered file')
+        (home/'tools').mkdir()
+        (home/'tools'/'stand-in-smudge').write_text('#!/bin/sh\nprintf "smudged:"; cat\n'); (home/'tools'/'stand-in-smudge').chmod(0o755)
+        git('config', 'filter.standin.smudge', 'stand-in-smudge %f')
+        git('config', 'filter.standin.required', 'true')
+        # Hooks the repository or an agent can leave in the shared .git: the
+        # installed one, a configured folder, and a legacy fsmonitor command.
+        marker = home/'hook-ran'
+        hook = '#!/bin/sh\ntouch "%s"\n' % marker
+        (repo/'.git'/'hooks').mkdir(exist_ok=True)
+        (repo/'.git'/'hooks'/'post-checkout').write_text(hook); (repo/'.git'/'hooks'/'post-checkout').chmod(0o755)
+        _, text = self.login_session(client, project, 'cat data.bin')
+        self.assertIn('smudged:payload', text, "the checkout ran the filter found on the profile's PATH")
+        self.assertFalse(marker.exists(), 'the installed post-checkout hook never ran')
+        hooks = repo/'agent-hooks'; hooks.mkdir()
+        (hooks/'post-checkout').write_text(hook); (hooks/'post-checkout').chmod(0o755)
+        git('config', 'core.hooksPath', str(hooks))
+        git('config', 'core.fsmonitor', 'touch "%s"' % marker)
+        _, text = self.login_session(client, project, 'cat data.bin')
+        self.assertIn('smudged:payload', text)
+        self.assertFalse(marker.exists(), 'core.hooksPath and core.fsmonitor commands never ran')
     def test_agents_get_the_login_shell_environment(self):
         client, project, home = self.login_runtime(
             'echo profile noise\nexport RG1_PROFILE=from-profile\nexport PATH="$HOME/tools:$PATH"\nexport TERM=dumb ATLAS_SESSION_ID=from-profile\n',
@@ -662,13 +710,17 @@ class RuntimeTests(unittest.TestCase):
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
             self.assertEqual(db.execute('SELECT value FROM rollback_fixture WHERE id=0').fetchone()[0],'small-commit-'+('c'*2000))
             self.assertEqual(db.execute('SELECT value FROM rollback_fixture WHERE id=1').fetchone()[0],'committed-'+('a'*2000))
-    def test_unverifiable_index_cannot_authorize_complete_rollback_tail(self):
+    def test_spilled_rollback_tail_opens_with_a_torn_index_as_sqlite_would(self):
+        # Without a usable index the checksum break at the stale spill frames
+        # ends the WAL, as SQLite's own recovery reads it; the smaller commit holds.
         self.create_spilled_rollback_tail();self.client.close();(self.directory/'atlas.sqlite3-shm').write_bytes(b'torn index')
-        before={suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in ('','-wal','-shm')}
-        result=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=8)
-        self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
-        self.assertEqual({suffix:(self.directory/('atlas.sqlite3'+suffix)).read_bytes() for suffix in before},before)
-    def test_real_restart_checkpoint_tail_and_missing_index_preservation(self):
+        self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+        self.client.close()
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT value FROM rollback_fixture WHERE id=0').fetchone()[0],'small-commit-'+('c'*2000))
+            self.assertEqual(db.execute('SELECT value FROM rollback_fixture WHERE id=1').fetchone()[0],'committed-'+('a'*2000))
+    def test_real_restart_checkpoint_tail_opens_without_its_index_as_sqlite_would(self):
         with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
             db.execute('PRAGMA wal_autocheckpoint=0');db.execute('CREATE TABLE reset_fixture(id INTEGER PRIMARY KEY,value TEXT)')
             db.executemany('INSERT INTO reset_fixture VALUES(?,?)',[(i,'initial-'+('a'*2000)) for i in range(100)]);db.commit()
@@ -686,11 +738,16 @@ class RuntimeTests(unittest.TestCase):
             with closing(sqlite3.connect(directory/'atlas.sqlite3')) as db:
                 self.assertEqual(db.execute('SELECT value FROM reset_fixture WHERE id=0').fetchone()[0],'new-epoch')
         finally:other.close()
+        # The index isn't durable: after a power loss while tasks were writing it
+        # is stale or gone. The older-salt tail then ends the WAL, as SQLite's own
+        # recovery reads it; refusing would keep Atlas from opening intact data.
         (self.directory/'atlas.sqlite3-shm').unlink()
-        result=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=8)
-        self.assertNotEqual(result.returncode,0);self.assertIn(b'data preserved',result.stderr)
-        self.assertFalse((self.directory/'atlas.sqlite3-shm').exists())
-        for suffix in ('','-wal'):self.assertEqual((self.directory/('atlas.sqlite3'+suffix)).read_bytes(),family[suffix])
+        self.client=Client(self.directory)
+        self.assertEqual(self.client.call('snapshot')['projects'][0]['id'],self.project)
+        self.client.close()
+        with closing(sqlite3.connect(self.directory/'atlas.sqlite3')) as db:
+            self.assertEqual(db.execute('SELECT value FROM reset_fixture WHERE id=0').fetchone()[0],'new-epoch')
+            self.assertEqual(db.execute('SELECT count(*) FROM reset_fixture').fetchone()[0],100)
     def test_schema_upgrade_retains_projects(self):
         self.client.close()
         db=sqlite3.connect(self.directory/'atlas.sqlite3')

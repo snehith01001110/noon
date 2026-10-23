@@ -95,9 +95,12 @@ Nonempty retained WAL headers and committed-frame checksums are verified read-on
 before SQLite opens them. A duplicated/checksummed matching index can identify
 the original committed boundary, including damaged markers or salts. Incomplete
 trailing frames and verified later rollback/reset tails retain normal recovery
-behavior. A missing/torn index permits fully valid WAL data but cannot authorize
-discarding an ambiguous bad complete or old-salt tail; preserve it as unavailable.
-The streaming scan has a five-second budget and holds at most one64KiB page.
+behavior. Without a usable index (it isn't durable: a power loss while tasks
+were writing leaves it stale or torn), the scan ends the WAL where SQLite's own
+recovery ends it, at the first older-salt frame or checksum break, and
+`quick_check` judges the opened database; refusing there kept Atlas from
+opening intact data. The streaming scan has a five-second budget and holds at
+most one 64KiB page.
 
 Before changing ISO, a FULL-synchronous SQLite transaction commits any missing
 original baseline, workspace proof and bounded version1 prepared intent in
@@ -895,7 +898,10 @@ accept the `publication_id` of either retained tier.
     - Change-driven runs start at least 5 s after the last run ends, and at
       least 60 s after a failed run.
     - Reconciliation runs 300 s after the last run, or 60 s after it when the
-      watcher could not start or lost events since that run started.
+      watcher could not start or lost events since that run started. After a
+      run that failed or timed out, the runtime's own next run waits twice as
+      long for each consecutive failure (from that interval, up to two hours);
+      an explicit refresh starts at once and resets the wait.
     - Waiting projects take the worker before change-driven runs.
   - **Removal.** Removal keeps the project's generation counter and last
     publications. A re-add continues numbering and shows the last map at once.

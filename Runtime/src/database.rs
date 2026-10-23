@@ -224,6 +224,11 @@ fn validate_retained_wal(path: &Path) -> Result<()> {
     // Follow the bundled SQLite WAL format, with at most one 64KiB page in
     // memory and a five-second scan budget. Incomplete crash tails, prior-salt
     // reset tails and same-salt uncommitted rollback tails remain normal.
+    // With a usable index, damage before its commit boundary is refused.
+    // Without one (the index isn't durable: a power loss while tasks were
+    // writing leaves it stale or torn), the WAL ends where SQLite's own
+    // recovery ends it, at the first older-salt frame or checksum break, and
+    // `quick_check` judges the result after opening.
     let deadline = Instant::now() + Duration::from_secs(5);
     let frame_size = page_size as usize + 24;
     let mut frame = vec![0; frame_size];
@@ -245,7 +250,7 @@ fn validate_retained_wal(path: &Path) -> Result<()> {
         if frame[8..16] != header[16..24] {
             if committed
                 .as_ref()
-                .is_none_or(|hint| index <= u64::from(hint.frame))
+                .is_some_and(|hint| index <= u64::from(hint.frame))
             {
                 bail!("Retained WAL epoch changed before verified commit boundary; data preserved");
             }
@@ -258,13 +263,14 @@ fn validate_retained_wal(path: &Path) -> Result<()> {
         // Rollback can leave complete same-salt spill frames beyond a smaller
         // later commit. Refuse damage through a complete commit marker, while
         // retaining SQLite's normal discard of an uncommitted trailing suffix.
-        if invalid_prefix
-            && (word(&frame[4..8]) != 0
-                || committed
-                    .as_ref()
-                    .is_none_or(|hint| index <= u64::from(hint.frame)))
-        {
-            bail!("Retained WAL committed-frame checksum failed; data preserved");
+        if invalid_prefix {
+            match &committed {
+                None => break,
+                Some(hint) if word(&frame[4..8]) != 0 || index <= u64::from(hint.frame) => {
+                    bail!("Retained WAL committed-frame checksum failed; data preserved");
+                }
+                Some(_) => {}
+            }
         }
         if let Some(hint) = &committed {
             if index == u64::from(hint.frame)

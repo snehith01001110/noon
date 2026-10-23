@@ -186,6 +186,30 @@ class ArchitectureRefreshTests(unittest.TestCase):
         job = self.client.call('project.architecture.read', {'id': self.project})['job']
         self.assertEqual((job['generation'], job['state']), (failed, 'failed'))
 
+    def test_runs_that_time_out_are_rerun_with_backoff(self):
+        """A repository past the deadline would otherwise be read whole at every
+        reconciliation for as long as the project exists."""
+        self.restart({'ATLAS_ARCHITECTURE_WORKER_HOOK': 'hang', 'ATLAS_ARCHITECTURE_DEADLINE_MS': '300',
+                      'ATLAS_ARCHITECTURE_RECONCILE_MS': '500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
+        def failures(count, timeout, last):
+            ends, deadline = [], time.monotonic()+timeout
+            while len(ends) < count and time.monotonic() < deadline:
+                job = self.client.call('project.architecture.read', {'id': self.project})['job']
+                if job['state'] == 'failed' and job['generation'] != last:
+                    last = job['generation']; ends.append(time.monotonic())
+                time.sleep(.02)
+            self.assertEqual(len(ends), count, 'timed-out runs')
+            return [b-a for a, b in zip(ends, ends[1:])], last
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        # Reruns wait 0.5 s, then 1 s, then 2 s, plus the 0.3 s run each.
+        gaps, last = failures(4, 20, None)
+        self.assertLess(gaps[0], gaps[1]); self.assertLess(gaps[1], gaps[2])
+        self.assertLess(gaps[0], 1.5); self.assertGreater(gaps[2], 2.0)
+        # Retry in the app starts at once, and the backoff starts over.
+        self.client.call('project.architecture.refresh', {'id': self.project})
+        gaps, _ = failures(2, 10, last)
+        self.assertLess(gaps[0], 1.5)
+
     def test_reconciliation_and_removal(self):
         self.restart({'ATLAS_ARCHITECTURE_RECONCILE_MS': '1500', 'ATLAS_ARCHITECTURE_MIN_INTERVAL_MS': '200'})
         self.client.call('project.architecture.refresh', {'id': self.project})

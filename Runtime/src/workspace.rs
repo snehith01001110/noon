@@ -20,6 +20,17 @@ pub fn clean_git(command: &mut Command) {
         command.env_remove(name);
     }
     command.env("GIT_TERMINAL_PROMPT", "0");
+    // No repository-configured program runs on Atlas's own account: a
+    // checkout hook (`post-checkout`, `core.hooksPath`) or fsmonitor command
+    // an agent left in the shared `.git` would otherwise run at every later
+    // task start. Only the user's Merge runs their hooks (`merge.rs`).
+    // Filters (Git LFS) still run: the checkout needs their content.
+    command
+        .env("GIT_CONFIG_COUNT", "2")
+        .env("GIT_CONFIG_KEY_0", "core.hooksPath")
+        .env("GIT_CONFIG_VALUE_0", "/dev/null")
+        .env("GIT_CONFIG_KEY_1", "core.fsmonitor")
+        .env("GIT_CONFIG_VALUE_1", "false");
 }
 pub fn git(path: &Path, args: &[&str]) -> Result<String> {
     let mut command = Command::new("/usr/bin/git");

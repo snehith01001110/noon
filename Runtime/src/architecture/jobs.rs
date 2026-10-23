@@ -123,6 +123,9 @@ struct Project {
     reason: Option<&'static str>,
     attempts: u32,
     retry_at: Option<Instant>,
+    /// Consecutive runs that failed or timed out; reruns on reconciliation back
+    /// off by them until a run completes or the user refreshes.
+    failures: u32,
     /// A refresh arrived while a run was active or another project held the worker.
     wanted: bool,
     /// The last verified publication per tier; failures never replace these.
@@ -148,6 +151,15 @@ struct Retained {
 }
 
 impl Project {
+    /// Reruns after failed runs back off, doubling from the reconciliation
+    /// interval to two hours: a repository past the deadline would otherwise
+    /// be read whole every few minutes for as long as the project exists.
+    fn backoff(&self, reconcile: Duration) -> Duration {
+        match self.failures {
+            0 => Duration::ZERO,
+            n => (reconcile * 2u32.pow(n.min(16) - 1)).min(Duration::from_secs(2 * 3600)),
+        }
+    }
     fn retain(&mut self, publication: Arc<Publication>) {
         let slot = match publication.tier {
             Tier::Structure => &mut self.structure,
@@ -340,6 +352,12 @@ impl Jobs {
 
     /// Starts a run if the worker is free, otherwise queues one (coalescing repeats).
     pub fn refresh(&mut self, target: Target) -> Result<Value> {
+        self.schedule(target, true)
+    }
+
+    /// `refresh`, or a rerun of the runtime's own (`explicit` false) that keeps
+    /// the project's failure count, so reruns keep backing off.
+    fn schedule(&mut self, target: Target, explicit: bool) -> Result<Value> {
         if !super::text::is_uuid(&target.project_id) {
             bail!("invalid project ID");
         }
@@ -348,6 +366,9 @@ impl Jobs {
         let project = self.projects.entry(id.clone()).or_default();
         // A re-added project maps again from scratch.
         project.forgotten = false;
+        if explicit {
+            project.failures = 0;
+        }
         if project.next_generation.is_none() {
             let dir = publications(&self.data, &id)?;
             // No run of this runtime exists for the project yet, so staging files are
@@ -588,6 +609,7 @@ impl Jobs {
                 project.state = Some(State::Idle);
                 project.reason = None;
                 project.attempts = 0;
+                project.failures = 0;
                 project.retain(publication);
                 if let Some((_, full)) = full {
                     // SM27: the cost of the run that produced this full map, with its
@@ -618,6 +640,7 @@ impl Jobs {
                 }
                 project.state = Some(State::Failed);
                 project.reason = Some("repository_changing");
+                project.failures += 1;
             }
             Outcome::Failed { reason, detail } => {
                 // The runtime's stderr is the app's bounded diagnostic stream.
@@ -627,6 +650,7 @@ impl Jobs {
                 );
                 project.state = Some(State::Failed);
                 project.reason = Some(reason);
+                project.failures += 1;
             }
             Outcome::Restored(_) => unreachable!("handled above"),
         }
@@ -667,6 +691,7 @@ impl Jobs {
                     project.finished = Some(Instant::now());
                     project.state = Some(State::Failed);
                     project.reason = Some("timeout");
+                    project.failures += 1;
                     if let Ok(dir) = publications(&self.data, id) {
                         let _ = files::remove_generation(&dir, generation);
                     }
@@ -702,20 +727,23 @@ impl Jobs {
             .filter_map(|(id, p)| {
                 let watch = p.watch.as_ref()?;
                 let since = p.finished.map(|f| now.duration_since(f));
-                // After a failed run, changes retry at the reconciliation pace.
+                // After a failed run, changes retry at the reconciliation pace,
+                // and consecutive failures back off.
+                let interval = watch.reconcile_interval();
+                let backoff = p.backoff(interval);
                 let pace = if p.state == Some(State::Failed) {
-                    super::watch::RECONCILE_LOST
+                    super::watch::RECONCILE_LOST.max(backoff)
                 } else {
                     super::watch::min_interval()
                 };
                 let hinted = watch.due() && since.is_none_or(|s| s >= pace);
-                let reconcile = since.is_some_and(|s| s >= watch.reconcile_interval());
+                let reconcile = since.is_some_and(|s| s >= interval.max(backoff));
                 (hinted || reconcile).then(|| id.clone())
             })
             .collect();
         for id in due {
             if let Some(target) = self.projects.get(&id).and_then(|p| p.target.clone()) {
-                let _ = self.refresh(target);
+                let _ = self.schedule(target, false);
             }
         }
         self.start_next();

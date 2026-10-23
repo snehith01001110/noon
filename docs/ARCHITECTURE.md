@@ -40,7 +40,10 @@ Atlas.app (SwiftUI)
 - **atlas-runtime** (`Runtime/`) is private to the app that launched it: no
   TCP port and no shared daemon. Its subcommands are `serve` (the control
   loop), `supervise`, `workspace-create`, `analyze`, `merge-output`,
-  `claude-event` and `codex-event`.
+  `claude-event` and `codex-event`. `workspace-create` checks a task's
+  worktree out with the login shell's environment (the user's `git` and
+  `git-lfs`) and its filters, with the repository's hooks and fsmonitor
+  disabled (`workspace::clean_git`); only the merge runs the user's hooks.
 - **atlas-layout** (`Helpers/AtlasLayout/`) runs pinned elkjs in
   JavaScriptCore in its own process, with `allow-jit` on the helper only. The
   client owns its PID, restarts it, recycles it above 768 MiB and stops it
