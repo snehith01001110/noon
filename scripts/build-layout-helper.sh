@@ -24,5 +24,12 @@ cp "$binary" "$output"
     *) /usr/bin/install_name_tool -delete_rpath "$rpath" "$output" ;;
   esac
 done
-/usr/bin/codesign --force --options runtime --entitlements "${SRCROOT}/Helpers/AtlasLayout/atlas-layout.entitlements" \
-  --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$output"
+# Notarization needs a secure timestamp on every nested executable; an ad hoc
+# signature can't carry one.
+identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+entitlements="${SRCROOT}/Helpers/AtlasLayout/atlas-layout.entitlements"
+if [[ "$identity" == "-" ]]; then
+  /usr/bin/codesign --force --options runtime --entitlements "$entitlements" --sign - "$output"
+else
+  /usr/bin/codesign --force --options runtime --timestamp --entitlements "$entitlements" --sign "$identity" "$output"
+fi

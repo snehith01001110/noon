@@ -381,7 +381,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   external editors and terminals are closed. Task history stays in either case.
 - [ ] **Removing a project** with merged finished tasks offers "Clean Up and
   Remove"; afterwards its `.git` has no `atlas-iso` or `atlas-operation.lock`
-  once no workspace is left.
+  once no workspace is left. While the finished workspaces are checked (and
+  while a single task's is, under Remove), a plain sheet says "Checking N
+  finished workspaces…" with a spinner and Skip; Skip goes straight to the
+  confirmation, which says how many weren't checked.
 - [ ] **Remove All Atlas Data…** (Atlas menu): with a running or kept task it
   lists them and changes nothing; otherwise it removes everything and quits.
   Try it only with disposable projects and a private data folder.

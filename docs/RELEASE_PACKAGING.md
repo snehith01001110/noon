@@ -40,8 +40,11 @@ xcodebuild -project atlas.xcodeproj -scheme atlas -configuration Release \
 ```
 
 The global manual style avoids SwiftTerm's resource-bundle automatic-signing
-conflict with a Developer ID override. The embedded runtime inherits the selected
-identity through the existing build phase. Keep all failures and their corrected
+conflict with a Developer ID override. The embedded runtime and the layout
+helper inherit the selected identity through their build phases
+(`scripts/build-runtime.sh`, `scripts/build-layout-helper.sh`), which add
+`--timestamp` themselves whenever the identity isn't ad hoc;
+`OTHER_CODE_SIGN_FLAGS` reaches only Xcode's own signing. Keep all failures and their corrected
 commands in the candidate evidence.
 
 Verify the whole app with `codesign --verify --deep --strict --all-architectures`.

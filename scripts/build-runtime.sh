@@ -22,4 +22,11 @@ done
 output="${TARGET_BUILD_DIR}/${EXECUTABLE_FOLDER_PATH}/atlas-runtime"
 mkdir -p "$(dirname "$output")"
 if [[ ${#binaries[@]} == 1 ]]; then cp "${binaries[0]}" "$output"; else /usr/bin/lipo -create "${binaries[@]}" -output "$output"; fi
-/usr/bin/codesign --force --options runtime --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" "$output"
+# Notarization needs a secure timestamp on every nested executable; an ad hoc
+# signature can't carry one.
+identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+if [[ "$identity" == "-" ]]; then
+  /usr/bin/codesign --force --options runtime --sign - "$output"
+else
+  /usr/bin/codesign --force --options runtime --timestamp --sign "$identity" "$output"
+fi

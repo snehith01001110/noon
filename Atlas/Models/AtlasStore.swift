@@ -98,6 +98,10 @@ final class AtlasStore: ObservableObject {
     /// Set once when the saved names couldn't be read or saved.
     @Published private(set) var agentIdentityError: String?
     private var agentStorage: AgentIdentityStorage?
+    /// Agent-name saves run off the main thread (PF6), like the layout's: a save
+    /// fsyncs, which can take hundreds of milliseconds while agents keep the disk
+    /// busy, and the roster changes inside the refresh that adds or removes a task.
+    private let agentSaves = CoalescingWriter(label: "dev.thenoonlight.atlas.agents")
     /// Each task's newest file to appear in its change set: how a Codex edit, or a file
     /// a command wrote, moves the agent on the map.
     @Published private(set) var agentChangeTouches: [String: ArchitectureTouch] = [:]
@@ -533,9 +537,13 @@ final class AtlasStore: ObservableObject {
     }
 
     private func saveAgents() {
-        do { try agentStorage?.save(agents) } catch {
-            agentIdentityError = "Atlas couldn’t save agent names. They stay as they are until Atlas quits."
-        }
+        guard let agentStorage else { return }
+        let roster = agents
+        agentSaves.enqueue("agents", { try agentStorage.save(roster) }, onError: { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.agentIdentityError = "Atlas couldn’t save agent names. They stay as they are until Atlas quits."
+            }
+        })
     }
 
     // MARK: Merge (G13-B)
@@ -843,25 +851,32 @@ final class AtlasStore: ObservableObject {
         perform { client in
             // CL3: offer to clean up the project's finished, merged workspaces too.
             var ready: [WorkspaceCleanupPreview] = []
+            var unchecked = 0
             if !finished.isEmpty, await client.supportsFullWorkspaceCleanup() {
+                let checking = WorkspaceCheckSheet(count: finished.count)
+                checking.present()
                 for session in finished {
-                    let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(session.id)]))
+                    if checking.skipped { unchecked += 1; continue }
+                    let status = await checking.run { try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(session.id)])) }
+                    if checking.skipped { unchecked += 1; continue }
                     guard status?["kind"].string == "not_requested" else { continue }
-                    if let preview = try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30), preview.eligible {
-                        ready.append(preview)
-                    }
+                    let preview = await checking.run { try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30) }
+                    if checking.skipped { unchecked += 1; continue }
+                    if let preview, preview.eligible { ready.append(preview) }
                 }
+                checking.dismiss()
             }
             var clean = false
             if !ready.isEmpty {
                 let summary = WorkspaceCleanupSummary(ready.map { WorkspaceCleanupItem(id: $0.sessionID, state: .ready($0)) })
-                let kept = finished.count - ready.count
+                let kept = finished.count - ready.count - unchecked
                 let alert = NSAlert()
                 alert.messageText = "Also clean up \(ready.count) finished workspace\(ready.count == 1 ? "" : "s")?"
                 alert.informativeText = "Their work is merged, so deleting them frees \(summary.sizeText) and deletes their merged branches."
                     + (WorkspaceCleanupFormat.ignoredList(ready).map { " Files Git ignores are deleted too: \($0)." } ?? "")
                     + " There is no recovery copy; task history is kept."
                     + (kept > 0 ? " \(kept) other workspace\(kept == 1 ? " is" : "s are") kept because of unmerged or uncommitted work; see File → Workspace Cleanup." : "")
+                    + (unchecked > 0 ? " \(unchecked) workspace\(unchecked == 1 ? " wasn’t" : "s weren’t") checked; see File → Workspace Cleanup." : "")
                 // The safe choice is the default; cleaning needs the acknowledgement.
                 alert.addButton(withTitle: "Remove Only")
                 let cleanButton = alert.addButton(withTitle: "Clean Up and Remove")
@@ -970,7 +985,10 @@ final class AtlasStore: ObservableObject {
             if await client.supportsFullWorkspaceCleanup(),
                let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(session.id)])),
                status["kind"].string == "not_requested" {
-                preview = try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30)
+                let checking = WorkspaceCheckSheet(count: 1)
+                checking.present()
+                preview = await checking.run { try? await client.previewWorkspaceCleanup(sessionID: session.id, targetRef: nil, timeout: 30) }
+                checking.dismiss()
             }
             let eligible = preview?.eligible == true
             var deleteWorkspace = false
@@ -1038,6 +1056,7 @@ final class AtlasStore: ObservableObject {
             workspace.persistPresentation()
         }
         workspace.closeSaves()
+        agentSaves.close()
         shuttingDown = true; runtimeReady = false; polling?.cancel()
         inspections.shutdown()
         workspaceRecovery.disconnect()
@@ -1136,5 +1155,56 @@ final class AlertAcknowledgement: NSObject {
         button.isEnabled = false
     }
     @objc private func changed() { button?.isEnabled = checked }
+}
+
+/// A plain sheet while finished workspaces are checked before a removal: each
+/// check can take seconds, nothing else shows the wait, and Skip stops
+/// checking; the confirmation that follows names what wasn't checked.
+@MainActor
+final class WorkspaceCheckSheet {
+    private let alert = NSAlert()
+    private weak var window: NSWindow?
+    private(set) var skipped = false
+    private var resumed = false
+
+    init(count: Int) {
+        alert.messageText = "Checking \(count) finished workspace\(count == 1 ? "" : "s")…"
+        alert.informativeText = "Atlas is checking whether their work is merged, so it can offer to free them."
+        alert.addButton(withTitle: "Skip")
+        let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
+        spinner.style = .spinning
+        spinner.startAnimation(nil)
+        alert.accessoryView = spinner
+    }
+
+    func present() {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow, window.attachedSheet == nil else { return }
+        self.window = window
+        alert.beginSheetModal(for: window) { [weak self] _ in self?.skipped = true }
+    }
+
+    /// Closes the sheet, if it is still up, before the next alert.
+    func dismiss() {
+        guard let window, window.attachedSheet == alert.window else { return }
+        window.endSheet(alert.window)
+    }
+
+    /// Waits for `check`, or returns nil as soon as Skip is clicked; a skipped
+    /// check still finishes on its own, its answer unused.
+    func run<T: Sendable>(_ check: @escaping @Sendable () async -> T?) async -> T? {
+        resumed = false
+        return await withCheckedContinuation { continuation in
+            Task { @MainActor in
+                let value = await check()
+                guard !resumed else { return }
+                resumed = true; continuation.resume(returning: value)
+            }
+            Task { @MainActor [weak self] in
+                while let self, !self.resumed, !self.skipped { try? await Task.sleep(for: .milliseconds(100)) }
+                guard let self, !self.resumed else { return }
+                self.resumed = true; continuation.resume(returning: nil)
+            }
+        }
+    }
 }
 

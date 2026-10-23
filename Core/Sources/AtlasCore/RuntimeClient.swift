@@ -102,6 +102,9 @@ public final class RuntimeClient: @unchecked Sendable {
         environment["PATH"] = RuntimeEnvironment.path(inherited: environment["PATH"], home: home)
         process.environment = environment
         try process.run()
+        // A runtime that dies on its own must surface as a failed write, never
+        // as SIGPIPE ending the app (as the layout helper's client does).
+        _ = fcntl(input.fileHandleForWriting.fileDescriptor, F_SETNOSIGPIPE, 1)
         try? input.fileHandleForReading.close()
         try? output.fileHandleForWriting.close()
         try? diagnostic.fileHandleForWriting.close()

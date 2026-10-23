@@ -1,10 +1,8 @@
 # Atlas 0.1.0 — install, use and report problems
 
-These instructions are prepared for the first public release. RC1 is an
-older ad-hoc-signed build that predates current `main`. A new candidate,
-Developer ID signing, notarization, release acceptance and publication are
-pending.
-Use only the eventual accepted download, not a preliminary development ZIP.
+These instructions are prepared for the first public release. Until the
+accepted, notarized download is published (with its link, checksum and
+support contact filled in below), use no preliminary development ZIP.
 
 ## 0.1.0 release notes — draft for publication
 
@@ -35,7 +33,8 @@ It explains each refusal with a next step.
   can rename. On the map its token moves to the system it's working in and
   names the file; the Tasks list shows what each one is doing, and files two
   agents both changed are named before you merge.
-- Help → Atlas Help is the in-app guide.
+- Help → Atlas Help opens the bundled guide, a Markdown file, in your text
+  editor; so do What the Map Understands and Third-Party Notices.
 
 **The map:**
 - **Opening:** a project with one system opens on its inside, and folders
@@ -103,7 +102,7 @@ How Atlas works with each agent. This was checked against the installed
 versions and with automated test fixtures; a full task with your own account
 has not been run yet.
 Atlas works with the latest Claude Code and Codex as you update them.
-- **Claude Code** (checked with 2.1.296 and 2.1.299): Atlas sends your
+- **Claude Code** (checked with 2.1.296 through 2.1.303): Atlas sends your
   instructions and shows what the agent reads, edits and asks.
 - **Codex 0.160.0 and later:** Atlas sends your instructions and shows the
   agent's tool use and when it needs you, through Codex hooks. The hooks were
@@ -143,7 +142,9 @@ application data: a fresh checkout of the project's current commit on its own
 branch. Uncommitted edits and files Git ignores (`.env`, `node_modules`,
 `.venv`, build output) aren't in it, so the agent installs or creates what it
 needs; each workspace takes disk space until Workspace Cleanup, or removing
-a merged task, frees it. In a repository whose tracked files use a Git
+a merged task, frees it. The checkout runs with the same environment your
+agents get and your Git filters (Git LFS fetches its files), but never your
+repository's Git hooks; only Merge runs those. In a repository whose tracked files use a Git
 filter (Git LFS sets one up), Atlas reads files without running it: Changes
 compares Git LFS files with their stored size and fingerprint, but files
 under other filters, and LFS files it hasn't checked yet, can show as

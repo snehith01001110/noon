@@ -102,7 +102,8 @@ variables they use.
 - [Release packaging](docs/RELEASE_PACKAGING.md),
   [install guide and release notes](docs/RELEASE_USER_GUIDE.md)
 - [UI acceptance checklist](docs/UI_ACCEPTANCE_CHECKLIST.md)
-- In-app help, bundled: [Atlas Help](docs/ATLAS_HELP.md) and the
+- Help documents, bundled and opened from the Help menu in your text
+  editor: [Atlas Help](docs/ATLAS_HELP.md) and the
   [map guide](docs/MAP_GUIDE.md)
 
 Dependencies are locked or vendored; `iso-code` comes from the ISO
