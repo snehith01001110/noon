@@ -383,8 +383,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Remove"; afterwards its `.git` has no `atlas-iso` or `atlas-operation.lock`
   once no workspace is left. While the finished workspaces are checked (and
   while a single task's is, under Remove), a plain sheet says "Checking N
-  finished workspaces…" with a spinner and Skip; Skip goes straight to the
-  confirmation, which says how many weren't checked.
+  finished workspaces…" with a spinner and Skip. Skip stops checking at once
+  (never a crash): if some workspaces were already found ready, the cleanup
+  offer says how many weren't checked; otherwise the project is removed as
+  confirmed.
 - [ ] **Remove All Atlas Data…** (Atlas menu): with a running or kept task it
   lists them and changes nothing; otherwise it removes everything and quits.
   Try it only with disposable projects and a private data folder.

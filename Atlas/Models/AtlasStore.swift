@@ -1165,7 +1165,6 @@ final class WorkspaceCheckSheet {
     private let alert = NSAlert()
     private weak var window: NSWindow?
     private(set) var skipped = false
-    private var resumed = false
 
     init(count: Int) {
         alert.messageText = "Checking \(count) finished workspace\(count == 1 ? "" : "s")…"
@@ -1190,21 +1189,25 @@ final class WorkspaceCheckSheet {
     }
 
     /// Waits for `check`, or returns nil as soon as Skip is clicked; a skipped
-    /// check still finishes on its own, its answer unused.
+    /// check still finishes on its own, its answer unused. Each call has its
+    /// own answered flag: calls run back to back, and an earlier call's waiter
+    /// can still be asleep when the next starts, so a shared flag let it
+    /// answer twice (a fatal continuation misuse) on Skip.
     func run<T: Sendable>(_ check: @escaping @Sendable () async -> T?) async -> T? {
-        resumed = false
+        let answered = Answered()
         return await withCheckedContinuation { continuation in
             Task { @MainActor in
                 let value = await check()
-                guard !resumed else { return }
-                resumed = true; continuation.resume(returning: value)
+                guard !answered.done else { return }
+                answered.done = true; continuation.resume(returning: value)
             }
             Task { @MainActor [weak self] in
-                while let self, !self.resumed, !self.skipped { try? await Task.sleep(for: .milliseconds(100)) }
-                guard let self, !self.resumed else { return }
-                self.resumed = true; continuation.resume(returning: nil)
+                while !answered.done, let self, !self.skipped { try? await Task.sleep(for: .milliseconds(100)) }
+                guard !answered.done else { return }
+                answered.done = true; continuation.resume(returning: nil)
             }
         }
     }
+    @MainActor private final class Answered { var done = false }
 }
 

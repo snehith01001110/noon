@@ -20,7 +20,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
     sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         mpsc, Arc,
     },
     time::{Duration, Instant},
@@ -32,6 +32,9 @@ use std::{
 const RESUME_MARKER: &str = "\x1b[?1049l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l\x1b[?1004l\x1b[?2004l\x1b[<u\x1b[!p\x1b[?25h\x1b[0m\r\n\x1b[2m\u{2500}\u{2500} Resumed \u{2500}\u{2500}\x1b[0m\r\n";
 
 static TERMINATING: AtomicBool = AtomicBool::new(false);
+/// Numbers each terminal supervisor, so a message from an ended one (still
+/// exiting while its task is resumed) never reaches the new one.
+static SUPERVISOR_GENERATION: AtomicU64 = AtomicU64::new(1);
 extern "C" fn terminate(_: i32) {
     TERMINATING.store(true, Ordering::SeqCst);
 }
@@ -43,8 +46,9 @@ enum Message {
     /// The workspace creator holds the project's operation lock: its checkout
     /// starts now, and the preparation deadline counts from here (PF1).
     WorkspaceLocked(String),
-    Session(String, Event),
-    Lost(String),
+    /// From the supervisor of this generation.
+    Session(String, u64, Event),
+    Lost(String, u64),
     Inspection(u64, Response),
     /// The merge worker (an attempt or startup recovery) finished.
     Merged,
@@ -55,6 +59,8 @@ struct Runner {
     child: Child,
     input: Option<mpsc::SyncSender<Control>>,
     preparing: bool,
+    /// The supervisor's generation; 0 while the workspace is being created.
+    generation: u64,
     since: Instant,
     repository_identity: crate::repository_identity::Repository,
     owner_intent: iso_code::restricted::OwnerIntent,
@@ -100,6 +106,8 @@ struct Server {
         std::result::Result<crate::workspace_reconciliation::DatabaseFiles, String>,
     dir: PathBuf,
     runners: HashMap<String, Runner>,
+    /// Ended tasks' runners being dropped off the control loop (`reap`).
+    reaping: Vec<std::thread::JoinHandle<()>>,
     tx: mpsc::SyncSender<Message>,
     inspections: HashMap<u64, crate::inspection::Job>,
     next_inspection: u64,
@@ -1085,6 +1093,7 @@ impl Server {
             child,
             input: None,
             preparing: true,
+            generation: 0,
             since: Instant::now(),
             repository_identity: identity.clone(),
             owner_intent: owner,
@@ -1139,10 +1148,12 @@ impl Server {
             .spawn()?;
         let mut input = child.stdin.take().unwrap();
         let stdout = child.stdout.take().unwrap();
+        let generation = SUPERVISOR_GENERATION.fetch_add(1, Ordering::Relaxed);
         let mut runner = Runner {
             child,
             input: None,
             preparing: false,
+            generation,
             since: Instant::now(),
             repository_identity: identity.clone(),
             owner_intent,
@@ -1166,11 +1177,14 @@ impl Server {
                 let Ok(event) = serde_json::from_slice(&frame) else {
                     break;
                 };
-                if tx.send(Message::Session(id_copy.clone(), event)).is_err() {
+                if tx
+                    .send(Message::Session(id_copy.clone(), generation, event))
+                    .is_err()
+                {
                     return;
                 }
             }
-            let _ = tx.send(Message::Lost(id_copy));
+            let _ = tx.send(Message::Lost(id_copy, generation));
         });
         self.runners.insert(id.to_owned(), runner);
         Ok(())
@@ -1677,14 +1691,23 @@ impl Server {
             .map(|(_, since)| OUTPUT_BATCH_DELAY.saturating_sub(since.elapsed()))
             .min())
     }
+    /// Whether `generation` is the supervisor this task runs now. An ended
+    /// one can still be exiting (see `reap`) after the task was resumed.
+    fn current(&self, id: &str, generation: u64) -> bool {
+        self.runners
+            .get(id)
+            .is_some_and(|runner| !runner.preparing && runner.generation == generation)
+    }
     /// Removes an ended task's runner without waiting for its supervisor on
     /// the control loop: `Runner::drop` waits up to 3 s for the process, whose
     /// exit joins a Git status sample that can take its 2 s deadline on a
     /// large or filtered repository, and meanwhile no other task's output or
-    /// typing would move. Shutdown still waits, so the reply follows the stop.
+    /// typing would move. Shutdown waits for these too (`shutdown_fallback`),
+    /// so no supervisor outlives the runtime.
     fn reap(&mut self, id: &str) {
         if let Some(runner) = self.runners.remove(id) {
-            std::thread::spawn(move || drop(runner));
+            self.reaping.retain(|reaper| !reaper.is_finished());
+            self.reaping.push(std::thread::spawn(move || drop(runner)));
         }
     }
     fn fail(&mut self, id: &str, error: String) -> Result<()> {
@@ -1727,8 +1750,10 @@ impl Server {
         let deadline = Instant::now() + Duration::from_secs(5);
         while !self.runners.is_empty() && Instant::now() < deadline {
             match messages.recv_timeout(Duration::from_millis(25)) {
-                Ok(Message::Session(id, event)) => self.event(&id, event)?,
-                Ok(Message::Lost(id)) if self.runners.contains_key(&id) => self.fail(
+                Ok(Message::Session(id, generation, event)) if self.current(&id, generation) => {
+                    self.event(&id, event)?
+                }
+                Ok(Message::Lost(id, generation)) if self.current(&id, generation) => self.fail(
                     &id,
                     "Terminal disconnected during shutdown; workspace retained.".into(),
                 )?,
@@ -1751,6 +1776,9 @@ impl Server {
         }
         let ids: Vec<_> = self.runners.keys().cloned().collect();
         self.runners.clear();
+        for reaper in self.reaping.drain(..) {
+            let _ = reaper.join();
+        }
         self.cancel_inspections();
         for id in ids {
             let mut session = self.db.session(&id)?;
@@ -2056,6 +2084,7 @@ pub fn run() -> Result<()> {
         graph_index: Arc::new(crate::graph_index::GraphIndex::new(&dir)),
         dir,
         runners: HashMap::new(),
+        reaping: Vec::new(),
         tx,
         inspections: HashMap::new(),
         next_inspection: 0,
@@ -2182,9 +2211,13 @@ pub fn run() -> Result<()> {
                     }
                 }
             }
-            Ok(Message::Session(id, event)) => server.event(&id, event)?,
-            Ok(Message::Lost(id)) => {
-                if server.runners.get(&id).is_some_and(|r| !r.preparing) {
+            Ok(Message::Session(id, generation, event)) => {
+                if server.current(&id, generation) {
+                    server.event(&id, event)?
+                }
+            }
+            Ok(Message::Lost(id, generation)) => {
+                if server.current(&id, generation) {
                     diag!("session {id}: its terminal supervisor disconnected");
                     let session = server.db.session(&id)?;
                     let error = (session.state == "preparing").then_some(session.error).flatten().unwrap_or_else(|| "Terminal supervisor disconnected before reporting an exit. Workspace retained.".into());

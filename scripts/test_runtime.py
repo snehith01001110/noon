@@ -1072,6 +1072,40 @@ class RuntimeTests(unittest.TestCase):
         self.assertNotIn('README.md', paths)
         self.assertIn('src/client/new.js', paths)
         self.assertEqual(result['file_count'],len(paths))
+    def test_resume_right_after_stop_ignores_the_ended_supervisor(self):
+        """An ended supervisor can still be exiting when its task is resumed (it
+        is reaped off the control loop; a blocked Git status sample holds it up
+        to 2 s). Its late messages must never reach the new supervisor: its
+        disconnect used to fail the resumed task for good."""
+        fake = self.root/'fake-claude-quick-resume'
+        fake.write_text('''#!/usr/bin/env python3
+import json, pathlib, subprocess, sys
+plugin = pathlib.Path(sys.argv[sys.argv.index('--plugin-dir')+1])
+resumed = '--resume' in sys.argv
+identity = sys.argv[sys.argv.index('--resume' if resumed else '--session-id')+1]
+hooks = json.loads((plugin/'hooks/hooks.json').read_text())['hooks']
+print('ARGS:'+json.dumps(sys.argv[1:]), flush=True)
+command=hooks['SessionStart'][0]['hooks'][0]['command']
+subprocess.run(command,shell=True,input=json.dumps({'hook_event_name':'SessionStart','session_id':identity,'source':'resume' if resumed else 'startup'}).encode(),check=True)
+for line in sys.stdin:
+    print('GOT:'+line.strip(), flush=True)
+''')
+        fake.chmod(0o700)
+        start = dict(id=str(uuid.uuid4()),project_id=self.project,title='resume me',provider='Claude Code',program=str(fake),args=[],integration='claude_hooks')
+        session = self.client.call('session.start',start)
+        identity = session['id']
+        self.wait_state(identity,{'running'})
+        self.wait_output(identity,b'ARGS:')
+        # Every status sample now blocks until its 2 s deadline.
+        os.mkfifo(Path(session['workspace'])/'.gitattributes')
+        for attempt in range(3):
+            time.sleep(.6)
+            self.client.call('session.stop',{'id':identity})
+            self.wait_state(identity,{'stopped','exited'})
+            self.assertEqual(self.client.call('session.resume',{'id':identity})['state'],'running')
+            time.sleep(3)
+            state = self.state(identity)
+            self.assertEqual((state['state'],state['error']),('running',None),f'attempt {attempt}')
     def test_resume_continues_an_interrupted_claude_task_in_its_workspace(self):
         fake = self.root/'fake-claude-resume'
         fake.write_text('''#!/usr/bin/env python3
