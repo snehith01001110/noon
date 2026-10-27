@@ -639,19 +639,22 @@ impl Project {
     /// Adds the folders a compiled reference lies in: a file's top-level folder,
     /// and for a directory (a localized variant group, a Core Data version group,
     /// a group, a folder reference) the folder its own location names, plus its
-    /// children's. `Err` when a location inside the project's tree is ambiguous
-    /// or was never reached (a cycle or truncated group walk): another target's
-    /// use of a folder could then be missed.
+    /// children's. `Unlocated` when a location inside the project's tree is
+    /// ambiguous or was never reached (a cycle or truncated group walk): another
+    /// target's use of a folder could then be missed.
+    /// Every reference visited is charged to `steps`.
     fn reference_folders(
         &self,
         reference: &str,
         depth: usize,
         out: &mut BTreeSet<Vec<u8>>,
-    ) -> Result<(), Uncertain> {
+        steps: &mut Steps,
+    ) -> Result<(), Withheld> {
+        steps.charge()?;
         let object = self.object(reference);
         let location = match self.locations.get(reference) {
             Some(Some(path)) => path,
-            Some(None) => return Err(Uncertain),
+            Some(None) => return Err(Withheld::Unlocated),
             // SDK, build-product and absolute references are outside the tree
             // (`swift_modules::locations` follows `<group>` and SOURCE_ROOT only).
             None if matches!(
@@ -659,7 +662,7 @@ impl Project {
                 None | Some("<group>" | "SOURCE_ROOT")
             ) =>
             {
-                return Err(Uncertain)
+                return Err(Withheld::Unlocated)
             }
             None => return Ok(()),
         };
@@ -673,10 +676,10 @@ impl Project {
         out.extend(self.top_folder(location, directory));
         if directory && matches!(isa, "PBXGroup" | "PBXVariantGroup") {
             if depth == 0 {
-                return Err(Uncertain);
+                return Err(Withheld::Unlocated);
             }
             for child in Self::unique(&object["children"]) {
-                self.reference_folders(child, depth - 1, out)?;
+                self.reference_folders(child, depth - 1, out, steps)?;
             }
         }
         Ok(())
@@ -694,40 +697,41 @@ impl Project {
         &self,
         budget: usize,
     ) -> Result<BTreeMap<String, BTreeSet<Vec<u8>>>, Withheld> {
-        let mut work = 0usize;
-        let mut charge = || {
-            work += 1;
-            if work <= budget {
-                Ok(())
-            } else {
-                Err(Withheld::Budget)
-            }
-        };
+        let mut steps = Steps { used: 0, budget };
+        // Each reference's folders, so a group compiled through many build files
+        // is walked once.
+        let mut seen: BTreeMap<&str, BTreeSet<Vec<u8>>> = BTreeMap::new();
         let mut compiled: BTreeMap<String, BTreeSet<Vec<u8>>> = BTreeMap::new();
         if self.locations.is_empty() {
             return Ok(compiled);
         }
         let targets = self.targets();
         for target_id in &targets {
-            charge()?;
+            steps.charge()?;
             let target = self.object(target_id);
             if target["isa"] != "PBXNativeTarget" {
                 continue;
             }
             for phase_id in Self::unique(&target["buildPhases"]) {
-                charge()?;
+                steps.charge()?;
                 let phase = self.object(phase_id);
                 if phase["isa"] != "PBXSourcesBuildPhase" {
                     continue;
                 }
                 for file_id in Self::unique(&phase["files"]) {
-                    charge()?;
+                    steps.charge()?;
                     let Some(reference) = self.object(file_id)["fileRef"].as_str() else {
                         continue;
                     };
-                    let folders = compiled.entry((*target_id).to_owned()).or_default();
-                    self.reference_folders(reference, 2, folders)
-                        .map_err(|_| Withheld::Unlocated)?;
+                    if !seen.contains_key(reference) {
+                        let mut folders = BTreeSet::new();
+                        self.reference_folders(reference, 2, &mut folders, &mut steps)?;
+                        seen.insert(reference, folders);
+                    }
+                    compiled
+                        .entry((*target_id).to_owned())
+                        .or_default()
+                        .extend(seen[reference].iter().cloned());
                 }
             }
         }
@@ -760,8 +764,22 @@ impl Project {
     }
 }
 
-/// A compiled reference whose location is ambiguous or unreached.
-struct Uncertain;
+/// Work charged to the per-project budget.
+struct Steps {
+    used: usize,
+    budget: usize,
+}
+
+impl Steps {
+    fn charge(&mut self) -> Result<(), Withheld> {
+        self.used += 1;
+        if self.used <= self.budget {
+            Ok(())
+        } else {
+            Err(Withheld::Budget)
+        }
+    }
+}
 
 /// Why a project's compiled folders were not derived.
 #[derive(Debug, PartialEq)]
@@ -1583,6 +1601,35 @@ mod classic_tests {
         let project = project("");
         assert_eq!(project.compiled_folders_within(3), Err(Withheld::Budget));
         assert!(project.compiled_folders_within(500_000).is_ok());
+    }
+
+    /// A group of 3,000 files compiled through 12,000 build files is walked
+    /// once; and a group's children count against the budget.
+    #[test]
+    fn a_group_compiled_many_times_stays_within_the_budget() {
+        let children: Vec<String> = (0..3_000).map(|i| format!("F{i}")).collect();
+        let builds: Vec<String> = (0..12_000).map(|i| format!("B{i}")).collect();
+        let mut objects = vec![
+            group("G0", "", &["GB"]),
+            group(
+                "GB",
+                "Big",
+                &children.iter().map(String::as_str).collect::<Vec<_>>(),
+            ),
+            phase("PA", &builds.iter().map(String::as_str).collect::<Vec<_>>()),
+            target("TA", "App", "application", &["PA"], &[]),
+        ];
+        objects.extend(children.iter().map(|id| file(id, &format!("{id}.swift"))));
+        objects.extend(builds.iter().map(|id| build(id, "GB")));
+        let project = project_from("", &document(&objects, &["TA"]));
+        let started = std::time::Instant::now();
+        let compiled = project.compiled_folders().unwrap();
+        assert!(started.elapsed() < Duration::from_secs(2));
+        assert_eq!(folders(&compiled, "TA"), ["Big"]);
+        assert_eq!(
+            project.compiled_folders_within(12_000),
+            Err(Withheld::Budget)
+        );
     }
 
     #[test]
