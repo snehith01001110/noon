@@ -264,7 +264,7 @@ Explicit reconciliation/adoption and cleanup remain separate gated work.
 
 Transport stays at version 1. Additive SQLite schema 4 introduces a separate journal; it does not backfill provider activity from old session history. Each event has `seq`, `session_id`, `project_id`, `at` (Unix milliseconds at runtime receipt), `source`, `kind`, `value`, and optional `file_id`. G11-B adds optional `actor_id` (child actor; absent for root) and `call_id` (provider tool call), limited to 256/512 ASCII identifier bytes for `claude_hooks` and `codex_hooks` records. These are correlation metadata, not additional session owners. Older records decode with both absent. Session/project ownership and provider source/integration are checked in the append transaction, and stored payload ownership is checked again on read. Native attribution also requires the matching provider integration. File identity is canonical standard base64 of relative path bytes (up to 2,048 bytes; no absolute, empty, NUL, dot or parent components). Display paths never establish identity; the journal never reads file contents.
 
-Current producers emit actual `runtime/process_state` transitions, `runtime/session_error` with the generic value `reported`, and changed `claude_hooks/provider_state` observations (`ready`, `working`, `approval`, `input`, `review`, `error`). Initial `connecting` is a waiting state, not a hook observation. Repeated saves and acknowledgements do not invent state transitions. Output, prompts, raw tool arguments/responses and raw error text are excluded. Codex emits bounded tool/approval/turn metadata as described below. `codex_hooks/read|search|edit` are rejected: this adapter has no verified file-attribution schema. G11-D adds separately validated `git_status/file_state` and `git_trace2/git_operation` observations. Historical events never override authoritative session snapshots or imply task completion.
+Current producers emit actual `runtime/process_state` transitions, `runtime/session_error` with the generic value `reported`, and changed `claude_hooks/provider_state` observations (`ready`, `working`, `approval`, `input`, `review`, `error`). Initial `connecting` is a waiting state, not a hook observation. Repeated saves and acknowledgements do not invent state transitions. Output, prompts, raw tool arguments/responses and raw error text are excluded. Codex emits bounded tool/approval/turn metadata as described below. `codex_hooks/read|search|edit` are rejected: this adapter has no verified file-attribution schema. G11-D adds separately validated `git_status/file_state` and `git_trace2/git_operation` observations, and AM4 adds `workspace_watch/edit` for writes in the workspace by any program. Historical events never override authoritative session snapshots or imply task completion.
 
 The G11-E presentation consumes this same feed without a protocol change. It validates exact owner/integration, bounds direct projection input to 512 records and displays up to 20 recent provider/Git rows. Tool outcomes do not imply file access, historical starts do not establish live commands, and retained Git transitions cannot establish complete worktree state. Session snapshots and creation-baseline changes remain separate. The UI exposes feed failure, pending pages, history loss and observer gaps rather than reconstructing missing state.
 
@@ -281,6 +281,48 @@ Private tracing is configured only when inherited event/normal/performance targe
 Trace projection accepts only event format `4`, main-thread events, a bounded SID with the private prefix, a canonical allowlisted `cmd_name` and `def_repo` for repository 1 at the exact bound workspace. Before publishing, it also requires the final command-scope `GIT_TRACE2_ENV_VARS` self-observation to match the exact ordered selection: GIT_DIR, GIT_COMMON_DIR, GIT_WORK_TREE, GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY, GIT_ALTERNATE_OBJECT_DIRECTORIES, GIT_TRACE2_ENV_VARS. A reported GIT_DIR must equal the retained administrative directory; any other reported repository/index/object redirection withholds that command. Some commands (notably diff) enumerate their environment before implicit repository discovery, so absent GIT_DIR is allowed with the complete environment selection and later exact `def_repo` proof. Missing/changed selection withholds observation; inherited children with explicit redirection may remain unobserved. Environment values are checked transiently and never journaled. This ordering follows the [pinned Git 2.54 implementation](https://github.com/git/git/blob/v2.54.0/trace2/tr2_cfg.c); structured observations are not authentication against an intentionally spoofing child process. It emits `<command>:started`, then `<command>:finished|failed` from the exit code, deduplicating `exit`/`atexit`. Allowlisted commands are add, commit, status, diff, checkout, switch, restore, reset, rm, mv, merge, rebase, cherry-pick, revert, stash, fetch, pull, push, branch, log and show. Concurrent and child SIDs are tracked independently; unrelated/nested/source worktrees are excluded. SID correlation is ephemeral: raw SIDs, argv, aliases, refs, URLs, commit messages, content, output and error text are never journaled, nor are Git actor/call IDs.
 
 A separate receiver continuously drains datagrams, requesting a bounded 64 KiB kernel receive buffer per observer to tolerate a normal command burst during a receiver scheduling pause. Socket configuration failure leaves observation unavailable without blocking the session. It retains an 8 KiB packet limit, 256 queued projected observations, 256 active SIDs and 4,096 remembered completed SIDs. The completed-SID bound is checked at completion as well as admission, so concurrent exits cannot exceed it. Reaching a tracking bound or receiving an oversized packet disables further Trace2 observations with a gap instead of forgetting identities or accepting proof after a discarded redirection field; terminal execution continues. Supervisor polling runs at most once per 50 ms, admitting at most eight trace and eight status observations plus pressure gaps. `observer_gap` values are `tracking_limit`, `queue_pressure` and `packet_limit`. Status `observer_state` is `available|unavailable`; Trace2 state is `enabled|preserved_target|unavailable`. Setup failure publishes both unavailable states. Unknown/malformed events are discarded. Kernel datagram loss and unsupported/absent instrumentation cannot be measured completely, so this remains a partial observation feed, not an audit. Owned worker cleanup is bounded by the in-flight Git deadline; explicit shutdown alone stops the PTY. Further Git presentation is G11-E work.
+
+### Workspace writes (AM4)
+
+Each live terminal supervisor also watches its task's workspace for writes,
+whatever the integration (none, `claude_hooks`, `codex_hooks`,
+`codex_terminal`), so an agent that edits through a shell command, Codex's
+`apply_patch`, Gemini CLI, OpenCode or a custom command is still seen. Whoever
+writes counts: the agent, a command it runs, a formatter, or a person in the
+terminal. It is a partial observation, not an audit; reads are never seen.
+
+- **Vocabulary (source `workspace_watch`):** `edit` with value `write` and a
+  required `file_id`; `observer_state` `available|unavailable`;
+  `observer_gap` `tracking_limit|queue_pressure`. No `actor_id` or `call_id`.
+  Valid for every integration; the Swift validator ships the same rules.
+- **What counts:** a creation or content write (or a rename onto a path) of an
+  existing regular file inside the workspace, with the file identity rule of
+  Claude's file tools: no symlink component, no `.git`, nothing outside.
+  Reads, metadata changes, deletions and directories are never edits.
+- **What never counts:** `.git` and its contents, anything inside a nested
+  repository, and anything the repository's own ignore rules ignore
+  (`git check-ignore` with repository-local rules only,
+  `core.excludesFile=/dev/null`, a 2 s deadline). Ignored directories holding
+  no tracked file are learned; a write to a `.gitignore` forgets what was
+  learned (and is itself an edit). A batch Git could not classify is dropped
+  with one `queue_pressure` gap: no unverified edit is reported.
+- **Window and cap:** writes within 250 ms form one batch, one edit per file,
+  so a file saved every 50 ms yields one edit per window. At most 16 edits per
+  rolling second per session; past it the rest of the batch is dropped and
+  `observer_gap=tracking_limit` is reported once per episode (an episode ends
+  after a full second without a drop). More than 1,024 paths waiting is a
+  tracking limit too. A full queue to the supervisor is `queue_pressure`.
+- **Availability:** `available` first when the watcher starts, `unavailable`
+  once when it cannot (the workspace is not a real directory, the native
+  watcher fails). Dropped native events report `unavailable`, then
+  `available` with the next batch. A native watcher error ends observation
+  for the rest of the session; `git_status` still covers changes.
+- **Lifecycle:** observed only while the task runs, like the Git observers.
+  Stopping never waits for the watcher or its classification. The watcher
+  never writes to the workspace.
+- **Duplicates:** a Claude `Write` produces both `claude_hooks/edit` and
+  `workspace_watch/edit` for the same `file_id`; neither replaces the other.
+  The shared retention window (4,096 records) fills sooner with busy writers.
 
 ### Codex metadata subset (G11-C; Astra lifecycle review verified)
 

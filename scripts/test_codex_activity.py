@@ -107,7 +107,14 @@ exec python3 BODY \"$0\" \"$@\"
         self.fail('hook fixture did not acknowledge: ' + name)
 
     def events(self):
-        return self.client.call('activity.read')['events']
+        # Every page: workspace writes (AM4) add records beside Codex's own.
+        records, cursor = [], None
+        while True:
+            page = self.client.call('activity.read', {'cursor': cursor})
+            records.extend(page['events'])
+            if not page['has_more']:
+                return records
+            cursor = page['next_cursor']
 
     def test_literal_launch_trust_configuration_and_idempotency(self):
         session, args = self.start_codex()
@@ -217,7 +224,7 @@ exec python3 BODY \"$0\" \"$@\"
             self.emit(session, 'PermissionRequest', tool_name='Bash', **fields)
         self.assertEqual(self.state(session['id'])['agent_state'], 'connecting')
         self.assertFalse(any(e['kind']=='approval_requested' for e in self.events() if e.get('session_id')==session['id']))
-        self.assertEqual([e['value'] for e in self.events() if e['kind']=='observer_gap'], ['unreadable_event'])
+        self.assertEqual([e['value'] for e in self.events() if e['kind']=='observer_gap' and e['source']=='codex_hooks'], ['unreadable_event'])
 
     def test_live_shell_retains_unsent_input_pid_identity_and_marker_across_inspection(self):
         shell, _ = self.launch('marker=second-live-shell; printf "SECOND_PID:%s\\n" "$$"; while IFS= read -r line; do printf "SECOND:%s:%s:%s\\n" "$$" "$marker" "$line"; done')

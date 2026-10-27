@@ -1543,7 +1543,7 @@ impl Server {
                 ) || session.error.is_some();
                 session.agent_state = Some(state);
             }
-            Event::Git { observation } => {
+            Event::Git { observation } | Event::Workspace { observation } => {
                 if session.state != "running" {
                     return Ok(());
                 }

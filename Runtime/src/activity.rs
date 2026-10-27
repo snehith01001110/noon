@@ -128,6 +128,14 @@ fn validate(event: &Observation) -> Result<()> {
         (source @ ("git_status" | "git_trace2"), kind) => {
             crate::git_activity::valid(source, kind, &event.value)
         }
+        // Any program's writes in the workspace (AM4), whatever the integration.
+        ("workspace_watch", "edit") => event.value == "write" && event.file_id.is_some(),
+        ("workspace_watch", "observer_state") => {
+            matches!(event.value.as_str(), "available" | "unavailable")
+        }
+        ("workspace_watch", "observer_gap") => {
+            matches!(event.value.as_str(), "tracking_limit" | "queue_pressure")
+        }
         _ => false,
     };
     if !valid || event.at < 0 {
@@ -375,6 +383,54 @@ mod tests {
             .is_err());
         }
         assert_eq!(db.session("s").unwrap().state, "preparing");
+    }
+    #[test]
+    fn workspace_writes_are_valid_for_any_integration_and_only_as_edits() {
+        let (_dir, db, mut session) = fixture();
+        let file = base64::engine::general_purpose::STANDARD.encode("README.md");
+        let event =
+            |kind: &str, value: &str, file_id: Option<&str>, actor: Option<&str>| Observation {
+                session_id: "s".into(),
+                project_id: "p".into(),
+                at: 1,
+                source: "workspace_watch".into(),
+                kind: kind.into(),
+                value: value.into(),
+                file_id: file_id.map(str::to_owned),
+                actor_id: actor.map(str::to_owned),
+                call_id: None,
+            };
+        for integration in [
+            None,
+            Some("claude_hooks"),
+            Some("codex_hooks"),
+            Some("codex_terminal"),
+        ] {
+            session.integration = integration.map(str::to_owned);
+            db.save_session(&session).unwrap();
+            let tx = db.0.unchecked_transaction().unwrap();
+            for ok in [
+                event("edit", "write", Some(&file), None),
+                event("observer_state", "available", None, None),
+                event("observer_state", "unavailable", None, None),
+                event("observer_gap", "tracking_limit", None, None),
+                event("observer_gap", "queue_pressure", None, None),
+            ] {
+                append(&tx, &ok).unwrap();
+            }
+            for bad in [
+                event("edit", "write", None, None),
+                event("edit", "read", Some(&file), None),
+                event("read", "write", Some(&file), None),
+                event("search", "write", Some(&file), None),
+                event("edit", "write", Some(&file), Some("agent-1")),
+                event("observer_state", "available", Some(&file), None),
+                event("observer_gap", "packet_limit", None, None),
+                event("edit", "write", Some("/etc/passwd"), None),
+            ] {
+                assert!(append(&tx, &bad).is_err(), "{bad:?}");
+            }
+        }
     }
     #[test]
     fn provider_source_and_stored_payload_must_match_the_owning_session() {

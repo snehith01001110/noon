@@ -122,6 +122,11 @@ status from screen text.
   (`shell_reads.rs`); the command itself is never stored.
 - **Git activity:** each supervisor runs a bounded `git status` sampler and a
   private Trace2 reader on the task's worktree.
+- **Workspace writes (AM4):** each supervisor also watches its workspace, for
+  every provider. A write to a regular file that the repository doesn't ignore
+  becomes a `workspace_watch` edit within about 250 ms, at most 16 per second,
+  so shell-command edits, Codex and terminal-only agents are seen too
+  (`workspace_watch.rs`, sharing the map watcher's ignore classification).
 
 Activity is stored in a bounded journal (4,096 records, 8 MiB) and read by
 the app through `activity.read`. The exact versions and gaps are in the

@@ -137,6 +137,43 @@ private func member(_ path: Data) throws -> GraphFile {
     }
 }
 
+@Test func workspaceWatchObservationsValidateForAnyIntegration() throws {
+    let file = Data("README.md".utf8).base64EncodedString()
+    var records: [JSONValue] = []
+    for (index, pair) in [("observer_state", "available", false), ("edit", "write", true),
+                           ("observer_gap", "tracking_limit", false), ("observer_gap", "queue_pressure", false),
+                           ("observer_state", "unavailable", false)].enumerated() {
+        var fields: [String: JSONValue] = ["seq": .number(Double(index + 1)), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string("workspace_watch"), "kind": .string(pair.0), "value": .string(pair.1)]
+        if pair.2 { fields["file_id"] = .string(file) }
+        records.append(.object(fields))
+    }
+    var timeline = ActivityTimeline()
+    try timeline.apply(activityPage(records, position: 5), requestedCursor: nil)
+    #expect(timeline.observations.count == 5)
+    for integration in [nil, "claude_hooks", "codex_hooks", "codex_terminal"] as [String?] {
+        let session = try owner(integration: integration)
+        #expect(timeline.observations.allSatisfy { $0.belongs(to: session) })
+        let rows = SessionActivityPresentation(session: session, observations: timeline.observations).rows
+        #expect(rows.contains { $0.title == "Workspace edited a file" && $0.detail != nil })
+        #expect(rows.contains { $0.title == "Workspace writes observed" })
+        #expect(!rows.contains { $0.title.hasPrefix("Git") })
+    }
+    let rejected: [(String, String, String?, String?)] = [("edit", "write", nil, nil), ("edit", "read", file, nil),
+        ("read", "write", file, nil), ("search", "write", file, nil), ("edit", "write", file, "actor"),
+        ("observer_state", "enabled", nil, nil), ("observer_gap", "packet_limit", nil, nil)]
+    for (kind, value, fileID, actor) in rejected {
+        var fields: [String: JSONValue] = ["seq": .number(1), "session_id": .string("s"), "project_id": .string("p"),
+            "at": .number(1), "source": .string("workspace_watch"), "kind": .string(kind), "value": .string(value)]
+        if let fileID { fields["file_id"] = .string(fileID) }
+        if let actor { fields["actor_id"] = .string(actor) }
+        #expect(throws: RuntimeFailure.self) {
+            var timeline = ActivityTimeline()
+            try timeline.apply(activityPage([.object(fields)], position: 1), requestedCursor: nil)
+        }
+    }
+}
+
 @Test func mapActivityRequiresExactOwnerAndCurrentMembershipAndKeepsReadsWithoutEdits() throws {
     let file = Data("src/main.js".utf8)
     let read = try event(1, file: file).decode(ActivityObservation.self)

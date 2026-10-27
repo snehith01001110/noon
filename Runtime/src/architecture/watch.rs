@@ -32,7 +32,7 @@ pub const RECONCILE_LOST: Duration = Duration::from_secs(60);
 /// ignored directories, one batch's query bytes, and its Git deadline.
 const MAX_PENDING: usize = 4096;
 const MAX_CACHE: usize = 16_384;
-const MAX_IGNORED_DIRS: usize = 4096;
+pub(crate) const MAX_IGNORED_DIRS: usize = 4096;
 const MAX_QUERY_BYTES: usize = 1024 * 1024;
 const CLASSIFY_DEADLINE: Duration = Duration::from_secs(10);
 const NO_EXCLUDES: [&str; 2] = ["-c", "core.excludesFile=/dev/null"];
@@ -106,9 +106,9 @@ impl Shared {
 /// Where hints come from: the worktree, the common Git directory, and a linked
 /// worktree's own Git directory.
 #[derive(Clone)]
-struct Places {
-    root: PathBuf,
-    common: PathBuf,
+pub(crate) struct Places {
+    pub(crate) root: PathBuf,
+    pub(crate) common: PathBuf,
     own: Option<PathBuf>,
 }
 
@@ -125,7 +125,7 @@ impl Places {
         Some(text.strip_prefix(b"ref: ")?.trim_ascii().to_vec())
     }
 
-    fn new(root: &Path, common: &Path) -> Places {
+    pub(crate) fn new(root: &Path, common: &Path) -> Places {
         Places {
             root: root.to_path_buf(),
             common: common.to_path_buf(),
@@ -140,7 +140,7 @@ pub struct Watch {
 }
 
 /// Whether one of `raw`'s parent directories is in `set`.
-fn below_any(set: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
+pub(crate) fn below_any(set: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
     !set.is_empty()
         && raw
             .iter()
@@ -148,13 +148,13 @@ fn below_any(set: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
             .any(|(i, b)| *b == b'/' && set.contains(&raw[..i]))
 }
 
-fn under_ignored(ignored: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
+pub(crate) fn under_ignored(ignored: &BTreeSet<Vec<u8>>, raw: &[u8]) -> bool {
     below_any(ignored, raw) || ignored.contains(raw)
 }
 
 /// The nested repository `raw` is inside (a parent directory holding `.git`),
 /// memoizing both answers per batch.
-fn nested_root(
+pub(crate) fn nested_root(
     root: &Path,
     raw: &[u8],
     nested: &mut BTreeSet<Vec<u8>>,
@@ -181,11 +181,11 @@ fn nested_root(
     false
 }
 
-fn under(directory: &[u8], path: &[u8]) -> bool {
+pub(crate) fn under(directory: &[u8], path: &[u8]) -> bool {
     path.starts_with(directory) && path.get(directory.len()) == Some(&b'/')
 }
 
-fn file_name(raw: &[u8]) -> &[u8] {
+pub(crate) fn file_name(raw: &[u8]) -> &[u8] {
     raw.rsplit(|b| *b == b'/').next().unwrap_or(raw)
 }
 
@@ -276,7 +276,7 @@ fn observe(shared: &Shared, places: &Places, result: notify::Result<Event>) {
 
 /// `paths` and their parent directories, shallowest first, within the query
 /// budget. Paths left out are returned separately (they count as changes).
-fn query(paths: &BTreeSet<Vec<u8>>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
+pub(crate) fn query(paths: &BTreeSet<Vec<u8>>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     let mut wanted = BTreeSet::new();
     for path in paths {
         for (i, b) in path.iter().enumerate() {
@@ -303,17 +303,22 @@ fn query(paths: &BTreeSet<Vec<u8>>) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     (asked, rest)
 }
 
-type Classified = (BTreeSet<Vec<u8>>, Vec<Vec<u8>>);
+pub(crate) type Classified = (BTreeSet<Vec<u8>>, Vec<Vec<u8>>);
 
 /// The ignored paths among `asked`, and the ignored directories that hold no
 /// tracked file (only those are learned: a force-added file inside an ignored
 /// directory is in the inventory).
 fn classify(places: &Places, asked: &[Vec<u8>]) -> anyhow::Result<Classified> {
-    let git = super::inventory::reader(
-        &places.root,
-        &places.common,
-        Instant::now() + CLASSIFY_DEADLINE,
-    )?;
+    classify_within(places, asked, CLASSIFY_DEADLINE)
+}
+
+/// [`classify`] with its own Git deadline (the workspace watcher's is shorter).
+pub(crate) fn classify_within(
+    places: &Places,
+    asked: &[Vec<u8>],
+    limit: Duration,
+) -> anyhow::Result<Classified> {
+    let git = super::inventory::reader(&places.root, &places.common, Instant::now() + limit)?;
     let input = asked
         .iter()
         .flat_map(|p| p.iter().copied().chain([0]))
@@ -486,7 +491,7 @@ fn own_git_dir(root: &Path) -> Option<PathBuf> {
     path.canonicalize().ok()
 }
 
-fn retire_watcher(watcher: RecommendedWatcher) {
+pub(crate) fn retire_watcher(watcher: RecommendedWatcher) {
     let _ = std::thread::Builder::new()
         .name("atlas-architecture-unwatch".into())
         .spawn(move || drop(watcher));

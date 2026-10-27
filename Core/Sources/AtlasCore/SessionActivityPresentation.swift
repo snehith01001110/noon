@@ -77,6 +77,8 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         }
         if event.kind == "observer_state" {
             switch (event.source, event.value) {
+            case ("workspace_watch", "available"): return "Workspace writes observed"
+            case ("workspace_watch", _): return "Workspace writes unavailable"
             case ("git_status", "available"): return "Git status sampled"
             case ("git_status", _): return "Git status unavailable"
             case (_, "enabled"): return "Git command observation enabled"
@@ -84,7 +86,8 @@ public struct SessionActivityPresentation: Equatable, Sendable {
             default: return "Git command observation unavailable"
             }
         }
-        let name = event.source == "codex_hooks" ? "Codex" : event.source == "claude_hooks" ? "Claude" : "Git"
+        let name = event.source == "codex_hooks" ? "Codex" : event.source == "claude_hooks" ? "Claude"
+            : event.source == "workspace_watch" ? "Workspace" : "Git"
         switch event.kind {
         case "tool_started": return "\(event.value) started"
         case "tool_finished": return "\(event.value) finished"

@@ -16,6 +16,7 @@ python3 scripts/test_runtime.py
 python3 scripts/test_terminal_shutdown.py
 python3 scripts/test_codex_activity.py
 python3 scripts/test_git_activity.py
+python3 scripts/test_workspace_watch.py
 python3 scripts/test_integration.py
 python3 scripts/test_repository_identity.py
 python3 scripts/test_operation_lock.py

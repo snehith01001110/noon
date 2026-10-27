@@ -47,6 +47,10 @@ pub enum Event {
     Git {
         observation: crate::git_activity::Metadata,
     },
+    /// Writes in the workspace by any program (AM4).
+    Workspace {
+        observation: crate::git_activity::Metadata,
+    },
 }
 
 struct ChildState {
@@ -281,6 +285,13 @@ fn run_owned() -> Result<()> {
         )
         .ok()
     });
+    let mut workspace_watch = match spec["git_common_dir"].as_str() {
+        Some(common) => crate::workspace_watch::Watcher::start(
+            std::path::Path::new(&session.workspace),
+            std::path::Path::new(common),
+        ),
+        None => crate::workspace_watch::Watcher::unavailable(),
+    };
     let mut observer = if session.integration.as_deref() == Some("claude_hooks") {
         Some(Observer::Claude(crate::provider::ClaudeObserver::new(
             &session.id,
@@ -463,6 +474,9 @@ fn run_owned() -> Result<()> {
                 for observation in observer.poll() {
                     emit(Event::Git { observation })?;
                 }
+            }
+            for observation in workspace_watch.poll() {
+                emit(Event::Workspace { observation })?;
             }
         }
         if let Some(observer) = &mut observer {
