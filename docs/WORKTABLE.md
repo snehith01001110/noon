@@ -23,7 +23,7 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (October 22, 2026)
+## State (October 26, 2026)
 
 **Release review of `main` (October 22–26; `9db81d7`..`062d345`):** six
 fresh readers reviewed `c234018`, one area each (runtime lifecycle, data
@@ -164,26 +164,23 @@ checks rerun. Manual acceptance remains pending. Documentation commit
 `1596edf` was pushed to `origin/main` at the user's request; no release was
 published.
 
-**Release candidate 6** (`build/RC6`, October 21; RC3 `be79cae` is
-superseded): the Release app built ad hoc from `8d836ca` (RC3 plus the
-performance pass PF1–PF7 and two fixes found by RC4/RC5) in a clean
-checkout. Full backend regression (`scripts/verify.sh`) on `8d836ca`:
-exit 0, 2315 s, every suite passing (Core 313, Terminal 37, the 10-agent
-load gate). Artifact checks as RC3's: signature verifies, ZIP
-`Atlas-0.1.0-arm64-adhoc-8d836ca.zip`, SHA-256 `6f1f0eac…e49f8d0db7`
-(`build/RC6/package.txt`), extracts identical; data written by six older
-runtimes (RC3, RC2, RC1, R4, A21, pre-SM12) opens with projects, tasks,
-workspaces and output kept and a new task runs; embedded checks pass.
-On the way: RC4's regression failed in Core's live tests (a real race:
-a requested shutdown could be logged as "Runtime disconnected", fixed in
-`575e000`; and `inspectionTimeoutPreservesTwoLiveSessionsAndRestartedHistory`
-failed twice: its test proxy closed the runtime's input right after
-`shutdown`, which a busy runtime drops unanswered; the proxy now waits for
-the reply as the app does, `422eb8b`, test only, review PASS,
-`build/FlakyRestart/`); RC5's stopped at the
-workspace fixture, which read files before PF6's background saves
-finished (fixed in `ddb1836`, `8d836ca`). No separate release review.
-
+**Release candidate 7** (`build/RC7`, October 26; RC6 `8d836ca` is
+superseded): the Release app built ad hoc from `2ac639e` (RC6 plus LF2 and
+the release review's fixes) in a clean checkout (`atlas-rc3`). Full
+backend regression (`scripts/verify.sh`) on `2ac639e`: exit 0, 2371 s,
+every suite passing (Core 314, Terminal 37; the 10-agent load gate:
+keystroke p95 40 ms, snapshot 8 ms, Changes 0.21 s, runtime 17% CPU,
+25 MiB). Artifact checks as RC6's: signature verifies, all three
+executables arm64 with the hardened runtime (`atlas-layout` minimum
+14.0 as before, the app 27.0), entitlements as documented, resources
+exact, bundled help identical to the source; ZIP
+`Atlas-0.1.0-arm64-adhoc-2ac639e.zip`, SHA-256 `dff12285…48afc60f2`
+(`build/RC7/package.txt`), extracts identical; data written by seven older
+runtimes (RC6, RC3, RC2, RC1, R4, A21, pre-SM12) opens with projects,
+tasks, workspaces and output kept and a new task runs; embedded checks
+pass (RC1's task-context exit 1 is the expected invalid input, as in RC6).
+Ad hoc signatures carry no timestamp; the Developer ID build's
+`Timestamp=` on all three executables is checked then.
 
 **LF2, Workspace Cleanup with Git LFS (October 21; `9879ca8`):** a
 workspace in a Git LFS repository could never be freed (any filter
@@ -397,14 +394,15 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
-1. **Developer ID build of RC6's source (`8d836ca`)** by the user, or with
+1. **Developer ID build of RC7's source (`2ac639e`)** by the user, or with
    their explicit permission for the agent: the Release command in
    [packaging](RELEASE_PACKAGING.md) with the Developer ID identity
    (`Developer ID Application: Snehith Nayak (68YAY3V65J)`), from a clean
-   checkout of `8d836ca`. Then repeat RC6's checks on the signed app: the
-   inspection and ZIP comparison (as in `build/RC6/candidate.sh`, which
-   builds ad hoc), and `build/RC6/embedded-checks.sh` with the signed ZIP
-   extracted to `build/RC6/extract`.
+   checkout of `2ac639e` (`atlas-rc3` is one). Then repeat RC7's checks on
+   the signed app: the inspection and ZIP comparison (as in
+   `build/RC7/candidate.sh`, which builds ad hoc), with `Timestamp=` on
+   all three executables, and `build/RC7/embedded-checks.sh` with the
+   signed ZIP extracted to `build/RC7/extract`.
 2. **Notarization:** needs the user's explicit instruction and the name of
    their `notarytool` Keychain profile. Never ask for passwords.
 3. **User acceptance** on that exact artifact (see below).
@@ -412,9 +410,8 @@ without that evidence.
 
 The October 18 release gaps and the performance pass are closed. `main`
 has moved past RC6 with product code: LF2 (`9879ca8`) and the October 22
-release review fixes, so **release candidate 7**, built from the new
-`main`, supersedes RC6: the steps above apply to RC7's source (see State
-for its status).
+release review fixes, so **release candidate 7** (`2ac639e`, built and
+passing) supersedes RC6.
 Independent work while waiting: the follow-ups (LF3, merging LFS changes;
 the interrupted-cleanup recovery and the map's structure-tier promotion
 under Known limits). (IS4, publishing iso-code to crates.io, is optional
@@ -453,7 +450,7 @@ The runtime handles 20 agents with the app's request pattern (PF1). The
 app's main thread is unmeasured and is where the October 18 freeze
 happened; a read-only map of its per-agent work (October 20) found no
 stall diagnostics and these hotspots, worst first. One ticket each, in
-order; each defines its measurement first. All done (October 20); RC6
+order; each defines its measurement first. All done (October 20); RC7
 carries them.
 
 **PF2, freeze detector (October 20):** the app pings its main thread
