@@ -151,14 +151,15 @@ struct Retained {
 }
 
 impl Project {
-    /// Reruns after failed runs back off, doubling from the reconciliation
-    /// interval to two hours: a repository past the deadline would otherwise
-    /// be read whole every few minutes for as long as the project exists.
-    fn backoff(&self, reconcile: Duration) -> Duration {
-        match self.failures {
-            0 => Duration::ZERO,
-            n => (reconcile * 2u32.pow(n.min(16) - 1)).min(Duration::from_secs(2 * 3600)),
-        }
+    /// `base`, doubled for each consecutive failed run after the first, up to
+    /// two hours: a repository past the deadline would otherwise be read
+    /// whole every few minutes for as long as the project exists. One failure
+    /// keeps the usual pace.
+    fn backoff(&self, base: Duration) -> Duration {
+        let doublings = self.failures.saturating_sub(1).min(16);
+        (base * 2u32.pow(doublings))
+            .min(Duration::from_secs(2 * 3600))
+            .max(base)
     }
     fn retain(&mut self, publication: Arc<Publication>) {
         let slot = match publication.tier {
@@ -727,17 +728,15 @@ impl Jobs {
             .filter_map(|(id, p)| {
                 let watch = p.watch.as_ref()?;
                 let since = p.finished.map(|f| now.duration_since(f));
-                // After a failed run, changes retry at the reconciliation pace,
-                // and consecutive failures back off.
-                let interval = watch.reconcile_interval();
-                let backoff = p.backoff(interval);
+                // After a failed run, changes retry at the reconciliation pace;
+                // both paces back off after consecutive failures.
                 let pace = if p.state == Some(State::Failed) {
-                    super::watch::RECONCILE_LOST.max(backoff)
+                    p.backoff(super::watch::RECONCILE_LOST)
                 } else {
                     super::watch::min_interval()
                 };
                 let hinted = watch.due() && since.is_none_or(|s| s >= pace);
-                let reconcile = since.is_some_and(|s| s >= interval.max(backoff));
+                let reconcile = since.is_some_and(|s| s >= p.backoff(watch.reconcile_interval()));
                 (hinted || reconcile).then(|| id.clone())
             })
             .collect();

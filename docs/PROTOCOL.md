@@ -898,10 +898,10 @@ accept the `publication_id` of either retained tier.
     - Change-driven runs start at least 5 s after the last run ends, and at
       least 60 s after a failed run.
     - Reconciliation runs 300 s after the last run, or 60 s after it when the
-      watcher could not start or lost events since that run started. After a
-      run that failed or timed out, the runtime's own next run waits twice as
-      long for each consecutive failure (from that interval, up to two hours);
-      an explicit refresh starts at once and resets the wait.
+      watcher could not start or lost events since that run started.
+    - After consecutive runs that failed or timed out, both waits double for
+      each failure after the first, up to two hours; an explicit refresh
+      starts at once and resets them.
     - Waiting projects take the worker before change-driven runs.
   - **Removal.** Removal keeps the project's generation counter and last
     publications. A re-add continues numbering and shows the last map at once.
