@@ -397,7 +397,7 @@ whether rank rule 5 grows); the opening-view change.
 ### AM3 — Classic Xcode targets own the folders they compile
 
 **Status (October 27):** implemented on `claude/am-sprint` (`47a9305`,
-repair `9c60de5`), Linux checks only. Differences from the design below:
+repairs `9c60de5`, `dfca926`, `84f0f41`), fresh review CONFIRMED, Linux checks only. Differences from the design below:
 only application and library targets claim folders (test bundles still
 block); a compiled directory reference gives its own folder; an unlocatable
 compiled file withholds the project's folders (`unsupported_construct`).

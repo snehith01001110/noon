@@ -111,20 +111,20 @@ edits never moved a token. [AM_SPRINT.md](AM_SPRINT.md) holds the tickets and
 the decisions taken with the user. On the branch:
 - `7a1d624` the runtime builds on Linux (a `/proc` variant of `merge.rs`'s
   process start time; macOS code unchanged).
-- **AM3** (`47a9305`, repaired in `9c60de5`): classic Xcode application and
+- **AM3** (`47a9305`, repaired in `9c60de5`, `dfca926`, `84f0f41`): classic Xcode application and
   library targets own the top-level folders only they compile from, so
   `Atlas/` sits inside the `atlas` card. Test bundles claim none (their
   folders stay folder groups); a compiled file that can't be located
   withholds the project's folders. ios-oss: targets owning folders 0 → 2;
-  wikipedia-ios 1 → 4. Fresh review found two majors and a missing test;
-  repaired (confirmation below in **Next**).
+  wikipedia-ios 1 → 4. Fresh review found two majors and a missing test,
+  then an uncharged walk in the repair; all fixed, review CONFIRMED.
 - **AM4** (`1e9225d`, `4b19d5e`): a workspace watcher in each supervisor
   turns any program's writes into `workspace_watch` edits for every provider
   (250 ms window, 16 per second, repository ignore rules, gaps reported).
   Rust and Swift validators ship together. Fresh review PASS; its two minor
   notes fixed.
 - Checks run on Linux only (`build/AM3/`, `build/AM4/`, local to that
-  container): Rust 386 + 1, oracles 27 passed / 2 skipped, the new
+  container): Rust 389 + 1, oracles 27 passed / 2 skipped, the new
   `test_workspace_watch.py` and the affected Python suites. Linux uses
   inotify, not FSEvents.
 
@@ -138,9 +138,8 @@ the decisions taken with the user. On the branch:
    (a Shell task's write shows a "Workspace edited a file" row); regenerate
    Core's `atlas.full.json`/`atlas.structure.json` from the `atlas`
    (atlas-snapshot) oracle dump so AM2 sees `Atlas` under the target; then
-   merge the branch into local `main` and update the Play folder. If the
-   AM3 repair's confirmation review isn't recorded in the branch, run one.
-   Then AM1 (corpus and metric; its baseline must be measured on `76c8a55`,
+   merge the branch into local `main` and update the Play folder. Then
+   AM1 (corpus and metric; its baseline must be measured on `76c8a55`,
    before AM3), AM2, AM5, AM6, in that order. Model: Claude Opus 5.5 / high,
    or GPT-6.1 Sol / High in a Codex session.
 2. **Final candidate (R4–R5):** freeze current `main`; run the full backend
