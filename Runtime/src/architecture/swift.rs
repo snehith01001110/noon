@@ -701,6 +701,8 @@ impl Project {
         // Each reference's folders, so a group compiled through many build files
         // is walked once.
         let mut seen: BTreeMap<&str, BTreeSet<Vec<u8>>> = BTreeMap::new();
+        // Each target takes a reference's folders once.
+        let mut extended: BTreeSet<(&str, &str)> = BTreeSet::new();
         let mut compiled: BTreeMap<String, BTreeSet<Vec<u8>>> = BTreeMap::new();
         if self.locations.is_empty() {
             return Ok(compiled);
@@ -723,6 +725,9 @@ impl Project {
                     let Some(reference) = self.object(file_id)["fileRef"].as_str() else {
                         continue;
                     };
+                    if !extended.insert((*target_id, reference)) {
+                        continue;
+                    }
                     if !seen.contains_key(reference) {
                         let mut folders = BTreeSet::new();
                         self.reference_folders(reference, 2, &mut folders, &mut steps)?;
