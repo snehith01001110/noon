@@ -303,9 +303,12 @@ terminal. It is a partial observation, not an audit; reads are never seen.
   repository, and anything the repository's own ignore rules ignore
   (`git check-ignore` with repository-local rules only,
   `core.excludesFile=/dev/null`, a 2 s deadline). Ignored directories holding
-  no tracked file are learned; a write to a `.gitignore` forgets what was
-  learned (and is itself an edit). A batch Git could not classify is dropped
-  with one `queue_pressure` gap: no unverified edit is reported.
+  no tracked file are learned; any change to a `.gitignore`, a deletion
+  included, forgets what was learned (a write is itself an edit). A batch Git
+  could not classify is dropped, with `queue_pressure` once per episode: no
+  unverified edit is reported. Changes to `info/exclude`, `git add -f` into a
+  learned ignored folder, or a nested repository's `.git` disappearing are
+  not noticed until the task restarts.
 - **Window and cap:** writes within 250 ms form one batch, one edit per file,
   so a file saved every 50 ms yields one edit per window. At most 16 edits per
   rolling second per session; past it the rest of the batch is dropped and

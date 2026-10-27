@@ -141,6 +141,15 @@ fn observe(shared: &Shared, root: &Root, result: notify::Result<Event>) {
         state.lost = true;
         shared.wake.notify_one();
     }
+    // Any change to a `.gitignore`, a deletion included, may change what is ignored.
+    if event
+        .paths
+        .iter()
+        .filter_map(|path| root.relative(path))
+        .any(|raw| file_name(raw) == b".gitignore")
+    {
+        state.forget_rules();
+    }
     // Only content and creation count: reads, metadata, removals and the rest
     // never are edits.
     if !matches!(
@@ -164,10 +173,6 @@ fn observe(shared: &Shared, root: &Root, result: notify::Result<Event>) {
             || state.nested_dirs.contains(raw)
         {
             continue;
-        }
-        if file_name(raw) == b".gitignore" {
-            // Still an edit, but what is ignored may have changed.
-            state.forget_rules();
         }
         if state.cache.get(raw) == Some(&true) || state.pending.contains(raw) {
             continue;
@@ -217,12 +222,16 @@ impl Rate {
     }
     /// Records a dropped edit; true when this starts a new episode.
     fn dropped(&mut self, now: Instant) -> bool {
-        let new = self
-            .last_drop
-            .is_none_or(|t| now.duration_since(t) >= RATE_WINDOW);
-        self.last_drop = Some(now);
-        new
+        episode(&mut self.last_drop, now)
     }
+}
+
+/// Records a drop at `now`; true when it starts a new episode (none in the last
+/// [`RATE_WINDOW`]).
+fn episode(last: &mut Option<Instant>, now: Instant) -> bool {
+    let new = last.is_none_or(|t| now.duration_since(t) >= RATE_WINDOW);
+    *last = Some(now);
+    new
 }
 
 struct Worker {
@@ -234,6 +243,8 @@ struct Worker {
     rate: Rate,
     /// Whether `available` stands; `lost` events flip it until the next batch.
     available: bool,
+    /// When a batch was last dropped unclassified.
+    unclassified: Option<Instant>,
 }
 
 impl Worker {
@@ -385,11 +396,13 @@ impl Worker {
                 Err(_) => Vec::new(),
             }
         };
-        if result.is_err() || !rest.is_empty() {
-            // Nothing unverified is reported: the batch (or its unasked part) is a gap.
-            if !self.send(observation("observer_gap", "queue_pressure", None)) {
-                return false;
-            }
+        // Nothing unverified is reported: the batch (or its unasked part) is a
+        // gap, reported once per episode.
+        if (result.is_err() || !rest.is_empty())
+            && episode(&mut self.unclassified, Instant::now())
+            && !self.send(observation("observer_gap", "queue_pressure", None))
+        {
+            return false;
         }
         if !self.available {
             self.available = true;
@@ -507,6 +520,7 @@ impl Watcher {
             )),
             rate: Rate::new(rate),
             available: true,
+            unclassified: None,
         };
         std::thread::Builder::new()
             .name("atlas-workspace-watch".into())
@@ -786,6 +800,34 @@ mod tests {
         std::fs::rename(f.root.join(".git"), f.root.join("moved-git")).unwrap();
         f.write("x.txt", data());
         let events = f.collect(Duration::from_millis(900));
+        assert!(edits(&events).is_empty());
+        assert_eq!(values(&events, "observer_gap"), ["queue_pressure"]);
+    }
+
+    #[test]
+    fn deleting_the_gitignore_forgets_what_it_ignored() {
+        let mut f = fixture(None);
+        f.write("app.log", data());
+        f.write("control.txt", data());
+        assert_eq!(
+            edits(&f.collect(Duration::from_millis(700))),
+            ["control.txt"]
+        );
+        std::fs::remove_file(f.root.join(".gitignore")).unwrap();
+        f.event(".gitignore", EventKind::Remove(RemoveKind::File));
+        f.write("app.log", data());
+        assert_eq!(edits(&f.collect(Duration::from_millis(700))), ["app.log"]);
+    }
+
+    #[test]
+    fn repeated_classification_failures_are_one_gap() {
+        let mut f = fixture(None);
+        std::fs::rename(f.root.join(".git"), f.root.join("moved-git")).unwrap();
+        for i in 0..3 {
+            f.write(&format!("x{i}.txt"), data());
+            std::thread::sleep(Duration::from_millis(300));
+        }
+        let events = f.collect(Duration::from_millis(700));
         assert!(edits(&events).is_empty());
         assert_eq!(values(&events, "observer_gap"), ["queue_pressure"]);
     }
