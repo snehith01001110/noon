@@ -784,6 +784,7 @@ impl Process {
 
 /// Start time of a live process in microseconds since the epoch; `None` when no such
 /// process is running. A PID with a different start time is a different process.
+#[cfg(target_os = "macos")]
 fn process_started(pid: u32) -> Option<u64> {
     const SZOMB: u32 = 5;
     let mut info: libc::proc_bsdinfo = unsafe { std::mem::zeroed() };
@@ -799,6 +800,27 @@ fn process_started(pid: u32) -> Option<u64> {
     };
     (read == size && info.pbi_status != SZOMB)
         .then(|| info.pbi_start_tvsec * 1_000_000 + info.pbi_start_tvusec)
+}
+/// Linux (development and CI only; releases are macOS): boot time plus the
+/// `starttime` clock ticks from `/proc/<pid>/stat`, at the kernel's resolution.
+#[cfg(target_os = "linux")]
+fn process_started(pid: u32) -> Option<u64> {
+    let stat = fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The command name may hold spaces and parentheses; fields resume after the last ')'.
+    let mut fields = stat.get(stat.rfind(')')? + 1..)?.split_whitespace();
+    if fields.next()? == "Z" {
+        return None;
+    }
+    // `starttime` is field 22; `state` (field 3) was just consumed.
+    let ticks: u64 = fields.nth(18)?.parse().ok()?;
+    let boot: u64 = fs::read_to_string("/proc/stat")
+        .ok()?
+        .lines()
+        .find_map(|line| line.strip_prefix("btime ")?.trim().parse().ok())?;
+    let hertz = u64::try_from(unsafe { libc::sysconf(libc::_SC_CLK_TCK) })
+        .ok()
+        .filter(|&h| h > 0)?;
+    Some(boot * 1_000_000 + ticks * 1_000_000 / hertz)
 }
 
 fn now_micros() -> u64 {
