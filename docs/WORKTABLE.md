@@ -23,7 +23,49 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (October 18, 2026)
+## State (October 22, 2026)
+
+**Release review of `main` (October 22–26; `9db81d7`..`062d345`):** six
+fresh readers reviewed `c234018`, one area each (runtime lifecycle, data
+safety, the app, security boundaries, the map's robustness, the release
+artifact and docs), blockers and majors only. No blocker; twelve majors
+(three the same finding), one of them wrong (`git-lfs` is found from the
+Finder: the app adds Homebrew's, `/usr/local` and MacPorts' folders to the
+runtime's PATH). Fixed:
+- workspace creation ran the repository's hooks and fsmonitor command (an
+  agent can leave one in the shared `.git`): now off, filters still on;
+- a task's end stalled every other task's terminal for up to 2 s (the
+  control loop waited for the supervisor, whose exit joins a Git status
+  sample): ended supervisors are reaped on a thread, their late messages
+  ignored by generation, and shutdown joins the reapers;
+- after a power loss the retained-WAL check refused an intact database
+  whose index was stale: without an index it now ends the WAL where
+  SQLite does;
+- a map run past the 120 s deadline was rerun at full cost every few
+  minutes forever: repeated failures double the wait, up to two hours;
+- a runtime that died on its own could end Atlas with SIGPIPE;
+- agent-name saves fsync'ed on the main thread;
+- Remove Project checked each finished workspace with no feedback: a
+  sheet with Skip;
+- the two nested executables were signed without `--timestamp`
+  (notarization needs it);
+- docs: "in-app guide", the install page's RC1-era opening, versions.
+The fix review found a blocker (Skip could resume a continuation twice and
+end Atlas) and a major (a Resume right after Stop got the old supervisor's
+late disconnect and failed); the regression found a third (shutdown no
+longer waited for reaped supervisors). All repaired and confirmed.
+Recorded under Known limits, not fixed: an interrupted cleanup's dead end,
+a filter left in a submodule, a timed-out map publishing nothing.
+Checks (exit 0): notices, SwiftTerm vendoring, Markdown links (66 files),
+`git diff --check`, `cargo audit` (194 crates, no advisory); full
+regression of `c234018` (2413 s); on the fixes: fmt, clippy, Rust 394 + 1,
+every `verify.sh` step through `test_operation_lock` on `c5e455d`, then
+the runtime suite (70) and every step from `test_workspace_ownership` on
+`79b9e02` (1982 s, Core 314, Terminal 37), architecture refresh 8 on
+`062d345`, Debug build. Each new test fails on the build before its fix.
+Logs: `build/ReleaseReview/` (the `c234018` regression and audit in the
+main checkout, the rest in `atlas-rg6`). Models: Claude Fable 5.1, then
+Claude Opus 5.5 (xhigh) from `508098e`.
 
 Local `main` contains:
 - **The systems map:** SM00–SM27 done (SM15.2, file-level Rust/Swift imports,
@@ -368,13 +410,16 @@ without that evidence.
 3. **User acceptance** on that exact artifact (see below).
 4. **Publish (R6)** only on an explicit instruction from the user.
 
-The October 18 release gaps and the performance pass are closed, and RC6 is built. Independent
-work while waiting: the follow-ups (including LF3, merging LFS changes).
-(IS4, publishing iso-code to crates.io, is optional and the user's to run.)
-A fix after `8d836ca` means a new candidate and a rerun of RC6's checks.
-**`main` has moved past RC6 with product code: LF2 (`9879ca8`).** Whether
-v1 ships RC6 as is or a new candidate with LF2 is the user's decision; ask
-before building the Developer ID artifact.
+The October 18 release gaps and the performance pass are closed. `main`
+has moved past RC6 with product code: LF2 (`9879ca8`) and the October 22
+release review fixes, so **release candidate 7**, built from the new
+`main`, supersedes RC6: the steps above apply to RC7's source (see State
+for its status).
+Independent work while waiting: the follow-ups (LF3, merging LFS changes;
+the interrupted-cleanup recovery and the map's structure-tier promotion
+under Known limits). (IS4, publishing iso-code to crates.io, is optional
+and the user's to run.) A fix after RC7's commit means a new candidate and
+a rerun of its checks.
 
 ## Performance pass (the user's goal, October 20: 10 agents smooth, before release)
 
@@ -514,7 +559,16 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
   commit or fast-forward, not squash) so the commit Atlas pins stays
   reachable if the branch is ever deleted.
 - **Support contact:** Atlas Help says to report problems to whoever gave you
-  Atlas. A public address is needed before a wider release.
+  Atlas. A public address is needed before a wider release, and the install
+  page (`RELEASE_USER_GUIDE.md`) still has its download link, checksum and
+  contact placeholders to fill at publication.
+- **Terms for Atlas itself (release review, October 22):** there is no
+  LICENSE file and no warranty disclaimer anywhere. A binary download needs
+  no license file (About's copyright covers Atlas's own work; third-party
+  code is noticed), but a two-sentence "provided as is, without warranty"
+  line in Help and on the install page is recommended, and the GitHub
+  repository needs a LICENSE or an explicit "all rights reserved" line if
+  it is or becomes public. The user's decision.
 - **Two tigermonkey workspaces hold real work** (`2d8221f5`: an unmerged
   commit; `2ea34982`: uncommitted edits). They stay until the user decides.
 - **Interrupted RG5 task:** Atlas workspace `ce8dcbb0` (`rg5-filter-note`)
@@ -536,7 +590,10 @@ Not release blockers unless the user says otherwise.
   whose changed files use a filter can't be checked or made (follow-up LF3).
   Cleanup frees a workspace whose filtered files are all Git LFS files
   holding their pointer or exactly its content stored in the repository's
-  own `lfs/objects` (LF2); relocated storage (`lfs.storage`) keeps it. A
+  own `lfs/objects` (LF2); relocated storage (`lfs.storage`) keeps it.
+  Workspace creation runs no repository hook (release review), so Git
+  LFS's `post-checkout` doesn't make `lockable` files read-only in a task's
+  workspace. A
   workspace whose content (LFS included) exceeds the confirmed cleanup's
   2 GiB/30 s hashing budget can show ready and then be kept at confirm, as
   before for large files. LF1 and LF2 share one 4,096-entry digest cache,
@@ -552,9 +609,11 @@ Not release blockers unless the user says otherwise.
   loading (up to 5 s after Atlas starts) pauses the task service until it
   finishes; csh/tcsh and non-UTF-8 variables keep the basic environment;
   a profile that starts daemons (ssh-agent) starts them once per Atlas
-  launch. Workspace creation still uses the `git` on Atlas's own PATH, and
-  the supervisor's Claude batch-hook probe runs without the login
-  environment (a `claude` needing the profile's `node` fails it, as before).
+  launch. Workspace creation still uses the `git` on Atlas's own PATH (the
+  app adds Homebrew's, `/usr/local` and MacPorts' folders, so `git-lfs`
+  from those is found), and the supervisor's Claude batch-hook probe runs
+  without the login environment (a `claude` needing the profile's `node`
+  fails it, as before).
 - **Appearance:** dark only (`AtlasApp.swift`, `preferredColorScheme`), and
   the window needs 1120 × 720 pt, more than a display set to "Larger
   Text" offers.
@@ -592,8 +651,7 @@ Not release blockers unless the user says otherwise.
   task's output.
 - **Resume:** a supervisor that fails after starting marks the task `failed`,
   which can't be resumed. Codex resumes the newest Codex conversation in that
-  workspace. A late "lost" message from an old supervisor isn't tagged by
-  generation. An ended task's old output reflows at a new width; only a
+  workspace. An ended task's old output reflows at a new width; only a
   resumed agent redraws.
 - **Map hover:** a connection's card stays where the pointer was when it
   appeared; a card under the canvas controls still lights up; leaving an
@@ -610,6 +668,28 @@ Not release blockers unless the user says otherwise.
   cleaned and blocks Remove All Atlas Data. Since RG6 a Time Machine restore
   brings back the database without its workspaces, which then hit the same
   limit (restores already failed the workspaces' inode ownership checks).
+  **A cleanup interrupted during deletion** (the runtime killed after its
+  first unlink, or a removal error: journal phase `Deleting`/`Uncertain`)
+  has no recovery path: that task shows needs-attention for good, can't be
+  cleaned again or deleted, blocks Remove All Atlas Data, and its
+  repository keeps `atlas-iso`, the lock, the worktree registration and
+  the branch (release review, October 22). Fix before a wider release: a
+  confirmed "finish interrupted cleanup" (folder gone → forget and
+  complete; files left → re-admit under the journaled HEAD).
+- **Repository-configured commands after Stop (narrow):** Atlas's reads
+  disable the parent repository's filters, hooks and fsmonitor, but
+  `status --ignore-submodules=none` runs Git in each initialized
+  submodule, whose own config isn't enumerated: a filter an agent set
+  inside a submodule it initialized runs during Changes refreshes after
+  the agent stopped (same account, no new privilege). Options: enumerate
+  submodule configs, or ignore submodule content in status.
+- **A map past its deadline publishes nothing:** the worker's structure
+  tier, finished at about half the time, is promoted only when the run
+  completes, so a repository whose full analysis can't finish in 120 s
+  (near the 250,000-file limit, or heavy in sub-16 MiB binaries) shows
+  `timeout` and no map; reruns now back off (release review). Follow-up:
+  read the worker's status lines as they arrive and promote the structure
+  tier at once.
 - **Agent capsules:** names truncate between about 56 and 85 pt; the approval
   and error glyphs hide below 56 pt (the Tasks list still shows attention).
 - **Starting notice:** a slow runtime can briefly show "Starting…" over an
