@@ -1713,21 +1713,26 @@ impl Python {
 /// number of groups times path depth.
 pub fn reparent_groups(entities: &[Entity], relations: &mut [Relation], repository_id: &str) {
     // Package root → the package (the smallest ID among packages sharing a root).
+    // Every owned path is a root, so a target with several folders (AM3) adopts
+    // each of them.
     let mut roots: BTreeMap<Vec<u8>, &Entity> = BTreeMap::new();
-    for e in entities.iter().filter(|e| {
-        matches!(e.kind, EntityKind::Application | EntityKind::Library) && e.owned_paths.len() == 1
-    }) {
-        let Ok(root) = super::text::decode_path(&e.owned_paths[0], true) else {
-            continue;
-        };
-        roots
-            .entry(root)
-            .and_modify(|best| {
-                if e.id < best.id {
-                    *best = e
-                }
-            })
-            .or_insert(e);
+    for e in entities
+        .iter()
+        .filter(|e| matches!(e.kind, EntityKind::Application | EntityKind::Library))
+    {
+        for owned in &e.owned_paths {
+            let Ok(root) = super::text::decode_path(owned, true) else {
+                continue;
+            };
+            roots
+                .entry(root)
+                .and_modify(|best| {
+                    if e.id < best.id {
+                        *best = e
+                    }
+                })
+                .or_insert(e);
+        }
     }
     let groups: BTreeMap<&str, Vec<Vec<u8>>> = entities
         .iter()

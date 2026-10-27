@@ -92,8 +92,10 @@ extractor computes.
   entity key.
 
 `ticket` is the systems-map ticket that must first produce the fact, for example
-`SM06.0`, `SM06.1`, `SM10.1` or `SM11`. Each ticket's tests check the facts
-tagged with it or with an earlier ticket.
+`SM06.0`, `SM06.1`, `SM10.1` or `SM11`, or a ticket of sprint AM (`AM1`–`AM6`,
+ordered after every SM ticket; for example `AM3` for folders classic Xcode
+targets compile from). Each ticket's tests check the facts tagged with it or
+with an earlier ticket.
 
 ### Matching a publication
 

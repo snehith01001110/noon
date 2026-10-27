@@ -30,7 +30,7 @@ FAMILIES = {"contains", "builds", "packages", "imports", "references", "register
 CONTEXT_KINDS = {"compose", "kubernetes", "kustomize", "skaffold", "cargo", "swiftpm", "xcode", "npm", "python", "go",
                  "dockerfile", "traefik", "cloudflare", "supabase"}
 CONDITION_KINDS = {"environment_equals", "profile_active", "feature_enabled", "target_matches", "build_scope", "expression"}
-TICKET = re.compile(r"^SM(0[6-9]|1[0-9]|2[0-7])(\.[0-9])?$")
+TICKET = re.compile(r"^(SM(0[6-9]|1[0-9]|2[0-7])|AM[1-6])(\.[0-9])?$")
 CODE = re.compile(r"^[a-z][a-z0-9_]{0,63}$")
 
 errors = []

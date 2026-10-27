@@ -38,8 +38,9 @@ COLLECTIONS = ('entities', 'relations', 'evidence', 'contexts', 'coverage', 'occ
 
 
 def ticket_key(ticket):
-    m = re.fullmatch(r'SM(\d+)(?:\.(\d+))?', ticket)
-    return (int(m.group(1)), int(m.group(2) or 0))
+    """Orders tickets: every SM ticket, then the AM sprint's (AM1 after SM27)."""
+    m = re.fullmatch(r'(SM|AM)(\d+)(?:\.(\d+))?', ticket)
+    return (m.group(1) == 'AM', int(m.group(2)), int(m.group(3) or 0))
 
 
 def unpad(text):
@@ -250,7 +251,7 @@ def check_case(case, oracle, tiers, ticket):
     for f in forbidden.get('text', []):
         if f['value'] in text:
             failures.append(f"forbidden text {f['value']!r} appears")
-    last = max([ticket_key(x['ticket']) for x in oracle['entities'] + oracle.get('relations', []) + oracle.get('coverage', [])] or [(0, 0)])
+    last = max([ticket_key(x['ticket']) for x in oracle['entities'] + oracle.get('relations', []) + oracle.get('coverage', [])] or [(False, 0, 0)])
     if last <= limit:
         failures += completeness(oracle, publication, m, expected_entities, expected_relations)
     return failures

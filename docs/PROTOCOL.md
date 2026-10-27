@@ -2068,6 +2068,28 @@ phase carries a `scripted_build_unresolved` note with itself as the subject.
 The phase runs a script Atlas does not analyze, so what it builds or embeds at
 its declared outputs stays unresolved.
 
+**Folders a classic Xcode target compiles from (the `xcode` adapter, AM3):** a
+native target owns its synchronized folders and, in projects that list files
+through PBXGroups, the top-level folders holding files its Sources phases
+compile.
+- **The walk:** each target's `buildPhases` → `PBXSourcesBuildPhase` → `files`
+  → `fileRef` → the reference's path through the main group's PBXGroups (the
+  locations rule of the Swift references above).
+- **The folder:** the first path segment below the directory holding the
+  `.xcodeproj`. Files directly in that directory, inside an `.xcodeproj` or
+  `.xcworkspace`, or outside the directory give no folder.
+- **Exclusive only:** a folder that holds a file another target of the same
+  project compiles, or that equals, contains or lies inside another target's
+  synchronized folder, is owned by neither target. It stays a folder group.
+- **Withheld:** nothing is derived when the project sets `projectDirPath` or
+  `projectRoot` (no locations), or past 500,000 steps per project, which adds an
+  `analysis_budget` note on the project; the targets then own their
+  synchronized folders only. More than 256 folders keeps the first 256 with an
+  `owned_paths_truncated` note on the target.
+- **Containment:** the folder's group moves from the repository into the
+  target (a package adopts the group at any of its owned paths), so its files
+  are attributed to the target card on an overview.
+
 **Coverage** `{id, entity_id, adapter, status, declarations, relations, notes, omitted_notes}`
 - `status` is one of `supported`, `partial`, `unsupported`, `excluded`.
 - `notes` hold at most 64 entries and are unique. Each is

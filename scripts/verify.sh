@@ -31,7 +31,7 @@ python3 scripts/test_architecture_protocol.py
 python3 scripts/test_architecture_refresh.py
 python3 scripts/test_architecture_determinism.py
 # Synthetic oracle cases always; corpus cases need --corpus (see the script's docstring).
-python3 scripts/run_architecture_oracles.py --ticket SM27
+python3 scripts/run_architecture_oracles.py --ticket AM3
 python3 scripts/test_preflight_responsiveness.py
 python3 scripts/test_task_scope.py
 ATLAS_PRE_CONTEXT_RUNTIME="${ATLAS_PRE_CONTEXT_RUNTIME:-${PWD}/build/SM12/atlas-runtime-pre-sm12}" python3 scripts/test_task_context.py
