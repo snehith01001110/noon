@@ -57,11 +57,10 @@ fresh checkout of your project's current commit on its own branch (a Git
 worktree). Edits you haven't committed aren't in it, and neither are files
 Git ignores, such as `.env`, `node_modules`, `.venv` or build output, so the
 agent installs or creates what it needs there. Commit what the agent should
-start from before you start the task. Atlas makes the checkout with the same
-environment your agents get and runs your Git filters (Git LFS fetches its
-files), but never your repository's Git hooks; only Merge runs those. Each
-workspace takes disk space until you free it, in Workspace Cleanup or when
-you remove a merged task.
+start from before you start the task. Making the checkout runs your Git
+filters (Git LFS fetches its files) but never your repository's Git hooks;
+only Merge runs those. Each workspace takes disk space until you free it, in
+Workspace Cleanup or when you remove a merged task.
 
 ## Working with tasks
 

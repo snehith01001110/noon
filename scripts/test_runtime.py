@@ -191,39 +191,37 @@ class RuntimeTests(unittest.TestCase):
         client.call('session.start', dict(id=identity, project_id=project, title='Environment', provider='Shell', program='/bin/sh', args=['-c', command]))
         deadline = time.monotonic()+15
         while time.monotonic()<deadline:
-            if next(x for x in client.call('snapshot')['sessions'] if x['id']==identity)['state'] in ('exited','failed'):
+            if next(x for x in client.call('snapshot')['sessions'] if x['id']==identity)['state']=='exited':
                 break
             time.sleep(.05)
         page = client.call('session.output', {'id':identity,'after':0})
         return identity, b''.join(base64.b64decode(c['data']) for c in page['chunks']).decode()
-    def test_workspace_creation_runs_no_repository_hook_and_uses_the_login_path(self):
-        client, project, home = self.login_runtime('export PATH="$HOME/tools:$PATH"\n')
-        repo = home.with_name('repo-' + home.name.removeprefix('home-'))
-        git = lambda *args: subprocess.run(['/usr/bin/git','-C',str(repo),'-c','user.email=a@b','-c','user.name=t',*args], check=True, capture_output=True, text=True).stdout.strip()
-        # A required filter whose program is only on the profile's PATH, as
-        # `git lfs install` leaves it with git-lfs in Homebrew's folder.
-        (repo/'.gitattributes').write_text('*.bin filter=standin\n')
-        (repo/'data.bin').write_text('payload\n')
-        git('add', '.gitattributes', 'data.bin'); git('commit', '-qm', 'filtered file')
-        (home/'tools').mkdir()
-        (home/'tools'/'stand-in-smudge').write_text('#!/bin/sh\nprintf "smudged:"; cat\n'); (home/'tools'/'stand-in-smudge').chmod(0o755)
-        git('config', 'filter.standin.smudge', 'stand-in-smudge %f')
-        git('config', 'filter.standin.required', 'true')
+    def test_workspace_creation_runs_filters_but_no_repository_hook(self):
+        # A required filter still runs (Git LFS fetches its files at checkout).
+        (self.repo/'.gitattributes').write_text('*.bin filter=standin\n')
+        (self.repo/'data.bin').write_text('payload\n')
+        self.git('add', '.gitattributes', 'data.bin'); self.git('commit', '-qm', 'filtered file')
+        smudge = self.root/'stand-in-smudge'
+        smudge.write_text('#!/bin/sh\nprintf "smudged:"; cat\n'); smudge.chmod(0o755)
+        self.git('config', 'filter.standin.smudge', f'"{smudge}" %f')
+        self.git('config', 'filter.standin.required', 'true')
         # Hooks the repository or an agent can leave in the shared .git: the
         # installed one, a configured folder, and a legacy fsmonitor command.
-        marker = home/'hook-ran'
+        marker = self.root/'hook-ran'
         hook = '#!/bin/sh\ntouch "%s"\n' % marker
-        (repo/'.git'/'hooks').mkdir(exist_ok=True)
-        (repo/'.git'/'hooks'/'post-checkout').write_text(hook); (repo/'.git'/'hooks'/'post-checkout').chmod(0o755)
-        _, text = self.login_session(client, project, 'cat data.bin')
-        self.assertIn('smudged:payload', text, "the checkout ran the filter found on the profile's PATH")
+        (self.repo/'.git'/'hooks').mkdir(exist_ok=True)
+        (self.repo/'.git'/'hooks'/'post-checkout').write_text(hook); (self.repo/'.git'/'hooks'/'post-checkout').chmod(0o755)
+        session, _ = self.launch('cat data.bin')
+        self.wait_state(session['id'], {'exited'})
+        self.assertIn(b'smudged:payload', self.output(session['id']), 'the checkout ran the filter')
         self.assertFalse(marker.exists(), 'the installed post-checkout hook never ran')
-        hooks = repo/'agent-hooks'; hooks.mkdir()
+        hooks = self.root/'agent-hooks'; hooks.mkdir()
         (hooks/'post-checkout').write_text(hook); (hooks/'post-checkout').chmod(0o755)
-        git('config', 'core.hooksPath', str(hooks))
-        git('config', 'core.fsmonitor', 'touch "%s"' % marker)
-        _, text = self.login_session(client, project, 'cat data.bin')
-        self.assertIn('smudged:payload', text)
+        self.git('config', 'core.hooksPath', str(hooks))
+        self.git('config', 'core.fsmonitor', 'touch "%s"' % marker)
+        session, _ = self.launch('cat data.bin')
+        self.wait_state(session['id'], {'exited'})
+        self.assertIn(b'smudged:payload', self.output(session['id']))
         self.assertFalse(marker.exists(), 'core.hooksPath and core.fsmonitor commands never ran')
     def test_agents_get_the_login_shell_environment(self):
         client, project, home = self.login_runtime(

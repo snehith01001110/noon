@@ -142,9 +142,9 @@ application data: a fresh checkout of the project's current commit on its own
 branch. Uncommitted edits and files Git ignores (`.env`, `node_modules`,
 `.venv`, build output) aren't in it, so the agent installs or creates what it
 needs; each workspace takes disk space until Workspace Cleanup, or removing
-a merged task, frees it. The checkout runs with the same environment your
-agents get and your Git filters (Git LFS fetches its files), but never your
-repository's Git hooks; only Merge runs those. In a repository whose tracked files use a Git
+a merged task, frees it. Making the checkout runs your Git filters (Git LFS
+fetches its files) but never your repository's Git hooks; only Merge runs
+those. In a repository whose tracked files use a Git
 filter (Git LFS sets one up), Atlas reads files without running it: Changes
 compares Git LFS files with their stored size and fingerprint, but files
 under other filters, and LFS files it hasn't checked yet, can show as

@@ -1019,12 +1019,6 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
-        // The checkout runs with the agents' environment (RG1): from the
-        // Finder, the runtime's own PATH has no `git-lfs`, so a required LFS
-        // filter would fail every checkout. Atlas's Git variables win, below.
-        for (name, value) in crate::login_env::environment().into_iter().flatten() {
-            command.env(name, value);
-        }
         workspace::clean_git(&mut command);
         let mut child = command.spawn()?;
         let mut input = child.stdin.take().unwrap();
