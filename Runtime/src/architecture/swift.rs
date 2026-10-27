@@ -612,16 +612,21 @@ impl Project {
             .collect()
     }
     /// The top-level folder (the first segment below the project's root) holding
-    /// `file`; `None` for files directly in the root, outside it, or inside a
-    /// project or workspace bundle.
-    fn top_folder(&self, file: &[u8]) -> Option<Vec<u8>> {
+    /// `path`, or that `path` is when it names a directory; `None` for the root
+    /// itself, files directly in it, paths outside it, and project or workspace
+    /// bundles.
+    fn top_folder(&self, path: &[u8], directory: bool) -> Option<Vec<u8>> {
         let rest = if self.root.is_empty() {
-            file
+            path
         } else {
-            file.strip_prefix(self.root.as_slice())?
+            path.strip_prefix(self.root.as_slice())?
                 .strip_prefix(b"/")?
         };
-        let end = rest.iter().position(|c| *c == b'/')?;
+        let end = match rest.iter().position(|c| *c == b'/') {
+            Some(end) => end,
+            None if directory => rest.len(),
+            None => return None,
+        };
         let segment = &rest[..end];
         if segment.is_empty()
             || segment.ends_with(b".xcodeproj")
@@ -631,60 +636,98 @@ impl Project {
         }
         Some(join(&self.root, segment))
     }
+    /// Adds the folders a compiled reference lies in: a file's top-level folder,
+    /// and for a directory (a localized variant group, a Core Data version group,
+    /// a group, a folder reference) the folder its own location names, plus its
+    /// children's. `Err` when a location inside the project's tree is ambiguous
+    /// or was never reached (a cycle or truncated group walk): another target's
+    /// use of a folder could then be missed.
+    fn reference_folders(
+        &self,
+        reference: &str,
+        depth: usize,
+        out: &mut BTreeSet<Vec<u8>>,
+    ) -> Result<(), Uncertain> {
+        let object = self.object(reference);
+        let location = match self.locations.get(reference) {
+            Some(Some(path)) => path,
+            Some(None) => return Err(Uncertain),
+            // SDK, build-product and absolute references are outside the tree
+            // (`swift_modules::locations` follows `<group>` and SOURCE_ROOT only).
+            None if matches!(
+                object["sourceTree"].as_str(),
+                None | Some("<group>" | "SOURCE_ROOT")
+            ) =>
+            {
+                return Err(Uncertain)
+            }
+            None => return Ok(()),
+        };
+        let isa = object["isa"].as_str().unwrap_or("");
+        let directory = matches!(isa, "PBXGroup" | "PBXVariantGroup" | "XCVersionGroup")
+            || ["lastKnownFileType", "explicitFileType"].iter().any(|key| {
+                object[*key]
+                    .as_str()
+                    .is_some_and(|t| t.starts_with("folder"))
+            });
+        out.extend(self.top_folder(location, directory));
+        if directory && matches!(isa, "PBXGroup" | "PBXVariantGroup") {
+            if depth == 0 {
+                return Err(Uncertain);
+            }
+            for child in Self::unique(&object["children"]) {
+                self.reference_folders(child, depth - 1, out)?;
+            }
+        }
+        Ok(())
+    }
     /// Classic projects (AM3): for each native target, the top-level folders
-    /// holding files its Sources phases compile that no other target of this
+    /// holding what its Sources phases compile that no other target of this
     /// project compiles from or synchronizes. Empty when the project sets its own
-    /// directory (no locations); `None` past the step budget, as in
-    /// `launch::compilers`, since a partial walk could miss a second target.
-    fn compiled_folders(&self) -> Option<BTreeMap<String, BTreeSet<Vec<u8>>>> {
+    /// directory (no locations). Past the step budget, or with a compiled
+    /// reference that cannot be located, nothing is derived: a partial walk
+    /// could miss a second target, as in `launch::compilers`.
+    fn compiled_folders(&self) -> Result<BTreeMap<String, BTreeSet<Vec<u8>>>, Withheld> {
         self.compiled_folders_within(500_000)
     }
     fn compiled_folders_within(
         &self,
         budget: usize,
-    ) -> Option<BTreeMap<String, BTreeSet<Vec<u8>>>> {
+    ) -> Result<BTreeMap<String, BTreeSet<Vec<u8>>>, Withheld> {
         let mut work = 0usize;
         let mut charge = || {
             work += 1;
-            work <= budget
+            if work <= budget {
+                Ok(())
+            } else {
+                Err(Withheld::Budget)
+            }
         };
         let mut compiled: BTreeMap<String, BTreeSet<Vec<u8>>> = BTreeMap::new();
         if self.locations.is_empty() {
-            return Some(compiled);
+            return Ok(compiled);
         }
         let targets = self.targets();
         for target_id in &targets {
-            if !charge() {
-                return None;
-            }
+            charge()?;
             let target = self.object(target_id);
             if target["isa"] != "PBXNativeTarget" {
                 continue;
             }
             for phase_id in Self::unique(&target["buildPhases"]) {
-                if !charge() {
-                    return None;
-                }
+                charge()?;
                 let phase = self.object(phase_id);
                 if phase["isa"] != "PBXSourcesBuildPhase" {
                     continue;
                 }
                 for file_id in Self::unique(&phase["files"]) {
-                    if !charge() {
-                        return None;
-                    }
+                    charge()?;
                     let Some(reference) = self.object(file_id)["fileRef"].as_str() else {
                         continue;
                     };
-                    let Some(Some(file)) = self.locations.get(reference) else {
-                        continue;
-                    };
-                    if let Some(folder) = self.top_folder(file) {
-                        compiled
-                            .entry((*target_id).to_owned())
-                            .or_default()
-                            .insert(folder);
-                    }
+                    let folders = compiled.entry((*target_id).to_owned()).or_default();
+                    self.reference_folders(reference, 2, folders)
+                        .map_err(|_| Withheld::Unlocated)?;
                 }
             }
         }
@@ -703,20 +746,28 @@ impl Project {
                             .any(|p| super::text::owns(folder, p) || super::text::owns(p, folder))
                 })
         };
-        Some(
-            compiled
-                .iter()
-                .map(|(target, folders)| {
-                    let exclusive = folders
-                        .iter()
-                        .filter(|folder| !shared(target, folder))
-                        .cloned()
-                        .collect();
-                    (target.clone(), exclusive)
-                })
-                .collect(),
-        )
+        Ok(compiled
+            .iter()
+            .map(|(target, folders)| {
+                let exclusive = folders
+                    .iter()
+                    .filter(|folder| !shared(target, folder))
+                    .cloned()
+                    .collect();
+                (target.clone(), exclusive)
+            })
+            .collect())
     }
+}
+
+/// A compiled reference whose location is ambiguous or unreached.
+struct Uncertain;
+
+/// Why a project's compiled folders were not derived.
+#[derive(Debug, PartialEq)]
+enum Withheld {
+    Budget,
+    Unlocated,
 }
 
 fn xcode_context(project: &[u8]) -> String {
@@ -846,16 +897,29 @@ impl Xcode {
             if !created {
                 continue;
             }
-            let compiled = project.compiled_folders();
-            if compiled.is_none() {
-                b.note(
-                    "xcode",
-                    "analysis_budget",
-                    "This Xcode project's build phases were too large to read, so its targets own only their synchronized folders."
-                        .into(),
-                    Some(&project.path),
-                );
-            }
+            let compiled = match project.compiled_folders() {
+                Ok(compiled) => Some(compiled),
+                Err(Withheld::Budget) => {
+                    b.note(
+                        "xcode",
+                        "analysis_budget",
+                        "This Xcode project's build phases were too large to read, so its targets own only their synchronized folders."
+                            .into(),
+                        Some(&project.path),
+                    );
+                    None
+                }
+                Err(Withheld::Unlocated) => {
+                    b.note(
+                        "xcode",
+                        "unsupported_construct",
+                        "A file this Xcode project compiles could not be located, so its targets own only their synchronized folders."
+                            .into(),
+                        Some(&project.path),
+                    );
+                    None
+                }
+            };
             for target_id in project.targets() {
                 let target = project.object(target_id);
                 let Some(target_name) = target["name"].as_str() else {
@@ -869,13 +933,16 @@ impl Xcode {
                     _ => continue,
                 };
                 // Synchronized folders are the target's sources, and so are the
-                // top-level folders only this target compiles from (AM3).
+                // top-level folders only this target compiles from (AM3). Test
+                // bundles claim none: they have no card to stand for those files.
+                let derives = matches!(kind, EntityKind::Application | EntityKind::Library);
                 let mut owned: Vec<Vec<u8>> = project
                     .synchronized(target_id)
                     .into_iter()
                     .chain(
                         compiled
                             .as_ref()
+                            .filter(|_| derives)
                             .and_then(|c| c.get(target_id))
                             .into_iter()
                             .flatten()
@@ -1268,91 +1335,104 @@ mod classic_tests {
     use super::*;
     use crate::architecture::inventory::{Entry, Inventory, Kind, Stats};
 
-    /// A classic (PBXGroup) project: `App` compiles `App/A.swift`, `App/B.swift`,
-    /// `Shared/S.swift` and the root `main.swift`; `AppTests` compiles
-    /// `AppTests/T.swift` and `Shared/S.swift`; `Widget` synchronizes `Widgets`,
-    /// which `App` also compiles from (`Widgets/W.swift`).
-    fn pbx() -> String {
-        let object = |id: &str, body: &str| format!("\t\t{id} = {{{body}}};\n");
-        let group = |id: &str, path: &str, children: &[&str]| {
-            object(
-                id,
-                &format!(
-                    "isa = PBXGroup; children = ({}); path = \"{path}\"; sourceTree = \"<group>\";",
-                    children.iter().map(|c| format!("{c},")).collect::<String>()
-                ),
-            )
-        };
-        let file = |id: &str, path: &str| {
-            object(
-                id,
-                &format!("isa = PBXFileReference; path = \"{path}\"; sourceTree = \"<group>\";"),
-            )
-        };
-        let build = |id: &str, reference: &str| {
-            object(id, &format!("isa = PBXBuildFile; fileRef = {reference};"))
-        };
-        let phase = |id: &str, files: &[&str]| {
-            object(
-                id,
-                &format!(
-                    "isa = PBXSourcesBuildPhase; files = ({});",
-                    files.iter().map(|f| format!("{f},")).collect::<String>()
-                ),
-            )
-        };
-        let target = |id: &str, name: &str, product: &str, phases: &[&str], synced: &[&str]| {
-            object(
-                id,
-                &format!(
-                    "isa = PBXNativeTarget; buildPhases = ({}); fileSystemSynchronizedGroups = ({}); name = \"{name}\"; productType = \"com.apple.product-type.{product}\";",
-                    phases.iter().map(|p| format!("{p},")).collect::<String>(),
-                    synced.iter().map(|s| format!("{s},")).collect::<String>()
-                ),
-            )
-        };
-        let objects = [
-            group("G0", "", &["GA", "GT", "GS", "FM", "GW"]),
-            group("GA", "App", &["FA", "FB"]),
-            group("GT", "AppTests", &["FT"]),
-            group("GS", "Shared", &["FS"]),
-            object(
-                "GW",
-                "isa = PBXFileSystemSynchronizedRootGroup; path = \"Widgets\"; sourceTree = \"<group>\";",
+    fn object(id: &str, body: &str) -> String {
+        format!("\t\t{id} = {{{body}}};\n")
+    }
+    fn items(ids: &[&str]) -> String {
+        ids.iter().map(|id| format!("{id},")).collect()
+    }
+    fn group(id: &str, path: &str, children: &[&str]) -> String {
+        object(
+            id,
+            &format!(
+                "isa = PBXGroup; children = ({}); path = \"{path}\"; sourceTree = \"<group>\";",
+                items(children)
             ),
-            file("FA", "A.swift"),
-            file("FB", "B.swift"),
-            file("FT", "T.swift"),
-            file("FS", "S.swift"),
-            file("FM", "main.swift"),
-            object(
-                "FW",
-                "isa = PBXFileReference; path = \"Widgets/W.swift\"; sourceTree = SOURCE_ROOT;",
+        )
+    }
+    fn file(id: &str, path: &str) -> String {
+        object(
+            id,
+            &format!("isa = PBXFileReference; path = \"{path}\"; sourceTree = \"<group>\";"),
+        )
+    }
+    fn build(id: &str, reference: &str) -> String {
+        object(id, &format!("isa = PBXBuildFile; fileRef = {reference};"))
+    }
+    fn phase(id: &str, files: &[&str]) -> String {
+        object(
+            id,
+            &format!("isa = PBXSourcesBuildPhase; files = ({});", items(files)),
+        )
+    }
+    fn target(id: &str, name: &str, product: &str, phases: &[&str], synced: &[&str]) -> String {
+        object(
+            id,
+            &format!(
+                "isa = PBXNativeTarget; buildPhases = ({}); fileSystemSynchronizedGroups = ({}); name = \"{name}\"; productType = \"com.apple.product-type.{product}\";",
+                items(phases),
+                items(synced)
             ),
-            build("BA", "FA"),
-            build("BB", "FB"),
-            build("BS1", "FS"),
-            build("BM", "FM"),
-            build("BW", "FW"),
-            build("BT", "FT"),
-            build("BS2", "FS"),
-            phase("PA", &["BA", "BB", "BS1", "BM", "BW"]),
-            phase("PT", &["BT", "BS2"]),
-            target("TA", "App", "application", &["PA"], &[]),
-            target("TT", "AppTests", "bundle.unit-test", &["PT"], &[]),
-            target("TW", "Widget", "app-extension", &[], &["GW"]),
+        )
+    }
+    fn document(objects: &[String], targets: &[&str]) -> String {
+        format!(
+            "// !$*UTF8*$!\n{{\n\tarchiveVersion = 1;\n\tobjectVersion = 56;\n\tobjects = {{\n{}{}\t}};\n\trootObject = P0;\n}}\n",
+            objects.concat(),
             object(
                 "P0",
-                "isa = PBXProject; mainGroup = G0; projectDirPath = \"\"; projectRoot = \"\"; targets = (TA, TT, TW,);",
-            ),
-        ]
-        .concat();
-        format!("// !$*UTF8*$!\n{{\n\tarchiveVersion = 1;\n\tobjectVersion = 56;\n\tobjects = {{\n{objects}\t}};\n\trootObject = P0;\n}}\n")
+                &format!(
+                    "isa = PBXProject; mainGroup = G0; projectDirPath = \"\"; projectRoot = \"\"; targets = ({});",
+                    items(targets)
+                )
+            )
+        )
     }
 
-    fn project(dir: &str) -> Project {
+    /// A classic (PBXGroup) project: `App` compiles `App/A.swift`, `App/B.swift`,
+    /// `Shared/S.swift` and the root `main.swift`; the test bundle `AppTests`
+    /// compiles `AppTests/T.swift` and `Shared/S.swift`; `Widget` synchronizes
+    /// `Widgets`, which `App` also compiles from (`Widgets/W.swift`).
+    fn pbx() -> String {
+        document(
+            &[
+                group("G0", "", &["GA", "GT", "GS", "FM", "GW", "FW"]),
+                group("GA", "App", &["FA", "FB"]),
+                group("GT", "AppTests", &["FT"]),
+                group("GS", "Shared", &["FS"]),
+                object(
+                    "GW",
+                    "isa = PBXFileSystemSynchronizedRootGroup; path = \"Widgets\"; sourceTree = \"<group>\";",
+                ),
+                file("FA", "A.swift"),
+                file("FB", "B.swift"),
+                file("FT", "T.swift"),
+                file("FS", "S.swift"),
+                file("FM", "main.swift"),
+                object(
+                    "FW",
+                    "isa = PBXFileReference; path = \"Widgets/W.swift\"; sourceTree = SOURCE_ROOT;",
+                ),
+                build("BA", "FA"),
+                build("BB", "FB"),
+                build("BS1", "FS"),
+                build("BM", "FM"),
+                build("BW", "FW"),
+                build("BT", "FT"),
+                build("BS2", "FS"),
+                phase("PA", &["BA", "BB", "BS1", "BM", "BW"]),
+                phase("PT", &["BT", "BS2"]),
+                target("TA", "App", "application", &["PA"], &[]),
+                target("TT", "AppTests", "bundle.unit-test", &["PT"], &[]),
+                target("TW", "Widget", "app-extension", &[], &["GW"]),
+            ],
+            &["TA", "TT", "TW"],
+        )
+    }
+
+    fn project_from(dir: &str, text: &str) -> Project {
         let path = format!("{dir}App.xcodeproj/project.pbxproj").into_bytes();
-        let (plist, spans) = crate::swift_modules::pbxproj(pbx().as_bytes()).unwrap();
+        let (plist, spans) = crate::swift_modules::pbxproj(text.as_bytes()).unwrap();
         let root = parent_dir(&parent_dir(&path));
         let locations = crate::swift_modules::locations(&plist, &root);
         Project {
@@ -1362,6 +1442,10 @@ mod classic_tests {
             spans,
             locations,
         }
+    }
+
+    fn project(dir: &str) -> Project {
+        project_from(dir, &pbx())
     }
 
     fn folders(map: &BTreeMap<String, BTreeSet<Vec<u8>>>, target: &str) -> Vec<String> {
@@ -1392,22 +1476,113 @@ mod classic_tests {
     #[test]
     fn root_files_bundles_and_outside_paths_are_never_folders() {
         let project = project("ios/");
-        assert_eq!(project.top_folder(b"ios/main.swift"), None);
-        assert_eq!(project.top_folder(b"ios/App.xcodeproj/x.swift"), None);
-        assert_eq!(project.top_folder(b"ios/All.xcworkspace/x.swift"), None);
-        assert_eq!(project.top_folder(b"other/App/x.swift"), None);
-        assert_eq!(project.top_folder(b"iosApp/x.swift"), None);
+        for directory in [false, true] {
+            assert_eq!(
+                project.top_folder(b"ios/App.xcodeproj/x.swift", directory),
+                None
+            );
+            assert_eq!(
+                project.top_folder(b"ios/All.xcworkspace/x.swift", directory),
+                None
+            );
+            assert_eq!(project.top_folder(b"other/App/x.swift", directory), None);
+            assert_eq!(project.top_folder(b"iosApp/x.swift", directory), None);
+            assert_eq!(project.top_folder(b"ios", directory), None);
+            assert_eq!(
+                project.top_folder(b"ios/App/Deep/x.swift", directory),
+                Some(b"ios/App".to_vec())
+            );
+        }
+        assert_eq!(project.top_folder(b"ios/main.swift", false), None);
+        // A directory directly in the root is itself the folder.
         assert_eq!(
-            project.top_folder(b"ios/App/Deep/x.swift"),
-            Some(b"ios/App".to_vec())
+            project.top_folder(b"ios/Resources", true),
+            Some(b"ios/Resources".to_vec())
         );
+        assert_eq!(project.top_folder(b"ios/App.xcodeproj", true), None);
+    }
+
+    /// A localized resource (a variant group without a path, inside `App`) that
+    /// both the app and its Intents extension compile makes `App` shared.
+    #[test]
+    fn a_variant_group_compiled_by_two_targets_shares_its_folder() {
+        let text = document(
+            &[
+                group("G0", "", &["GA", "GI"]),
+                group("GA", "App", &["FA", "VG"]),
+                object(
+                    "VG",
+                    "isa = PBXVariantGroup; children = (FV,); name = \"Intents.intentdefinition\"; sourceTree = \"<group>\";",
+                ),
+                file("FV", "Base.lproj/Intents.intentdefinition"),
+                group("GI", "Intents", &["FI"]),
+                file("FA", "A.swift"),
+                file("FI", "I.swift"),
+                build("BA", "FA"),
+                build("BV1", "VG"),
+                build("BV2", "VG"),
+                build("BI", "FI"),
+                phase("PA", &["BA", "BV1"]),
+                phase("PI", &["BI", "BV2"]),
+                target("TA", "App", "application", &["PA"], &[]),
+                target("TI", "Intents", "app-extension", &["PI"], &[]),
+            ],
+            &["TA", "TI"],
+        );
+        let compiled = project_from("", &text).compiled_folders().unwrap();
+        assert!(folders(&compiled, "TA").is_empty());
+        assert_eq!(folders(&compiled, "TI"), ["Intents"]);
+    }
+
+    #[test]
+    fn a_folder_reference_names_its_own_folder() {
+        let text = document(
+            &[
+                group("G0", "", &["FR"]),
+                object(
+                    "FR",
+                    "isa = PBXFileReference; lastKnownFileType = folder; path = \"Scripts\"; sourceTree = \"<group>\";",
+                ),
+                build("BR", "FR"),
+                phase("PA", &["BR"]),
+                target("TA", "App", "application", &["PA"], &[]),
+            ],
+            &["TA"],
+        );
+        let compiled = project_from("", &text).compiled_folders().unwrap();
+        assert_eq!(folders(&compiled, "TA"), ["Scripts"]);
+    }
+
+    /// A compiled file the group walk never reached could belong to any folder:
+    /// nothing is derived. Files outside the project's tree (an SDK) don't count.
+    #[test]
+    fn an_unlocated_compiled_file_withholds_every_folder() {
+        let objects = |orphan_tree: &str| {
+            vec![
+                group("G0", "", &["GA"]),
+                group("GA", "App", &["FA"]),
+                file("FA", "A.swift"),
+                object(
+                    "FO",
+                    &format!("isa = PBXFileReference; path = \"Lost.swift\"; sourceTree = {orphan_tree};"),
+                ),
+                build("BA", "FA"),
+                build("BO", "FO"),
+                phase("PA", &["BA", "BO"]),
+                target("TA", "App", "application", &["PA"], &[]),
+            ]
+        };
+        let unreached = project_from("", &document(&objects("\"<group>\""), &["TA"]));
+        assert_eq!(unreached.compiled_folders(), Err(Withheld::Unlocated));
+        let sdk = project_from("", &document(&objects("SDKROOT"), &["TA"]));
+        assert_eq!(folders(&sdk.compiled_folders().unwrap(), "TA"), ["App"]);
     }
 
     #[test]
     fn past_the_budget_nothing_is_derived() {
         let project = project("");
-        assert!(project.compiled_folders_within(3).is_none());
-        assert!(project.compiled_folders_within(500_000).is_some());
+        assert_eq!(project.compiled_folders_within(3), Err(Withheld::Budget));
+        assert!(project.compiled_folders_within(500_000).is_ok());
     }
 
     #[test]
@@ -1418,7 +1593,7 @@ mod classic_tests {
     }
 
     #[test]
-    fn targets_publish_their_exclusive_folders() {
+    fn applications_publish_their_exclusive_folders_and_test_bundles_none() {
         let path = b"App.xcodeproj/project.pbxproj".to_vec();
         let bytes = pbx().into_bytes();
         let inventory = Inventory {
@@ -1457,7 +1632,8 @@ mod classic_tests {
                 .clone()
         };
         assert_eq!(owned("TA"), [encode_path(b"App")]);
-        assert_eq!(owned("TT"), [encode_path(b"AppTests")]);
+        // The test bundle keeps `AppTests` a folder group, yet still blocks `Shared`.
+        assert!(owned("TT").is_empty());
         assert_eq!(owned("TW"), [encode_path(b"Widgets")]);
     }
 }

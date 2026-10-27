@@ -2067,4 +2067,73 @@ mod tests {
         );
         assert_eq!(find(&["private"]), Some(&br#""private": true"#[..]));
     }
+
+    /// AM3: a target owning several folders adopts each folder group; a folder
+    /// another package declares stays with the smaller ID, and a group whose
+    /// paths span two of its folders stays where it is.
+    #[test]
+    fn a_package_with_several_folders_adopts_each_of_them() {
+        let entity = |id: &str, kind: EntityKind, paths: &[&str]| Entity {
+            id: id.into(),
+            kind,
+            name: id.into(),
+            adapter: "fixture".into(),
+            owned_paths: paths.iter().map(|p| encode_path(p.as_bytes())).collect(),
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            detail: None,
+            reference: None,
+            technology: None,
+            unresolved: None,
+            legacy_area_key: None,
+            file_count: None,
+            source_file_count: None,
+        };
+        let entities = vec![
+            entity("repo", EntityKind::Repository, &[""]),
+            entity(
+                "xcode:app",
+                EntityKind::Application,
+                &["App", "Core", "Pkg"],
+            ),
+            entity("swiftpm:pkg", EntityKind::Library, &["Pkg"]),
+            entity("dir:app", EntityKind::SourceGroup, &["App"]),
+            entity("dir:core", EntityKind::SourceGroup, &["Core"]),
+            entity("dir:pkg", EntityKind::SourceGroup, &["Pkg"]),
+            entity("dir:both", EntityKind::SourceGroup, &["App/x", "Core/y"]),
+            entity("dir:docs", EntityKind::SourceGroup, &["docs"]),
+        ];
+        let contains = |target: &str| Relation {
+            id: format!("contains:{target}"),
+            family: Family::Contains,
+            source: "repo".into(),
+            target: target.into(),
+            adapter: "structure".into(),
+            proof: Vec::new(),
+            evidence_count: 0,
+            context_id: None,
+            label: None,
+            protocol: None,
+            conditions: Vec::new(),
+        };
+        let mut relations: Vec<Relation> =
+            ["dir:app", "dir:core", "dir:pkg", "dir:both", "dir:docs"]
+                .into_iter()
+                .map(contains)
+                .collect();
+        reparent_groups(&entities, &mut relations, "repo");
+        let parent = |group: &str| {
+            relations
+                .iter()
+                .find(|r| r.target == group)
+                .map(|r| r.source.as_str())
+                .unwrap()
+        };
+        assert_eq!(parent("dir:app"), "xcode:app");
+        assert_eq!(parent("dir:core"), "xcode:app");
+        assert_eq!(parent("dir:pkg"), "swiftpm:pkg");
+        assert_eq!(parent("dir:both"), "repo");
+        assert_eq!(parent("dir:docs"), "repo");
+    }
 }
