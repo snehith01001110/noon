@@ -211,8 +211,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   repeated inside, and Back returns to the overview (MR1). No "architecture"
   card: `Runtime/src/architecture/dockerfile.rs` is not a Dockerfile (MR2).
   The `atlas` app card keeps its plain name and previews the
-  `Noon` folder (AM3); opening it shows the `Noon` folder and the two
-  build steps, and an agent editing `Noon/Views/*.swift` stands on
+  `Atlas` folder (AM3); opening it shows the `Atlas` folder and the two
+  build steps, and an agent editing `Atlas/Views/*.swift` stands on
   the `atlas` card.
 - [ ] **Project title:** each project's name sits on its panel like a group
   title, with no dark box, agent dots or pencil counts. The ⓘ button shows

@@ -109,7 +109,7 @@ public struct SessionActivityPresentation: Equatable, Sendable {
         case "search": return "\(name) searched"
         case "observer_gap":
             let reason = switch event.value {
-            case "tracking_limit": "more activity tha Noon can track"
+            case "tracking_limit": "more activity than Noon can track"
             case "correlation_conflict": "an approval Noon couldn’t match to its tool"
             case "unreadable_event": "an event this version of Noon can’t read; status resumes with the next prompt"
             case "queue_pressure": "too much activity at once"

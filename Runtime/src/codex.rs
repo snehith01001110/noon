@@ -72,7 +72,7 @@ impl TerminalRefusal {
     pub fn message(&self) -> String {
         match self {
             Self::UnknownVersion | Self::Changed => "Noon couldn’t read this Codex’s version. Click Rescan to try again; until then, save a draft to run it as a plain terminal.".into(),
-            Self::Older(version) => format!("Codex {version} is older tha Noon supports. Update Codex to 0.160.0 or later, then click Rescan."),
+            Self::Older(version) => format!("Codex {version} is older than Noon supports. Update Codex to 0.160.0 or later, then click Rescan."),
             Self::MissingOptions(version) => format!("Codex {version} doesn’t offer the options Noon starts it with (--no-daemon and a prompt). Noon needs an update for this Codex; until then, save a draft to run it as a plain terminal."),
         }
     }

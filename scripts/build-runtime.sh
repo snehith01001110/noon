@@ -3,7 +3,7 @@ set -euo pipefail
 export PATH="${HOME}/.cargo/bin:/opt/homebrew/bin:/usr/local/bin:${PATH}"
 cd "${SRCROOT}/Runtime"
 if ! command -v cargo >/dev/null; then
-  echo 'error: Atlas requires Rust. Install rustup, then reopen Xcode.' >&2
+  echo 'error: Noon requires Rust. Install rustup, then reopen Xcode.' >&2
   exit 1
 fi
 profile=debug
