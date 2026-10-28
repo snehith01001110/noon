@@ -224,14 +224,14 @@ and what it says when a map is partial.
 
 ## Upgrading
 
-Atlas doesn't update itself. When there's a new version, the person who
-gave you Atlas sends it. Finish or stop your tasks and quit Atlas, then
-replace the app with the new one. Your data and repositories stay where they
+Atlas doesn't update itself. New versions are posted at
+[thenoonlight.com/atlas](https://thenoonlight.com/atlas). Finish or stop your
+tasks and quit Atlas, then replace the app with the new one. Your data and repositories stay where they
 are.
 
 ## Reporting a problem
 
-Tell the person who gave you Atlas. Include:
+Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include:
 - your Atlas, macOS and agent versions;
 - what you did and what happened, ideally reproduced in a small throwaway
   project;
@@ -249,3 +249,16 @@ Tell the person who gave you Atlas. Include:
 
 Check the log, crash reports and any terminal output for sensitive
 information, such as file paths, before sharing them.
+
+## Terms
+
+Atlas is free to use. Copyright © 2026 Snehith Nayak. All rights reserved:
+don't sell, redistribute or publish copies; point people to
+[thenoonlight.com/atlas](https://thenoonlight.com/atlas) instead. Third-party
+software in Atlas keeps its own licenses (`THIRD_PARTY_NOTICES.md` in the
+app's Resources).
+
+Atlas is provided "as is", without warranty of any kind, and its author isn't
+liable for any damage or loss of data or code from using it. The agents you
+run have their own terms; you're responsible for what you let them do and for
+the changes you merge.

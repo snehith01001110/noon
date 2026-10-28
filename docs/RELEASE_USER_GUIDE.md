@@ -1,10 +1,12 @@
 # Atlas 0.1.0 — install, use and report problems
 
-These instructions are prepared for the first public release. Until the
-accepted, notarized download is published (with its link, checksum and
-support contact filled in below), use no preliminary development ZIP.
+Download Atlas from [thenoonlight.com/atlas](https://thenoonlight.com/atlas)
+(the ZIP is attached to each release of
+[atlas-releases](https://github.com/snehith01001110/atlas-releases/releases)),
+where each version's SHA-256 checksum is listed. Support:
+[snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
-## 0.1.0 release notes — draft for publication
+## 0.1.0 release notes
 
 The first release brings local project navigation, isolated coding-agent tasks,
 interactive terminals, change review, explicit Git merges and a project map to
@@ -61,9 +63,7 @@ It explains each refusal with a next step.
 change sets. It pauses background reads while no window is open.
 
 This version requires macOS 27.0 or later, with 27.0.1 as the tested host. Intel,
-older macOS, automatic updates and automatic cleanup are deferred. Final download,
-checksum and support contact must be added after notarization and acceptance;
-these draft notes do not announce availability.
+older macOS, automatic updates and automatic cleanup are deferred.
 
 ## Requirements and installation
 
@@ -118,8 +118,8 @@ Atlas works with the latest Claude Code and Codex as you update them.
 To start, add a Git repository with an initial commit, create a task, and
 answer approvals or questions in its terminal.
 
-Atlas doesn't update itself: the person who gave you Atlas sends each new
-version. For an upgrade, finish or explicitly stop tasks and quit the old app before
+Atlas doesn't update itself: new versions are posted at
+[thenoonlight.com/atlas](https://thenoonlight.com/atlas). For an upgrade, finish or explicitly stop tasks and quit the old app before
 replacing the application bundle. Keep its Application Support data and original
 project repositories; replacing the app is not a data reset. Install/upgrade
 retention must still be accepted by the user on the final candidate.
@@ -245,8 +245,7 @@ pre-merge-commit and commit-msg.
 
 ## Reporting a problem
 
-During the initial friends rollout, report problems directly to the person who
-gave you the Atlas download. Include Atlas/macOS/provider versions, the action
+Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include Atlas/macOS/provider versions, the action
 you took, the observed result and a small reproduction in a disposable project.
 Attach Atlas's log (Help → Reveal Logs shows `runtime.log` and the previous
 `runtime.log.1` in Finder; it records task starts, ends and failures, never
@@ -255,5 +254,13 @@ crash report named `Atlas…` or `atlas-runtime…` from
 `~/Library/Logs/DiagnosticReports`. Share only relevant excerpts of terminal
 output; inspect them, the log and crash reports for sensitive information
 such as file paths before sharing. Describe UI click/trackpad/layout problems so they
-can be reproduced manually. A public support contact/link must accompany the
-download before broader publication; no address has been invented here.
+can be reproduced manually.
+
+## Terms
+
+Atlas is free to use under its [license](../LICENSE): copyright © 2026 Snehith
+Nayak, all rights reserved; no selling, redistributing or publishing copies.
+It is provided "as is", without warranty of any kind, and its author isn't
+liable for any damage or loss of data or code from using it. The agents you
+run have their own terms; you're responsible for what you let them do and for
+the changes you merge.
