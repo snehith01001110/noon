@@ -1319,8 +1319,9 @@ const RESTORE_BATCH_BYTES: u64 = 32 * 1024 * 1024;
 
 /// What finishing an interrupted cleanup does with what it found.
 enum Finish {
-    /// The workspace folder is gone (or the deletion left it empty).
-    Forget { empty_folder: bool },
+    /// The workspace folder is gone, or holds only what the deletion left
+    /// (Finder's `.DS_Store`, the `.git` link): it goes first.
+    Forget { leftovers: bool },
     /// Files are left in the original folder: put the workspace back.
     Readmit,
 }
@@ -1416,22 +1417,33 @@ pub fn finish_interrupted(
         )
     };
     let finish = match fs::symlink_metadata(&workspace) {
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Finish::Forget {
-            empty_folder: false,
-        },
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            Finish::Forget { leftovers: false }
+        }
         Err(error) => return Err(error.into()),
         Ok(meta)
             if meta.is_dir()
                 && meta.dev() == original_root.device
                 && meta.ino() == original_root.inode =>
         {
-            if fs::read_dir(&workspace)?.next().is_none() {
-                Finish::Forget { empty_folder: true }
-            } else if fs::symlink_metadata(workspace.join(".git")).is_err() {
-                // The link is deleted last: files beside it now were added later.
+            let mut names = Vec::new();
+            for item in fs::read_dir(&workspace)? {
+                live(deadline)?;
+                names.push(item?.file_name());
+            }
+            names.sort();
+            if names
+                .iter()
+                .all(|n| crate::workspace_cleanup_files::leftover_name(n))
+            {
+                // Everything else went (the link goes last); what is left
+                // is Finder's settings file and perhaps the original link.
+                Finish::Forget { leftovers: true }
+            } else if !names.iter().any(|n| n == ".git") {
+                // Without its link the files can't be put back as a workspace.
                 bail!(
-                    "Files were added to {} after cleanup removed its Git link, so Noon changed nothing. Move them out, then finish the cleanup again.",
-                    workspace.display()
+                    "Noon changed nothing: {}, and its Git link is gone. Move them out, then finish the cleanup again.",
+                    crate::workspace_cleanup_files::describe_entries(&workspace, &names)
                 );
             } else {
                 Finish::Readmit
@@ -1441,7 +1453,11 @@ pub fn finish_interrupted(
     };
     let owner = journal.owner.clone();
     let entry = journal.entry.clone();
-    if let Finish::Forget { empty_folder } = finish {
+    let pointer_identity = match &pointer {
+        NamedProof::File { file, .. } => Some((file.device, file.inode)),
+        _ => None,
+    };
+    if let Finish::Forget { leftovers } = finish {
         let full_trace = journal.request.version >= 2;
         with_owned_locked_checked(
             &owner,
@@ -1454,14 +1470,17 @@ pub fn finish_interrupted(
             },
             |pinned| {
                 let operation = || -> Result<()> {
-                    if empty_folder {
-                        // Only an empty folder, the original one, goes.
+                    if leftovers {
+                        // Only the original folder goes, with nothing but leftovers.
                         original_root.validate().map_err(|_| changed_folder())?;
                         common.validate_held()?;
                         pinned()?;
-                        fs::remove_dir(&workspace).map_err(|_| changed_folder())?;
-                        fs::File::open(workspace.parent().context("Workspace parent missing")?)?
-                            .sync_all()?;
+                        crate::workspace_cleanup_files::remove_leftovers(
+                            &original_root,
+                            pointer_identity,
+                            &|| pointer.validate().map_err(|_| changed_folder()),
+                            deadline,
+                        )?;
                     }
                     let next = if full_trace {
                         Phase::Forgetting {

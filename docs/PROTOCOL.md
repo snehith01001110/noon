@@ -798,7 +798,10 @@ repository, owner and ISO entry; a session changed since only by its
 `archived`/`attention` flags is accepted and recorded. It deletes no file:
 
 - The workspace folder is absent, or is the original folder (same device and
-  inode) and empty: the empty folder is removed, the phase becomes
+  inode) holding nothing but Finder's `.DS_Store` (a regular file with one
+  link) and the original `.git` link (its recorded identity and bytes): each
+  is unlinked descriptor-relative after an identity check, the folder is
+  removed, the phase becomes
   `Forgetting {removed_file_bytes:0}` (a version 1 request: `Completed
   {Removed}`) and the Forgetting steps above run. Result `removed`.
 - The original folder holds files and its original `.git` link (same inode
@@ -813,9 +816,10 @@ repository, owner and ISO entry; a session changed since only by its
   ordinary retained one: preview and cleanup recheck everything. Result
   `readmitted` with `restored_files`. Ignored files that were deleted don't
   come back.
-- Another folder at the path, files beside a missing `.git` link, a moved
-  branch or a link/submodule in the commit refuse with a plain sentence and
-  change nothing.
+- Another folder at the path, files beside a missing `.git` link (the
+  refusal names up to five and the count), a moved branch or a
+  link/submodule in the commit refuse with a plain sentence and change
+  nothing.
 
 Each step skips work already done, so an interrupted finish (status
 `needs_attention`, `finishable`) is completed by finishing again. A completed

@@ -977,6 +977,97 @@ fn rename_new(folder: &File, from: &CStr, to: &CStr) -> std::io::Result<()> {
     Ok(())
 }
 
+/// CL8: "folder (3 items: a, b, c)" for a refusal, naming up to five.
+pub(crate) fn describe_entries(folder: &Path, names: &[OsString]) -> String {
+    let shown: Vec<_> = names
+        .iter()
+        .take(5)
+        .map(|n| n.to_string_lossy().into_owned())
+        .collect();
+    let more = names.len().saturating_sub(shown.len());
+    format!(
+        "{} holds {} item{} Noon didn't expect: {}{}",
+        folder.display(),
+        names.len(),
+        if names.len() == 1 { "" } else { "s" },
+        shown.join(", "),
+        if more > 0 {
+            format!(" and {more} more")
+        } else {
+            String::new()
+        }
+    )
+}
+
+/// CL8: whether a name in an interrupted deletion's folder is only what the
+/// deletion left: Finder's settings file, or the workspace's Git link.
+pub(crate) fn leftover_name(name: &OsStr) -> bool {
+    name == OsStr::new(".DS_Store") || name == OsStr::new(".git")
+}
+
+/// CL8: remove an interrupted deletion's original workspace folder holding
+/// nothing but leftovers: Finder's `.DS_Store` (a regular file with one link,
+/// written while a Finder window showed the folder) and the original `.git`
+/// link (its identity is `pointer`, and `check_pointer` proves its bytes).
+/// Each is unlinked descriptor-relative after an identity check, never
+/// through a link; anything else refuses, naming what was found.
+pub(crate) fn remove_leftovers(
+    root: &DirectoryIdentity,
+    pointer: Option<(u64, u64)>,
+    check_pointer: &dyn Fn() -> Result<()>,
+    deadline: Instant,
+) -> Result<()> {
+    root.validate()?;
+    let parent_path = root.path.parent().context("Workspace parent missing")?;
+    let leaf = root.path.file_name().context("Workspace name missing")?;
+    let parent = directory(parent_path)?;
+    let folder = open_at(&parent, leaf, true)?;
+    let opened = folder.metadata()?;
+    if opened.dev() != root.device || opened.ino() != root.inode {
+        bail!("The workspace folder changed; nothing was changed");
+    }
+    let names = children(&folder, deadline)?;
+    if names.iter().any(|n| !leftover_name(n)) {
+        bail!(
+            "Noon changed nothing: {}. Move them out, then finish the cleanup again.",
+            describe_entries(&root.path, &names)
+        );
+    }
+    for entry in &names {
+        let stat = lstat_at(&folder, entry)?;
+        let identity = (stat.st_dev as u64, stat.st_ino);
+        let regular = stat.st_mode & libc::S_IFMT == libc::S_IFREG && stat.st_nlink == 1;
+        let expected = if entry == OsStr::new(".git") {
+            check_pointer()?;
+            pointer.is_some_and(|p| p == identity)
+        } else {
+            true
+        };
+        if !regular || !expected {
+            bail!(
+                "Noon changed nothing: {}. Move them out, then finish the cleanup again.",
+                describe_entries(&root.path, std::slice::from_ref(entry))
+            );
+        }
+        // Bind the name to what was checked: opened without following links.
+        let file = open_at(&folder, entry, false)?;
+        let m = file.metadata()?;
+        if (m.dev(), m.ino()) != identity || lstat_at(&folder, entry)?.st_ino != stat.st_ino {
+            bail!("A leftover file changed; nothing more was changed");
+        }
+        if unsafe { libc::unlinkat(folder.as_raw_fd(), name(entry)?.as_ptr(), 0) } != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+    }
+    folder.sync_all()?;
+    if unsafe { libc::unlinkat(parent.as_raw_fd(), name(leaf)?.as_ptr(), libc::AT_REMOVEDIR) } != 0
+    {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    parent.sync_all()?;
+    Ok(())
+}
+
 /// CL8: write one absent tracked file back, never over an existing path.
 /// Missing folders are created; the bytes go to a temporary name fixed by
 /// `token` in the same folder (rewritten if an interrupted attempt left it)
@@ -1026,7 +1117,8 @@ pub(crate) fn restore_file(
         libc::openat(
             folder.as_raw_fd(),
             temporary.as_ptr(),
-            libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            // Nonblocking: a FIFO here fails at once instead of waiting.
+            libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC | libc::O_NONBLOCK,
             0o600 as libc::c_uint,
         )
     };

@@ -747,7 +747,8 @@ Not release blockers unless the user says otherwise.
   A cleanup interrupted during deletion stays needs-attention until the user
   chooses Finish Interrupted Cleanup (CL8); deleted ignored files don't come
   back when its workspace is put back, and a folder whose `.git` link was
-  removed but that holds files added later must be emptied by hand first.
+  removed but that holds other files (named in the refusal) must be emptied
+  by hand first; Finder's `.DS_Store` is removed with the folder.
 - **Repository-configured commands after Stop (narrow):** Atlas's reads
   disable the parent repository's filters, hooks and fsmonitor, but
   `status --ignore-submodules=none` runs Git in each initialized

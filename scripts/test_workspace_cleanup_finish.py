@@ -172,13 +172,51 @@ class FinishCleanupTests(unittest.TestCase):
         before = evidence()
         self.assertIn("isn't the one Noon was cleaning up", self.finish(s, error=True))
         self.assertEqual(evidence(), before); self.assertEqual((p/'mine.txt').read_text(), 'not the workspace')
-        # Files in the original folder without its Git link were added later.
+        # Files in the original folder without its Git link can't be put back:
+        # the refusal names what it found.
         shutil.rmtree(p); os.rename(moved, p); (p/'.git').rename(self.root/'link')
-        self.assertIn('were added', self.finish(s, error=True))
-        self.assertEqual(self.status(s)['kind'], 'needs_attention')
+        before = evidence()
+        message = self.finish(s, error=True)
+        self.assertIn('holds 4 items', message)
+        for name in ('README.md', 'a', 'deep', 'locked'):
+            self.assertIn(name, message)
+        self.assertNotIn('were added', message)
+        self.assertEqual(evidence(), before); self.assertEqual(self.status(s)['kind'], 'needs_attention')
         # The original folder back where it was: finished as usual.
         (self.root/'link').rename(p/'.git')
         self.assertEqual(self.finish(s)['kind'], 'readmitted'); self.assert_whole(s, files)
+
+    def test_a_folder_left_with_only_finders_file_is_forgotten(self):
+        # Finder writes .DS_Store while a window shows the folder; the deletion
+        # then removes every manifest entry and stops at the leftover.
+        for keep_link in (False, True):
+            with self.subTest(keep_link=keep_link):
+                s, _, _ = self.interrupted()
+                p = Path(s['workspace']); os.chmod(p/'locked', 0o755)
+                for child in p.iterdir():
+                    if keep_link and child.name == '.git': continue
+                    shutil.rmtree(child) if child.is_dir() else child.unlink()
+                (p/'.DS_Store').write_bytes(b'Finder settings')
+                answer = self.finish(s)
+                self.assertEqual(answer['kind'], 'removed', answer); self.assertTrue(answer['branch_deleted'])
+                self.assertFalse(p.exists()); self.assertIsNone(self.entry(s))
+                self.assertNotIn(s['workspace'], self.git('worktree', 'list', '--porcelain'))
+                self.assertEqual(self.status(s)['kind'], 'removed')
+                self.client.call('session.delete', {'id': s['id']})
+        # A .DS_Store that isn't a plain file is named, and nothing changes.
+        s, _, _ = self.interrupted()
+        p = Path(s['workspace']); os.chmod(p/'locked', 0o755)
+        for child in p.iterdir():
+            shutil.rmtree(child) if child.is_dir() else child.unlink()
+        (p/'.DS_Store').mkdir(); (p/'.DS_Store/inside').write_text('kept')
+        journal = self.journal(s)
+        message = self.finish(s, error=True)
+        self.assertIn('.DS_Store', message); self.assertIn('holds 1 item', message)
+        self.assertEqual((p/'.DS_Store/inside').read_text(), 'kept'); self.assertEqual(self.journal(s), journal)
+        shutil.rmtree(p/'.DS_Store')
+        self.assertEqual(self.finish(s)['kind'], 'removed')
+        self.client.call('session.delete', {'id': s['id']})
+        self.assert_erasable()
 
     def test_an_interrupted_finish_is_finished_again(self):
         s, _, files = self.interrupted()
