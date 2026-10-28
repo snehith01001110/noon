@@ -499,8 +499,7 @@ release review fixes, so **release candidate 7** (`2ac639e`, built and
 passing) supersedes RC6, and **RC8** (`1c0be96`, notarized) supersedes
 RC7, and **RC9** (`eb2b11a`, Noon, notarized) supersedes RC8.
 Independent work while waiting: the follow-ups (LF3, merging LFS changes;
-the interrupted-cleanup recovery and the map's structure-tier promotion
-under Known limits). (IS4, publishing iso-code to crates.io, is optional
+the map's structure-tier promotion under Known limits). (IS4, publishing iso-code to crates.io, is optional
 and the user's to run.) A fix after RC9's commit means a new candidate and
 a rerun of its checks (`build/RC9/candidate.sh`, then
 `notarize.sh`).
