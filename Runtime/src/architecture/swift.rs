@@ -992,7 +992,7 @@ impl Xcode {
                         b.note_about(
                             "xcode",
                             "scripted_build_unresolved",
-                            "This phase runs a script Atlas does not analyze, so what it builds or embeds at its declared outputs is unresolved.".into(),
+                            "This phase runs a script Noon does not analyze, so what it builds or embeds at its declared outputs is unresolved.".into(),
                             Some(&project.path),
                             &id,
                         );

@@ -282,7 +282,7 @@ final class AtlasStore: ObservableObject {
                     (executable, directory, importPreferences) = (location.executable, location.directory, false)
                 } else {
                     guard let bundled = Bundle.main.url(forAuxiliaryExecutable: "atlas-runtime") else {
-                        throw RuntimeFailure("Atlas is missing a part it needs to run tasks. Reinstall Atlas from the download.")
+                        throw RuntimeFailure("Noon is missing a part it needs to run tasks. Reinstall Noon from the download.")
                     }
                     let configuration = try AtlasLaunchConfiguration.resolve(
                         bundleIdentifier: Bundle.main.bundleIdentifier,
@@ -541,7 +541,7 @@ final class AtlasStore: ObservableObject {
         let roster = agents
         agentSaves.enqueue("agents", { try agentStorage.save(roster) }, onError: { [weak self] _ in
             Task { @MainActor [weak self] in
-                self?.agentIdentityError = "Atlas couldn’t save agent names. They stay as they are until Atlas quits."
+                self?.agentIdentityError = "Noon couldn’t save agent names. They stay as they are until Noon quits."
             }
         })
     }
@@ -658,12 +658,12 @@ final class AtlasStore: ObservableObject {
     }
     func addProject() {
         guard runtimeReady else {
-            runtimeError = connecting ? "Atlas isn’t connected to its task service yet."
-                : "Atlas isn’t connected to its task service. Click Reconnect, then try again."
+            runtimeError = connecting ? "Noon isn’t connected to its task service yet."
+                : "Noon isn’t connected to its task service. Click Reconnect, then try again."
             return
         }
         let panel = NSOpenPanel()
-        panel.title = "Add a Git project to Atlas"
+        panel.title = "Add a Git project to Noon"
         panel.message = "Choose a local Git repository with an initial commit."
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
         panel.prompt = "Add Project"
@@ -680,12 +680,12 @@ final class AtlasStore: ObservableObject {
         // Refresh the requirement so an older snapshot cannot silently bypass recovery.
         let snapshot = try await client.snapshot()
         guard let project = snapshot.projects.first(where: { $0.id == projectID.uuidString.lowercased() }) else {
-            throw RuntimeFailure("This project is no longer in Atlas. Add its folder again to start a task.")
+            throw RuntimeFailure("This project is no longer in Noon. Add its folder again to start a task.")
         }
         guard project.requiresFolderConfirmation == true else { return true }
         let panel = NSOpenPanel()
         panel.title = "Confirm project folder"
-        panel.message = "Choose the original folder for “\(project.name)”. Atlas will verify it and keep your existing tasks and files."
+        panel.message = "Choose the original folder for “\(project.name)”. Noon will verify it and keep your existing tasks and files."
         panel.prompt = "Confirm Folder"
         panel.directoryURL = URL(fileURLWithPath: project.path)
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
@@ -1015,7 +1015,7 @@ final class AtlasStore: ObservableObject {
                 // A removed task can't be reopened in Atlas; a merged one has nothing left to lose.
                 let alert = NSAlert()
                 alert.messageText = "Remove this task?"
-                alert.informativeText = "You can’t reopen “\(session.headline)” in Atlas. Its workspace files and any unmerged changes stay on disk, but you can’t review or merge them here."
+                alert.informativeText = "You can’t reopen “\(session.headline)” in Noon. Its workspace files and any unmerged changes stay on disk, but you can’t review or merge them here."
                 alert.addButton(withTitle: "Remove")
                 alert.addButton(withTitle: "Cancel")
                 alert.alertStyle = .warning
@@ -1078,8 +1078,8 @@ final class AtlasStore: ObservableObject {
         if let client, !(await client.waitForExit(seconds: 10)) {
             erasing = false
             let alert = NSAlert()
-            alert.messageText = "Atlas couldn’t stop its background process"
-            alert.informativeText = "Nothing was deleted. Quit Atlas, open it again and try Remove All Atlas Data again."
+            alert.messageText = "Noon couldn’t stop its background process"
+            alert.informativeText = "Nothing was deleted. Quit Noon, open it again and try Remove All Noon Data again."
             alert.runModal()
             return
         }
@@ -1094,15 +1094,15 @@ final class AtlasStore: ObservableObject {
         }
         if let failure {
             let alert = NSAlert()
-            alert.messageText = "Some of Atlas’s data couldn’t be deleted"
-            alert.informativeText = "Delete this folder yourself after Atlas quits:\n" + failure
+            alert.messageText = "Some of Noon’s data couldn’t be deleted"
+            alert.informativeText = "Delete this folder yourself after Noon quits:\n" + failure
             alert.runModal()
         }
         exit(0)
     }
 
-    /// Opens the bundled user guide (Atlas Help).
-    func openDocumentation() { Self.openBundled("ATLAS_HELP") }
+    /// Opens the bundled user guide (Noon Help).
+    func openDocumentation() { Self.openBundled("NOON_HELP") }
 
     /// Help → Reveal Logs (RG3): `runtime.log` selected in Finder, or its
     /// folder; before the task service ever started there is none yet.
@@ -1120,7 +1120,7 @@ final class AtlasStore: ObservableObject {
         } else {
             let alert = NSAlert()
             alert.messageText = "There’s no log yet"
-            alert.informativeText = "Atlas starts its log when its task service first starts. Open Atlas and add a project, then try again."
+            alert.informativeText = "Noon starts its log when its task service first starts. Open Noon and add a project, then try again."
             alert.runModal()
         }
     }
@@ -1168,7 +1168,7 @@ final class WorkspaceCheckSheet {
 
     init(count: Int) {
         alert.messageText = "Checking \(count) finished workspace\(count == 1 ? "" : "s")…"
-        alert.informativeText = "Atlas is checking whether their work is merged, so it can offer to free them."
+        alert.informativeText = "Noon is checking whether their work is merged, so it can offer to free them."
         alert.addButton(withTitle: "Skip")
         let spinner = NSProgressIndicator(frame: NSRect(x: 0, y: 0, width: 32, height: 32))
         spinner.style = .spinning

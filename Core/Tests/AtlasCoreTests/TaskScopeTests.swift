@@ -10,7 +10,7 @@ private func scope(_ name: String = "Interface / UI") -> TaskScope {
 @Test func requestedScopePreservesLiteralInstructionsAndLabelsContext() throws {
     let literal = "  -literal $(touch ignored)\nsecond line\n "
     let prompt = try scope("UI \"quoted\" / café").effectivePrompt(instructions: literal)
-    #expect(prompt.hasPrefix(literal + "\n\nAtlas requested areas"))
+    #expect(prompt.hasPrefix(literal + "\n\nNoon requested areas"))
     #expect(prompt.hasSuffix("[{\"id\":\"dir:\(project):c3Jj\",\"name\":\"UI \\\"quoted\\\" / café\"}]"))
     #expect(prompt.contains("file access is unrestricted"))
 }

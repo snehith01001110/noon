@@ -452,7 +452,7 @@ pub fn run(job: Job, deadline: Duration) {
             Err(Locked::Busy) => Outcome::new(
                 "rejected",
                 "repository_busy",
-                "Another Atlas operation is using this repository. Nothing was merged; try again.",
+                "Another Noon operation is using this repository. Nothing was merged; try again.",
             ),
             Err(Locked::Missing) => Outcome::new(
                 "rejected",
@@ -466,7 +466,7 @@ pub fn run(job: Job, deadline: Duration) {
                 "rejected",
                 "lock_unavailable",
                 format!(
-                    "Atlas could not acquire {}: {error}. Nothing was merged; fix this error before trying again.",
+                    "Noon could not acquire {}: {error}. Nothing was merged; fix this error before trying again.",
                     job.common.join("atlas-operation.lock").display()
                 ),
             ),
@@ -474,7 +474,7 @@ pub fn run(job: Job, deadline: Duration) {
                 Err(error) => Outcome::new(
                     "rejected",
                     "check_failed",
-                    format!("Atlas could not verify the merge: {error:#}. Nothing was merged."),
+                    format!("Noon could not verify the merge: {error:#}. Nothing was merged."),
                 ),
                 Ok(Err(outcome)) => outcome,
                 Ok(Ok(plan)) => {
@@ -550,7 +550,7 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
         Some("atlas_workspace") => {
             return rejected(
                 "target_in_agent_workspace",
-                format!("{name} is checked out in an agent workspace. Atlas never moves a branch underneath an agent."),
+                format!("{name} is checked out in an agent workspace. Noon never moves a branch underneath an agent."),
             )
         }
         _ => {
@@ -624,7 +624,7 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
         },
         preflight_tree: inspection.tree,
         message: format!(
-            "Merge Atlas session \"{}\" into {name}\n\nAtlas-Session: {}\nAtlas-Source: {}",
+            "Merge Noon session \"{}\" into {name}\n\nAtlas-Session: {}\nAtlas-Source: {}",
             title, job.session.id, request.expected_source
         ),
         skip_hooks: request.skip_hooks,
@@ -1195,7 +1195,7 @@ fn stop_reason(stopped: &str) -> String {
 fn settle(plan: &Plan, ran: &Ran) -> Outcome {
     let target = &plan.target;
     if let Err(error) = target.validate() {
-        return Outcome::new("needs_attention", "repository_identity_unavailable", format!("{error:#}. Atlas did not inspect, restore or quit a merge in the replacement. Inspect the retained original repository in Git."));
+        return Outcome::new("needs_attention", "repository_identity_unavailable", format!("{error:#}. Noon did not inspect, restore or quit a merge in the replacement. Inspect the retained original repository in Git."));
     }
     let name = branch_name(&target.target_ref);
     let succeeded = ran.stopped.is_none() && ran.status.is_some_and(|s| s.success());
@@ -1205,7 +1205,7 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
             return Outcome::new(
                 "needs_attention",
                 "not_observed",
-                format!("Atlas could not read the result in {}: {error:#}. Check {name} in Git before continuing.", target.worktree.display()),
+                format!("Noon could not read the result in {}: {error:#}. Check {name} in Git before continuing.", target.worktree.display()),
             )
         }
     };
@@ -1256,7 +1256,7 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
             "unknown",
             "target_moved_during_merge",
             format!(
-                "{name} is now at {} instead of the merge Atlas started. Inspect it in Git.",
+                "{name} is now at {} instead of the merge Noon started. Inspect it in Git.",
                 observed.tip.as_deref().unwrap_or("an unreadable commit")
             ),
         );
@@ -1315,14 +1315,14 @@ fn settle(plan: &Plan, ran: &Ran) -> Outcome {
             return Outcome::new(
                 "needs_attention",
                 "restore_unverified",
-                format!("{why} Atlas could not confirm that {} is back at {name}'s previous commit. Check `git status` there; `git {}` restores it, refusing rather than overwriting unstaged edits, and discards staged changes.{}", target.worktree.display(), restore.join(" "), leftover_locks(target)),
+                format!("{why} Noon could not confirm that {} is back at {name}'s previous commit. Check `git status` there; `git {}` restores it, refusing rather than overwriting unstaged edits, and discards staged changes.{}", target.worktree.display(), restore.join(" "), leftover_locks(target)),
             );
         }
         return Outcome::new(
             "failed",
             reason,
             format!(
-                "{why} Atlas ran `git {}`; {name} is unchanged.",
+                "{why} Noon ran `git {}`; {name} is unchanged.",
                 restore.join(" ")
             ),
         );
@@ -1407,7 +1407,7 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
                     let mut outcome = Outcome::new(
                     "unknown",
                     "repository_missing",
-                    format!("Atlas stopped during this merge, and {} no longer exists; the repository was moved or deleted.{note} Inspect {} where the repository is now.", common.display(), branch_name(target)),
+                    format!("Noon stopped during this merge, and {} no longer exists; the repository was moved or deleted.{note} Inspect {} where the repository is now.", common.display(), branch_name(target)),
                 );
                     outcome.output = read_output(&log, stopped);
                     outcome
@@ -1422,7 +1422,7 @@ pub fn recover(database: &Path, rows: Vec<(Value, PathBuf)>) {
                     let mut outcome = Outcome::new(
                     "needs_attention",
                     "recovery_lock_unavailable",
-                    format!("Atlas could not acquire {}: {error:#}.{note} Inspect this merge in Git after resolving the lock error. Atlas did not classify or change the repository.", common.join("atlas-operation.lock").display()),
+                    format!("Noon could not acquire {}: {error:#}.{note} Inspect this merge in Git after resolving the lock error. Noon did not classify or change the repository.", common.join("atlas-operation.lock").display()),
                 );
                     outcome.output = read_output(&log, stopped);
                     outcome
@@ -1494,7 +1494,7 @@ fn unavailable_recovery(
     } else {
         ""
     };
-    let mut outcome = Outcome::new(state, reason, format!("Atlas could not verify this merge's historical repository identity: {error:#}.{missing}{note} The journal and history are retained; inspect the original repository in Git. Atlas did not lock, classify or change the unverified repository."));
+    let mut outcome = Outcome::new(state, reason, format!("Noon could not verify this merge's historical repository identity: {error:#}.{missing}{note} The journal and history are retained; inspect the original repository in Git. Noon did not lock, classify or change the unverified repository."));
     outcome.output = read_output(log, stopped);
     outcome
 }
@@ -1512,7 +1512,7 @@ enum Locked {
 impl std::fmt::Display for Locked {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::Busy => write!(f, "another Atlas operation is using the repository"),
+            Self::Busy => write!(f, "another Noon operation is using the repository"),
             Self::Missing => write!(f, "the repository's Git directory no longer exists"),
             Self::Failed(error) => write!(f, "{error}"),
         }
@@ -1653,7 +1653,7 @@ fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Out
         return Outcome::new(
             "abandoned",
             "interrupted_before_merge",
-            "Atlas stopped before this merge started. Nothing was merged.",
+            "Noon stopped before this merge started. Nothing was merged.",
         );
     }
     let stopped_note = stopped
@@ -1663,12 +1663,12 @@ fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Out
         return Outcome::new(
             "unknown",
             "interrupted",
-            "Atlas stopped during this merge and its worktree is unrecorded.",
+            "Noon stopped during this merge and its worktree is unrecorded.",
         );
     };
     let (repository_identity, worktree_identity) = match recovery_identity(row, &common) {
         Ok(identity) => identity,
-        Err(error) => return Outcome::new("needs_attention", "repository_identity_unavailable", format!("{error:#}. Atlas did not classify the unverified repository. Inspect the original repository in Git.{stopped_note}")),
+        Err(error) => return Outcome::new("needs_attention", "repository_identity_unavailable", format!("{error:#}. Noon did not classify the unverified repository. Inspect the original repository in Git.{stopped_note}")),
     };
     let target = Target {
         worktree: PathBuf::from(worktree),
@@ -1685,13 +1685,13 @@ fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Out
             return Outcome::new(
                 "unknown",
                 "interrupted",
-                format!("Atlas stopped during this merge and cannot read {worktree}: {error:#}. Inspect {name} in Git."),
+                format!("Noon stopped during this merge and cannot read {worktree}: {error:#}. Inspect {name} in Git."),
             )
         }
     };
     if let Some((commit, tree)) = observed.merged {
         let mut detail =
-            format!("Recovered after Atlas stopped: the merge commit exists.{stopped_note}");
+            format!("Recovered after Noon stopped: the merge commit exists.{stopped_note}");
         if observed.merge_head {
             detail.push_str(&format!(
                 " Git's merge state remains in {worktree}; run `git merge --quit` there."
@@ -1712,20 +1712,20 @@ fn classify_recovery(row: &Value, common: PathBuf, stopped: Option<&str>) -> Out
             return Outcome::new(
                 "needs_attention",
                 "interrupted",
-                format!("Atlas stopped while this merge was in progress.{stopped_note} {worktree} still has merge changes; finish or abort them in Git (`git merge --abort`).{}", leftover_locks(&target)),
+                format!("Noon stopped while this merge was in progress.{stopped_note} {worktree} still has merge changes; finish or abort them in Git (`git merge --abort`).{}", leftover_locks(&target)),
             );
         }
         return Outcome::new(
             "abandoned",
             "interrupted",
-            format!("Atlas stopped during this merge before it committed.{stopped_note} {name} is unchanged."),
+            format!("Noon stopped during this merge before it committed.{stopped_note} {name} is unchanged."),
         );
     }
     Outcome::new(
         "unknown",
         "interrupted",
         format!(
-            "Atlas stopped during this merge, and {name} has since changed.{stopped_note} Inspect it in Git."
+            "Noon stopped during this merge, and {name} has since changed.{stopped_note} Inspect it in Git."
         ),
     )
 }

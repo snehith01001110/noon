@@ -398,7 +398,7 @@ exec python3 BODY \"$0\" \"$@\"
         while not fake.with_suffix('.argv').exists() and time.monotonic()<deadline: time.sleep(.02)
         argv = json.loads(fake.with_suffix('.argv').read_text())
         self.assertEqual(argv, ['--no-daemon', '--', running['effective_prompt']])
-        self.assertTrue(argv[-1].startswith(title+'\n\nAtlas requested areas'))
+        self.assertTrue(argv[-1].startswith(title+'\n\nNoon requested areas'))
         self.assertFalse((Path(running['workspace'])/'injected').exists())
         self.assertEqual(running['integration'], 'codex_terminal')
         self.assertIsNone(running.get('agent_state'))
@@ -466,7 +466,7 @@ exec python3 BODY \"$0\" \"$@\"
             if accepted:
                 self.assertIsNone(provider['problem'])
             else:
-                self.assertEqual(provider['problem'], 'Codex 0.159.0 is older than Atlas supports. Update Codex to 0.160.0 or later, then click Rescan.')
+                self.assertEqual(provider['problem'], 'Codex 0.159.0 is older than Noon supports. Update Codex to 0.160.0 or later, then click Rescan.')
 
     def test_slow_metadata_keeps_codex_activity_enabled_at_discovery_and_launch(self):
         # Each probe succeeds promptly, but together they exceed the old 450 ms

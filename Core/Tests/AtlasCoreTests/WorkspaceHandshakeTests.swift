@@ -42,7 +42,7 @@ for line in sys.stdin:
         try await Task.sleep(for:.milliseconds(5))
     }
     do { try await client.handshake(); Issue.record("Rejected newer hello accepted") }
-    catch { #expect(error.localizedDescription.contains("Unsupported Atlas runtime")) }
+    catch { #expect(error.localizedDescription.contains("Unsupported Noon runtime")) }
     let afterRejection=await client.workspaceRecoveryCapabilities()
     #expect(!afterRejection.supports(.inspect))
     _ = try await client.request("release")

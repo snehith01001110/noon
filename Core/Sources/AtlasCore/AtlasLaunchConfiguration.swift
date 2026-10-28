@@ -11,8 +11,8 @@ public struct AtlasLaunchConfiguration {
 
         public var errorDescription: String? {
             switch self {
-            case .bundleIdentifier: "Private test data requires a separate Atlas test build."
-            case .path: "Atlas could not use its test data folder."
+            case .bundleIdentifier: "Private test data requires a separate Noon test build."
+            case .path: "Noon could not use its test data folder."
             }
         }
     }

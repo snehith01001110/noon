@@ -1,6 +1,6 @@
 # Third-party notices
 
-Atlas includes the following open-source components. Each is listed with its
+Noon includes the following open-source components. Each is listed with its
 license, followed by the license and notice texts its authors ship. Identical
 texts are printed once, with every component that uses them.
 
@@ -120,7 +120,7 @@ texts are printed once, with every component that uses them.
 
 ## Components without a license file in their package
 
-These packages declare their license in their manifest only. Atlas uses
+These packages declare their license in their manifest only. Noon uses
 them under the MIT license (one of the options where several are offered),
 whose text follows with the copyright holders their manifests name.
 
@@ -7437,8 +7437,8 @@ Used by: elkjs (Eclipse Layout Kernel) 0.12.0.
 ```text
 # elkjs notice
 
-Atlas includes `elk.bundled.js` from **elkjs 0.12.0**, the JavaScript build of the
-Eclipse Layout Kernel (ELK), unmodified. Atlas's `atlas-layout` helper uses it to
+Noon includes `elk.bundled.js` from **elkjs 0.12.0**, the JavaScript build of the
+Eclipse Layout Kernel (ELK), unmodified. Noon's `atlas-layout` helper uses it to
 lay out the systems map.
 
 - Copyright (c) 2017 Kiel University and others; Copyright (c) 2021 Kiel University

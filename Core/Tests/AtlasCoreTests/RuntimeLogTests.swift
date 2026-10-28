@@ -15,14 +15,14 @@ private func mode(_ url: URL) throws -> Int {
 @Test func linesAreStampedJoinedAcrossChunksAndPrivate() throws {
     let data = try freshDataDirectory(); defer { try? FileManager.default.removeItem(at: data) }
     let log = RuntimeLogFile(dataDirectory: data, clock: { Date(timeIntervalSince1970: 1_792_000_000) })
-    log.note("Atlas 0.1.0 connected")
+    log.note("Noon 0.1.0 connected")
     log.append(Data("session a: sta".utf8)); log.append(Data("rted (Shell)\nsession a: exited".utf8))
     #expect(!text(log.url).contains("exited"), "an unfinished line waits for its newline")
     log.append(Data(" with exit code 0\n".utf8))
     log.append(Data("no newline at the end".utf8)); log.finish()
     let lines = text(log.url).split(separator: "\n").map(String.init)
     #expect(lines.count == 4)
-    #expect(lines[0].hasSuffix(" Atlas: Atlas 0.1.0 connected"))
+    #expect(lines[0].hasSuffix(" Noon: Noon 0.1.0 connected"))
     #expect(lines[1].hasSuffix(" session a: started (Shell)"))
     #expect(lines[2].hasSuffix(" session a: exited with exit code 0"))
     #expect(lines[3].hasSuffix(" no newline at the end"))
@@ -54,7 +54,7 @@ private func mode(_ url: URL) throws -> Int {
     let data = try freshDataDirectory(); defer { try? FileManager.default.removeItem(at: data) }
     let removed = data.appendingPathComponent("removed-data", isDirectory: true)
     let gone = RuntimeLogFile(dataDirectory: removed)
-    gone.note("after Remove All Atlas Data"); gone.append(Data("late line\n".utf8))
+    gone.note("after Remove All Noon Data"); gone.append(Data("late line\n".utf8))
     #expect(!FileManager.default.fileExists(atPath: removed.path))
     let log = RuntimeLogFile(dataDirectory: data)
     try FileManager.default.createDirectory(at: log.directory, withIntermediateDirectories: true)
@@ -78,8 +78,8 @@ func theTaskServicesDiagnosticsReachTheLogFile() async throws {
     while !text(log.url).contains("serving, process"), Date() < deadline { try await Task.sleep(for: .milliseconds(50)) }
     let written = text(log.url)
     #expect(written.contains(" atlas-runtime ") && written.contains(" serving, process "), "the runtime's own line")
-    #expect(written.contains(" Atlas: Atlas ") && written.contains(" connected to task service "), "Atlas's connection line")
-    #expect(written.contains("Atlas: Disconnected from the task service: Atlas shut down"))
+    #expect(written.contains(" Noon: Noon ") && written.contains(" connected to task service "), "Noon's connection line")
+    #expect(written.contains("Noon: Disconnected from the task service: Noon shut down"))
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["ATLAS_RUNTIME"] != nil, "Set ATLAS_RUNTIME for the live log test"))
@@ -98,7 +98,7 @@ func aRequestedShutdownIsLoggedAsSuchEvenWhenTheOutputClosesFirst() async throws
         let deadline = Date().addingTimeInterval(5)
         while !text(log.url).contains("Disconnected from the task service"), Date() < deadline { try await Task.sleep(for: .milliseconds(20)) }
         let written = text(log.url)
-        #expect(written.contains("Atlas: Disconnected from the task service: Atlas shut down"), "\(written)")
+        #expect(written.contains("Noon: Disconnected from the task service: Noon shut down"), "\(written)")
         #expect(!written.contains("Runtime disconnected"))
     }
 }

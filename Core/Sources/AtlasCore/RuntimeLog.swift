@@ -34,7 +34,7 @@ public final class RuntimeLogFile {
     deinit { if descriptor >= 0 { Darwin.close(descriptor) } }
 
     /// Atlas's own line, such as which version started the task service.
-    public func note(_ text: String) { write(line: Data(("Atlas: " + text).utf8)) }
+    public func note(_ text: String) { write(line: Data(("Noon: " + text).utf8)) }
 
     /// Bytes from the task service's standard error; a line is written once its
     /// newline arrives.

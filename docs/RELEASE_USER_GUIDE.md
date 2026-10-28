@@ -1,8 +1,8 @@
-# Atlas 0.1.0 — install, use and report problems
+# Noon 0.1.0 — install, use and report problems
 
-Download Atlas from [thenoonlight.com/atlas](https://thenoonlight.com/atlas)
+Download Noon from [thenoonlight.com](https://thenoonlight.com)
 (the ZIP is attached to each release of
-[atlas-releases](https://github.com/snehith01001110/atlas-releases/releases)),
+[noon-releases](https://github.com/snehith01001110/noon-releases/releases)),
 where each version's SHA-256 checksum is listed. Support:
 [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Use no other copy.
 
@@ -11,11 +11,11 @@ where each version's SHA-256 checksum is listed. Support:
 The first release brings local project navigation, isolated coding-agent tasks,
 interactive terminals, change review, explicit Git merges and a project map to
 Apple Silicon Macs. Claude Code and Codex use your separately installed tools
-and existing accounts; Atlas follows both through their hooks.
+and existing accounts; Noon follows both through their hooks.
 
 Tasks disappear when removed, and finished task history no longer prevents
 project removal. The task composer, click targets and map panning have been
-revised. The systems map replaced the old area map: Atlas lays systems out
+revised. The systems map replaced the old area map: Noon lays systems out
 automatically, refreshes the map as files change, and dragging pans the view.
 The area editor and declared roles are gone; arrangements saved by older versions
 stay on disk, unused. Manual usability acceptance is still pending.
@@ -28,14 +28,14 @@ It explains each refusal with a next step.
 - A first-run welcome guides you through Git, an agent and a first project.
 - One agent menu in the composer and New Task chooses Claude Code or Codex.
 - Missing tools are named, with Install Command Line Tools and Rescan.
-- Reconnect restores a lost connection to Atlas's task service without
+- Reconnect restores a lost connection to Noon's task service without
   stopping running agents.
 - View → Bigger Text and Smaller Text size the terminals and diffs.
 - **Parallel agents:** each task is a numbered, colored agent ("Agent 1") you
   can rename. On the map its token moves to the system it's working in and
   names the file; the Tasks list shows what each one is doing, and files two
   agents both changed are named before you merge.
-- Help → Atlas Help opens the bundled guide, a Markdown file, in your text
+- Help → Noon Help opens the bundled guide, a Markdown file, in your text
   editor; so do What the Map Understands and Third-Party Notices.
 
 **The map:**
@@ -59,7 +59,7 @@ It explains each refusal with a next step.
 - **Keyboard and VoiceOver:** the outline, Find and inspector are built to be
   used with both. Hands-on acceptance is pending.
 
-**At scale:** Atlas stays responsive with many projects, tasks and large
+**At scale:** Noon stays responsive with many projects, tasks and large
 change sets. It pauses background reads while no window is open.
 
 This version requires macOS 27.0 or later, with 27.0.1 as the tested host. Intel,
@@ -72,72 +72,72 @@ An Apple Silicon Mac with macOS 27.0 or later is required. The tested host is
 Intel and older macOS versions are outside this release's support scope.
 
 Download the published ZIP and compare its SHA256 with the published checksum.
-Extract it, move Atlas.app to Applications, then open it normally. The accepted
+Extract it, move Noon.app to Applications, then open it normally. The accepted
 download must be Developer ID signed, notarized and stapled; development copies
 are not substitutes for this distribution check. Rust and the full Xcode IDE are not required
-to run the downloaded app. A working Apple Git installation is required: Atlas
+to run the downloaded app. A working Apple Git installation is required: Noon
 invokes `/usr/bin/git` for project inspection, review and merges. Workspace
 setup uses the `git` found first on your `PATH`, which is the same Git when
-Atlas is opened from the Finder. Xcode supplies these
+Noon is opened from the Finder. Xcode supplies these
 tools on development Macs; otherwise install Apple's Command Line Tools.
-Atlas checks for Git and for Claude Code and Codex when it starts. When
+Noon checks for Git and for Claude Code and Codex when it starts. When
 something is missing, the task composer and New Task say what to install:
 - **Install Command Line Tools** opens Apple's installer;
 - **Rescan** looks again after you install or update a tool, so you don't
-  have to restart Atlas.
+  have to restart Noon.
 
 You can also run `xcode-select --install` yourself; see
 [Apple's installation instructions](https://developer.apple.com/documentation/xcode/installing-the-command-line-tools).
 Agents run with your login shell's environment (what `.zprofile` and
-`.zshrc` set, read once when Atlas starts, within 5 seconds), including when
-Atlas is opened from the Finder. Atlas looks for agents in that PATH and in
+`.zshrc` set, read once when Noon starts, within 5 seconds), including when
+Noon is opened from the Finder. Noon looks for agents in that PATH and in
 `~/.local/bin`, Homebrew, npm, nvm, Volta and bun folders. The
 release still needs a check on a clean Mac.
 
 Install and authenticate Claude Code or Codex separately using the provider's
-instructions. Atlas reuses the installed tools, account and permission settings;
+instructions. Noon reuses the installed tools, account and permission settings;
 it does not install tools or log in for you.
 
-How Atlas works with each agent. This was checked against the installed
+How Noon works with each agent. This was checked against the installed
 versions and with automated test fixtures; a full task with your own account
 has not been run yet.
-Atlas works with the latest Claude Code and Codex as you update them.
-- **Claude Code** (checked with 2.1.296 through 2.1.303): Atlas sends your
+Noon works with the latest Claude Code and Codex as you update them.
+- **Claude Code** (checked with 2.1.296 through 2.1.303): Noon sends your
   instructions and shows what the agent reads, edits and asks.
-- **Codex 0.160.0 and later:** Atlas sends your instructions and shows the
+- **Codex 0.160.0 and later:** Noon sends your instructions and shows the
   agent's tool use and when it needs you, through Codex hooks. The hooks were
   checked end to end with 0.162.1, with a stand-in model; earlier versions were
-  checked for launch and hook loading. You trust Atlas's hooks once, when Codex
+  checked for launch and hook loading. You trust Noon's hooks once, when Codex
   says "Hooks need review"; later tasks don't ask again. You answer approvals
-  in its terminal. If a Codex version's hooks aren't available, Atlas shows
-  whether it is running; if a future Codex drops the options Atlas starts it
-  with, Atlas says so and you can still run it as a plain terminal.
+  in its terminal. If a Codex version's hooks aren't available, Noon shows
+  whether it is running; if a future Codex drops the options Noon starts it
+  with, Noon says so and you can still run it as a plain terminal.
 - **Older Codex versions, custom commands and other agents** run as a plain
   terminal, with your own instructions.
 
 To start, add a Git repository with an initial commit, create a task, and
 answer approvals or questions in its terminal.
 
-Atlas doesn't update itself: new versions are posted at
-[thenoonlight.com/atlas](https://thenoonlight.com/atlas). For an upgrade, finish or explicitly stop tasks and quit the old app before
+Noon doesn't update itself: new versions are posted at
+[thenoonlight.com](https://thenoonlight.com). For an upgrade, finish or explicitly stop tasks and quit the old app before
 replacing the application bundle. Keep its Application Support data and original
 project repositories; replacing the app is not a data reset. Install/upgrade
 retention must still be accepted by the user on the final candidate.
 
 ## What this release provides
 
-Atlas manages local projects, isolated agent workspaces and interactive terminals.
+Noon manages local projects, isolated agent workspaces and interactive terminals.
 You can review changes, explicitly merge reviewed work and browse the project map.
 Claude's and Codex's supported hooks provide conservative activity observations;
-when a Codex version's hooks aren't available, Atlas shows process status. If a
-Codex update sends an event this version of Atlas can't read, Atlas shows
+when a Codex version's hooks aren't available, Noon shows process status. If a
+Codex update sends an event this version of Noon can't read, Noon shows
 "Waiting for Codex status" until the next prompt instead of a status it can no
 longer follow. A reply that ends while a command the agent started still
 runs shows "Running in background" until the command ends; one still running
 when you send your next prompt (a dev server) holds no later reply. A finished
 response does not establish that tests passed. Map connections represent bounded static source evidence.
 
-Every task works in its own copy of its project (a Git worktree) under Atlas's
+Every task works in its own copy of its project (a Git worktree) under Noon's
 application data: a fresh checkout of the project's current commit on its own
 branch. Uncommitted edits and files Git ignores (`.env`, `node_modules`,
 `.venv`, build output) aren't in it, so the agent installs or creates what it
@@ -145,7 +145,7 @@ needs; each workspace takes disk space until Workspace Cleanup, or removing
 a merged task, frees it. Making the checkout runs your Git filters (Git LFS
 fetches its files) but never your repository's Git hooks; only Merge runs
 those. In a repository whose tracked files use a Git
-filter (Git LFS sets one up), Atlas reads files without running it: Changes
+filter (Git LFS sets one up), Noon reads files without running it: Changes
 compares Git LFS files with their stored size and fingerprint, but files
 under other filters, and LFS files it hasn't checked yet, can show as
 changed when they aren't, uncommitted files
@@ -153,13 +153,13 @@ can't be counted, a merge whose changed files use the filter can't be
 checked or made (use your own Git tools), and cleanup keeps the workspace
 unless its only filtered files are Git LFS files holding exactly their
 content, with that content also in the repository's Git LFS storage. Removing a task hides it while keeping its history; if its
-work is merged, Atlas offers to delete its workspace too. Removing a project
+work is merged, Noon offers to delete its workspace too. Removing a project
 offers the same for its finished, merged tasks. Projects with only inactive
 tasks can be removed without deleting their source.
 
 File → Workspace Cleanup shows how much space finished tasks' workspaces take
 and frees it with one button. It checks each finished workspace against the
-branch its work went into (the branch Atlas merged it into, else the project's
+branch its work went into (the branch Noon merged it into, else the project's
 checked-out branch, else main or master) and lists it under "Can be freed" or
 "Kept", with the reason. Running tasks are never listed or touched. One
 confirmation cleans up every workspace that can be freed; it asks you to tick
@@ -173,7 +173,7 @@ else has it checked out, its `atlas/…` branch. Close external editors and
 terminals using the workspace until cleanup finishes. There is no recovery
 copy. Uncommitted, staged or untracked (not ignored) files, unmerged commits,
 tracked symbolic links and another Git repository inside an ignored folder
-keep a workspace, with the reason shown. Tasks from older Atlas versions need
+keep a workspace, with the reason shown. Tasks from older Noon versions need
 one confirmed "Check Older Tasks" step first (in the window's … menu). Interrupted cleanup reports needs
 attention and never automatically retries deletion; if only the Git
 bookkeeping step was interrupted, cleaning up again finishes it. After cleanup,
@@ -181,14 +181,14 @@ a task's history can be deleted for good from the same window's … menu.
 
 Gemini/OpenCode are experimental. Automatic updates, automatic cleanup, recovery
 copies, provider conversation attachment, verified test reporting and execution
-after Atlas fully quits are deferred. Help → What the Map Understands explains
+after Noon fully quits are deferred. Help → What the Map Understands explains
 how to read the systems map, what it reads, its limits, and what it says when a
 map is partial.
-Help → Third-Party Notices lists the open-source components Atlas includes.
+Help → Third-Party Notices lists the open-source components Noon includes.
 
 ## Data and privacy
 
-Atlas stores project/session metadata, drafts, baselines, terminal output,
+Noon stores project/session metadata, drafts, baselines, terminal output,
 operation records, maps and agent names in local application data
 (`~/Library/Application Support/dev.thenoonlight.atlas`). Workspace files are
 local Git worktrees there; they share the source repository's object store.
@@ -197,35 +197,35 @@ uncommitted changes are therefore not in your backups. Removing a task keeps
 its record until you delete its history after cleanup. Removing a project
 deletes its map.
 
-Inside each project's own `.git`, Atlas keeps:
+Inside each project's own `.git`, Noon keeps:
 - for each task, an `atlas/<task>` branch and a locked worktree registration;
 - for the project, an `atlas-iso` folder of workspace state and an
   `atlas-operation.lock` file.
 
 Cleaning up a task's workspace removes its registration and, when merged, its
-branch. When no Atlas workspace is left in a project and the project is
-removed, Atlas removes its `atlas-iso` folder and lock as well.
+branch. When no Noon workspace is left in a project and the project is
+removed, Noon removes its `atlas-iso` folder and lock as well.
 
 While a task runs, its activity hooks use a short-lived folder in `/tmp`
-(`atlas-git-…`, `atlas-hooks-…`, `atlas-codex-…`); Atlas removes it when the task
+(`atlas-git-…`, `atlas-hooks-…`, `atlas-codex-…`); Noon removes it when the task
 ends, and on its next start removes any left by a crash.
 
-## Uninstalling Atlas
+## Uninstalling Noon
 
-Choose Atlas → Remove All Atlas Data…. It checks every workspace; if any task
+Choose Noon → Remove All Noon Data…. It checks every workspace; if any task
 is still running or a workspace keeps work (uncommitted or unmerged), it lists
 them and changes nothing. Otherwise it cleans up every workspace, removes
-Atlas's folder and lock from each project's `.git`, deletes Atlas's
-application data and preferences, and quits. Then move Atlas to the Trash. Your
+Noon's folder and lock from each project's `.git`, deletes Noon's
+application data and preferences, and quits. Then move Noon to the Trash. Your
 project folders and their commits are not touched.
 
-Claude Code and Codex keep their own records, which Atlas doesn't remove:
+Claude Code and Codex keep their own records, which Noon doesn't remove:
 Claude Code's conversation history for each task workspace in
 `~/.claude/projects/` (folders named after the workspace path), and Codex's
 sessions in `~/.codex/`. Delete them with those tools, or by hand, if you no
 longer want them.
 
-Atlas launches installed coding agents with the task instructions in the
+Noon launches installed coding agents with the task instructions in the
 workspace. Those agents may send prompts, code and other information to their
 provider under that provider's settings and policies. Existing provider account
 credentials and access permissions remain in effect. Systems selected from the
@@ -233,7 +233,7 @@ map are context, not an operating-system access sandbox. Review provider approva
 granting access.
 
 Supported activity hooks use a temporary local Unix socket and normalized event
-metadata. Atlas's side channel excludes transcripts, prompt/tool contents and
+metadata. Noon's side channel excludes transcripts, prompt/tool contents and
 credentials: the hook reads a finished shell command only to find the workspace
 files it read, and sends just those paths; terminal output is still retained separately and can contain
 sensitive information. Source indexing reads supported files locally and does
@@ -245,12 +245,12 @@ pre-merge-commit and commit-msg.
 
 ## Reporting a problem
 
-Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include Atlas/macOS/provider versions, the action
+Email [snehithn5@gmail.com](mailto:snehithn5@gmail.com). Include Noon/macOS/provider versions, the action
 you took, the observed result and a small reproduction in a disposable project.
-Attach Atlas's log (Help → Reveal Logs shows `runtime.log` and the previous
+Attach Noon's log (Help → Reveal Logs shows `runtime.log` and the previous
 `runtime.log.1` in Finder; it records task starts, ends and failures, never
-instructions or terminal output) and, if Atlas quit unexpectedly, the newest
-crash report named `Atlas…` or `atlas-runtime…` from
+instructions or terminal output) and, if Noon quit unexpectedly, the newest
+crash report named `Noon…` or `atlas-runtime…` from
 `~/Library/Logs/DiagnosticReports`. Share only relevant excerpts of terminal
 output; inspect them, the log and crash reports for sensitive information
 such as file paths before sharing. Describe UI click/trackpad/layout problems so they
@@ -258,7 +258,7 @@ can be reproduced manually.
 
 ## Terms
 
-Atlas is free to use under its [license](../LICENSE): copyright © 2026 Snehith
+Noon is free to use under its [license](../LICENSE): copyright © 2026 Snehith
 Nayak, all rights reserved; no selling, redistributing or publishing copies.
 It is provided "as is", without warranty of any kind, and its author isn't
 liable for any damage or loss of data or code from using it. The agents you

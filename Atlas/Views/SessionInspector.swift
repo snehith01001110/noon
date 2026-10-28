@@ -131,7 +131,7 @@ struct SessionInspector: View {
             SessionBanner(symbol: "externaldrive.badge.exclamationmark", color: AtlasTheme.amber,
                           text: AtlasIssue(error).message,
                           action: ("Open Workspace Cleanup", { store.showWorkspaceCleanup = true }))
-        } else if let error = session.error, !(session.canResume && session.state == .interrupted && error.hasPrefix("Atlas ")) {
+        } else if let error = session.error, !(session.canResume && session.state == .interrupted && (error.hasPrefix("Noon ") || error.hasPrefix("Atlas "))) {
             AtlasIssueView(detail: error).padding(.horizontal, 12).padding(.top, 10)
         }
         if session.state == .running && session.agentState == "error" {
@@ -148,7 +148,7 @@ struct SessionInspector: View {
     /// Why the agent isn't running, and that Resume continues its conversation.
     private func resumeText(_ session: SessionRecord) -> String {
         let why = switch session.state {
-        case .interrupted: "\(session.provider) stopped when Atlas closed."
+        case .interrupted: "\(session.provider) stopped when Noon closed."
         case .stopped: "\(session.provider) was stopped."
         default: "\(session.provider) exited."
         }
@@ -166,7 +166,7 @@ struct SessionInspector: View {
                 }
             Spacer(minLength: 4)
             Image(systemName: observed ? "eye" : "eye.slash")
-                .help(observed ? "Atlas observes this agent: questions, approvals and finished responses. Answer them in the terminal."
+                .help(observed ? "Noon observes this agent: questions, approvals and finished responses. Answer them in the terminal."
                       : "This terminal reports process state; agent progress is not observed.")
                 .accessibilityLabel(observed ? "Agent progress observed" : "Agent progress not observed")
             SessionActivityButton(session: session).id(session.id)
@@ -276,7 +276,7 @@ private struct SessionWorkspaceRecoveryButton: View {
             .buttonStyle(.plain).foregroundStyle(AtlasTheme.muted).accessibilityLabel("Inspect workspace")
             .disabled(!recovery.available || snapshot.busy)
             .help(recovery.available ? "Inspect this stopped task’s workspace without changing files"
-                  : "This copy of Atlas can’t inspect workspaces. Reinstall Atlas from the download.")
+                  : "This copy of Noon can’t inspect workspaces. Reinstall Noon from the download.")
             .popover(isPresented: $showingInspection, arrowEdge: .leading) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("Workspace inspection").font(.headline)

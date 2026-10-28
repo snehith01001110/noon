@@ -34,7 +34,7 @@ public struct TaskScope: Codable, Equatable, Sendable {
         try validate(projectID: projectID)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return instructions + "\n\nAtlas requested areas (context only; file access is unrestricted):\n"
+        return instructions + "\n\nNoon requested areas (context only; file access is unrestricted):\n"
             + String(decoding: try encoder.encode(areas), as: UTF8.self)
     }
     /// Exact IDs only. Captured names remain historical when grouping is renamed or removed.

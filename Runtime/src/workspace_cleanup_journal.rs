@@ -403,7 +403,7 @@ impl Journal {
                             )
                     {
                         bail!(
-                            "Original retention fingerprint contradicts Atlas ownership; retained"
+                            "Original retention fingerprint contradicts Noon ownership; retained"
                         );
                     }
                 }
@@ -851,7 +851,7 @@ fn record_until(
         entry
             .extra
             .get(OWNER_KEY)
-            .context("Original Atlas owner is required")?
+            .context("Original Noon owner is required")?
             .clone(),
     )?;
     let mut comparable = intent;
@@ -933,7 +933,7 @@ fn record_until(
                         Sha256::digest(b"Atlas workspace: retain until explicitly reviewed\n")
                     )
                 {
-                    bail!("Original Atlas retention reason changed; retained");
+                    bail!("Original Noon retention reason changed; retained");
                 }
                 let journal = Journal {
                     version: 1,
@@ -1607,7 +1607,7 @@ pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> 
         Phase::Uncertain{reason}=>("needs_attention",reason),
         // An R1 (version 1) cleanup kept the Git registration, ISO entry and
         // branch: the task isn't fully cleaned up, so it can't be deleted.
-        Phase::Completed{outcome:CompletedOutcome::Removed}=>("files_removed","Workspace files were removed by an earlier Atlas; its Git registration and branch remain.".to_owned()),
+        Phase::Completed{outcome:CompletedOutcome::Removed}=>("files_removed","Workspace files were removed by an earlier version of Noon; its Git registration and branch remain.".to_owned()),
         Phase::Completed{outcome:CompletedOutcome::Retained{reason}}=>("retained",reason),
     };
     Ok(

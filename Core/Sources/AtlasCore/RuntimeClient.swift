@@ -127,7 +127,7 @@ public final class RuntimeClient: @unchecked Sendable {
                             guard let self else { return }
                             // After Atlas asked it to stop, its output closing is that stop,
                             // whichever of the two this queue sees first.
-                            self.fail(RuntimeFailure(self.shutdownRequested ? "Atlas shut down"
+                            self.fail(RuntimeFailure(self.shutdownRequested ? "Noon shut down"
                                 : "Runtime disconnected. \(String(decoding: self.log.notable, as: UTF8.self)) Workspaces retained."))
                         }
                     } else {
@@ -310,7 +310,7 @@ public final class RuntimeClient: @unchecked Sendable {
                     } else if admittedInspection {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Repository inspection '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if launchKey != nil {
-                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready, or Atlas will say why it couldn’t start.", code: "local_timeout"))
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready, or Noon will say why it couldn’t start.", code: "local_timeout"))
                     } else if pollKey != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))
                     } else if admittedArchitecture {
@@ -335,7 +335,7 @@ public final class RuntimeClient: @unchecked Sendable {
         let info = Bundle.main.infoDictionary ?? [:]
         let version = info["CFBundleShortVersionString"] as? String ?? "development"
         let build = info["CFBundleVersion"] as? String
-        return "Atlas \(version)\(build.map { " (\($0))" } ?? "") on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
+        return "Noon \(version)\(build.map { " (\($0))" } ?? "") on macOS \(ProcessInfo.processInfo.operatingSystemVersionString)"
     }
     public func handshake() async throws {
         // A failed or unsupported hello must not retain earlier recovery permission.
@@ -351,7 +351,7 @@ public final class RuntimeClient: @unchecked Sendable {
             }
         }
         let hello = try await request("hello")
-        guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Atlas runtime") }
+        guard hello["protocol_version"] == .number(1) else { throw RuntimeFailure("Unsupported Noon runtime") }
         let runtimeVersion = hello["runtime_version"].string ?? "unknown"
         queue.async { [self] in
             log.note("\(Self.appDescription) connected to task service \(runtimeVersion), process \(process.processIdentifier)")
@@ -540,7 +540,7 @@ public final class RuntimeClient: @unchecked Sendable {
     public func shutdown() async throws {
         queue.async { [self] in shutdownRequested = true }
         // Close the connection even when the reply is late.
-        defer { queue.async { [self] in fail(RuntimeFailure("Atlas shut down")) } }
+        defer { queue.async { [self] in fail(RuntimeFailure("Noon shut down")) } }
         _ = try await request("shutdown", timeout: 30)
     }
     deinit {

@@ -343,7 +343,7 @@ struct ArchitectureMapHeader: View {
                     // Coverage stays available even when the repository exceeds the reading limits.
                     if state?.publication != nil || state?.read?.settings != nil {
                         Button(action: showCoverage) { Image(systemName: "info.circle").foregroundStyle(AtlasTheme.muted).frame(width: 24, height: 24).contentShape(Rectangle()) }
-                            .buttonStyle(.plain).help("What Atlas mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
+                            .buttonStyle(.plain).help("What Noon mapped, and what it couldn’t").accessibilityLabel("Map coverage for \(projectName)")
                             .opacity(hovering || status.isPartial || status.offersRetry ? 1 : 0)
                             .animation(.easeOut(duration: 0.12), value: hovering)
                     }
@@ -356,7 +356,7 @@ struct ArchitectureMapHeader: View {
                 Spacer(minLength: 4)
                 if map.laidOut[projectID]?.fallback == true {
                     Text("Basic layout").font(.caption2).foregroundStyle(AtlasTheme.muted)
-                        .help("Atlas couldn’t use its usual layout for this view, so it shows a simpler one.")
+                        .help("Noon couldn’t use its usual layout for this view, so it shows a simpler one.")
                 }
             }
             if !compact { statusLine }

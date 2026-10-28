@@ -5,20 +5,20 @@ import Testing
     let busy = AtlasIssue("Runtime request 'session.stop' is taking longer than expected; the runtime will still apply it, in order. Other terminals remain available.")
     #expect(busy.message.contains("busy") && busy.message.contains("other tasks keep running"))
     // A launch's own message is already plain, and the launch can still fail.
-    let launch = "Starting the task is taking longer than expected. It will appear in Tasks when ready, or Atlas will say why it couldn’t start."
+    let launch = "Starting the task is taking longer than expected. It will appear in Tasks when ready, or Noon will say why it couldn’t start."
     #expect(AtlasIssue(launch).message == launch)
     // A refused request was never sent, so it must not promise to finish.
     let refused = AtlasIssue("Too many pending runtime requests").message
     #expect(refused.contains("didn’t accept") && !refused.contains("will finish"))
     #expect(AtlasIssue("The runtime hasn’t responded for 120 seconds. Connection closed; workspaces retained.").message.contains("stopped responding"))
-    #expect(AtlasIssue("Runtime is disconnected. Restart Atlas to reconnect.").message.contains("lost its connection"))
-    #expect(AtlasIssue("Atlas isn’t connected to its task service yet.").message.contains("still connecting"))
+    #expect(AtlasIssue("Runtime is disconnected. Restart Noon to reconnect.").message.contains("lost its connection"))
+    #expect(AtlasIssue("Noon isn’t connected to its task service yet.").message.contains("still connecting"))
     #expect(AtlasIssue("Repository identity changed at /x").message.contains("replaced"))
     #expect(AtlasIssue("choose an installed executable").message == "choose an installed executable")
 }
 
 @Test func aWorkspaceLimitPointsToWorkspaceCleanup() {
-    let current = AtlasIssue("Too many task workspaces. This project already has 20 worktrees, and Atlas creates at most 20. Free finished task workspaces in Workspace Cleanup, then start the task again.")
+    let current = AtlasIssue("Too many task workspaces. This project already has 20 worktrees, and Noon creates at most 20. Free finished task workspaces in Workspace Cleanup, then start the task again.")
     let older = AtlasIssue("atlas-runtime: rate limit exceeded: 20 worktrees, maximum is 20")
     for issue in [current, older] {
         #expect(issue.needsWorkspaceCleanup)
@@ -55,7 +55,7 @@ import Testing
     #expect(AtlasIssue("project needs an initial Git commit: Git: fatal: Needed a single revision").message.contains("no commits yet"))
     #expect(AtlasIssue("Repository inspection 'session.changes' timed out; waiting for its response. Terminal controls remain available.").message.contains("taking longer than expected"))
     #expect(AtlasIssue("Runtime is disconnected. Click Reconnect.").message.contains("Click Reconnect"))
-    #expect(ArchitectureMapStatus.readFailed("Runtime is disconnected. Click Reconnect.").message == "Couldn’t refresh the map: Atlas lost its connection to its task service. Showing the last map.")
+    #expect(ArchitectureMapStatus.readFailed("Runtime is disconnected. Click Reconnect.").message == "Couldn’t refresh the map: Noon lost its connection to its task service. Showing the last map.")
     // The runtime's real timeout strings get neutral advice wherever they appear.
     let gitTimeout = AtlasIssue("Git inspection timed out; refresh to try again").message
     #expect(gitTimeout.contains("Reading the repository took too long") && !gitTimeout.contains("map"))
@@ -90,7 +90,7 @@ import Testing
     for reason in ["unmerged_commits", "workspace_dirty", "untracked_content", "content_uncertain", "git_operation", "operation_busy",
                    "target_invalid", "cleanup_intent_present", "content_filter", "baseline_conflict", "index_uncertain",
                    "filesystem_uncertain", "nested_repository", "retention_lock_uncertain", "branch_uncertain", "disposable_uncertain"] {
-        #expect(!WorkspaceCleanupText.explanation(kind: .refused, reason: reason, target: target).hasPrefix("Atlas couldn’t check"), "\(reason)")
+        #expect(!WorkspaceCleanupText.explanation(kind: .refused, reason: reason, target: target).hasPrefix("Noon couldn’t check"), "\(reason)")
     }
 }
 

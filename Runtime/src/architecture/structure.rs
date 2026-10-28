@@ -331,9 +331,8 @@ pub fn source_groups(
     if !paths.iter().any(|p| analyzable(p)) {
         notes.push(Note {
             code: "unsupported_construct".into(),
-            message:
-                "No file here is in a language Atlas analyzes; the map shows its folders only."
-                    .into(),
+            message: "No file here is in a language Noon analyzes; the map shows its folders only."
+                .into(),
             path: None,
             subject_id: None,
             evidence_ids: Vec::new(),

@@ -90,13 +90,13 @@ private func logText(_ recorder: StallRecorder) -> String {
     recorder.record(.init(seconds: 2.5, activity: "terminal output", ongoing: true))
     recorder.record(.init(seconds: 1.5, activity: "save layout"))
     var text = logText(recorder)
-    #expect(text.contains("Atlas: main thread not answering for 2.50 s so far (in terminal output)"))
-    #expect(text.contains("Atlas: main thread stalled 1.50 s (in save layout)"))
+    #expect(text.contains("Noon: main thread not answering for 2.50 s so far (in terminal output)"))
+    #expect(text.contains("Noon: main thread stalled 1.50 s (in save layout)"))
     #expect(!text.contains("0.30"), "short stalls wait for their summary")
     Thread.sleep(forTimeInterval: 1.3)
     text = logText(recorder)
-    #expect(text.contains("Atlas: main thread stalled 3 times under 1 s in 1 s, longest 0.60 s (in map overlays)"))
-    #expect(text.components(separatedBy: "\n").filter { $0.contains("Atlas: main thread") }.count == 3)
+    #expect(text.contains("Noon: main thread stalled 3 times under 1 s in 1 s, longest 0.60 s (in map overlays)"))
+    #expect(text.components(separatedBy: "\n").filter { $0.contains("Noon: main thread") }.count == 3)
 }
 
 @Test func stallsGoToTheLogAndOnlyThreeSamplesStay() throws {
@@ -111,7 +111,7 @@ private func logText(_ recorder: StallRecorder) -> String {
     recorder.record(.init(seconds: 1.234, activity: "terminal output"))
     recorder.drain()
     let log = try String(contentsOf: recorder.directory.appendingPathComponent("runtime.log"), encoding: .utf8)
-    #expect(log.contains("Atlas: main thread stalled 1.23 s (in terminal output)"))
+    #expect(log.contains("Noon: main thread stalled 1.23 s (in terminal output)"))
     for name in ["stall-20261001-000001.txt", "stall-20261001-000002.txt", "stall-20261001-000003.txt", "stall-20261001-000004.txt"] {
         try Data().write(to: recorder.directory.appendingPathComponent(name))
     }

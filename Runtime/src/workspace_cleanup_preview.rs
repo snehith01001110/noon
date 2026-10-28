@@ -205,7 +205,7 @@ fn retention_lock(git_dir: &Path) -> Result<()> {
     if !meta.is_file() || meta.nlink() != 1 || meta.len() > 128 {
         return Err(refuse(
             "retention_lock_uncertain",
-            "The original Atlas retention lock is unavailable; retained",
+            "The original Noon retention lock is unavailable; retained",
         ));
     }
     let mut bytes = Vec::new();
@@ -213,7 +213,7 @@ fn retention_lock(git_dir: &Path) -> Result<()> {
     if bytes != b"Atlas workspace: retain until explicitly reviewed\n" {
         return Err(refuse(
             "retention_lock_uncertain",
-            "Git lock reason differs from Atlas retention; manual lock retained",
+            "Git lock reason differs from Noon retention; manual lock retained",
         ));
     }
     Ok(())
@@ -712,7 +712,7 @@ fn preview_inner(
             entry
                 .extra
                 .get(OWNER_KEY)
-                .context("Original Atlas owner is required")?
+                .context("Original Noon owner is required")?
                 .clone(),
         )?;
         owner.validate_metadata()?;

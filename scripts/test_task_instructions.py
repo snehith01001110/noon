@@ -73,7 +73,7 @@ class TaskInstructionsTests(unittest.TestCase):
             requested_scope=scope))
         self.assertEqual(record['title'], title)
         prompt = record['effective_prompt']
-        self.assertTrue(prompt.startswith(title + '\n\nAtlas requested areas'), prompt[-200:])
+        self.assertTrue(prompt.startswith(title + '\n\nNoon requested areas'), prompt[-200:])
         # The specification repeats the instructions in the effective prompt:
         # more than the 64 KiB control frame.
         self.assertGreater(len(json.dumps(record).encode()), 64 * 1024)

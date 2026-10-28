@@ -46,7 +46,7 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
     let terminal = SessionActivityPresentation(session: try session(nil), observations: events)
     #expect(terminal.fileSummary == "Edited 1" && terminal.fileActivityObserved)
     #expect(terminal.fileActivityNote == "Edits are observed from the workspace; reads need hooks")
-    #expect(terminal.rows.map(\.title) == ["Workspace activity incomplete: more activity than Atlas can track",
+    #expect(terminal.rows.map(\.title) == ["Workspace activity incomplete: more activity tha Noon can track",
                                            "Workspace: file written", "Workspace: file written", "Workspace writes observed"])
     #expect(terminal.rows[1].detail == "\"README.md\"")
     // With hooks there is no note, and the watcher's writes count too.
@@ -133,5 +133,5 @@ private func observation(_ seq: Int, _ source: String, _ kind: String, _ value: 
                       observation(2, "codex_hooks", "provider_state", "review")]
     let value = SessionActivityPresentation(session: try session(), observations: events)
     #expect(value.rows.map(\.title) == ["Codex reported review", "Codex left commands running"],
-            "Atlas finds Codex's commands in its process tree; Codex doesn't report them")
+            "Noon finds Codex's commands in its process tree; Codex doesn't report them")
 }

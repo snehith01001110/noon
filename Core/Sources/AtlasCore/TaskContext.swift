@@ -93,7 +93,7 @@ public struct ArchitectureTaskContext: Codable, Equatable, Sendable {
         }
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
-        return "Atlas selected systems (context only; file access is unrestricted):\n" + String(decoding: try encoder.encode(shown), as: UTF8.self)
+        return "Noon selected systems (context only; file access is unrestricted):\n" + String(decoding: try encoder.encode(shown), as: UTF8.self)
     }
 
     /// The effective prompt the runtime builds: the literal instructions, the

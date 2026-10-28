@@ -196,7 +196,7 @@ pub fn finish(
             evidence_sample: items.iter().take(3).cloned().collect(),
         });
     }
-    result.diagnostics.push(Diagnostic {code:"swift_semantic_imported".into(),count:1,message:"Compiler occurrences were explicitly imported from a user-selected IndexStoreDB export and match the repository fingerprint. Atlas trusts the selected artifact's provenance; this is not an independent compiler verification. Only bounded local source-to-declaration occurrences are included.".into()});
+    result.diagnostics.push(Diagnostic {code:"swift_semantic_imported".into(),count:1,message:"Compiler occurrences were explicitly imported from a user-selected IndexStoreDB export and match the repository fingerprint. Noon trusts the selected artifact's provenance; this is not an independent compiler verification. Only bounded local source-to-declaration occurrences are included.".into()});
     if snapshot.omitted_references > 0 {
         result.diagnostics.push(Diagnostic {code:"swift_semantic_export_limit".into(),count:snapshot.omitted_references,message:"The imported compiler projection omitted occurrences at its export limit; coverage remains partial.".into()});
     }

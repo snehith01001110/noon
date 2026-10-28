@@ -100,7 +100,7 @@ def swift_components():
 def render():
     components = sorted(swift_components() + rust_components(), key=lambda c: (c['name'].lower(), c['version']))
     lines = ['# Third-party notices', '',
-             'Atlas includes the following open-source components. Each is listed with its',
+             'Noon includes the following open-source components. Each is listed with its',
              'license, followed by the license and notice texts its authors ship. Identical',
              'texts are printed once, with every component that uses them.', '',
              '| Component | Version | License |', '| --- | --- | --- |']
@@ -116,7 +116,7 @@ def render():
             users.setdefault(key, []).append(f"{c['name']} {c['version']}")
     if missing:
         lines += ['', '## Components without a license file in their package', '',
-                  'These packages declare their license in their manifest only. Atlas uses',
+                  'These packages declare their license in their manifest only. Noon uses',
                   'them under the MIT license (one of the options where several are offered),',
                   'whose text follows with the copyright holders their manifests name.']
         for c in missing:

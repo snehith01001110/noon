@@ -8,7 +8,7 @@ struct AtlasApp: App {
     @StateObject private var store = AtlasStore()
 
     var body: some Scene {
-        Window("Atlas", id: "atlas") {
+        Window("Noon", id: "atlas") {
             ContentView()
                 .environmentObject(store)
                 .onAppear { delegate.store = store }
@@ -36,15 +36,15 @@ struct AtlasApp: App {
                     .disabled(!store.runtimeReady)
             }
             CommandGroup(replacing: .appInfo) {
-                Button("About Atlas") { AtlasAbout.show() }
+                Button("About Noon") { AtlasAbout.show() }
             }
             CommandGroup(after: .appInfo) {
                 Divider()
-                Button("Remove All Atlas Data…") { store.showRemoveAllData = true }
+                Button("Remove All Noon Data…") { store.showRemoveAllData = true }
                     .disabled(!store.runtimeReady)
             }
             CommandGroup(replacing: .help) {
-                Button("Atlas Help") { store.openDocumentation() }
+                Button("Noon Help") { store.openDocumentation() }
                     .keyboardShortcut("?", modifiers: .command)
                 Button("What the Map Understands") { AtlasStore.openBundled("MAP_GUIDE") }
                 Button("Reveal Logs") { store.revealLogs() }
@@ -54,7 +54,7 @@ struct AtlasApp: App {
             AtlasWorkspaceCommands()
         }
 
-        MenuBarExtra("Atlas", systemImage: "square.stack.3d.up") {
+        MenuBarExtra("Noon", systemImage: "square.stack.3d.up") {
             AtlasMenu()
                 .environmentObject(store)
         }
@@ -167,8 +167,8 @@ private struct AtlasMenu: View {
     @EnvironmentObject private var store: AtlasStore
 
     var body: some View {
-        Text("Atlas")
-        Button("Open Atlas") {
+        Text("Noon")
+        Button("Open Noon") {
             openWindow(id: "atlas")
             NSApp.activate(ignoringOtherApps: true)
         }
@@ -177,7 +177,7 @@ private struct AtlasMenu: View {
         Button("Workspace Cleanup…") { openWindow(id: "atlas"); NSApp.activate(ignoringOtherApps: true); store.showWorkspaceCleanup = true }
         Divider()
         Text("\(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks")")
-        Button("Quit Atlas") { NSApp.terminate(nil) }
+        Button("Quit Noon") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }
@@ -201,8 +201,8 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
         if store.activeSessionCount > 0 {
             let alert = NSAlert()
             alert.messageText = "Keep your tasks running?"
-            alert.informativeText = "Atlas has \(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces, and Resume continues each conversation when you open Atlas again."
-            alert.addButton(withTitle: "Keep Atlas Running")
+            alert.informativeText = "Noon has \(store.activeSessionCount) running \(store.activeSessionCount == 1 ? "task" : "tasks"). Stopping keeps their workspaces, and Resume continues each conversation when you open Noon again."
+            alert.addButton(withTitle: "Keep Noon Running")
             alert.addButton(withTitle: "Stop Tasks and Quit")
             if alert.runModal() == .alertFirstButtonReturn { sender.hide(nil); return .terminateCancel }
         }

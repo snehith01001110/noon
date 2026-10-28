@@ -41,7 +41,7 @@ private let project = "0b7c35a2-8d3e-4f53-9a51-0c9c2f1e6d44"
         .init(id: "compose:d.Lg.s.YmFja2VuZA", name: "backend", kind: "application", paths: ["YmFja2VuZA"]),
     ])
     #expect(try ArchitectureTaskContext.effectivePrompt(instructions: "do it", scope: nil, context: context)
-        == "do it\n\nAtlas selected systems (context only; file access is unrestricted):\n[{\"kind\":\"application\",\"name\":\"backend\",\"paths\":[\"backend\"]}]")
+        == "do it\n\nNoon selected systems (context only; file access is unrestricted):\n[{\"kind\":\"application\",\"name\":\"backend\",\"paths\":[\"backend\"]}]")
     #expect(try ArchitectureTaskContext.effectivePrompt(instructions: "do it", scope: nil, context: nil) == nil)
     // Wire names match the runtime's.
     let json = try #require(String(data: JSONEncoder().encode(context), encoding: .utf8))

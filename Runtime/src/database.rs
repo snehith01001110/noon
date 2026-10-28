@@ -324,36 +324,36 @@ impl Database {
             Ok(mut file) => {
                 let metadata = file.metadata()?;
                 if !metadata.is_file() {
-                    bail!("Atlas database is not a regular file; data preserved");
+                    bail!("Noon database is not a regular file; data preserved");
                 }
                 if metadata.len() == 0 {
                     if has_retained_sidecars(path)? {
-                        bail!("Atlas database header is missing with retained sidecars; data preserved");
+                        bail!("Noon database header is missing with retained sidecars; data preserved");
                     }
                 } else {
                     let mut header = [0; 100];
                     if file.read_exact(&mut header).is_err()
                         || &header[..16] != b"SQLite format 3\0"
                     {
-                        bail!("Atlas database header is invalid or truncated; data preserved");
+                        bail!("Noon database header is invalid or truncated; data preserved");
                     }
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 if has_retained_sidecars(path)? {
-                    bail!("Atlas database is missing with retained sidecars; data preserved");
+                    bail!("Noon database is missing with retained sidecars; data preserved");
                 }
             }
-            Err(error) => return Err(error).context("read Atlas database header; data preserved"),
+            Err(error) => return Err(error).context("read Noon database header; data preserved"),
         }
         validate_retained_wal(path)?;
         let mut conn = Connection::open(path)
-            .context("open Atlas database (existing data has not been reset)")?;
+            .context("open Noon database (existing data has not been reset)")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         conn.pragma_update(None, "foreign_keys", "ON")?;
         let version: i64 = conn.pragma_query_value(None, "user_version", |r| r.get(0))?;
         if version > 5 {
-            bail!("database schema {version} requires a newer Atlas; data preserved");
+            bail!("database schema {version} requires a newer version of Noon; data preserved");
         }
         let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
         if check != "ok" {
@@ -402,7 +402,7 @@ impl Database {
         for mut session in db.sessions()? {
             if matches!(session.state.as_str(), "preparing" | "running" | "stopping") {
                 session.state = "interrupted".into();
-                session.error = Some("Atlas stopped before observing an exit. Workspace retained; this process will not be automatically restarted.".into());
+                session.error = Some("Noon stopped before observing an exit. Workspace retained; this process will not be automatically restarted.".into());
                 session.attention = true;
                 session.agent_state = None;
                 db.save_session(&session)?;
@@ -675,7 +675,7 @@ impl Database {
 
     pub fn require_visible_project(&self, id: &str) -> Result<()> {
         let visible: bool = self.0.query_row("SELECT EXISTS(SELECT 1 FROM projects WHERE id=?1 AND NOT EXISTS(SELECT 1 FROM metadata WHERE key='removed_project:' || projects.id))", [id], |r| r.get(0))?;
-        anyhow::ensure!(visible, "Add this project to Atlas before starting a task.");
+        anyhow::ensure!(visible, "Add this project to Noon before starting a task.");
         Ok(())
     }
 

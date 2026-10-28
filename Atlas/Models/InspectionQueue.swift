@@ -84,7 +84,7 @@ struct RuntimeInspectionLoader: InspectionLoading {
     /// Reads the headers and, when the preferred publication changed, fetches and
     /// validates it off the main actor before the coordinator sees the reply.
     private func architecture(_ projectID: String) async throws -> JSONValue {
-        guard await client.supportsArchitectureMap() else { throw RuntimeFailure("This copy of Atlas can’t map projects. Reinstall Atlas from the download.") }
+        guard await client.supportsArchitectureMap() else { throw RuntimeFailure("This copy of Noon can’t map projects. Reinstall Noon from the download.") }
         let reply = try await client.request("project.architecture.read", params: .object(["id": .string(projectID)]), timeout: 15)
         let read = try ArchitectureRead(reply)
         if let header = read.preferred, snapshots.publication(projectID: projectID, publicationID: header.publicationID) == nil {

@@ -113,7 +113,7 @@ class TaskScopeTests(unittest.TestCase):
         scope = self.scope()
         scope['areas'][0]['name'] = 'UI "quoted" / café'
         title = '  -literal $(touch injected)\nsecond line\n '
-        expected = title+'\n\nAtlas requested areas (context only; file access is unrestricted):\n'+json.dumps(scope['areas'], ensure_ascii=False, separators=(',',':'))
+        expected = title+'\n\nNoon requested areas (context only; file access is unrestricted):\n'+json.dumps(scope['areas'], ensure_ascii=False, separators=(',',':'))
         fake = self.root/'fake-claude'
         fake.write_text('''#!/usr/bin/env python3
 import json,sys

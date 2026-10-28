@@ -127,7 +127,7 @@ pub fn create() -> Result<()> {
         || serde_json::to_value(&owner.root)? != request["repository_identity"]["root"]
         || serde_json::to_value(&owner.common)? != request["repository_identity"]["common"]
     {
-        bail!("Atlas owner intent contradicts frozen repository/session identity");
+        bail!("Noon owner intent contradicts frozen repository/session identity");
     }
     identity.validate()?;
     let (handle, _) = iso_code::Manager::create_owned(owner).map_err(|error| match error {

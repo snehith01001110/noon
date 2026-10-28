@@ -252,7 +252,7 @@ private func withRecoveryFixture(_ configuration: [String: JSONValue] = ["capabi
             #expect(WorkspaceRecoveryOperation.allCases.allSatisfy { accepted.supports($0) })
             try fixture.configure(["capabilities": .array(allCapabilities), "protocol_version": protocolValue])
             do { try await fixture.client.handshake(); Issue.record("Unsupported protocol handshake succeeded") }
-            catch { #expect(error.localizedDescription.contains("Unsupported Atlas runtime")) }
+            catch { #expect(error.localizedDescription.contains("Unsupported Noon runtime")) }
             let revoked = await fixture.client.workspaceRecoveryCapabilities()
             #expect(WorkspaceRecoveryOperation.allCases.allSatisfy { !revoked.supports($0) })
             for operation in WorkspaceRecoveryOperation.allCases {

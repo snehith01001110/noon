@@ -160,7 +160,7 @@ impl Context {
             })
             .collect();
         Ok(format!(
-            "Atlas selected systems (context only; file access is unrestricted):\n{}",
+            "Noon selected systems (context only; file access is unrestricted):\n{}",
             serde_json::to_string(&systems)?
         ))
     }
@@ -254,7 +254,7 @@ mod tests {
         let prompt = effective_prompt("do it", None, Some(&c)).unwrap().unwrap();
         assert_eq!(
             prompt,
-            "do it\n\nAtlas selected systems (context only; file access is unrestricted):\n[{\"kind\":\"application\",\"name\":\"backend\",\"paths\":[\"backend\"]}]"
+            "do it\n\nNoon selected systems (context only; file access is unrestricted):\n[{\"kind\":\"application\",\"name\":\"backend\",\"paths\":[\"backend\"]}]"
         );
     }
 }

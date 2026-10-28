@@ -497,9 +497,9 @@ struct WorkspaceCanvasView: View {
                 if !store.runtimeReady {
                     VStack(spacing: 10) {
                         if store.connecting {
-                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Atlas’s task service…").foregroundStyle(AtlasTheme.muted) }
+                            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Starting Noon’s task service…").foregroundStyle(AtlasTheme.muted) }
                         } else {
-                            Text("Atlas isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)
+                            Text("Noon isn’t connected to its task service.").foregroundStyle(AtlasTheme.amber)
                             Button("Reconnect") { store.reconnect() }
                         }
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -507,8 +507,8 @@ struct WorkspaceCanvasView: View {
                     ScrollView { FirstRunView().padding(.vertical, 40) }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if store.projectsLoaded, !store.inspections.architectureAvailable {
                     VStack(spacing: 8) {
-                        Label("This copy of Atlas can’t map projects", systemImage: "map").font(.headline)
-                        Text("Reinstall Atlas from the download to map your projects.").foregroundStyle(AtlasTheme.muted)
+                        Label("This copy of Noon can’t map projects", systemImage: "map").font(.headline)
+                        Text("Reinstall Noon from the download to map your projects.").foregroundStyle(AtlasTheme.muted)
                     }.padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
@@ -1250,8 +1250,8 @@ struct FirstRunView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Welcome to Atlas").font(.system(size: 24, weight: .semibold))
-                Text("Atlas runs the coding agents you install on your projects, each task in its own workspace, and keeps a live map of every project’s systems.")
+                Text("Welcome to Noon").font(.system(size: 24, weight: .semibold))
+                Text("Noon runs the coding agents you install on your projects, each task in its own workspace, and keeps a live map of every project’s systems.")
                     .foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             }
             step(1, "Check your tools", done: toolsReady) { tools }
@@ -1275,7 +1275,7 @@ struct FirstRunView: View {
     @ViewBuilder private var tools: some View {
         do {
             toolRow("Git", ready: store.git?.available != false,
-                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked by this version of Atlas")
+                    detail: store.git?.version ?? AgentLaunch.gitProblem(store.git) ?? "Not checked by this version of Noon")
             ForEach(store.agentChoices) { choice in
                 toolRow(choice.name, ready: choice.available, detail: choice.available ? "Ready" : (choice.problem ?? ""))
             }

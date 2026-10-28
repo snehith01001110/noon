@@ -21,9 +21,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - the welcome shows three steps;
   - Rescan works;
   - Add Project… is enabled once connected.
-- [ ] **The app icon** in the Dock and Finder; **About Atlas** shows
+- [ ] **The app icon** in the Dock and Finder; **About Noon** shows
   "Copyright © 2026 Snehith Nayak. All rights reserved."
-- [ ] **Help menu:** Atlas Help, What the Map Understands, Reveal Logs and
+- [ ] **Help menu:** Noon Help, What the Map Understands, Reveal Logs and
   Third-Party Notices each open.
 - [ ] **Tasks welcome:** with a project and no tasks, the text says a task's
   workspace is a fresh checkout without uncommitted edits or ignored files,
@@ -69,9 +69,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Terminal, Tasks and composer
 
-- [ ] **Resume after Atlas closes:** with a Claude Code task and a Codex task
-  running, quit Atlas (or stop it in Xcode) and open it again:
-  - each task shows "… stopped when Atlas closed" with **Resume**;
+- [ ] **Resume after Noon closes:** with a Claude Code task and a Codex task
+  running, quit Noon (or stop it in Xcode) and open it again:
+  - each task shows "… stopped when Noon closed" with **Resume**;
   - Resume brings back the agent's conversation under a "Resumed" line, the
     cursor is in the terminal, typing works and the agent redraws when the
     panel is resized;
@@ -110,7 +110,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - click Agent 1: its amber dot, its map mark and one count disappear at once;
   - an agent waiting for approval keeps "Needs approval" and its raised hand
     after it is opened, and stays in the bell's list until answered;
-  - with Atlas in the background, a finishing agent adds to the Dock badge.
+  - with Noon in the background, a finishing agent adds to the Dock badge.
 - [ ] **Resizing is smooth:**
   - drag the divider between the map and the terminal slowly and quickly: no
     jitter, a "cols × rows" badge while dragging, and the terminal text
@@ -177,7 +177,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   the files under git's headings with `git status --short` codes: Changes to
   be committed, Changes not staged for commit, Untracked files, then
   "Ahead of 'main'".
-- [ ] **Merged work goes away:** merge a task into main (in Atlas or with
+- [ ] **Merged work goes away:** merge a task into main (in Noon or with
   `git merge` yourself). Within a few seconds the panel says "Your branch is
   up to date with 'main'." and "nothing to commit, working tree clean", the
   list and the Changes count empty, and the Tasks row drops "files changed".
@@ -204,15 +204,15 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     loose folder, and the repository's card last with its root files and
     hidden folders;
   - folder cards say "N source files".
-- [ ] **Loose folders and the repository's card (AM2):** on Atlas's own map,
+- [ ] **Loose folders and the repository's card (AM2):** on Noon's own map,
   `scripts` is a card beside the packages, and the last card, "atlas ·
   repository", holds `atlas.xcodeproj`, `docs`, "Project files", `.claude` and
   `.github`; opening it shows those five folders only, none of the packages
   repeated inside, and Back returns to the overview (MR1). No "architecture"
   card: `Runtime/src/architecture/dockerfile.rs` is not a Dockerfile (MR2).
   The `atlas` app card keeps its plain name and previews the
-  `Atlas` folder (AM3); opening it shows the `Atlas` folder and the two
-  build steps, and an agent editing `Atlas/Views/*.swift` stands on
+  `Noon` folder (AM3); opening it shows the `Noon` folder and the two
+  build steps, and an agent editing `Noon/Views/*.swift` stands on
   the `atlas` card.
 - [ ] **Project title:** each project's name sits on its panel like a group
   title, with no dark box, agent dots or pencil counts. The ⓘ button shows
@@ -284,7 +284,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the pulse stays visible at a small window and zoomed out;
   - a token never covers a card's title or its Open chevron, and clicking it
     opens the task's terminal; dragging it pans the map;
-  - in a new Codex task (trust Atlas's hooks if Codex asks), its token pulses
+  - in a new Codex task (trust Noon's hooks if Codex asks), its token pulses
     while working and moves as it reads and edits; changes appear within a few
     seconds;
   - a custom task running `/bin/sh` (AM5): type `echo x >> README.md` in its
@@ -298,7 +298,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     moves on edits too and shows Working while it writes;
   - the Tasks list shows each agent's last activity and files changed, with
     Locate on hover;
-  - rename an agent in the task header, then quit and reopen Atlas: the name
+  - rename an agent in the task header, then quit and reopen Noon: the name
     stays. Clear it: "Agent N" returns. Remove Agent 1's task and start a new
     one: the new task is Agent 1;
   - both agents change one file: each Changes list says "Also changed by
@@ -324,8 +324,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   cover cards. A failing project still shows its Retry.
 - [ ] **Navigator:** expanding a project lists its systems, and choosing one
   focuses it.
-- [ ] **Atlas's own launch arrow**:
-  Atlas's map shows `atlas → atlas-runtime` among all connections, and its
+- [ ] **Noon's own launch arrow**:
+  Noon's map shows `atlas → atlas-runtime` among all connections, and its
   inspector evidence walks the lookup, the tuple assignment, the `let`
   declaration and the `RuntimeClient(executable:)` call.
 - [ ] **A data tool with Supabase**:
@@ -348,8 +348,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   compiler-evidence control.
 - [ ] **Large repository:** if a map is partial, the "Partial map" line says
   why (files over 8 MiB, named, or past the 512 MiB read in all). Pan and zoom
-  stay smooth, and Atlas's CPU use is low at idle.
-- [ ] **Atlas itself** maps without "Partial map": its vendored layout bundle
+  stay smooth, and Noon's CPU use is low at idle.
+- [ ] **Noon itself** maps without "Partial map": its vendored layout bundle
   no longer counts.
 
 ## Workspace Cleanup
@@ -387,7 +387,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   (never a crash): if some workspaces were already found ready, the cleanup
   offer says how many weren't checked; otherwise the project is removed as
   confirmed.
-- [ ] **Remove All Atlas Data…** (Atlas menu): with a running or kept task it
+- [ ] **Remove All Noon Data…** (Noon menu): with a running or kept task it
   lists them and changes nothing; otherwise it removes everything and quits.
   Try it only with disposable projects and a private data folder.
 
@@ -397,10 +397,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Monitor, then click Reconnect. Tasks, the map and history come back.
 - [ ] **Reveal Logs:** after running and stopping a task, Help → Reveal
   Logs selects `runtime.log` in Finder. It has stamped lines for the
-  runtime starting, the task starting and stopping, and Atlas connecting,
+  runtime starting, the task starting and stopping, and Noon connecting,
   and none of the task's instructions or output.
 - [ ] **Missing folder:** rename a disposable project's folder. The header
-  and navigator say Atlas can't find it, with no Retry.
+  and navigator say Noon can't find it, with no Retry.
 - [ ] **Hidden window:** close or minimize the window during a task, then
   reopen it. Changes are current within a few seconds.
 - [ ] **Adding bad folders:** a non-Git folder, then an empty repository.

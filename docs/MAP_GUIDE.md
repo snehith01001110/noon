@@ -1,8 +1,8 @@
 # The systems map
 
-Atlas draws each project as a map of its systems: the packages, services,
+Noon draws each project as a map of its systems: the packages, services,
 apps and routes it is built from, and how they connect. The map is built from
-your repository's files. Atlas never runs your code, and never reads secret
+your repository's files. Noon never runs your code, and never reads secret
 values (for `.env` files it reads the names only).
 
 ## Reading the map
@@ -43,9 +43,9 @@ values (for `.env` files it reads the names only).
   connection in the current view, and works with the keyboard and VoiceOver.
   Find (⌘F) searches systems and connections across projects.
 - **The inspector:** select a system or connection to see what it is, what it
-  contains and connects to, and the evidence: the files and lines Atlas read.
+  contains and connects to, and the evidence: the files and lines Noon read.
   "Show source" shows those lines, with secret values redacted.
-- **Map coverage (ⓘ):** what Atlas mapped for each technology, and every
+- **Map coverage (ⓘ):** what Noon mapped for each technology, and every
   place it chose not to guess, with the reason.
 - **Agents on the map:** each task is an agent with a number and a color,
   "Agent 1", "Agent 2" and so on, in the order they start. Its small token
@@ -70,14 +70,14 @@ values (for `.env` files it reads the names only).
     from the last few seconds lights up.
   - Reads made with shell commands count when the command plainly names the
     file, as in `cat`, `sed -n` or `rg`, and certainly ran.
-  - **Every save counts, whatever the agent:** Atlas watches each task's
+  - **Every save counts, whatever the agent:** Noon watches each task's
     workspace, so a file any program writes there (the agent's tools, a shell
     command like `sed -i`, Codex, Gemini CLI, OpenCode, a custom command, a
     formatter) moves the agent's token within about a second, unless the
-    repository ignores the file. A task Atlas has no hooks for (Gemini CLI,
+    repository ignores the file. A task Noon has no hooks for (Gemini CLI,
     OpenCode, a custom command, Codex without hooks) shows Working, with the
     token glowing, while its files change and its project is on the map, and
-    a terminal mark otherwise; Atlas sees its edits but not its reads.
+    a terminal mark otherwise; Noon sees its edits but not its reads.
   - **Tasks** in the navigator lists each agent with what it last did and how
     many files it changed; Locate shows it on the map. Shared-file details
     appear in Changes. Click a token or a row to open the task.
@@ -93,7 +93,7 @@ values (for `.env` files it reads the names only).
 ## What the map understands
 
 Every repository gets its folders grouped into systems, and the packages its
-manifests declare. On top of that, Atlas draws a connection only when the
+manifests declare. On top of that, Noon draws a connection only when the
 whole chain of evidence is in the files. Anything else is listed under Map
 coverage with a reason.
 
@@ -112,8 +112,8 @@ coverage with a reason.
 
 | Limit | What happens |
 | --- | --- |
-| More than 250,000 files | No map is built. Atlas says the repository is too large to map, and keeps any earlier map. |
-| More than 512 MiB of text, or files over 8 MiB | Atlas reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. Individual analyzers may have smaller parsing limits, reported in coverage. |
+| More than 250,000 files | No map is built. Noon says the repository is too large to map, and keeps any earlier map. |
+| More than 512 MiB of text, or files over 8 MiB | Noon reads build and deployment files first, then source code, then everything else. When your own code goes unread, the map says **"Partial map"** and why, and Map coverage lists the files. Unread images, fonts and data, and minified, vendored or generated code, don't make a map partial. Individual analyzers may have smaller parsing limits, reported in coverage. |
 | Files over 16 MiB | Identified by size only, not read. |
 | An analysis taking over two minutes | The update stops, and the previous map stays. |
 | A view too large to lay out in a few seconds | A simpler layout is used, labelled "Basic layout". |
@@ -122,7 +122,7 @@ Symbolic links are never followed, and only the repository's own ignore rules
 apply. Your global Git excludes don't hide files from the map.
 
 **Automatic reading:** every project uses the larger reading budget, including
-projects added in older Atlas versions. No checkbox is needed. Repository ignore
+projects added in older Noon versions. No checkbox is needed. Repository ignore
 rules and the limits above still apply; reading a file does not mean every
 language feature in it can be analyzed.
 
@@ -135,14 +135,14 @@ a few seconds after files change.
 ## When a map is incomplete
 
 - **"Partial map":** some of your code wasn't read, either a file over 8 MiB
-  (named) or files past the 512 MiB Atlas reads in all. Coverage lists them
+  (named) or files past the 512 MiB Noon reads in all. Coverage lists them
   and gives the reading order.
 - **"Structure ready. Mapping supported connections…":** the folder structure
   is shown while connections are still being worked out.
 - **"Source structure ready. Connections for this stack aren't mapped
-  yet."**: Atlas doesn't recognize this project's technology beyond its
+  yet."**: Noon doesn't recognize this project's technology beyond its
   folders and packages.
 - **"Map update didn't finish. Showing the previous map."**: the latest
   update failed. Retry, or keep working with the previous map.
-- **"Files changed while mapping."**: Atlas waits for the files to settle,
+- **"Files changed while mapping."**: Noon waits for the files to settle,
   then maps again.

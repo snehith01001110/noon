@@ -51,7 +51,7 @@ impl Scope {
 
     pub fn prompt(&self, instructions: &str) -> Result<String> {
         Ok(format!(
-            "{instructions}\n\nAtlas requested areas (context only; file access is unrestricted):\n{}",
+            "{instructions}\n\nNoon requested areas (context only; file access is unrestricted):\n{}",
             serde_json::to_string(&self.areas)?
         ))
     }

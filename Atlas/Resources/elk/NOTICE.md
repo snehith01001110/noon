@@ -1,7 +1,7 @@
 # elkjs notice
 
-Atlas includes `elk.bundled.js` from **elkjs 0.12.0**, the JavaScript build of the
-Eclipse Layout Kernel (ELK), unmodified. Atlas's `atlas-layout` helper uses it to
+Noon includes `elk.bundled.js` from **elkjs 0.12.0**, the JavaScript build of the
+Eclipse Layout Kernel (ELK), unmodified. Noon's `atlas-layout` helper uses it to
 lay out the systems map.
 
 - Copyright (c) 2017 Kiel University and others; Copyright (c) 2021 Kiel University

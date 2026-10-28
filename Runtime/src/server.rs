@@ -98,7 +98,7 @@ const MAX_RUNNING: usize = 20;
 /// The workspace creator's first line once it holds the operation lock.
 pub const WORKSPACE_LOCKED: &str = "{\"locked\":true}\n";
 const RUNNING_LIMIT: &str =
-    "Atlas runs at most 20 tasks at once. Stop or finish a task, then start this one.";
+    "Noon runs at most 20 tasks at once. Stop or finish a task, then start this one.";
 
 struct Server {
     db: Database,
@@ -549,7 +549,7 @@ impl Server {
                 // or Git bookkeeping; the app cleans those it can before erasing.
                 let check = request.params["check"].as_bool() == Some(true);
                 if !self.runners.is_empty() || self.merging || !self.reconciling.is_empty() {
-                    bail!("Stop running tasks and wait for workspace operations before removing Atlas's data");
+                    bail!("Stop running tasks and wait for workspace operations before removing Noon's data");
                 }
                 let mut blocking = vec![];
                 for session in self.db.sessions()? {
@@ -598,7 +598,7 @@ impl Server {
                             Ok(true) => {}
                             Ok(false) if !repository.common().join("atlas-iso").exists() => {}
                             Ok(false) => kept.push(json!({"path":repository.root(),
-                                "reason":"Another copy of Atlas still has workspaces in this project"})),
+                                "reason":"Another copy of Noon still has workspaces in this project"})),
                             Err(error) => kept.push(
                                 json!({"path":repository.root(),"reason":format!("{error:#}")}),
                             ),
@@ -944,7 +944,7 @@ impl Server {
                     identity.validate_directories().is_ok()
                 }) =>
             {
-                bail!("This version of Codex can't be resumed by Atlas; update Codex and try again")
+                bail!("This version of Codex can't be resumed by Noon; update Codex and try again")
             }
             _ => {}
         }
@@ -1783,9 +1783,8 @@ impl Server {
         for id in ids {
             let mut session = self.db.session(&id)?;
             session.state = "interrupted".into();
-            session.error = Some(
-                "Atlas shut down; workspace retained. Launch a new session when ready.".into(),
-            );
+            session.error =
+                Some("Noon shut down; workspace retained. Launch a new session when ready.".into());
             session.attention = true;
             self.db.save_session(&session)?;
         }
@@ -1979,7 +1978,7 @@ fn interpreter_problem(name: &str, program: &Path) -> Option<String> {
             .any(|dir| executable(&dir.join(interpreter)))
     };
     (!found).then(|| {
-        format!("{name} was found at {}, but it needs {interpreter}, which Atlas can’t find. Install {interpreter} (for example with Homebrew), or install {name} with its own installer, then click Rescan.", program.display())
+        format!("{name} was found at {}, but it needs {interpreter}, which Noon can’t find. Install {interpreter} (for example with Homebrew), or install {name} with its own installer, then click Rescan.", program.display())
     })
 }
 
@@ -2021,7 +2020,7 @@ pub fn run() -> Result<()> {
         .truncate(false)
         .open(dir.join("runtime.lock"))?;
     if unsafe { libc::flock(owner.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
-        bail!("another Atlas runtime owns this data directory");
+        bail!("another Noon runtime owns this data directory");
     }
     diag!(
         "atlas-runtime {} serving, process {}",

@@ -56,11 +56,11 @@ public struct AgentChoice: Equatable, Sendable, Identifiable {
     public var summary: String {
         switch mode {
         case .claudeHooks?:
-            "Atlas sends your instructions to Claude Code in an isolated workspace and shows what it reads, edits and asks. Answer its questions in the terminal."
+            "Noon sends your instructions to Claude Code in an isolated workspace and shows what it reads, edits and asks. Answer its questions in the terminal."
         case .codexHooks?:
-            "Atlas sends your instructions to Codex in an isolated workspace and shows its tools and approvals. The first time, Codex says “Hooks need review”: trust Atlas’s hooks (they run atlas-runtime codex-event), and later tasks won’t ask again."
+            "Noon sends your instructions to Codex in an isolated workspace and shows its tools and approvals. The first time, Codex says “Hooks need review”: trust Noon’s hooks (they run atlas-runtime codex-event), and later tasks won’t ask again."
         case .codexTerminal?:
-            "Atlas sends your instructions to Codex in an isolated workspace. Answer approvals in its terminal; Atlas shows whether it is running."
+            "Noon sends your instructions to Codex in an isolated workspace. Answer approvals in its terminal; Noon shows whether it is running."
         case nil: problem ?? ""
         }
     }
@@ -86,14 +86,14 @@ public enum AgentLaunch {
                     : capabilities.contains("codex_hooks_v1") ? .codexHooks
                     : capabilities.contains("codex_terminal_v1") ? .codexTerminal : nil
                 if program != nil, mode == nil {
-                    problem = "This Codex can’t take tasks from Atlas. Update Codex, then click Rescan; until then, save a draft to run it as a plain terminal."
+                    problem = "This Codex can’t take tasks from Noon. Update Codex, then click Rescan; until then, save a draft to run it as a plain terminal."
                 }
             }
             // The runtime's own reason, when it gives one, names the version or interpreter.
             if program != nil, let reason = descriptor?.problem { problem = reason }
             if program == nil {
                 let maker = name == "Claude Code" ? "Anthropic’s" : "OpenAI’s"
-                problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan. Atlas looks in your PATH, ~/.local/bin, Homebrew, and the npm, nvm, Volta and bun folders."
+                problem = "\(name) wasn’t found. Install it with \(maker) instructions and sign in, then click Rescan. Noon looks in your PATH, ~/.local/bin, Homebrew, and the npm, nvm, Volta and bun folders."
             }
             return AgentChoice(name: name, program: program, mode: problem == nil ? mode : nil, problem: problem ?? gitProblem)
         }
@@ -103,7 +103,7 @@ public enum AgentLaunch {
     public static func gitProblem(_ git: GitStatus?) -> String? {
         guard let git, !git.available else { return nil }
         if git.reason == "command_line_tools_missing" {
-            return "Atlas needs Git from Apple’s Command Line Tools. Click Install Command Line Tools, finish Apple’s installer, then click Rescan."
+            return "Noon needs Git from Apple’s Command Line Tools. Click Install Command Line Tools, finish Apple’s installer, then click Rescan."
         }
         return "Apple’s Git didn’t run. If Xcode is installed, open it once to finish its setup, then click Rescan."
     }

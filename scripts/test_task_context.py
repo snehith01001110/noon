@@ -166,9 +166,9 @@ class TaskContextTests(unittest.TestCase):
         scope = {'project_id': self.project, 'areas': [{'id': area['id'], 'name': area['name']}]}
         title = 'literal $(touch injected)\n'
         systems = [{'kind': s['kind'], 'name': s['name'], 'paths': []} for s in sorted(context['systems'], key=lambda s: [x['id'] for x in context['systems']].index(s['id']))]
-        expected = (title + '\n\nAtlas requested areas (context only; file access is unrestricted):\n'
+        expected = (title + '\n\nNoon requested areas (context only; file access is unrestricted):\n'
                     + json.dumps(scope['areas'], ensure_ascii=False, separators=(',', ':'))
-                    + '\n\nAtlas selected systems (context only; file access is unrestricted):\n'
+                    + '\n\nNoon selected systems (context only; file access is unrestricted):\n'
                     + json.dumps(systems, ensure_ascii=False, separators=(',', ':'), sort_keys=True))
         fake = self.root / 'fake-claude'
         fake.write_text("#!/usr/bin/env python3\nimport json,sys\nprint('PROMPT_JSON:'+json.dumps(sys.argv[-1],ensure_ascii=False),flush=True)\nfor line in sys.stdin: pass\n")

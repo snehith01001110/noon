@@ -303,7 +303,7 @@ struct GraphCoverageContent: View {
                 }
             } else {
                 Text(graph.coverage == .inventoryOnly ? "File inventory only" : "Analysis for a supported subset").fontWeight(.medium)
-                Text("Detailed coverage isn’t available in this copy of Atlas.").foregroundStyle(AtlasTheme.muted)
+                Text("Detailed coverage isn’t available in this copy of Noon.").foregroundStyle(AtlasTheme.muted)
                 Text(graph.supportedScope).foregroundStyle(AtlasTheme.muted).textSelection(.enabled)
             }
             if let cacheError = graph.indexState?.cacheError { Text(cacheError).foregroundStyle(AtlasTheme.amber).textSelection(.enabled) }

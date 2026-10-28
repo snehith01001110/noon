@@ -111,7 +111,7 @@ struct ContentView: View {
                 store.runtimeError = nil
             }
         } message: { Text(AtlasIssue(store.runtimeError ?? "").message) }
-        .alert("Remove from Atlas", isPresented: Binding(get: { projectRemoval != nil }, set: { if !$0 { projectRemoval = nil } }), presenting: projectRemoval) { project in
+        .alert("Remove from Noon", isPresented: Binding(get: { projectRemoval != nil }, set: { if !$0 { projectRemoval = nil } }), presenting: projectRemoval) { project in
             if removalBlockReason(project) != nil {
                 Button("Show Tasks") { showProjectTasks(project) }
                 Button("OK", role: .cancel) { }
@@ -121,7 +121,7 @@ struct ContentView: View {
                 Button("Cancel", role: .cancel) { }
             }
         } message: { project in
-            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Atlas? Source files stay on disk. If finished tasks’ work is merged, Atlas then offers to clean up their workspaces.")
+            Text(removalBlockReason(project) ?? "Remove \(project.name) and its tasks from Noon? Source files stay on disk. If finished tasks’ work is merged, Noon then offers to clean up their workspaces.")
         }
         .alert("Rename Agent", isPresented: Binding(get: { store.agentRenameRequest != nil }, set: { if !$0 { store.agentRenameRequest = nil } })) {
             TextField(renameDefault, text: $agentRenameText)
@@ -130,7 +130,7 @@ struct ContentView: View {
                 store.agentRenameRequest = nil
             }
             Button("Cancel", role: .cancel) { store.agentRenameRequest = nil }
-        } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Atlas only.") }
+        } message: { Text("Leave it empty to use \(renameDefault). Names are kept in Noon only.") }
         .onChange(of: store.agentRenameRequest) { _, id in agentRenameText = id.flatMap { store.agent($0)?.name } ?? "" }
         .sheet(isPresented: $store.showWorkspaceCleanup) { WorkspaceCleanupView().environmentObject(store).atlasSheet() }
         .sheet(isPresented: $store.showRemoveAllData) { RemoveAtlasDataView().environmentObject(store).atlasSheet() }
@@ -168,7 +168,7 @@ struct ContentView: View {
             if !store.runtimeReady {
                 Button { store.reconnect() } label: {
                     Label(store.reconnecting ? "Reconnecting…" : "Reconnect", systemImage: "arrow.clockwise")
-                }.disabled(store.reconnecting || store.connecting).help("Atlas lost its task service. Reconnect starts it again; your tasks and files are kept.")
+                }.disabled(store.reconnecting || store.connecting).help("Noon lost its task service. Reconnect starts it again; your tasks and files are kept.")
             }
             Button { store.showAttention.toggle() } label: {
                 Label(store.attentionSessions.isEmpty ? "Attention" : "Attention (\(store.attentionSessions.count))", systemImage: store.attentionSessions.isEmpty ? "bell" : "bell.badge")
@@ -193,7 +193,7 @@ struct ContentView: View {
                         store.inspections.refreshArchitecture(projectID: id); store.inspections.refreshGraph(projectID: id)
                     }
                 }
-                Button("Atlas Help") { store.openDocumentation() }
+                Button("Noon Help") { store.openDocumentation() }
             } label: { Image(systemName: "ellipsis.circle") }.accessibilityLabel("Workspace actions")
             Button { store.beginTask() } label: { AtlasToolbarLabel(title: "New Task", systemImage: "plus") }
                 .buttonStyle(.borderedProminent).controlSize(.regular).tint(AtlasTheme.blue)
@@ -476,7 +476,7 @@ struct ContentView: View {
                 .disabled(!store.runtimeReady)
         }
         Divider()
-        Button("Remove from Atlas…", systemImage: "minus.circle", role: .destructive) { projectRemoval = project }
+        Button("Remove from Noon…", systemImage: "minus.circle", role: .destructive) { projectRemoval = project }
     }
     private func showProjectTasks(_ project: AtlasProject) {
         agentProjectID = project.id.uuidString.lowercased(); agentQuery = ""
@@ -1053,7 +1053,7 @@ struct ProjectFolderConfirmation: View {
         VStack(alignment: .leading, spacing: 8) {
             Label("Confirm this project’s folder", systemImage: "folder.badge.questionmark")
                 .font(.system(size: 12, weight: .semibold))
-            Text("Added with an older Atlas version. Confirm its original folder once to run tasks and merge.")
+            Text("Added with an older version of Noon. Confirm its original folder once to run tasks and merge.")
                 .font(.system(size: 12)).foregroundStyle(AtlasTheme.muted).fixedSize(horizontal: false, vertical: true)
             Button("Confirm Project Folder…") { store.confirmProjectFolder(projectID) }
                 .disabled(store.busy || !store.runtimeReady)

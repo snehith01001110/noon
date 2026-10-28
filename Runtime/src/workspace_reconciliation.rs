@@ -253,7 +253,7 @@ fn entry(
         entry
             .extra
             .get(OWNER_KEY)
-            .context("Recorded Atlas owner is required; legacy adoption is a separate action")?
+            .context("Recorded Noon owner is required; legacy adoption is a separate action")?
             .clone(),
     )?;
     owner.validate_metadata()?;

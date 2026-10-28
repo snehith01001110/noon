@@ -64,7 +64,7 @@ impl GitReader {
         let mut reader = Self {
             root: root
                 .canonicalize()
-                .context("Workspace is unavailable; its files have not been removed by Atlas")?,
+                .context("Workspace is unavailable; its files have not been removed by Noon")?,
             overrides: vec![],
             disabled_filters: BTreeSet::new(),
             preserve_config,
@@ -768,7 +768,7 @@ pub fn creation_base(session: &Session, common: &Path) -> Result<String> {
         return validate_oid(base);
     }
     let file = File::open(common.join("atlas-iso/state.json")).context(
-        "The workspace's starting commit is unavailable; Atlas will not guess a comparison base",
+        "The workspace's starting commit is unavailable; Noon will not guess a comparison base",
     )?;
     let mut bytes = Vec::new();
     file.take((LIST_LIMIT + 1) as u64).read_to_end(&mut bytes)?;
@@ -781,7 +781,7 @@ pub fn creation_base(session: &Session, common: &Path) -> Result<String> {
     }
     let entry = value["active_worktrees"].as_object().context("Missing ISO workspace metadata")?
         .values().find(|entry| entry["path"].as_str() == Some(&session.workspace) && entry["branch"].as_str() == Some(&session.branch))
-        .context("The workspace's starting commit is unavailable; Atlas will not compare against the current HEAD")?;
+        .context("The workspace's starting commit is unavailable; Noon will not compare against the current HEAD")?;
     validate_oid(
         entry["base_commit"]
             .as_str()

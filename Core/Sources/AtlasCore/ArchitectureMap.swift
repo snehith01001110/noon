@@ -53,7 +53,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
         case .interrupted: "Map update didn’t finish. Showing the previous map."
         case .repositoryChanging: "Files changed while mapping. Showing the previous map."
         case .readFailed(let reason):
-            AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Atlas lost its connection to its task service. Showing the last map."
+            AtlasIssue(reason).isDisconnected ? "Couldn’t refresh the map: Noon lost its connection to its task service. Showing the last map."
                 : "Couldn’t refresh the map. \(AtlasIssue(reason).message) Showing the last map."
         case .tooManyFiles(let previous, let limit, _):
             "This repository is too large to map: it has more than \(Self.grouped(limit ?? 250_000)) files."
@@ -89,7 +89,7 @@ public enum ArchitectureMapStatus: Equatable, Sendable {
     /// Shown instead of a retryable state when the project's folder is gone: the
     /// runtime only reports that the analysis stopped, and Retry can't help.
     public static func folderMissingMessage(path: String) -> String {
-        "Atlas can’t find this project’s folder at \(path). Move it back, or remove the project and add it from its new location."
+        "Noon can’t find this project’s folder at \(path). Move it back, or remove the project and add it from its new location."
     }
 
     /// Whether a retryable state should instead say the folder is missing.

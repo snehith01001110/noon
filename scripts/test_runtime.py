@@ -524,7 +524,7 @@ class RuntimeTests(unittest.TestCase):
         started = [self.launch('sleep 60')[0] for _ in range(20)]
         self.wait_all_started(started, 45)
         message = self.client.call('session.start', dict(id=str(uuid.uuid4()), project_id=self.project, title='One too many', provider='Shell', program='/bin/sh', args=['-c', 'true']), error=True)
-        self.assertEqual(message, 'Atlas runs at most 20 tasks at once. Stop or finish a task, then start this one.')
+        self.assertEqual(message, 'Noon runs at most 20 tasks at once. Stop or finish a task, then start this one.')
         for session in started:
             self.client.call('session.stop', {'id':session['id']})
         for session in started:
@@ -580,13 +580,13 @@ class RuntimeTests(unittest.TestCase):
     def test_data_directory_has_exclusive_runtime_owner(self):
         other=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=5)
         self.assertNotEqual(other.returncode,0)
-        self.assertIn(b'another Atlas runtime',other.stderr)
+        self.assertIn(b'another Noon runtime',other.stderr)
         self.assertEqual(self.client.call('hello')['protocol_version'],1)
     def test_future_schema_is_not_overwritten(self):
         self.client.close()
         db=sqlite3.connect(self.directory/'atlas.sqlite3');db.execute('PRAGMA user_version=99');db.close()
         other=subprocess.run([str(BINARY),'serve','--data-dir',str(self.directory)],input=b'',capture_output=True,timeout=5)
-        self.assertIn(b'requires a newer Atlas',other.stderr)
+        self.assertIn(b'requires a newer version of Noon',other.stderr)
         db=sqlite3.connect(self.directory/'atlas.sqlite3');self.assertEqual(db.execute('PRAGMA user_version').fetchone()[0],99);db.close()
     def test_corrupt_database_is_not_reset(self):
         self.client.close()

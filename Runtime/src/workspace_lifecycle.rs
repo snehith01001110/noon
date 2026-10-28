@@ -194,7 +194,7 @@ pub fn inspect(
             current.validate_locked_until(&repository, deadline)?;
         }
         let (kind, reason, message) = if owner.is_none() {
-            ("legacy","owner_missing","Older workspace has no Atlas owner proof; explicit adoption is required. History is retained.")
+            ("legacy","owner_missing","Older workspace has no Noon owner proof; explicit adoption is required. History is retained.")
         } else if entry.state == iso_code::types::WorktreeState::Creating {
             let workspace = GitReader::until(&intent.path, deadline)?;
             if workspace.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != entry.base_commit {
@@ -210,7 +210,7 @@ pub fn inspect(
             (
                 "conflict",
                 "iso_lifecycle_conflict",
-                "Retained lifecycle is not a locked Atlas workspace; records and files retained.",
+                "Retained lifecycle is not a locked Noon workspace; records and files retained.",
             )
         } else if historical.is_none() {
             ("legacy","worktree_binding_missing","Historical workspace directory proof is missing; explicit reconciliation is required. No current identity was saved.")

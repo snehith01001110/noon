@@ -278,7 +278,7 @@ fn run_owned() -> Result<()> {
             != spec["repository_identity"]["common"]
         || iso_code::restricted::created_owner(&owner_record.intent)? != owner_record
     {
-        anyhow::bail!("Session specification contradicts frozen retained Atlas ownership");
+        anyhow::bail!("Session specification contradicts frozen retained Noon ownership");
     }
     let mut git_observer = spec["git_common_dir"].as_str().and_then(|common| {
         crate::git_activity::Observer::new(
@@ -386,7 +386,7 @@ fn run_owned() -> Result<()> {
     // Provider version/help probes may execute arbitrary installed code. Recheck
     // the original retained owner after those probes and before any PTY spawn.
     if iso_code::restricted::created_owner(&owner_record.intent)? != owner_record {
-        anyhow::bail!("Atlas ownership changed during provider probes; workspace retained");
+        anyhow::bail!("Noon ownership changed during provider probes; workspace retained");
     }
     let terminal_fd = pair.master.as_raw_fd().context("PTY has no descriptor")?;
     let terminal = Arc::new(duplicate_terminal(terminal_fd)?);

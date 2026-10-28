@@ -242,7 +242,7 @@ public struct WorkspaceChanges: Decodable, Sendable {
     /// What Changes says when a listed file uses a Git filter.
     public var filterNote: String? {
         contentFilter == true
-            ? "This repository uses a Git filter such as Git LFS. Atlas reads files without it, so filtered files can show as changed when they aren’t."
+            ? "This repository uses a Git filter such as Git LFS. Noon reads files without it, so filtered files can show as changed when they aren’t."
             : nil
     }
     /// The same files and commits, whenever observed. Any head change differs, so
@@ -358,9 +358,9 @@ public struct IntegrationPreflight: Decodable, Sendable {
         case "target_missing": "Target branch \(targetName ?? "") does not exist"
         case "target_unborn": "Target branch has no commits"
         case "target_is_session_branch": "The target is this session's own branch"
-        case "source_missing": "The session branch is missing; Atlas will not guess its commits"
+        case "source_missing": "The session branch is missing; Noon will not guess its commits"
         case "no_merge_base": "The session and target share no history"
-        case "merge_driver_configured": "A custom merge driver is configured; Atlas does not run repository merge commands"
+        case "merge_driver_configured": "A custom merge driver is configured; Noon does not run repository merge commands"
         case "filtered_content": "Changed files use a content filter (such as Git LFS); the result would be unreliable"
         default: "Integration check unavailable"
         }
@@ -466,7 +466,7 @@ public struct IntegrationAttempt: Decodable, Identifiable, Sendable, Equatable {
         case .completed: "Merged into \(targetName)\(resultCommit.map { " as \($0.prefix(10))" } ?? "")"
         case .failed: "Merge into \(targetName) stopped; \(targetName) is unchanged"
         case .rejected: "Not merged"
-        case .abandoned: "Merge into \(targetName) did not start before Atlas stopped; nothing was merged"
+        case .abandoned: "Merge into \(targetName) did not start before Noon stopped; nothing was merged"
         case .needsAttention: "Merge into \(targetName) needs your attention"
         case .unknown: "Merge outcome unknown; inspect \(targetName) in Git"
         }
