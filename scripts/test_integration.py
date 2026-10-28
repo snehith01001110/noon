@@ -591,6 +591,34 @@ class IntegrationMergeTests(unittest.TestCase):
         check = self.preflight(session)
         self.assertNotEqual(check['reason'], 'untracked_in_target', check)
 
+    def test_merge_never_replaces_a_tracked_folder_holding_untracked_files(self):
+        """A folder the target tracks, replaced by a file in the agent's commits: Git
+        deletes the user's ignored files inside it silently."""
+        self.commit(self.repo, {'.gitignore': '.env\n', 'foo/a.txt': 'tracked\n', 'Src/a.c': 'int a;\n'}, 'folders')
+        session = self.start()
+        workspace = Path(session['workspace'])
+        self.run_git(workspace, 'rm', '-rq', 'foo')
+        (workspace/'foo').write_text('agent file\n')
+        self.run_git(workspace, 'add', 'foo')
+        self.run_git(workspace, 'commit', '-qm', 'agent replaces a folder with a file')
+        self.commit(self.repo, {'other.txt': 'main\n'})
+        (self.repo/'foo'/'.env').write_text('SECRET=user-real-key\n')
+        check = self.preflight(session)
+        self.assertEqual((check['reason'], check['target_untracked']), ('untracked_in_target', ['foo/.env']), check)
+        row = self.merge(self.request(session, dict(check, result='clean')))
+        self.assertEqual((row['state'], row['reason']), ('rejected', 'untracked_in_target'), row)
+        self.assertEqual((self.repo/'foo'/'.env').read_text(), 'SECRET=user-real-key\n')
+        (self.repo/'foo'/'.env').unlink()
+        self.assertEqual(self.preflight(session)['result'], 'clean')
+        # A folder renamed only by case is tracked, not untracked.
+        session = self.start()
+        workspace = Path(session['workspace'])
+        self.run_git(workspace, 'mv', 'Src', 'tmp')
+        self.run_git(workspace, 'mv', 'tmp', 'src')
+        self.run_git(workspace, 'commit', '-qm', 'agent renames a folder by case')
+        check = self.preflight(session)
+        self.assertEqual(check['result'], 'clean', check)
+
     def test_second_agent_keeps_process_input_and_baseline(self):
         command = "marker=retained; printf 'PID:%s:%s\\n' \"$$\" \"$marker\"; while IFS= read -r line; do eval \"$line\"; done"
         shell = self.start(command)

@@ -11,7 +11,7 @@ use anyhow::{bail, Context, Result};
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashMap},
     os::unix::ffi::OsStrExt,
     path::{Path, PathBuf},
     time::{Duration, Instant},
@@ -295,13 +295,15 @@ fn changed_paths(git: &GitReader, from: &str, to: &str) -> Result<Vec<u8>> {
 /// Paths the merge would write over something untracked in the target worktree, at most
 /// `UNTRACKED_LIMIT`. Git refuses to overwrite untracked files itself but silently
 /// replaces ignored ones (a `.env` an agent force-committed), which Git never stored.
-/// An added path that exists in any form, or a parent of one that exists and isn't a
-/// directory, counts unless the target commit tracks it under another case (APFS).
+/// Counted: an added path that exists in the worktree and isn't tracked under any case
+/// (APFS ignores case), a parent of one that exists as a non-directory, and anything
+/// untracked inside a tracked folder the merge replaces with a file.
 fn untracked_in_target(
     git: &GitReader,
     worktree: &Path,
     target: &str,
     tree: &str,
+    deadline: Instant,
 ) -> Result<Vec<Vec<u8>>> {
     let added = git.bytes(&[
         "diff",
@@ -315,49 +317,118 @@ fn untracked_in_target(
         tree,
         "--",
     ])?;
-    let exists = |path: &[u8], parent: bool| {
+    let metadata = |path: &[u8]| {
         worktree
             .join(std::ffi::OsStr::from_bytes(path))
             .symlink_metadata()
-            .is_ok_and(|meta| !parent || !meta.is_dir())
+            .ok()
+    };
+    let mut tracked = TargetTree {
+        git,
+        target,
+        listings: HashMap::new(),
     };
     let mut found: Vec<Vec<u8>> = vec![];
+    let mut replaced_folders: Vec<Vec<u8>> = vec![];
     for path in added.split(|b| *b == 0).filter(|p| !p.is_empty()) {
         let parents = path
             .iter()
             .enumerate()
             .filter(|(_, b)| **b == b'/')
-            .map(|(end, _)| &path[..end]);
-        for candidate in parents
-            .filter(|parent| exists(parent, true))
-            .chain(Some(path).filter(|path| exists(path, false)))
-        {
-            if found.iter().any(|f| f == candidate) || tracked_in_any_case(git, target, candidate)?
-            {
+            .map(|(end, _)| &path[..end])
+            .filter(|parent| metadata(parent).is_some_and(|meta| !meta.is_dir()));
+        let itself = Some(path).filter(|path| metadata(path).is_some());
+        for candidate in parents.chain(itself) {
+            if found.iter().any(|f| f == candidate) {
                 continue;
             }
-            found.push(candidate.to_vec());
+            match tracked.lookup(candidate)? {
+                None => found.push(candidate.to_vec()),
+                Some((name, true)) if candidate == path => replaced_folders.push(name),
+                Some(_) => {}
+            }
             if found.len() == UNTRACKED_LIMIT {
                 return Ok(found);
             }
         }
     }
+    if !replaced_folders.is_empty() {
+        let reader = GitReader::until(worktree, deadline)?;
+        let mut args = vec!["ls-files", "-z", "--others", "--directory", "--"];
+        let folders: Vec<String> = replaced_folders
+            .iter()
+            .map(|f| String::from_utf8_lossy(f).into_owned())
+            .collect();
+        args.extend(folders.iter().map(String::as_str));
+        let listing = reader.bytes(&args)?;
+        found.extend(
+            listing
+                .split(|b| *b == 0)
+                .filter(|p| !p.is_empty())
+                .take(UNTRACKED_LIMIT - found.len())
+                .map(<[u8]>::to_vec),
+        );
+    }
     Ok(found)
 }
 
-fn tracked_in_any_case(git: &GitReader, target: &str, path: &[u8]) -> Result<bool> {
-    let parent = path
-        .iter()
-        .rposition(|b| *b == b'/')
-        .map(|end| String::from_utf8_lossy(&path[..=end]).into_owned());
-    let mut args = vec!["ls-tree", "-z", "--name-only", "--full-tree", target];
-    if let Some(parent) = &parent {
-        args.extend(["--", parent.as_str()]);
+/// The target commit's entries, looked up one folder at a time and ignoring ASCII case
+/// as APFS does. Listings are cached: a merge adding thousands of files under one
+/// folder lists it once.
+struct TargetTree<'a> {
+    git: &'a GitReader,
+    target: &'a str,
+    listings: HashMap<Vec<u8>, Vec<(Vec<u8>, bool)>>,
+}
+
+impl TargetTree<'_> {
+    /// The tracked path's own spelling and whether it is a folder, or `None`.
+    fn lookup(&mut self, path: &[u8]) -> Result<Option<(Vec<u8>, bool)>> {
+        let mut found: Vec<u8> = vec![];
+        let mut folder = true;
+        for component in path.split(|b| *b == b'/') {
+            if !folder {
+                return Ok(None);
+            }
+            let Some((name, is_folder)) = self
+                .list(&found)?
+                .iter()
+                .find(|(name, _)| name.eq_ignore_ascii_case(component))
+                .cloned()
+            else {
+                return Ok(None);
+            };
+            if !found.is_empty() {
+                found.push(b'/');
+            }
+            found.extend_from_slice(&name);
+            folder = is_folder;
+        }
+        Ok(Some((found, folder)))
     }
-    Ok(git
-        .bytes(&args)?
-        .split(|b| *b == 0)
-        .any(|entry| entry.eq_ignore_ascii_case(path)))
+
+    fn list(&mut self, folder: &[u8]) -> Result<&Vec<(Vec<u8>, bool)>> {
+        if !self.listings.contains_key(folder) {
+            let spec = format!("{}/", String::from_utf8_lossy(folder));
+            let mut args = vec!["ls-tree", "-z", "--full-tree", self.target];
+            if !folder.is_empty() {
+                args.extend(["--", spec.as_str()]);
+            }
+            let entries = self
+                .git
+                .bytes(&args)?
+                .split(|b| *b == 0)
+                .filter_map(|entry| {
+                    let tab = entry.iter().position(|b| *b == b'\t')?;
+                    let name = entry[tab + 1..].rsplit(|b| *b == b'/').next()?.to_vec();
+                    let kind = entry[..tab].split(|b| *b == b' ').nth(1)?;
+                    Some((name, kind == b"tree"))
+                })
+                .collect();
+            self.listings.insert(folder.to_vec(), entries);
+        }
+        Ok(&self.listings[folder])
+    }
 }
 
 /// A preflight answer plus what a merge needs: the clean merge tree and the worktree
@@ -564,7 +635,7 @@ pub fn inspect(
         worktree.as_ref().filter(|_| checkout != "atlas_workspace"),
         tree.as_deref().filter(|_| result == "clean"),
     ) {
-        let untracked = untracked_in_target(&project, path, &target_commit, tree)?;
+        let untracked = untracked_in_target(&project, path, &target_commit, tree, deadline)?;
         if !untracked.is_empty() {
             response["target_untracked"] = untracked
                 .iter()
