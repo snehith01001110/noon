@@ -125,6 +125,11 @@ private func preflightJSON(result: String, reason: String? = nil, excluded: Stri
     }
     let unavailable = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "filtered_content"))
     #expect(unavailable.summary.contains("content filter"))
+    let untrackedJSON = String(decoding: preflightJSON(result: "unavailable", reason: "untracked_in_target"), as: UTF8.self)
+        .replacingOccurrences(of: #""observed_at":1"#, with: #""observed_at":1,"target_worktree":"/r","target_untracked":[".env"]"#)
+    let untracked = try JSONDecoder().decode(IntegrationPreflight.self, from: Data(untrackedJSON.utf8))
+    #expect(untracked.summary == "The merge would replace .env in /r, which Git doesn't track (an ignored file keeps no copy). Move it aside, then check again")
+    #expect(!untracked.canMerge)
     let unknownReason = try JSONDecoder().decode(IntegrationPreflight.self, from: preflightJSON(result: "unavailable", reason: "future"))
     #expect(unknownReason.summary == "Integration check unavailable")
 }

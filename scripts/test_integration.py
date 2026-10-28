@@ -537,6 +537,60 @@ class IntegrationMergeTests(unittest.TestCase):
         for bad in [dict(request_id='not-a-uuid'), dict(expected_source='abc'), dict(target_ref='refs/tags/v1')]:
             self.client.call('session.integration.merge', dict(self.request(session, check), **bad), error=True)
 
+    def test_merge_never_replaces_an_untracked_or_ignored_file(self):
+        """An agent's commit of a path the user keeps ignored (`.env`) would make Git's
+        merge replace the user's file silently; the check names it and the merge refuses."""
+        self.commit(self.repo, {'.gitignore': '.env\nsecrets/\n'}, 'ignore fixture')
+        session = self.start()
+        workspace = Path(session['workspace'])
+        self.run_git(workspace, 'config', 'core.ignorecase', 'true')
+        (workspace/'.env').write_text('SECRET=placeholder\n')
+        (workspace/'secrets').write_text('agent file where the user has a folder\n')
+        self.run_git(workspace, 'add', '-f', '.env', 'secrets')
+        self.run_git(workspace, 'commit', '-qm', 'agent adds ignored paths')
+        self.commit(self.repo, {'other.txt': 'main\n'})
+        (self.repo/'.env').write_text('SECRET=user-real-key\n')
+        (self.repo/'secrets').mkdir()
+        (self.repo/'secrets'/'key').write_text('user key\n')
+        check = self.preflight(session)
+        self.assertEqual((check['result'], check['reason']), ('unavailable', 'untracked_in_target'), check)
+        self.assertEqual(sorted(check['target_untracked']), ['.env', 'secrets'])
+        before = self.observed_state(self.repo)
+        row = self.merge(self.request(session, dict(check, result='clean')))
+        self.assertEqual((row['state'], row['reason']), ('rejected', 'untracked_in_target'), row)
+        self.assertIn('Move it aside', row['detail'])
+        self.assertEqual(self.observed_state(self.repo), before)
+        self.assertEqual((self.repo/'.env').read_text(), 'SECRET=user-real-key\n')
+        self.assertEqual((self.repo/'secrets'/'key').read_text(), 'user key\n')
+        # A parent the agent adds a file under, where the user keeps an ignored file.
+        (self.repo/'secrets'/'key').unlink()
+        (self.repo/'secrets').rmdir()
+        self.run_git(workspace, 'rm', '-q', 'secrets')
+        (workspace/'secrets').mkdir()
+        (workspace/'secrets'/'key').write_text('agent\n')
+        self.run_git(workspace, 'add', '-f', 'secrets/key')
+        self.run_git(workspace, 'commit', '-qm', 'agent turns secrets into a folder')
+        (self.repo/'.env').unlink()
+        (self.repo/'secrets').write_text('user file\n')
+        check = self.preflight(session)
+        self.assertEqual((check['reason'], check['target_untracked']), ('untracked_in_target', ['secrets']), check)
+        # Moved aside: the merge goes ahead and writes the agent's files.
+        (self.repo/'secrets').unlink()
+        check = self.preflight(session)
+        self.assertEqual(check['result'], 'clean', check)
+        row = self.merge(self.request(session, check))
+        self.assertEqual(row['state'], 'completed', row)
+        self.assertEqual((self.repo/'.env').read_text(), 'SECRET=placeholder\n')
+        # A path the target tracks under another case is Git's to handle, not untracked.
+        session = self.start()
+        workspace = Path(session['workspace'])
+        self.run_git(workspace, 'mv', 'README.md', 'tmp.md')
+        self.run_git(workspace, 'mv', 'tmp.md', 'Readme.md')
+        self.run_git(workspace, 'commit', '-qm', 'agent renames by case')
+        self.commit(self.repo, {'other.txt': 'main again\n'})
+        check = self.preflight(session)
+        self.assertNotEqual(check['reason'], 'untracked_in_target', check)
+
     def test_second_agent_keeps_process_input_and_baseline(self):
         command = "marker=retained; printf 'PID:%s:%s\\n' \"$$\" \"$marker\"; while IFS= read -r line; do eval \"$line\"; done"
         shell = self.start(command)

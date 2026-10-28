@@ -535,6 +535,13 @@ fn prepare(job: &Job) -> Result<Result<Plan, Outcome>> {
         );
     }
     let result = value["result"].as_str().unwrap_or_default();
+    if value["reason"] == "untracked_in_target" {
+        let path = value["target_untracked"][0].as_str().unwrap_or_default();
+        return rejected(
+            "untracked_in_target",
+            format!("The merge would replace {path}, which Git doesn't track in your checkout (an ignored file keeps no copy). Move it aside first; nothing was changed."),
+        );
+    }
     if result != "clean" {
         let reason = value["reason"]
             .as_str()

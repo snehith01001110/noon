@@ -108,7 +108,10 @@ Workspace Cleanup or when you remove a merged task.
    agent in its terminal to commit them, or, if the task has stopped, commit
    in its workspace: task actions → Open Workspace in Finder.
 4. Click **Merge…**, review, and confirm. Noon creates a merge commit on
-   your project's branch. Nothing is pushed.
+   your project's branch. Nothing is pushed. If the task's commits add a
+   file that your project folder already has but Git doesn't track (an
+   ignored file such as `.env`), Noon won't merge, because Git would
+   replace your copy: move it aside, then check again.
 
 **Git LFS and other Git filters:** when your repository's tracked files use a
 Git filter (Git LFS sets one up), Noon reads them without running it.

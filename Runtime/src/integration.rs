@@ -22,6 +22,7 @@ const CONFLICT_LIMIT: usize = 500;
 /// sixfold, so this keeps a response well inside the app's review cache budget.
 const CONFLICT_PATH_BYTES: usize = 256 * 1024;
 const MERGE_OUTPUT_LIMIT: usize = 1024 * 1024;
+const UNTRACKED_LIMIT: usize = 20;
 
 /// Accepts a short branch name or `refs/heads/<name>`; returns the full ref.
 pub fn target_ref(value: &str) -> Result<String> {
@@ -291,6 +292,74 @@ fn changed_paths(git: &GitReader, from: &str, to: &str) -> Result<Vec<u8>> {
     ])
 }
 
+/// Paths the merge would write over something untracked in the target worktree, at most
+/// `UNTRACKED_LIMIT`. Git refuses to overwrite untracked files itself but silently
+/// replaces ignored ones (a `.env` an agent force-committed), which Git never stored.
+/// An added path that exists in any form, or a parent of one that exists and isn't a
+/// directory, counts unless the target commit tracks it under another case (APFS).
+fn untracked_in_target(
+    git: &GitReader,
+    worktree: &Path,
+    target: &str,
+    tree: &str,
+) -> Result<Vec<Vec<u8>>> {
+    let added = git.bytes(&[
+        "diff",
+        "--name-only",
+        "-z",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--diff-filter=A",
+        target,
+        tree,
+        "--",
+    ])?;
+    let exists = |path: &[u8], parent: bool| {
+        worktree
+            .join(std::ffi::OsStr::from_bytes(path))
+            .symlink_metadata()
+            .is_ok_and(|meta| !parent || !meta.is_dir())
+    };
+    let mut found: Vec<Vec<u8>> = vec![];
+    for path in added.split(|b| *b == 0).filter(|p| !p.is_empty()) {
+        let parents = path
+            .iter()
+            .enumerate()
+            .filter(|(_, b)| **b == b'/')
+            .map(|(end, _)| &path[..end]);
+        for candidate in parents
+            .filter(|parent| exists(parent, true))
+            .chain(Some(path).filter(|path| exists(path, false)))
+        {
+            if found.iter().any(|f| f == candidate) || tracked_in_any_case(git, target, candidate)?
+            {
+                continue;
+            }
+            found.push(candidate.to_vec());
+            if found.len() == UNTRACKED_LIMIT {
+                return Ok(found);
+            }
+        }
+    }
+    Ok(found)
+}
+
+fn tracked_in_any_case(git: &GitReader, target: &str, path: &[u8]) -> Result<bool> {
+    let parent = path
+        .iter()
+        .rposition(|b| *b == b'/')
+        .map(|end| String::from_utf8_lossy(&path[..=end]).into_owned());
+    let mut args = vec!["ls-tree", "-z", "--name-only", "--full-tree", target];
+    if let Some(parent) = &parent {
+        args.extend(["--", parent.as_str()]);
+    }
+    Ok(git
+        .bytes(&args)?
+        .split(|b| *b == 0)
+        .any(|entry| entry.eq_ignore_ascii_case(path)))
+}
+
 /// A preflight answer plus what a merge needs: the clean merge tree and the worktree
 /// where the target is checked out. Neither is authority on its own; G13-B re-checks.
 pub struct Inspection {
@@ -490,6 +559,20 @@ pub fn inspect(
             tree: None,
             worktree: None,
         });
+    }
+    if let (Some(path), Some(tree)) = (
+        worktree.as_ref().filter(|_| checkout != "atlas_workspace"),
+        tree.as_deref().filter(|_| result == "clean"),
+    ) {
+        let untracked = untracked_in_target(&project, path, &target_commit, tree)?;
+        if !untracked.is_empty() {
+            response["target_untracked"] = untracked
+                .iter()
+                .map(|path| String::from_utf8_lossy(path))
+                .collect::<Vec<_>>()
+                .into();
+            return unavailable(response, "untracked_in_target");
+        }
     }
     response["result"] = result.into();
     if result == "clean" {

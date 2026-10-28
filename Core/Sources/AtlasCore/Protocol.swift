@@ -335,6 +335,9 @@ public struct IntegrationPreflight: Decodable, Sendable {
     /// Advisory, for clean checks: the target worktree has uncommitted tracked changes, so a
     /// merge would be refused. Absent from older runtimes; `nil` when it cannot be known.
     public let targetWorktreeDirty: Bool?
+    /// With `untracked_in_target`: paths the merge would write over files Git doesn't
+    /// track in the target worktree (ignored files such as `.env`), at most 20.
+    public let targetUntracked: [String]?
     public let workspaceOnSessionBranch: Bool; public let excludedUncommitted: Int?
     public let result: Outcome; public let reason: String?
     public let conflicts: [Conflict]; public let conflictsTruncated: Bool; public let observedAt: Int64
@@ -362,6 +365,8 @@ public struct IntegrationPreflight: Decodable, Sendable {
         case "no_merge_base": "The session and target share no history"
         case "merge_driver_configured": "A custom merge driver is configured; Noon does not run repository merge commands"
         case "filtered_content": "Changed files use a content filter (such as Git LFS); the result would be unreliable"
+        case "untracked_in_target":
+            "The merge would replace \(targetUntracked?.first ?? "a file") in \(targetWorktree ?? "your checkout"), which Git doesn't track (an ignored file keeps no copy). Move it aside, then check again"
         default: "Integration check unavailable"
         }
     }
@@ -399,7 +404,7 @@ public struct IntegrationPreflight: Decodable, Sendable {
         case result, reason, conflicts
         case sessionID = "session_id", sourceRef = "source_ref", sourceCommit = "source_commit", baseCommit = "base_commit"
         case targetRef = "target_ref", targetCommit = "target_commit", targetCheckout = "target_checkout", targetWorktree = "target_worktree", mergeBase = "merge_base"
-        case targetWorktreeDirty = "target_worktree_dirty"
+        case targetWorktreeDirty = "target_worktree_dirty", targetUntracked = "target_untracked"
         case workspaceOnSessionBranch = "workspace_on_session_branch", excludedUncommitted = "excluded_uncommitted"
         case conflictsTruncated = "conflicts_truncated", observedAt = "observed_at"
     }
