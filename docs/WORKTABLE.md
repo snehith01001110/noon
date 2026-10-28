@@ -416,14 +416,64 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
-1. **User acceptance** on RC9's notarized ZIP (`build/RC9/final/Noon.zip`):
-   the first real Claude Code and Codex tasks and the checklist (below).
-   Installing Noon.app beside an old Atlas.app gives two apps with one
-   bundle id: remove Atlas.app first.
-2. **Publish (R6)** only on the user's explicit "publish": make
+**Final review (October 27, at the user's request):** four fresh readers
+(runtime and data; the app; release artifact and docs; security and
+providers) reviewed `43fbd37`, blockers and majors only. No blocker; the
+app and the artifact passed (signature, notarization, Info.plist, bundled
+Help and notices identical, every user-facing claim backed by code). Four
+items before publishing, in this order; each one ticket with its own
+review, then a new candidate:
+
+1. **F1, Merge overwrites ignored files (major, data loss; probe-
+   confirmed).** An agent commits a path that is ignored and present in the
+   user's checkout (`.env` with real keys, `git add -f`); preflight and
+   `prepare` pass (`target_dirty` reads `--untracked-files=no`) and
+   `git merge` replaces the user's file, exit 0 (`--no-overwrite-ignore`
+   doesn't help). Fix: in `prepare` and the preflight, refuse with a named
+   reason when a path the merge result adds or changes exists in the
+   target worktree untracked at the target commit; runtime test with a
+   force-committed ignored `.env`.
+2. **F2, repository-configured programs at workspace creation (major;
+   probe-confirmed).** Filters still run at creation, so a
+   `filter.<x>.smudge`/`process` an agent leaves in the shared
+   `.git/config` (with `core.attributesFile`, or one `filter.lfs.process`
+   line in an LFS repository) runs at every later task start; Git LFS's
+   own `lfs.customtransfer.*.path`, `lfs.extension.*` and credential
+   helpers are the same class. Fix: keys from the repository's local or
+   worktree config that name a program are reset for workspace creation
+   (standard Git LFS commands kept, other scopes kept); test both plants.
+3. **CL8, finish an interrupted cleanup** (the Known limit marked "fix
+   before a wider release"): a confirmed "finish interrupted cleanup"
+   (folder gone → forget and complete; files left → re-admit under the
+   journaled HEAD).
+4. **U1, updates (the user's request).** Noon has no update mechanism, so
+   0.1.0 users would never hear of a fix. Ship Sparkle 2 as Pixel Pane does
+   (`pixel-pane/PixelPane/App/AppUpdater.swift`, `Scripts/release.sh`):
+   EdDSA-signed appcast on `noon-releases`, daily automatic checks, Check
+   for Updates… in the app menu, Debug builds off the feed, never
+   relaunching over running tasks without asking. Needs a Noon EdDSA key in
+   the login keychain (back it up) and the notices updated.
+5. **RC10** from the result: `candidate.sh`, full regression, then
+   notarization (upload on the user's instruction).
+
+Then:
+6. **User acceptance** on the newest notarized ZIP: the first real Claude
+   Code and Codex tasks and the checklist (below). Installing Noon.app
+   beside an old Atlas.app gives two apps with one bundle id: remove
+   Atlas.app first.
+7. **Publish (R6)** only on the user's explicit "publish": make
    `noon-releases` public and publish the draft release `v0.1.0`, then check
    that thenoonlight.com's button downloads a ZIP with the listed checksum.
    The notary profile is `atlas-notary`; never ask for passwords.
+
+Minor findings of the final review (follow-ups): the "Checking finished
+workspaces…" sheet can fail to appear when a SwiftUI alert is still
+closing (checks still run); the Claude plugin's description still says
+"Local Atlas session status" (`provider.rs:201`; changing it may cost a
+re-trust); the site's "a workspace is freed once its task is merged and
+stopped" can read as automatic; `validate_retained_wal` refuses a stale
+`-shm` index that claims frames past the WAL's durable tail (unprobed,
+needs a power loss).
 
 The October 18 release gaps and the performance pass are closed. `main`
 has moved past RC6 with product code: LF2 (`9879ca8`) and the October 22
@@ -569,6 +619,13 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
 - **Publication** instruction ("publish"; see Next).
+- **GitHub tidy-up (October 27):** deleting stale remote branches was
+  blocked by the permission classifier: `atlas`'s `claude/am-sprint`
+  (merged) and `theNoonLight`'s 18 old branches (11 merged; the 7 unmerged
+  Paloma/universe ones get `archive/<name>` tags first). Local branches are
+  already tidied (merged ones deleted; `archive/launch-l08a22-evidence-
+  recovery` and `archive/stash-launch-l08a15` tags keep the rest). The
+  `noon-releases` license fix (`7ffd524`) is committed, not pushed.
 - **ISO repository:** merge `owned-worktrees-0.2.0` into ISO's `main` (merge
   commit or fast-forward, not squash) so the commit Atlas pins stays
   reachable if the branch is ever deleted.
@@ -765,7 +822,7 @@ Not release blockers unless the user says otherwise.
 - Automatic or background cleanup, recovery copies, deleting unmerged work.
 - Running agents after Atlas fully quits, remote execution, automatic task
   decomposition, test-result ingestion.
-- Automatic updates, accounts, billing, a marketing site.
+- Accounts, billing. (Updates are U1 under Next.)
 - GUI automation frameworks and screenshot campaigns.
 
 ## How to resume
