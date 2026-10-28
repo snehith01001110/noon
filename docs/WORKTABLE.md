@@ -175,31 +175,34 @@ checks rerun. Manual acceptance remains pending. Documentation commit
 `1596edf` was pushed to `origin/main` at the user's request; no release was
 published.
 
-**Release candidate 8, notarized** (`build/RC8`, October 27; RC7
-`2ac639e` is superseded): the Release app built from `1c0be96` (RC7's
-code plus the terms, support email and download page, which Help
-carries) in a clean checkout (`atlas-rc3`), signed with Developer ID
-Application: Snehith Nayak (68YAY3V65J). Since `2ac639e` only docs,
-LICENSE and a Linux-only function changed, so RC7's full regression
-stands. Checks (exit 0): signature verifies; all three executables arm64,
-hardened runtime, Developer ID authority, team `68YAY3V65J` and a secure
-`Timestamp=`; entitlements as documented; resources exact; bundled help
-identical to the source; signed ZIP extracts identical; data written by
-eight older runtimes (RC7 back to pre-SM12) opens with everything kept
-and a new task runs; embedded checks pass (RC1's task-context exit 1 is
-the expected invalid input). Notarized (submission `c84d7abf…`,
-Accepted, no issues), stapled, Gatekeeper: "accepted, source=Notarized
-Developer ID", also on the copy extracted from the final ZIP
-`build/RC8/final/Atlas.zip`, SHA-256
-`a588294ba2d0b7674c0cdd4324cb1d169a4d0949eb2b94a2caf665250f90612c`.
-Prepared, not published: the private repository
-`snehith01001110/atlas-releases` (README, LICENSE) with a draft release
-`v0.1.0` holding that ZIP (downloaded back, checksum identical), and the
-new download page in the website checkout
-(`/Users/nayak/Documents/thenoonlight/atlas/`, uncommitted; that checkout
-also holds the user's own uncommitted `universe/` edits, which stay
-untouched). Logs: `build/RC8/` (`inspect.txt`, `package.txt`,
-`upgrade-probe.log`, `embedded.txt`, `notarize.txt`, `notary-log.json`).
+**Atlas is now Noon (October 27; `cc926c0`, `eb2b11a`):** at the user's
+request the product is named Noon everywhere a user sees it (Noon.app,
+menus, alerts, task-service messages, Help bundled as `NOON_HELP.md`, the
+map and install guides, the license, the notices); "Atlas" stays the
+codebase name. Kept so data and integrations carry over: bundle id
+`dev.thenoonlight.atlas`, module `Atlas`, `atlas-runtime`/`atlas-layout`,
+`atlas/<id>` branches, the worktree lock reason, the `Atlas-Session`/
+`Atlas-Source` merge trailers; saved errors starting "Atlas " still count.
+Review: two majors ("tha Noon" from the phrase fix; the scheme still named
+Atlas.app) repaired and confirmed. Full regression on `eb2b11a`: exit 0,
+2621 s (`build/RenameNoon/` in `atlas-rg6`). One `cargo test` run of five
+had one failure, the known occasional unnamed one.
+
+**Release candidate 9, notarized** (`build/RC9`, October 27; RC8 is
+superseded): Noon.app built from `eb2b11a` in `atlas-rc3`, Developer ID,
+all three executables timestamped with the hardened runtime, help
+identical, ZIP extracts identical, data from nine older runtimes (RC8 back
+to pre-SM12) opens intact, embedded checks pass; notarized (Accepted),
+stapled, Gatekeeper "Notarized Developer ID" on the extracted copy. Final
+`build/RC9/final/Noon.zip`, SHA-256
+`ae1be8e8bedc7dc2825b9d96c6d679debdd1f7812aec8f4138f400a9a3fee79b`.
+Publishing state: the private repository `snehith01001110/noon-releases`
+(renamed from atlas-releases) holds the draft release `v0.1.0` "Noon 0.1.0"
+with that ZIP (downloaded back, identical). thenoonlight.com is Noon's page
+(live; `/atlas` redirects there; the site's other projects were taken down
+at the user's request, tag `archive/before-noon` keeps them; the user's
+uncommitted `universe/` work stays untracked on disk). Its Download button
+works once the release is public.
 
 **LF2, Workspace Cleanup with Git LFS (October 21; `9879ca8`):** a
 workspace in a Git LFS repository could never be freed (any filter
@@ -413,25 +416,25 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
-1. **User acceptance** on RC8's notarized ZIP (`build/RC8/final/Atlas.zip`):
+1. **User acceptance** on RC9's notarized ZIP (`build/RC9/final/Noon.zip`):
    the first real Claude Code and Codex tasks and the checklist (below).
+   Installing Noon.app beside an old Atlas.app gives two apps with one
+   bundle id: remove Atlas.app first.
 2. **Publish (R6)** only on the user's explicit "publish": make
-   `atlas-releases` public, publish the draft release `v0.1.0`, then commit
-   and push only the website's `atlas/` folder (thenoonlight `main`), and
-   check that thenoonlight.com/atlas's button downloads a ZIP with the
-   listed checksum. The notary profile is `atlas-notary` (in the user's
-   Keychain); never ask for passwords.
+   `noon-releases` public and publish the draft release `v0.1.0`, then check
+   that thenoonlight.com's button downloads a ZIP with the listed checksum.
+   The notary profile is `atlas-notary`; never ask for passwords.
 
 The October 18 release gaps and the performance pass are closed. `main`
 has moved past RC6 with product code: LF2 (`9879ca8`) and the October 22
 release review fixes, so **release candidate 7** (`2ac639e`, built and
 passing) supersedes RC6, and **RC8** (`1c0be96`, notarized) supersedes
-RC7.
+RC7, and **RC9** (`eb2b11a`, Noon, notarized) supersedes RC8.
 Independent work while waiting: the follow-ups (LF3, merging LFS changes;
 the interrupted-cleanup recovery and the map's structure-tier promotion
 under Known limits). (IS4, publishing iso-code to crates.io, is optional
-and the user's to run.) A fix after RC7's commit means a new candidate and
-a rerun of its checks (`build/RC8/candidate.sh`, then
+and the user's to run.) A fix after RC9's commit means a new candidate and
+a rerun of its checks (`build/RC9/candidate.sh`, then
 `notarize.sh`).
 
 ## Performance pass (the user's goal, October 20: 10 agents smooth, before release)
