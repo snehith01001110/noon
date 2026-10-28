@@ -63,7 +63,7 @@ It explains each refusal with a next step.
 change sets. It pauses background reads while no window is open.
 
 This version requires macOS 27.0 or later, with 27.0.1 as the tested host. Intel,
-older macOS, automatic updates and automatic cleanup are deferred.
+older macOS and automatic cleanup are deferred.
 
 ## Requirements and installation
 
@@ -118,8 +118,10 @@ Noon works with the latest Claude Code and Codex as you update them.
 To start, add a Git repository with an initial commit, create a task, and
 answer approvals or questions in its terminal.
 
-Noon doesn't update itself: new versions are posted at
-[thenoonlight.com](https://thenoonlight.com). For an upgrade, finish or explicitly stop tasks and quit the old app before
+Noon checks for updates daily (Sparkle; Noon → Check for Updates… checks
+now) and asks before installing a signed update; installing quits through
+Noon's own quit, which asks before stopping running tasks. New versions are
+also posted at [thenoonlight.com](https://thenoonlight.com). For a manual upgrade, finish or explicitly stop tasks and quit the old app before
 replacing the application bundle. Keep its Application Support data and original
 project repositories; replacing the app is not a data reset. Install/upgrade
 retention must still be accepted by the user on the final candidate.
@@ -179,7 +181,7 @@ attention and never automatically retries deletion; if only the Git
 bookkeeping step was interrupted, cleaning up again finishes it. After cleanup,
 a task's history can be deleted for good from the same window's … menu.
 
-Gemini/OpenCode are experimental. Automatic updates, automatic cleanup, recovery
+Gemini/OpenCode are experimental. Automatic cleanup, recovery
 copies, provider conversation attachment, verified test reporting and execution
 after Noon fully quits are deferred. Help → What the Map Understands explains
 how to read the systems map, what it reads, its limits, and what it says when a

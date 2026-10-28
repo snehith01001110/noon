@@ -24,7 +24,18 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 - [ ] **The app icon** in the Dock and Finder; **About Noon** shows
   "Copyright © 2026 Snehith Nayak. All rights reserved."
 - [ ] **Help menu:** Noon Help, What the Map Understands, Reveal Logs and
-  Third-Party Notices each open.
+  Third-Party Notices each open. Third-Party Notices lists Sparkle.
+- [ ] **Check for Updates…** (the Noon menu, right after About Noon):
+  - in the private Debug build (Xcode Play) it is disabled and nothing checks;
+  - in a Developer ID candidate with Noon's real signing key, once a newer
+    signed release and its `appcast.xml` are published, it shows the new
+    version and its notes; with none, "You're up to date";
+  - with a task running, Install and Relaunch asks Keep Noon Running / Stop
+    Tasks and Quit. Keep Noon Running leaves the task running and the old
+    version open (the update installs at the next quit, which asks again);
+    Stop Tasks and Quit installs, reopens the new version, and Resume
+    continues the task;
+  - a second launch doesn't ask permission to check (checks are on daily).
 - [ ] **Tasks welcome:** with a project and no tasks, the text says a task's
   workspace is a fresh checkout without uncommitted edits or ignored files,
   and fits the sidebar at its default and narrowest widths.

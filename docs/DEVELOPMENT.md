@@ -65,6 +65,13 @@ Test notes:
   observer variables, and `python3` may be the system 3.9. Run the runtime
   suites with
   `env -u GIT_TRACE2_EVENT -u GIT_TRACE2_ENV_VARS -u GIT_TRACE2_PARENT_SID -u ATLAS_SESSION_ID PATH="/opt/homebrew/bin:$PATH" python3 scripts/<suite>.py`.
+- Updates (U1, Sparkle 2.9.2 by SwiftPM): `AppUpdater` starts Sparkle only
+  when `AppUpdatePolicy` (AtlasCore) allows it: a Release build with the
+  production bundle identifier, no `ATLAS_TEST_DATA_DIR`, and a real
+  `SUPublicEDKey` in `Atlas/Info.plist`. Debug (Xcode Play), private test
+  builds and the key placeholder leave Check for Updates… disabled and fetch
+  nothing. The first Xcode build resolves the package from GitHub. Release
+  steps: [Release packaging](RELEASE_PACKAGING.md), "Updates (Sparkle)".
 - The app watches its main thread (PF2, `MainThreadWatchdog` in AtlasCore):
   a ping every 100 ms, answered with a timestamp taken on the main thread
   (the clock stops while the Mac sleeps). An answer later than 250 ms is a

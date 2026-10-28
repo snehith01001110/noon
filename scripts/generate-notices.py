@@ -7,6 +7,8 @@
   notice files.
 - SwiftTerm (vendored in Terminal/vendor/SwiftTerm) and ELK (the layout
   helper's bundled elkjs, with its NOTICE).
+- Sparkle (the updater framework, by SwiftPM): its license file is copied in
+  scripts/third-party/Sparkle; the version comes from the app's Package.resolved.
 
 Identical license texts are printed once, listing every component that uses
 them. `--check` exits 1 when the committed file is out of date.
@@ -86,10 +88,23 @@ def rust_components():
     return components
 
 
+def sparkle_version():
+    """The Sparkle version the app project pins (its Package.resolved)."""
+    resolved = json.loads((ROOT / 'atlas.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved').read_text())
+    versions = [pin['state']['version'] for pin in resolved['pins'] if pin['identity'] == 'sparkle']
+    if len(versions) != 1:
+        sys.exit('Package.resolved does not pin Sparkle exactly once')
+    return versions[0]
+
+
 def swift_components():
     swiftterm = ROOT / 'Terminal/vendor/SwiftTerm'
     elk = ROOT / 'Atlas/Resources/elk'
     return [
+        # The license file of Sparkle's release, copied from the resolved package (trailing spaces removed); it also
+        # carries the notices of the code Sparkle includes (bsdiff, sais-lite, ed25519, ...).
+        {'name': 'Sparkle', 'version': sparkle_version(), 'license': 'MIT (with the notices in its license file)',
+         'source': 'https://github.com/sparkle-project/Sparkle', 'files': [ROOT / 'scripts/third-party/Sparkle/LICENSE']},
         {'name': 'SwiftTerm', 'version': 'vendored (see Terminal/vendor/SwiftTerm/provenance)', 'license': 'MIT',
          'source': 'https://github.com/migueldeicaza/SwiftTerm', 'files': [swiftterm / 'LICENSE']},
         {'name': 'elkjs (Eclipse Layout Kernel)', 'version': '0.12.0', 'license': 'EPL-2.0',

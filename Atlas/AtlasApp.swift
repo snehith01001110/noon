@@ -6,6 +6,7 @@ import SwiftUI
 struct AtlasApp: App {
     @NSApplicationDelegateAdaptor(AtlasApplicationDelegate.self) private var delegate
     @StateObject private var store = AtlasStore()
+    @StateObject private var updater = AppUpdater()
 
     var body: some Scene {
         Window("Noon", id: "atlas") {
@@ -39,6 +40,8 @@ struct AtlasApp: App {
                 Button("About Noon") { AtlasAbout.show() }
             }
             CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") { updater.checkForUpdates() }
+                    .disabled(!updater.canCheckForUpdates)
                 Divider()
                 Button("Remove All Noon Data…") { store.showRemoveAllData = true }
                     .disabled(!store.runtimeReady)
@@ -227,7 +230,7 @@ enum AtlasAbout {
         let style = NSMutableParagraphStyle()
         style.alignment = .center
         let credits = NSAttributedString(
-            string: "Runs the coding agents you install — Claude Code and Codex — in isolated workspaces, with a live map of your projects.\n\nBuilt with SwiftTerm (MIT), ELK (Eclipse Public License 2.0) and open-source Rust crates. Their notices are under Help → Third-Party Notices.",
+            string: "Runs the coding agents you install — Claude Code and Codex — in isolated workspaces, with a live map of your projects.\n\nBuilt with SwiftTerm (MIT), Sparkle (MIT), ELK (Eclipse Public License 2.0) and open-source Rust crates. Their notices are under Help → Third-Party Notices.",
             attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: style])
         NSApp.activate()
         NSApp.orderFrontStandardAboutPanel(options: [.credits: credits])

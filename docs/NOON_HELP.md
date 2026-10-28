@@ -233,10 +233,22 @@ and what it says when a map is partial.
 
 ## Upgrading
 
-Noon doesn't update itself. New versions are posted at
-[thenoonlight.com](https://thenoonlight.com). Finish or stop your
-tasks and quit Noon, then replace the app with the new one. Your data and repositories stay where they
-are.
+Noon checks for a new version once a day, and **Noon → Check for
+Updates…** checks now. The check downloads a short list of releases from
+GitHub (the address Noon's releases are published at); it sends nothing about
+you or your projects beyond what any download sends. When there is a new
+version, Noon shows its notes and asks before installing it. Every update is
+signed, and Noon refuses one whose signature doesn't match.
+
+Installing quits Noon and opens the new version. If tasks are running, Noon
+first asks, as on any quit: **Keep Noon Running** leaves them running and
+the update waits until Noon next quits (Check for Updates… offers to install
+it now), and **Stop Tasks and Quit** stops them, keeping their workspaces, so
+Resume continues each conversation in the new version. Your data and repositories stay where they are.
+
+New versions are also posted at [thenoonlight.com](https://thenoonlight.com);
+replacing the app by hand works too. A development build run from Xcode, or a
+test build, never checks for updates.
 
 ## Reporting a problem
 

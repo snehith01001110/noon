@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Sparkle updates. Xcode merges these keys into the generated
+	     Info.plist. The appcast is an asset of the latest release in the
+	     public releases repository; scripts/make-appcast.sh writes and signs
+	     it. Until the user creates Noon's signing key, SUPublicEDKey holds a
+	     placeholder and the updater never starts (AppUpdatePolicy). -->
+	<key>SUFeedURL</key>
+	<string>https://github.com/snehith01001110/noon-releases/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>NOON_SPARKLE_PUBLIC_KEY_PLACEHOLDER</string>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
+	<!-- No SUAutomaticallyUpdate: Sparkle asks before installing, and its
+	     Install and Relaunch quits through Noon's own quit, which asks
+	     before stopping running tasks. -->
+</dict>
+</plist>
