@@ -434,6 +434,18 @@ majors:
   confirmed PASS.
 - **F2, programs named by the repository's own Git settings:** documented,
   not fixed, at the user's choice (Known limits).
+- **CL8, finish an interrupted cleanup: done** (`b02a086`, `ebe8df0`).
+  Workspace Cleanup shows an interrupted cleanup with Finish Interrupted
+  Cleanup… (`session.workspace.cleanup.finish`, confirmed): a folder gone,
+  empty, or holding only Finder's `.DS_Store` and its own `.git` link is
+  forgotten as a completed cleanup; files left in the original folder are
+  re-admitted under the journaled HEAD (missing tracked files restored
+  from Git, never overwriting or following links), so a normal cleanup can
+  run again; anything else is refused, naming what was found. Rust 395 +
+  1, finish suite 6, cleanup commit 9, full 15, deletion boundary 4, Core
+  318, Debug build (rechecked on top of U1); review: one major (a folder
+  left with `.DS_Store` stayed stuck) repaired, confirmed PASS. Visual
+  check pending.
 - **U1, updates: done** (`6c6deeb`, `3bebf89`). Sparkle 2.9.2 (SwiftPM,
   pinned as Pixel Pane), started only in a Release build with the
   production bundle id, no `ATLAS_TEST_DATA_DIR` and a real 32-byte
@@ -451,14 +463,9 @@ majors:
   ad hoc Release copy can't load Sparkle (different team); don't use one
   for hands-on checks.
 
-Before publishing, in this order; each one ticket with its own review,
-then a new candidate:
+Before publishing:
 
-1. **CL8, finish an interrupted cleanup** (the Known limit marked "fix
-   before a wider release"): a confirmed "finish interrupted cleanup"
-   (folder gone → forget and complete; files left → re-admit under the
-   journaled HEAD).
-2. **RC10** from the result, once the user has created Noon's update key
+1. **RC10** from the result, once the user has created Noon's update key
    (Waiting on the user) and its public key replaces the placeholder in
    `Atlas/Info.plist`: `candidate.sh` (a Developer ID build now refuses the
    placeholder; inspect SUPublicEDKey and `codesign -dvv` all five Sparkle
@@ -467,11 +474,11 @@ then a new candidate:
    the release's `appcast.xml`.
 
 Then:
-3. **User acceptance** on the newest notarized ZIP: the first real Claude
+2. **User acceptance** on the newest notarized ZIP: the first real Claude
    Code and Codex tasks and the checklist (below). Installing Noon.app
    beside an old Atlas.app gives two apps with one bundle id: remove
    Atlas.app first.
-4. **Publish (R6)** only on the user's explicit "publish", with RC10 or
+3. **Publish (R6)** only on the user's explicit "publish", with RC10 or
    later (RC9, now in the draft release, lacks F1): make
    `noon-releases` public and publish the draft release `v0.1.0`, then check
    that thenoonlight.com's button downloads a ZIP with the listed checksum.
