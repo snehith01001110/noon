@@ -396,13 +396,13 @@ whether rank rule 5 grows); the opening-view change.
 
 ### AM3 — Classic Xcode targets own the folders they compile
 
-**Status (October 27):** implemented on `claude/am-sprint` (`47a9305`,
+**Status (October 28):** on `main` (from `claude/am-sprint`; `47a9305`,
 repairs `9c60de5`, `dfca926`, `84f0f41`), fresh review CONFIRMED, Linux checks only. Differences from the design below:
 only application and library targets claim folders (test bundles still
 block); a compiled directory reference gives its own folder; an unlocatable
 compiled file withholds the project's folders (`unsupported_construct`).
 Pending on the Mac: Core fixture regeneration, Core `swift test`, Debug
-build, merge, Play update; AM1's before/after numbers once AM1 exists.
+build, Play update; AM1's before/after numbers once AM1 exists.
 
 **Result:** an Xcode target that lists its files through a Sources build
 phase and PBXGroups (classic projects: Atlas itself, kickstarter/ios-oss,
@@ -477,13 +477,13 @@ existing fixture.
 
 ### AM4 — Provider-independent workspace write watcher (runtime and validators)
 
-**Status (October 27):** implemented on `claude/am-sprint` (`1e9225d`,
+**Status (October 28):** on `main` (from `claude/am-sprint`; `1e9225d`,
 `4b19d5e`), fresh review PASS, Linux checks only (inotify). Difference from
 the design below: `watch.rs`'s helpers are shared as `pub(crate)` functions
 (`classify_within` takes the deadline) instead of an `IgnoreClassifier`
 struct. Pending on the Mac: Core `swift test` (the Swift changes are
 uncompiled), Debug build, the app run with a Shell task, FSEvents behavior,
-merge, Play update.
+Play update.
 
 **Result:** while a task's agent runs, every write to an existing regular
 file inside its workspace (by any program: Claude's `sed -i`, Codex's

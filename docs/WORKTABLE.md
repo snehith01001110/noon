@@ -103,12 +103,12 @@ and an independent release review, but it predates most of the work above,
 including runtime changes. A new candidate must be built from current `main`.
 
 **Sprint AM (started October 27 in a Linux cloud session): AM3 and AM4 are
-on branch `claude/am-sprint` (pushed at the user's request, not merged into
-`main`, no PR).** Two agents working on Atlas's own repository showed their
+on `origin/main`, fast-forwarded from `claude/am-sprint` on October 28 at the
+user's request, before the Mac checks below ran.** Two agents working on Atlas's own repository showed their
 tokens parked "outside this view": loose folders aren't overview cards,
 classic Xcode targets owned no folders, and shell, Codex and terminal-only
 edits never moved a token. [AM_SPRINT.md](AM_SPRINT.md) holds the tickets and
-the decisions taken with the user. On the branch:
+the decisions taken with the user. Landed:
 - `7a1d624` the runtime builds on Linux (a `/proc` variant of `merge.rs`'s
   process start time; macOS code unchanged).
 - **AM3** (`47a9305`, repaired in `9c60de5`, `dfca926`, `84f0f41`): classic Xcode application and
@@ -131,14 +131,14 @@ the decisions taken with the user. On the branch:
 ## Next
 
 1. **Sprint AM, agents on the map for any repository:** the user's
-   immediate priority. Next, on the Mac, for branch `claude/am-sprint`:
-   run Core `swift test` (AM4's Swift validator, presentation and test were
+   immediate priority. Next, on the Mac: pull `origin/main` into local
+   `main` (the Mac's `main` may be behind), then run Core `swift test` (AM4's Swift validator, presentation and test were
    never compiled), `scripts/test_architecture_projection.sh`, a private
    Debug build, and the app with the new runtime under `ATLAS_TEST_DATA_DIR`
    (a Shell task's write shows a "Workspace edited a file" row); regenerate
    Core's `atlas.full.json`/`atlas.structure.json` from the `atlas`
-   (atlas-snapshot) oracle dump so AM2 sees `Atlas` under the target; then
-   merge the branch into local `main` and update the Play folder. Then
+   (atlas-snapshot) oracle dump so AM2 sees `Atlas` under the target; fix
+   anything that fails, then update the Play folder. Then
    AM1 (corpus and metric; its baseline must be measured on `76c8a55`,
    before AM3), AM2, AM5, AM6, in that order. Model: Claude Opus 5.5 / high,
    or GPT-6.1 Sol / High in a Codex session.
@@ -156,8 +156,8 @@ iso-code to crates.io, is optional and the user's to run.)
 
 ## Waiting on the user
 
-- **Sprint AM branch:** `claude/am-sprint` needs the Mac checks listed in
-  **Next** before it merges. One AM3 choice to confirm: classic test bundles
+- **Sprint AM on `main`:** AM3/AM4 landed without the Mac checks listed in
+  **Next** (Swift never compiled, no Debug build). One AM3 choice to confirm: classic test bundles
   claim no folders (their folders stay folder groups, so they keep a card
   after AM2); the alternative is to give test components cards of their own.
 
@@ -221,14 +221,14 @@ Not release blockers unless the user says otherwise.
 - **Files without a drawn home (sprint AM closes this):** on an overview
   with at least one system, files in loose folders under the repository
   (and files the repository owns directly) have no card, so their agent
-  parks beside the project (AM2). Classic Xcode targets own their folders on
-  `claude/am-sprint` (AM3). Synchronized-folder *test* targets (components)
+  parks beside the project (AM2). Classic Xcode targets own their folders
+  (AM3). Synchronized-folder *test* targets (components)
   already own their folders on `main`, which leaves those files without a
   card; AM2 should give them a home.
-- **Edits that don't move a token (sprint AM closes this):** on `main`,
-  shell-command, Codex and terminal-fallback edits are seen only when a file
-  first enters the change set (about 3 s). On `claude/am-sprint` (AM4) every
-  write is observed; such tasks still never show Working until AM5. The
+- **Edits that don't move a token (sprint AM closes this):** before AM4,
+  shell-command, Codex and terminal-fallback edits were seen only when a file
+  first enters the change set (about 3 s). Since AM4 every write is
+  observed; such tasks still never show Working until AM5. The
   watcher notices `info/exclude` changes, `git add -f` into an ignored
   folder, or a nested `.git` disappearing only when the task restarts.
 - **Linux-only test flake:** `provider::tests::batch_registration_starts_at_the_inspected_cli_contract`
