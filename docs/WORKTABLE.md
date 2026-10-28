@@ -434,6 +434,22 @@ majors:
   confirmed PASS.
 - **F2, programs named by the repository's own Git settings:** documented,
   not fixed, at the user's choice (Known limits).
+- **U1, updates: done** (`6c6deeb`, `3bebf89`). Sparkle 2.9.2 (SwiftPM,
+  pinned as Pixel Pane), started only in a Release build with the
+  production bundle id, no `ATLAS_TEST_DATA_DIR` and a real 32-byte
+  SUPublicEDKey (a placeholder until the user creates the key); feed
+  `noon-releases/releases/latest/download/appcast.xml`, daily checks, no
+  silent install, Check for Updates… after About; installing goes through
+  Noon's quit confirmation, so running tasks are never stopped silently.
+  `scripts/sign-sparkle.sh` (build phase) signs Sparkle's nested code and
+  refuses a distribution build with the placeholder key;
+  `scripts/make-appcast.sh` signs and verifies the appcast. Core 318,
+  notices, `test_make_appcast.sh` 11/11, Debug and Release builds; review:
+  one major (the placeholder could ship) repaired, confirmed PASS. Not yet
+  run with the real Developer ID identity or a real update (RC10). Every
+  release must raise `CURRENT_PROJECT_VERSION` (Sparkle compares it). An
+  ad hoc Release copy can't load Sparkle (different team); don't use one
+  for hands-on checks.
 
 Before publishing, in this order; each one ticket with its own review,
 then a new candidate:
@@ -442,22 +458,20 @@ then a new candidate:
    before a wider release"): a confirmed "finish interrupted cleanup"
    (folder gone → forget and complete; files left → re-admit under the
    journaled HEAD).
-2. **U1, updates (the user's request).** Noon has no update mechanism, so
-   0.1.0 users would never hear of a fix. Ship Sparkle 2 as Pixel Pane does
-   (`pixel-pane/PixelPane/App/AppUpdater.swift`, `Scripts/release.sh`):
-   EdDSA-signed appcast on `noon-releases`, daily automatic checks, Check
-   for Updates… in the app menu, Debug builds off the feed, never
-   relaunching over running tasks without asking. Needs a Noon EdDSA key in
-   the login keychain (back it up) and the notices updated.
-3. **RC10** from the result: `candidate.sh`, full regression, then
-   notarization (upload on the user's instruction).
+2. **RC10** from the result, once the user has created Noon's update key
+   (Waiting on the user) and its public key replaces the placeholder in
+   `Atlas/Info.plist`: `candidate.sh` (a Developer ID build now refuses the
+   placeholder; inspect SUPublicEDKey and `codesign -dvv` all five Sparkle
+   items, RELEASE_PACKAGING "Updates"), full regression, then notarization
+   (upload on the user's instruction), then `scripts/make-appcast.sh` for
+   the release's `appcast.xml`.
 
 Then:
-4. **User acceptance** on the newest notarized ZIP: the first real Claude
+3. **User acceptance** on the newest notarized ZIP: the first real Claude
    Code and Codex tasks and the checklist (below). Installing Noon.app
    beside an old Atlas.app gives two apps with one bundle id: remove
    Atlas.app first.
-5. **Publish (R6)** only on the user's explicit "publish", with RC10 or
+4. **Publish (R6)** only on the user's explicit "publish", with RC10 or
    later (RC9, now in the draft release, lacks F1): make
    `noon-releases` public and publish the draft release `v0.1.0`, then check
    that thenoonlight.com's button downloads a ZIP with the listed checksum.
@@ -615,6 +629,11 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
   then add a project and run a task.
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
+- **Noon's update key (U1):** run Sparkle's `generate_keys --account
+  dev.thenoonlight.atlas` (in any Noon build's
+  `DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/`), back it up
+  with `-x <file>` kept offline, and give the printed public key to the
+  agent for `Atlas/Info.plist`. Agents can't write the keychain.
 - **Publication** instruction ("publish"; see Next).
 - **GitHub tidy-up (October 27):** deleting stale remote branches was
   blocked by the permission classifier: `atlas`'s `claude/am-sprint`
