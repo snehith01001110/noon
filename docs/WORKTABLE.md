@@ -30,8 +30,7 @@ AM3 and AM4 on `76c8a55`, the last commit pushed, and moved `origin/main`
 to it (`166f989`, branch `claude/am-sprint`). Local `main` already had
 both (October 16) and 78 later commits, RC7 included. The merge keeps
 local code and docs and takes only the cloud's Linux `process_started`
-(`merge.rs`; macOS code unchanged), so RC7 (`2ac639e`) stays the
-candidate. One finding of the cloud's reviews also holds here (a deleted
+(`merge.rs`; macOS code unchanged). One finding of the cloud's reviews also holds here (a deleted
 `.gitignore`, Known limits). `main` still doesn't build on Linux
 (`background.rs` uses `proc_listchildpids`). Rust 394 + 1, fmt, clippy
 (exit 0); fresh review PASS
@@ -176,23 +175,31 @@ checks rerun. Manual acceptance remains pending. Documentation commit
 `1596edf` was pushed to `origin/main` at the user's request; no release was
 published.
 
-**Release candidate 7** (`build/RC7`, October 26; RC6 `8d836ca` is
-superseded): the Release app built ad hoc from `2ac639e` (RC6 plus LF2 and
-the release review's fixes) in a clean checkout (`atlas-rc3`). Full
-backend regression (`scripts/verify.sh`) on `2ac639e`: exit 0, 2371 s,
-every suite passing (Core 314, Terminal 37; the 10-agent load gate:
-keystroke p95 40 ms, snapshot 8 ms, Changes 0.21 s, runtime 17% CPU,
-25 MiB). Artifact checks as RC6's: signature verifies, all three
-executables arm64 with the hardened runtime (`atlas-layout` minimum
-14.0 as before, the app 27.0), entitlements as documented, resources
-exact, bundled help identical to the source; ZIP
-`Atlas-0.1.0-arm64-adhoc-2ac639e.zip`, SHA-256 `dff12285…48afc60f2`
-(`build/RC7/package.txt`), extracts identical; data written by seven older
-runtimes (RC6, RC3, RC2, RC1, R4, A21, pre-SM12) opens with projects,
-tasks, workspaces and output kept and a new task runs; embedded checks
-pass (RC1's task-context exit 1 is the expected invalid input, as in RC6).
-Ad hoc signatures carry no timestamp; the Developer ID build's
-`Timestamp=` on all three executables is checked then.
+**Release candidate 8, notarized** (`build/RC8`, October 27; RC7
+`2ac639e` is superseded): the Release app built from `1c0be96` (RC7's
+code plus the terms, support email and download page, which Help
+carries) in a clean checkout (`atlas-rc3`), signed with Developer ID
+Application: Snehith Nayak (68YAY3V65J). Since `2ac639e` only docs,
+LICENSE and a Linux-only function changed, so RC7's full regression
+stands. Checks (exit 0): signature verifies; all three executables arm64,
+hardened runtime, Developer ID authority, team `68YAY3V65J` and a secure
+`Timestamp=`; entitlements as documented; resources exact; bundled help
+identical to the source; signed ZIP extracts identical; data written by
+eight older runtimes (RC7 back to pre-SM12) opens with everything kept
+and a new task runs; embedded checks pass (RC1's task-context exit 1 is
+the expected invalid input). Notarized (submission `c84d7abf…`,
+Accepted, no issues), stapled, Gatekeeper: "accepted, source=Notarized
+Developer ID", also on the copy extracted from the final ZIP
+`build/RC8/final/Atlas.zip`, SHA-256
+`a588294ba2d0b7674c0cdd4324cb1d169a4d0949eb2b94a2caf665250f90612c`.
+Prepared, not published: the private repository
+`snehith01001110/atlas-releases` (README, LICENSE) with a draft release
+`v0.1.0` holding that ZIP (downloaded back, checksum identical), and the
+new download page in the website checkout
+(`/Users/nayak/Documents/thenoonlight/atlas/`, uncommitted; that checkout
+also holds the user's own uncommitted `universe/` edits, which stay
+untouched). Logs: `build/RC8/` (`inspect.txt`, `package.txt`,
+`upgrade-probe.log`, `embedded.txt`, `notarize.txt`, `notary-log.json`).
 
 **LF2, Workspace Cleanup with Git LFS (October 21; `9879ca8`):** a
 workspace in a Git LFS repository could never be freed (any filter
@@ -406,29 +413,26 @@ app's own freeze detector (PF2) replaces it: a long stall leaves a line in
 `Logs/runtime.log` and, from Play, a sample. Don't call the hang fixed
 without that evidence.
 
-1. **Developer ID build of RC7's source (`2ac639e`)** by the user, or with
-   their explicit permission for the agent: the Release command in
-   [packaging](RELEASE_PACKAGING.md) with the Developer ID identity
-   (`Developer ID Application: Snehith Nayak (68YAY3V65J)`), from a clean
-   checkout of `2ac639e` (`atlas-rc3` is one). Then repeat RC7's checks on
-   the signed app: the inspection and ZIP comparison (as in
-   `build/RC7/candidate.sh`, which builds ad hoc), with `Timestamp=` on
-   all three executables, and `build/RC7/embedded-checks.sh` with the
-   signed ZIP extracted to `build/RC7/extract`.
-2. **Notarization:** needs the user's explicit instruction and the name of
-   their `notarytool` Keychain profile. Never ask for passwords.
-3. **User acceptance** on that exact artifact (see below).
-4. **Publish (R6)** only on an explicit instruction from the user.
+1. **User acceptance** on RC8's notarized ZIP (`build/RC8/final/Atlas.zip`):
+   the first real Claude Code and Codex tasks and the checklist (below).
+2. **Publish (R6)** only on the user's explicit "publish": make
+   `atlas-releases` public, publish the draft release `v0.1.0`, then commit
+   and push only the website's `atlas/` folder (thenoonlight `main`), and
+   check that thenoonlight.com/atlas's button downloads a ZIP with the
+   listed checksum. The notary profile is `atlas-notary` (in the user's
+   Keychain); never ask for passwords.
 
 The October 18 release gaps and the performance pass are closed. `main`
 has moved past RC6 with product code: LF2 (`9879ca8`) and the October 22
 release review fixes, so **release candidate 7** (`2ac639e`, built and
-passing) supersedes RC6.
+passing) supersedes RC6, and **RC8** (`1c0be96`, notarized) supersedes
+RC7.
 Independent work while waiting: the follow-ups (LF3, merging LFS changes;
 the interrupted-cleanup recovery and the map's structure-tier promotion
 under Known limits). (IS4, publishing iso-code to crates.io, is optional
 and the user's to run.) A fix after RC7's commit means a new candidate and
-a rerun of its checks.
+a rerun of its checks (`build/RC8/candidate.sh`, then
+`notarize.sh`).
 
 ## Performance pass (the user's goal, October 20: 10 agents smooth, before release)
 
@@ -546,10 +550,6 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 
 ## Waiting on the user
 
-- **Push `main` to GitHub** (needs your instruction). `origin/main` was 78
-  commits behind, so the October 27 cloud session redid finished work.
-  After the merge, a push is a plain fast-forward; cloud sessions then
-  start from current code.
 - **The first real task with each provider.** No authenticated Claude Code
   or Codex task has ever run through Atlas; all provider evidence is from
   fixtures and a stand-in model. Run one of each in a disposable repository
@@ -565,23 +565,10 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
   then add a project and run a task.
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
-- **Developer ID build** (or permission for the agent to run it), and the
-  **notarization profile name** with an instruction to notarize.
-- **Publication** instruction.
+- **Publication** instruction ("publish"; see Next).
 - **ISO repository:** merge `owned-worktrees-0.2.0` into ISO's `main` (merge
   commit or fast-forward, not squash) so the commit Atlas pins stays
   reachable if the branch is ever deleted.
-- **Support contact:** Atlas Help says to report problems to whoever gave you
-  Atlas. A public address is needed before a wider release, and the install
-  page (`RELEASE_USER_GUIDE.md`) still has its download link, checksum and
-  contact placeholders to fill at publication.
-- **Terms for Atlas itself (release review, October 22):** there is no
-  LICENSE file and no warranty disclaimer anywhere. A binary download needs
-  no license file (About's copyright covers Atlas's own work; third-party
-  code is noticed), but a two-sentence "provided as is, without warranty"
-  line in Help and on the install page is recommended, and the GitHub
-  repository needs a LICENSE or an explicit "all rights reserved" line if
-  it is or becomes public. The user's decision.
 - **Two tigermonkey workspaces hold real work** (`2d8221f5`: an unmerged
   commit; `2ea34982`: uncommitted edits). They stay until the user decides.
 - **Interrupted RG5 task:** Atlas workspace `ce8dcbb0` (`rg5-filter-note`)
