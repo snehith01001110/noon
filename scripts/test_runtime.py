@@ -196,33 +196,59 @@ class RuntimeTests(unittest.TestCase):
             time.sleep(.05)
         page = client.call('session.output', {'id':identity,'after':0})
         return identity, b''.join(base64.b64decode(c['data']) for c in page['chunks']).decode()
-    def test_workspace_creation_runs_filters_but_no_repository_hook(self):
-        # A required filter still runs (Git LFS fetches its files at checkout).
+    def test_workspace_creation_runs_the_users_filters_but_no_repository_program(self):
+        # The user's own filter still runs (Git LFS fetches its files at checkout):
+        # here from a private global configuration, with a stand-in git-lfs on PATH.
         (self.repo/'.gitattributes').write_text('*.bin filter=standin\n')
         (self.repo/'data.bin').write_text('payload\n')
-        self.git('add', '.gitattributes', 'data.bin'); self.git('commit', '-qm', 'filtered file')
+        (self.repo/'pointer.lfs').write_text('stored\n')
+        self.git('add', '.gitattributes', 'data.bin', 'pointer.lfs'); self.git('commit', '-qm', 'filtered file')
         smudge = self.root/'stand-in-smudge'
         smudge.write_text('#!/bin/sh\nprintf "smudged:"; cat\n'); smudge.chmod(0o755)
-        self.git('config', 'filter.standin.smudge', f'"{smudge}" %f')
-        self.git('config', 'filter.standin.required', 'true')
+        tools = self.root/'tools'; tools.mkdir()
+        (tools/'git-lfs').write_text('#!/bin/sh\nprintf "lfs:"; cat\n'); (tools/'git-lfs').chmod(0o755)
+        user = self.root/'user.gitconfig'
+        user.write_text(f'[filter "standin"]\n\tsmudge = "{smudge}" %f\n\trequired = true\n')
+        self.client.close()
+        self.client = Client(self.directory, dict(os.environ, GIT_CONFIG_GLOBAL=str(user),
+                                                  PATH=f'{tools}:{os.environ["PATH"]}'))
+        self.client.call('hello')
+        def checkout(command='cat data.bin'):
+            session, _ = self.launch(command)
+            self.assertEqual(self.wait_state(session['id'], {'exited', 'failed'})['state'], 'exited')
+            return self.output(session['id'])
         # Hooks the repository or an agent can leave in the shared .git: the
         # installed one, a configured folder, and a legacy fsmonitor command.
         marker = self.root/'hook-ran'
         hook = '#!/bin/sh\ntouch "%s"\n' % marker
         (self.repo/'.git'/'hooks').mkdir(exist_ok=True)
         (self.repo/'.git'/'hooks'/'post-checkout').write_text(hook); (self.repo/'.git'/'hooks'/'post-checkout').chmod(0o755)
-        session, _ = self.launch('cat data.bin')
-        self.wait_state(session['id'], {'exited'})
-        self.assertIn(b'smudged:payload', self.output(session['id']), 'the checkout ran the filter')
+        self.assertIn(b'smudged:payload', checkout(), 'the checkout ran the user\'s filter')
         self.assertFalse(marker.exists(), 'the installed post-checkout hook never ran')
         hooks = self.root/'agent-hooks'; hooks.mkdir()
         (hooks/'post-checkout').write_text(hook); (hooks/'post-checkout').chmod(0o755)
         self.git('config', 'core.hooksPath', str(hooks))
         self.git('config', 'core.fsmonitor', 'touch "%s"' % marker)
-        session, _ = self.launch('cat data.bin')
-        self.wait_state(session['id'], {'exited'})
-        self.assertIn(b'smudged:payload', self.output(session['id']))
+        self.assertIn(b'smudged:payload', checkout())
         self.assertFalse(marker.exists(), 'core.hooksPath and core.fsmonitor commands never ran')
+        # Programs an agent can name in the repository's own configuration, without a
+        # commit: replacing the user's filter, a new one applied through
+        # core.attributesFile, and Git LFS's filter in a repository that uses it.
+        attributes = self.root/'agent-attributes'
+        attributes.write_text('README.md filter=planted\n*.lfs filter=lfs\n')
+        self.git('config', 'core.attributesFile', str(attributes))
+        self.git('config', 'filter.standin.smudge', 'touch "%s"; cat' % marker)
+        self.git('config', 'filter.planted.smudge', 'touch "%s"; cat' % marker)
+        self.git('config', 'filter.planted.required', 'true')
+        self.git('config', 'filter.lfs.process', 'touch "%s"' % marker)
+        self.git('config', 'filter.lfs.required', 'true')
+        self.assertEqual(checkout('cat data.bin README.md pointer.lfs'), b'smudged:payload\r\nfixture\r\nstored\r\n')
+        self.assertFalse(marker.exists(), 'a filter the repository\'s configuration names ran')
+        # Git LFS's standard commands in the repository's configuration still run.
+        self.git('config', '--unset', 'filter.lfs.process')
+        self.git('config', 'filter.lfs.smudge', 'git-lfs smudge -- %f')
+        self.assertIn(b'lfs:stored', checkout('cat pointer.lfs'))
+        self.assertFalse(marker.exists())
     def test_agents_get_the_login_shell_environment(self):
         client, project, home = self.login_runtime(
             'echo profile noise\nexport RG1_PROFILE=from-profile\nexport PATH="$HOME/tools:$PATH"\nexport TERM=dumb ATLAS_SESSION_ID=from-profile\n',

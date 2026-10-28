@@ -41,9 +41,13 @@ Atlas.app (SwiftUI)
   TCP port and no shared daemon. Its subcommands are `serve` (the control
   loop), `supervise`, `workspace-create`, `analyze`, `merge-output`,
   `claude-event` and `codex-event`. `workspace-create` checks a task's
-  worktree out with the runtime's environment and the repository's filters,
-  its hooks and fsmonitor disabled (`workspace::clean_git`); only the merge
-  runs the user's hooks.
+  worktree out with the runtime's environment, its hooks and fsmonitor
+  disabled, and every program the repository's local or worktree
+  configuration names (filters, Git LFS transfer agents and extensions,
+  credential helpers, `core.askPass`, `core.sshCommand`) reset to the user's
+  system and global values, Git LFS's standard commands kept
+  (`workspace::clean_git_for_creation`); only the merge runs the user's
+  hooks.
 - **atlas-layout** (`Helpers/AtlasLayout/`) runs pinned elkjs in
   JavaScriptCore in its own process, with `allow-jit` on the helper only. The
   client owns its PID, restarts it, recycles it above 768 MiB and stops it

@@ -1027,7 +1027,7 @@ impl Server {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .process_group(0);
-        workspace::clean_git(&mut command);
+        workspace::clean_git_for_creation(&mut command, identity.root())?;
         let mut child = command.spawn()?;
         let mut input = child.stdin.take().unwrap();
         let result = writeln!(

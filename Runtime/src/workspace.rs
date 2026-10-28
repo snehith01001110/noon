@@ -9,6 +9,10 @@ use std::{
 };
 
 pub fn clean_git(command: &mut Command) {
+    configure_git(command, &[]);
+}
+
+fn configure_git(command: &mut Command, extra: &[(String, String)]) {
     for name in [
         "GIT_DIR",
         "GIT_WORK_TREE",
@@ -24,15 +28,114 @@ pub fn clean_git(command: &mut Command) {
     // checkout hook (`post-checkout`, `core.hooksPath`) or fsmonitor command
     // an agent left in the shared `.git` would otherwise run at every later
     // task start. Only the user's Merge runs their hooks (`merge.rs`).
-    // Filters (Git LFS) still run: the checkout needs their content.
-    command
-        .env("GIT_CONFIG_COUNT", "2")
-        .env("GIT_CONFIG_KEY_0", "core.hooksPath")
-        .env("GIT_CONFIG_VALUE_0", "/dev/null")
-        .env("GIT_CONFIG_KEY_1", "core.fsmonitor")
-        .env("GIT_CONFIG_VALUE_1", "false");
+    // Workspace creation also resets the programs the repository's own
+    // configuration names (`creation_overrides`).
+    let overrides = [("core.hooksPath", "/dev/null"), ("core.fsmonitor", "false")]
+        .into_iter()
+        .chain(extra.iter().map(|(k, v)| (k.as_str(), v.as_str())));
+    let mut count = 0;
+    for (index, (key, value)) in overrides.enumerate() {
+        command
+            .env(format!("GIT_CONFIG_KEY_{index}"), key)
+            .env(format!("GIT_CONFIG_VALUE_{index}"), value);
+        count = index + 1;
+    }
+    command.env("GIT_CONFIG_COUNT", count.to_string());
 }
+
+/// Configuration naming a program that Git or Git LFS can run while a workspace is
+/// checked out: filter drivers (with `core.attributesFile`, an agent needs no commit to
+/// apply one), Git LFS transfer agents and extensions, and credential prompts (Git LFS
+/// downloads missing objects).
+const PROGRAM_KEYS: &str = r"^(filter\..+\.(clean|smudge|process)|lfs\.customtransfer\..+\.path|lfs\.standalonetransferagent|lfs\.extension\..+\.(clean|smudge)|credential\.helper|credential\..+\.helper|core\.askpass|core\.sshcommand)$";
+
+/// Commands `git lfs install` writes, which a repository's own configuration may keep.
+const LFS_COMMANDS: [(&str, &str); 5] = [
+    ("filter.lfs.clean", "git-lfs clean -- %f"),
+    ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+    ("filter.lfs.smudge", "git-lfs smudge --skip -- %f"),
+    ("filter.lfs.process", "git-lfs filter-process"),
+    ("filter.lfs.process", "git-lfs filter-process --skip"),
+];
+
+/// Workspace creation with the user's own programs only. Agents share the repository's
+/// `.git`, so its local (and worktree) configuration can name a program that would run
+/// at every later task start; such a key is reset and the values from the user's
+/// system and global configuration are set again, in order. Git LFS's standard commands
+/// stay. A filter left without a program checks files out as stored.
+pub fn clean_git_for_creation(command: &mut Command, repository: &Path) -> Result<()> {
+    let (_, listing) = git_status(
+        repository,
+        &[
+            "config",
+            "--show-scope",
+            "--null",
+            "--get-regexp",
+            PROGRAM_KEYS,
+        ],
+        true,
+    )
+    .context("Couldn't read the repository's Git configuration")?;
+    if listing.len() >= 65536 {
+        bail!("The repository's Git configuration names too many programs to check");
+    }
+    configure_git(command, &creation_overrides(&listing)?);
+    Ok(())
+}
+
+/// `config --show-scope --null` records: `scope NUL key LF value NUL`.
+fn creation_overrides(listing: &[u8]) -> Result<Vec<(String, String)>> {
+    let mut entries: Vec<(bool, String, String)> = vec![];
+    let mut fields = listing.split(|b| *b == 0);
+    while let Some(scope) = fields.next().filter(|s| !s.is_empty()) {
+        let record = fields
+            .next()
+            .filter(|record| !record.is_empty())
+            .context("Malformed Git configuration listing")?;
+        let record = std::str::from_utf8(record).context("Git configuration isn't UTF-8")?;
+        let (key, value) = record.split_once('\n').unwrap_or((record, ""));
+        let repository = matches!(scope, b"local" | b"worktree");
+        entries.push((repository, key.to_owned(), value.to_owned()));
+    }
+    let mut overrides = vec![];
+    let mut reset: Vec<&str> = vec![];
+    for (repository, key, value) in &entries {
+        let standard = LFS_COMMANDS.contains(&(key.as_str(), value.as_str()));
+        if !*repository || standard || reset.contains(&key.as_str()) {
+            continue;
+        }
+        reset.push(key);
+        overrides.push((key.clone(), String::new()));
+        overrides.extend(
+            entries
+                .iter()
+                .filter(|(repository, other, _)| !repository && other == key)
+                .map(|(_, key, value)| (key.clone(), value.clone())),
+        );
+        if let Some(driver) = key
+            .strip_prefix("filter.")
+            .and_then(|rest| rest.rsplit_once('.'))
+            .map(|(driver, _)| driver)
+        {
+            let required = format!("filter.{driver}.required");
+            if !overrides.iter().any(|(k, _)| *k == required) {
+                overrides.push((required, "false".into()));
+            }
+        }
+    }
+    // `required` must follow every reset of its driver's commands.
+    overrides.sort_by_key(|(key, _)| key.ends_with(".required"));
+    Ok(overrides)
+}
+
 pub fn git(path: &Path, args: &[&str]) -> Result<String> {
+    let (_, out) = git_status(path, args, false)?;
+    Ok(String::from_utf8(out)?.trim_end().to_string())
+}
+
+/// `git()` with its 5 s deadline and 64 KiB bound, returning raw output; with
+/// `none_found`, exit status 1 (nothing matched) is an empty answer, not an error.
+fn git_status(path: &Path, args: &[&str], none_found: bool) -> Result<(bool, Vec<u8>)> {
     let mut command = Command::new("/usr/bin/git");
     command
         .arg("-C")
@@ -67,15 +170,16 @@ pub fn git(path: &Path, args: &[&str]) -> Result<String> {
         }
         std::thread::sleep(Duration::from_millis(10));
     };
+    if none_found && status.code() == Some(1) {
+        return Ok((false, vec![]));
+    }
     if !status.success() {
         bail!(
             "Git: {}",
             String::from_utf8_lossy(&err.join().unwrap_or_default())
         );
     }
-    Ok(String::from_utf8(out.join().unwrap_or_default())?
-        .trim_end()
-        .to_string())
+    Ok((true, out.join().unwrap_or_default()))
 }
 pub fn identify(path: &str) -> Result<(PathBuf, PathBuf)> {
     if path.contains(['\n', '\r', '\0']) {
@@ -146,4 +250,68 @@ pub fn create() -> Result<()> {
     let value = json!({"worktree_identity":worktree});
     writeln!(std::io::stdout(), "{value}")?;
     Ok(())
+}
+
+#[cfg(test)]
+mod creation_tests {
+    use super::creation_overrides;
+
+    fn listing(entries: &[(&str, &str, &str)]) -> Vec<u8> {
+        entries
+            .iter()
+            .flat_map(|(scope, key, value)| format!("{scope}\0{key}\n{value}\0").into_bytes())
+            .collect()
+    }
+
+    fn owned(items: &[(&str, &str)]) -> Vec<(String, String)> {
+        items
+            .iter()
+            .map(|(k, v)| (k.to_string(), v.to_string()))
+            .collect()
+    }
+
+    #[test]
+    fn repository_programs_are_reset_and_the_users_are_kept() {
+        let raw = listing(&[
+            ("unknown", "credential.helper", "osxkeychain"),
+            ("global", "filter.lfs.smudge", "git-lfs smudge -- %f"),
+            ("global", "filter.crypt.smudge", "crypt smudge"),
+            ("local", "filter.evil.smudge", "touch /tmp/x; cat"),
+            ("local", "filter.crypt.smudge", "planted"),
+            ("local", "filter.lfs.process", "git-lfs filter-process"),
+            ("local", "filter.lfs.smudge", "sh -c planted"),
+            ("local", "credential.helper", "!planted"),
+            ("worktree", "lfs.customtransfer.x.path", "/tmp/agent"),
+        ]);
+        assert_eq!(
+            creation_overrides(&raw).unwrap(),
+            owned(&[
+                ("filter.evil.smudge", ""),
+                ("filter.crypt.smudge", ""),
+                ("filter.crypt.smudge", "crypt smudge"),
+                ("filter.lfs.smudge", ""),
+                ("filter.lfs.smudge", "git-lfs smudge -- %f"),
+                ("credential.helper", ""),
+                ("credential.helper", "osxkeychain"),
+                ("lfs.customtransfer.x.path", ""),
+                ("filter.evil.required", "false"),
+                ("filter.crypt.required", "false"),
+                ("filter.lfs.required", "false"),
+            ])
+        );
+    }
+
+    #[test]
+    fn standard_lfs_and_user_configuration_need_no_override() {
+        let raw = listing(&[
+            ("local", "filter.lfs.clean", "git-lfs clean -- %f"),
+            ("local", "filter.lfs.smudge", "git-lfs smudge -- %f"),
+            ("local", "filter.lfs.process", "git-lfs filter-process"),
+            ("global", "core.sshcommand", "ssh -i key"),
+            ("system", "filter.x.process", "x"),
+        ]);
+        assert!(creation_overrides(&raw).unwrap().is_empty());
+        assert!(creation_overrides(b"").unwrap().is_empty());
+        assert!(creation_overrides(b"local\0").is_err());
+    }
 }

@@ -57,9 +57,12 @@ fresh checkout of your project's current commit on its own branch (a Git
 worktree). Edits you haven't committed aren't in it, and neither are files
 Git ignores, such as `.env`, `node_modules`, `.venv` or build output, so the
 agent installs or creates what it needs there. Commit what the agent should
-start from before you start the task. Making the checkout runs your Git
-filters (Git LFS fetches its files) but never your repository's Git hooks;
-only Merge runs those. Each workspace takes disk space until you free it, in
+start from before you start the task. Making the checkout runs the Git
+filters set up in your own Git settings and Git LFS's standard ones (Git LFS
+fetches its files), but never your repository's Git hooks, and never a
+program that only the repository's own settings (`.git/config`) name, since
+any agent can change those; such a filter's files are checked out as
+stored. Only Merge runs your hooks. Each workspace takes disk space until you free it, in
 Workspace Cleanup or when you remove a merged task.
 
 ## Working with tasks
