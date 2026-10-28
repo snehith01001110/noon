@@ -14,6 +14,18 @@ if [[ ! -d "$framework" ]]; then
   exit 1
 fi
 identity="${EXPANDED_CODE_SIGN_IDENTITY:--}"
+# A build signed for distribution must carry Noon's real update key: with the
+# placeholder the updater never starts, so its users would never be offered
+# an update. Debug and ad hoc builds keep the placeholder.
+if [[ "$identity" != "-" ]]; then
+  plist="${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+  key="$(/usr/libexec/PlistBuddy -c 'Print :SUPublicEDKey' "$plist" 2>/dev/null || true)"
+  bytes="$(printf '%s' "$key" | /usr/bin/base64 -D 2>/dev/null | /usr/bin/wc -c | tr -d ' ')"
+  if [[ "$bytes" != "32" ]]; then
+    echo "error: SUPublicEDKey in $plist isn't a 32-byte Ed25519 public key; create Noon's update key (docs/RELEASE_PACKAGING.md, Updates) before signing for distribution" >&2
+    exit 1
+  fi
+fi
 flags=(--force --options runtime --sign "$identity")
 # Notarization needs a secure timestamp on every nested executable; an ad hoc
 # signature can't carry one.
