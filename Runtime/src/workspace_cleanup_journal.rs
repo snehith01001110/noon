@@ -123,6 +123,12 @@ enum Phase {
     Uncertain {
         reason: String,
     },
+    /// CL8: an interrupted deletion is being undone: tracked files of the
+    /// cleaned HEAD that are missing are written back, then this record is
+    /// dropped. Finishing again completes it.
+    Readmitting {
+        reason: String,
+    },
 }
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Recorded {
@@ -512,14 +518,17 @@ fn open(
     deadline: Instant,
     writable: bool,
 ) -> Result<Connection> {
-    open_mode(data, files, deadline, writable, false)
+    open_mode(data, files, deadline, writable, false, false)
 }
+/// `updating` allows changing a metadata value; `deleting` (CL8 only)
+/// also allows deleting a metadata row.
 fn open_mode(
     data: &Path,
     files: &DatabaseFiles,
     deadline: Instant,
     writable: bool,
     updating: bool,
+    deleting: bool,
 ) -> Result<Connection> {
     live(deadline)?;
     files.validate_cleanup_files(data)?;
@@ -547,16 +556,23 @@ fn open_mode(
         conn.pragma_update(None, "synchronous", "FULL")?;
     }
     conn.authorizer(Some(move |c: AuthContext<'_>| {
-        if updating
-            && c.accessor.is_none()
+        if c.accessor.is_none()
             && c.database_name == Some("main")
-            && matches!(
-                c.action,
-                AuthAction::Update {
-                    table_name: "metadata",
-                    column_name: "value"
-                }
-            )
+            && (updating
+                && matches!(
+                    c.action,
+                    AuthAction::Update {
+                        table_name: "metadata",
+                        column_name: "value"
+                    }
+                )
+                || deleting
+                    && matches!(
+                        c.action,
+                        AuthAction::Delete {
+                            table_name: "metadata"
+                        }
+                    ))
         {
             Authorization::Allow
         } else {
@@ -716,7 +732,46 @@ fn completed(
     raw: &str,
     permit_requested: bool,
 ) -> Result<Recorded> {
-    let original: Journal = serde_json::from_str(raw)
+    let (original, _) = original_journal(conn, files, expected, repository, raw, false)?;
+    if original.request != *request {
+        bail!("Conflicting cleanup journal; original bytes retained");
+    }
+    match original.phase {
+        Phase::Requested if permit_requested => Ok(Recorded::Requested),
+        Phase::Forgetting { .. } if permit_requested => Ok(Recorded::Forgetting),
+        Phase::Completed { outcome } => Ok(Recorded::AlreadyCompleted(outcome)),
+        _ => bail!("Unresolved cleanup intent requires separate recovery; no retry performed"),
+    }
+}
+
+/// A session changed since its cleanup was recorded only by being removed
+/// from the task list or acknowledged (CL8): its archived and attention flags.
+fn presentation_only(recorded: &str, current: &str) -> Result<bool> {
+    let strip = |raw: &str| -> Result<serde_json::Value> {
+        let mut value: serde_json::Value = serde_json::from_str(raw)?;
+        let fields = value
+            .as_object_mut()
+            .context("Session record is not an object")?;
+        fields.remove("archived");
+        fields.remove("attention");
+        Ok(value)
+    };
+    Ok(strip(recorded)? == strip(current)?)
+}
+
+/// The stored journal, checked against the historical session, repository
+/// and owner without recapturing today's paths. With `rebase` (CL8), a
+/// session since archived or acknowledged is accepted: the journal returned
+/// carries its current bytes, and the flag says so.
+fn original_journal(
+    conn: &Connection,
+    files: &DatabaseFiles,
+    expected: &Session,
+    repository: &Repository,
+    raw: &str,
+    rebase: bool,
+) -> Result<(Journal, bool)> {
+    let mut original: Journal = serde_json::from_str(raw)
         .context("Corrupt or unsupported cleanup journal; existing bytes retained")?;
     original.repository.validate_metadata()?;
     original.owner.validate_metadata()?;
@@ -739,8 +794,9 @@ fn completed(
         }
     }
     let stored_session: Session = serde_json::from_str(&original.raw_session)?;
+    let request = &original.request;
     if original.version != 1
-        || original.request != *request
+        || request.session_id != expected.id
         || !equal(&original.repository, repository)?
         || stored_session.id != expected.id
         || stored_session.project_id != expected.project_id
@@ -765,16 +821,16 @@ fn completed(
     {
         bail!("Conflicting cleanup journal; original bytes retained");
     }
-    if raw_session(conn, expected)? != original.raw_session {
-        bail!("Original raw session bytes changed; cleanup history retained");
+    let current = raw_session(conn, expected)?;
+    let rebased = current != original.raw_session;
+    if rebased {
+        if !(rebase && presentation_only(&original.raw_session, &current)?) {
+            bail!("Original raw session bytes changed; cleanup history retained");
+        }
+        original.raw_session = current;
     }
     bindings(conn, expected, repository, &original.worktree)?;
-    match original.phase {
-        Phase::Requested if permit_requested => Ok(Recorded::Requested),
-        Phase::Forgetting { .. } if permit_requested => Ok(Recorded::Forgetting),
-        Phase::Completed { outcome } => Ok(Recorded::AlreadyCompleted(outcome)),
-        _ => bail!("Unresolved cleanup intent requires separate recovery; no retry performed"),
-    }
+    Ok((original, rebased))
 }
 
 /// Record a new immutable Requested intent. Caller supplies runtime-original
@@ -1035,7 +1091,7 @@ pub fn commit(
                         repository.validate_lock()
                     },
                 )?;
-                let conn = open_mode(data, &files, deadline, true, true)?;
+                let conn = open_mode(data, &files, deadline, true, true, false)?;
                 return forget_and_complete(
                     &conn,
                     &files,
@@ -1106,7 +1162,7 @@ pub fn commit(
             |_| Ok(()),
         )?;
     }
-    let conn = open_mode(data, &files, record_deadline, true, true)?;
+    let conn = open_mode(data, &files, record_deadline, true, true, false)?;
     let raw = text(&conn, &key)?.context("Original cleanup intent missing")?;
     let mut journal: Journal = serde_json::from_str(&raw)?;
     if !matches!(
@@ -1242,7 +1298,7 @@ pub fn commit(
         // Files removed under the ISO scope; its entry is unchanged until here.
         // Forgetting gets its own time and connection.
         let deadline = Instant::now() + Duration::from_secs(60);
-        let conn = open_mode(data, &files, deadline, true, true)?;
+        let conn = open_mode(data, &files, deadline, true, true, false)?;
         return forget_and_complete(
             &conn,
             &files,
@@ -1255,6 +1311,425 @@ pub fn commit(
         );
     }
     Ok(result)
+}
+
+/// Largest tracked file CL8 puts back, and the output of one `cat-file` batch.
+const RESTORE_FILE_LIMIT: u64 = 256 * 1024 * 1024;
+const RESTORE_BATCH_BYTES: u64 = 32 * 1024 * 1024;
+
+/// What finishing an interrupted cleanup does with what it found.
+enum Finish {
+    /// The workspace folder is gone (or the deletion left it empty).
+    Forget { empty_folder: bool },
+    /// Files are left in the original folder: put the workspace back.
+    Readmit,
+}
+
+/// CL8: the user's confirmed "Finish Interrupted Cleanup" for a cleanup that
+/// stopped while deleting (Deleting or Uncertain) or whose finish stopped
+/// (Readmitting, Forgetting). It deletes no file:
+/// - the workspace folder is gone, or the deletion left it empty: the folder
+///   (if empty) goes, then its Git registration, ISO entry and merged branch,
+///   as after a completed cleanup;
+/// - files are left in the original folder, with its original Git link: the
+///   tracked files of the cleaned HEAD that are missing are written back
+///   (never over an existing path) and this cleanup's record is dropped, so the
+///   workspace is an ordinary kept one; a new cleanup rechecks everything;
+/// - any other folder at that path, or a moved branch: refused, nothing changed.
+///
+/// The decision is journaled (Readmitting, Forgetting) before any effect and
+/// each step skips work already done, so an interrupted finish is completed
+/// by finishing again. A session archived or acknowledged since is accepted.
+pub fn finish_interrupted(
+    expected: Session,
+    repository: Repository,
+    data: &Path,
+    files: DatabaseFiles,
+) -> Result<serde_json::Value> {
+    use serde_json::json;
+    let key = format!("workspace_cleanup:{}", expected.id);
+    let mut deadline = Instant::now() + Duration::from_secs(60);
+    let read = open(data, &files, deadline, false)?;
+    let stored = text(&read, &key)?.context("This task has no interrupted cleanup to finish")?;
+    let (journal, rebased) =
+        original_journal(&read, &files, &expected, &repository, &stored, true)?;
+    drop(read);
+    let reason = match &journal.phase {
+        Phase::Completed { outcome } => {
+            return Ok(
+                json!({"version":1,"session_id":expected.id,"kind":"completed","outcome":outcome,"mutation_performed":false}),
+            );
+        }
+        Phase::Requested => bail!(
+            "This cleanup stopped before deleting anything, so there is nothing to finish; retry it in Workspace Cleanup"
+        ),
+        Phase::Forgetting { .. } => None,
+        Phase::Deleting { .. } => Some("Cleanup was interrupted while deleting files".to_owned()),
+        Phase::Uncertain { reason } | Phase::Readmitting { reason } => Some(reason.clone()),
+    };
+    // Creates the lock if a later cleanup removed it with Noon's folder, as
+    // an explicit retry of Forgetting does.
+    let common = StateLock::acquire_existing_checked(
+        &repository.common().join("atlas-operation.lock"),
+        2000,
+        || {
+            live(deadline).map_err(lock_error)?;
+            repository.validate_lock()
+        },
+    )?;
+    common.validate_held()?;
+    let conn = open_mode(data, &files, deadline, true, true, true)?;
+    let Some(reason) = reason else {
+        // Bookkeeping only; its own retry path, after recording a session
+        // archived since.
+        if rebased {
+            transition(
+                &conn,
+                &files,
+                &expected,
+                &journal,
+                &key,
+                &stored,
+                journal.phase.clone(),
+                deadline,
+                || common.validate_held().map_err(anyhow::Error::from),
+            )?;
+        }
+        return forget_and_complete(
+            &conn,
+            &files,
+            data,
+            &expected,
+            &repository,
+            &key,
+            &common,
+            deadline,
+        );
+    };
+    let workspace = journal.owner.intent.path.clone();
+    let original_root = journal.directories[0].clone();
+    let pointer = journal.administrative[0].clone();
+    let changed_folder = || {
+        anyhow::anyhow!(
+            "The folder at {} isn't the one Noon was cleaning up, so Noon changed nothing. Move it elsewhere, then finish the cleanup again.",
+            workspace.display()
+        )
+    };
+    let finish = match fs::symlink_metadata(&workspace) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Finish::Forget {
+            empty_folder: false,
+        },
+        Err(error) => return Err(error.into()),
+        Ok(meta)
+            if meta.is_dir()
+                && meta.dev() == original_root.device
+                && meta.ino() == original_root.inode =>
+        {
+            if fs::read_dir(&workspace)?.next().is_none() {
+                Finish::Forget { empty_folder: true }
+            } else if fs::symlink_metadata(workspace.join(".git")).is_err() {
+                // The link is deleted last: files beside it now were added later.
+                bail!(
+                    "Files were added to {} after cleanup removed its Git link, so Noon changed nothing. Move them out, then finish the cleanup again.",
+                    workspace.display()
+                );
+            } else {
+                Finish::Readmit
+            }
+        }
+        Ok(_) => return Err(changed_folder()),
+    };
+    let owner = journal.owner.clone();
+    let entry = journal.entry.clone();
+    if let Finish::Forget { empty_folder } = finish {
+        let full_trace = journal.request.version >= 2;
+        with_owned_locked_checked(
+            &owner,
+            &entry,
+            || {
+                live(deadline).map_err(lock_error)?;
+                files.validate_connection(&conn).map_err(lock_error)?;
+                common.validate_held()?;
+                repository.validate_lock()
+            },
+            |pinned| {
+                let operation = || -> Result<()> {
+                    if empty_folder {
+                        // Only an empty folder, the original one, goes.
+                        original_root.validate().map_err(|_| changed_folder())?;
+                        common.validate_held()?;
+                        pinned()?;
+                        fs::remove_dir(&workspace).map_err(|_| changed_folder())?;
+                        fs::File::open(workspace.parent().context("Workspace parent missing")?)?
+                            .sync_all()?;
+                    }
+                    let next = if full_trace {
+                        Phase::Forgetting {
+                            removed_file_bytes: 0,
+                        }
+                    } else {
+                        Phase::Completed {
+                            outcome: CompletedOutcome::Removed,
+                        }
+                    };
+                    transition(
+                        &conn,
+                        &files,
+                        &expected,
+                        &journal,
+                        &key,
+                        &stored,
+                        next,
+                        deadline,
+                        || {
+                            match fs::symlink_metadata(&workspace) {
+                                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                                _ => {
+                                    bail!("The workspace folder exists again; nothing was changed")
+                                }
+                            }
+                            common.validate_held()?;
+                            pinned()?;
+                            owner.intent.validate()?;
+                            files.validate_cleanup_files(data)?;
+                            Ok(())
+                        },
+                    )?;
+                    Ok(())
+                };
+                operation().map_err(lock_error)
+            },
+        )?;
+        diag!(
+            "Interrupted cleanup of task {} finished: its workspace folder was gone",
+            expected.id
+        );
+        if full_trace {
+            let deadline = Instant::now() + Duration::from_secs(60);
+            let conn = open_mode(data, &files, deadline, true, true, false)?;
+            return forget_and_complete(
+                &conn,
+                &files,
+                data,
+                &expected,
+                &repository,
+                &key,
+                &common,
+                deadline,
+            );
+        }
+        return Ok(
+            json!({"version":1,"session_id":expected.id,"kind":"removed","removed_file_bytes":0,"mutation_performed":true,"message":"Workspace files were removed. Branches and history are retained."}),
+        );
+    }
+
+    // Re-admission. Every check that can refuse runs before anything changes.
+    let original_link = || -> Result<()> {
+        original_root.validate().map_err(|_| changed_folder())?;
+        pointer.validate().map_err(|_| changed_folder())
+    };
+    original_link()?;
+    owner.intent.validate()?;
+    repository.validate_directories()?;
+    journal
+        .worktree
+        .validate_locked_until(&repository, deadline)?;
+    let head = &journal.request.expected_head;
+    let reader = GitReader::original_objects_until(&workspace, deadline)?;
+    if reader.text(&["rev-parse", "--verify", "HEAD^{commit}"])? != *head {
+        bail!("This task's branch moved since its cleanup began, so Noon changed nothing");
+    }
+    let mut tracked = Vec::new();
+    for record in reader
+        .bytes(&["ls-tree", "-r", "-z", "--full-tree", head])?
+        .split(|b| *b == 0)
+        .filter(|x| !x.is_empty())
+    {
+        let (fields, path) = std::str::from_utf8(record)
+            .context("A tracked path isn't UTF-8; nothing was changed")?
+            .split_once('\t')
+            .context("Invalid HEAD tree evidence")?;
+        let parts: Vec<_> = fields.split(' ').collect();
+        if parts.len() != 3 || !matches!(parts[0], "100644" | "100755") || parts[1] != "blob" {
+            bail!("The task's last commit holds a link or submodule, which Noon can't put back; nothing was changed");
+        }
+        tracked.push(crate::workspace_cleanup_files::TrackedFile {
+            path: PathBuf::from(path),
+            executable: parts[0] == "100755",
+            oid: crate::review::validate_oid(parts[2])?,
+        });
+    }
+    let missing: Vec<_> =
+        crate::workspace_cleanup_files::absent_files(&original_root, &tracked, deadline)?
+            .into_iter()
+            .map(|index| tracked[index].clone())
+            .collect();
+    let mut sizes = Vec::with_capacity(missing.len());
+    if !missing.is_empty() {
+        let oids: Vec<_> = missing.iter().map(|file| file.oid.as_str()).collect();
+        let listing = reader.cat_file_batch("--batch-check", &oids, 64 * 1024 * 1024)?;
+        let lines: Vec<_> = listing
+            .split(|b| *b == b'\n')
+            .filter(|x| !x.is_empty())
+            .collect();
+        if lines.len() != missing.len() {
+            bail!("Git couldn't list the files to put back; nothing was changed");
+        }
+        for (file, line) in missing.iter().zip(lines) {
+            let line = std::str::from_utf8(line)?;
+            let size = match line.split(' ').collect::<Vec<_>>()[..] {
+                [oid, "blob", size] if oid == file.oid => size.parse::<u64>()?,
+                _ => bail!(
+                    "Git doesn't have {}; nothing was changed",
+                    file.path.display()
+                ),
+            };
+            if size > RESTORE_FILE_LIMIT {
+                bail!(
+                    "{} is too large for Noon to put back; nothing was changed",
+                    file.path.display()
+                );
+            }
+            sizes.push(size);
+        }
+    }
+    let total: u64 = sizes.iter().sum();
+    deadline = deadline.max(
+        Instant::now()
+            + (Duration::from_secs(60)
+                + Duration::from_millis(8 * missing.len() as u64)
+                + Duration::from_secs(total / (64 * 1024 * 1024)))
+            .min(Duration::from_secs(15 * 60)),
+    );
+    let conn = open_mode(data, &files, deadline, true, true, true)?;
+    let reader = GitReader::original_objects_until(&workspace, deadline)?;
+    let token = journal.request.request_id.clone();
+    let restored = with_owned_locked_checked(
+        &owner,
+        &entry,
+        || {
+            live(deadline).map_err(lock_error)?;
+            files.validate_connection(&conn).map_err(lock_error)?;
+            common.validate_held()?;
+            repository.validate_lock()
+        },
+        |pinned| {
+            let operation = || -> Result<usize> {
+                let held = || -> Result<()> {
+                    live(deadline)?;
+                    common.validate_held()?;
+                    pinned()?;
+                    original_link()?;
+                    Ok(())
+                };
+                // Journal the decision before writing anything.
+                let mut current = stored.clone();
+                let mut journal = journal.clone();
+                if rebased || !matches!(journal.phase, Phase::Readmitting { .. }) {
+                    journal = transition(
+                        &conn,
+                        &files,
+                        &expected,
+                        &journal,
+                        &key,
+                        &stored,
+                        Phase::Readmitting {
+                            reason: reason.clone(),
+                        },
+                        deadline,
+                        held,
+                    )?;
+                    current = serde_json::to_string(&journal)?;
+                }
+                let mut restored = 0;
+                let mut start = 0;
+                while start < missing.len() {
+                    let mut end = start;
+                    let mut bytes = 0;
+                    while end < missing.len()
+                        && (end == start || bytes + sizes[end] <= RESTORE_BATCH_BYTES)
+                    {
+                        bytes += sizes[end];
+                        end += 1;
+                    }
+                    held()?;
+                    let batch = &missing[start..end];
+                    let oids: Vec<_> = batch.iter().map(|file| file.oid.as_str()).collect();
+                    let mut output = &reader.cat_file_batch(
+                        "--batch",
+                        &oids,
+                        (bytes + 128 * batch.len() as u64) as usize,
+                    )?[..];
+                    for file in batch {
+                        let newline = output
+                            .iter()
+                            .position(|b| *b == b'\n')
+                            .context("Incomplete Git object output")?;
+                        let header = std::str::from_utf8(&output[..newline])?;
+                        let size: usize = match header.split(' ').collect::<Vec<_>>()[..] {
+                            [oid, "blob", size] if oid == file.oid => size.parse()?,
+                            _ => bail!("Unexpected Git object output"),
+                        };
+                        let content = output
+                            .get(newline + 1..newline + 1 + size)
+                            .context("Incomplete Git object output")?;
+                        if output.get(newline + 1 + size) != Some(&b'\n') {
+                            bail!("Unexpected Git object output");
+                        }
+                        output = &output[newline + 2 + size..];
+                        held()?;
+                        if crate::workspace_cleanup_files::restore_file(
+                            &original_root,
+                            file,
+                            content,
+                            &token,
+                        )? {
+                            restored += 1;
+                        }
+                    }
+                    start = end;
+                }
+                held()?;
+                if !crate::workspace_cleanup_files::absent_files(
+                    &original_root,
+                    &tracked,
+                    deadline,
+                )?
+                .is_empty()
+                {
+                    bail!("Some files couldn't be put back; finish the cleanup again");
+                }
+                // Drop the record: the workspace is an ordinary kept one again.
+                live(deadline)?;
+                files.validate_connection(&conn)?;
+                let tx = Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?;
+                database_proof(&tx, &expected, &journal, &files, false)?;
+                if tx.execute(
+                    "DELETE FROM metadata WHERE key=?1 AND value=?2",
+                    params![key, current],
+                )? != 1
+                {
+                    bail!("Cleanup journal changed; nothing more was changed");
+                }
+                held()?;
+                files.validate_cleanup_data_identity(&journal.owner.intent.data)?;
+                files.validate_cleanup_files(data)?;
+                files.validate_connection(&tx)?;
+                tx.commit()?;
+                Ok(restored)
+            };
+            operation().map_err(lock_error)
+        },
+    )?;
+    diag!(
+        "Interrupted cleanup of task {} finished: workspace kept, {restored} files put back",
+        expected.id
+    );
+    Ok(
+        json!({"version":1,"session_id":expected.id,"kind":"readmitted","restored_files":restored,
+        "mutation_performed":true,
+        "message":"The workspace is kept again with its files from its last commit. Workspace Cleanup can check it again."}),
+    )
 }
 
 /// The Forgetting phase: with the files gone, remove the task's worktree
@@ -1598,9 +2073,15 @@ pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> 
     if journal.request.session_id != session_id {
         bail!("Cleanup history identity contradicts session");
     }
+    // CL8: an interrupted deletion can be finished on the user's confirmation.
+    let finishable = matches!(
+        journal.phase,
+        Phase::Deleting { .. } | Phase::Uncertain { .. } | Phase::Readmitting { .. }
+    );
     let (kind,message)=match journal.phase {
         Phase::Requested=>("requested","No deletion has started. Explicitly retry the original confirmation after refreshing.".to_owned()),
-        Phase::Deleting{..}=>("needs_attention","Cleanup was interrupted or is in progress. Remaining files are retained; no automatic retry.".to_owned()),
+        Phase::Deleting{..}=>("needs_attention","Cleanup was interrupted while deleting this workspace's files, or is still deleting them. The remaining files are kept and Noon won't retry by itself.".to_owned()),
+        Phase::Readmitting{..}=>("needs_attention","Finishing an interrupted cleanup didn't complete. The workspace's files are kept; finish it again.".to_owned()),
         Phase::Forgetting{..}=>("finishing","Workspace files were removed, but removing its Git registration and branch didn't finish. Clean up again to finish.".to_owned()),
         Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:None,..}}=>("removed","Workspace removed, with its branch and Git registration. Task history is kept.".to_owned()),
         Phase::Completed{outcome:CompletedOutcome::RemovedAll{branch_retained:Some(reason),..}}=>("removed",format!("Workspace and its Git registration removed. Its branch was kept: {reason}.")),
@@ -1611,7 +2092,7 @@ pub fn status(conn: &Connection, session_id: &str) -> Result<serde_json::Value> 
         Phase::Completed{outcome:CompletedOutcome::Retained{reason}}=>("retained",reason),
     };
     Ok(
-        json!({"version":1,"session_id":session_id,"kind":kind,"message":message,"workspace":journal.request.workspace,"request":journal.request,"cleanup_authorized":false}),
+        json!({"version":1,"session_id":session_id,"kind":kind,"message":message,"workspace":journal.request.workspace,"request":journal.request,"cleanup_authorized":false,"finishable":finishable}),
     )
 }
 #[cfg(test)]

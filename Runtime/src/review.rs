@@ -594,6 +594,27 @@ impl GitReader {
             Err(error) => Err(error),
         }
     }
+    /// `git cat-file <mode>` with object IDs on its input, at most `limit`
+    /// bytes of output (CL8: sizes and contents of files to put back).
+    pub fn cat_file_batch(&self, mode: &str, oids: &[&str], limit: usize) -> Result<Vec<u8>> {
+        let mut input = Vec::new();
+        for oid in oids {
+            validate_oid(oid)?;
+            input.extend_from_slice(oid.as_bytes());
+            input.push(b'\n');
+        }
+        let (bytes, truncated) = self.command_with_config(
+            &["cat-file", mode],
+            limit,
+            false,
+            self.preserve_config,
+            Some(input),
+        )?;
+        if truncated {
+            bail!("Git object output exceeds its limit");
+        }
+        Ok(bytes)
+    }
     pub fn status_bytes(&self, args: &[&str], limit: usize) -> Result<(bool, Vec<u8>, bool)> {
         let (code, (bytes, truncated)) =
             self.execute(args, limit, true, self.preserve_config, None)?;

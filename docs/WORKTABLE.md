@@ -744,14 +744,10 @@ Not release blockers unless the user says otherwise.
   cleaned and blocks Remove All Atlas Data. Since RG6 a Time Machine restore
   brings back the database without its workspaces, which then hit the same
   limit (restores already failed the workspaces' inode ownership checks).
-  **A cleanup interrupted during deletion** (the runtime killed after its
-  first unlink, or a removal error: journal phase `Deleting`/`Uncertain`)
-  has no recovery path: that task shows needs-attention for good, can't be
-  cleaned again or deleted, blocks Remove All Atlas Data, and its
-  repository keeps `atlas-iso`, the lock, the worktree registration and
-  the branch (release review, October 22). Fix before a wider release: a
-  confirmed "finish interrupted cleanup" (folder gone → forget and
-  complete; files left → re-admit under the journaled HEAD).
+  A cleanup interrupted during deletion stays needs-attention until the user
+  chooses Finish Interrupted Cleanup (CL8); deleted ignored files don't come
+  back when its workspace is put back, and a folder whose `.git` link was
+  removed but that holds files added later must be emptied by hand first.
 - **Repository-configured commands after Stop (narrow):** Atlas's reads
   disable the parent repository's filters, hooks and fsmonitor, but
   `status --ignore-submodules=none` runs Git in each initialized

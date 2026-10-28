@@ -280,6 +280,12 @@ func actualCleanupPreviewBridgeRetainsTrackedFilesHistoryOutputAndCreationBaseli
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("removed"), "message": .string("Gone.")])) == .removed("Gone."))
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("finishing"), "message": .string("m"), "request": request])) == .resumable(request: request, message: "m"))
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("needs_attention"), "message": .string("x")])) == .attention("x"))
+    // CL8: an interrupted deletion offers Finish Interrupted Cleanup and is kept.
+    let interrupted = WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("needs_attention"), "message": .string("x"), "finishable": .bool(true)]))
+    #expect(interrupted == .interrupted("x"))
+    #expect(WorkspaceCleanupItem(id: "a", state: .interrupted("x")).section == .kept)
+    #expect(WorkspaceCleanupText.shortReason(.interrupted("x")) == "An earlier cleanup was interrupted")
+    #expect(WorkspaceCleanupSummary([WorkspaceCleanupItem(id: "a", state: .interrupted("x"))]).count == 0)
     // Requested: nothing was deleted yet, so it is never part of a batch.
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("requested"), "message": .string("r"), "request": request])) == .requested(request: request, message: "r"))
     #expect(WorkspaceCleanupItem.state(fromStatus: .object(["kind": .string("files_removed"), "message": .string("v1")])) == .attention("v1"))

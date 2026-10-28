@@ -156,7 +156,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -1255,6 +1255,58 @@ impl Server {
             self.reconciling.insert(key, id);
             return Ok(());
         }
+        if request.method == "session.workspace.cleanup.finish" {
+            // CL8: the user's confirmed finish of a cleanup interrupted while
+            // deleting. It deletes no file (see `finish_interrupted`).
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct CleanupFinish {
+                id: String,
+                confirmed: bool,
+            }
+            let params: CleanupFinish = serde_json::from_value(request.params.clone())?;
+            protocol::nonempty(&params.id, "session id", 128)?;
+            if !params.confirmed {
+                bail!("Confirm finishing the interrupted cleanup; nothing was changed");
+            }
+            let files = self
+                .reconciliation_database
+                .as_ref()
+                .map_err(|error| anyhow::anyhow!("{error}"))?
+                .clone();
+            files.validate_connection(&self.db.0)?;
+            let session = self.db.session(&params.id)?;
+            if self.runners.contains_key(&params.id)
+                || !matches!(
+                    session.state.as_str(),
+                    "stopped" | "exited" | "failed" | "interrupted"
+                )
+            {
+                bail!("Stop the session before finishing its cleanup; nothing was changed");
+            }
+            if self.merging
+                || self
+                    .reconciling
+                    .values()
+                    .any(|pending| pending == &params.id)
+            {
+                bail!("Merge or workspace operation in progress; refresh after it finishes");
+            }
+            let repository =
+                crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
+            let data = self.dir.clone();
+            let key = self.next_inspection;
+            let id = params.id.clone();
+            self.queue_inspection(request.id.clone(), move || {
+                crate::inspection::retained_operation(|| {
+                    crate::workspace_cleanup_journal::finish_interrupted(
+                        session, repository, &data, files,
+                    )
+                })
+            })?;
+            self.reconciling.insert(key, id);
+            return Ok(());
+        }
         if request.method == "session.workspace.cleanup.preview" {
             #[derive(Deserialize)]
             #[serde(deny_unknown_fields)]
@@ -2137,6 +2189,7 @@ pub fn run() -> Result<()> {
                         | "session.workspace.inspect"
                         | "session.workspace.cleanup.preview"
                         | "session.workspace.cleanup.commit"
+                        | "session.workspace.cleanup.finish"
                         | "session.workspace.reconcile"
                         | "session.workspace.adopt"
                         | "session.workspace.record_incomplete"

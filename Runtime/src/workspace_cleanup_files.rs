@@ -863,6 +863,203 @@ pub(crate) fn remove_folder(
     Ok(true)
 }
 
+/// A tracked file of the commit an interrupted cleanup's workspace is put
+/// back to (CL8).
+#[derive(Clone, Debug)]
+pub(crate) struct TrackedFile {
+    pub(crate) path: PathBuf,
+    pub(crate) executable: bool,
+    pub(crate) oid: String,
+}
+
+fn not_found(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<std::io::Error>()
+        .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound)
+}
+
+/// The workspace's original folder, opened without following links and
+/// bound to its recorded identity.
+fn bound_root(identity: &DirectoryIdentity) -> Result<File> {
+    identity.validate()?;
+    let root = directory(&identity.path)?;
+    let opened = root.metadata()?;
+    if opened.dev() != identity.device || opened.ino() != identity.inode {
+        bail!("The workspace folder changed; nothing was changed");
+    }
+    Ok(root)
+}
+
+fn components(path: &Path) -> Result<Vec<&OsStr>> {
+    let parts: Vec<_> = path
+        .components()
+        .map(|c| match c {
+            Component::Normal(leaf) => Ok(leaf),
+            _ => bail!("Invalid tracked path"),
+        })
+        .collect::<Result<_>>()?;
+    if parts.is_empty() || parts[0] == OsStr::new(".git") {
+        bail!("Invalid tracked path");
+    }
+    Ok(parts)
+}
+
+fn in_the_way(path: &Path, error: anyhow::Error) -> anyhow::Error {
+    let blocked = error
+        .downcast_ref::<std::io::Error>()
+        .and_then(std::io::Error::raw_os_error)
+        .is_some_and(|code| code == libc::ENOTDIR || code == libc::ELOOP);
+    if !blocked {
+        return error;
+    }
+    anyhow::anyhow!(
+        "A file or link stands where this workspace has a folder ({}), so Noon changed nothing",
+        path.display()
+    )
+}
+fn other_volume(path: &Path) -> anyhow::Error {
+    anyhow::anyhow!(
+        "{} is on another volume, so Noon changed nothing",
+        path.display()
+    )
+}
+
+/// CL8: the indexes of `files` absent from the workspace. Only a missing path
+/// counts; whatever is present is left alone. A folder on the way that is a
+/// link, a file or on another volume refuses.
+pub(crate) fn absent_files(
+    root: &DirectoryIdentity,
+    files: &[TrackedFile],
+    deadline: Instant,
+) -> Result<Vec<usize>> {
+    let top = bound_root(root)?;
+    let mut absent = Vec::new();
+    'files: for (index, file) in files.iter().enumerate() {
+        live(deadline)?;
+        let parts = components(&file.path)?;
+        let mut folder = top.try_clone()?;
+        let mut walked = PathBuf::new();
+        for leaf in &parts[..parts.len() - 1] {
+            walked.push(leaf);
+            match open_at(&folder, leaf, true) {
+                Ok(next) if next.metadata()?.dev() == root.device => folder = next,
+                Ok(_) => return Err(other_volume(&walked)),
+                Err(error) if not_found(&error) => {
+                    absent.push(index);
+                    continue 'files;
+                }
+                Err(error) => return Err(in_the_way(&walked, error)),
+            }
+        }
+        match lstat_at(&folder, parts[parts.len() - 1]) {
+            Ok(_) => {}
+            Err(error) if not_found(&error) => absent.push(index),
+            Err(error) => return Err(error),
+        }
+    }
+    Ok(absent)
+}
+
+#[cfg(target_os = "macos")]
+fn rename_new(folder: &File, from: &CStr, to: &CStr) -> std::io::Result<()> {
+    let fd = folder.as_raw_fd();
+    if unsafe { libc::renameatx_np(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_EXCL) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+#[cfg(target_os = "linux")]
+fn rename_new(folder: &File, from: &CStr, to: &CStr) -> std::io::Result<()> {
+    let fd = folder.as_raw_fd();
+    if unsafe { libc::renameat2(fd, from.as_ptr(), fd, to.as_ptr(), libc::RENAME_NOREPLACE) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+/// CL8: write one absent tracked file back, never over an existing path.
+/// Missing folders are created; the bytes go to a temporary name fixed by
+/// `token` in the same folder (rewritten if an interrupted attempt left it)
+/// and are renamed in only while the path is still absent. Returns false
+/// when the path is present (left alone).
+pub(crate) fn restore_file(
+    root: &DirectoryIdentity,
+    file: &TrackedFile,
+    content: &[u8],
+    token: &str,
+) -> Result<bool> {
+    if token.is_empty() || !token.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
+        bail!("Invalid restore token");
+    }
+    let parts = components(&file.path)?;
+    let mut folder = bound_root(root)?;
+    let mut walked = PathBuf::new();
+    for leaf in &parts[..parts.len() - 1] {
+        walked.push(leaf);
+        let next = match open_at(&folder, leaf, true) {
+            Err(error) if not_found(&error) => {
+                if unsafe { libc::mkdirat(folder.as_raw_fd(), name(leaf)?.as_ptr(), 0o755) } != 0 {
+                    let error = std::io::Error::last_os_error();
+                    if error.kind() != std::io::ErrorKind::AlreadyExists {
+                        return Err(error.into());
+                    }
+                }
+                folder.sync_all()?;
+                open_at(&folder, leaf, true).map_err(|error| in_the_way(&walked, error))?
+            }
+            Err(error) => return Err(in_the_way(&walked, error)),
+            Ok(next) => next,
+        };
+        if next.metadata()?.dev() != root.device {
+            return Err(other_volume(&walked));
+        }
+        folder = next;
+    }
+    let leaf = name(parts[parts.len() - 1])?;
+    match lstat_at(&folder, parts[parts.len() - 1]) {
+        Ok(_) => return Ok(false),
+        Err(error) if not_found(&error) => {}
+        Err(error) => return Err(error),
+    }
+    let temporary = CString::new(format!(".noon-restore-{token}"))?;
+    let fd = unsafe {
+        libc::openat(
+            folder.as_raw_fd(),
+            temporary.as_ptr(),
+            libc::O_WRONLY | libc::O_CREAT | libc::O_NOFOLLOW | libc::O_CLOEXEC,
+            0o600 as libc::c_uint,
+        )
+    };
+    if fd < 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    let mut written = unsafe { File::from_raw_fd(fd) };
+    let meta = written.metadata()?;
+    if !meta.is_file() || meta.nlink() != 1 || meta.uid() != unsafe { libc::geteuid() } {
+        bail!("Unexpected temporary file in the workspace; nothing was overwritten");
+    }
+    written.set_len(0)?;
+    std::io::Write::write_all(&mut written, content)?;
+    let mode = if file.executable { 0o755 } else { 0o644 };
+    if unsafe { libc::fchmod(written.as_raw_fd(), mode) } != 0 {
+        return Err(std::io::Error::last_os_error().into());
+    }
+    written.sync_all()?;
+    match rename_new(&folder, &temporary, &leaf) {
+        Ok(()) => {}
+        // The path appeared meanwhile: keep it, and leave no temporary file.
+        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+            if unsafe { libc::unlinkat(folder.as_raw_fd(), temporary.as_ptr(), 0) } != 0 {
+                return Err(std::io::Error::last_os_error().into());
+            }
+            return Ok(false);
+        }
+        Err(error) => return Err(error.into()),
+    }
+    folder.sync_all()?;
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1075,5 +1272,59 @@ mod tests {
         );
         assert_eq!(fs::read(p.join("src/code")).unwrap(), b"replacement");
         assert!(p.join(".git").exists());
+    }
+    #[test]
+    fn restore_writes_only_absent_files_never_through_links_and_resumes_its_own_leftover() {
+        use std::os::unix::fs::PermissionsExt;
+        let (t, p) = fixture();
+        let root = DirectoryIdentity::capture(&p).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let file = |path: &str, executable| TrackedFile {
+            path: path.into(),
+            executable,
+            oid: "0".repeat(40),
+        };
+        let files = [
+            file("src/code", false),
+            file("new/deep/tool", true),
+            file("linked/x", false),
+        ];
+        let outside = t.path().canonicalize().unwrap().join("outside");
+        fs::create_dir(&outside).unwrap();
+        symlink(&outside, p.join("linked")).unwrap();
+        // A link where a folder belongs refuses before anything is written.
+        assert!(absent_files(&root, &files, deadline)
+            .unwrap_err()
+            .to_string()
+            .contains("linked"));
+        fs::remove_file(p.join("linked")).unwrap();
+        assert_eq!(absent_files(&root, &files, deadline).unwrap(), vec![1, 2]);
+        // Present files are never replaced.
+        assert!(!restore_file(&root, &files[0], b"other", "ab-12").unwrap());
+        assert_eq!(fs::read(p.join("src/code")).unwrap(), b"saved code");
+        // A temporary file an interrupted attempt left is rewritten, then renamed in.
+        fs::create_dir_all(p.join("new/deep")).unwrap();
+        fs::write(p.join("new/deep/.noon-restore-ab-12"), b"partial").unwrap();
+        assert!(restore_file(&root, &files[1], b"#!/bin/sh\n", "ab-12").unwrap());
+        let tool = p.join("new/deep/tool");
+        assert_eq!(fs::read(&tool).unwrap(), b"#!/bin/sh\n");
+        assert_eq!(
+            fs::metadata(&tool).unwrap().permissions().mode() & 0o777,
+            0o755
+        );
+        assert!(!p.join("new/deep/.noon-restore-ab-12").exists());
+        assert!(restore_file(&root, &files[2], b"x", "ab-12").unwrap());
+        assert!(absent_files(&root, &files, deadline).unwrap().is_empty());
+        assert!(fs::read_dir(&outside).unwrap().next().is_none());
+        // A link in place of a folder is never followed while writing.
+        fs::remove_dir_all(p.join("linked")).unwrap();
+        symlink(&outside, p.join("linked")).unwrap();
+        assert!(restore_file(&root, &files[2], b"x", "ab-12").is_err());
+        assert!(fs::read_dir(&outside).unwrap().next().is_none());
+        // Another folder at the workspace's path refuses.
+        fs::rename(&p, p.with_file_name("moved")).unwrap();
+        fs::create_dir(&p).unwrap();
+        assert!(restore_file(&root, &files[1], b"x", "ab-12").is_err());
+        assert!(fs::read_dir(&p).unwrap().next().is_none());
     }
 }

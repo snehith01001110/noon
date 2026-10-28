@@ -168,7 +168,11 @@ opens the same window.
 - **Tasks from older Noon versions** need one confirmed **Check Older
   Tasks…** step first (in the … menu).
 - **If cleanup is interrupted,** it says so and never retries the deletion on
-  its own; cleaning up again finishes an interrupted Git bookkeeping step.
+  its own; cleaning up again finishes an interrupted Git bookkeeping step. If
+  it stopped while deleting files, select the workspace and choose **Finish
+  Interrupted Cleanup…**: Noon puts back the deleted files of its last commit
+  (files Git ignores don't come back) so you can clean it up again, or, if
+  its folder is already gone, removes its Git registration and merged branch.
 - **A project has room for 20 workspaces.** Finished tasks keep theirs until
   you free them, and other Git worktrees of the project count too. When a new
   task can't start for this reason, its panel says so and offers **Open

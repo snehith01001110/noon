@@ -126,6 +126,8 @@ final class WorkspaceCleanupModel: ObservableObject {
     @Published var notice: String?
     /// Whether the runtime can delete a cleaned-up task's history (CL5).
     @Published private(set) var canDeleteHistory = false
+    /// Whether the runtime can finish an interrupted cleanup (CL8).
+    @Published private(set) var canFinish = false
     private var generation = UUID()
     private var loading: Task<Void, Never>?
 
@@ -154,6 +156,7 @@ final class WorkspaceCleanupModel: ObservableObject {
         loading?.cancel()
         loading = Task {
             canDeleteHistory = await client.supportsTaskDeletion()
+            canFinish = await client.supportsCleanupFinish()
             guard await client.supportsFullWorkspaceCleanup() else {
                 notice = "This copy of Noon can’t clean workspaces. Reinstall Noon from the download."; return
             }
@@ -236,13 +239,41 @@ final class WorkspaceCleanupModel: ObservableObject {
                     if case .number(let bytes) = result["removed_file_bytes"], bytes > 0 { freed += UInt64(bytes) }
                     set(item.id, .removed(result["message"].string ?? "Workspace removed."))
                 case "completed": set(item.id, .removed("Workspace removed."))
-                default: set(item.id, .attention(result["message"].string ?? "Cleanup needs attention; remaining files are kept."))
+                default: set(item.id, .interrupted(result["message"].string ?? "Cleanup needs attention; remaining files are kept."))
                 }
             } catch {
                 set(item.id, .failed(error.localizedDescription))
             }
         }
         notice = cleaned == 0 ? nil : "Cleaned up \(cleaned) workspace\(cleaned == 1 ? "" : "s")" + (freed > 0 ? ", freeing \(WorkspaceCleanupFormat.size(freed))." : ".")
+    }
+
+    /// CL8: finishes a cleanup interrupted while deleting. The runtime puts
+    /// the workspace back (then it is checked again) or, if its folder is
+    /// gone, forgets its Git registration and merged branch. Nothing is deleted.
+    func finishInterrupted(_ id: String, client: RuntimeClient) async {
+        working = true; defer { working = false; progress = nil }
+        progress = "Finishing the interrupted cleanup…"
+        set(id, .cleaning)
+        do {
+            let result = try await retrying {
+                try await client.finishInterruptedCleanup(sessionID: id, timeout: WorkspaceCleanupFormat.commitTimeout)
+            }
+            switch result["kind"].string {
+            case "readmitted":
+                notice = "The workspace is kept again, with its files from its last commit."
+                await check(id, target: nil, client: client)
+            default: set(id, .removed(result["message"].string ?? "Workspace removed."))
+            }
+        } catch {
+            // Nothing changes on a refusal; an interrupted finish can be finished again.
+            if let status = try? await client.request("session.workspace.cleanup.status", params: .object(["id": .string(id)])),
+               case .interrupted? = WorkspaceCleanupItem.state(fromStatus: status) {
+                set(id, .interrupted(AtlasIssue(error.localizedDescription).message))
+            } else {
+                set(id, .failed(error.localizedDescription))
+            }
+        }
     }
 
     /// Deletes cleaned-up tasks' records and history for good (CL5).
@@ -431,6 +462,20 @@ struct WorkspaceCleanupView: View {
         Task { await model.cleanAll(selected, client: client) }
     }
 
+    /// CL8: finishing an interrupted cleanup is confirmed on its own.
+    private func confirmFinish(_ item: WorkspaceCleanupItem) {
+        guard let client = store.client else { return }
+        let alert = NSAlert()
+        alert.messageText = "Finish the interrupted cleanup?"
+        alert.informativeText = "An earlier cleanup of this workspace stopped while deleting its files:\n\(store.liveSessions.first { $0.id == item.id }?.workspace ?? "")\n\n"
+            + "If its folder is still there, Noon puts back the files of its last commit that were deleted, without replacing anything, and keeps the workspace; files Git ignores that were deleted don’t come back. You can then clean it up again. "
+            + "If its folder is gone, Noon removes its Git registration and, if its work is merged, its branch. Nothing else is deleted."
+        alert.addButton(withTitle: "Finish Cleanup")
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        Task { await model.finishInterrupted(item.id, client: client) }
+    }
+
     /// An interrupted cleanup deleted nothing yet; retrying is confirmed on its own.
     private func confirmRetry(_ item: WorkspaceCleanupItem) {
         guard let client = store.client else { return }
@@ -524,6 +569,11 @@ struct WorkspaceCleanupView: View {
                         if model.canDeleteHistory {
                             Button("Delete This Task’s History…") { historyDeletion = [item.id] }.disabled(model.working)
                         }
+                    case .interrupted(let message):
+                        Text(message.isEmpty ? "An earlier cleanup was interrupted while deleting this workspace’s files. Its remaining files are kept and Noon won’t retry by itself." : message)
+                        Text("Finish Interrupted Cleanup puts the workspace back, or forgets it if its folder is gone.").foregroundStyle(AtlasTheme.muted)
+                        Button("Finish Interrupted Cleanup…") { confirmFinish(item) }
+                            .disabled(model.working || store.client == nil || !model.canFinish)
                     case .attention(let message): Text(message.isEmpty ? "An earlier cleanup was interrupted. Its remaining files are kept and Noon won’t retry by itself." : message)
                     case .failed(let message): Text(AtlasIssue(message).message).textSelection(.enabled)
                     }
@@ -697,6 +747,7 @@ struct RemoveAtlasDataView: View {
         case .kept(let preview)?: WorkspaceCleanupText.explanation(preview)
         case .needsSetup?: "from an older version of Noon; use Check Older Tasks in Workspace Cleanup"
         case .requested?: "an earlier cleanup was interrupted; retry it in Workspace Cleanup"
+        case .interrupted?: "an earlier cleanup was interrupted; finish it in Workspace Cleanup"
         case .removed?: "cleaned up by an earlier version of Noon, which kept its Git registration"
         case .attention(let message)?, .failed(let message)?: message
         default: "not checked yet"

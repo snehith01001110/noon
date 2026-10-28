@@ -735,7 +735,8 @@ retry. `session.workspace.cleanup.status {id}` returns historical
 `not_requested|requested|removed|retained|needs_attention`, request and diagnostic
 where recorded; it performs no deletion. Requested can be explicitly retried
 with the original confirmation and current proof. Deleting/uncertain records
-refuse retry; startup never resumes them. Partial files remain discoverable.
+refuse retry; startup never resumes them. Partial files remain discoverable;
+their status adds `finishable: true` (see Finishing an interrupted cleanup).
 
 Only original manifest file entries/root are unlinked, with pinned descriptor
 identity and per-entry validation. Git/ISO locked bookkeeping, branch, raw
@@ -786,6 +787,40 @@ same when nothing is registered. Neither runs while any task of the project has
 a cleanup journal that hasn't completed; retrying an interrupted Forgetting
 recreates the lock if it is gone. Waiters on the removed lock fail its identity
 check; a later Atlas recreates both.
+
+### Finishing an interrupted cleanup (CL8)
+
+Negotiate `workspace_cleanup_finish_v1`. `session.workspace.cleanup.finish
+{id, confirmed:true}` acts only on a stopped task whose cleanup journal is
+`Deleting`, `Uncertain`, `Readmitting` or `Forgetting` (status
+`finishable: true`, or `finishing`), with the journal's original session,
+repository, owner and ISO entry; a session changed since only by its
+`archived`/`attention` flags is accepted and recorded. It deletes no file:
+
+- The workspace folder is absent, or is the original folder (same device and
+  inode) and empty: the empty folder is removed, the phase becomes
+  `Forgetting {removed_file_bytes:0}` (a version 1 request: `Completed
+  {Removed}`) and the Forgetting steps above run. Result `removed`.
+- The original folder holds files and its original `.git` link (same inode
+  and bytes): Git's registration must still be locked to the task's branch,
+  and the branch must still name the journaled `expected_head` (else refused).
+  A durable `Readmitting {reason}` phase is recorded first; then each file of
+  that commit's tree (regular blobs only) whose path is absent is written from
+  Git's object (no filters), through a temporary name fixed by the request ID
+  and an exclusive rename, creating missing folders; nothing present is
+  replaced, and no link or file standing for a folder is followed. When every
+  tracked path is present the journal row is deleted, so the workspace is an
+  ordinary retained one: preview and cleanup recheck everything. Result
+  `readmitted` with `restored_files`. Ignored files that were deleted don't
+  come back.
+- Another folder at the path, files beside a missing `.git` link, a moved
+  branch or a link/submodule in the commit refuse with a plain sentence and
+  change nothing.
+
+Each step skips work already done, so an interrupted finish (status
+`needs_attention`, `finishable`) is completed by finishing again. A completed
+journal returns `completed` (mutation false); a `Requested` one refuses (retry
+it instead).
 
 ## Task deletion and erasing Atlas's data (CL5, CL6)
 

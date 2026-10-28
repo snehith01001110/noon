@@ -185,7 +185,7 @@ public enum WorkspaceCleanupText {
         case .removed: return "Removed"
         case .resumable: return "Finishes an earlier cleanup"
         case .needsSetup: return "From an older version of Noon: needs a check"
-        case .requested, .attention: return "An earlier cleanup was interrupted"
+        case .requested, .interrupted, .attention: return "An earlier cleanup was interrupted"
         case .failed: return "Couldn’t check"
         case .kept(let preview):
             switch preview.reason {
