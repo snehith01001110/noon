@@ -23,7 +23,19 @@ below pass. No readiness percentage or date.
 | UI quality | Agents keep improving the UI in bounded, reviewed changes. Screenshots and app automation are denied here, so visual acceptance is the user's. |
 | Prompts and transcripts | Atlas never reads them, so a task row shows no generated title or last message. |
 
-## State (October 26, 2026)
+## State (October 27, 2026)
+
+**`origin/main` merged (October 27; `8b05218`):** a cloud session rebuilt
+AM3 and AM4 on `76c8a55`, the last commit pushed, and moved `origin/main`
+to it (`166f989`, branch `claude/am-sprint`). Local `main` already had
+both (October 16) and 78 later commits, RC7 included. The merge keeps
+local code and docs and takes only the cloud's Linux `process_started`
+(`merge.rs`; macOS code unchanged), so RC7 (`2ac639e`) stays the
+candidate. One finding of the cloud's reviews also holds here (a deleted
+`.gitignore`, Known limits). `main` still doesn't build on Linux
+(`background.rs` uses `proc_listchildpids`). Rust 394 + 1, fmt, clippy
+(exit 0); fresh review PASS
+(no blocker or major).
 
 **Release review of `main` (October 22–26; `9db81d7`..`062d345`):** six
 fresh readers reviewed `c234018`, one area each (runtime lifecycle, data
@@ -534,6 +546,10 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 
 ## Waiting on the user
 
+- **Push `main` to GitHub** (needs your instruction). `origin/main` was 78
+  commits behind, so the October 27 cloud session redid finished work.
+  After the merge, a push is a plain fast-forward; cloud sessions then
+  start from current code.
 - **The first real task with each provider.** No authenticated Claude Code
   or Codex task has ever run through Atlas; all provider evidence is from
   fixtures and a stand-in model. Run one of each in a disposable repository
@@ -732,7 +748,8 @@ Not release blockers unless the user says otherwise.
     path under it repeats the retry;
   - the first big burst into an ignored folder not yet learned (`npm
     install`) overflows the pending paths: one spurious `tracking_limit` gap;
-  - ignore answers go stale on `info/exclude`, index (`git add -f`) or a
+  - ignore answers go stale on `info/exclude`, index (`git add -f`), a
+    deleted `.gitignore` (a removal isn't an event the watcher reads) or a
     removed nested `.git` until the next `.gitignore` write; paths over the
     query budget or starting with `:` are dropped without a gap;
   - a Claude Write is both a hook edit and a workspace edit in the journal
