@@ -420,48 +420,45 @@ without that evidence.
 (runtime and data; the app; release artifact and docs; security and
 providers) reviewed `43fbd37`, blockers and majors only. No blocker; the
 app and the artifact passed (signature, notarization, Info.plist, bundled
-Help and notices identical, every user-facing claim backed by code). Four
-items before publishing, in this order; each one ticket with its own
-review, then a new candidate:
+Help and notices identical, every user-facing claim backed by code). Two
+majors:
+- **F1, Merge overwrote ignored files: fixed** (`32b5d4e`, `d6b6503`).
+  An agent's commit of a path the user keeps ignored (`.env`, force-added)
+  passed the check and Git's merge replaced the user's file. The check now
+  reports `untracked_in_target` (paths the merge adds that exist untracked
+  in the target worktree, non-directory parents of them, untracked files
+  in a tracked folder the merge replaces with a file; case-insensitive
+  lookup in the target commit), and the merge refuses. Rust 394 + 1,
+  integration 43, Core 314, Debug build; review: one major (a replaced
+  tracked folder) and a false refusal (case-only folder rename) repaired,
+  confirmed PASS.
+- **F2, programs named by the repository's own Git settings:** documented,
+  not fixed, at the user's choice (Known limits).
 
-1. **F1, Merge overwrites ignored files (major, data loss; probe-
-   confirmed).** An agent commits a path that is ignored and present in the
-   user's checkout (`.env` with real keys, `git add -f`); preflight and
-   `prepare` pass (`target_dirty` reads `--untracked-files=no`) and
-   `git merge` replaces the user's file, exit 0 (`--no-overwrite-ignore`
-   doesn't help). Fix: in `prepare` and the preflight, refuse with a named
-   reason when a path the merge result adds or changes exists in the
-   target worktree untracked at the target commit; runtime test with a
-   force-committed ignored `.env`.
-2. **F2, repository-configured programs at workspace creation (major;
-   probe-confirmed).** Filters still run at creation, so a
-   `filter.<x>.smudge`/`process` an agent leaves in the shared
-   `.git/config` (with `core.attributesFile`, or one `filter.lfs.process`
-   line in an LFS repository) runs at every later task start; Git LFS's
-   own `lfs.customtransfer.*.path`, `lfs.extension.*` and credential
-   helpers are the same class. Fix: keys from the repository's local or
-   worktree config that name a program are reset for workspace creation
-   (standard Git LFS commands kept, other scopes kept); test both plants.
-3. **CL8, finish an interrupted cleanup** (the Known limit marked "fix
+Before publishing, in this order; each one ticket with its own review,
+then a new candidate:
+
+1. **CL8, finish an interrupted cleanup** (the Known limit marked "fix
    before a wider release"): a confirmed "finish interrupted cleanup"
    (folder gone → forget and complete; files left → re-admit under the
    journaled HEAD).
-4. **U1, updates (the user's request).** Noon has no update mechanism, so
+2. **U1, updates (the user's request).** Noon has no update mechanism, so
    0.1.0 users would never hear of a fix. Ship Sparkle 2 as Pixel Pane does
    (`pixel-pane/PixelPane/App/AppUpdater.swift`, `Scripts/release.sh`):
    EdDSA-signed appcast on `noon-releases`, daily automatic checks, Check
    for Updates… in the app menu, Debug builds off the feed, never
    relaunching over running tasks without asking. Needs a Noon EdDSA key in
    the login keychain (back it up) and the notices updated.
-5. **RC10** from the result: `candidate.sh`, full regression, then
+3. **RC10** from the result: `candidate.sh`, full regression, then
    notarization (upload on the user's instruction).
 
 Then:
-6. **User acceptance** on the newest notarized ZIP: the first real Claude
+4. **User acceptance** on the newest notarized ZIP: the first real Claude
    Code and Codex tasks and the checklist (below). Installing Noon.app
    beside an old Atlas.app gives two apps with one bundle id: remove
    Atlas.app first.
-7. **Publish (R6)** only on the user's explicit "publish": make
+5. **Publish (R6)** only on the user's explicit "publish", with RC10 or
+   later (RC9, now in the draft release, lacks F1): make
    `noon-releases` public and publish the draft release `v0.1.0`, then check
    that thenoonlight.com's button downloads a ZIP with the listed checksum.
    The notary profile is `atlas-notary`; never ask for passwords.
@@ -743,6 +740,16 @@ Not release blockers unless the user says otherwise.
   inside a submodule it initialized runs during Changes refreshes after
   the agent stopped (same account, no new privilege). Options: enumerate
   submodule configs, or ignore submodule content in status.
+- **Programs named by the repository's own Git settings (F2, accepted by
+  the user October 27):** workspace creation turns off hooks and
+  fsmonitor but runs filters, so a filter (or Git LFS transfer agent,
+  credential helper, `includeIf` file, promisor-remote fetch command) an
+  agent writes into the shared `.git/config` runs at a later task start.
+  The user's own `git` in that checkout would run the same settings. A
+  partial fix was reviewed and found incomplete (conditional includes,
+  lazy fetches) and it broke git-crypt, so the user chose to document it
+  (Help, "Agents share your repository's Git settings"). The attempt is
+  tag `archive/f2-creation-programs`.
 - **A map past its deadline publishes nothing:** the worker's structure
   tier, finished at about half the time, is promoted only when the run
   completes, so a repository whose full analysis can't finish in 120 s

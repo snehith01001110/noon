@@ -224,6 +224,12 @@ and what it says when a map is partial.
 - **Merging** runs your repository's Git hooks, as your own `git merge` would.
   Skip hooks skips only the pre-merge-commit and commit-msg hooks; the others
   still run.
+- **Agents share your repository's Git settings.** A task's workspace uses
+  your repository's `.git` folder, so an agent can change its Git settings,
+  and some settings make Git run a program (Git itself, or Noon when it
+  makes a later task's workspace). Noon never runs your repository's hooks
+  or fsmonitor outside Merge, but review what agents run as you would any
+  program you give access to your files.
 
 ## Upgrading
 
