@@ -155,6 +155,31 @@ hooks (`--no-verify` is optional). One merge worker runs at a time under the
 operation lock. It journals `requested` and then `merging` before writing to
 Git, and recovery after a restart checks the journaled repository identity.
 
+## Files and Git
+
+`files.list` and `files.read` (FV1) read a task's workspace or the project
+checkout on the inspection lane, read-only: ids are the raw path bytes in
+base64, links are never followed, `.git` is refused, and replies stay under
+6 MiB serialized. The app's Files tab and the Changes File mode poll only
+while shown; status letters come from the task's Changes.
+
+`session.git.stage`, `.discard` and `.commit` (GP1) and
+`project.repository.operate` (GP3: fetch, pull, push, switch) write as the
+user: Merge's environment plus the login environment, with prompts off
+(`GIT_TERMINAL_PROMPT=0`, no askpass, ssh BatchMode unless the user set an
+ssh command). Each runs on its own worker thread, never on the control loop
+or the inspection lane: one write per task, one operation per project, and
+both are mutually exclusive with merges and workspace operations on the same
+checkout. Hooks are interrupted INT, then TERM, then KILL. Discard checks the
+on-disk name byte for byte (APFS ignores case) and never removes folders or
+link targets. Pull is fetch plus `merge --ff-only --no-overwrite-ignore`
+after the merge's `untracked_in_target` check; push sends
+`refs/heads/<branch>:<upstream>` only, never forced. A pull's or switch's
+file update can't be cancelled, writes its output to a file so Git can
+finish if the runtime exits, and leaves a marker in the data folder so the
+next runtime reports the outcome. Status (`project.repository.status`) is a
+bounded read on the inspection lane.
+
 ## The systems map
 
 `project.architecture.refresh` runs `atlas-runtime analyze`, a separate

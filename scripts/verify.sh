@@ -76,6 +76,7 @@ bash scripts/test_architecture_map.sh
 bash scripts/test_graph_shell.sh
 bash scripts/test_session_inspector.sh
 bash scripts/test_file_viewer.sh
+bash scripts/test_commit_controls.sh
 bash scripts/test_repository_pane.sh
 bash scripts/test_workspace_recovery.sh
 ATLAS_RUNTIME="${PWD}/Runtime/target/debug/atlas-runtime" bash scripts/test_inspection_coordinator.sh

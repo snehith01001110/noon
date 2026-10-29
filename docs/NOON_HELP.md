@@ -67,9 +67,9 @@ Workspace Cleanup or when you remove a merged task.
 - **The Tasks list** shows running and recent tasks, and your saved drafts.
   To run another agent or your own command, save a draft and open it from
   Drafts.
-- **Opening a task:** its details pane has a **Terminal** tab (⌘1) and a
-  **Changes** tab (⌘2). The Attention Inbox (⌘⇧I) lists tasks that are waiting
-  for you.
+- **Opening a task:** its details pane has a **Terminal** tab (⌘1), a
+  **Changes** tab (⌘2) and a **Files** tab (⌘3). The Attention Inbox (⌘⇧I)
+  lists tasks that are waiting for you.
 - **Text size:** View → Bigger Text (⌘= or ⌘+), Smaller Text (⌘−) and Default
   Text Size change the terminals and diffs. Noon remembers the size.
 - **Stop Task…** (in the task's actions menu) ends the agent; its workspace
@@ -95,6 +95,26 @@ Workspace Cleanup or when you remove a merged task.
     those finish as usual.
   - A finished response doesn't mean the tests passed.
 
+## Browsing files
+
+- **A task's Files tab** (⌘3) shows its workspace's folders and opens any
+  file read-only, with line numbers, ⌘F to find, and Wrap. Pictures show as
+  pictures. Files the agent changed carry their `git status` letters, and an
+  open file updates by itself while the agent edits it. Show Ignored Files
+  (at the bottom of the list) also lists files Git ignores.
+- **Open in** opens the file in your editor (VS Code, Cursor, Zed, Xcode and
+  others you have installed); Noon remembers your choice. Reveal in Finder
+  and Copy Path are beside it. Noon itself never edits files.
+- **In Changes**, switch a file's preview from **Diff** to **File** to see
+  the whole file with its added lines in green and changed lines in amber.
+  Right-click a changed file to view it, open it in your editor, reveal it
+  or copy its path.
+- **A project's files:** click the project's name in the sidebar, then its
+  **Files** tab. A file name in an agent's hover card on the map, or Open
+  File under a system's sources, opens that file.
+- Noon shows text files up to 2 MiB (the first 2 MiB of a larger one) and
+  pictures up to 4 MiB; other files open in another app.
+
 ## Reviewing and merging
 
 1. Open the task's **Changes** tab. It reads like `git status` for the
@@ -105,13 +125,35 @@ Workspace Cleanup or when you remove a merged task.
    changing anything: "Merges cleanly into 'main'." or the conflicting files.
 3. **Only commits merge.** Files under "Changes to be committed", "Changes
    not staged for commit" or "Untracked files" aren't included. Ask the
-   agent in its terminal to commit them, or, if the task has stopped, commit
-   in its workspace: task actions → Open Workspace in Finder.
+   agent in its terminal to commit them, or commit them yourself in
+   Changes (below).
 4. Click **Merge…**, review, and confirm. Noon creates a merge commit on
-   your project's branch. Nothing is pushed. If the task's commits add a
+   your project's branch. Merge never pushes: push from the project's
+   Repository tab when you're ready (after a merge, Changes offers **Push
+   …** when your branch has an upstream). If the task's commits add a
    file that your project folder already has but Git doesn't track (an
    ignored file such as `.env`), Noon won't merge, because Git would
    replace your copy: move it aside, then check again.
+
+**Committing in Changes:** when the agent isn't working (it has stopped, or
+it's waiting for you), Changes shows a message field with **Stage All**,
+**Skip hooks** and **Commit** (⌘↩ in the field). Each file has **Stage** or
+**Unstage**, and its right-click menu has **Discard…**. Noon runs Git as you
+would in Terminal: your name and email, your commit hooks and signing.
+- **Discard** returns a tracked file to the task's last commit (its staged
+  and unstaged changes are lost) and deletes an untracked file permanently;
+  Noon asks first and names the files. It never deletes a folder or follows a
+  link out of the workspace, and it leaves alone a file whose name on disk
+  differs only in capital letters from the one listed, saying so.
+- While the agent is working, these controls are hidden: ask the agent to
+  commit, or wait. Noon also refuses while a merge or Workspace Cleanup runs,
+  or while Git's `index.lock` file exists (another Git command is running).
+- A commit's hooks may run for up to 5 minutes; if they take longer, Noon
+  interrupts them as Ctrl-C would. Tools such as pre-commit and lint-staged
+  set your unstaged changes aside while they run and put them back when
+  interrupted this way; if a change seems missing after that, look in
+  `git stash list` and `~/.cache/pre-commit`.
+- Quitting while a commit runs asks first.
 
 **Git LFS and other Git filters:** when your repository's tracked files use a
 Git filter (Git LFS sets one up), Noon reads them without running it.
@@ -127,6 +169,44 @@ files the same way: a workspace whose LFS files hold exactly their stored
 content can be freed when that content is also in your repository's own Git
 LFS storage (where `git lfs pull` puts it), so nothing is lost. A workspace
 with files under another filter is kept.
+
+## Your repository: fetch, pull, push
+
+Click a project's name in the sidebar (or View → Project Repository, ⇧⌘R) to
+see its **Repository** tab: the branch your project folder is on, how many
+commits it is ahead of (⇡) and behind (⇣) its upstream, when it last
+fetched, uncommitted changes, branches (a task's `atlas/…` branch shows its
+agent), recent history and remotes. The sidebar shows ⇡ and ⇣ beside a
+project too.
+
+- **Fetch** downloads from the upstream's remote (or `origin`) without
+  changing your files.
+- **Pull** fetches, then moves your branch forward only when it can do so
+  without merging (a fast-forward). It never merges, rebases, stashes or
+  commits; if your branch and the remote have both moved on, it stops and
+  changes nothing. Pull is refused while tracked files in your project folder
+  have uncommitted changes: commit or stash them first.
+- **Push** sends only the branch you're on, to its upstream (or to `origin`
+  as a new branch). It never force-pushes and never sends tags. Noon shows
+  the exact command and asks first. Your pre-push hooks run.
+- **Switch…** moves your project folder to another existing branch. It's
+  refused while tracked files have uncommitted changes, and for a branch a
+  task's workspace is using.
+- **Your files are safe:** Pull and Switch never replace a file Git doesn't
+  track, ignored ones such as `.env` included: Noon refuses and names the
+  files. Once Pull or Switch starts changing files it can't be cancelled; if
+  you quit then, Git finishes on its own and Noon reports the result when you
+  open it again.
+- **Sign-in:** Noon never shows a password prompt. Your Mac's saved Git
+  logins (the keychain helper) and the SSH keys in your SSH agent work, as
+  they do in Terminal; if a remote needs a password Noon doesn't have, the
+  operation fails with a message. A Git credential tool that opens its own
+  window (such as Git Credential Manager) can still do so. An SSH host Noon
+  hasn't connected to before fails until you connect once in Terminal, unless
+  you set your own `core.sshCommand`.
+- One operation runs per project at a time, and Pull, Push and Switch aren't
+  available while a merge into the project runs. Quitting while one runs
+  asks first.
 
 ## Removing tasks and projects
 
@@ -225,15 +305,19 @@ and what it says when a map is partial.
   or credentials. Terminal output is kept separately and can contain
   sensitive information.
 - **The map** reads your files locally and never runs your code.
-- **Merging** runs your repository's Git hooks, as your own `git merge` would.
-  Skip hooks skips only the pre-merge-commit and commit-msg hooks; the others
-  still run.
+- **Merging, committing, pulling, pushing and switching** run your
+  repository's Git hooks, as your own Git would. Merge's Skip hooks skips only the pre-merge-commit and
+  commit-msg hooks; Commit's skips the pre-commit and commit-msg hooks.
+- **Fetch, Pull and Push** use your Git sign-in (keychain, SSH agent) to talk
+  to your remotes, as Terminal would; Noon never stores or reads passwords.
+  Merge never pushes; only the Repository tab's Push does, when you confirm.
 - **Agents share your repository's Git settings.** A task's workspace uses
   your repository's `.git` folder, so an agent can change its Git settings,
   and some settings make Git run a program (Git itself, or Noon when it
-  makes a later task's workspace). Noon never runs your repository's hooks
-  or fsmonitor outside Merge, but review what agents run as you would any
-  program you give access to your files.
+  makes a later task's workspace). Noon runs your repository's hooks only
+  for Merge, Commit, Pull, Push and Switch (as your own Git would), never its
+  fsmonitor, but review what agents run as you would any program you give
+  access to your files.
 
 ## Upgrading
 
