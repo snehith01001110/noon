@@ -657,7 +657,7 @@ fn user_git(dir: &Path) -> Command {
     command
 }
 
-fn user_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+pub(crate) fn user_command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut command = Command::new(program);
     for (key, _) in std::env::vars_os() {
         if key.as_bytes().starts_with(b"GIT_") {

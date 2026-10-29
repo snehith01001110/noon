@@ -54,6 +54,13 @@ enum Message {
     Merged,
     /// An architecture analysis worker finished and its output was verified.
     Architecture(crate::architecture::jobs::Completion),
+    /// A task's Git write (GP1) finished: its session and reply.
+    GitWrite(String, Response),
+}
+/// A Git write running in a task's workspace (GP1).
+struct GitWrite {
+    cancel: Arc<AtomicBool>,
+    thread: std::thread::JoinHandle<()>,
 }
 struct Runner {
     child: Child,
@@ -116,6 +123,8 @@ struct Server {
     graph_index: Arc<crate::graph_index::GraphIndex>,
     /// One merge attempt or recovery at a time, off the control loop.
     merging: bool,
+    /// Stage, discard or commit in a task's workspace, one per task (GP1).
+    git_writes: HashMap<String, GitWrite>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
     architecture: crate::architecture::jobs::Jobs,
     /// Terminal output not yet stored, per session, with when it began
@@ -156,7 +165,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","workspace_commit_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -548,7 +557,11 @@ impl Server {
                 // `check: true` only reports which tasks still have a workspace
                 // or Git bookkeeping; the app cleans those it can before erasing.
                 let check = request.params["check"].as_bool() == Some(true);
-                if !self.runners.is_empty() || self.merging || !self.reconciling.is_empty() {
+                if !self.runners.is_empty()
+                    || self.merging
+                    || !self.reconciling.is_empty()
+                    || !self.git_writes.is_empty()
+                {
                     bail!("Stop running tasks and wait for workspace operations before removing Noon's data");
                 }
                 let mut blocking = vec![];
@@ -613,6 +626,7 @@ impl Server {
                 let id = field(&request.params, "id")?;
                 if self.runners.contains_key(id)
                     || self.merging
+                    || self.git_writing(id)
                     || self.reconciling.values().any(|pending| pending == id)
                 {
                     bail!("This task is busy; delete it after it finishes");
@@ -669,6 +683,9 @@ impl Server {
         if self.merging {
             bail!("Another merge or merge recovery is in progress; try again when it finishes");
         }
+        if self.git_writing(&request.id) {
+            bail!("A Git change is running in this task's workspace; merge after it finishes");
+        }
         if !self.reconciling.is_empty() {
             bail!("Workspace reconciliation is in progress; merge after it finishes");
         }
@@ -698,6 +715,127 @@ impl Server {
             });
         }
         Ok(row)
+    }
+    /// GP1: `session.git.stage`, `session.git.discard` and `session.git.commit`.
+    /// Checks what the control loop knows (the task's state, merges, cleanup)
+    /// and replies at once with a refusal, or starts the write on a worker of
+    /// its own and replies when it ends (`Message::GitWrite`). One write per
+    /// task at a time; another is `busy`.
+    fn git_write(&mut self, request: &Request) -> Result<Option<Value>> {
+        if request.version != protocol::VERSION {
+            bail!("unsupported protocol version");
+        }
+        protocol::nonempty(&request.id, "request id", 128)?;
+        let (id, operation) = crate::git_ops::Operation::parse(&request.method, &request.params)?;
+        let session = self.db.session(&id)?;
+        if self.git_writes.contains_key(&id) {
+            return Err(protocol::Busy(
+                "A Git change is already running in this task's workspace; try again when it finishes",
+            )
+            .into());
+        }
+        let operation = match operation {
+            Ok(operation) => operation,
+            Err(refusal) => return Ok(Some(refusal)),
+        };
+        let refused =
+            |reason: &str, detail: &str| Ok(Some(crate::git_ops::refused(reason, detail)));
+        match session.state.as_str() {
+            "preparing" => {
+                return refused(
+                    "agent_working",
+                    "The task's workspace is still being prepared",
+                )
+            }
+            "stopping" => {
+                return refused(
+                    "agent_working",
+                    "The task is stopping; try again when it has stopped",
+                )
+            }
+            "running"
+                if matches!(
+                    session.agent_state.as_deref(),
+                    Some("working" | "background")
+                ) =>
+            {
+                return refused(
+                    "agent_working",
+                    "The agent is working; wait until it finishes its turn, or stop the task",
+                )
+            }
+            _ => {}
+        }
+        if self.merging || self.reconciling.values().any(|pending| pending == &id) {
+            return refused(
+                "merging",
+                "A merge or workspace operation is in progress; try again when it finishes",
+            );
+        }
+        if session.base_commit.is_none() {
+            return refused(
+                "workspace_unavailable",
+                "This task's workspace was never created",
+            );
+        }
+        let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &id)?;
+        if !matches!(cleanup["kind"].as_str(), Some("not_requested" | "retained")) {
+            return refused(
+                "workspace_unavailable",
+                "This task's workspace was cleaned up or has a cleanup pending",
+            );
+        }
+        let common: String = self.db.0.query_row(
+            "SELECT common_dir FROM projects WHERE id=?1",
+            [&session.project_id],
+            |r| r.get(0),
+        )?;
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = crate::git_ops::Job {
+            session,
+            common: PathBuf::from(common),
+            operation,
+            cancel: Arc::clone(&cancel),
+        };
+        let tx = self.tx.clone();
+        let reply_id = request.id.clone();
+        let session_id = id.clone();
+        let thread = std::thread::Builder::new()
+            .name("atlas-git-write".into())
+            .spawn(move || {
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    crate::git_ops::run(job)
+                }))
+                .unwrap_or_else(|_| Err(anyhow::anyhow!("The Git change ended unexpectedly")));
+                let _ = tx.send(Message::GitWrite(
+                    session_id,
+                    Response::new(reply_id, result),
+                ));
+            })?;
+        self.git_writes.insert(id, GitWrite { cancel, thread });
+        Ok(None)
+    }
+    /// Whether a Git write (GP1) runs in this task's workspace.
+    fn git_writing(&self, id: &str) -> bool {
+        self.git_writes.contains_key(id)
+    }
+    /// At shutdown: asks running Git writes to stop (Git removes its lock files
+    /// on SIGTERM) and waits briefly for them. A worker still running after
+    /// that is left to end on its own; its reply has no reader.
+    fn stop_git_writes(&mut self) {
+        for write in self.git_writes.values() {
+            write.cancel.store(true, Ordering::SeqCst);
+        }
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while self.git_writes.values().any(|w| !w.thread.is_finished()) && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        for (_, write) in self.git_writes.drain() {
+            if write.thread.is_finished() {
+                let _ = write.thread.join();
+            }
+        }
     }
     fn start(&mut self, value: Value) -> Result<Value> {
         #[derive(Deserialize)]
@@ -921,7 +1059,10 @@ impl Server {
         if self.runners.len() >= MAX_RUNNING {
             bail!("{RUNNING_LIMIT}");
         }
-        if self.merging || self.reconciling.values().any(|pending| pending == &id) {
+        if self.merging
+            || self.git_writing(&id)
+            || self.reconciling.values().any(|pending| pending == &id)
+        {
             bail!("A merge or workspace operation is in progress; resume after it finishes");
         }
         let cleanup = crate::workspace_cleanup_journal::status(&self.db.0, &id)?;
@@ -1230,7 +1371,10 @@ impl Server {
             {
                 bail!("Stop the session before cleanup; no files removed");
             }
-            if self.merging || self.reconciling.values().any(|pending| pending == &id) {
+            if self.merging
+                || self.git_writing(&id)
+                || self.reconciling.values().any(|pending| pending == &id)
+            {
                 bail!("Merge or workspace operation in progress; refresh after it finishes");
             }
             if !params.external_writers_closed {
@@ -1285,6 +1429,7 @@ impl Server {
                 bail!("Stop the session before finishing its cleanup; nothing was changed");
             }
             if self.merging
+                || self.git_writing(&params.id)
                 || self
                     .reconciling
                     .values()
@@ -1336,7 +1481,10 @@ impl Server {
             {
                 bail!("Stop the session before previewing cleanup; no files removed");
             }
-            if self.merging || self.reconciling.values().any(|id| *id == params.id) {
+            if self.merging
+                || self.git_writing(&params.id)
+                || self.reconciling.values().any(|id| *id == params.id)
+            {
                 bail!("Merge or workspace recovery is in progress; refresh later");
             }
             let repository =
@@ -1379,7 +1527,10 @@ impl Server {
             {
                 bail!("Stop the session before reconciling its retained workspace");
             }
-            if self.merging || self.reconciling.values().any(|id| *id == params.id) {
+            if self.merging
+                || self.git_writing(&params.id)
+                || self.reconciling.values().any(|id| *id == params.id)
+            {
                 bail!("A merge, recovery or reconciliation is already in progress; retry after it finishes");
             }
             let repository =
@@ -1855,6 +2006,7 @@ impl Server {
     }
     fn shutdown(&mut self, messages: &mpsc::Receiver<Message>) -> Result<()> {
         self.architecture.shutdown();
+        self.stop_git_writes();
         for job in self.inspections.values() {
             job.cancel();
         }
@@ -1898,6 +2050,7 @@ impl Server {
     fn shutdown_fallback(&mut self) -> Result<()> {
         self.flush_all_output()?;
         self.architecture.shutdown();
+        self.stop_git_writes();
         for job in self.inspections.values() {
             job.cancel();
         }
@@ -2222,6 +2375,7 @@ pub fn run() -> Result<()> {
         next_inspection: 0,
         reconciling: HashMap::new(),
         merging: false,
+        git_writes: HashMap::new(),
         pending_output: HashMap::new(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
@@ -2287,6 +2441,14 @@ pub fn run() -> Result<()> {
                     if let Err(error) = server.inspect(&request) {
                         responses.try_send(Response::new(request.id, Err(error)))?;
                     }
+                } else if request.method.starts_with("session.git.") {
+                    match server.git_write(&request) {
+                        Ok(None) => {}
+                        result => responses.try_send(Response::new(
+                            request.id,
+                            result.map(|reply| reply.unwrap_or_default()),
+                        ))?,
+                    }
                 } else if request.method == "shutdown" && request.version == 1 {
                     server.shutdown(&rx)?;
                     responses.try_send(Response::new(request.id, Ok(json!({"stopped":true}))))?;
@@ -2305,6 +2467,14 @@ pub fn run() -> Result<()> {
                 ))?;
             }
             Ok(Message::Merged) => server.merging = false,
+            Ok(Message::GitWrite(id, response)) => {
+                if let Some(write) = server.git_writes.remove(&id) {
+                    let _ = write.thread.join();
+                }
+                responses
+                    .try_send(response)
+                    .context("client is not consuming responses; shutting down")?;
+            }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Inspection(key, response)) => {
                 server.reconciling.remove(&key);
