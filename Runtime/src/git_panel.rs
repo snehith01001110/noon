@@ -764,6 +764,13 @@ pub struct Record {
     pub detail: Option<String>,
     pub command: Option<String>,
     pub changed: Option<Value>,
+    /// Paths a refusal or failure names (files that would be overwritten,
+    /// files an interrupted update left).
+    pub paths: Vec<String>,
+    /// False once the operation updates the checkout's files (a pull's merge,
+    /// a switch): from then on cancelling would leave it half-updated, so
+    /// `project.repository.cancel` no longer stops it.
+    pub cancellable: bool,
     pub output: Arc<Mutex<Tail>>,
 }
 impl Record {
@@ -779,6 +786,8 @@ impl Record {
             detail: None,
             command: None,
             changed: None,
+            paths: vec![],
+            cancellable: true,
             output: Arc::new(Mutex::new(Tail::default())),
         }
     }
@@ -796,7 +805,11 @@ impl Record {
             "reason": self.reason,
             "detail": self.detail,
             "changed": self.changed,
+            "cancellable": self.state == "running" && self.cancellable,
         });
+        if !self.paths.is_empty() {
+            value["paths"] = json!(self.paths);
+        }
         if let Kind::Switch(branch) = &self.kind {
             value["branch"] = json!(branch);
         }
@@ -814,8 +827,32 @@ pub struct Job {
     pub root: PathBuf,
     pub common: PathBuf,
     pub record: Arc<Mutex<Record>>,
-    /// Set by `project.repository.cancel` and at shutdown.
+    /// Set by `project.repository.cancel` (only while the record is
+    /// `cancellable`; see `cancel`) and at shutdown.
     pub cancel: Arc<AtomicBool>,
+}
+
+/// `project.repository.cancel`: stops the operation unless it is updating the
+/// checkout's files. Whether it was asked to stop.
+pub fn cancel(record: &Mutex<Record>, flag: &AtomicBool) -> bool {
+    let record = lock(record);
+    let cancellable = record.state == "running" && record.cancellable;
+    if cancellable {
+        flag.store(true, Ordering::SeqCst);
+    }
+    cancellable
+}
+
+/// Enters the step that updates the checkout's files: false when the
+/// operation was cancelled first (nothing was changed yet). The flag is read
+/// under the record's lock, as `cancel` sets it.
+fn begin_update(job: &Job) -> bool {
+    let mut record = lock(&job.record);
+    if job.cancel.load(Ordering::SeqCst) {
+        return false;
+    }
+    record.cancellable = false;
+    true
 }
 
 /// How an operation ended.
@@ -824,6 +861,7 @@ struct Outcome {
     reason: Option<String>,
     detail: Option<String>,
     changed: Value,
+    paths: Vec<String>,
 }
 impl Outcome {
     fn new(state: &'static str, reason: &str, detail: impl Into<String>, changed: Value) -> Self {
@@ -832,6 +870,7 @@ impl Outcome {
             reason: (!reason.is_empty()).then(|| reason.to_owned()),
             detail: Some(detail.into()).filter(|d: &String| !d.is_empty()),
             changed,
+            paths: vec![],
         }
     }
 }
@@ -855,16 +894,19 @@ pub fn run(job: Job, started: impl FnOnce(Result<Value>)) {
     let (reader, before, plan) = match prepared {
         Ok(Ok(found)) => found,
         Ok(Err(refusal)) => {
-            finish(
-                &job.record,
-                Outcome::new(
-                    "refused",
-                    refusal["reason"].as_str().unwrap_or("refused"),
-                    refusal["detail"].as_str().unwrap_or_default(),
-                    Value::Null,
-                ),
-                None,
+            let mut outcome = Outcome::new(
+                "refused",
+                refusal["reason"].as_str().unwrap_or("refused"),
+                refusal["detail"].as_str().unwrap_or_default(),
+                Value::Null,
             );
+            outcome.paths = refusal["paths"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.as_str().map(str::to_owned))
+                .collect();
+            finish(&job.record, outcome, None);
             started(Ok(refusal));
             return;
         }
@@ -915,6 +957,7 @@ fn finish(record: &Mutex<Record>, outcome: Outcome, exit_code: Option<i32>) {
     record.reason = outcome.reason;
     record.detail = outcome.detail;
     record.changed = (!outcome.changed.is_null()).then_some(outcome.changed);
+    record.paths = outcome.paths;
     record.exit_code = exit_code;
     record.finished_at = Some(crate::protocol::now());
 }
@@ -1029,7 +1072,7 @@ fn prepare(
                         )
                     }
                     (Some(remote), Some(remote_ref)) => format!(
-                        "git push {} HEAD:{}",
+                        "git push {} refs/heads/{branch}:{}",
                         display(remote),
                         display(remote_ref)
                     ),
@@ -1092,6 +1135,19 @@ fn prepare(
             if let Some(lock) = git_ops::index_lock(&reader)? {
                 return Ok(Err(git_ops::index_locked(&lock)));
             }
+            if let (Some(head), Some(to)) = (
+                before.status.head.as_deref(),
+                branch_named(&reader, target.as_bytes(), false)?,
+            ) {
+                let paths = overwritten(&reader, head, &to.sha)?;
+                if !paths.is_empty() {
+                    let outcome = would_overwrite(paths, Value::Null);
+                    let mut refusal =
+                        refused("would_overwrite", outcome.detail.unwrap_or_default());
+                    refusal["paths"] = json!(outcome.paths);
+                    return Ok(Err(refusal));
+                }
+            }
             format!("git switch {target}")
         }
     };
@@ -1148,7 +1204,7 @@ fn classify(output: &str) -> (&'static str, &'static str) {
             "The remote refused the push (a protected branch or a server hook); see its output",
         );
     }
-    if has(&["would be overwritten"]) {
+    if has(&["would be overwritten", "would lose untracked files"]) {
         return (
             "would_overwrite",
             "Git stopped because files in the project would be overwritten; nothing was changed. See its output",
@@ -1194,6 +1250,97 @@ fn unsuccessful(ran: &git_ops::Ran, limit: Duration, changed: Value) -> Outcome 
     Outcome::new("failed", reason, detail, changed)
 }
 
+/// Untracked or ignored files the step from `from` to `to` would write over,
+/// or ignored folders (and their contents) it would replace with a file:
+/// Git overwrites ignored files unless told not to (`--no-overwrite-ignore`,
+/// passed as well), and an ignored `.env` was never stored anywhere. The
+/// merge preflight's check (F1), with its case-insensitive lookup.
+fn overwritten(reader: &GitReader, from: &str, to: &str) -> Result<Vec<String>> {
+    Ok(crate::integration::untracked_in_target(
+        reader,
+        &reader.root,
+        from,
+        to,
+        Instant::now() + Duration::from_secs(30),
+    )?
+    .iter()
+    .map(|p| text(p, PATH_LIMIT))
+    .collect())
+}
+
+fn would_overwrite(paths: Vec<String>, changed: Value) -> Outcome {
+    let mut outcome = Outcome::new(
+        "refused",
+        "would_overwrite",
+        format!(
+            "Untracked or ignored files would be overwritten or removed: {}. Move them aside first; nothing was changed",
+            paths.join(", ")
+        ),
+        changed,
+    );
+    outcome.paths = paths;
+    outcome
+}
+
+/// Untracked (not ignored) files, at most `UNTRACKED` of them.
+fn untracked_paths(reader: &GitReader) -> Result<HashSet<Vec<u8>>> {
+    let mut paths = HashSet::new();
+    reader.records(
+        &["ls-files", "-z", "--others", "--exclude-standard"],
+        None,
+        64 * 1024,
+        READ_SECONDS,
+        &mut |record| {
+            paths.insert(record.to_vec());
+            (paths.len() as u64) < UNTRACKED
+        },
+    )?;
+    Ok(paths)
+}
+
+/// After an update step (a pull's merge, a switch) that didn't finish: if it
+/// left the checkout partly updated (tracked changes, or new untracked files,
+/// on a tree that was clean of tracked changes before), the outcome saying so
+/// and how to finish.
+fn interrupted_update(
+    root: &Path,
+    untracked_before: &HashSet<Vec<u8>>,
+    finish: &str,
+    changed: &Value,
+) -> Result<Option<Outcome>> {
+    let reader = GitReader::until(root, Instant::now() + Duration::from_secs(30))?;
+    let status = read_status(&reader)?;
+    let mut new: Vec<String> = untracked_paths(&reader)?
+        .difference(untracked_before)
+        .map(|p| text(p, PATH_LIMIT))
+        .collect();
+    new.sort();
+    if !status.tracked_changes() && new.is_empty() {
+        return Ok(None);
+    }
+    let shown = new.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
+    let detail = format!(
+        "The update was stopped partway and the checkout was left partly updated: {} tracked file{} differ from HEAD{}. To finish it, move {} aside and run `{finish}` in Terminal; to go back instead, run `git restore --staged --worktree :/` and remove {}.",
+        status.staged + status.unstaged + status.unmerged,
+        if status.staged + status.unstaged + status.unmerged == 1 { "" } else { "s" },
+        if new.is_empty() {
+            String::new()
+        } else {
+            format!(
+                " and {} new file{} appeared ({shown}{})",
+                new.len(),
+                if new.len() == 1 { "" } else { "s" },
+                if new.len() > 20 { ", …" } else { "" }
+            )
+        },
+        if new.is_empty() { "nothing" } else { "the new files" },
+        if new.is_empty() { "nothing more" } else { "the new files" },
+    );
+    let mut outcome = Outcome::new("failed", "interrupted_update", detail, changed.clone());
+    outcome.paths = new.into_iter().take(200).collect();
+    Ok(Some(outcome))
+}
+
 fn operate(
     job: &Job,
     kind: &Kind,
@@ -1203,29 +1350,35 @@ fn operate(
 ) -> Result<Outcome> {
     let tail = Arc::clone(&lock(&job.record).output);
     let root = reader.root.clone();
-    let run =
-        |args: Vec<&OsStr>, limit: Duration, exit: &mut Option<i32>| -> Result<git_ops::Ran> {
-            tail.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .note(&format!(
-                    "$ git {}\n",
-                    args.iter()
-                        .map(|a| a.to_string_lossy())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                ));
-            let mut command = network_git(&root, before.batch_ssh);
-            command.args(args);
-            let ran = git_ops::execute_into(
-                command,
-                limit,
-                &job.cancel,
-                git_ops::STOP,
-                Arc::clone(&tail),
-            )?;
-            *exit = ran.status.and_then(|s| s.code());
-            Ok(ran)
-        };
+    // The update step's own flag, never set: once it starts, Git finishes it
+    // (or its deadline stops it), so the checkout isn't left half-updated.
+    let never = AtomicBool::new(false);
+    let run = |args: Vec<&OsStr>,
+               limit: Duration,
+               exit: &mut Option<i32>,
+               updating: bool|
+     -> Result<git_ops::Ran> {
+        tail.lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .note(&format!(
+                "$ git {}\n",
+                args.iter()
+                    .map(|a| a.to_string_lossy())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            ));
+        let mut command = network_git(&root, before.batch_ssh);
+        command.args(args);
+        let ran = git_ops::execute_into(
+            command,
+            limit,
+            if updating { &never } else { &job.cancel },
+            git_ops::STOP,
+            Arc::clone(&tail),
+        )?;
+        *exit = ran.status.and_then(|s| s.code());
+        Ok(ran)
+    };
     let tracking = |reader: &GitReader| -> Result<Option<String>> {
         let branch = match &before.status.branch {
             Some(raw) => branch_named(reader, raw, false)?,
@@ -1259,6 +1412,7 @@ fn operate(
                 ],
                 network,
                 exit_code,
+                false,
             )?;
             let changed = changes(&after()?)?;
             if ran.success() {
@@ -1279,6 +1433,7 @@ fn operate(
                     ],
                     network,
                     exit_code,
+                    false,
                 )?;
                 if !ran.success() {
                     return Ok(unsuccessful(&ran, network, changes(&after()?)?));
@@ -1325,16 +1480,31 @@ fn operate(
                     changes(&reader)?,
                 ));
             }
+            let paths = overwritten(&reader, &head, &target)?;
+            if !paths.is_empty() {
+                return Ok(would_overwrite(paths, changes(&reader)?));
+            }
+            let untracked_before = untracked_paths(&reader)?;
+            if !begin_update(job) {
+                return Ok(Outcome::new(
+                    "cancelled",
+                    "cancelled",
+                    "Stopped on request after the fetch; the checkout's files weren't changed",
+                    changes(&reader)?,
+                ));
+            }
             let ran = run(
                 vec![
                     OsStr::new("merge"),
                     OsStr::new("--ff-only"),
                     OsStr::new("--no-autostash"),
                     OsStr::new("--no-edit"),
+                    OsStr::new("--no-overwrite-ignore"),
                     OsStr::new(target.as_str()),
                 ],
                 network,
                 exit_code,
+                true,
             )?;
             let reader = after()?;
             let changed = changes(&reader)?;
@@ -1357,6 +1527,14 @@ fn operate(
                     changed,
                 ));
             }
+            if let Some(outcome) = interrupted_update(
+                &root,
+                &untracked_before,
+                &format!("git merge --ff-only {target}"),
+                &changed,
+            )? {
+                return Ok(outcome);
+            }
             if ran.success() {
                 return Ok(Outcome::new(
                     "failed",
@@ -1374,7 +1552,10 @@ fn operate(
             let ran = match before.branch.as_ref().filter(|b| b.upstream_ref.is_some()) {
                 Some(branch) => {
                     let remote = branch.remote.as_deref().context("no remote")?;
-                    let mut refspec = b"HEAD:".to_vec();
+                    // The branch itself, not HEAD: a branch checked out in
+                    // Terminal meanwhile is never pushed to this upstream.
+                    let mut refspec = local.clone();
+                    refspec.push(b':');
                     refspec.extend_from_slice(branch.remote_ref.as_deref().context("no upstream")?);
                     run(
                         vec![
@@ -1386,6 +1567,7 @@ fn operate(
                         ],
                         network,
                         exit_code,
+                        false,
                     )?
                 }
                 None => {
@@ -1403,6 +1585,7 @@ fn operate(
                         ],
                         network,
                         exit_code,
+                        false,
                     )?
                 }
             };
@@ -1412,7 +1595,7 @@ fn operate(
                 return Ok(unsuccessful(&ran, network, changed));
             }
             // Pushed: the remote-tracking branch now holds what was pushed.
-            if changed["upstream_after"] != json!(head_before) {
+            if changed["upstream_after"] != json!(resolve(&reader, &local)?) {
                 let mut outcome = Outcome::new("succeeded", "", "", changed);
                 outcome.reason = Some("tracking_not_updated".into());
                 outcome.detail = Some(
@@ -1424,14 +1607,33 @@ fn operate(
         }
         Kind::Switch(target) => {
             let limit = deadline(SWITCH_DEADLINE);
+            if read_status(reader)?.tracked_changes() {
+                return Ok(Outcome::new(
+                    "refused",
+                    "dirty",
+                    "The project got uncommitted changes; commit or discard them before switching branches",
+                    Value::Null,
+                ));
+            }
+            let untracked_before = untracked_paths(reader)?;
+            if !begin_update(job) {
+                return Ok(Outcome::new(
+                    "cancelled",
+                    "cancelled",
+                    "Stopped on request; nothing was changed",
+                    Value::Null,
+                ));
+            }
             let ran = run(
                 vec![
                     OsStr::new("switch"),
                     OsStr::new("--no-guess"),
+                    OsStr::new("--no-overwrite-ignore"),
                     OsStr::new(target.as_str()),
                 ],
                 limit,
                 exit_code,
+                true,
             )?;
             let reader = after()?;
             let changed = json!({
@@ -1465,6 +1667,14 @@ fn operate(
                     "The checkout changed, but not to that branch; check it with git status in Terminal",
                     changed,
                 ));
+            }
+            if let Some(outcome) = interrupted_update(
+                &root,
+                &untracked_before,
+                &format!("git switch {target}"),
+                &changed,
+            )? {
+                return Ok(outcome);
             }
             if ran.success() {
                 return Ok(Outcome::new(

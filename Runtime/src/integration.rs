@@ -298,7 +298,7 @@ fn changed_paths(git: &GitReader, from: &str, to: &str) -> Result<Vec<u8>> {
 /// Counted: an added path that exists in the worktree and isn't tracked under any case
 /// (APFS ignores case), a parent of one that exists as a non-directory, and anything
 /// untracked inside a tracked folder the merge replaces with a file.
-fn untracked_in_target(
+pub(crate) fn untracked_in_target(
     git: &GitReader,
     worktree: &Path,
     target: &str,

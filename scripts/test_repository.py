@@ -256,9 +256,66 @@ class RepositoryTests(unittest.TestCase):
         (self.repo / 'clash.txt').write_text('my untracked work\n')
         head = self.git('rev-parse', 'HEAD')
         record = self.run_operation('pull')
-        self.assertEqual((record['state'], record['reason']), ('failed', 'would_overwrite'), record)
+        self.assertEqual((record['state'], record['reason'], record['paths']),
+                         ('refused', 'would_overwrite', ['clash.txt']), record)
         self.assertEqual(self.git('rev-parse', 'HEAD'), head)
         self.assertEqual((self.repo / 'clash.txt').read_text(), 'my untracked work\n')
+
+    def make_clashing_commit(self, repo, run):
+        (repo / '.env').write_text('FROM_UPSTREAM=1\n')
+        (repo / 'build').write_text('a tracked file named build\n')
+        (repo / 'cache').mkdir(exist_ok=True)
+        (repo / 'cache' / '.ENV').write_text('upstream\n')
+        run('add', '-f', '.env', 'build', 'cache/.ENV')
+        run('commit', '-qm', 'Force-add ignored paths')
+
+    def write_ignored_work(self):
+        (self.repo / '.gitignore').write_text('.env\nbuild/\ncache/\n')
+        self.git('add', '.gitignore')
+        self.git('commit', '-qm', 'Ignore local files')
+        (self.repo / '.env').write_text('MY_SECRET=keepme\n')
+        (self.repo / 'build').mkdir()
+        (self.repo / 'build' / 'out.bin').write_text('build output\n')
+        (self.repo / 'cache').mkdir()
+        (self.repo / 'cache' / '.env').write_text('lower-case local\n')
+
+    def assertIgnoredWorkKept(self, head):
+        self.assertEqual(self.git('rev-parse', 'HEAD'), head)
+        self.assertEqual((self.repo / '.env').read_text(), 'MY_SECRET=keepme\n')
+        self.assertEqual((self.repo / 'build' / 'out.bin').read_text(), 'build output\n')
+        self.assertIn('.env', os.listdir(self.repo / 'cache'))
+        self.assertEqual((self.repo / 'cache' / '.env').read_text(), 'lower-case local\n')
+
+    def test_pull_and_switch_never_overwrite_ignored_files(self):
+        self.write_ignored_work()
+        self.git('push', '-q', 'origin', 'main')
+        # Pull: the collaborator force-adds the paths the project ignores.
+        self.ogit('pull', '-q', '--ff-only')
+        self.make_clashing_commit(self.other, self.ogit)
+        self.ogit('push', '-q', 'origin', 'HEAD:main')
+        head = self.git('rev-parse', 'HEAD')
+        record = self.run_operation('pull')
+        self.assertEqual((record['state'], record['reason']), ('refused', 'would_overwrite'), record)
+        self.assertEqual(sorted(record['paths']), ['.env', 'build', 'cache/.ENV'], record)
+        self.assertIn('.env', record['detail'])
+        self.assertIgnoredWorkKept(head)
+        # Switch: a local branch that tracks the same paths.
+        self.git('switch', '-q', '-c', 'tracks-ignored')
+        (self.repo / '.env').rename(self.root / 'env-aside')
+        (self.repo / 'build').rename(self.root / 'build-aside')
+        (self.repo / 'cache' / '.env').rename(self.root / 'cache-aside')
+        self.make_clashing_commit(self.repo, self.git)
+        self.git('switch', '-q', 'main')
+        (self.root / 'env-aside').rename(self.repo / '.env')
+        (self.root / 'build-aside').rename(self.repo / 'build')
+        (self.repo / 'cache').mkdir(exist_ok=True)
+        (self.root / 'cache-aside').rename(self.repo / 'cache' / '.env')
+        reply = self.operate('switch', branch='tracks-ignored', confirmed=True)
+        self.assertEqual((reply['result'], reply['reason']), ('refused', 'would_overwrite'), reply)
+        self.assertEqual(sorted(reply['paths']), ['.env', 'build', 'cache/.ENV'], reply)
+        record = self.client.call('project.repository.operation', {'id': self.project})
+        self.assertEqual((record['state'], sorted(record['paths'])), ('refused', ['.env', 'build', 'cache/.ENV']))
+        self.assertIgnoredWorkKept(head)
 
     def test_push_needs_confirmation_sets_upstream_and_never_forces(self):
         reply = self.operate('push')
@@ -277,7 +334,7 @@ class RepositoryTests(unittest.TestCase):
         # With an upstream: pushes HEAD to it.
         more = self.local_commit('more.txt')
         record = self.run_operation('push', confirmed=True)
-        self.assertEqual((record['state'], record['command']), ('succeeded', 'git push origin HEAD:refs/heads/feature'))
+        self.assertEqual((record['state'], record['command']), ('succeeded', 'git push origin refs/heads/feature:refs/heads/feature'))
         self.assertEqual(self.bare('rev-parse', 'refs/heads/feature'), more)
         self.assertEqual(self.status()['upstream']['ahead'], 0)
         # Behind the remote: rejected, never forced; the remote keeps its commit.
@@ -335,8 +392,9 @@ class RepositoryTests(unittest.TestCase):
         self.local_commit('clash.txt')
         self.git('switch', '-q', 'topic')
         (self.repo / 'clash.txt').write_text('my untracked work\n')
-        record = self.run_operation('switch', branch='tracks-it', confirmed=True)
-        self.assertEqual((record['state'], record['reason']), ('failed', 'would_overwrite'), record)
+        reply = self.operate('switch', branch='tracks-it', confirmed=True)
+        self.assertEqual((reply['result'], reply['reason'], reply['paths']),
+                         ('refused', 'would_overwrite', ['clash.txt']), reply)
         self.assertEqual(self.git('symbolic-ref', 'HEAD'), 'refs/heads/topic')
         self.assertEqual((self.repo / 'clash.txt').read_text(), 'my untracked work\n')
 
@@ -370,6 +428,41 @@ class RepositoryTests(unittest.TestCase):
         # The busy refusal never replaced the record of the cancelled push.
         self.assertEqual(record['operation_id'], reply['operation_id'])
 
+    @staticmethod
+    def slow_filter(repo):
+        """A smudge filter that takes a second per file, like Git LFS
+        downloading during a checkout."""
+        for key, value in [('filter.slow.smudge', 'sleep 1; cat'), ('filter.slow.clean', 'cat')]:
+            subprocess.run(['/usr/bin/git', '-C', str(repo), 'config', key, value], check=True)
+
+    @staticmethod
+    def slow_files(repo, run, count=4):
+        (repo / '.gitattributes').write_text('*.dat filter=slow\n')
+        for i in range(count):
+            (repo / f'f{i}.dat').write_text(f'slow {i}\n')
+        run('add', '-A')
+        run('commit', '-qm', 'Slow files')
+
+    def test_cancel_never_stops_a_pull_while_it_updates_files(self):
+        self.slow_filter(self.repo)
+        self.ogit('pull', '-q', '--ff-only')
+        self.slow_files(self.other, self.ogit)
+        self.ogit('push', '-q', 'origin', 'HEAD:main')
+        theirs = self.ogit('rev-parse', 'HEAD')
+        reply = self.operate('pull')
+        self.assertEqual(reply['result'], 'started', reply)
+        deadline = time.monotonic() + 15
+        while '$ git merge' not in (record := self.client.call('project.repository.operation', {'id': self.project}))['output']:
+            self.assertLess(time.monotonic(), deadline, record)
+            time.sleep(.02)
+        self.assertEqual((record['state'], record['cancellable']), ('running', False), record)
+        self.assertEqual(self.client.call('project.repository.cancel', {'id': self.project}), {'cancelled': False})
+        record = self.wait()
+        self.assertEqual((record['state'], record['reason']), ('succeeded', None), record)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), theirs)
+        self.assertEqual(self.git('status', '--porcelain'), '')
+        self.assertEqual((self.repo / 'f3.dat').read_text(), 'slow 3\n')
+
     def test_a_slow_operation_is_stopped_at_its_deadline(self):
         env = dict(os.environ, ATLAS_TEST_REPOSITORY_DEADLINE_MS='1500')
         client = runtime.Client(self.root / 'state-deadline', env=env)
@@ -389,6 +482,26 @@ class RepositoryTests(unittest.TestCase):
         record = self.wait(client=client, project=project, seconds=20)
         self.assertEqual((record['state'], record['reason']), ('failed', 'timeout'), record)
         self.assertNoProcess('gp3-deadline-hook')
+        # A switch stopped at its deadline while files were written: reported as
+        # a partly updated checkout, with the new files and how to finish.
+
+        def rgit(*args):
+            return subprocess.check_output(['/usr/bin/git', '-C', str(repo), *args]).decode().strip()
+        self.slow_filter(repo)
+        head = rgit('rev-parse', 'HEAD')
+        rgit('switch', '-q', '-c', 'slow')
+        self.slow_files(repo, rgit, count=6)
+        rgit('switch', '-q', 'main')
+        reply = self.operate('switch', client=client, project=project, branch='slow', confirmed=True)
+        self.assertEqual(reply['result'], 'started', reply)
+        record = self.wait(client=client, project=project, seconds=30)
+        self.assertEqual((record['state'], record['reason']), ('failed', 'interrupted_update'), record)
+        self.assertIn('git switch slow', record['detail'])
+        self.assertIn('partly updated', record['detail'])
+        self.assertTrue(record['paths'], record)
+        self.assertTrue(set(record['paths']) <= {'.gitattributes'} | {f'f{i}.dat' for i in range(6)}, record)
+        self.assertEqual(rgit('rev-parse', 'HEAD'), head)
+        self.assertEqual(rgit('symbolic-ref', 'HEAD'), 'refs/heads/main')
 
     def test_credentials_and_unreachable_remotes_fail_fast_without_prompts(self):
         class Unauthorized(http.server.BaseHTTPRequestHandler):

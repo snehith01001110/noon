@@ -695,11 +695,11 @@ impl Server {
                 self.known_project(&p.id)?;
                 let operation = self.repository_operations.get(&p.id);
                 if request.method == "project.repository.cancel" {
-                    let running = operation.filter(|o| o.thread.is_some());
-                    if let Some(operation) = running {
-                        operation.cancel.store(true, Ordering::SeqCst);
-                    }
-                    return Ok(json!({"cancelled":running.is_some()}));
+                    // Not while it updates the checkout's files (GP3).
+                    let cancelled = operation
+                        .filter(|o| o.thread.is_some())
+                        .is_some_and(|o| crate::git_panel::cancel(&o.record, &o.cancel));
+                    return Ok(json!({"cancelled":cancelled}));
                 }
                 Ok(operation.map_or(Value::Null, |o| {
                     o.record
