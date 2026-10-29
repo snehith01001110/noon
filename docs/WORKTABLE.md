@@ -463,42 +463,46 @@ majors:
   ad hoc Release copy can't load Sparkle (different team); don't use one
   for hands-on checks.
 
-Before publishing:
+**Noon 0.1.0 is published (October 29, on the user's "publish"):**
+`noon-releases` is public and release `v0.1.0` is out, holding RC10
+(`build/RC10`, from `d054465`). RC10: Developer ID, all three executables
+and the five Sparkle items (Downloader.xpc, Installer.xpc, Autoupdate,
+Updater.app, the framework) timestamped with the hardened runtime;
+SUPublicEDKey is the user's (32 bytes); help identical; every file in the
+ZIP extract identical (76; modes and links 149); data from ten older
+runtimes (RC9 back to pre-SM12) opens intact; embedded checks pass; full
+regression on `d054465` exit 0, 2452 s; notarized (submission `2e6637d6`),
+stapled. `Noon.zip` SHA-256
+`41a325200b3abd98f35151c03f8c47ce5e8f0405b63ac24eaddbfa1cc9523121`.
+Checked from outside without a login: thenoonlight.com's button downloads
+that ZIP (Gatekeeper "Notarized Developer ID", ticket stapled), the
+`latest/download/appcast.xml` feed is the verified one and its enclosure
+answers 200, the license and release pages answer 200. The releases
+README now says Noon updates itself. make-appcast's Developer ID check
+had refused a real signed app under pipefail (fixed `7da5bab`, review
+PASS).
 
-1. **RC10, notarized and in the draft release** (`build/RC10`,
-   from `d054465` in `atlas-rc3`, October 28–29). Developer ID, all three
-   executables and the five Sparkle items (Downloader.xpc, Installer.xpc,
-   Autoupdate, Updater.app, the framework) timestamped with the hardened
-   runtime; SUPublicEDKey is the user's (32 bytes, matches the source);
-   help identical; every regular file in the ZIP extract identical (76),
-   modes and links identical (149; `diff -r` warns of the framework's
-   symlink loops, harmlessly); data from ten older runtimes (RC9 back to
-   pre-SM12) opens intact; embedded checks pass. Full regression on
-   `d054465`: exit 0, 2452 s (`build/RC10/verify.log`). Notarized
-   (submission `2e6637d6`, Accepted), stapled, Gatekeeper "Notarized
-   Developer ID" on the extracted copy. Final `build/RC10/final/Noon.zip`,
-   SHA-256
-   `41a325200b3abd98f35151c03f8c47ce5e8f0405b63ac24eaddbfa1cc9523121`.
-   `build/RC10/appcast/appcast.xml` made and verified with the keychain key
-   (make-appcast's Developer ID check had refused a real signed app under
-   pipefail; fixed in `7da5bab`, review PASS). Release notes
-   `build/RC10/release-notes.md` (SHA filled; updates described). The
-   website's checksum and the Homebrew cask (`auto_updates true`) are
-   pushed (thenoonlight `1c079af`, live). Pushed on the user's "push"
-   (October 29): the draft release `v0.1.0` holds RC10's `Noon.zip`
-   (downloaded back, same SHA-256) and `appcast.xml` (identical), with
-   the RC10 notes.
+**Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
+0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
+`build/RC10/candidate.sh` (add RC10's runtime to the upgrade probe),
+regression, notarize, `scripts/make-appcast.sh` (its appcast holds one
+item, the new one), then a new GitHub release with `Noon.zip` and
+`appcast.xml` as its only assets, and the site's version and checksum
+(thenoonlight README). Installed copies find it through
+`releases/latest/download/appcast.xml`.
 
-Then:
-2. **User acceptance** on the newest notarized ZIP: the first real Claude
-   Code and Codex tasks and the checklist (below). Installing Noon.app
-   beside an old Atlas.app gives two apps with one bundle id: remove
-   Atlas.app first.
-3. **Publish (R6)** only on the user's explicit "publish", with RC10 or
-   later (RC10 is in the draft release): make
-   `noon-releases` public and publish the draft release `v0.1.0`, then check
-   that thenoonlight.com's button downloads a ZIP with the listed checksum.
-   The notary profile is `atlas-notary`; never ask for passwords.
+Open:
+1. **User acceptance** of the published build: the first real Claude
+   Code and Codex tasks and the checklist (below), and the first real
+   update once 0.1.1 exists. Installing Noon.app beside an old Atlas.app
+   gives two apps with one bundle id: remove Atlas.app first.
+2. **Homebrew tap:** `thenoonlight/tools/homebrew-noon` is ready (cask
+   `brew style` clean, SHA RC10's, `auto_updates true`, public README);
+   creating the public repository `snehith01001110/homebrew-noon` was
+   blocked by the permission classifier and waits on the user (its README
+   lists the steps; push with `git subtree split --prefix
+   tools/homebrew-noon`), then add the `brew install --cask
+   snehith01001110/noon/noon` line to the page.
 
 Minor findings of the final review (follow-ups): the "Checking finished
 workspaces…" sheet can fail to appear when a SwiftUI alert is still
@@ -654,7 +658,6 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 - **Back up Noon's update key** (created October 28) with
   `generate_keys --account dev.thenoonlight.atlas -x <file>`, kept
   offline; losing it means installed copies can't be updated.
-- **Publication** instruction ("publish"; see Next).
 - **GitHub tidy-up:** the classifier blocks agents from deleting remote
   branches even on the user's instruction, so the user runs the deletes:
   theNoonLight's 19 non-main branches (the 7 unmerged ones are tagged
