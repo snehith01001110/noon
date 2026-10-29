@@ -655,22 +655,21 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 - **Back up Noon's update key** (created October 28) with
   `generate_keys --account dev.thenoonlight.atlas -x <file>`, kept
   offline; losing it means installed copies can't be updated.
-- **ISO repository:** merge `owned-worktrees-0.2.0` into ISO's `main` (merge
-  commit or fast-forward, not squash) so the commit Atlas pins stays
-  reachable if the branch is ever deleted.
+- **ISO repository:** fast-forward ISO's `main` to `owned-worktrees-0.2.0`
+  (7 commits, checked October 29) so the commit Atlas pins stays reachable
+  if the branch is ever deleted; the classifier blocks agents from pushing
+  it: `cd ~/Documents/ISO && git switch main && git merge --ff-only
+  owned-worktrees-0.2.0 && git push origin main`.
 - **Two tigermonkey workspaces hold real work** (`2d8221f5`: an unmerged
   commit; `2ea34982`: uncommitted edits). They stay until the user decides.
 - **Interrupted RG5 task:** Atlas workspace `ce8dcbb0` (`rg5-filter-note`)
   still holds RG5's uncommitted start; RG5 landed from a copy, so the task
   can be removed and its workspace cleaned up when the user wants.
-- **Leftover test data on this Mac:** about 80 preference files and 17
-  Application Support folders from earlier private builds
-  (`dev.thenoonlight.atlas.<fixture>`). Deleting them is the user's call.
-
-## Known limits and follow-ups
-
-Not release blockers unless the user says otherwise.
-
+- **Noon's own task workspaces in this repository** (28 GB in the real
+  data folder): 12 of 13 task branches are merged into `main`; free them
+  with Workspace Cleanup in Noon. `7135591b` holds an unmerged commit
+  (`003ac30`, named capsules); `8a4aefe2` has 63 uncommitted files,
+  `ce8dcbb0` (RG5's start) 8. Agents never touch the real data folder.
 - **Repositories with a Git filter (Git LFS):** files are read with filters
   off. Changes checks Git LFS files against their pointers (LF1); files under
   other filters, and LFS files it hasn't checked yet (over 2,048 per
