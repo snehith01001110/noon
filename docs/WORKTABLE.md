@@ -499,9 +499,24 @@ worktree in `~/Developer`, one fresh review, then `main`:
   the code before its fix except dda4eca's, which only the reviewer's
   probe reproduces), Debug build (exit 0); review PASS on each. The
   vertical restore drifts about 27 pt (known, older).
-- Next: **FV3** (Changes Diff|File, map links,
-  project inspector), GP1–GP4 (commit in a task; repository status,
-  fetch/pull/push/switch), GP5 docs, then 0.1.1.
+- **FV3 Changes and links: done** (`2d80b0d`). Changes preview Diff | File
+  (File mode: the working-tree file with tints from the patch, Core
+  `UnifiedPatch`, parsed off the main actor; app-wide choice), Changes row
+  menu (View File, Open in Editor, Reveal, Copy Path), file links from the
+  agent hover card and map evidence (`WorkspaceModel.showFile`), project
+  selection with a `ProjectInspector` Files tab (`FilesRoot`); clicking a
+  project's name focuses the map and selects it. Core 344,
+  `test_file_viewer.sh` 12, session inspector, graph shell, inspection
+  coordinator, Debug build (exit 0); review PASS (UnifiedPatch checked
+  against real git diffs incl. CRLF and the untracked format; layout probe
+  at 340–1200 pt, no hang). Minor follow-ups: tints can lag the file by up
+  to 3 s while an agent edits; a lone `\r` or U+2028 numbers lines unlike
+  git; an LFS pointer's tints on its content; on an old runtime a project
+  click shows "Files unavailable". Visual checks pending (checklist FV3
+  items). Logs `build/FV3/`.
+- Next: **GP1** (runtime stage/discard/commit in a task), GP2 (commit UI),
+  GP3–GP4 (repository status; fetch/pull/push/switch), GP5 docs, then
+  0.1.1.
 
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
