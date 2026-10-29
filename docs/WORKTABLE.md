@@ -465,23 +465,28 @@ majors:
 
 Before publishing:
 
-1. **RC10, built and passing; notarization waits on the user's "go"**
-   (`build/RC10`, from `d054465` in `atlas-rc3`, October 28). Developer
-   ID, all three executables and the five Sparkle items (Downloader.xpc,
-   Installer.xpc, Autoupdate, Updater.app, the framework) timestamped with
-   the hardened runtime; SUPublicEDKey is the user's (32 bytes, matches
-   the source); help identical; every regular file in the ZIP extract
-   identical (76) and modes and links identical (149; `diff -r` warns of
-   the framework's symlink loops, harmlessly); data from ten older
-   runtimes (RC9 back to pre-SM12) opens intact; embedded checks pass.
-   Signed ZIP `Noon-0.1.0-arm64-signed-d054465.zip`, SHA-256
-   `c597052ae3e59c44acbc5a636d69f2f73c943d97ccf002f23e82f1dfa84ba50c`.
-   Full regression on `d054465`: exit 0, 2452 s (`build/RC10/verify.log`).
-   Next: `build/RC10/notarize.sh` (upload on the user's instruction), then
-   `scripts/make-appcast.sh` for the release's `appcast.xml`, replace the
-   draft release's `Noon.zip`, fill the SHA in `build/RC10/release-notes.md`
-   (drafted: updates now described) and on thenoonlight.com (README's
-   three places).
+1. **RC10, notarized; uploads wait on the user's "push"** (`build/RC10`,
+   from `d054465` in `atlas-rc3`, October 28–29). Developer ID, all three
+   executables and the five Sparkle items (Downloader.xpc, Installer.xpc,
+   Autoupdate, Updater.app, the framework) timestamped with the hardened
+   runtime; SUPublicEDKey is the user's (32 bytes, matches the source);
+   help identical; every regular file in the ZIP extract identical (76),
+   modes and links identical (149; `diff -r` warns of the framework's
+   symlink loops, harmlessly); data from ten older runtimes (RC9 back to
+   pre-SM12) opens intact; embedded checks pass. Full regression on
+   `d054465`: exit 0, 2452 s (`build/RC10/verify.log`). Notarized
+   (submission `2e6637d6`, Accepted), stapled, Gatekeeper "Notarized
+   Developer ID" on the extracted copy. Final `build/RC10/final/Noon.zip`,
+   SHA-256
+   `41a325200b3abd98f35151c03f8c47ce5e8f0405b63ac24eaddbfa1cc9523121`.
+   `build/RC10/appcast/appcast.xml` made and verified with the keychain key
+   (make-appcast's Developer ID check had refused a real signed app under
+   pipefail; fixed in `7da5bab`, review PASS). Release notes
+   `build/RC10/release-notes.md` (SHA filled; updates described). The
+   website's checksum and the Homebrew cask (`auto_updates true`) are
+   committed locally in thenoonlight (`e40fc51`), not pushed. On "push":
+   replace the draft release `v0.1.0`'s `Noon.zip` with RC10's, upload
+   `appcast.xml`, set the notes, push thenoonlight.
 
 Then:
 2. **User acceptance** on the newest notarized ZIP: the first real Claude
@@ -645,18 +650,16 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
   then add a project and run a task.
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
-- **RC10 notarization** ("go"; see Next).
+- **RC10 uploads** ("push"; see Next).
 - **Back up Noon's update key** (created October 28) with
   `generate_keys --account dev.thenoonlight.atlas -x <file>`, kept
   offline; losing it means installed copies can't be updated.
 - **Publication** instruction ("publish"; see Next).
-- **GitHub tidy-up (October 27):** deleting stale remote branches was
-  blocked by the permission classifier: `atlas`'s `claude/am-sprint`
-  (merged) and `theNoonLight`'s 18 old branches (11 merged; the 7 unmerged
-  Paloma/universe ones get `archive/<name>` tags first). Local branches are
-  already tidied (merged ones deleted; `archive/launch-l08a22-evidence-
-  recovery` and `archive/stash-launch-l08a15` tags keep the rest). The
-  `noon-releases` license fix (`7ffd524`) is committed, not pushed.
+- **GitHub tidy-up:** the classifier blocks agents from deleting remote
+  branches even on the user's instruction, so the user runs the deletes:
+  theNoonLight's 19 non-main branches (the 7 unmerged ones are tagged
+  `archive/<name>` on GitHub, October 29) and `atlas`'s merged
+  `claude/am-sprint`. The `noon-releases` license fix is on GitHub.
 - **ISO repository:** merge `owned-worktrees-0.2.0` into ISO's `main` (merge
   commit or fast-forward, not squash) so the commit Atlas pins stays
   reachable if the branch is ever deleted.
