@@ -11,7 +11,7 @@ use std::{
     fs::{File, OpenOptions},
     io::{Read, Write},
     os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
-    path::{Component, Path, PathBuf},
+    path::{Path, PathBuf},
     process::{Command, Stdio},
     time::{Duration, Instant},
 };
@@ -884,7 +884,20 @@ pub fn owned_workspace(
 }
 impl Review {
     pub fn new(session: Session, common: &Path, project_root: &Path) -> Result<Self> {
-        let deadline = Instant::now() + Duration::from_secs(15);
+        Self::until(
+            session,
+            common,
+            project_root,
+            Instant::now() + Duration::from_secs(15),
+        )
+    }
+    /// A review whose Git reads all end by `deadline` (FV1's statuses).
+    pub fn until(
+        session: Session,
+        common: &Path,
+        project_root: &Path,
+        deadline: Instant,
+    ) -> Result<Self> {
         let (git, base) = owned_workspace(&session, common, deadline)?;
         let mut review = Self {
             git,
@@ -1290,32 +1303,12 @@ impl Review {
     /// The workspace path of raw `relative`, each parent a real folder, so a
     /// symlink never leads out of the workspace.
     fn workspace_path(&self, raw: &[u8]) -> Result<PathBuf> {
-        let relative = Path::new(OsStr::from_bytes(raw));
-        let mut path = self.git.root.clone();
-        let components: Vec<_> = relative.components().collect();
-        for (i, part) in components.iter().enumerate() {
-            let Component::Normal(part) = part else {
-                bail!("Invalid relative path");
-            };
-            path.push(part);
-            let metadata = path.symlink_metadata()?;
-            if i + 1 < components.len() && !metadata.is_dir() {
-                bail!("File's parent changed; refresh the review");
-            }
-        }
-        Ok(path)
+        crate::files::resolve(&self.git.root, raw)
     }
     /// A tracked regular file of the workspace, opened without following a link
     /// or blocking on a FIFO or device.
     fn workspace_file(&self, raw: &[u8]) -> Result<File> {
-        let file = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(self.workspace_path(raw)?)?;
-        if !file.metadata()?.is_file() {
-            bail!("Not a regular file");
-        }
-        Ok(file)
+        crate::files::open_regular(&self.git.root, raw)
     }
     fn untracked(&self, raw: &[u8]) -> Result<(Vec<u8>, bool)> {
         // Do not follow symlinks out of the workspace or block on FIFOs/devices.

@@ -156,7 +156,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -1522,6 +1522,9 @@ impl Server {
                 Ok(result)
             });
         }
+        if request.method == "files.list" || request.method == "files.read" {
+            return self.inspect_files(request);
+        }
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         struct Inspect {
@@ -1563,6 +1566,78 @@ impl Server {
                 review.summary()
             }
         })
+    }
+    /// FV1: `files.list` and `files.read` on the inspection lane. The root is
+    /// resolved here from the database; all filesystem and Git reads happen in
+    /// the job.
+    fn inspect_files(&mut self, request: &Request) -> Result<()> {
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields, rename_all = "snake_case")]
+        enum FilesRoot {
+            Session(String),
+            Project(String),
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesList {
+            root: FilesRoot,
+            #[serde(default)]
+            dir: String,
+            #[serde(default)]
+            limit: Option<usize>,
+            #[serde(default)]
+            include_ignored: bool,
+        }
+        #[derive(Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct FilesRead {
+            root: FilesRoot,
+            id: String,
+        }
+        let resolve = |server: &Self, root: FilesRoot| -> Result<crate::files::Root> {
+            let project = |id: &str| -> Result<(String, String)> {
+                Ok(server.db.0.query_row(
+                    "SELECT path,common_dir FROM projects WHERE id=?1",
+                    [id],
+                    |r| Ok((r.get(0)?, r.get(1)?)),
+                )?)
+            };
+            match root {
+                FilesRoot::Session(id) => {
+                    let session = server.db.session(&id)?;
+                    if session.state == "preparing" {
+                        bail!("Workspace is still preparing");
+                    }
+                    let (path, common) = project(&session.project_id)?;
+                    Ok(crate::files::Root::Session {
+                        session: Box::new(session),
+                        common: PathBuf::from(common),
+                        project_root: PathBuf::from(path),
+                    })
+                }
+                FilesRoot::Project(id) => {
+                    server.db.require_visible_project(&id)?;
+                    let (path, common) = project(&id)?;
+                    Ok(crate::files::Root::Project {
+                        path: PathBuf::from(path),
+                        common: PathBuf::from(common),
+                    })
+                }
+            }
+        };
+        let id = request.id.clone();
+        if request.method == "files.list" {
+            let p: FilesList = serde_json::from_value(request.params.clone())?;
+            let limit = p.limit.unwrap_or(crate::files::LIST_LIMIT);
+            let root = resolve(self, p.root)?;
+            self.queue_inspection(id, move || {
+                crate::files::list(root, &p.dir, limit, p.include_ignored)
+            })
+        } else {
+            let p: FilesRead = serde_json::from_value(request.params.clone())?;
+            let root = resolve(self, p.root)?;
+            self.queue_inspection(id, move || crate::files::read(root, &p.id))
+        }
     }
     fn queue_inspection(
         &mut self,
@@ -2200,6 +2275,8 @@ pub fn run() -> Result<()> {
                         | "project.graph"
                         | "project.graph.files"
                         | "project.graph.evidence"
+                        | "files.list"
+                        | "files.read"
                 ) {
                     if let Err(error) = server.inspect(&request) {
                         responses.try_send(Response::new(request.id, Err(error)))?;

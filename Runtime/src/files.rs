@@ -1,0 +1,732 @@
+//! FV1: read-only browsing of a task's workspace or a project's checkout
+//! (`files.list`, `files.read`). Never writes, never follows a link, never
+//! opens anything but a regular file, never reads inside `.git`.
+use crate::{
+    database::Session,
+    review::{self, GitReader},
+};
+use anyhow::{bail, Context, Result};
+use base64::{engine::general_purpose::STANDARD, Engine};
+use serde::Serialize;
+use serde_json::{json, Value};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    ffi::{OsStr, OsString},
+    fs::{File, Metadata, OpenOptions},
+    io::{self, Read},
+    os::unix::{ffi::OsStrExt, fs::OpenOptionsExt},
+    path::{Component, Path, PathBuf},
+    time::{Duration, Instant},
+};
+
+/// The most entries one `files.list` reply holds, and its default.
+pub const LIST_LIMIT: usize = 2000;
+/// Children of one folder collected before the listing stops (truncated).
+const CHILDREN_LIMIT: usize = 100_000;
+/// Text returned by `files.read`, and the image size returned as base64.
+const TEXT_LIMIT: usize = 2 * 1024 * 1024;
+const IMAGE_LIMIT: usize = 4 * 1024 * 1024;
+/// A NUL in the first 8 KiB makes a file binary, as Git decides.
+const SNIFF: usize = 8 * 1024;
+const LIST_SECONDS: u64 = 10;
+const STATUS_SECONDS: u64 = 8;
+const IMAGE_EXTENSIONS: [&str; 9] = [
+    "png", "jpg", "jpeg", "gif", "webp", "heic", "bmp", "tiff", "ico",
+];
+const NOT_FOUND: &str = "File not found; refresh the list";
+
+/// The path of raw `relative` under `root`, each parent a real folder (never a
+/// link), so a symlink never leads out of `root`. Every component must be a
+/// plain name: no `..`, no root, no `.` prefix. The last component may be
+/// anything, including a link; it is not followed.
+pub fn resolve(root: &Path, raw: &[u8]) -> Result<PathBuf> {
+    let relative = Path::new(OsStr::from_bytes(raw));
+    let mut path = root.to_path_buf();
+    let components: Vec<_> = relative.components().collect();
+    for (i, part) in components.iter().enumerate() {
+        let Component::Normal(part) = part else {
+            bail!("Invalid relative path");
+        };
+        path.push(part);
+        let metadata = path.symlink_metadata()?;
+        if i + 1 < components.len() && !metadata.is_dir() {
+            bail!("File's parent changed; refresh the review");
+        }
+    }
+    Ok(path)
+}
+
+/// Opens `path` for reading without following a link or blocking on a FIFO or
+/// device.
+pub fn open_nofollow(path: &Path) -> io::Result<File> {
+    OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+}
+
+/// A regular file under `root` (see `resolve`), opened without following a
+/// link or blocking on a FIFO or device.
+pub fn open_regular(root: &Path, raw: &[u8]) -> Result<File> {
+    let file = open_nofollow(&resolve(root, raw)?)?;
+    if !file.metadata()?.is_file() {
+        bail!("Not a regular file");
+    }
+    Ok(file)
+}
+
+/// Whether one path component is Git's own folder. macOS folders ignore case,
+/// so `.GIT` is the same folder.
+fn is_dot_git(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b".git")
+}
+
+/// The raw relative path an `id` names (standard base64 of its bytes, like
+/// `ChangedFile.id`), checked byte by byte: not empty, no NUL, not absolute,
+/// no empty, `.` or `..` component, and nothing named `.git`.
+pub fn decode_id(id: &str) -> Result<Vec<u8>> {
+    let raw = STANDARD
+        .decode(id)
+        .ok()
+        .context("Invalid file identifier")?;
+    validate_relative(&raw)?;
+    Ok(raw)
+}
+
+fn validate_relative(raw: &[u8]) -> Result<()> {
+    if raw.is_empty() || raw.contains(&0) || raw.len() > 4096 {
+        bail!("Invalid file identifier");
+    }
+    for part in raw.split(|b| *b == b'/') {
+        if part.is_empty() || part == b"." || part == b".." {
+            bail!("Invalid file identifier");
+        }
+        if is_dot_git(part) {
+            bail!("Files inside .git are not shown");
+        }
+    }
+    Ok(())
+}
+
+fn is_not_found(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<io::Error>()
+        .is_some_and(|e| e.kind() == io::ErrorKind::NotFound)
+}
+
+/// What a `files.list` or `files.read` reads: a task's workspace (with the
+/// review's statuses) or a project's checkout.
+pub enum Root {
+    Session {
+        session: Box<Session>,
+        common: PathBuf,
+        project_root: PathBuf,
+    },
+    Project {
+        path: PathBuf,
+        common: PathBuf,
+    },
+}
+
+impl Root {
+    /// A reader for the root's repository, verified to be its own top level and
+    /// to share the registered common directory.
+    fn reader(&self, deadline: Instant) -> Result<GitReader> {
+        let (path, common) = match self {
+            Root::Session {
+                session, common, ..
+            } => {
+                let workspace = Path::new(&session.workspace);
+                if !workspace.is_dir() {
+                    bail!("The task's workspace no longer exists");
+                }
+                (workspace, common)
+            }
+            Root::Project { path, common } => {
+                if !path.is_dir() {
+                    bail!("The project folder no longer exists");
+                }
+                (path.as_path(), common)
+            }
+        };
+        let git = GitReader::until(path, deadline)?;
+        review::verify_identity(&git, common)
+            .context("The folder's repository changed; refresh the project")?;
+        Ok(git)
+    }
+}
+
+/// One `ls-files` query and what it marks on each child it lists.
+type Query = (Vec<OsString>, fn(&mut Child));
+
+#[derive(Default)]
+struct Child {
+    tracked: bool,
+    untracked: bool,
+    ignored: bool,
+    /// Git listed a deeper path under it.
+    folder: bool,
+}
+
+#[derive(Serialize)]
+struct Entry {
+    id: String,
+    name: String,
+    path: String,
+    kind: &'static str,
+    size: Option<u64>,
+    tracked: bool,
+    ignored: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    status: Option<String>,
+    #[serde(skip)]
+    raw: Vec<u8>,
+}
+
+fn kind_of(metadata: &Metadata) -> &'static str {
+    let kind = metadata.file_type();
+    if kind.is_symlink() {
+        "symlink"
+    } else if kind.is_dir() {
+        "dir"
+    } else if kind.is_file() {
+        "file"
+    } else {
+        "other"
+    }
+}
+
+/// Collects the children of `prefix` (`dir/`, or empty for the root) from Git's
+/// listing records.
+struct Collector<'a> {
+    prefix: &'a [u8],
+    children: BTreeMap<Vec<u8>, Child>,
+    overflow: bool,
+    /// Set while reading the ignored listing: a record naming the listed folder
+    /// itself, or one of its parents, means the whole folder is ignored.
+    detect_whole: bool,
+    whole: bool,
+}
+
+impl Collector<'_> {
+    /// Adds one record; false once the children limit is reached.
+    fn add(&mut self, record: &[u8], set: fn(&mut Child)) -> bool {
+        let Some(rest) = record.strip_prefix(self.prefix) else {
+            // `--directory` names an ignored parent folder of the listed one.
+            if self.detect_whole && record.ends_with(b"/") && self.prefix.starts_with(record) {
+                self.whole = true;
+            }
+            return true;
+        };
+        if rest.is_empty() {
+            self.whole |= self.detect_whole;
+            return true;
+        }
+        let (name, deeper) = match rest.iter().position(|b| *b == b'/') {
+            Some(end) => (&rest[..end], true),
+            None => (rest, false),
+        };
+        if name.is_empty() || is_dot_git(name) {
+            return true;
+        }
+        if !self.children.contains_key(name) {
+            if self.children.len() >= CHILDREN_LIMIT {
+                self.overflow = true;
+                return false;
+            }
+            self.children.insert(name.to_vec(), Child::default());
+        }
+        let child = self.children.get_mut(name).unwrap();
+        child.folder |= deeper;
+        set(child);
+        true
+    }
+}
+
+/// The two letters `git status --short` prints for a reviewed file, the way
+/// the app's `ChangedFile.shortStatus` does; None when only committed.
+fn short_status(file: &review::ChangedFile) -> Option<String> {
+    let letters = match file.status.as_str() {
+        "U" => "UU".to_owned(),
+        "?" => "??".to_owned(),
+        _ => format!(
+            "{}{}",
+            file.index_status.as_deref().unwrap_or(" "),
+            file.worktree_status.as_deref().unwrap_or(" ")
+        ),
+    };
+    (letters.trim() != "").then_some(letters)
+}
+
+/// The review's statuses by raw path, for a task's workspace; None when the
+/// review fails or runs out of time.
+fn statuses(root: &Root) -> Option<BTreeMap<Vec<u8>, String>> {
+    let Root::Session {
+        session,
+        common,
+        project_root,
+    } = root
+    else {
+        return None;
+    };
+    let deadline = Instant::now() + Duration::from_secs(STATUS_SECONDS);
+    let review = review::Review::until((**session).clone(), common, project_root, deadline).ok()?;
+    let mut statuses = BTreeMap::new();
+    for file in review.files().ok()? {
+        let Some(letters) = short_status(&file) else {
+            continue;
+        };
+        let untracked = file.id.starts_with("untracked:");
+        let Ok(raw) = STANDARD.decode(file.id.strip_prefix("untracked:").unwrap_or(&file.id))
+        else {
+            continue;
+        };
+        // A staged deletion and an untracked replacement share a path: the
+        // tracked change wins.
+        if untracked {
+            statuses.entry(raw).or_insert(letters);
+        } else {
+            statuses.insert(raw, letters);
+        }
+    }
+    Some(statuses)
+}
+
+/// `files.list`: the entries one level under `dir_id` ("" for the root).
+pub fn list(root: Root, dir_id: &str, limit: usize, include_ignored: bool) -> Result<Value> {
+    if limit == 0 || limit > LIST_LIMIT {
+        bail!("limit must be between 1 and {LIST_LIMIT}");
+    }
+    let deadline = Instant::now() + Duration::from_secs(LIST_SECONDS);
+    let git = root.reader(deadline)?;
+    let dir: Vec<u8> = if dir_id.is_empty() {
+        Vec::new()
+    } else {
+        decode_id(dir_id)?
+    };
+    let folder = if dir.is_empty() {
+        git.root.clone()
+    } else {
+        let path = resolve(&git.root, &dir).map_err(|error| {
+            if is_not_found(&error) {
+                anyhow::anyhow!("Folder not found; refresh the list")
+            } else {
+                error
+            }
+        })?;
+        if !path.symlink_metadata()?.is_dir() {
+            bail!("Not a folder; refresh the list");
+        }
+        path
+    };
+    let mut prefix = dir.clone();
+    if !prefix.is_empty() {
+        prefix.push(b'/');
+    }
+    let mut collector = Collector {
+        prefix: &prefix,
+        children: BTreeMap::new(),
+        overflow: false,
+        detect_whole: false,
+        whole: false,
+    };
+    let listing = |extra: &[&str]| -> Vec<OsString> {
+        let mut args: Vec<OsString> = vec!["ls-files".into(), "-z".into()];
+        args.extend(extra.iter().map(OsString::from));
+        args.push("--".into());
+        if !dir.is_empty() {
+            args.push(OsStr::from_bytes(&dir).to_owned());
+        }
+        args
+    };
+    let mut queries: Vec<Query> = vec![
+        (listing(&["--cached"]), |c| c.tracked = true),
+        (listing(&["--others", "--exclude-standard"]), |c| {
+            c.untracked = true
+        }),
+    ];
+    if include_ignored {
+        // Ignored folders collapse to one record each.
+        queries.push((
+            listing(&["--others", "--ignored", "--exclude-standard", "--directory"]),
+            |c| c.ignored = true,
+        ));
+    }
+    for (args, set) in queries {
+        crate::inspection::check_cancelled()?;
+        collector.detect_whole = args.iter().any(|a| a == "--ignored");
+        let complete = git.records(&args, None, 64 * 1024, LIST_SECONDS, &mut |record| {
+            collector.add(record, set)
+        })?;
+        if !complete {
+            break;
+        }
+    }
+    // Inside an ignored folder everything untracked is ignored; Git lists it
+    // only as that folder, so read the folder itself (never following links).
+    if include_ignored && collector.whole && !collector.overflow {
+        for item in std::fs::read_dir(&folder)? {
+            crate::inspection::check_cancelled()?;
+            let name = item?.file_name();
+            let mut record = prefix.clone();
+            record.extend_from_slice(name.as_bytes());
+            if !collector.add(&record, |c| {
+                if !c.tracked {
+                    c.ignored = true
+                }
+            }) {
+                break;
+            }
+        }
+    }
+    let overflow = collector.overflow;
+    let mut entries: Vec<Entry> = collector
+        .children
+        .into_iter()
+        .map(|(name, child)| {
+            let mut raw = prefix.clone();
+            raw.extend_from_slice(&name);
+            let metadata = folder.join(OsStr::from_bytes(&name)).symlink_metadata();
+            let (kind, size) = match &metadata {
+                Ok(metadata) => (
+                    kind_of(metadata),
+                    (!metadata.is_dir()).then_some(metadata.len()),
+                ),
+                // Tracked and deleted from the working tree.
+                Err(_) => (if child.folder { "dir" } else { "file" }, None),
+            };
+            Entry {
+                id: STANDARD.encode(&raw),
+                name: String::from_utf8_lossy(&name).into_owned(),
+                path: String::from_utf8_lossy(&raw).into_owned(),
+                kind,
+                size,
+                tracked: child.tracked,
+                ignored: child.ignored && !child.tracked && !child.untracked,
+                status: None,
+                raw,
+            }
+        })
+        .collect();
+    entries.sort_by(|a, b| {
+        (a.kind != "dir")
+            .cmp(&(b.kind != "dir"))
+            .then_with(|| a.raw.cmp(&b.raw))
+    });
+    let truncated = overflow || entries.len() > limit;
+    entries.truncate(limit);
+    if !entries.is_empty() {
+        if let Some(statuses) = statuses(&root) {
+            let changed_folders: BTreeSet<&[u8]> = statuses
+                .keys()
+                .filter_map(|path| {
+                    let rest = path.strip_prefix(prefix.as_slice())?;
+                    let end = rest.iter().position(|b| *b == b'/')?;
+                    Some(&path[..prefix.len() + end])
+                })
+                .collect();
+            for entry in &mut entries {
+                entry.status = statuses.get(&entry.raw).cloned().or_else(|| {
+                    changed_folders
+                        .contains(entry.raw.as_slice())
+                        .then(|| "M".to_owned())
+                });
+            }
+        }
+    }
+    Ok(json!({
+        "root_path": git.root.to_string_lossy(),
+        "dir": dir_id,
+        "entries": entries,
+        "truncated": truncated,
+        "observed_at": crate::protocol::now(),
+    }))
+}
+
+/// Cuts `bytes` (over the limit) back to the last line end, or, with no line
+/// end, to the last whole UTF-8 character.
+fn cut_text(bytes: &mut Vec<u8>, limit: usize) {
+    bytes.truncate(limit);
+    if let Some(end) = bytes.iter().rposition(|b| *b == b'\n') {
+        bytes.truncate(end + 1);
+        return;
+    }
+    // Back up over at most three continuation bytes to the start of the
+    // character they belong to, and drop it if it is incomplete.
+    let mut start = bytes.len();
+    while start > 0 && bytes.len() - start < 4 && bytes[start - 1] & 0xC0 == 0x80 {
+        start -= 1;
+    }
+    if start > 0 {
+        let lead = bytes[start - 1];
+        let width = match lead {
+            0x00..=0x7F => 1,
+            0xC0..=0xDF => 2,
+            0xE0..=0xEF => 3,
+            0xF0..=0xF7 => 4,
+            _ => 1,
+        };
+        if bytes.len() - (start - 1) < width {
+            bytes.truncate(start - 1);
+        }
+    }
+}
+
+fn line_count(text: &str) -> usize {
+    text.bytes().filter(|b| *b == b'\n').count()
+        + usize::from(!text.is_empty() && !text.ends_with('\n'))
+}
+
+fn is_image(raw: &[u8]) -> bool {
+    let name = raw.rsplit(|b| *b == b'/').next().unwrap_or(raw);
+    let Some(dot) = name.iter().rposition(|b| *b == b'.') else {
+        return false;
+    };
+    let extension = &name[dot + 1..];
+    IMAGE_EXTENSIONS
+        .iter()
+        .any(|known| extension.eq_ignore_ascii_case(known.as_bytes()))
+}
+
+/// `files.read`: one file's content, read without following a link.
+pub fn read(root: Root, id: &str) -> Result<Value> {
+    let raw = decode_id(id)?;
+    let git = root.reader(Instant::now() + Duration::from_secs(LIST_SECONDS))?;
+    read_at(&git.root, id, &raw)
+}
+
+fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
+    let not_found = |error: anyhow::Error| {
+        if is_not_found(&error) {
+            anyhow::anyhow!(NOT_FOUND)
+        } else {
+            error
+        }
+    };
+    let path = resolve(root, raw).map_err(not_found)?;
+    let metadata = path.symlink_metadata().map_err(|e| not_found(e.into()))?;
+    let mut reply = json!({
+        "id": id,
+        "path": String::from_utf8_lossy(raw),
+        "size": metadata.len(),
+        "truncated": false,
+        "lossy": false,
+        "observed_at": crate::protocol::now(),
+    });
+    let file_type = metadata.file_type();
+    if file_type.is_symlink() {
+        let target = std::fs::read_link(&path).map_err(|e| not_found(e.into()))?;
+        reply["kind"] = json!("symlink");
+        reply["target"] = json!(String::from_utf8_lossy(target.as_os_str().as_bytes()));
+        return Ok(reply);
+    }
+    if file_type.is_dir() {
+        reply["kind"] = json!("dir");
+        reply["size"] = Value::Null;
+        return Ok(reply);
+    }
+    if !file_type.is_file() {
+        // A FIFO, socket or device: never opened.
+        reply["kind"] = json!("other");
+        return Ok(reply);
+    }
+    let file = open_nofollow(&path).map_err(|e| not_found(e.into()))?;
+    let opened = file.metadata()?;
+    if !opened.is_file() {
+        // Replaced between the check and the open.
+        reply["kind"] = json!(kind_of(&opened));
+        return Ok(reply);
+    }
+    let size = opened.len();
+    reply["size"] = json!(size);
+    if is_image(raw) {
+        if size > IMAGE_LIMIT as u64 {
+            reply["kind"] = json!("too_large");
+            return Ok(reply);
+        }
+        let mut bytes = Vec::new();
+        file.take(IMAGE_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+        if bytes.len() > IMAGE_LIMIT {
+            reply["kind"] = json!("too_large");
+            return Ok(reply);
+        }
+        reply["kind"] = json!("image");
+        reply["base64"] = json!(STANDARD.encode(&bytes));
+        return Ok(reply);
+    }
+    let mut bytes = Vec::new();
+    file.take(TEXT_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
+    if bytes[..bytes.len().min(SNIFF)].contains(&0) {
+        reply["kind"] = json!("binary");
+        return Ok(reply);
+    }
+    let truncated = bytes.len() > TEXT_LIMIT;
+    if truncated {
+        cut_text(&mut bytes, TEXT_LIMIT);
+    }
+    let (text, lossy) = match String::from_utf8(bytes) {
+        Ok(text) => (text, false),
+        Err(error) => (String::from_utf8_lossy(error.as_bytes()).into_owned(), true),
+    };
+    reply["kind"] = json!("text");
+    reply["truncated"] = json!(truncated);
+    reply["lossy"] = json!(lossy);
+    reply["line_count"] = json!(line_count(&text));
+    reply["content"] = json!(text);
+    Ok(reply)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    fn id(path: &str) -> String {
+        STANDARD.encode(path.as_bytes())
+    }
+
+    #[test]
+    fn identifiers_must_be_plain_relative_paths_outside_git() {
+        assert_eq!(decode_id(&id("a/b.txt")).unwrap(), b"a/b.txt");
+        assert_eq!(decode_id(&id(".gitignore")).unwrap(), b".gitignore");
+        for bad in [
+            "",
+            "/etc/passwd",
+            "../x",
+            "a/../b",
+            "a//b",
+            "./a",
+            "a/.",
+            "a/",
+            ".git",
+            ".git/config",
+            "sub/.GIT/HEAD",
+            "a\0b",
+        ] {
+            assert!(decode_id(&id(bad)).is_err(), "{bad:?} was accepted");
+        }
+        assert!(decode_id("not base64!").is_err());
+    }
+
+    #[test]
+    fn resolve_refuses_linked_parents_and_never_follows_the_last_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        std::fs::write(outside.path().join("secret"), "secret").unwrap();
+        std::fs::create_dir(root.join("real")).unwrap();
+        std::fs::write(root.join("real/file"), "hello").unwrap();
+        symlink(outside.path(), root.join("linked")).unwrap();
+        symlink(outside.path().join("secret"), root.join("leaf")).unwrap();
+        assert_eq!(
+            resolve(&root, b"real/file").unwrap(),
+            root.join("real/file")
+        );
+        assert!(resolve(&root, b"linked/secret").is_err());
+        assert!(resolve(&root, b"../x").is_err());
+        assert!(resolve(&root, b"/etc").is_err());
+        assert!(resolve(&root, b"real/missing").is_err());
+        // The link itself resolves; opening it as a regular file does not.
+        assert_eq!(resolve(&root, b"leaf").unwrap(), root.join("leaf"));
+        assert!(open_regular(&root, b"leaf").is_err());
+        assert!(open_regular(&root, b"real").is_err());
+        let mut text = String::new();
+        open_regular(&root, b"real/file")
+            .unwrap()
+            .read_to_string(&mut text)
+            .unwrap();
+        assert_eq!(text, "hello");
+    }
+
+    #[test]
+    fn reads_report_kinds_without_following_links() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        std::fs::write(root.join("a.txt"), "one\ntwo").unwrap();
+        std::fs::write(root.join("b.bin"), b"x\0y").unwrap();
+        std::fs::write(root.join("c.txt"), b"ok \xff\n").unwrap();
+        std::fs::write(root.join("i.PNG"), b"\x89PNG\0").unwrap();
+        symlink("/etc/hosts", root.join("l")).unwrap();
+        let read = |path: &str| read_at(&root, &id(path), path.as_bytes()).unwrap();
+        let text = read("a.txt");
+        assert_eq!(
+            (text["kind"].as_str(), text["line_count"].as_u64()),
+            (Some("text"), Some(2))
+        );
+        assert_eq!(text["content"], "one\ntwo");
+        assert_eq!(read("b.bin")["kind"], "binary");
+        let lossy = read("c.txt");
+        assert_eq!(
+            (lossy["kind"].as_str(), lossy["lossy"].as_bool()),
+            (Some("text"), Some(true))
+        );
+        let image = read("i.PNG");
+        assert_eq!(image["kind"], "image");
+        assert_eq!(
+            STANDARD.decode(image["base64"].as_str().unwrap()).unwrap(),
+            b"\x89PNG\0"
+        );
+        let link = read("l");
+        assert_eq!(
+            (link["kind"].as_str(), link["target"].as_str()),
+            (Some("symlink"), Some("/etc/hosts"))
+        );
+        assert!(link.get("content").is_none());
+        let missing = read_at(&root, &id("gone"), b"gone").unwrap_err();
+        assert_eq!(missing.to_string(), NOT_FOUND);
+    }
+
+    #[test]
+    fn long_text_is_cut_at_a_line_end_or_a_whole_character() {
+        let mut lines = b"ab\ncd\nef".to_vec();
+        cut_text(&mut lines, 7);
+        assert_eq!(lines, b"ab\ncd\n");
+        // "é" is two bytes; a cut inside it drops the whole character.
+        let mut accents = "aé".as_bytes().to_vec();
+        cut_text(&mut accents, 2);
+        assert_eq!(accents, b"a");
+        let mut accents = "aéb".as_bytes().to_vec();
+        cut_text(&mut accents, 3);
+        assert_eq!(accents, "aé".as_bytes());
+        let mut emoji = "x😀".as_bytes().to_vec();
+        cut_text(&mut emoji, 4);
+        assert_eq!(emoji, b"x");
+        assert_eq!(line_count(""), 0);
+        assert_eq!(line_count("a\n"), 1);
+        assert_eq!(line_count("a\nb"), 2);
+    }
+
+    #[test]
+    fn listing_records_group_to_one_level_and_detect_an_ignored_folder() {
+        let prefix = b"src/".to_vec();
+        let mut collector = Collector {
+            prefix: &prefix,
+            children: BTreeMap::new(),
+            overflow: false,
+            detect_whole: true,
+            whole: false,
+        };
+        assert!(collector.add(b"src/a.rs", |c| c.tracked = true));
+        assert!(collector.add(b"src/deep/b.rs", |c| c.tracked = true));
+        assert!(collector.add(b"src/deep/c.rs", |c| c.untracked = true));
+        assert!(collector.add(b"src/.git/x", |c| c.tracked = true));
+        assert!(collector.add(b"srcx/other", |c| c.tracked = true));
+        assert!(!collector.whole);
+        let names: Vec<_> = collector.children.keys().cloned().collect();
+        assert_eq!(names, vec![b"a.rs".to_vec(), b"deep".to_vec()]);
+        let deep = &collector.children[b"deep".as_slice()];
+        assert!(deep.folder && deep.tracked && deep.untracked);
+        assert!(collector.add(b"src/", |c| c.ignored = true));
+        assert!(collector.whole);
+        let prefix = b"build/out/".to_vec();
+        let mut nested = Collector {
+            prefix: &prefix,
+            children: BTreeMap::new(),
+            overflow: false,
+            detect_whole: true,
+            whole: false,
+        };
+        assert!(nested.add(b"build/", |c| c.ignored = true));
+        assert!(nested.whole && nested.children.is_empty());
+    }
+}

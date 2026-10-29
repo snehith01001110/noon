@@ -16,6 +16,7 @@ mod background;
 mod code_map;
 mod codex;
 mod database;
+mod files;
 mod git_activity;
 mod go_index;
 mod graph;
