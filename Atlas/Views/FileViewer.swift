@@ -341,6 +341,9 @@ final class FileTextScrollView: NSScrollView {
         textView.textStorage?.setAttributedString(NSAttributedString(string: text, attributes: [
             .font: font, .foregroundColor: NSColor(AtlasTheme.text),
         ]))
+        // setAttributedString leaves the selection at the end; when the vertical
+        // scroller appears AppKit scrolls to keep it visible, opening a file part way down.
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
         rebuildCount += 1
         textView.typingAttributes = [.font: font, .foregroundColor: NSColor(AtlasTheme.text)]
         ruler.fit(lineCount: textView.lineStarts.count)
@@ -391,10 +394,10 @@ final class FileTextScrollView: NSScrollView {
                 manager.ensureLayout(forBoundingRect: NSRect(origin: desiredPosition, size: contentSize), in: container)
             }
             textView.sizeToFit()
-            // Positions are kept from the text's start; the clip view's start is left of
-            // and above it by the gutter's inset, so restoring .zero shows column 1.
-            let insets = contentView.contentInsets
-            contentView.scroll(to: NSPoint(x: desiredPosition.x - insets.left, y: desiredPosition.y - insets.top))
+            // Positions are kept from the text's left edge; the clip view starts left of
+            // it by the gutter's inset, so restoring .zero shows column 1. (The top inset
+            // is the find bar's, only while it shows; positions ignore it.)
+            contentView.scroll(to: NSPoint(x: desiredPosition.x - contentView.contentInsets.left, y: desiredPosition.y))
             pendingRestore = false
         }
         reflectScrolledClipView(contentView)
@@ -409,9 +412,8 @@ final class FileTextScrollView: NSScrollView {
 
     func savePosition() {
         guard !restoring, !pendingRestore else { return }
-        let insets = contentView.contentInsets
         let origin = contentView.bounds.origin
-        desiredPosition = CGPoint(x: origin.x + insets.left, y: origin.y + insets.top)
+        desiredPosition = CGPoint(x: origin.x + contentView.contentInsets.left, y: origin.y)
         onScroll?(desiredPosition)
     }
 }

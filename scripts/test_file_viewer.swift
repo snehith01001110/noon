@@ -491,7 +491,23 @@ private extension Optional {
         let first = scroll.textView.convert(NSPoint(x: glyph.minX + origin.x, y: glyph.minY + origin.y), to: scroll)
         try check(first.x >= scroll.ruler.frame.maxX - 0.5,
                   "column 1 is under the gutter (character at \(first.x), gutter ends at \(scroll.ruler.frame.maxX), wraps \(wraps))")
+        try check(scroll.contentView.bounds.origin.y <= 0.5, "the file opened part way down (y \(scroll.contentView.bounds.origin.y), wraps \(wraps))")
     }
+    // A position saved while the find bar shows doesn't include the bar's inset.
+    final class Saved { var point = CGPoint(x: -1, y: -1) }
+    let saved = Saved()
+    let scroll = FileTextScrollView()
+    let shown = window(scroll, width: 500, height: 500)
+    defer { shown.close() }
+    scroll.configure(text: text, fontSize: 12, wraps: false, position: .zero, onScroll: { saved.point = $0 })
+    shown.display()
+    scroll.textView.showFindBar()
+    scroll.layoutSubtreeIfNeeded(); shown.display()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    scroll.savePosition()
+    // FilesModel stores max(0, y): at the top, with or without the bar's inset, reopens at the top.
+    try check(saved.point.y < 0.5 && saved.point.x.magnitude < 0.5,
+              "a file at the top with the find bar open saved \(saved.point) (top inset \(scroll.contentView.contentInsets.top))")
     print("PASS the viewer displays with wrapping on and off, and column 1 is clear of the gutter")
 }
 
