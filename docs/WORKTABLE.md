@@ -459,6 +459,25 @@ majors:
   ad hoc Release copy can't load Sparkle (different team); don't use one
   for hands-on checks.
 
+**Files and a Git panel (the user's request, October 29; SSH/remote hosts
+deferred by the user).** Plan: `~/.claude/plans/i-want-to-make-parsed-locket.md`
+(protocol, app design, tickets). One ticket at a time, each in a temporary
+worktree in `~/Developer`, one fresh review, then `main`:
+- **FV1 runtime files: done** (`5440a7f`, `44d06c2`). `files.list` and
+  `files.read` on the inspection lane for a task workspace or a project
+  checkout (`files_v1`; PROTOCOL "Files (FV1)"): never follow links,
+  refuse `..`/absolute/`.git` (any case)/NUL ids, FIFOs are `other`, text
+  2 MiB, images 4 MiB, replies under 6 MiB serialized. Rust 401 + 1, fmt,
+  clippy, `test_files.py` 8 (in `verify.sh`), runtime 70, integration 43,
+  cleanup preview 30, inspection shutdown 9, preflight responsiveness 2
+  (exit 0); review: one major (a control-byte file or listing could exceed
+  the app's 8 MiB frame and drop the connection) repaired, confirmed PASS.
+  Logs `build/FV1/`.
+- Next: **FV2** the Files tab (task tab, viewer with line numbers, find,
+  wrap, images, Open in editor), then FV3 (Changes Diff|File, map links,
+  project inspector), GP1–GP4 (commit in a task; repository status,
+  fetch/pull/push/switch), GP5 docs, then 0.1.1.
+
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
 (`build/RC10`, from `d054465`). RC10: Developer ID, all three executables
