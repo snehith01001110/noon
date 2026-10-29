@@ -551,6 +551,10 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(record['operation_id'], operation_id)
         self.assertEqual((record['state'], record['reason']), ('failed', 'interrupted_update'), record)
         self.assertIn(f'git merge --ff-only {theirs}', record['detail'])
+        # Found by a later runtime: edits made since can be among the changes,
+        # so the user checks before restoring anything (no blanket restore).
+        self.assertIn('before restoring anything', record['detail'])
+        self.assertNotIn('git restore', record['detail'])
         self.assertTrue(record['paths'], record)
         self.assertTrue(set(record['paths']) <= {'.gitattributes'} | {f'f{i}.dat' for i in range(20)}, record)
         self.assertEqual(self.git('rev-parse', 'HEAD'), head)
@@ -562,6 +566,35 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(self.status()['operation']['reason'], 'interrupted_update')
         self.assertEqual(self.run_operation('fetch')['state'], 'succeeded')
         self.assertEqual(self.markers(), [])
+
+    def test_head_moved_after_an_interrupted_update_is_reported_first(self):
+        theirs, operation_id = self.slow_pull_started(20)
+        time.sleep(3)
+        self.client.process.kill()
+        self.client.process.wait(timeout=10)
+        self.client.close()
+        for pid in self.merge_processes():
+            try:
+                os.killpg(os.getpgid(pid), signal.SIGINT)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 15
+        while self.merge_processes():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.1)
+        # Someone commits in Terminal before Noon reopens: HEAD is neither where
+        # the update started nor where it was going, and the partly updated
+        # files are still there. HEAD moving is reported, not a partial update.
+        moved = self.git('commit-tree', 'HEAD^{tree}', '-p', 'HEAD', '-m', 'elsewhere')
+        self.git('update-ref', 'refs/heads/main', moved)
+        self.assertNotEqual(self.git('status', '--porcelain'), '', 'partly updated files remain')
+        self.restart()
+        record = self.wait()
+        self.assertEqual(record['operation_id'], operation_id)
+        self.assertEqual((record['state'], record['reason']), ('failed', 'unexpected_head'), record)
+        self.assertNotIn('git restore', record['detail'])
+        self.assertEqual(record['changed']['head_after'], moved)
+        self.assertNotEqual(moved, theirs)
 
     def test_a_slow_operation_is_stopped_at_its_deadline(self):
         env = dict(os.environ, ATLAS_TEST_REPOSITORY_DEADLINE_MS='1500')

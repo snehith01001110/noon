@@ -1479,12 +1479,25 @@ fn evaluate_marker(root: &Path, marker: &Marker) -> Result<Outcome> {
             changed,
         ));
     }
+    // HEAD moved somewhere the update never goes (a commit or reset in
+    // Terminal since): whatever the working tree holds now is not the
+    // update's to explain, so say that first.
+    if head.as_deref() != Some(marker.head_before.as_str())
+        && head.as_deref() != Some(marker.target.as_str())
+    {
+        return Ok(Outcome::new(
+            "failed",
+            "unexpected_head",
+            "Noon quit during the update and HEAD has since moved elsewhere; check the project's history before changing anything",
+            changed,
+        ));
+    }
     let before: HashSet<Vec<u8>> = marker
         .untracked_before
         .iter()
         .filter_map(|p| base64::engine::general_purpose::STANDARD.decode(p).ok())
         .collect();
-    if let Some(outcome) = interrupted_update(root, &before, &finish, &changed)? {
+    if let Some(outcome) = interrupted_update(root, &before, &finish, &changed, true)? {
         return Ok(outcome);
     }
     if head.as_deref() == Some(marker.head_before.as_str()) {
@@ -1498,7 +1511,7 @@ fn evaluate_marker(root: &Path, marker: &Marker) -> Result<Outcome> {
     Ok(Outcome::new(
         "failed",
         "unexpected_head",
-        "Noon quit during the update and HEAD has since moved elsewhere; check the project's history",
+        "Noon quit during the update and HEAD has since moved elsewhere; check the project's history before changing anything",
         changed,
     ))
 }
@@ -1597,11 +1610,15 @@ fn untracked_paths(reader: &GitReader) -> Result<HashSet<Vec<u8>>> {
 /// left the checkout partly updated (tracked changes, or new untracked files,
 /// on a tree that was clean of tracked changes before), the outcome saying so
 /// and how to finish.
+/// `after_restart`: the checkout was found this way by a later runtime, so
+/// edits made in it since (in Terminal, by an editor) may be among the
+/// changes; the detail asks the user to check before restoring anything.
 fn interrupted_update(
     root: &Path,
     untracked_before: &HashSet<Vec<u8>>,
     finish: &str,
     changed: &Value,
+    after_restart: bool,
 ) -> Result<Option<Outcome>> {
     let reader = GitReader::until(root, Instant::now() + Duration::from_secs(30))?;
     let status = read_status(&reader)?;
@@ -1614,10 +1631,10 @@ fn interrupted_update(
         return Ok(None);
     }
     let shown = new.iter().take(20).cloned().collect::<Vec<_>>().join(", ");
-    let detail = format!(
-        "The update was stopped partway and the checkout was left partly updated: {} tracked file{} differ from HEAD{}. To finish it, move {} aside and run `{finish}` in Terminal; to go back instead, run `git restore --staged --worktree :/` and remove {}.",
-        status.staged + status.unstaged + status.unmerged,
-        if status.staged + status.unstaged + status.unmerged == 1 { "" } else { "s" },
+    let tracked = status.staged + status.unstaged + status.unmerged;
+    let found = format!(
+        "{tracked} tracked file{} differ from HEAD{}",
+        if tracked == 1 { "" } else { "s" },
         if new.is_empty() {
             String::new()
         } else {
@@ -1628,9 +1645,19 @@ fn interrupted_update(
                 if new.len() > 20 { ", …" } else { "" }
             )
         },
-        if new.is_empty() { "nothing" } else { "the new files" },
-        if new.is_empty() { "nothing more" } else { "the new files" },
     );
+    let detail = if after_restart {
+        format!(
+            "Noon quit during the update and Git didn't finish it, so the checkout may be partly updated: {found}. Edits made in the folder since Noon quit can be among them: check in Terminal (`git status`) which changes came from the update before restoring anything. To finish the update, move {} aside and run `{finish}` in Terminal.",
+            if new.is_empty() { "nothing" } else { "the new files the update wrote" },
+        )
+    } else {
+        format!(
+            "The update was stopped partway and the checkout was left partly updated: {found}. To finish it, move {} aside and run `{finish}` in Terminal; to go back instead, run `git restore --staged --worktree :/` and remove {}.",
+            if new.is_empty() { "nothing" } else { "the new files" },
+            if new.is_empty() { "nothing more" } else { "the new files" },
+        )
+    };
     let mut outcome = Outcome::new("failed", "interrupted_update", detail, changed.clone());
     outcome.paths = new.into_iter().take(200).collect();
     Ok(Some(outcome))
@@ -1848,6 +1875,7 @@ fn operate(
                 &untracked_before,
                 &format!("git merge --ff-only {target}"),
                 &changed,
+                false,
             )? {
                 return Ok(outcome);
             }
@@ -1999,6 +2027,7 @@ fn operate(
                 &untracked_before,
                 &format!("git switch {target}"),
                 &changed,
+                false,
             )? {
                 return Ok(outcome);
             }
