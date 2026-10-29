@@ -530,8 +530,23 @@ worktree in `~/Developer`, one fresh review, then `main`:
   stash) repaired, confirmed PASS. Minor follow-up: a file whose name is
   stored decomposed (NFD) can't be staged or discarded (fails safe).
   Logs `build/GP1/`.
-- Next: **GP2** (commit UI), GP3–GP4 (repository status; fetch/pull/push/switch), GP5 docs, then
-  0.1.1.
+- **GP2 commit UI: done** (`7f23f96`, `70c6d17`). Changes: message field,
+  Stage All, Skip hooks, Commit (⌘↩ in the field); per-file Stage/Unstage
+  and Discard… (alert names the files); a bounded, scrolling result block
+  (headline ≤3 lines, output in a popover); refreshed Changes after each
+  write; hidden while the agent works or without `workspace_commit_v1`;
+  Git writes on their own request lane (75 s / 330 s, one per task,
+  batched); quitting during a write asks first (Wait / Quit Anyway, also
+  for Sparkle's install). Core 361, `test_commit_controls.sh` (in
+  `verify.sh`), session inspector, file viewer, graph shell, inspection
+  coordinator, Debug build (exit 0); review: three majors (the banner
+  could overflow the pane; 64 KiB output re-laid out per keystroke, 54 ms;
+  quit cancelled a commit silently) repaired, confirmed PASS. Minors: a
+  commit past the app's 330 s timeout no longer blocks quit; the commit
+  block can flash for one frame on task switch. Visual check pending
+  (checklist "Committing in a task (GP2)"). Logs `build/GP2/`.
+- Next: **GP3** (runtime repository status and fetch/pull/push/switch),
+  GP4 (the Repository pane), GP5 docs, then 0.1.1.
 
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
