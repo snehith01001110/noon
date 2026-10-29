@@ -58,7 +58,7 @@ public struct TaskCreationContext: Equatable, Sendable {
         }
         switch selection {
         case .entity(let project, let entity): return Self(projectID: project, entityID: entity)
-        case .mapEdge(let project, _): return Self(projectID: project)
+        case .mapEdge(let project, _), .project(let project): return Self(projectID: project)
         default: break
         }
         if case .project(let project) = canvasScope { return Self(projectID: project) }

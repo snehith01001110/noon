@@ -26,10 +26,11 @@ enum InspectionKey: Hashable, Sendable {
     /// The project's architecture headers and job; the loader also fetches and
     /// validates a changed publication into `ArchitectureSnapshots`.
     case architecture(String)
-    /// One folder of a task's workspace (`files.list`, FV1); `dirID` "" is the root.
-    case fileList(sessionID: String, dirID: String, includeIgnored: Bool)
-    /// One file of a task's workspace (`files.read`, FV1).
-    case file(sessionID: String, fileID: String)
+    /// One folder of a task's workspace or a project's checkout (`files.list`, FV1);
+    /// `dirID` "" is the root.
+    case fileList(root: FilesRoot, dirID: String, includeIgnored: Bool)
+    /// One file of a task's workspace or a project's checkout (`files.read`, FV1).
+    case file(root: FilesRoot, fileID: String)
 }
 
 protocol InspectionLoading: Sendable {
@@ -66,10 +67,10 @@ struct RuntimeInspectionLoader: InspectionLoading {
             params = .object(fields)
         case .architecture:
             throw RuntimeFailure("Architecture reads are handled separately.")
-        case .fileList(let id, let dirID, let includeIgnored):
-            method = "files.list"; params = Self.fileListParams(sessionID: id, dirID: dirID, includeIgnored: includeIgnored)
-        case .file(let id, let fileID):
-            method = "files.read"; params = .object(["root": .object(["session": .string(id)]), "id": .string(fileID)])
+        case .fileList(let root, let dirID, let includeIgnored):
+            method = "files.list"; params = Self.fileListParams(root: root, dirID: dirID, includeIgnored: includeIgnored)
+        case .file(let root, let fileID):
+            method = "files.read"; params = .object(["root": Self.rootParam(root), "id": .string(fileID)])
         case .files(let page):
             method = "project.graph.files"
             var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
@@ -89,12 +90,19 @@ struct RuntimeInspectionLoader: InspectionLoading {
         return try await client.request(method, params: effective, timeout: 25)
     }
 
-    /// A folder of a task's workspace, without the runtime's review (`status: false`):
-    /// the letters come from the Changes the app already polls, so polling more
-    /// folders never runs more reviews.
-    static func fileListParams(sessionID: String, dirID: String, includeIgnored: Bool) -> JSONValue {
-        var fields: [String: JSONValue] = ["root": .object(["session": .string(sessionID)]), "dir": .string(dirID),
-                                           "status": .bool(false)]
+    /// The runtime's `root`: `{"session": id}` or `{"project": id}`.
+    static func rootParam(_ root: FilesRoot) -> JSONValue {
+        switch root {
+        case .session(let id): .object(["session": .string(id)])
+        case .project(let id): .object(["project": .string(id)])
+        }
+    }
+
+    /// A folder, without the runtime's review (`status: false`): a task's letters come
+    /// from the Changes the app already polls, so polling more folders never runs more
+    /// reviews; a project's checkout has none.
+    static func fileListParams(root: FilesRoot, dirID: String, includeIgnored: Bool) -> JSONValue {
+        var fields: [String: JSONValue] = ["root": rootParam(root), "dir": .string(dirID), "status": .bool(false)]
         if includeIgnored { fields["include_ignored"] = .bool(true) }
         return .object(fields)
     }
@@ -121,6 +129,8 @@ struct InspectionReply: Sendable {
     let cost: Int
     let changes: Result<WorkspaceChanges, any Error>?
     let diff: Result<FileDiff, any Error>?
+    /// The diff's tinted lines for Changes' File mode (FV3), parsed here, off the main actor.
+    var diffHighlights: [Int: LineHighlight]? = nil
     var fileList: Result<FileListing, any Error>? = nil
     var file: Result<FileContent, any Error>? = nil
 
@@ -129,15 +139,19 @@ struct InspectionReply: Sendable {
             let cost = try JSONEncoder().encode(json).count * 3
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
             var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
+            var highlights: [Int: LineHighlight]?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
-            case .diff: diff = Result { try json.decode(FileDiff.self) }
+            case .diff:
+                diff = Result { try json.decode(FileDiff.self) }
+                if case .success(let value) = diff { highlights = value.binary ? [:] : UnifiedPatch.highlights(value.patch) }
             // A 2 MiB file decodes in milliseconds; never on the main actor.
             case .fileList: fileList = Result { try json.decode(FileListing.self) }
             case .file: file = Result { try json.decode(FileContent.self) }
             default: break
             }
-            return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, fileList: fileList, file: file)
+            return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
+                                   fileList: fileList, file: file)
         }.value
     }
 }

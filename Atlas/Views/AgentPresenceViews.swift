@@ -251,6 +251,8 @@ struct AgentTokenView: View {
 /// changed too, with Open Task and Show Changes.
 struct AgentHoverCard: View {
     static let width: CGFloat = 280
+    /// Shared files named on the card; the rest are counted.
+    static let sharedFileLimit = 3
     @EnvironmentObject private var store: AtlasStore
     let session: SessionRecord
     /// The agent's newest touch, as its token has it.
@@ -289,8 +291,20 @@ struct AgentHoverCard: View {
             }
             if !shared.isEmpty {
                 let paths = shared.keys.compactMap(ArchitectureOverlaySession.path(fileID:)).sorted { $0.lexicographicallyPrecedes($1) }
-                Label("Also changed by \(store.agentNames(Array(Set(shared.values.joined())))): \(ArchitectureHoverText.fileNames(paths))",
-                      systemImage: "exclamationmark.triangle")
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Also changed by \(store.agentNames(Array(Set(shared.values.joined())))):")
+                        // Each name opens this task's Files tab at that file (FV3).
+                        ForEach(paths.prefix(Self.sharedFileLimit), id: \.self) { path in
+                            Button { store.workspace.showFile(sessionID: session.id, path: path) } label: {
+                                Text(ArchitectureHoverText.fileNames([path])).underline().lineLimit(1).truncationMode(.middle)
+                            }
+                            .buttonStyle(.plain).disabled(!store.inspections.filesAvailable)
+                            .help("Show \(String(decoding: path, as: UTF8.self)) in this task’s Files")
+                        }
+                        if paths.count > Self.sharedFileLimit { Text("and \(paths.count - Self.sharedFileLimit) more") }
+                    }
+                } icon: { Image(systemName: "exclamationmark.triangle") }
                     .foregroundStyle(AtlasTheme.amber)
             }
             HStack(spacing: 8) {

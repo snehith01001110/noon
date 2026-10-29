@@ -2,12 +2,13 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// A task's Files tab (FV2): its workspace's folders on the left, the open file on the
-/// right, read-only, with "Open in" an editor. Folders load when expanded; shown
-/// folders and the open file refresh by themselves, so an agent's edits appear.
+/// A Files tab (FV2; a project's, FV3): the folders of a task's workspace or a project's
+/// checkout on the left, the open file on the right, read-only, with "Open in" an
+/// editor. Folders load when expanded; shown folders and the open file refresh by
+/// themselves, so an agent's edits appear.
 struct FileBrowserView: View {
     @EnvironmentObject private var store: AtlasStore
-    let sessionID: String
+    let root: FilesRoot
     @ObservedObject var files: FilesModel
     @State private var filter = ""
     /// The row the arrow keys move; clicking a row moves it too.
@@ -16,12 +17,21 @@ struct FileBrowserView: View {
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
     @State private var editors: [EditorOption] = []
 
-    private var snapshot: FilesSnapshot { files.snapshot(sessionID: sessionID) }
-    private var session: SessionRecord? { store.liveSessions.first { $0.id == sessionID } }
-    private var expanded: Set<String> { store.workspace.state.expandedDirsBySessionID[sessionID] ?? [] }
-    private var selectedID: String? { store.workspace.state.selectedPathBySessionID[sessionID] }
-    /// Status letters from the task's Changes (polled every 3 s for the selected task).
-    private var statuses: FileStatuses { store.sessionReviews.snapshot(sessionID: sessionID).fileStatuses }
+    private var snapshot: FilesSnapshot { files.snapshot(root) }
+    private var sessionID: String? { root.sessionID }
+    private var session: SessionRecord? { sessionID.flatMap { id in store.liveSessions.first { $0.id == id } } }
+    /// The folder on disk before the first listing names it.
+    private var fallbackRootPath: String? {
+        switch root {
+        case .session: session?.workspace
+        case .project(let id): store.projects.first { $0.id.uuidString.lowercased() == id }?.path
+        }
+    }
+    private var expanded: Set<String> { store.workspace.state.expandedDirs(root) }
+    private var selectedID: String? { store.workspace.state.selectedPath(root) }
+    /// Status letters from the task's Changes (polled every 3 s for the selected task);
+    /// a project's checkout has none.
+    private var statuses: FileStatuses { sessionID.map { store.sessionReviews.snapshot(sessionID: $0).fileStatuses } ?? .empty }
     private var rows: [FileTreeRow] {
         FileTree.rows(listings: snapshot.loadedListings, expanded: expanded, filter: filter, statuses: statuses)
     }
@@ -31,11 +41,12 @@ struct FileBrowserView: View {
     }
     private var selectedEntry: FileEntry? { selectedID.flatMap { FileTree.entry($0, in: snapshot.loadedListings) } }
     private var selectedURL: URL? {
-        guard let selectedID, let root = snapshot.rootPath ?? session?.workspace else { return nil }
-        return FilesNavigation.url(rootPath: root, fileID: selectedID)
+        guard let selectedID, let rootPath = snapshot.rootPath ?? fallbackRootPath else { return nil }
+        return FilesNavigation.url(rootPath: rootPath, fileID: selectedID)
     }
     private var changesFileID: String? {
-        selectedID.flatMap { FilesNavigation.changesFileID(for: $0, in: store.sessionReviews.snapshot(sessionID: sessionID).changes) }
+        guard let sessionID, let selectedID else { return nil }
+        return FilesNavigation.changesFileID(for: selectedID, in: store.sessionReviews.snapshot(sessionID: sessionID).changes)
     }
 
     var body: some View {
@@ -58,7 +69,7 @@ struct FileBrowserView: View {
                 }
             }
         }
-        .onAppear { reloadEditors() }
+        .onAppear { editors = FileActions.launcher.candidates() }
     }
 
     // MARK: The tree
@@ -177,8 +188,8 @@ struct FileBrowserView: View {
             Menu {
                 Toggle("Show Ignored Files", isOn: Binding(get: { files.showsIgnored }, set: { store.setShowsIgnoredFiles($0) }))
                 Divider()
-                Button("Refresh") { store.inspections.refreshFiles(sessionID: sessionID) }
-                Button("Collapse All") { for dir in expanded { store.workspace.setDirectoryExpanded(dir, expanded: false, sessionID: sessionID) } }
+                Button("Refresh") { store.inspections.refreshFiles(root: root) }
+                Button("Collapse All") { for dir in expanded { store.workspace.setDirectoryExpanded(dir, expanded: false, root: root) } }
                     .disabled(expanded.isEmpty)
             } label: { Image(systemName: "ellipsis.circle") }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
@@ -198,13 +209,13 @@ struct FileBrowserView: View {
             if row.showsPath {
                 // A filtered folder: show it in the tree.
                 filter = ""
-                for parent in FilesNavigation.parentDirIDs(of: row.id) { store.workspace.setDirectoryExpanded(parent, expanded: true, sessionID: sessionID) }
-                store.workspace.setDirectoryExpanded(row.id, expanded: true, sessionID: sessionID)
+                for parent in FilesNavigation.parentDirIDs(of: row.id) { store.workspace.setDirectoryExpanded(parent, expanded: true, root: root) }
+                store.workspace.setDirectoryExpanded(row.id, expanded: true, root: root)
             } else {
-                store.workspace.setDirectoryExpanded(row.id, expanded: !row.expanded, sessionID: sessionID)
+                store.workspace.setDirectoryExpanded(row.id, expanded: !row.expanded, root: root)
             }
         } else {
-            store.workspace.setSelectedPath(row.id, sessionID: sessionID)
+            store.workspace.setSelectedPath(row.id, root: root)
         }
     }
 
@@ -217,7 +228,7 @@ struct FileBrowserView: View {
         func move(to next: Int) {
             let row = rows[max(0, min(rows.count - 1, next))]
             cursor = row.id
-            if !row.entry.isDirectory { store.workspace.setSelectedPath(row.id, sessionID: sessionID) }
+            if !row.entry.isDirectory { store.workspace.setSelectedPath(row.id, root: root) }
             proxy.scrollTo(row.id)
         }
         switch key {
@@ -225,11 +236,11 @@ struct FileBrowserView: View {
         case .upArrow: move(to: index.map { $0 - 1 } ?? 0)
         case .rightArrow:
             guard let index, rows[index].entry.isDirectory, !rows[index].expanded else { return index != nil }
-            store.workspace.setDirectoryExpanded(rows[index].id, expanded: true, sessionID: sessionID)
+            store.workspace.setDirectoryExpanded(rows[index].id, expanded: true, root: root)
         case .leftArrow:
             guard let index else { return false }
             if rows[index].entry.isDirectory, rows[index].expanded {
-                store.workspace.setDirectoryExpanded(rows[index].id, expanded: false, sessionID: sessionID)
+                store.workspace.setDirectoryExpanded(rows[index].id, expanded: false, root: root)
             } else if let parent = FilesNavigation.parentDirIDs(of: rows[index].id).last, rows.contains(where: { $0.id == parent }) {
                 cursor = parent; proxy.scrollTo(parent)
             }
@@ -250,7 +261,7 @@ struct FileBrowserView: View {
                     .font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
                 toolbar
                 if let content {
-                    let key = ReviewFileKey(sessionID: sessionID, fileID: content.id)
+                    let key = FilesKey(root: root, id: content.id)
                     FileContentView(content: content, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
                                     position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
                                     openTitle: "Open in \(primaryEditor.name)", open: { open(with: primaryEditor) })
@@ -270,10 +281,6 @@ struct FileBrowserView: View {
     }
 
     private var primaryEditor: EditorOption { editors.first ?? EditorLauncher.defaultApp }
-    private var launcher: EditorLauncher {
-        EditorLauncher { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) }
-    }
-    private func reloadEditors() { editors = launcher.candidates() }
 
     private var toolbar: some View {
         HStack(spacing: 8) {
@@ -286,21 +293,18 @@ struct FileBrowserView: View {
             } primaryAction: { open(with: primaryEditor) }
                 .menuStyle(.button).controlSize(.small).fixedSize()
                 .help("Open this file in \(primaryEditor.name); the arrow chooses another app")
-            Button { if let selectedURL { NSWorkspace.shared.activateFileViewerSelecting([selectedURL]) } } label: {
+            Button { if let selectedURL { FileActions.reveal(selectedURL) } } label: {
                 Label("Reveal in Finder", systemImage: "folder")
             }.controlSize(.small).help("Show this file in the Finder")
-            Button {
-                guard let selectedURL else { return }
-                NSPasteboard.general.clearContents(); NSPasteboard.general.setString(selectedURL.path, forType: .string)
-            } label: { Label("Copy Path", systemImage: "doc.on.doc") }
+            Button { if let selectedURL { FileActions.copyPath(selectedURL) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
                 .controlSize(.small).help("Copy this file’s full path")
             Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
                 .toggleStyle(.button).controlSize(.small).help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
                 .disabled(content?.kind != .text)
             Spacer(minLength: 0)
-            if changesFileID != nil {
+            if let sessionID, let changesFileID {
                 Button("Show Changes") {
-                    if let changesFileID { store.workspace.setSelectedFile(changesFileID, sessionID: sessionID) }
+                    store.workspace.setSelectedFile(changesFileID, sessionID: sessionID)
                     store.workspace.setDetailTab(.changes, sessionID: sessionID)
                 }.controlSize(.small).help("Show this file’s diff in Changes")
             }
@@ -311,8 +315,21 @@ struct FileBrowserView: View {
 
     private func open(with option: EditorOption) {
         guard let url = selectedURL else { return }
+        FileActions.open(url, with: option, store: store)
+        editors = FileActions.launcher.candidates()
+    }
+}
+
+/// What every "this file" control does (FV2's toolbar, FV3's Changes rows and File
+/// mode): open it in an editor, remembering the choice, reveal it, copy its path.
+@MainActor
+enum FileActions {
+    static var launcher: EditorLauncher { EditorLauncher { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0) } }
+    /// The remembered editor, or the first one installed.
+    static var primaryEditor: EditorOption { launcher.primary }
+
+    static func open(_ url: URL, with option: EditorOption, store: AtlasStore) {
         launcher.remember(option)
-        reloadEditors()
         if let application = option.applicationURL {
             NSWorkspace.shared.open([url], withApplicationAt: application, configuration: NSWorkspace.OpenConfiguration()) { _, error in
                 guard let error else { return }
@@ -322,5 +339,9 @@ struct FileBrowserView: View {
         } else if !NSWorkspace.shared.open(url) {
             store.runtimeError = "No app is set to open \(url.lastPathComponent). Choose an app from Open in."
         }
+    }
+    static func reveal(_ url: URL) { NSWorkspace.shared.activateFileViewerSelecting([url]) }
+    static func copyPath(_ url: URL) {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(url.path, forType: .string)
     }
 }

@@ -541,6 +541,8 @@ public struct ArchitectureProofItem: Equatable, Sendable {
     public let path: String
     public let lines: ClosedRange<UInt64>
     public let claim: String?
+    /// The raw repository-relative path, when it decoded: what "Open File" opens (FV3).
+    public var rawPath: [UInt8]? = nil
 }
 
 public struct ArchitectureRelationSummary: Equatable, Sendable {
@@ -640,8 +642,10 @@ extension ArchitectureProjection {
         let evidence = Dictionary(publication.evidence.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return steps.compactMap { step in
             guard let e = evidence[step.evidenceID] else { return nil }
-            let path = (try? ArchitectureText.decodePath(e.path, allowRoot: false)).map { String(decoding: $0, as: UTF8.self) } ?? e.path
-            return ArchitectureProofItem(evidenceID: e.id, path: path, lines: e.lineStart...max(e.lineStart, e.lineEnd), claim: step.claim)
+            let raw = try? ArchitectureText.decodePath(e.path, allowRoot: false)
+            let path = raw.map { String(decoding: $0, as: UTF8.self) } ?? e.path
+            return ArchitectureProofItem(evidenceID: e.id, path: path, lines: e.lineStart...max(e.lineStart, e.lineEnd), claim: step.claim,
+                                         rawPath: raw)
         }
     }
 

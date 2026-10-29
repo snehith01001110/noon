@@ -732,8 +732,16 @@ struct ArchitectureInspector: View {
         section("Evidence (\(proof.count))") {
             ForEach(Array(proof.enumerated()), id: \.offset) { _, item in
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("\(item.path):\(item.lines.lowerBound)\(item.lines.upperBound > item.lines.lowerBound ? "–\(item.lines.upperBound)" : "")")
-                        .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("\(item.path):\(item.lines.lowerBound)\(item.lines.upperBound > item.lines.lowerBound ? "–\(item.lines.upperBound)" : "")")
+                            .font(.system(size: 11, design: .monospaced)).textSelection(.enabled)
+                        Spacer(minLength: 4)
+                        // The whole file in the project's Files (FV3).
+                        if let raw = item.rawPath, store.inspections.filesAvailable {
+                            Button("Open File") { store.workspace.showFile(projectID: projectID, path: raw) }
+                                .buttonStyle(.link).font(.caption).help("Show \(item.path) in the project’s Files")
+                        }
+                    }
                     if let claim = item.claim { Text(claim).font(.caption).foregroundStyle(AtlasTheme.muted) }
                     if let excerpt = excerpts.first(where: { $0.evidence.id == item.evidenceID }) {
                         if excerpt.stale {

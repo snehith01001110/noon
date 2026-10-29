@@ -25,6 +25,8 @@ struct SessionReviewSnapshot {
     /// reads them on every redraw (PF4).
     private(set) var changedPaths: [[UInt8]] = []
     var diff: FileDiff?
+    /// The diff's tinted lines (FV3), parsed once per new diff.
+    var diffHighlights: [Int: LineHighlight] = [:]
     var changesError: String?
     var diffError: String?
     var requestedFileID: String?
@@ -34,6 +36,10 @@ struct SessionReviewSnapshot {
     var changesCost = 0
     var diffCost = 0
     var integrationCost = 0
+    /// The tinted lines of a Changes file, when its diff is the one loaded (FV3).
+    func highlights(changesFileID: String) -> [Int: LineHighlight] {
+        diff?.fileID == changesFileID ? diffHighlights : [:]
+    }
     var estimatedCost: Int {
         changesCost + diffCost + integrationCost
             + ((changesError?.utf8.count ?? 0) + (diffError?.utf8.count ?? 0) + (integrationError?.utf8.count ?? 0)) * 3
@@ -45,6 +51,9 @@ struct SessionReviewSnapshot {
 @MainActor
 final class SessionReviewModel: ObservableObject {
     @Published private(set) var snapshots: [String: SessionReviewSnapshot] = [:]
+    /// Changes' Diff | File choice, for every task (FV3); the app remembers it
+    /// (`ChangesPreviewMode.preferenceKey`), and File mode reads the file.
+    @Published var previewMode: ChangesPreviewMode = .diff
     private var changesGeneration: [String: UUID] = [:]
     private var diffGeneration: [String: UUID] = [:]
     private var scrollPositions: [ReviewFileKey: CGPoint] = [:]
@@ -80,10 +89,13 @@ final class SessionReviewModel: ObservableObject {
         var record = snapshot(sessionID: sessionID)
         guard record.requestedFileID != fileID else { return }
         record.requestedFileID = fileID; record.diffError = nil
-        if record.diff?.fileID != fileID { record.diff = nil; record.diffCost = 0 }
+        if record.diff?.fileID != fileID { record.diff = nil; record.diffCost = 0; record.diffHighlights = [:] }
         snapshots[sessionID] = record
     }
-    func publishDiff(_ value: FileDiff, sessionID: String, fileID: String, cost: Int = 0) throws {
+    /// `highlights` come parsed off the main actor (`InspectionReply`); without them
+    /// they're parsed here, once for this diff.
+    func publishDiff(_ value: FileDiff, sessionID: String, fileID: String, cost: Int = 0,
+                     highlights: [Int: LineHighlight]? = nil) throws {
         guard value.sessionID == sessionID, value.fileID == fileID else {
             throw RuntimeFailure("Diff preview returned a different session or file identity.")
         }
@@ -91,6 +103,7 @@ final class SessionReviewModel: ObservableObject {
         var record = snapshot(sessionID: sessionID)
         if record.diffError == nil, record.diff?.sameContent(as: value) == true { return }
         record.diff = value; record.diffError = nil; record.diffCost = cost
+        record.diffHighlights = highlights ?? (value.binary ? [:] : UnifiedPatch.highlights(value.patch))
         snapshots[sessionID] = record
     }
     func failDiff(sessionID: String, fileID: String, error: any Error) {

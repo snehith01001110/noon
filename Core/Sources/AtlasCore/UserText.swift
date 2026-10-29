@@ -272,6 +272,10 @@ public enum FilesText {
     public static let folderNotFound = "This folder no longer exists. Refresh the list."
     public static let noFile = "Choose a file to view it."
     public static let unavailable = "This copy of Noon’s task service can’t browse files. Reinstall Noon from the download."
+    /// Changes' File mode (FV3).
+    public static let highlightsTruncated = "The diff is larger than 256 KiB; only lines in its first 256 KiB are tinted."
+    public static let deletedNoFile = "This file was deleted in the workspace, so there’s no file to show. Diff shows what was removed."
+    public static let fileModeHelp = "Diff shows the change; File shows the whole file with added lines green and changed lines amber."
 
     public static func size(_ bytes: Int64) -> String {
         ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)

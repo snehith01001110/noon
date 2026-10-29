@@ -1,3 +1,4 @@
+import AppKit
 import AtlasCore
 import SwiftUI
 
@@ -8,6 +9,7 @@ struct SessionChangesContent: View {
     @EnvironmentObject private var store: AtlasStore
     let sessionID: String
     @ObservedObject var review: SessionReviewModel
+    @AppStorage("atlas.fileViewerWraps") private var wraps = false
 
     private var snapshot: SessionReviewSnapshot { review.snapshot(sessionID: sessionID) }
     private var changes: WorkspaceChanges? { snapshot.changes?.sessionID == sessionID ? snapshot.changes : nil }
@@ -19,6 +21,17 @@ struct SessionChangesContent: View {
     private var displayedDiff: FileDiff? {
         guard let diff = snapshot.diff, diff.sessionID == sessionID, diff.fileID == file?.id else { return nil }
         return diff
+    }
+    /// File mode (FV3) needs `files_v1` and a file still in the working tree.
+    private func canShowFile(_ file: ChangedFile) -> Bool {
+        store.inspections.filesAvailable && FilesNavigation.existsInWorkingTree(file)
+    }
+    private var showsFile: Bool { review.previewMode == .file && file.map(canShowFile) == true }
+    private var root: FilesRoot { .session(sessionID) }
+    /// The working-tree file of a change, on disk.
+    private func url(_ item: ChangedFile) -> URL? {
+        guard let session else { return nil }
+        return FilesNavigation.url(rootPath: session.workspace, fileID: FilesNavigation.fileID(changesID: item.id))
     }
 
     var body: some View {
@@ -120,6 +133,7 @@ struct SessionChangesContent: View {
             .background(file?.id == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 4))
             .contentShape(Rectangle())
         }.buttonStyle(.plain)
+        .contextMenu { rowMenu(item) }
         .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
             + (partners.isEmpty ? "" : ", also changed by \(store.agentNames(partners))"))
         .accessibilityAddTraits(file?.id == item.id ? .isSelected : [])
@@ -127,31 +141,113 @@ struct SessionChangesContent: View {
 
     private func statusColor(_ code: String) -> Color { AtlasTheme.statusColor(code) }
 
+    /// View File (the Files tab at it), Open in Editor, Reveal in Finder, Copy Path. A
+    /// file deleted in the workspace can only have its path copied.
+    @ViewBuilder private func rowMenu(_ item: ChangedFile) -> some View {
+        let exists = FilesNavigation.existsInWorkingTree(item)
+        let raw = FilesNavigation.rawPath(fileID: FilesNavigation.fileID(changesID: item.id))
+        Button("View File", systemImage: "doc.text.magnifyingglass") {
+            if let raw { store.workspace.showFile(sessionID: sessionID, path: raw) }
+        }.disabled(!exists || raw == nil || !store.inspections.filesAvailable || session?.state == .preparing)
+        Button("Open in Editor", systemImage: "arrow.up.forward.app") {
+            if let url = url(item) { FileActions.open(url, with: FileActions.primaryEditor, store: store) }
+        }.disabled(!exists)
+        Button("Reveal in Finder", systemImage: "folder") { if let url = url(item) { FileActions.reveal(url) } }
+            .disabled(!exists)
+        Button("Copy Path", systemImage: "doc.on.doc") { if let url = url(item) { FileActions.copyPath(url) } }
+    }
+
+    /// Diff | File (FV3), remembered for every task. A deleted file has only its diff.
+    @ViewBuilder private func modePicker(_ file: ChangedFile) -> some View {
+        if store.inspections.filesAvailable {
+            let available = canShowFile(file)
+            Picker("Preview", selection: Binding(get: { showsFile ? ChangesPreviewMode.file : .diff },
+                                                 set: { store.setChangesPreviewMode($0) })) {
+                Text("Diff").tag(ChangesPreviewMode.diff)
+                Text("File").tag(ChangesPreviewMode.file)
+            }
+            .pickerStyle(.segmented).labelsHidden().controlSize(.small).fixedSize()
+            .disabled(!available)
+            .help(available ? FilesText.fileModeHelp : FilesText.deletedNoFile)
+            .accessibilityLabel("Preview as diff or file")
+        }
+    }
+
     private var preview: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if let file { Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).textSelection(.enabled) }
-            if let error = snapshot.diffError, snapshot.requestedFileID == file?.id {
-                Text(AtlasIssue(error).message).font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+            if let file {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(file.path).font(.system(.caption, design: .monospaced)).lineLimit(2).textSelection(.enabled)
+                    Spacer(minLength: 4)
+                    if showsFile {
+                        Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
+                            .toggleStyle(.button).controlSize(.small).labelStyle(.iconOnly)
+                            .help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
+                        Button { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store) } } label: {
+                            Label("Open in Editor", systemImage: "arrow.up.forward.app")
+                        }.controlSize(.small).labelStyle(.iconOnly).help("Open this file in your editor")
+                    }
+                    modePicker(file)
+                }
             }
-            if let diff = displayedDiff {
-                if diff.truncated {
-                    Label("Diff limited to 256 KiB. Open the workspace for the full file.", systemImage: "exclamationmark.triangle")
-                        .font(.caption).foregroundStyle(AtlasTheme.amber)
-                }
-                if diff.binary {
-                    EmptyState(icon: "doc", title: "Binary file", detail: "Open the workspace to inspect this file.")
-                } else if diff.patch.isEmpty {
-                    Text("No diff.").font(.caption).foregroundStyle(AtlasTheme.muted)
-                    Spacer()
-                } else {
-                    let key = ReviewFileKey(sessionID: sessionID, fileID: diff.fileID)
-                    DiffTextView(text: diff.patch, fontSize: CGFloat(store.terminalFontSize - 1), position: review.scrollPosition(for: key), onScroll: { review.setScrollPosition($0, for: key) })
-                        .id(key)
-                }
-            } else if snapshot.diffError == nil || snapshot.requestedFileID != file?.id {
-                ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-            } else { Spacer() }
+            if let file, showsFile {
+                filePreview(file)
+            } else {
+                diffPreview
+            }
         }.padding(12).background(AtlasTheme.background)
+    }
+
+    /// File mode: the working-tree file, read like the Files tab's (`files.read`, every
+    /// 3 s while shown), tinted from the diff.
+    private func filePreview(_ file: ChangedFile) -> some View {
+        let filesID = FilesNavigation.fileID(changesID: file.id)
+        let files = store.workspaceFiles.snapshot(root)
+        let content = files.requestedFileID == filesID && files.content?.id == filesID ? files.content : nil
+        let key = FilesKey(root: root, id: filesID)
+        return ChangesFilePreview(content: content, error: files.requestedFileID == filesID ? files.contentError : nil,
+                                  highlights: snapshot.highlights(changesFileID: file.id),
+                                  diffTruncated: displayedDiff?.truncated == true,
+                                  fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
+                                  position: store.workspaceFiles.scrollPosition(for: key),
+                                  onScroll: { store.workspaceFiles.setScrollPosition($0, for: key) },
+                                  openTitle: "Open in Editor",
+                                  open: { if let url = url(file) { FileActions.open(url, with: FileActions.primaryEditor, store: store) } })
+            .id(key)
+    }
+
+    @ViewBuilder private var diffPreview: some View {
+        let viewFile: (() -> Void)? = file.map(canShowFile) == true ? { store.setChangesPreviewMode(.file) } : nil
+        if let error = snapshot.diffError, snapshot.requestedFileID == file?.id {
+            Text(AtlasIssue(error).message).font(.caption).foregroundStyle(AtlasTheme.amber).textSelection(.enabled)
+        }
+        if let diff = displayedDiff {
+            if diff.truncated {
+                HStack(spacing: 8) {
+                    Label(viewFile == nil ? "Diff limited to 256 KiB. Open the workspace for the full file." : "Diff limited to 256 KiB.",
+                          systemImage: "exclamationmark.triangle")
+                        .font(.caption).foregroundStyle(AtlasTheme.amber)
+                    if let viewFile { Button("View File", action: viewFile).controlSize(.small).help("Show the whole file with its changed lines tinted") }
+                }
+            }
+            if diff.binary {
+                if let viewFile {
+                    EmptyState(icon: "doc", title: "Binary file", detail: "Noon can’t show a diff of this file. View the file to see it (images are shown).",
+                               actionTitle: "View File", action: viewFile)
+                } else {
+                    EmptyState(icon: "doc", title: "Binary file", detail: "Open the workspace to inspect this file.")
+                }
+            } else if diff.patch.isEmpty {
+                Text("No diff.").font(.caption).foregroundStyle(AtlasTheme.muted)
+                Spacer()
+            } else {
+                let key = ReviewFileKey(sessionID: sessionID, fileID: diff.fileID)
+                DiffTextView(text: diff.patch, fontSize: CGFloat(store.terminalFontSize - 1), position: review.scrollPosition(for: key), onScroll: { review.setScrollPosition($0, for: key) })
+                    .id(key)
+            }
+        } else if snapshot.diffError == nil || snapshot.requestedFileID != file?.id {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else { Spacer() }
     }
 }
 

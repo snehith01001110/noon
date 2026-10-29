@@ -233,52 +233,59 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     defer { observation.cancel() }
     let newer = FileListing(rootPath: "/ws", dir: "", entries: [FileEntry(id: id("new.txt"), name: "new.txt", path: "new.txt", kind: .file)], observedAt: 20)
     let older = FileListing(rootPath: "/ws", dir: "", entries: [FileEntry(id: id("old.txt"), name: "old.txt", path: "old.txt", kind: .file)], observedAt: 10)
-    try check(try model.publishListing(newer, sessionID: "s", dirID: "", includeIgnored: false), "newer listing dropped")
-    try check(try !model.publishListing(older, sessionID: "s", dirID: "", includeIgnored: false), "late listing accepted")
-    try check(model.snapshot(sessionID: "s").listings[""]?.listing.entries.first?.name == "new.txt", "late listing replaced the newer one")
+    try check(try model.publishListing(newer, root: .session("s"), dirID: "", includeIgnored: false), "newer listing dropped")
+    try check(try !model.publishListing(older, root: .session("s"), dirID: "", includeIgnored: false), "late listing accepted")
+    try check(model.snapshot(.session("s")).listings[""]?.listing.entries.first?.name == "new.txt", "late listing replaced the newer one")
     let before = publishes
     let same = FileListing(rootPath: "/ws", dir: "", entries: newer.entries, observedAt: 30)
-    try check(try model.publishListing(same, sessionID: "s", dirID: "", includeIgnored: false), "unchanged listing refused")
+    try check(try model.publishListing(same, root: .session("s"), dirID: "", includeIgnored: false), "unchanged listing refused")
     try check(publishes == before, "an unchanged listing published")
     // Older than the unchanged poll: still late.
-    try check(try !model.publishListing(FileListing(rootPath: "/ws", dir: "", entries: [], observedAt: 25), sessionID: "s", dirID: "", includeIgnored: false),
+    try check(try !model.publishListing(FileListing(rootPath: "/ws", dir: "", entries: [], observedAt: 25), root: .session("s"), dirID: "", includeIgnored: false),
               "a reply older than the last poll was accepted")
-    do { _ = try model.publishListing(newer, sessionID: "s", dirID: id("src"), includeIgnored: false); throw FixtureFailure(message: "listing for another folder accepted") }
+    do { _ = try model.publishListing(newer, root: .session("s"), dirID: id("src"), includeIgnored: false); throw FixtureFailure(message: "listing for another folder accepted") }
     catch is RuntimeFailure {}
 
     let a = FileContent(id: id("a.txt"), path: "a.txt", size: 1, kind: .text, observedAt: 50, content: "A", lineCount: 1)
     let b = FileContent(id: id("b.txt"), path: "b.txt", size: 1, kind: .text, observedAt: 40, content: "B", lineCount: 1)
-    model.prepareFile(sessionID: "s", fileID: id("a.txt"))
-    try check(try model.publishFile(a, sessionID: "s", fileID: id("a.txt")), "open file dropped")
-    model.prepareFile(sessionID: "s", fileID: id("b.txt"))
-    try check(model.snapshot(sessionID: "s").content == nil, "the previous file stayed shown after choosing another")
-    try check(try !model.publishFile(a, sessionID: "s", fileID: id("a.txt")), "a reply for the file no longer open was shown")
-    try check(try model.publishFile(b, sessionID: "s", fileID: id("b.txt")), "the open file dropped")
+    model.prepareFile(root: .session("s"), fileID: id("a.txt"))
+    try check(try model.publishFile(a, root: .session("s"), fileID: id("a.txt")), "open file dropped")
+    model.prepareFile(root: .session("s"), fileID: id("b.txt"))
+    try check(model.snapshot(.session("s")).content == nil, "the previous file stayed shown after choosing another")
+    try check(try !model.publishFile(a, root: .session("s"), fileID: id("a.txt")), "a reply for the file no longer open was shown")
+    try check(try model.publishFile(b, root: .session("s"), fileID: id("b.txt")), "the open file dropped")
     let stale = FileContent(id: id("b.txt"), path: "b.txt", size: 2, kind: .text, observedAt: 30, content: "B0", lineCount: 1)
-    try check(try !model.publishFile(stale, sessionID: "s", fileID: id("b.txt")) && model.snapshot(sessionID: "s").content?.content == "B",
+    try check(try !model.publishFile(stale, root: .session("s"), fileID: id("b.txt")) && model.snapshot(.session("s")).content?.content == "B",
               "an older read of the open file replaced a newer one")
     let count = publishes
     try model.publishFile(FileContent(id: id("b.txt"), path: "b.txt", size: 1, kind: .text, observedAt: 60, content: "B", lineCount: 1),
-                          sessionID: "s", fileID: id("b.txt"))
+                          root: .session("s"), fileID: id("b.txt"))
     try check(publishes == count, "an unchanged file published")
-    model.setScrollPosition(CGPoint(x: 3, y: 40), for: ReviewFileKey(sessionID: "s", fileID: id("b.txt")))
-    model.reconcile(sessionIDs: [])
-    try check(model.snapshots.isEmpty && model.scrollPosition(for: ReviewFileKey(sessionID: "s", fileID: id("b.txt"))) == .zero,
+    model.setScrollPosition(CGPoint(x: 3, y: 40), for: FilesKey(root: .session("s"), id: id("b.txt")))
+    model.reconcile(sessionIDs: [], projectIDs: [])
+    try check(model.snapshots.isEmpty && model.scrollPosition(for: FilesKey(root: .session("s"), id: id("b.txt"))) == .zero,
               "a removed task's Files data stayed")
     print("PASS late, stale and other files' replies are dropped and unchanged replies publish nothing")
 }
 
 private actor FixtureLoader: InspectionLoading {
     var history: [InspectionKey] = []
+    /// The changed files `session.changes` reports, and the patch every `session.diff` returns.
+    var changed: [JSONValue] = []
+    var patch = ""
     func clear() { history.removeAll() }
     func stats() -> [InspectionKey] { history }
+    func setChanges(_ files: [JSONValue], patch: String) { changed = files; self.patch = patch }
     func inspect(_ key: InspectionKey) async throws -> JSONValue {
         history.append(key)
         await Task.yield()
         switch key {
         case .changes(let id):
             return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
-                            "observed_at": .number(1), "files": .array([])])
+                            "observed_at": .number(1), "files": .array(changed)])
+        case .diff(let id, let fileID):
+            return .object(["session_id": .string(id), "file_id": .string(fileID), "path": .string("src/a.txt"), "patch": .string(patch),
+                            "binary": .bool(false), "truncated": .bool(false), "observed_at": .number(Double(history.count))])
         case .fileList(_, let dir, _):
             let child = dir.isEmpty ? "src" : String(decoding: Data(base64Encoded: dir)!, as: UTF8.self) + "/a.txt"
             return .object(["root_path": .string("/fixture/s0"), "dir": .string(dir), "truncated": .bool(false),
@@ -310,10 +317,10 @@ private func session(_ id: String) throws -> SessionRecord {
 /// Folder listings never ask the runtime for its review; the rows' letters come from
 /// the task's Changes, already polled every 3 s.
 @MainActor private func statusFromChanges() throws {
-    let params = RuntimeInspectionLoader.fileListParams(sessionID: "s", dirID: id("src"), includeIgnored: true)
+    let params = RuntimeInspectionLoader.fileListParams(root: .session("s"), dirID: id("src"), includeIgnored: true)
     try check(params["status"] == .bool(false) && params["include_ignored"] == .bool(true) && params["dir"] == .string(id("src"))
               && params["root"]["session"] == .string("s"), "files.list params: \(params)")
-    try check(RuntimeInspectionLoader.fileListParams(sessionID: "s", dirID: "", includeIgnored: false)["include_ignored"] == .null,
+    try check(RuntimeInspectionLoader.fileListParams(root: .session("s"), dirID: "", includeIgnored: false)["include_ignored"] == .null,
               "include_ignored sent when off")
     let reviews = SessionReviewModel()
     let changes = try JSONValue.object([
@@ -357,37 +364,37 @@ private func session(_ id: String) throws -> SessionRecord {
             try check(!history.contains(where: isFiles) && !coordinator.showsFiles, "Files reads ran without files_v1")
             continue
         }
-        try check(history.contains(.fileList(sessionID: "s0", dirID: "", includeIgnored: false)), "the root wasn't listed on the Files tab")
-        try check(files.snapshot(sessionID: "s0").listings[""]?.listing.entries.first?.name == "src", "the root listing wasn't published")
+        try check(history.contains(.fileList(root: .session("s0"), dirID: "", includeIgnored: false)), "the root wasn't listed on the Files tab")
+        try check(files.snapshot(.session("s0")).listings[""]?.listing.entries.first?.name == "src", "the root listing wasn't published")
         // Expanding a folder lists it; opening a file reads it.
         workspace.setDirectoryExpanded(id("src"), expanded: true, sessionID: "s0")
         workspace.setSelectedPath(id("src/a.txt"), sessionID: "s0")
         try await idle(coordinator.queue)
         coordinator.tick(); try await idle(coordinator.queue)
         var keys = await loader.stats()
-        try check(keys.contains(.fileList(sessionID: "s0", dirID: id("src"), includeIgnored: false)), "an expanded folder wasn't listed")
-        try check(keys.contains(.file(sessionID: "s0", fileID: id("src/a.txt"))), "the open file wasn't read")
-        try check(files.snapshot(sessionID: "s0").content?.content == "abc\n", "the open file wasn't published")
+        try check(keys.contains(.fileList(root: .session("s0"), dirID: id("src"), includeIgnored: false)), "an expanded folder wasn't listed")
+        try check(keys.contains(.file(root: .session("s0"), fileID: id("src/a.txt"))), "the open file wasn't read")
+        try check(files.snapshot(.session("s0")).content?.content == "abc\n", "the open file wasn't published")
         // The file every 3 s, folders every 5 s.
         await loader.clear()
         let now = Date()
         coordinator.tick(now: now.addingTimeInterval(3.5)); try await idle(coordinator.queue)
         keys = await loader.stats()
-        try check(keys.filter(isFiles) == [.file(sessionID: "s0", fileID: id("src/a.txt"))], "at 3.5 s: \(keys.filter(isFiles))")
+        try check(keys.filter(isFiles) == [.file(root: .session("s0"), fileID: id("src/a.txt"))], "at 3.5 s: \(keys.filter(isFiles))")
         await loader.clear()
         coordinator.tick(now: now.addingTimeInterval(9)); try await idle(coordinator.queue)
         keys = await loader.stats()
-        try check(Set(keys.filter(isFiles)) == [.file(sessionID: "s0", fileID: id("src/a.txt")),
-                                               .fileList(sessionID: "s0", dirID: "", includeIgnored: false),
-                                               .fileList(sessionID: "s0", dirID: id("src"), includeIgnored: false)], "at 9 s: \(keys.filter(isFiles))")
+        try check(Set(keys.filter(isFiles)) == [.file(root: .session("s0"), fileID: id("src/a.txt")),
+                                               .fileList(root: .session("s0"), dirID: "", includeIgnored: false),
+                                               .fileList(root: .session("s0"), dirID: id("src"), includeIgnored: false)], "at 9 s: \(keys.filter(isFiles))")
         // Show ignored files: listed again with include_ignored.
         files.showsIgnored = true; coordinator.syncSelection(); try await idle(coordinator.queue)
         keys = await loader.stats()
-        try check(keys.contains(.fileList(sessionID: "s0", dirID: "", includeIgnored: true)), "Show Ignored Files didn't list again")
-        try check(files.snapshot(sessionID: "s0").listings[""]?.includeIgnored == true, "the ignored listing wasn't published")
+        try check(keys.contains(.fileList(root: .session("s0"), dirID: "", includeIgnored: true)), "Show Ignored Files didn't list again")
+        try check(files.snapshot(.session("s0")).listings[""]?.includeIgnored == true, "the ignored listing wasn't published")
         // Collapsing drops the folder's listing; leaving the tab stops the reads.
         workspace.setDirectoryExpanded(id("src"), expanded: false, sessionID: "s0")
-        try check(files.snapshot(sessionID: "s0").listings[id("src")] == nil, "a collapsed folder's listing was kept")
+        try check(files.snapshot(.session("s0")).listings[id("src")] == nil, "a collapsed folder's listing was kept")
         workspace.setDetailTab(.terminal, sessionID: "s0")
         try await idle(coordinator.queue)
         await loader.clear()
@@ -398,13 +405,172 @@ private func session(_ id: String) throws -> SessionRecord {
         workspace.select(.session("s1")); workspace.setDetailTab(.files, sessionID: "s1")
         try await idle(coordinator.queue)
         keys = await loader.stats()
-        try check(keys.contains(.fileList(sessionID: "s1", dirID: "", includeIgnored: true)) && !keys.contains(where: {
-            if case .fileList("s0", _, _) = $0 { return true }; if case .file("s0", _) = $0 { return true }; return false
+        try check(keys.contains(.fileList(root: .session("s1"), dirID: "", includeIgnored: true)) && !keys.contains(where: {
+            if case .fileList(.session("s0"), _, _) = $0 { return true }; if case .file(.session("s0"), _) = $0 { return true }; return false
         }), "switching tasks read the wrong workspace")
         workspace.update(projectIDs: ["p"], sessions: [sessions[1]]); coordinator.update(projectIDs: ["p"], sessions: [sessions[1]])
-        try check(files.snapshots["s0"] == nil && workspace.state.selectedPathBySessionID["s0"] == nil, "a removed task's Files data stayed")
+        try check(files.snapshots[.session("s0")] == nil && workspace.state.selectedPathBySessionID["s0"] == nil, "a removed task's Files data stayed")
     }
     print("PASS Files reads run only on a shown Files tab (folders every 5 s, the file every 3 s), with files_v1 only")
+}
+
+private func changed(_ path: String, status: String, worktree: String? = nil) -> JSONValue {
+    var fields: [String: JSONValue] = ["id": .string(status == "?" ? "untracked:" + id(path) : id(path)), "path": .string(path),
+                                       "status": .string(status), "binary": .bool(false)]
+    if let worktree { fields["worktree_status"] = .string(worktree) }
+    return .object(fields)
+}
+
+/// Changes' File mode (FV3): reads the selected changed file (its Files ID, without
+/// `untracked:`) every 3 s and no folders; passes the diff's tints to the viewer; reads
+/// nothing for a file deleted in the workspace; stops in Diff mode and on other tabs.
+@MainActor private func changesFileMode() async throws {
+    let isFile: (InspectionKey) -> Bool = { if case .file = $0 { return true }; return false }
+    let isListing: (InspectionKey) -> Bool = { if case .fileList = $0 { return true }; return false }
+    let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel(), files = FilesModel()
+    let patch = "diff --git a/src/a.txt b/src/a.txt\n--- a/src/a.txt\n+++ b/src/a.txt\n@@ -1,3 +1,4 @@\n-abc\n+ABC\n+new\n def\n"
+    await loader.setChanges([changed("src/a.txt", status: "M", worktree: "M"), changed("gone.txt", status: "D", worktree: "D"),
+                             changed("new.txt", status: "?")], patch: patch)
+    let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, files: files, filesAvailable: true)
+    workspace.onPresentationChange = { coordinator.syncSelection() }
+    let sessions = [try session("s0")]
+    workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+    workspace.select(.session("s0")); workspace.setDetailTab(.changes, sessionID: "s0")
+    try await idle(coordinator.queue)
+    coordinator.tick(); try await idle(coordinator.queue)
+    try check(workspace.state.selectedFileBySessionID["s0"] == id("src/a.txt"), "the first changed file wasn't selected")
+    var keys = await loader.stats()
+    try check(!keys.contains(where: isFile) && !coordinator.showsFiles, "Diff mode read the file")
+
+    reviews.previewMode = .file; coordinator.syncSelection(); try await idle(coordinator.queue)
+    coordinator.tick(); try await idle(coordinator.queue)
+    keys = await loader.stats()
+    try check(keys.contains(.file(root: .session("s0"), fileID: id("src/a.txt"))), "File mode didn't read the selected file: \(keys)")
+    try check(!keys.contains(where: isListing), "File mode listed folders")
+    try check(keys.contains(.diff(sessionID: "s0", fileID: id("src/a.txt"))), "File mode stopped reading the diff its tints come from")
+    let expected: [Int: LineHighlight] = [1: .modified, 2: .added]
+    try check(reviews.snapshot(sessionID: "s0").highlights(changesFileID: id("src/a.txt")) == expected,
+              "tints from the diff: \(reviews.snapshot(sessionID: "s0").diffHighlights)")
+    try check(reviews.snapshot(sessionID: "s0").highlights(changesFileID: id("other")).isEmpty, "another file got this diff's tints")
+    // The viewer gets them.
+    let content = try files.snapshot(.session("s0")).content.unwrap("File mode's file wasn't published")
+    let host = NSHostingView(rootView: ChangesFilePreview(content: content, error: nil,
+        highlights: reviews.snapshot(sessionID: "s0").highlights(changesFileID: id("src/a.txt")), diffTruncated: false,
+        fontSize: 12, wraps: false, position: .zero, onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 500, height: 300))
+    let hostWindow = window(host, width: 500, height: 300)
+    settle(host)
+    let text = try find(FileTextView.self, in: host).unwrap("File mode built no text view")
+    try check(text.highlightedLines == expected, "the viewer's tints: \(text.highlightedLines)")
+    hostWindow.close()
+    // Every 3 s while shown.
+    await loader.clear()
+    let now = Date()
+    coordinator.tick(now: now.addingTimeInterval(3.5)); try await idle(coordinator.queue)
+    keys = await loader.stats()
+    try check(keys.filter(isFile) == [.file(root: .session("s0"), fileID: id("src/a.txt"))], "File mode at 3.5 s: \(keys)")
+    // An untracked file reads by its Files ID.
+    workspace.setSelectedFile("untracked:" + id("new.txt"), sessionID: "s0"); try await idle(coordinator.queue)
+    try check(coordinator.shownFileID == id("new.txt") && coordinator.shownFilesRoot == .session("s0"), "an untracked file's Files ID")
+    // A file deleted in the workspace has no file: nothing is read.
+    workspace.setSelectedFile(id("gone.txt"), sessionID: "s0"); try await idle(coordinator.queue)
+    await loader.clear()
+    for step in 1...3 { coordinator.tick(now: now.addingTimeInterval(4 + Double(step) * 4)); try await idle(coordinator.queue) }
+    keys = await loader.stats()
+    try check(!coordinator.showsFiles && !keys.contains(where: isFile), "a deleted file was read: \(keys.filter(isFile))")
+    // Diff mode, and another tab, stop the reads.
+    workspace.setSelectedFile(id("src/a.txt"), sessionID: "s0"); try await idle(coordinator.queue)
+    try check(coordinator.shownFileID == id("src/a.txt"), "File mode didn't resume for a file in the workspace")
+    reviews.previewMode = .diff; coordinator.syncSelection(); try await idle(coordinator.queue)
+    await loader.clear()
+    for step in 1...3 { coordinator.tick(now: now.addingTimeInterval(20 + Double(step) * 4)); try await idle(coordinator.queue) }
+    keys = await loader.stats()
+    try check(!coordinator.showsFiles && !keys.contains(where: isFile), "Diff mode kept reading the file")
+    reviews.previewMode = .file; coordinator.syncSelection(); try await idle(coordinator.queue)
+    try check(coordinator.showsFiles, "File mode didn't come back")
+    workspace.setDetailTab(.terminal, sessionID: "s0"); try await idle(coordinator.queue)
+    await loader.clear()
+    for step in 1...3 { coordinator.tick(now: now.addingTimeInterval(40 + Double(step) * 4)); try await idle(coordinator.queue) }
+    keys = await loader.stats()
+    try check(!coordinator.showsFiles && !keys.contains(where: isFile), "File mode reads continued on the Terminal tab")
+    print("PASS Changes' File mode reads the selected file (not deleted ones, no folders), passes the diff's tints, and stops in Diff mode or off Changes")
+}
+
+/// A project's Files (FV3): `files.list` with `root: {project}`, published under the
+/// project's root and dropped with the project.
+@MainActor private func projectFiles() async throws {
+    let params = RuntimeInspectionLoader.fileListParams(root: .project("p"), dirID: "", includeIgnored: false)
+    try check(params["root"]["project"] == .string("p") && params["root"]["session"] == .null && params["status"] == .bool(false),
+              "project files.list params: \(params)")
+    let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel(), files = FilesModel()
+    let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, files: files, filesAvailable: true)
+    workspace.onPresentationChange = { coordinator.syncSelection() }
+    let sessions = [try session("s0")]
+    workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+    workspace.select(.project("p"))
+    try check(workspace.hasDetailSelection && workspace.detailsVisible, "selecting a project didn't show its details")
+    try await idle(coordinator.queue)
+    var keys = await loader.stats()
+    try check(keys.contains(.fileList(root: .project("p"), dirID: "", includeIgnored: false)), "the project's root wasn't listed: \(keys)")
+    try check(!keys.contains(where: { if case .fileList(.session, _, _) = $0 { return true }; return false }), "a task's workspace was listed")
+    try check(files.snapshot(.project("p")).listings[""] != nil && files.snapshot(.session("s0")).listings.isEmpty,
+              "the project's listing wasn't kept under its root")
+    workspace.showFile(projectID: "p", path: Array("src/a.txt".utf8)); try await idle(coordinator.queue)
+    keys = await loader.stats()
+    try check(keys.contains(.fileList(root: .project("p"), dirID: id("src"), includeIgnored: false))
+              && keys.contains(.file(root: .project("p"), fileID: id("src/a.txt"))), "showFile didn't list the folder and read the file")
+    workspace.update(projectIDs: [], sessions: sessions); coordinator.update(projectIDs: [], sessions: sessions)
+    try check(workspace.state.selection == .none && files.snapshots[.project("p")] == nil && !coordinator.showsFiles,
+              "a removed project's selection or Files data stayed")
+    print("PASS a project's Files lists with root: {project}, keeps its data under the project, and drops it with the project")
+}
+
+/// `showFile` selects the task or project, shows Files, opens the file and expands
+/// the folders above it; a bad path does nothing.
+@MainActor private func showFileLinks() throws {
+    let workspace = WorkspaceModel()
+    let sessions = [try session("s0")]
+    workspace.update(projectIDs: ["p"], sessions: sessions)
+    workspace.showFile(sessionID: "s0", path: Array("src/deep/a.txt".utf8))
+    try check(workspace.state.selection == .session("s0") && workspace.state.detailTabBySessionID["s0"] == .files,
+              "showFile didn't open the task's Files tab")
+    try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "showFile didn't open the file")
+    try check(workspace.state.expandedDirs(.session("s0")).isSuperset(of: [id("src"), id("src/deep")]), "showFile didn't expand its folders")
+    try check(workspace.detailsVisible, "showFile didn't show the details")
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    try check(workspace.state.selection == .project("p") && workspace.state.selectedPath(.project("p")) == id("lib/b.swift")
+              && workspace.state.expandedDirs(.project("p")) == [id("lib")], "showFile didn't open the project's Files at the file")
+    try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "the project's file replaced the task's")
+    for bad in [Array("/etc/passwd".utf8), [], [0x61, 0, 0x62]] {
+        workspace.showFile(sessionID: "s0", path: bad)
+        try check(workspace.state.selection == .project("p"), "showFile acted on an invalid path")
+    }
+    print("PASS showFile selects, shows Files, opens the file and expands its folders, for tasks and projects")
+}
+
+/// A 30,000-line diff's tints are parsed off the main actor, once per diff.
+@MainActor private func highlightCost() async throws {
+    var patch = "@@ -1,15000 +1,30000 @@\n"
+    for index in 0..<15_000 { patch += "-old \(index)\n+new \(index)\n+extra \(index)\n" }
+    let json = JSONValue.object(["session_id": .string("s"), "file_id": .string(id("a")), "path": .string("a"), "patch": .string(patch),
+                                 "binary": .bool(false), "truncated": .bool(true), "observed_at": .number(1)])
+    let clock = ContinuousClock()
+    var reply: InspectionReply?
+    let elapsed = try await clock.measure { reply = try await InspectionReply.prepare(.diff(sessionID: "s", fileID: id("a")), json) }
+    let highlights = try reply.unwrap("no reply").diffHighlights
+    try check(highlights?.count == 30_000, "tints of a 30,000-line diff: \(highlights?.count ?? -1)")
+    let reviews = SessionReviewModel()
+    reviews.prepareDiff(sessionID: "s", fileID: id("a"))
+    var publishes = 0
+    let observation = reviews.objectWillChange.sink { _ in publishes += 1 }
+    defer { observation.cancel() }
+    let diff = try json.decode(FileDiff.self)
+    let start = clock.now
+    try reviews.publishDiff(diff, sessionID: "s", fileID: id("a"), highlights: highlights)
+    let publishTime = clock.now - start
+    try check(reviews.snapshot(sessionID: "s").diffHighlights.count == 30_000 && publishes == 1, "tints weren't kept with the diff")
+    try reviews.publishDiff(diff, sessionID: "s", fileID: id("a"), highlights: nil)
+    try check(publishes == 1, "an unchanged diff published (and parsed) again")
+    print("PASS 30,000-line diff: tints parsed off the main actor in \(elapsed) (with decoding), kept in \(publishTime), not again for an unchanged diff")
 }
 
 private extension Optional {
@@ -524,6 +690,10 @@ private extension Optional {
             try displaysAndShowsColumnOne()
             try filesModel()
             try await scheduling()
+            try await changesFileMode()
+            try await projectFiles()
+            try showFileLinks()
+            try await highlightCost()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

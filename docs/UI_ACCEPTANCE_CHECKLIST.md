@@ -188,6 +188,33 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     the last one chosen. Reveal in Finder, Copy Path and, for a changed file,
     Show Changes (opens its diff) work.
   - A narrow inspector puts the list above the file.
+- [ ] **Changes: Diff | File (FV3):** in a task's Changes, the preview's
+  Diff | File control switches the selected file between its diff and the
+  whole working-tree file.
+  - In File mode, lines the task added are tinted green and lines it
+    changed amber (an untracked file is all green); removed lines tint
+    nothing. While the agent edits, the file and tints update within about
+    3 seconds. Wrap and Open in Editor sit beside the control.
+  - The choice is remembered for every task and after a relaunch.
+  - A deleted file shows its diff with the control disabled; its tooltip
+    says there's no file to show.
+  - A diff over 256 KiB, or a binary file, offers View File (File mode;
+    an image shows as an image) instead of "Open the workspace".
+  - Right-clicking a changed file offers View File (the Files tab at that
+    file, its folders opened), Open in Editor (the editor last chosen in
+    Open in ▸), Reveal in Finder and Copy Path; a deleted file offers only
+    Copy Path.
+- [ ] **File links (FV3):** on the map, the agent card's "Also changed by
+  …" file names are links: each opens that task's Files tab at the file. In
+  a system's or connection's Evidence, Open File opens the project's Files
+  at that file.
+- [ ] **Project Files (FV3):** clicking a project's name in the navigator
+  focuses the map on it, as before, and shows the project in the details
+  (name, folder, Reveal in Finder, a Files tab); the row gets an outline.
+  Browse Files in the project's context menu, and View → Browse Project
+  Files, open the same. The Files tab browses the project's own checkout
+  (no status letters) like a task's; removing the project closes it, and
+  selecting a task shows the task again.
 - [ ] **Git LFS files (LF1):** in a disposable repository with Git LFS
   installed and a few LFS files, start a task and `touch` an LFS file in its
   workspace (or run `git lfs pull` there): Changes doesn't list it. Edit one

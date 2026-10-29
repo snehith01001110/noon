@@ -35,7 +35,7 @@ struct SessionInspector: View {
                             .padding(8).background(AtlasTheme.background)
                     } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
                 } else if tab == .files {
-                    FileBrowserView(sessionID: sessionID, files: store.workspaceFiles).id(sessionID)
+                    FileBrowserView(root: .session(sessionID), files: store.workspaceFiles).id(sessionID)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     SessionChangesContent(sessionID: sessionID, review: store.sessionReviews).id(sessionID)

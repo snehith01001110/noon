@@ -15,7 +15,7 @@ final class WorkspaceModel: ObservableObject {
     @Published private(set) var projectRemovalRevision = 0
     var hasDetailSelection: Bool {
         switch state.selection {
-        case .session, .area, .dependency, .entity, .mapEdge: true
+        case .session, .area, .dependency, .entity, .mapEdge, .project: true
         case .none, .declaredRelationship: false
         }
     }
@@ -95,7 +95,7 @@ final class WorkspaceModel: ObservableObject {
         // A graph selection from the previous scope must not steal the camera.
         switch state.selection {
         case .area, .dependency, .declaredRelationship, .entity, .mapEdge: select(.none)
-        case .session, .none: break
+        case .session, .project, .none: break
         }
         state.canvasScope = scope
         focusRevision &+= 1
@@ -104,7 +104,7 @@ final class WorkspaceModel: ObservableObject {
     func clearMapSelection() {
         switch state.selection {
         case .area, .dependency, .declaredRelationship, .entity, .mapEdge: select(.none)
-        case .session, .none: break
+        case .session, .project, .none: break
         }
     }
     func select(_ selection: WorkspaceSelection) {
@@ -114,7 +114,7 @@ final class WorkspaceModel: ObservableObject {
         case .area(let project, let area): lastSelectedArea = GraphNodeID(projectID: project, areaID: area)
         case .dependency(let project, _):
             if lastSelectedArea?.projectID != project { lastSelectedArea = nil }
-        case .session, .none, .declaredRelationship, .entity, .mapEdge: lastSelectedArea = nil
+        case .session, .none, .declaredRelationship, .entity, .mapEdge, .project: lastSelectedArea = nil
         }
         if hasDetailSelection { panes.revealDetails(); persistPresentation() }
         panes.reconcile(hasSelection: hasDetailSelection)
@@ -185,16 +185,24 @@ final class WorkspaceModel: ObservableObject {
     }
     /// The Files tab's open file (FV2). Revealing it expands the folders above it.
     func setSelectedPath(_ fileID: String?, sessionID: String, reveal: Bool = false) {
-        if state.selectedPathBySessionID[sessionID] != fileID { state.selectedPathBySessionID[sessionID] = fileID }
+        setSelectedPath(fileID, root: .session(sessionID), reveal: reveal)
+    }
+    func setSelectedPath(_ fileID: String?, root: FilesRoot, reveal: Bool = false) {
+        var next = state
+        next.setSelectedPath(fileID, root: root)
         if reveal, let fileID {
             let parents = Set(FilesNavigation.parentDirIDs(of: fileID))
-            let expanded = state.expandedDirsBySessionID[sessionID] ?? []
-            if !parents.isSubset(of: expanded) { state.expandedDirsBySessionID[sessionID] = expanded.union(parents) }
+            let expanded = next.expandedDirs(root)
+            if !parents.isSubset(of: expanded) { next.setExpandedDirs(expanded.union(parents), root: root) }
         }
+        if next != state { state = next }
         onPresentationChange?()
     }
     func setDirectoryExpanded(_ dirID: String, expanded: Bool, sessionID: String) {
-        var dirs = state.expandedDirsBySessionID[sessionID] ?? []
+        setDirectoryExpanded(dirID, expanded: expanded, root: .session(sessionID))
+    }
+    func setDirectoryExpanded(_ dirID: String, expanded: Bool, root: FilesRoot) {
+        var dirs = state.expandedDirs(root)
         guard dirs.contains(dirID) != expanded else { return }
         if expanded { dirs.insert(dirID) } else {
             // Collapsing a folder collapses what's inside it too.
@@ -205,8 +213,25 @@ final class WorkspaceModel: ObservableObject {
                 return !raw.starts(with: prefix)
             }
         }
-        state.expandedDirsBySessionID[sessionID] = dirs.isEmpty ? nil : dirs
+        state.setExpandedDirs(dirs, root: root)
         onPresentationChange?()
+    }
+    /// Opens a Files tab at a file (FV3): selects the task or project, shows its Files,
+    /// opens the file and expands the folders above it. Every "show this file" link
+    /// (Changes' View File, the map's hover card and evidence) comes here.
+    func showFile(sessionID: String, path: [UInt8]) { showFile(root: .session(sessionID), path: path) }
+    func showFile(projectID: String, path: [UInt8]) { showFile(root: .project(projectID), path: path) }
+    func showFile(root: FilesRoot, path: [UInt8]) {
+        guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
+        let fileID = FilesNavigation.fileID(rawPath: path)
+        switch root {
+        case .session(let id):
+            state.detailTabBySessionID[id] = .files
+            select(.session(id))
+        case .project(let id):
+            select(.project(id))
+        }
+        setSelectedPath(fileID, root: root, reveal: true)
     }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
         state.viewportByScope[scope] = viewport.normalized

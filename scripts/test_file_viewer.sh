@@ -1,6 +1,7 @@
 #!/bin/bash
 # FV2: the Files tab's viewer (gutter, wrapping, line tints, images, ⌘F) and its
-# data (late replies, when Files reads run), off screen.
+# data (late replies, when Files reads run), off screen. FV3: Changes' File mode
+# (reads and tints), a project's Files (root: {project}) and showFile links.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-file-viewer.XXXXXX")

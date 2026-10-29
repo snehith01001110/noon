@@ -16,12 +16,14 @@ public enum WorkspaceSelection: Hashable, Sendable {
     /// A systems-map edge in the current scene, or one relation (by its ID) found
     /// outside it (SM08).
     case mapEdge(projectID: String, edgeID: String)
+    /// A project itself (FV3): the inspector shows its Files.
+    case project(String)
 
     /// The project a map selection belongs to.
     public var mapProjectID: String? {
         switch self {
         case .area(let project, _), .dependency(let project, _), .entity(let project, _), .mapEdge(let project, _): project
-        case .none, .session, .declaredRelationship: nil
+        case .none, .session, .declaredRelationship, .project: nil
         }
     }
 
@@ -33,6 +35,12 @@ public enum WorkspaceSelection: Hashable, Sendable {
 
 public enum SessionDetailTab: String, Codable, Sendable {
     case terminal, changes, files
+}
+
+/// A selected project's inspector tabs (FV3). Files only for now; GP4 adds the
+/// Repository tab.
+public enum ProjectDetailTab: String, Codable, Sendable, CaseIterable {
+    case files
 }
 
 /// x/y are the world origin of the viewport; scale converts world units to view points.
@@ -56,9 +64,40 @@ public struct WorkspaceState: Equatable, Sendable {
     public var selectedPathBySessionID: [String: String] = [:]
     /// The Files tab's expanded folders per task, by `files.list` ID ("" is the root).
     public var expandedDirsBySessionID: [String: Set<String>] = [:]
+    /// The same for a project's Files (FV3), by project ID.
+    public var selectedPathByProjectID: [String: String] = [:]
+    public var expandedDirsByProjectID: [String: Set<String>] = [:]
     public var viewportByScope: [CanvasScope: WorkspaceViewport] = [:]
 
     public init() { }
+
+    /// The open file of a Files root.
+    public func selectedPath(_ root: FilesRoot) -> String? {
+        switch root {
+        case .session(let id): selectedPathBySessionID[id]
+        case .project(let id): selectedPathByProjectID[id]
+        }
+    }
+    /// The expanded folders of a Files root.
+    public func expandedDirs(_ root: FilesRoot) -> Set<String> {
+        switch root {
+        case .session(let id): expandedDirsBySessionID[id] ?? []
+        case .project(let id): expandedDirsByProjectID[id] ?? []
+        }
+    }
+    public mutating func setSelectedPath(_ fileID: String?, root: FilesRoot) {
+        switch root {
+        case .session(let id): if selectedPathBySessionID[id] != fileID { selectedPathBySessionID[id] = fileID }
+        case .project(let id): if selectedPathByProjectID[id] != fileID { selectedPathByProjectID[id] = fileID }
+        }
+    }
+    public mutating func setExpandedDirs(_ dirs: Set<String>, root: FilesRoot) {
+        let value = dirs.isEmpty ? nil : dirs
+        switch root {
+        case .session(let id): if expandedDirsBySessionID[id] != value { expandedDirsBySessionID[id] = value }
+        case .project(let id): if expandedDirsByProjectID[id] != value { expandedDirsByProjectID[id] = value }
+        }
+    }
 
     /// An authoritative runtime snapshot can remove an identity, never substitute one.
     /// Graph selections remain until graph data can validate their local identities.
@@ -71,6 +110,8 @@ public struct WorkspaceState: Equatable, Sendable {
             if !sessionIDs.contains(id) { selection = .none }
         case .area(let projectID, _), .dependency(let projectID, _), .entity(let projectID, _), .mapEdge(let projectID, _):
             if !projectIDs.contains(projectID) { selection = .none }
+        case .project(let id):
+            if !projectIDs.contains(id) { selection = .none }
         case .none, .declaredRelationship:
             break
         }
@@ -78,6 +119,8 @@ public struct WorkspaceState: Equatable, Sendable {
         selectedFileBySessionID = selectedFileBySessionID.filter { sessionIDs.contains($0.key) }
         selectedPathBySessionID = selectedPathBySessionID.filter { sessionIDs.contains($0.key) }
         expandedDirsBySessionID = expandedDirsBySessionID.filter { sessionIDs.contains($0.key) }
+        selectedPathByProjectID = selectedPathByProjectID.filter { projectIDs.contains($0.key) }
+        expandedDirsByProjectID = expandedDirsByProjectID.filter { projectIDs.contains($0.key) }
         viewportByScope = viewportByScope.filter {
             if case .project(let id) = $0.key { return projectIDs.contains(id) }
             return true

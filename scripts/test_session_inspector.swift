@@ -151,6 +151,21 @@ private actor DelayedLoader: SessionReviewLoading {
         try check(abs(reopened.contentView.bounds.origin.y - saved.y) < 1, "poll refresh reset scroll position")
         print("PASS native diff scroll survives destruction, refresh and per-session isolation")
 
+        // FV3: a diff's tints for Changes' File mode, parsed once per diff, kept only with
+        // it, and only for the file it describes.
+        model.prepareDiff(sessionID: "b", fileID: "opaque-one")
+        let tinted = try diff("b", file: "opaque-one", patch: "--- a/x\n+++ b/x\n@@ -2,2 +2,3 @@\n ctx\n-old\n+new\n+added\n").decode(FileDiff.self)
+        try model.publishDiff(tinted, sessionID: "b", fileID: "opaque-one")
+        try check(model.snapshot(sessionID: "b").highlights(changesFileID: "opaque-one") == [3: .modified, 4: .added],
+                  "diff tints: \(model.snapshot(sessionID: "b").diffHighlights)")
+        try check(model.snapshot(sessionID: "b").highlights(changesFileID: "opaque-two").isEmpty, "another file got the diff's tints")
+        model.prepareDiff(sessionID: "b", fileID: "opaque-two")
+        try check(model.snapshot(sessionID: "b").diffHighlights.isEmpty, "a previous file's tints stayed")
+        let binaryTints = try diff("b", file: "opaque-two", patch: "", binary: true).decode(FileDiff.self)
+        try model.publishDiff(binaryTints, sessionID: "b", fileID: "opaque-two")
+        try check(model.snapshot(sessionID: "b").diffHighlights.isEmpty, "a binary diff has tints")
+        print("PASS a diff's File-mode tints are parsed once, kept with their file, and cleared with it")
+
         let removed = Task { await model.refreshChanges(sessionID: "a", loader: loader) }
         try await loader.waitFor("changes/a")
         model.reconcile(sessionIDs: ["b"])
@@ -158,6 +173,6 @@ private actor DelayedLoader: SessionReviewLoading {
         try check(model.snapshot(sessionID: "a").changes == nil && model.scrollPosition(for: keyA) == .zero,
                   "removed session was revived by a delayed response")
         print("PASS authoritative removal rejects in-flight responses and clears presentation data")
-        print("G04: 6 session inspector fixtures passed")
+        print("G04: 7 session inspector fixtures passed")
     }
 }

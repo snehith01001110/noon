@@ -4,6 +4,29 @@ import Foundation
 // (FV1, docs/PROTOCOL.md "Files (FV1)"), the folder tree built from them, and the
 // editors a file can be opened in.
 
+/// What a Files listing browses: a task's workspace or a project's checkout (FV3).
+/// The runtime's `root` parameter (`{"session": id}` or `{"project": id}`).
+public enum FilesRoot: Hashable, Sendable, CustomStringConvertible {
+    case session(String)
+    case project(String)
+
+    public var sessionID: String? { if case .session(let id) = self { return id }; return nil }
+    public var projectID: String? { if case .project(let id) = self { return id }; return nil }
+    public var description: String {
+        switch self {
+        case .session(let id): "session:\(id)"
+        case .project(let id): "project:\(id)"
+        }
+    }
+}
+
+/// Changes' preview of the selected file (FV3): its diff, or the working-tree file
+/// with the diff's lines tinted. One choice for the app, remembered.
+public enum ChangesPreviewMode: String, Sendable {
+    case diff, file
+    public static let preferenceKey = "atlas.changesPreviewMode"
+}
+
 /// One child of a listed folder. `id` is the standard base64 of its raw
 /// repository-relative path, the same encoding as a `ChangedFile` ID without the
 /// `untracked:` prefix.
@@ -239,6 +262,19 @@ public enum FilesNavigation {
             result.append(Self.fileID(rawPath: Array(raw[..<index])))
         }
         return result
+    }
+
+    /// The Files ID of a Changes file ID: the same base64 without `untracked:`.
+    public static func fileID(changesID: String) -> String {
+        changesID.hasPrefix("untracked:") ? String(changesID.dropFirst("untracked:".count)) : changesID
+    }
+
+    /// Whether a changed file is still in the working tree, so Changes can show it
+    /// as a file: not deleted there (or deleted and staged, with nothing new there).
+    public static func existsInWorkingTree(_ file: ChangedFile) -> Bool {
+        if file.status == "D" || file.worktreeStatus == "D" { return false }
+        if file.indexStatus == "D", file.worktreeStatus == nil { return false }
+        return true
     }
 
     /// The Changes tab's ID for a file, when the task's review lists it: the same

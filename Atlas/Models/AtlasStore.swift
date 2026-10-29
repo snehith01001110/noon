@@ -158,6 +158,13 @@ final class AtlasStore: ObservableObject {
         UserDefaults.standard.set(shows, forKey: "atlas.filesShowIgnored")
         inspections.syncSelection()
     }
+    /// Changes' Diff | File choice (FV3), for every task; remembered.
+    func setChangesPreviewMode(_ mode: ChangesPreviewMode) {
+        guard sessionReviews.previewMode != mode else { return }
+        sessionReviews.previewMode = mode
+        UserDefaults.standard.set(mode.rawValue, forKey: ChangesPreviewMode.preferenceKey)
+        inspections.syncSelection()
+    }
     func changeTextSize(by step: Double) { terminalFontSize = min(24, max(10, terminalFontSize + step)) }
     /// Map commands from the menu bar, carried out by the canvas.
     @Published var mapBackRequest = 0
@@ -214,6 +221,8 @@ final class AtlasStore: ObservableObject {
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")
+        sessionReviews.previewMode = UserDefaults.standard.string(forKey: ChangesPreviewMode.preferenceKey)
+            .flatMap(ChangesPreviewMode.init(rawValue:)) ?? .diff
         filesObservation = workspaceFiles.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         mapObservation = architectureMap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -1077,7 +1086,7 @@ final class AtlasStore: ObservableObject {
         catch { runtimeError = error.localizedDescription }
         terminalRegistry.dispose()
         sessionReviews.reconcile(sessionIDs: [])
-        workspaceFiles.reconcile(sessionIDs: [])
+        workspaceFiles.reconcile(sessionIDs: [], projectIDs: [])
     }
 
     /// The last step of Remove All Atlas Data (CL6), after the runtime removed

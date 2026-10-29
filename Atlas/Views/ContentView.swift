@@ -84,6 +84,8 @@ struct ContentView: View {
             showChanges: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.changes, sessionID: id) } },
             filesAvailable: store.inspections.filesAvailable,
             showFiles: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.files, sessionID: id) } },
+            hasProject: browsableProjectID != nil,
+            showProjectFiles: { if let id = browsableProjectID { store.workspace.select(.project(id)) } },
             showAttention: { store.showAttention = true },
             toggleDetails: store.workspace.toggleDetails, focusMap: store.workspace.focusMap,
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
@@ -404,13 +406,21 @@ struct ContentView: View {
                                         .font(.system(size: 10, weight: .semibold)).frame(width: 24, height: 30)
                                         .padding(.leading, 7).padding(.vertical, 4).contentShape(Rectangle())
                                 }.buttonStyle(.plain).accessibilityLabel("\(expandedNavigator.contains(id) ? "Hide" : "Show") systems in \(project.name)")
-                                Button { store.workspace.focus(.project(id)) } label: {
+                                // Focuses the map on the project, as before, and selects it, so the
+                                // details show the project (its Files, FV3).
+                                Button { selectProject(id) } label: {
                                     Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
                                         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                                         .padding(.leading, 6).padding(.trailing, 7).padding(.vertical, 4).contentShape(Rectangle())
                                 }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
+                                    .accessibilityAddTraits(store.workspace.state.selection == .project(id) ? .isSelected : [])
                             }
                                 .background(store.workspace.state.canvasScope == .project(id) ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 6))
+                                .overlay {
+                                    if store.workspace.state.selection == .project(id) {
+                                        RoundedRectangle(cornerRadius: 6).strokeBorder(AtlasTheme.accent.opacity(0.6), lineWidth: 1)
+                                    }
+                                }
                                 .contextMenu {
                                     projectContextMenu(project)
                                 }
@@ -459,6 +469,8 @@ struct ContentView: View {
         Button("New Task…", systemImage: "plus") { store.beginTask(projectID: id) }
             .disabled(!store.runtimeReady)
         Button("Show Tasks", systemImage: "terminal") { showProjectTasks(project) }
+        Button("Browse Files", systemImage: "folder") { store.workspace.select(.project(id)) }
+            .disabled(!store.inspections.filesAvailable || !store.runtimeReady)
         Button("Show on Map", systemImage: "map") {
             collapsed.remove(id); store.workspace.focus(.project(id)); store.workspace.focusMap()
         }
@@ -480,6 +492,23 @@ struct ContentView: View {
         Divider()
         Button("Remove from Noon…", systemImage: "minus.circle", role: .destructive) { projectRemoval = project }
     }
+    /// A project row's name: the map focuses on it and the details show it.
+    private func selectProject(_ id: String) {
+        store.workspace.focus(.project(id))
+        store.workspace.select(.project(id))
+    }
+    /// The project "Browse Project Files" opens: the selected project, the selected
+    /// task's, the one the map is focused on, or the only one.
+    private var browsableProjectID: String? {
+        let known = Set(realProjects.map { $0.id.uuidString.lowercased() })
+        let candidates: [String?] = [
+            { if case .project(let id) = store.workspace.state.selection { return id }; return nil }(),
+            store.workspace.selectedSession?.projectID,
+            { if case .project(let id) = store.workspace.state.canvasScope { return id }; return nil }(),
+            known.count == 1 ? known.first : nil,
+        ]
+        return candidates.compactMap { $0 }.first { known.contains($0) }
+    }
     private func showProjectTasks(_ project: AtlasProject) {
         agentProjectID = project.id.uuidString.lowercased(); agentQuery = ""
         store.workspace.showTasks()
@@ -495,6 +524,7 @@ struct ContentView: View {
         case .dependency(let project, let edge): GraphInspector(projectID: project, areaID: nil, edgeID: edge).id("\(project):\(edge)")
         case .entity(let project, let entity): ArchitectureInspector(projectID: project, selection: .entity(entity)).id("\(project):e:\(entity)")
         case .mapEdge(let project, let edge): ArchitectureInspector(projectID: project, selection: .edge(edge)).id("\(project):x:\(edge)")
+        case .project(let id): ProjectInspector(projectID: id).id("project:\(id)")
         case .declaredRelationship, .none: EmptyView()
         }
     }

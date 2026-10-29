@@ -10,8 +10,8 @@ struct StoredFileListing {
     let cost: Int
 }
 
-/// A task's Files tab data (FV2): its folders' listings by folder ID and the one open
-/// file. Fetching belongs to `InspectionCoordinator`, like `SessionReviewSnapshot`.
+/// One Files root's data (FV2; project roots FV3): its folders' listings by folder ID
+/// and the one open file. Fetching belongs to `InspectionCoordinator`, like `SessionReviewSnapshot`.
 struct FilesSnapshot {
     var listings: [String: StoredFileListing] = [:]
     var listingErrors: [String: String] = [:]
@@ -29,28 +29,35 @@ struct FilesSnapshot {
     }
 }
 
-/// App-owned presentation data for the Files tab. Replies arrive in any order: one
+/// A file of a Files root: scroll memory and late-reply bookkeeping.
+struct FilesKey: Hashable {
+    let root: FilesRoot
+    let id: String
+}
+
+/// App-owned presentation data for the Files tabs (a task's, a project's) and Changes'
+/// File mode, by root. Replies arrive in any order: one
 /// observed before what is shown is dropped (a late reply from an older read), a
 /// reply for a file no longer open is dropped, and an unchanged one publishes nothing,
 /// so a poll doesn't redraw the window.
 @MainActor
 final class FilesModel: ObservableObject {
-    @Published private(set) var snapshots: [String: FilesSnapshot] = [:]
+    @Published private(set) var snapshots: [FilesRoot: FilesSnapshot] = [:]
     /// "Show ignored files" (all tasks); the coordinator lists with `include_ignored` then.
     @Published var showsIgnored = false
     /// The newest observation accepted per folder and per open file. Not published:
     /// an unchanged poll updates it without a redraw.
-    private var listingObserved: [ReviewFileKey: Int64] = [:]
-    private var fileObserved: [ReviewFileKey: Int64] = [:]
-    private var scrollPositions: [ReviewFileKey: CGPoint] = [:]
-    private var scrollOrder: [ReviewFileKey] = []
+    private var listingObserved: [FilesKey: Int64] = [:]
+    private var fileObserved: [FilesKey: Int64] = [:]
+    private var scrollPositions: [FilesKey: CGPoint] = [:]
+    private var scrollOrder: [FilesKey] = []
 
-    func snapshot(sessionID: String) -> FilesSnapshot { snapshots[sessionID] ?? FilesSnapshot() }
+    func snapshot(_ root: FilesRoot) -> FilesSnapshot { snapshots[root] ?? FilesSnapshot() }
 
-    func scrollPosition(for key: ReviewFileKey) -> CGPoint { scrollPositions[key] ?? .zero }
-    func setScrollPosition(_ position: CGPoint, for key: ReviewFileKey) {
+    func scrollPosition(for key: FilesKey) -> CGPoint { scrollPositions[key] ?? .zero }
+    func setScrollPosition(_ position: CGPoint, for key: FilesKey) {
         guard position.x.isFinite, position.y.isFinite,
-              key.sessionID.utf8.count <= 1024, key.fileID.utf8.count <= 16 * 1024 else { return }
+              key.root.description.utf8.count <= 1024, key.id.utf8.count <= 16 * 1024 else { return }
         scrollPositions[key] = CGPoint(x: max(0, position.x), y: max(0, position.y))
         scrollOrder.removeAll { $0 == key }; scrollOrder.append(key)
         while scrollOrder.count > 256 { scrollPositions[scrollOrder.removeFirst()] = nil }
@@ -59,10 +66,10 @@ final class FilesModel: ObservableObject {
     /// Publishes a folder's listing. Returns false when it was dropped as older than
     /// the listing already shown.
     @discardableResult
-    func publishListing(_ value: FileListing, sessionID: String, dirID: String, includeIgnored: Bool, cost: Int = 0) throws -> Bool {
+    func publishListing(_ value: FileListing, root: FilesRoot, dirID: String, includeIgnored: Bool, cost: Int = 0) throws -> Bool {
         guard value.dir == dirID else { throw RuntimeFailure("File listing returned a different folder.") }
-        let key = ReviewFileKey(sessionID: sessionID, fileID: dirID)
-        var record = snapshot(sessionID: sessionID)
+        let key = FilesKey(root: root, id: dirID)
+        var record = snapshot(root)
         let current = record.listings[dirID]
         // Same kind of listing: an older observation is a late reply.
         if current?.includeIgnored == includeIgnored, let seen = listingObserved[key], value.observedAt < seen { return false }
@@ -71,76 +78,79 @@ final class FilesModel: ObservableObject {
            current.listing.sameContent(as: value) { return true }
         record.listings[dirID] = StoredFileListing(listing: value, includeIgnored: includeIgnored, cost: cost)
         record.listingErrors[dirID] = nil
-        snapshots[sessionID] = record
+        snapshots[root] = record
         return true
     }
-    func failListing(sessionID: String, dirID: String, error: any Error) {
-        var record = snapshot(sessionID: sessionID)
+    func failListing(root: FilesRoot, dirID: String, error: any Error) {
+        var record = snapshot(root)
         guard record.listingErrors[dirID] != error.localizedDescription else { return }
         record.listingErrors[dirID] = error.localizedDescription
-        snapshots[sessionID] = record
+        snapshots[root] = record
     }
 
     /// The file the tab shows now: replies for any other file are dropped.
-    func prepareFile(sessionID: String, fileID: String?) {
-        var record = snapshot(sessionID: sessionID)
+    func prepareFile(root: FilesRoot, fileID: String?) {
+        var record = snapshot(root)
         guard record.requestedFileID != fileID else { return }
         record.requestedFileID = fileID; record.contentError = nil
         if record.content?.id != fileID { record.content = nil; record.contentCost = 0 }
-        snapshots[sessionID] = record
+        snapshots[root] = record
     }
     /// Publishes the open file. Returns false when dropped: another file is open now,
     /// or a newer read of this one is already shown.
     @discardableResult
-    func publishFile(_ value: FileContent, sessionID: String, fileID: String, cost: Int = 0) throws -> Bool {
+    func publishFile(_ value: FileContent, root: FilesRoot, fileID: String, cost: Int = 0) throws -> Bool {
         guard value.id == fileID else { throw RuntimeFailure("File read returned a different file.") }
-        guard snapshot(sessionID: sessionID).requestedFileID == fileID else { return false }
-        let key = ReviewFileKey(sessionID: sessionID, fileID: fileID)
+        guard snapshot(root).requestedFileID == fileID else { return false }
+        let key = FilesKey(root: root, id: fileID)
         if let seen = fileObserved[key], value.observedAt < seen { return false }
         fileObserved[key] = value.observedAt
-        var record = snapshot(sessionID: sessionID)
+        var record = snapshot(root)
         if record.contentError == nil, record.content?.sameContent(as: value) == true { return true }
         record.content = value; record.contentError = nil; record.contentCost = cost
-        snapshots[sessionID] = record
+        snapshots[root] = record
         return true
     }
-    func failFile(sessionID: String, fileID: String, error: any Error) {
-        guard snapshot(sessionID: sessionID).requestedFileID == fileID else { return }
-        var record = snapshot(sessionID: sessionID)
+    func failFile(root: FilesRoot, fileID: String, error: any Error) {
+        guard snapshot(root).requestedFileID == fileID else { return }
+        var record = snapshot(root)
         guard record.contentError != error.localizedDescription else { return }
         record.contentError = error.localizedDescription
-        snapshots[sessionID] = record
+        snapshots[root] = record
     }
 
     /// Drops collapsed folders' listings (they're read again when expanded).
-    func retainListings(sessionID: String, dirIDs: Set<String>) {
-        guard var record = snapshots[sessionID],
+    func retainListings(root: FilesRoot, dirIDs: Set<String>) {
+        guard var record = snapshots[root],
               record.listings.keys.contains(where: { !dirIDs.contains($0) }) || record.listingErrors.keys.contains(where: { !dirIDs.contains($0) })
         else { return }
         record.listings = record.listings.filter { dirIDs.contains($0.key) }
         record.listingErrors = record.listingErrors.filter { dirIDs.contains($0.key) }
-        snapshots[sessionID] = record
-        listingObserved = listingObserved.filter { $0.key.sessionID != sessionID || dirIDs.contains($0.key.fileID) }
+        snapshots[root] = record
+        listingObserved = listingObserved.filter { $0.key.root != root || dirIDs.contains($0.key.id) }
     }
 
-    func evictSnapshot(sessionID: String) {
-        guard snapshots[sessionID] != nil else { return }
-        snapshots[sessionID] = nil
-        listingObserved = listingObserved.filter { $0.key.sessionID != sessionID }
-        fileObserved = fileObserved.filter { $0.key.sessionID != sessionID }
+    func evictSnapshot(_ root: FilesRoot) {
+        guard snapshots[root] != nil else { return }
+        snapshots[root] = nil
+        listingObserved = listingObserved.filter { $0.key.root != root }
+        fileObserved = fileObserved.filter { $0.key.root != root }
     }
 
-    func reconcile(sessionIDs: Set<String>) {
-        guard snapshots.keys.contains(where: { !sessionIDs.contains($0) }) ||
-                listingObserved.keys.contains(where: { !sessionIDs.contains($0.sessionID) }) ||
-                fileObserved.keys.contains(where: { !sessionIDs.contains($0.sessionID) }) ||
-                scrollPositions.keys.contains(where: { !sessionIDs.contains($0.sessionID) }) else { return }
-        if snapshots.keys.contains(where: { !sessionIDs.contains($0) }) {
-            snapshots = snapshots.filter { sessionIDs.contains($0.key) }
+    /// Drops the data of tasks and projects that are gone.
+    func reconcile(sessionIDs: Set<String>, projectIDs: Set<String>) {
+        let kept: (FilesRoot) -> Bool = {
+            switch $0 {
+            case .session(let id): sessionIDs.contains(id)
+            case .project(let id): projectIDs.contains(id)
+            }
         }
-        listingObserved = listingObserved.filter { sessionIDs.contains($0.key.sessionID) }
-        fileObserved = fileObserved.filter { sessionIDs.contains($0.key.sessionID) }
-        scrollPositions = scrollPositions.filter { sessionIDs.contains($0.key.sessionID) }
-        scrollOrder = scrollOrder.filter { sessionIDs.contains($0.sessionID) }
+        guard snapshots.keys.contains(where: { !kept($0) }) || listingObserved.keys.contains(where: { !kept($0.root) }) ||
+                fileObserved.keys.contains(where: { !kept($0.root) }) || scrollPositions.keys.contains(where: { !kept($0.root) }) else { return }
+        if snapshots.keys.contains(where: { !kept($0) }) { snapshots = snapshots.filter { kept($0.key) } }
+        listingObserved = listingObserved.filter { kept($0.key.root) }
+        fileObserved = fileObserved.filter { kept($0.key.root) }
+        scrollPositions = scrollPositions.filter { kept($0.key.root) }
+        scrollOrder = scrollOrder.filter { kept($0.root) }
     }
 }
