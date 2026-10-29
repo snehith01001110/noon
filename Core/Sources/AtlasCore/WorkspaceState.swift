@@ -16,7 +16,7 @@ public enum WorkspaceSelection: Hashable, Sendable {
     /// A systems-map edge in the current scene, or one relation (by its ID) found
     /// outside it (SM08).
     case mapEdge(projectID: String, edgeID: String)
-    /// A project itself (FV3): the inspector shows its Files.
+    /// A project itself (FV3): the inspector shows its Repository (GP4) and Files.
     case project(String)
 
     /// The project a map selection belongs to.
@@ -37,10 +37,10 @@ public enum SessionDetailTab: String, Codable, Sendable {
     case terminal, changes, files
 }
 
-/// A selected project's inspector tabs (FV3). Files only for now; GP4 adds the
-/// Repository tab.
+/// A selected project's inspector tabs: Repository (GP4), shown first and only when the
+/// runtime offers `repository_panel_v1`, and Files (FV3).
 public enum ProjectDetailTab: String, Codable, Sendable, CaseIterable {
-    case files
+    case repository, files
 }
 
 /// x/y are the world origin of the viewport; scale converts world units to view points.
@@ -67,9 +67,18 @@ public struct WorkspaceState: Equatable, Sendable {
     /// The same for a project's Files (FV3), by project ID.
     public var selectedPathByProjectID: [String: String] = [:]
     public var expandedDirsByProjectID: [String: Set<String>] = [:]
+    /// Each project's inspector tab (GP4); unset is the default (`projectTab`).
+    public var detailTabByProjectID: [String: ProjectDetailTab] = [:]
     public var viewportByScope: [CanvasScope: WorkspaceViewport] = [:]
 
     public init() { }
+
+    /// The project's inspector tab: its choice, else Repository when the runtime shows
+    /// repositories, else Files. Never Repository without it.
+    public func projectTab(_ projectID: String, repositoryAvailable: Bool) -> ProjectDetailTab {
+        let tab = detailTabByProjectID[projectID] ?? (repositoryAvailable ? .repository : .files)
+        return tab == .repository && !repositoryAvailable ? .files : tab
+    }
 
     /// The open file of a Files root.
     public func selectedPath(_ root: FilesRoot) -> String? {
@@ -121,6 +130,7 @@ public struct WorkspaceState: Equatable, Sendable {
         expandedDirsBySessionID = expandedDirsBySessionID.filter { sessionIDs.contains($0.key) }
         selectedPathByProjectID = selectedPathByProjectID.filter { projectIDs.contains($0.key) }
         expandedDirsByProjectID = expandedDirsByProjectID.filter { projectIDs.contains($0.key) }
+        detailTabByProjectID = detailTabByProjectID.filter { projectIDs.contains($0.key) }
         viewportByScope = viewportByScope.filter {
             if case .project(let id) = $0.key { return projectIDs.contains(id) }
             return true

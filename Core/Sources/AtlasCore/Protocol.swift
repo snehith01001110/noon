@@ -40,6 +40,16 @@ struct RPCRequest: Encodable { let version = 1; let id: String; let method: Stri
 struct RPCResponse: Decodable {
     struct Failure: Decodable { let code: String; let message: String }
     let version: Int; let id: String; let result: JSONValue?; let error: Failure?
+    enum CodingKeys: String, CodingKey { case version, id, result, error }
+    init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decode(Int.self, forKey: .version)
+        id = try c.decode(String.self, forKey: .id)
+        // `"result": null` is a reply (`project.repository.operation` with none known);
+        // only a missing result is empty.
+        result = c.contains(.result) ? try c.decode(JSONValue.self, forKey: .result) : nil
+        error = try c.decodeIfPresent(Failure.self, forKey: .error)
+    }
 }
 
 /// Binary-safe newline framing. No UTF-8 conversion occurs until a whole frame exists.

@@ -111,6 +111,17 @@ final class InspectionCoordinator: ObservableObject {
         let includeIgnored: Bool
     }
     private var selectedFiles: FilesSelection?
+    /// Each project's repository status and operations (GP4). Views observe it
+    /// directly, so an operation's polls redraw only the pane and the navigator's ⇡⇣.
+    let repository: RepositoryModel
+    /// The runtime shows repositories (`repository_panel_v1`): the Repository tab.
+    @Published private(set) var repositoryAvailable = false
+    /// The project whose Repository tab is on screen (polled every 5 s), and the
+    /// selected or focused projects polled every 30 s for the navigator's ⇡⇣.
+    private var shownRepository: String?
+    private var backgroundRepositories: [String] = []
+    /// What repository statuses may hold together (each reply is at most 1 MiB).
+    let repositoryByteLimit: Int
     private let workspace: WorkspaceModel
     private var projectIDs: [String] = []
     private var sessions: [SessionRecord] = []
@@ -141,9 +152,11 @@ final class InspectionCoordinator: ObservableObject {
          graphByteLimit: Int = 16 * 1024 * 1024, reviewByteLimit: Int = 16 * 1024 * 1024,
          membershipByteLimit: Int = 24 * 1024 * 1024, projectMembershipByteLimit: Int = 8 * 1024 * 1024,
          activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false,
-         legacyGraphsOnDemand: Bool = false, files: FilesModel? = nil, filesAvailable: Bool = false) {
+         legacyGraphsOnDemand: Bool = false, files: FilesModel? = nil, filesAvailable: Bool = false,
+         repository: RepositoryModel? = nil, repositoryByteLimit: Int = 8 * 1024 * 1024) {
         self.workspace = workspace; self.reviews = reviews
         self.files = files ?? FilesModel(); self.filesAvailable = filesAvailable
+        self.repository = repository ?? RepositoryModel(); self.repositoryByteLimit = repositoryByteLimit
         graphDemand = legacyGraphsOnDemand ? [:] : nil
         self.integrationAvailable = integrationAvailable
         self.architectureAvailable = architectureAvailable
@@ -152,6 +165,7 @@ final class InspectionCoordinator: ObservableObject {
         self.activityLoader = activityLoader
         queue = InspectionQueue(loader: loader)
         queue.onResult = { [weak self] key, result in self?.receive(key, result: result) }
+        self.repository.onOperationEnded = { [weak self] in self?.refreshRepository(projectID: $0) }
     }
 
     /// A view that shows legacy areas asks for its project's graph while it is visible.
@@ -185,6 +199,7 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsArchitectureMap() { self?.architectureAvailable = true }
             if await client.supportsArchitectureSettings() { self?.architectureSettingsAvailable = true }
             if await client.supportsFiles() { self?.filesAvailable = true; self?.syncSelection() }
+            if await client.supportsRepositoryPanel() { self?.setRepositoryAvailable(true) }
             while !Task.isCancelled {
                 self?.tick()
                 await self?.pollActivity()
@@ -322,6 +337,7 @@ final class InspectionCoordinator: ObservableObject {
         self.projectIDs = projectIDs.sorted(); self.sessions = sessions
         reviews.reconcile(sessionIDs: Set(sessions.map(\.id)))
         files.reconcile(sessionIDs: Set(sessions.map(\.id)), projectIDs: projectIDs)
+        repository.reconcile(projectIDs: projectIDs)
         if graphs.keys.contains(where: { !projectIDs.contains($0) }) {
             graphs = graphs.filter { projectIDs.contains($0.key) }
         }
@@ -376,6 +392,11 @@ final class InspectionCoordinator: ObservableObject {
             selectedFiles = nextFiles
             queue.invalidate { !filesKeyWanted($0) }
         }
+        let nextRepository = wantedRepository()
+        if shownRepository != nextRepository.shown || backgroundRepositories != nextRepository.background {
+            shownRepository = nextRepository.shown; backgroundRepositories = nextRepository.background
+            queue.invalidate { if case .repository(let id) = $0 { return !repositoryKeyWanted(id) }; return false }
+        }
         // Both are no-ops when nothing changed; repeated here so a snapshot evicted or
         // reconciled away still knows which file it shows. Changes' File mode lists no
         // folders, and keeps the Files tab's.
@@ -401,6 +422,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files(let page): !knownProjects.contains(page.projectID) || graphs[page.projectID]?.snapshot?.revision != page.revision
             case .architecture(let id): !knownProjects.contains(id)
             case .fileList, .file: !filesKeyWanted($0)
+            case .repository(let id): !knownProjects.contains(id)
             }
         }
         finishedAt = finishedAt.filter {
@@ -412,6 +434,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files(let page): graphs[page.projectID]?.snapshot?.revision == page.revision
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file: filesKeyWanted($0.key)
+            case .repository(let id): knownProjects.contains(id)
             }
         }
         recency = recency.filter {
@@ -422,6 +445,7 @@ final class InspectionCoordinator: ObservableObject {
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
             case .fileList, .file: false
+            case .repository: false
             }
         }
         syncEvidence()
@@ -456,6 +480,37 @@ final class InspectionCoordinator: ObservableObject {
             queue.enqueue(.file(root: root, fileID: fileID), projectID: projectID, priority: .selected, force: true)
         }
     }
+    func setRepositoryAvailable(_ available: Bool) {
+        repository.setPanelAvailable(available)
+        if repositoryAvailable != available { repositoryAvailable = available }
+        syncSelection()
+    }
+    /// Reads a project's repository status now: Refresh, an operation's end, a merge.
+    func refreshRepository(projectID: String) {
+        guard repository.panelAvailable, projectIDs.contains(projectID) else { return }
+        queue.enqueue(.repository(projectID), projectID: projectID, priority: .selected, force: true)
+    }
+    /// The Repository tab selected (polled quickly while details show), and
+    /// the projects whose ⇡⇣ the navigator shows: the selected and the focused one.
+    private func wantedRepository() -> (shown: String?, background: [String]) {
+        guard repository.panelAvailable else { return (nil, []) }
+        var shown: String?
+        var background: [String] = []
+        if case .project(let id) = workspace.state.selection, projectIDs.contains(id) {
+            if workspace.state.projectTab(id, repositoryAvailable: true) == .repository { shown = id }
+            else { background.append(id) }
+        }
+        if let id = focusedProjectID, projectIDs.contains(id), id != shown, !background.contains(id) { background.append(id) }
+        if let id = workspace.selectedSession?.projectID, projectIDs.contains(id), id != shown, !background.contains(id) {
+            background.append(id)
+        }
+        return (shown, background)
+    }
+    private func repositoryKeyWanted(_ id: String) -> Bool { id == shownRepository || backgroundRepositories.contains(id) }
+    /// The project whose Repository tab is polled every 5 s (fixtures).
+    var shownRepositoryProjectID: String? { shownRepository }
+    var backgroundRepositoryProjectIDs: [String] { backgroundRepositories }
+
     /// What Files reads the window shows now: the selected task's Files tab, its Changes
     /// in File mode (the selected changed file, while it is in the working tree), or the
     /// selected project's Files.
@@ -476,7 +531,8 @@ final class InspectionCoordinator: ObservableObject {
             default: return nil
             }
         }
-        if case .project(let id) = workspace.state.selection, projectIDs.contains(id) {
+        if case .project(let id) = workspace.state.selection, projectIDs.contains(id),
+           workspace.state.projectTab(id, repositoryAvailable: repository.panelAvailable) == .files {
             let root = FilesRoot.project(id)
             return FilesSelection(root: root, dirIDs: Set([""]).union(workspace.state.expandedDirs(root)),
                                   fileID: workspace.state.selectedPath(root), includeIgnored: files.showsIgnored)
@@ -559,6 +615,18 @@ final class InspectionCoordinator: ObservableObject {
             }
         }
         if presented { scheduleMergeCheck(now: now) }
+        // The Repository tab every 5 s while shown; the navigator's ⇡⇣ of the selected
+        // and focused projects every 30 s (one status each; nothing for other projects).
+        if presented, repository.panelAvailable {
+            if let id = shownRepository, projectIDs.contains(id) {
+                let visible = workspace.detailsVisible
+                schedule(.repository(id), projectID: id, priority: visible ? .selected : .background,
+                         interval: visible ? RepositoryLimits.shownStatusInterval : RepositoryLimits.backgroundStatusInterval, now: now)
+            }
+            for id in backgroundRepositories where projectIDs.contains(id) {
+                schedule(.repository(id), projectID: id, priority: .background, interval: RepositoryLimits.backgroundStatusInterval, now: now)
+            }
+        }
         if let id = focusedProjectID, projectIDs.contains(id) {
             if graphDemand == nil { schedule(.graph(id), projectID: id, priority: .selected, interval: 5, now: now) }
             if architectureAvailable, polledArchitecture(id) {
@@ -632,6 +700,8 @@ final class InspectionCoordinator: ObservableObject {
             missingSelected = snapshot.listingErrors[dir] == nil && snapshot.listings[dir]?.includeIgnored != ignored
         case .file(let root, _):
             missingSelected = files.snapshot(root).content == nil && files.snapshot(root).contentError == nil
+        case .repository(let id):
+            missingSelected = priority == .selected && repository.snapshot(id).status == nil && repository.snapshot(id).error == nil
         case .architecture(let id): missingSelected = priority == .selected && architecture[id]?.read == nil && architecture[id]?.error == nil
         }
         guard missingSelected || now.timeIntervalSince(finishedAt[key] ?? .distantPast) >= interval else { return }
@@ -676,7 +746,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence, .fileList, .file: break
+        case .files, .evidence, .fileList, .file, .repository: break
         default: recency[key] = serial
         }
         do {
@@ -750,6 +820,15 @@ final class InspectionCoordinator: ObservableObject {
                     throw RuntimeFailure("This file is too large to show here. Open it in an editor.")
                 }
                 try files.publishFile(value, root: root, fileID: fileID, cost: stored)
+            case .repository(let id):
+                guard projectIDs.contains(id) else { break }
+                let value = try reply.repository?.get() ?? json.decode(RepositoryStatus.self)
+                // Only the decoded status is kept, not the reply.
+                let stored = cost / 3
+                guard stored + repository.statusCost - repository.snapshot(id).cost <= repositoryByteLimit else {
+                    throw RuntimeFailure("This repository’s status is too large to show here.")
+                }
+                repository.publishStatus(value, projectID: id, cost: stored)
             case .architecture(let id):
                 let read = try ArchitectureRead(json)
                 let previous = architecture[id]
@@ -945,6 +1024,8 @@ final class InspectionCoordinator: ObservableObject {
             if filesKeyWanted(key) { files.failListing(root: root, dirID: dir, error: RuntimeFailure(message)) }
         case .file(let root, let fileID):
             if filesKeyWanted(key) { files.failFile(root: root, fileID: fileID, error: RuntimeFailure(message)) }
+        case .repository(let id):
+            if projectIDs.contains(id) { repository.failStatus(projectID: id, error: message) }
         }
     }
 
@@ -979,6 +1060,12 @@ final class InspectionCoordinator: ObservableObject {
             if a != b { return a > b }
             let leftOrder = recency[.changes(left)] ?? 0, rightOrder = recency[.changes(right)] ?? 0
             return leftOrder == rightOrder ? left < right : leftOrder < rightOrder
+        }
+        // Repository statuses: the shown and polled ones stay; others go past 8 or the budget.
+        let keptRepositories = Set([shownRepository].compactMap { $0} + backgroundRepositories)
+        for id in repository.snapshots.keys.sorted() where !keptRepositories.contains(id) {
+            guard repository.snapshots.count > 8 || repository.statusCost > repositoryByteLimit else { break }
+            repository.evictStatus(id)
         }
         // Files data of roots not shown goes first, then reviews.
         let shownFiles = selectedFiles?.root

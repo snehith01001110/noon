@@ -85,7 +85,9 @@ struct ContentView: View {
             filesAvailable: store.inspections.filesAvailable,
             showFiles: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.files, sessionID: id) } },
             hasProject: browsableProjectID != nil,
-            showProjectFiles: { if let id = browsableProjectID { store.workspace.select(.project(id)) } },
+            showProjectFiles: { if let id = browsableProjectID { store.workspace.showProject(id, tab: .files) } },
+            repositoryAvailable: store.inspections.repositoryAvailable,
+            showProjectRepository: { if let id = browsableProjectID { store.workspace.showProject(id, tab: .repository) } },
             showAttention: { store.showAttention = true },
             toggleDetails: store.workspace.toggleDetails, focusMap: store.workspace.focusMap,
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
@@ -409,7 +411,11 @@ struct ContentView: View {
                                 // Focuses the map on the project, as before, and selects it, so the
                                 // details show the project (its Files, FV3).
                                 Button { selectProject(id) } label: {
-                                    Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+                                    HStack(spacing: 6) {
+                                        Label(project.name, systemImage: "folder").lineLimit(1).truncationMode(.middle)
+                                        // ⇡⇣ against its upstream, once the repository was read (GP4).
+                                        RepositoryAheadBehindBadge(projectID: id, model: store.inspections.repository)
+                                    }
                                         .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
                                         .padding(.leading, 6).padding(.trailing, 7).padding(.vertical, 4).contentShape(Rectangle())
                                 }.buttonStyle(.plain).help(project.path).accessibilityLabel("Focus \(project.name)")
@@ -469,7 +475,9 @@ struct ContentView: View {
         Button("New Task…", systemImage: "plus") { store.beginTask(projectID: id) }
             .disabled(!store.runtimeReady)
         Button("Show Tasks", systemImage: "terminal") { showProjectTasks(project) }
-        Button("Browse Files", systemImage: "folder") { store.workspace.select(.project(id)) }
+        Button("Show Repository", systemImage: "arrow.triangle.branch") { store.workspace.showProject(id, tab: .repository) }
+            .disabled(!store.inspections.repositoryAvailable || !store.runtimeReady)
+        Button("Browse Files", systemImage: "folder") { store.workspace.showProject(id, tab: .files) }
             .disabled(!store.inspections.filesAvailable || !store.runtimeReady)
         Button("Show on Map", systemImage: "map") {
             collapsed.remove(id); store.workspace.focus(.project(id)); store.workspace.focusMap()
@@ -497,7 +505,7 @@ struct ContentView: View {
         store.workspace.focus(.project(id))
         store.workspace.select(.project(id))
     }
-    /// The project "Browse Project Files" opens: the selected project, the selected
+    /// The project "Browse Project Files" and "Project Repository" open: the selected project, the selected
     /// task's, the one the map is focused on, or the only one.
     private var browsableProjectID: String? {
         let known = Set(realProjects.map { $0.id.uuidString.lowercased() })

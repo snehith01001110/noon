@@ -210,7 +210,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   at that file.
 - [ ] **Project Files (FV3):** clicking a project's name in the navigator
   focuses the map on it, as before, and shows the project in the details
-  (name, folder, Reveal in Finder, a Files tab); the row gets an outline.
+  (name, folder, Reveal in Finder, its Repository and Files tabs; GP4); the
+  row gets an outline.
   Browse Files in the project's context menu, and View → Browse Project
   Files, open the same. The Files tab browses the project's own checkout
   (no status letters) like a task's; removing the project closes it, and
@@ -245,6 +246,53 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Quitting (⌘Q, the menu bar's Quit Noon, or an update's Install and
     Relaunch) while a commit runs asks "A commit is running in …" with
     Wait / Quit Anyway; Wait keeps Noon open.
+- [ ] **Repository pane (GP4):** visual check pending. Click a project's
+  name in the navigator: the details open on its **Repository** tab (Files
+  beside it); View → Project Repository (⇧⌘R) and Show Repository in the
+  project's context menu open the same.
+  - The header shows the branch (or "Detached at <7 letters>"), ⇡ahead
+    ⇣behind with a tooltip, "origin/main · Fetched 3 min ago", the working
+    tree ("2 staged · 1 changed · 4 untracked", amber with tracked
+    changes), and Fetch, Pull…, Push… (Publish… for a branch without an
+    upstream). Each disabled button's tooltip says why (no upstream,
+    detached, uncommitted changes for Pull, nothing to push, another
+    operation running).
+  - Below it, scrolling: Branches (current first; a task's `atlas/…` branch
+    shows its agent's dot and name and Show Task, which selects the task;
+    Switch… is disabled with a tooltip for the current branch, a branch
+    checked out in a task's workspace, or while the project has uncommitted
+    changes), History (60 commits: short sha, subject, author, relative
+    time, ref pills; clicking a row copies the full sha and shows
+    "Copied"), Remotes (URLs without passwords).
+  - Pull… and Push… open a sheet with the exact command (`git push origin
+    refs/heads/main:refs/heads/main`, `git fetch --prune origin && git merge
+    --ff-only origin/main`, `git push --set-upstream origin <branch>`),
+    "Pushes only main; never forced", and Cancel / Push. Switch… asks in
+    an alert.
+  - While one runs: "Pushing…" with the command, Output… opens the live
+    output, and Cancel stops it. While a pull's or switch's files are being
+    updated: "Updating files… can't be cancelled" and no Cancel. After
+    Noon restarts during an update: "Finishing after Noon restarted…".
+  - The result stays under the header until dismissed: "Pulled 3 commits.",
+    "Pushed main to origin/main.", "Switched to feature.", or the reason in
+    plain words; files it names are listed one per line (the first five,
+    then "Show All N Files…"), with "Show Git Output…". In a 720 pt tall
+    window a long failure scrolls inside its block and the history still
+    scrolls below it; at the narrowest inspector width nothing is clipped.
+  - The navigator's project row shows "⇡n ⇣m" after the name while the
+    branch is ahead or behind (tooltip "n commits to push, m to pull").
+  - After a Merge in a task's Changes into the project's branch, "Push
+    main…" appears under the merge result and opens the same sheet; its
+    progress and result show there, with Show Repository.
+  - Quitting (⌘Q, Quit Noon, an update's Install and Relaunch) while a
+    fetch, pull or push runs asks "A push is running in …" with Wait / Quit
+    Anyway; while files are being updated it says Git finishes on its own.
+  - **Hands-on with your real GitHub remote (the user's acceptance step):**
+    in a scratch repository on GitHub, Fetch, Pull and Push from the pane
+    over SSH (key in ssh-agent or the keychain) and over HTTPS (the
+    keychain credential helper). A missing credential fails within seconds
+    with the credentials sentence and never prompts; a push rejected
+    because the remote moved says to pull first.
 - [ ] **Git LFS files (LF1):** in a disposable repository with Git LFS
   installed and a few LFS files, start a task and `touch` an LFS file in its
   workspace (or run `git lfs pull` there): Changes doesn't list it. Edit one

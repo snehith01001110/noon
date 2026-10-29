@@ -82,6 +82,13 @@ final class AtlasStore: ObservableObject {
                                committing: write.activity == .committing)
         }
     }
+    /// Fetches, pulls, pushes and switches still running, named by their projects.
+    var repositoryOperationsInProgress: [RepositoryOperationInProgress] {
+        inspections.repository.running.map { item in
+            RepositoryOperationInProgress(project: projects.first { $0.id.uuidString.lowercased() == item.projectID }?.name ?? "a project",
+                                          operation: item.operation, updatingFiles: item.updatingFiles)
+        }
+    }
     let workspaceRecovery = WorkspaceRecoveryModel()
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
@@ -364,9 +371,11 @@ final class AtlasStore: ObservableObject {
                 catch { self.runtimeError = error.localizedDescription }
                 let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
                 let commits = await client.supportsWorkspaceCommit()
+                let repositoryOperations = await client.supportsRepositoryOperations()
                 guard current() else { return }
                 self.mergeAvailable = merge
                 self.workspaceCommits.connect(writer: client, available: commits)
+                self.inspections.repository.connect(runner: client, available: repositoryOperations)
                 self.taskContextAvailable = context
                 self.runtimeReady = true
                 self.connecting = false
@@ -386,11 +395,13 @@ final class AtlasStore: ObservableObject {
                 }
             } catch is CancellationError {
                 guard generation == self.connectionGeneration else { return }
-                self.workspaceRecovery.disconnect(); self.workspaceCommits.disconnect(); self.connecting = false
+                self.workspaceRecovery.disconnect(); self.workspaceCommits.disconnect(); self.inspections.repository.disconnect()
+                self.connecting = false
             } catch {
                 guard generation == self.connectionGeneration else { return }
                 self.workspaceRecovery.disconnect()
                 self.workspaceCommits.disconnect()
+                self.inspections.repository.disconnect()
                 self.connecting = false
                 self.reconnecting = false
                 if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
@@ -1099,6 +1110,7 @@ final class AtlasStore: ObservableObject {
         inspections.shutdown()
         workspaceRecovery.disconnect()
         workspaceCommits.disconnect()
+        inspections.repository.disconnect()
         do { try await client?.shutdown() }
         catch { runtimeError = error.localizedDescription }
         terminalRegistry.dispose()

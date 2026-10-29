@@ -177,6 +177,17 @@ final class WorkspaceModel: ObservableObject {
         layoutResetRevision += 1
     }
     func setDetailTab(_ tab: SessionDetailTab, sessionID: String) { state.detailTabBySessionID[sessionID] = tab; onPresentationChange?() }
+    /// A project's inspector tab (GP4): Repository or Files.
+    func setProjectTab(_ tab: ProjectDetailTab, projectID: String) {
+        guard state.detailTabByProjectID[projectID] != tab else { return }
+        state.detailTabByProjectID[projectID] = tab
+        onPresentationChange?()
+    }
+    /// Selects a project and shows one of its tabs (⇧⌘R, Browse Files, Show Repository).
+    func showProject(_ projectID: String, tab: ProjectDetailTab) {
+        state.detailTabByProjectID[projectID] = tab
+        select(.project(projectID))
+    }
     func setSelectedFile(_ fileID: String?, sessionID: String) {
         if state.selectedFileBySessionID[sessionID] != fileID {
             state.selectedFileBySessionID[sessionID] = fileID
@@ -229,6 +240,7 @@ final class WorkspaceModel: ObservableObject {
             state.detailTabBySessionID[id] = .files
             select(.session(id))
         case .project(let id):
+            state.detailTabByProjectID[id] = .files
             select(.project(id))
         }
         setSelectedPath(fileID, root: root, reveal: true)

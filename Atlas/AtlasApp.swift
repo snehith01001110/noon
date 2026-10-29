@@ -91,6 +91,9 @@ struct AtlasWorkspaceActions {
     /// A project to browse (FV3): selected, the selected task's, focused, or the only one.
     let hasProject: Bool
     let showProjectFiles: () -> Void
+    /// The runtime shows repositories (GP4's Repository tab).
+    let repositoryAvailable: Bool
+    let showProjectRepository: () -> Void
     let showAttention: () -> Void
     let toggleDetails: () -> Void
     let focusMap: () -> Void
@@ -158,6 +161,9 @@ struct AtlasWorkspaceCommands: Commands {
                 .keyboardShortcut("3", modifiers: .command).disabled(actions?.hasSession != true || actions?.filesAvailable != true)
             Button("Browse Project Files") { actions?.showProjectFiles() }
                 .disabled(actions?.hasProject != true || actions?.filesAvailable != true)
+            Button("Project Repository") { actions?.showProjectRepository() }
+                .keyboardShortcut("r", modifiers: [.command, .shift])
+                .disabled(actions?.hasProject != true || actions?.repositoryAvailable != true)
             Button("Next Task") { actions?.selectAdjacentTask(1) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
             Button("Previous Task") { actions?.selectAdjacentTask(-1) }
@@ -212,9 +218,12 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         // A stage, discard or commit runs on its own, often in an ended task: quitting
-        // would interrupt its hooks and its outcome would never show (GP2). This is also
-        // the path of Sparkle's Install and Relaunch.
-        if let warning = GitWriteText.quitAlert(store.gitWritesInProgress) {
+        // would interrupt its hooks and its outcome would never show (GP2); a fetch, pull,
+        // push or switch would stop partway (GP4), except an update already writing files,
+        // which Git finishes on its own. This is also the path of Sparkle's Install and
+        // Relaunch.
+        if let warning = RepositoryText.quitAlert(writes: store.gitWritesInProgress,
+                                                  operations: store.repositoryOperationsInProgress) {
             let alert = NSAlert()
             alert.messageText = warning.title
             alert.informativeText = warning.detail

@@ -417,6 +417,13 @@ private struct MergeAttemptView: View {
                     store.workspaceCleanupSelection = session.id; store.showWorkspaceCleanup = true
                 }.controlSize(.small)
             }
+            // GP4: merged into the project's branch, which is now ahead of its upstream:
+            // offer Push (Merge itself never pushes).
+            if attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }) {
+                MergePushOffer(projectID: session.projectID, targetName: attempt.targetName, projectName: store.projectName(for: session),
+                               model: store.inspections.repository,
+                               showRepository: { store.workspace.showProject(session.projectID, tab: .repository) })
+            }
             if let output = attempt.output, !output.isEmpty {
                 DisclosureGroup(isExpanded: $showsOutput) {
                     ScrollView {
@@ -428,6 +435,11 @@ private struct MergeAttemptView: View {
             } else if !attempt.state.isPending, attempt.detail == nil, attempt.state != .completed || attempt.reason != nil {
                 Button("Show git output") { store.loadMergeDetails(sessionID: attempt.sessionID) }.buttonStyle(.link)
             }
+        }
+        // A completed merge moved the project's branch: read its repository, for Push.
+        .task(id: attempt.state == .completed ? attempt.requestID : "") {
+            guard attempt.state == .completed, let session = store.liveSessions.first(where: { $0.id == attempt.sessionID }) else { return }
+            store.inspections.refreshRepository(projectID: session.projectID)
         }
         // A workspace cleaned before this launch: ask once whether it is gone.
         .task(id: attempt.state == .completed ? attempt.sessionID : "") {

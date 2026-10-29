@@ -31,6 +31,8 @@ enum InspectionKey: Hashable, Sendable {
     case fileList(root: FilesRoot, dirID: String, includeIgnored: Bool)
     /// One file of a task's workspace or a project's checkout (`files.read`, FV1).
     case file(root: FilesRoot, fileID: String)
+    /// A project checkout's repository status (`project.repository.status`, GP3).
+    case repository(String)
 }
 
 protocol InspectionLoading: Sendable {
@@ -71,6 +73,9 @@ struct RuntimeInspectionLoader: InspectionLoading {
             method = "files.list"; params = Self.fileListParams(root: root, dirID: dirID, includeIgnored: includeIgnored)
         case .file(let root, let fileID):
             method = "files.read"; params = .object(["root": Self.rootParam(root), "id": .string(fileID)])
+        case .repository(let id):
+            guard await client.supportsRepositoryPanel() else { throw RuntimeFailure(RepositoryText.unavailable) }
+            method = "project.repository.status"; params = .object(["id": .string(id)])
         case .files(let page):
             method = "project.graph.files"
             var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
@@ -133,6 +138,7 @@ struct InspectionReply: Sendable {
     var diffHighlights: [Int: LineHighlight]? = nil
     var fileList: Result<FileListing, any Error>? = nil
     var file: Result<FileContent, any Error>? = nil
+    var repository: Result<RepositoryStatus, any Error>? = nil
 
     static func prepare(_ key: InspectionKey, _ json: JSONValue) async throws -> InspectionReply {
         try await Task.detached(priority: .userInitiated) {
@@ -140,6 +146,7 @@ struct InspectionReply: Sendable {
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
             var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
             var highlights: [Int: LineHighlight]?
+            var repository: Result<RepositoryStatus, any Error>?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff:
@@ -148,10 +155,12 @@ struct InspectionReply: Sendable {
             // A 2 MiB file decodes in milliseconds; never on the main actor.
             case .fileList: fileList = Result { try json.decode(FileListing.self) }
             case .file: file = Result { try json.decode(FileContent.self) }
+            // Up to 1 MiB of branches and history, every 5 s while shown.
+            case .repository: repository = Result { try json.decode(RepositoryStatus.self) }
             default: break
             }
             return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, diffHighlights: highlights,
-                                   fileList: fileList, file: file)
+                                   fileList: fileList, file: file, repository: repository)
         }.value
     }
 }

@@ -2,13 +2,18 @@ import AppKit
 import AtlasCore
 import SwiftUI
 
-/// A selected project's details (FV3): its name and folder, then its tabs. Files only
-/// for now (the project's checkout, read-only, like a task's Files tab); GP4 adds
-/// Repository beside it.
+/// A selected project's details (FV3): its name and folder, then its tabs: Repository
+/// (GP4: branch, upstream, Fetch/Pull/Push, branches, history, remotes), shown first
+/// when the runtime offers it, and Files (the project's checkout, read-only, like a
+/// task's Files tab). The tab is kept per project in the workspace state, so ⇧⌘R and
+/// "show this file" links can choose it.
 struct ProjectInspector: View {
     @EnvironmentObject private var store: AtlasStore
     let projectID: String
-    @State private var tab: ProjectDetailTab = .files
+
+    private var repositoryAvailable: Bool { store.inspections.repositoryAvailable }
+    private var tab: ProjectDetailTab { store.workspace.state.projectTab(projectID, repositoryAvailable: repositoryAvailable) }
+    private var tabs: [ProjectDetailTab] { ProjectDetailTab.allCases.filter { $0 != .repository || repositoryAvailable } }
 
     private var project: AtlasProject? { store.projects.first { $0.id.uuidString.lowercased() == projectID } }
 
@@ -19,6 +24,12 @@ struct ProjectInspector: View {
                 tabBar
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)
                 switch tab {
+                case .repository:
+                    RepositoryPane(projectID: projectID, model: store.inspections.repository, projectName: project.name,
+                                   agent: { task in store.agent(task).map { RepositoryAgentLabel(slot: $0.slot, name: $0.displayName) } },
+                                   showTask: { task in store.workspace.select(.session(task)) },
+                                   refresh: { store.inspections.refreshRepository(projectID: projectID) })
+                        .id(projectID)
                 case .files:
                     if store.inspections.filesAvailable {
                         FileBrowserView(root: .project(projectID), files: store.workspaceFiles).id(projectID)
@@ -60,9 +71,9 @@ struct ProjectInspector: View {
 
     private var tabBar: some View {
         HStack(spacing: 2) {
-            ForEach(ProjectDetailTab.allCases, id: \.self) { value in
+            ForEach(tabs, id: \.self) { value in
                 let selected = tab == value
-                Button { tab = value } label: {
+                Button { store.workspace.setProjectTab(value, projectID: projectID) } label: {
                     HStack(spacing: 5) {
                         Image(systemName: value.symbol).font(.system(size: 10, weight: .semibold))
                         Text(value.title).font(.system(size: 12, weight: selected ? .semibold : .regular))
@@ -86,11 +97,13 @@ struct ProjectInspector: View {
 private extension ProjectDetailTab {
     var title: String {
         switch self {
+        case .repository: "Repository"
         case .files: "Files"
         }
     }
     var symbol: String {
         switch self {
+        case .repository: "arrow.triangle.branch"
         case .files: "folder"
         }
     }

@@ -29,6 +29,8 @@ public final class RuntimeClient: @unchecked Sendable {
     private var toolsCheckAvailable = false
     private var filesAvailable = false
     private var workspaceCommitAvailable = false
+    private var repositoryPanelAvailable = false
+    private var repositoryOperationsAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -51,7 +53,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private static let inspectionMethods: Set<String> = [
         "project.map", "project.graph", "project.graph.files", "project.graph.evidence",
         "session.changes", "session.diff", "session.integration.preflight",
-        "project.architecture.evidence", "files.list", "files.read",
+        "project.architecture.evidence", "files.list", "files.read", "project.repository.status",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate
@@ -70,6 +72,11 @@ public final class RuntimeClient: @unchecked Sendable {
     // while it may still be running.
     private static let gitWriteMethods: Set<String> = ["session.git.stage", "session.git.discard", "session.git.commit"]
     private var gitWriteRequests: [String: String] = [:]
+    // A project's fetch, pull, push or switch (GP3): the reply comes once the worker has
+    // read the checkout, so its timeout is local and never disconnects; one per project
+    // keeps its slot until the wire reply, so a timed-out start is never sent again
+    // while it may still start Git.
+    private var repositoryOperateRequests: [String: String] = [:]
     // Task launches: a slow `session.start` fails locally and keeps its wire slot
     // until the reply; it never stops the runtime and every other session with it.
     // Keyed by draft (or session) so a repeated click cannot start a second agent.
@@ -162,6 +169,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 inspectionRequests.removeValue(forKey: response.id)
                 architectureRequests.removeValue(forKey: response.id)
                 gitWriteRequests.removeValue(forKey: response.id)
+                repositoryOperateRequests.removeValue(forKey: response.id)
                 let launch = launchRequests.removeValue(forKey: response.id) != nil
                 pollRequests.removeValue(forKey: response.id)
                 controlRequests.removeValue(forKey: response.id)
@@ -186,6 +194,7 @@ public final class RuntimeClient: @unchecked Sendable {
         inspectionRequests.removeAll()
         architectureRequests.removeAll()
         gitWriteRequests.removeAll()
+        repositoryOperateRequests.removeAll()
         launchRequests.removeAll()
         pollRequests.removeAll()
         controlRequests.removeAll()
@@ -208,17 +217,21 @@ public final class RuntimeClient: @unchecked Sendable {
         let admittedInspection = Self.inspectionMethods.contains(method)
         let admittedArchitecture = Self.architectureMethods.contains(method)
         let gitWriteSession = Self.gitWriteMethods.contains(method) ? (params["id"].string ?? "") : nil
+        let repositoryProject = method == "project.repository.operate" ? (params["id"].string ?? "") : nil
         let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
         let pollKey: String? = switch method {
         case "snapshot": method
         case "session.output": "\(method):\(params["id"].string ?? "")"
         case "session.integration.status": "\(method):\(params["request_id"].string ?? "")"
+        case "project.repository.operation": "\(method):\(params["id"].string ?? "")"
         default: nil
         }
         // Inspections, map reads, workspace operations and activity have their own
         // lanes and timeouts; the handshake must answer or the runtime failed to start.
-        let watched = !(admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil || method == "activity.read" || method == "hello")
-        if admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
+        let watched = !(admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil
+            || repositoryProject != nil || method == "activity.read" || method == "hello")
+        if admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil || repositoryProject != nil
+            || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
@@ -279,6 +292,14 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("A Git change is still running in this task’s workspace. Wait for it to finish.", code: "not_sent")); return
                     }
                 }
+                if let repositoryProject {
+                    guard repositoryOperationsAvailable else {
+                        continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t fetch, pull or push. Reinstall Noon from the download.", code: "not_sent")); return
+                    }
+                    guard !repositoryOperateRequests.values.contains(repositoryProject) else {
+                        continuation.resume(throwing: RuntimeFailure("An operation is still starting in this project. Wait for it to start.", code: "not_sent")); return
+                    }
+                }
                 var workspaceSession: String?
                 if admittedWorkspace {
                     // Version 2 commits and target-less previews need full-trace cleanup.
@@ -312,7 +333,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 // Timed-out requests still on the wire count toward the bound.
                 var outstanding = Set(workspaceRequestSessions.keys).union(inspectionRequests.keys).union(architectureRequests.keys)
-                    .union(gitWriteRequests.keys).union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
+                    .union(gitWriteRequests.keys).union(repositoryOperateRequests.keys).union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
                 if let activityRequestID { outstanding.insert(activityRequestID) }
                 let expired = outstanding.filter { pending[$0] == nil }.count
                 guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
@@ -323,6 +344,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if admittedArchitecture, let inspection { architectureRequests[id] = inspection }
                 if let launchKey { launchRequests[id] = launchKey }
                 if let gitWriteSession { gitWriteRequests[id] = gitWriteSession }
+                if let repositoryProject { repositoryOperateRequests[id] = repositoryProject }
                 if let pollKey { pollRequests[id] = (pollKey, Date()) }
                 if watched { controlRequests[id] = Date() }
                 writes.async { [self] in
@@ -344,6 +366,8 @@ public final class RuntimeClient: @unchecked Sendable {
                             ? "The commit is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
                             : "The Git change is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message, code: "local_timeout"))
+                    } else if repositoryProject != nil {
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the operation is taking longer than expected; Noon shows it once Git starts.", code: "local_timeout"))
                     } else if admittedArchitecture {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Architecture map request '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedWorkspace {
@@ -403,6 +427,8 @@ public final class RuntimeClient: @unchecked Sendable {
                 toolsCheckAvailable = false
                 filesAvailable = false
                 workspaceCommitAvailable = false
+                repositoryPanelAvailable = false
+                repositoryOperationsAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -415,6 +441,8 @@ public final class RuntimeClient: @unchecked Sendable {
                 taskDeletionAvailable = advertised.contains("session_delete_v1")
                 filesAvailable = advertised.contains("files_v1")
                 workspaceCommitAvailable = advertised.contains("workspace_commit_v1")
+                repositoryPanelAvailable = advertised.contains("repository_panel_v1")
+                repositoryOperationsAvailable = advertised.contains("repository_operations_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -570,6 +598,19 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: workspaceCommitAvailable) }
         }
     }
+    /// `project.repository.status` (GP3): the Repository pane.
+    public func supportsRepositoryPanel() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: repositoryPanelAvailable) }
+        }
+    }
+    /// `project.repository.operate`, `.operation` and `.cancel` (GP3): Fetch, Pull, Push
+    /// and Switch.
+    public func supportsRepositoryOperations() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: repositoryOperationsAvailable) }
+        }
+    }
     public func supportsArchitectureMap() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: architectureMapAvailable) }
@@ -617,6 +658,37 @@ public final class RuntimeClient: @unchecked Sendable {
             "id": .string(sessionID), "message": .string(message), "skip_hooks": .bool(skipHooks),
         ]), timeout: timeout).decode(GitWriteResult.self)
     }
+    // MARK: The project's repository (GP3)
+
+    /// The project checkout's status, on the inspection slots.
+    public func repositoryStatus(projectID: String, timeout: TimeInterval = 25) async throws -> RepositoryStatus {
+        try await request("project.repository.status", params: .object(["id": .string(projectID)]), timeout: timeout)
+            .decode(RepositoryStatus.self)
+    }
+    /// Starts a fetch, pull, push or switch; returns once the runtime checked it can run.
+    /// Push and switch are sent confirmed: the app asks first.
+    public func repositoryOperate(projectID: String, operation: RepositoryOperationKind, branch: String? = nil,
+                                  timeout: TimeInterval = RepositoryLimits.operateTimeout) async throws -> RepositoryOperateReply {
+        guard operation != .unknown else { throw RuntimeFailure("Unknown repository operation.") }
+        var params: [String: JSONValue] = ["id": .string(projectID), "operation": .string(operation.rawValue)]
+        if operation == .switch {
+            guard let branch, !branch.isEmpty else { throw RuntimeFailure("Choose a branch to switch to.") }
+            params["branch"] = .string(branch)
+        }
+        if operation == .push || operation == .switch { params["confirmed"] = .bool(true) }
+        return try RepositoryOperateReply(await request("project.repository.operate", params: .object(params), timeout: timeout))
+    }
+    /// The project's running or last operation, with its output; nil when none is known.
+    public func repositoryOperation(projectID: String, timeout: TimeInterval = RepositoryLimits.operationTimeout) async throws -> RepositoryOperation? {
+        let reply = try await request("project.repository.operation", params: .object(["id": .string(projectID)]), timeout: timeout)
+        if reply == .null { return nil }
+        return try reply.decode(RepositoryOperation.self)
+    }
+    /// Asks the running operation to stop; false when none runs or it is updating files.
+    public func repositoryCancel(projectID: String, timeout: TimeInterval = RepositoryLimits.cancelTimeout) async throws -> Bool {
+        let reply = try await request("project.repository.cancel", params: .object(["id": .string(projectID)]), timeout: timeout)
+        return reply["cancelled"] == .bool(true)
+    }
     public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot").decode(RuntimeSnapshot.self) }
     public func supportsActivity() async -> Bool {
         await withCheckedContinuation { continuation in
@@ -637,6 +709,17 @@ public final class RuntimeClient: @unchecked Sendable {
     deinit {
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
+    }
+}
+extension RuntimeClient: RepositoryOperating {
+    public func operate(projectID: String, operation: RepositoryOperationKind, branch: String?) async throws -> RepositoryOperateReply {
+        try await repositoryOperate(projectID: projectID, operation: operation, branch: branch)
+    }
+    public func operation(projectID: String) async throws -> RepositoryOperation? {
+        try await repositoryOperation(projectID: projectID)
+    }
+    public func cancel(projectID: String) async throws -> Bool {
+        try await repositoryCancel(projectID: projectID)
     }
 }
 extension RuntimeClient: WorkspaceGitWriting {
