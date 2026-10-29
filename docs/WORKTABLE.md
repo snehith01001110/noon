@@ -465,7 +465,7 @@ majors:
 
 Before publishing:
 
-1. **RC10, notarized; uploads wait on the user's "push"** (`build/RC10`,
+1. **RC10, notarized and in the draft release** (`build/RC10`,
    from `d054465` in `atlas-rc3`, October 28–29). Developer ID, all three
    executables and the five Sparkle items (Downloader.xpc, Installer.xpc,
    Autoupdate, Updater.app, the framework) timestamped with the hardened
@@ -484,9 +484,10 @@ Before publishing:
    pipefail; fixed in `7da5bab`, review PASS). Release notes
    `build/RC10/release-notes.md` (SHA filled; updates described). The
    website's checksum and the Homebrew cask (`auto_updates true`) are
-   committed locally in thenoonlight (`e40fc51`), not pushed. On "push":
-   replace the draft release `v0.1.0`'s `Noon.zip` with RC10's, upload
-   `appcast.xml`, set the notes, push thenoonlight.
+   pushed (thenoonlight `1c079af`, live). Pushed on the user's "push"
+   (October 29): the draft release `v0.1.0` holds RC10's `Noon.zip`
+   (downloaded back, same SHA-256) and `appcast.xml` (identical), with
+   the RC10 notes.
 
 Then:
 2. **User acceptance** on the newest notarized ZIP: the first real Claude
@@ -494,7 +495,7 @@ Then:
    beside an old Atlas.app gives two apps with one bundle id: remove
    Atlas.app first.
 3. **Publish (R6)** only on the user's explicit "publish", with RC10 or
-   later (RC9, now in the draft release, lacks F1): make
+   later (RC10 is in the draft release): make
    `noon-releases` public and publish the draft release `v0.1.0`, then check
    that thenoonlight.com's button downloads a ZIP with the listed checksum.
    The notary profile is `atlas-notary`; never ask for passwords.
@@ -650,7 +651,6 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
   then add a project and run a task.
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
-- **RC10 uploads** ("push"; see Next).
 - **Back up Noon's update key** (created October 28) with
   `generate_keys --account dev.thenoonlight.atlas -x <file>`, kept
   offline; losing it means installed copies can't be updated.
