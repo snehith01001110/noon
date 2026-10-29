@@ -196,6 +196,42 @@ class WorkspaceCommitTests(unittest.TestCase):
         self.assertEqual(reply['kept'], [{'path': 'gone.txt', 'reason': 'folder'}], reply)
         self.assertEqual((workspace / 'gone.txt' / 'work.txt').read_text(), 'work\n')
 
+    def test_a_name_differing_only_in_case_is_never_overwritten_or_staged(self):
+        """APFS finds `README.md` as `Readme.md`: a different file Git would
+        overwrite, remove or stage under the asked name."""
+        session, workspace = self.task()
+        # (A) The agent renamed README.md to Readme.md and edited it.
+        self.wgit(workspace, 'mv', 'README.md', 'Readme.md')
+        (workspace / 'Readme.md').write_text('agent work, renamed and edited\n')
+        reply = self.client.call('session.git.discard', dict(id=session['id'], confirmed=True, paths=[ident('README.md')]))
+        self.assertEqual((reply['restored'], reply['kept']), ([], [{'path': 'README.md', 'reason': 'case_conflict'}]), reply)
+        self.assertIn('Readme.md', os.listdir(workspace))
+        self.assertEqual((workspace / 'Readme.md').read_text(), 'agent work, renamed and edited\n')
+        reply = self.stage(session, [ident('README.md')])
+        self.assertEqual(reply['skipped'], [{'path': 'README.md', 'reason': 'case_conflict'}], reply)
+        # (B) gone.txt deleted (staged) and an untracked Gone.txt never in Git.
+        self.wgit(workspace, 'rm', '-q', '--cached', 'gone.txt')
+        os.rename(workspace / 'gone.txt', workspace / 'tmp')
+        os.rename(workspace / 'tmp', workspace / 'Gone.txt')
+        (workspace / 'Gone.txt').write_text('precious agent content\n')
+        reply = self.client.call('session.git.discard', dict(id=session['id'], confirmed=True, paths=[ident('gone.txt')]))
+        self.assertEqual(reply['kept'], [{'path': 'gone.txt', 'reason': 'case_conflict'}], reply)
+        self.assertIn('Gone.txt', os.listdir(workspace))
+        self.assertEqual((workspace / 'Gone.txt').read_text(), 'precious agent content\n')
+        # The exact names still work.
+        reply = self.client.call('session.git.discard', dict(id=session['id'], confirmed=True,
+                                                             paths=[ident('Gone.txt', untracked=True)]))
+        self.assertEqual(reply['removed'], ['Gone.txt'], reply)
+
+    def test_stage_leaves_out_an_ignored_path_and_stages_the_rest(self):
+        session, workspace = self.task()
+        (workspace / 'README.md').write_text('changed\n')
+        (workspace / 'debug.log').write_text('ignored\n')
+        reply = self.stage(session, [ident('README.md'), ident('debug.log')])
+        self.assertEqual((reply['result'], reply['changed'], reply['skipped']),
+                         ('ok', 1, [{'path': 'debug.log', 'reason': 'ignored'}]), reply)
+        self.assertIn('M  README.md', self.short(workspace))
+
     def test_commit_runs_hooks_skips_them_on_request_and_changes_show_it(self):
         session, workspace = self.task()
         markers = self.root / 'markers'
@@ -262,6 +298,63 @@ class WorkspaceCommitTests(unittest.TestCase):
         self.assertTrue(lock.exists())
         lock.unlink()
         self.assertEqual(self.commit(session, 'Unlocked')['result'], 'ok')
+
+    def test_failures_are_named_by_their_cause(self):
+        session, workspace = self.task()
+        (workspace / 'README.md').write_text('changed\n')
+        self.stage(session, [ident('README.md')])
+        # No hook installed: a signing failure is not blamed on a hook.
+        self.git('config', 'commit.gpgsign', 'true')
+        self.git('config', 'gpg.program', '/usr/bin/false')
+        reply = self.commit(session, 'Signed')
+        self.assertEqual((reply['result'], reply['reason']), ('failed', 'signing_failed'), reply)
+        self.git('config', 'commit.gpgsign', 'false')
+        # Unresolved conflicts left by an agent are refused before Git runs.
+        blob = self.wgit(workspace, 'rev-parse', 'HEAD:README.md').strip()
+        entries = ''.join(f'100644 {blob} {stage}\tconflicted.txt\n' for stage in (1, 2, 3))
+        subprocess.run(['/usr/bin/git', '-C', str(workspace), 'update-index', '--index-info'],
+                       input=entries.encode(), check=True)
+        reply = self.commit(session, 'Conflicted')
+        self.assertEqual((reply['result'], reply['reason']), ('refused', 'unmerged'), reply)
+
+    def test_a_post_commit_hook_overrunning_still_reports_the_commit(self):
+        session, workspace = self.task()
+        head = self.wgit(workspace, 'rev-parse', 'HEAD').strip()
+        self.hook('post-commit', 'echo after; exec /bin/sleep 32.3')
+        (workspace / 'README.md').write_text('changed\n')
+        self.stage(session, [ident('README.md')])
+        reply = self.commit(session, 'Committed anyway', timeout=DEADLINE_MS / 1000 + 12)
+        self.assertEqual((reply['result'], reply.get('warning')), ('ok', 'hook_timeout'), reply)
+        new = self.wgit(workspace, 'rev-parse', 'HEAD').strip()
+        self.assertEqual((reply['commit'], self.wgit(workspace, 'rev-parse', 'HEAD^').strip()), (new, head))
+        self.assertIn('Committed', reply['detail'])
+        self.assertEqual(self.commit(session, 'Again')['reason'], 'nothing_staged')
+
+    def test_a_timed_out_hook_is_interrupted_first_so_it_can_put_changes_back(self):
+        session, workspace = self.task()
+        marker = self.root / 'set-aside'
+        # Like pre-commit: sets unstaged changes aside, puts them back on Ctrl-C.
+        self.hook('pre-commit', f'trap \'echo restored > "{marker}"; exit 130\' INT\n'
+                                f'echo set-aside > "{marker}"\nwhile :; do sleep 0.05; done')
+        (workspace / 'README.md').write_text('changed\n')
+        self.stage(session, [ident('README.md')])
+        started = time.monotonic()
+        reply = self.commit(session, 'Interrupted', timeout=DEADLINE_MS / 1000 + 15)
+        self.assertEqual((reply['result'], reply['reason']), ('failed', 'hook_timeout'), reply)
+        self.assertLess(time.monotonic() - started, DEADLINE_MS / 1000 + 4, 'it ended on SIGINT')
+        self.assertEqual(marker.read_text(), 'restored\n')
+        self.assertIn('.cache/pre-commit', reply['detail'])
+        # One that ignores SIGINT and SIGTERM is killed after both graces.
+        self.hook('pre-commit', "trap '' INT TERM\nwhile :; do sleep 0.05; done # gp1-stubborn")
+        started = time.monotonic()
+        reply = self.commit(session, 'Stubborn', timeout=DEADLINE_MS / 1000 + 20)
+        elapsed = time.monotonic() - started
+        self.assertEqual((reply['result'], reply['reason']), ('failed', 'hook_timeout'), reply)
+        self.assertGreater(elapsed, DEADLINE_MS / 1000 + 5 + 2 - .5, 'SIGINT, then SIGTERM, then SIGKILL')
+        time.sleep(.2)
+        self.assertEqual(subprocess.run(['/usr/bin/pgrep', '-f', 'gp1-stubborn'], capture_output=True).stdout, b'')
+        self.assertFalse(Path(str(self.index_path(workspace)) + '.lock').exists())
+        self.assertIn('M  README.md', self.short(workspace))
 
     def test_two_writes_at_once_one_is_busy(self):
         session, workspace = self.task()

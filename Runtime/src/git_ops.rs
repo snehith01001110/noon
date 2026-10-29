@@ -33,10 +33,25 @@ pub const PATHS_LIMIT: usize = 2000;
 pub const MESSAGE_LIMIT: usize = crate::protocol::INSTRUCTIONS_LIMIT;
 /// The output tail a reply carries.
 const OUTPUT_LIMIT: usize = 64 * 1024;
-/// How long one write may run: a commit's hooks can be slow.
+/// How long a stage or discard may run (filters such as Git LFS's).
 const DEADLINE: Duration = Duration::from_secs(60);
-/// After SIGTERM, how long Git gets to remove its lock files before SIGKILL.
-const TERMINATE_GRACE: Duration = Duration::from_secs(2);
+/// How long a commit may run: hook frameworks' first runs install their
+/// tools and can take minutes. Merge allows the same.
+const COMMIT_DEADLINE: Duration = crate::merge::DEADLINE;
+/// How a write that overran or was cancelled is stopped: SIGINT to its
+/// process group, as Ctrl-C in Terminal (Git removes its locks; pre-commit
+/// and lint-staged put back the unstaged changes they set aside), then
+/// SIGTERM, then SIGKILL, each after its grace if anything of the group is
+/// still running.
+#[derive(Clone, Copy)]
+struct Stop {
+    interrupt: Duration,
+    terminate: Duration,
+}
+const STOP: Stop = Stop {
+    interrupt: Duration::from_secs(5),
+    terminate: Duration::from_secs(2),
+};
 /// How long background processes a hook left holding the output pipe are
 /// waited for once Git has exited.
 const OUTPUT_GRACE: Duration = Duration::from_secs(2);
@@ -64,7 +79,7 @@ const REDIRECTING: [&str; 14] = [
     "GIT_OPTIONAL_LOCKS",
 ];
 
-fn deadline() -> Duration {
+fn deadline(normal: Duration) -> Duration {
     // Test-only: lets the suite reach `hook_timeout` quickly. Debug builds only.
     #[cfg(debug_assertions)]
     if let Some(ms) = std::env::var("ATLAS_TEST_COMMIT_DEADLINE_MS")
@@ -73,8 +88,12 @@ fn deadline() -> Duration {
     {
         return Duration::from_millis(ms.max(100));
     }
-    DEADLINE
+    normal
 }
+
+/// What a stopped hook framework may have left: pre-commit and lint-staged set
+/// unstaged changes aside while hooks run and put them back when interrupted.
+const SET_ASIDE: &str = "If a hook framework had set your unstaged changes aside, it is asked to put them back first; if any are missing, look for pre-commit's patch in ~/.cache/pre-commit or a lint-staged backup in `git stash list`.";
 
 fn login_value(name: &str) -> Option<String> {
     crate::login_env::environment()?
@@ -246,7 +265,7 @@ pub struct Job {
     pub session: Session,
     pub common: PathBuf,
     pub operation: Operation,
-    /// Set at shutdown: Git is asked to stop (SIGTERM, so it removes its lock
+    /// Set at shutdown: Git is asked to stop (SIGINT first, so it removes its lock
     /// files), then killed.
     pub cancel: Arc<AtomicBool>,
 }
@@ -352,6 +371,41 @@ fn entry_paths(entries: &BTreeSet<Vec<u8>>) -> BTreeSet<Vec<u8>> {
         .collect()
 }
 
+/// Exact names on disk, per folder, for one request: a case-insensitive volume
+/// (APFS) finds `README.md` when only `Readme.md` exists, a different file Git
+/// would overwrite, remove or stage under the asked name.
+#[derive(Default)]
+struct Names(BTreeMap<PathBuf, Option<BTreeSet<Vec<u8>>>>);
+impl Names {
+    /// `case_conflict` when a part of `raw` that exists on disk is stored
+    /// under another name (another letter case, or another Unicode
+    /// normalization), `unreadable` when a folder can't be listed; None when
+    /// every existing part matches byte for byte. A missing part ends the check.
+    fn problem(&mut self, root: &Path, raw: &[u8]) -> Option<&'static str> {
+        let mut folder = root.to_path_buf();
+        for part in raw.split(|b| *b == b'/') {
+            let path = folder.join(OsStr::from_bytes(part));
+            if path.symlink_metadata().is_err() {
+                return None;
+            }
+            let names = self.0.entry(folder.clone()).or_insert_with(|| {
+                std::fs::read_dir(&folder).ok().map(|entries| {
+                    entries
+                        .filter_map(|entry| Some(entry.ok()?.file_name().as_bytes().to_vec()))
+                        .collect()
+                })
+            });
+            match names {
+                None => return Some("unreadable"),
+                Some(names) if !names.contains(part) => return Some("case_conflict"),
+                Some(_) => {}
+            }
+            folder = path;
+        }
+        None
+    }
+}
+
 fn stage(
     reader: &GitReader,
     root: &Path,
@@ -361,8 +415,12 @@ fn stage(
 ) -> Result<Value> {
     let mut skipped = vec![];
     let mut kept = vec![];
+    let mut names = Names::default();
     for raw in paths {
-        match parent_problem(root, &raw) {
+        // Unstaging only reads HEAD into the index; staging reads the disk.
+        let problem = parent_problem(root, &raw)
+            .or_else(|| (!unstage).then(|| names.problem(root, &raw)).flatten());
+        match problem {
             Some(reason) => skipped.push(json!({"path":display(&raw),"reason":reason})),
             None => kept.push(raw),
         }
@@ -370,16 +428,28 @@ fn stage(
     let before = index_entries(reader, &kept)?;
     if !unstage {
         // `git add` fails as a whole on a path that is neither on disk nor in
-        // the index (gone since the list was read): leave those out.
+        // the index (gone since the list was read), and on an ignored one
+        // named explicitly: leave those out so the rest still stage.
         let indexed = entry_paths(&before);
+        let untracked = untracked_entries(reader, &kept)?;
         kept.retain(|raw| {
-            let present = indexed.contains(raw)
-                || has_child(&indexed, raw)
-                || root.join(OsStr::from_bytes(raw)).symlink_metadata().is_ok();
-            if !present {
-                skipped.push(json!({"path":display(raw),"reason":"missing"}));
+            let reason = if indexed.contains(raw) || has_child(&indexed, raw) {
+                None
+            } else if root
+                .join(OsStr::from_bytes(raw))
+                .symlink_metadata()
+                .is_err()
+            {
+                Some("missing")
+            } else if !untracked.contains(raw) && !has_child(&untracked, raw) {
+                Some("ignored")
+            } else {
+                None
+            };
+            if let Some(reason) = reason {
+                skipped.push(json!({"path":display(raw),"reason":reason}));
             }
-            present
+            reason.is_none()
         });
     }
     if kept.is_empty() {
@@ -395,7 +465,7 @@ fn stage(
         command.args(["add", "-A", "--"]);
     }
     command.args(kept.iter().map(|p| OsStr::from_bytes(p)));
-    let ran = execute(command, deadline(), cancel)?;
+    let ran = execute(command, deadline(DEADLINE), cancel, STOP)?;
     if let Some(reply) = ran.problem() {
         return Ok(reply);
     }
@@ -464,10 +534,15 @@ fn discard(
     let head = head_entries(reader, &paths)?;
     let index = entry_paths(&index_entries(reader, &paths)?);
     let untracked = untracked_entries(reader, &paths)?;
+    let mut names = Names::default();
     let mut plans = Vec::new();
     for raw in paths {
         let on_disk = root.join(OsStr::from_bytes(&raw)).symlink_metadata().ok();
         let plan = if let Some(reason) = parent_problem(root, &raw) {
+            Plan::Keep(reason)
+        } else if let Some(reason) = names.problem(root, &raw) {
+            // Another file differing only in letter case: Git would overwrite
+            // or remove it under this name.
             Plan::Keep(reason)
         } else if head.get(&raw).is_some_and(|mode| mode == b"160000") {
             Plan::Keep("submodule")
@@ -491,11 +566,6 @@ fn discard(
         };
         plans.push((raw, plan));
     }
-    let mut restored = vec![];
-    let mut removed = vec![];
-    let mut kept = vec![];
-    let mut output = String::new();
-    let mut output_truncated = false;
     let group = |plan: Plan| -> Vec<Vec<u8>> {
         plans
             .iter()
@@ -505,61 +575,80 @@ fn discard(
     };
     let restore = group(Plan::Restore);
     let unadd = group(Plan::Unadd);
-    let remove = group(Plan::Remove);
-    for (raw, plan) in &plans {
-        if let Plan::Keep(reason) = plan {
-            kept.push(json!({"path":display(raw),"reason":reason}));
-        }
-    }
-    // Runs one Git write over `paths`; on failure they are kept and its
-    // output returned.
-    let mut write = |args: &[&str], paths: &[Vec<u8>]| -> Result<std::result::Result<(), Value>> {
+    let mut remove = group(Plan::Remove);
+    let mut restored = vec![];
+    let mut removed = vec![];
+    let mut kept: Vec<Value> = plans
+        .iter()
+        .filter_map(|(raw, plan)| match plan {
+            Plan::Keep(reason) => Some(json!({"path":display(raw),"reason":reason})),
+            _ => None,
+        })
+        .collect();
+    let keep = |kept: &mut Vec<Value>, paths: &[Vec<u8>], reason: &str| {
+        kept.extend(
+            paths
+                .iter()
+                .map(|raw| json!({"path":display(raw),"reason":reason})),
+        )
+    };
+    let mut output = String::new();
+    let mut output_truncated = false;
+    // Why the last step failed, when it did; a timeout, cancellation or
+    // another process's lock also stops the steps after it.
+    let mut stopped: Option<&'static str> = None;
+    let mut write = |args: &[&str], paths: &[Vec<u8>]| -> Result<Option<&'static str>> {
         if paths.is_empty() {
-            return Ok(Ok(()));
+            return Ok(None);
         }
         let mut command = user_git(root);
         command.arg("--literal-pathspecs").args(args).arg("--");
         command.args(paths.iter().map(|p| OsStr::from_bytes(p)));
-        let ran = execute(command, deadline(), cancel)?;
-        if ran.timed_out || ran.cancelled {
-            return Ok(Err(ran.problem().unwrap_or_default()));
+        let ran = execute(command, deadline(DEADLINE), cancel, STOP)?;
+        if ran.success() {
+            return Ok(None);
         }
-        if !ran.success() {
-            if lock_contention(&ran.output) {
-                return Ok(Err(refused(
-                    "index_locked",
-                    "Another Git process is using this workspace; try again when it finishes",
-                )));
-            }
-            output.push_str(&ran.output);
-            output_truncated |= ran.truncated;
-            return Ok(Err(json!("git_failed")));
-        }
-        Ok(Ok(()))
+        output.push_str(&ran.output);
+        output_truncated |= ran.truncated;
+        Ok(Some(if ran.timed_out {
+            "timeout"
+        } else if ran.cancelled {
+            "cancelled"
+        } else if lock_contention(&ran.output) {
+            "index_locked"
+        } else {
+            "git_failed"
+        }))
     };
     match write(
         &["restore", "--source=HEAD", "--staged", "--worktree"],
         &restore,
     )? {
-        Ok(()) => restored.extend(restore.iter().map(|raw| json!(display(raw)))),
-        Err(reason) if reason.is_string() => kept.extend(
-            restore
-                .iter()
-                .map(|raw| json!({"path":display(raw),"reason":"git_failed"})),
-        ),
-        Err(reply) => return Ok(reply),
+        None => restored.extend(restore.iter().map(|raw| json!(display(raw)))),
+        Some(reason) => {
+            keep(&mut kept, &restore, reason);
+            if reason != "git_failed" {
+                stopped = Some(reason);
+            }
+        }
     }
-    let mut to_remove = remove;
-    match write(&["reset", "-q"], &unadd)? {
-        Ok(()) => to_remove.extend(unadd),
-        Err(reason) if reason.is_string() => kept.extend(
-            unadd
-                .iter()
-                .map(|raw| json!({"path":display(raw),"reason":"git_failed"})),
-        ),
-        Err(reply) => return Ok(reply),
+    match stopped {
+        Some(reason) => keep(&mut kept, &unadd, reason),
+        None => match write(&["reset", "-q"], &unadd)? {
+            None => remove.extend(unadd),
+            Some(reason) => {
+                keep(&mut kept, &unadd, reason);
+                if reason != "git_failed" {
+                    stopped = Some(reason);
+                }
+            }
+        },
     }
-    for raw in to_remove {
+    if let Some(reason) = stopped.filter(|r| *r == "cancelled") {
+        keep(&mut kept, &remove, reason);
+        remove.clear();
+    }
+    for raw in remove {
         match remove_entry(root, &raw) {
             Ok(()) => removed.push(json!(display(&raw))),
             // Unstaged and already gone from disk: no longer a change.
@@ -649,13 +738,15 @@ fn remove_entry(root: &Path, raw: &[u8]) -> std::result::Result<(), &'static str
 
 /// Why Git doesn't know who the user is; None when it does. Git can make up
 /// an identity from the account and host name, which then lands in history,
-/// so a name and an email must be configured (or set in the environment).
+/// so a name and an email must be configured (`user.*`, or `author.*` and
+/// `committer.*`) or set in the environment.
 fn identity_problem(root: &Path, cancel: &AtomicBool) -> Result<Option<String>> {
     let missing = "Git doesn't know who you are, so it can't commit. Set your name and email in Terminal: git config --global user.name \"Your Name\" and git config --global user.email \"you@example.com\"";
+    let read = Duration::from_secs(READ_SECONDS);
     for variable in ["GIT_AUTHOR_IDENT", "GIT_COMMITTER_IDENT"] {
         let mut command = user_git(root);
         command.args(["var", variable]);
-        let ran = execute(command, Duration::from_secs(READ_SECONDS), cancel)?;
+        let ran = execute(command, read, cancel, STOP)?;
         if !ran.success() {
             return Ok(Some(format!("{missing}. Git said: {}", ran.output.trim())));
         }
@@ -663,17 +754,48 @@ fn identity_problem(root: &Path, cancel: &AtomicBool) -> Result<Option<String>> 
     let configured = |key: &str| -> Result<bool> {
         let mut command = user_git(root);
         command.args(["config", "--get", key]);
-        let ran = execute(command, Duration::from_secs(READ_SECONDS), cancel)?;
+        let ran = execute(command, read, cancel, STOP)?;
         Ok(ran.success() && !ran.output.trim().is_empty())
     };
+    let set = |role: &str, field: &str, variable: &str| -> Result<bool> {
+        Ok(configured(&format!("{role}.{field}"))?
+            || user_variable(variable).is_some()
+            || (field == "email" && user_variable("EMAIL").is_some()))
+    };
     let name = configured("user.name")?
-        || (user_variable("GIT_AUTHOR_NAME").is_some()
-            && user_variable("GIT_COMMITTER_NAME").is_some());
+        || (set("author", "name", "GIT_AUTHOR_NAME")?
+            && set("committer", "name", "GIT_COMMITTER_NAME")?);
     let email = configured("user.email")?
-        || (user_variable("GIT_AUTHOR_EMAIL").is_some()
-            && user_variable("GIT_COMMITTER_EMAIL").is_some())
-        || user_variable("EMAIL").is_some();
+        || (set("author", "email", "GIT_AUTHOR_EMAIL")?
+            && set("committer", "email", "GIT_COMMITTER_EMAIL")?);
     Ok((!name || !email).then(|| missing.to_owned()))
+}
+
+/// Whether a hook that can refuse a commit is installed (in `core.hooksPath`
+/// or the repository's hooks folder) and executable. Asked of the user's Git:
+/// the review's reader turns hooks off.
+fn refusing_hook(root: &Path, cancel: &AtomicBool) -> Result<bool> {
+    use std::os::unix::fs::PermissionsExt;
+    for name in ["pre-commit", "prepare-commit-msg", "commit-msg"] {
+        let mut command = user_git(root);
+        command.args([
+            "rev-parse",
+            "--path-format=absolute",
+            "--git-path",
+            &format!("hooks/{name}"),
+        ]);
+        let ran = execute(command, Duration::from_secs(READ_SECONDS), cancel, STOP)?;
+        if !ran.success() {
+            // Unknown: don't blame or clear a hook.
+            return Ok(true);
+        }
+        let path = ran.output.trim_end_matches('\n');
+        if std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn commit(
@@ -683,6 +805,23 @@ fn commit(
     skip_hooks: bool,
     cancel: &AtomicBool,
 ) -> Result<Value> {
+    let mut unmerged = false;
+    reader.records(
+        &["ls-files", "-z", "-u"],
+        None,
+        64 * 1024,
+        READ_SECONDS,
+        &mut |_| {
+            unmerged = true;
+            false
+        },
+    )?;
+    if unmerged {
+        return Ok(refused(
+            "unmerged",
+            "This workspace has unresolved merge conflicts; resolve them (or ask the agent to) before committing",
+        ));
+    }
     let (staged, _, _) = reader.status_bytes(
         &[
             "diff",
@@ -708,48 +847,54 @@ fn commit(
     if skip_hooks {
         command.arg("--no-verify");
     }
-    let ran = execute(command, deadline(), cancel)?;
-    if ran.timed_out {
-        return Ok(failed(
-            "hook_timeout",
-            format!(
-                "The commit didn't finish within {} seconds and was stopped; nothing was committed. A hook may be waiting for input.",
-                deadline().as_secs()
-            ),
-            &ran,
-        ));
-    }
-    if ran.cancelled {
-        return Ok(failed(
-            "cancelled",
-            "Noon shut down during the commit",
-            &ran,
-        ));
-    }
-    if !ran.success() {
+    let limit = deadline(COMMIT_DEADLINE);
+    let ran = execute(command, limit, cancel, STOP)?;
+    // Whatever Git's exit, the commit exists once HEAD moved onto a child of
+    // the previous HEAD: a post-commit hook can overrun or fail after it.
+    let after = GitReader::until(root, Instant::now() + Duration::from_secs(READ_SECONDS))?;
+    let head = after.text(&["rev-parse", "HEAD"])?;
+    let committed = head != before
+        && after
+            .text(&["rev-parse", &format!("{head}^")])
+            .is_ok_and(|parent| parent == before);
+    if !committed {
+        let stopped = format!("nothing was committed. {SET_ASIDE}");
+        if ran.timed_out {
+            return Ok(failed(
+                "hook_timeout",
+                format!(
+                    "The commit didn't finish within {} seconds and was stopped (a hook may be waiting for input); {stopped}",
+                    limit.as_secs()
+                ),
+                &ran,
+            ));
+        }
+        if ran.cancelled {
+            return Ok(failed(
+                "cancelled",
+                format!("Noon shut down during the commit; {stopped}"),
+                &ran,
+            ));
+        }
         if lock_contention(&ran.output) {
             return Ok(refused(
                 "index_locked",
                 "Another Git process is using this workspace; try again when it finishes",
             ));
         }
-        let (reason, detail) = if ran.output.contains("failed to sign") {
-            ("signing_failed", "Git couldn't sign the commit")
-        } else if skip_hooks {
-            ("commit_failed", "Git didn't commit")
+        let (reason, detail) = if head != before {
+            ("commit_failed", "HEAD moved, but not to a new commit on the previous one; check the workspace's history")
+        } else if ran.output.contains("failed to sign") {
+            (
+                "signing_failed",
+                "Git couldn't sign the commit; see its output",
+            )
+        } else if !skip_hooks && refusing_hook(root, cancel)? {
+            ("hook_failed", "A hook refused the commit; see its output")
         } else {
-            ("hook_failed", "The commit was refused, usually by a hook")
+            ("commit_failed", "Git didn't commit; see its output")
         };
-        return Ok(failed(reason, format!("{detail}; see its output"), &ran));
-    }
-    let after = GitReader::until(root, Instant::now() + Duration::from_secs(READ_SECONDS))?;
-    let commit = after.text(&["rev-parse", "HEAD"])?;
-    if commit == before {
-        return Ok(failed(
-            "commit_failed",
-            "Git exited without committing",
-            &ran,
-        ));
+        return Ok(failed(reason, detail, &ran));
     }
     let files = after.bytes(&[
         "diff-tree",
@@ -758,7 +903,7 @@ fn commit(
         "--no-commit-id",
         "--name-only",
         "--root",
-        &commit,
+        &head,
     ])?;
     let files_changed = files.split(|b| *b == 0).filter(|p| !p.is_empty()).count();
     let summary = message
@@ -768,8 +913,34 @@ fn commit(
         .unwrap_or_default()
         .trim()
         .to_owned();
-    Ok(json!({"result":"ok","commit":commit,"summary":summary,
-        "files_changed":files_changed,"output":ran.output,"output_truncated":ran.truncated}))
+    let mut reply = json!({"result":"ok","commit":head,"summary":summary,
+        "files_changed":files_changed,"output":ran.output,"output_truncated":ran.truncated});
+    // Committed, then a hook after the commit (post-commit) overran, was
+    // stopped at shutdown or failed.
+    let warning = if ran.timed_out {
+        Some((
+            "hook_timeout",
+            format!("Committed, but a hook that runs after the commit didn't finish within {} seconds and was stopped", limit.as_secs()),
+        ))
+    } else if ran.cancelled {
+        Some((
+            "cancelled",
+            "Committed; Noon shut down while a hook that runs after the commit was still running"
+                .to_owned(),
+        ))
+    } else if !ran.success() {
+        Some((
+            "exit_status",
+            "Committed, but Git reported an error afterwards; see its output".to_owned(),
+        ))
+    } else {
+        None
+    };
+    if let Some((reason, detail)) = warning {
+        reply["warning"] = json!(reason);
+        reply["detail"] = json!(detail);
+    }
+    Ok(reply)
 }
 
 struct Ran {
@@ -781,9 +952,9 @@ struct Ran {
 }
 impl Ran {
     fn success(&self) -> bool {
-        self.status.is_some_and(|s| s.success())
+        !self.timed_out && !self.cancelled && self.status.is_some_and(|s| s.success())
     }
-    /// The reply for a failed stage or discard step, or None when it succeeded.
+    /// The reply for a failed stage, or None when it succeeded.
     fn problem(&self) -> Option<Value> {
         if self.timed_out {
             return Some(failed(
@@ -819,10 +990,16 @@ struct Tail {
     total: usize,
 }
 
-/// Runs `command` with combined, bounded output. At the deadline, or when
-/// `cancel` is set, its process group gets SIGTERM (Git removes its lock files
-/// on it), then SIGKILL after a grace period.
-fn execute(mut command: Command, deadline: Duration, cancel: &AtomicBool) -> Result<Ran> {
+/// Runs `command` (in a process group of its own) with combined, bounded
+/// output. At the deadline, or when `cancel` is set, its group is stopped as
+/// `stop` says: SIGINT, then SIGTERM and SIGKILL only while anything of the
+/// group is still running, so a hook that cleans up on Ctrl-C can finish.
+fn execute(
+    mut command: Command,
+    deadline: Duration,
+    cancel: &AtomicBool,
+    stop: Stop,
+) -> Result<Ran> {
     let (mut reader, writer) = std::io::pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);
     let mut child = command.spawn().context("could not start /usr/bin/git")?;
@@ -844,38 +1021,51 @@ fn execute(mut command: Command, deadline: Duration, cancel: &AtomicBool) -> Res
     });
     let group = -(child.id() as i32);
     let end = Instant::now() + deadline;
-    let mut terminated: Option<Instant> = None;
+    // The last signal sent to the group and when.
+    let mut signalled: Option<(i32, Instant)> = None;
     let mut timed_out = false;
     let mut cancelled = false;
-    let status = loop {
-        match child.try_wait() {
-            Ok(Some(status)) => break Some(status),
-            Ok(None) => {}
-            Err(error) => {
-                unsafe { libc::kill(group, libc::SIGKILL) };
-                let _ = child.wait();
-                return Err(error.into());
+    let mut status = None;
+    loop {
+        if status.is_none() {
+            match child.try_wait() {
+                Ok(found) => status = found,
+                Err(error) => {
+                    unsafe { libc::kill(group, libc::SIGKILL) };
+                    let _ = child.wait();
+                    return Err(error.into());
+                }
             }
         }
         let now = Instant::now();
-        match terminated {
+        match signalled {
+            None if status.is_some() => break,
             None if now >= end || cancel.load(Ordering::SeqCst) => {
                 timed_out = now >= end;
                 cancelled = !timed_out;
-                unsafe { libc::kill(group, libc::SIGTERM) };
-                terminated = Some(now);
+                unsafe { libc::kill(group, libc::SIGINT) };
+                signalled = Some((libc::SIGINT, now));
             }
-            Some(at) if now >= at + TERMINATE_GRACE => {
-                unsafe { libc::kill(group, libc::SIGKILL) };
-                break child.wait().ok();
+            None => {}
+            Some((signal, at)) => {
+                // Git is reaped; the group lives while any hook process does.
+                let running = status.is_none() || unsafe { libc::kill(group, 0) } == 0;
+                if !running {
+                    break;
+                }
+                if signal == libc::SIGINT && now >= at + stop.interrupt {
+                    unsafe { libc::kill(group, libc::SIGTERM) };
+                    signalled = Some((libc::SIGTERM, now));
+                } else if signal == libc::SIGTERM && now >= at + stop.terminate {
+                    unsafe { libc::kill(group, libc::SIGKILL) };
+                    if status.is_none() {
+                        status = child.wait().ok();
+                    }
+                    break;
+                }
             }
-            _ => {}
         }
         std::thread::sleep(Duration::from_millis(20));
-    };
-    if terminated.is_some() {
-        // Whatever of the group is left (a hook that ignored SIGTERM).
-        unsafe { libc::kill(group, libc::SIGKILL) };
     }
     let grace = Instant::now() + OUTPUT_GRACE;
     while !reading.is_finished() && Instant::now() < grace {
@@ -884,7 +1074,7 @@ fn execute(mut command: Command, deadline: Duration, cancel: &AtomicBool) -> Res
     let tail = tail.lock().unwrap_or_else(|e| e.into_inner());
     let bytes: Vec<u8> = tail.bytes.iter().copied().collect();
     Ok(Ran {
-        status: if terminated.is_some() { None } else { status },
+        status,
         timed_out,
         cancelled,
         output: String::from_utf8_lossy(&bytes).into_owned(),
@@ -1027,42 +1217,115 @@ mod tests {
         assert_eq!(remove_entry(&root, b"gone/x"), Err("missing"));
     }
 
+    const QUICK: Stop = Stop {
+        interrupt: Duration::from_millis(400),
+        terminate: Duration::from_millis(400),
+    };
+
+    fn shell(script: &str) -> Command {
+        use std::os::unix::process::CommandExt;
+        let mut command = Command::new("/bin/sh");
+        command
+            .arg("-c")
+            .arg(script)
+            .stdin(std::process::Stdio::null())
+            .process_group(0);
+        command
+    }
+
     #[test]
     fn a_timed_out_command_is_stopped_with_its_group() {
         let dir = tempfile::tempdir().unwrap();
         let marker = dir.path().join("survived");
-        let mut command = Command::new("/bin/sh");
-        command
-            .arg("-c")
-            .arg(format!(
-                "echo started; (sleep 3; touch '{}') & sleep 30",
-                marker.display()
-            ))
-            .stdin(std::process::Stdio::null())
-            .process_group(0);
-        use std::os::unix::process::CommandExt;
+        // A background job of a script ignores SIGINT: SIGTERM ends it.
+        let script = format!(
+            "echo started; (sleep 3; touch '{}') & sleep 30",
+            marker.display()
+        );
         let started = Instant::now();
-        let ran = execute(command, Duration::from_millis(300), &AtomicBool::new(false)).unwrap();
+        let ran = execute(
+            shell(&script),
+            Duration::from_millis(300),
+            &AtomicBool::new(false),
+            QUICK,
+        )
+        .unwrap();
         assert!(ran.timed_out && !ran.success());
         assert!(ran.output.contains("started"));
-        assert!(started.elapsed() < Duration::from_secs(5));
+        assert!(started.elapsed() < Duration::from_secs(3));
         std::thread::sleep(Duration::from_millis(3500));
         assert!(
             !marker.exists(),
             "the background child was stopped with the group"
         );
-        let cancel = AtomicBool::new(true);
-        let mut command = Command::new("/bin/sleep");
-        command.arg("30").process_group(0);
-        let ran = execute(command, Duration::from_secs(30), &cancel).unwrap();
-        assert!(ran.cancelled && !ran.timed_out);
+        let ran = execute(
+            shell("sleep 30"),
+            Duration::from_secs(30),
+            &AtomicBool::new(true),
+            QUICK,
+        )
+        .unwrap();
+        assert!(ran.cancelled && !ran.timed_out && !ran.success());
+    }
+
+    #[test]
+    fn stopping_escalates_from_interrupt_to_terminate_to_kill() {
+        let dir = tempfile::tempdir().unwrap();
+        let log = dir.path().join("signals");
+        // Ignores both: only SIGKILL ends it, after both graces.
+        let script = format!(
+            "trap 'echo INT >> \"{0}\"' INT; trap 'echo TERM >> \"{0}\"' TERM; echo ready; while :; do sleep 0.05; done",
+            log.display()
+        );
+        let started = Instant::now();
+        let ran = execute(
+            shell(&script),
+            Duration::from_millis(300),
+            &AtomicBool::new(false),
+            QUICK,
+        )
+        .unwrap();
+        assert!(ran.timed_out);
+        assert!(started.elapsed() >= Duration::from_millis(300 + 400 + 400));
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "INT\nTERM\n");
+        // A hook that cleans up on Ctrl-C (as pre-commit and lint-staged do)
+        // finishes it, and nothing more is sent.
+        let restored = dir.path().join("restored");
+        let script = format!(
+            "trap 'sleep 0.2; echo restored > \"{}\"; exit 130' INT; trap 'echo TERM >> \"{}\"' TERM; while :; do sleep 0.05; done",
+            restored.display(),
+            log.display()
+        );
+        let started = Instant::now();
+        let ran = execute(
+            shell(&script),
+            Duration::from_millis(300),
+            &AtomicBool::new(false),
+            Stop {
+                interrupt: Duration::from_secs(5),
+                terminate: Duration::from_secs(5),
+            },
+        )
+        .unwrap();
+        assert!(ran.timed_out);
+        assert_eq!(std::fs::read_to_string(&restored).unwrap(), "restored\n");
+        assert_eq!(
+            std::fs::read_to_string(&log).unwrap(),
+            "INT\nTERM\n",
+            "no SIGTERM"
+        );
+        assert!(started.elapsed() < Duration::from_secs(4));
     }
 
     #[test]
     fn output_keeps_its_last_64_kib() {
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", "head -c 100000 /dev/zero | tr '\\0' a; printf END"]);
-        let ran = execute(command, Duration::from_secs(10), &AtomicBool::new(false)).unwrap();
+        let ran = execute(
+            shell("head -c 100000 /dev/zero | tr '\\0' a; printf END"),
+            Duration::from_secs(10),
+            &AtomicBool::new(false),
+            QUICK,
+        )
+        .unwrap();
         assert!(ran.success() && ran.truncated);
         assert_eq!(ran.output.len(), OUTPUT_LIMIT);
         assert!(ran.output.ends_with("END"));

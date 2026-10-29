@@ -819,14 +819,16 @@ impl Server {
     fn git_writing(&self, id: &str) -> bool {
         self.git_writes.contains_key(id)
     }
-    /// At shutdown: asks running Git writes to stop (Git removes its lock files
-    /// on SIGTERM) and waits briefly for them. A worker still running after
+    /// At shutdown: asks running Git writes to stop (SIGINT first, so Git
+    /// removes its lock files and hook frameworks put set-aside changes back)
+    /// and waits for them, at most 10 s. A worker still running after
     /// that is left to end on its own; its reply has no reader.
     fn stop_git_writes(&mut self) {
         for write in self.git_writes.values() {
             write.cancel.store(true, Ordering::SeqCst);
         }
-        let deadline = Instant::now() + Duration::from_secs(5);
+        // A hook gets 5 s to clean up on SIGINT, then 2 s on SIGTERM.
+        let deadline = Instant::now() + Duration::from_secs(10);
         while self.git_writes.values().any(|w| !w.thread.is_finished()) && Instant::now() < deadline
         {
             std::thread::sleep(Duration::from_millis(10));
