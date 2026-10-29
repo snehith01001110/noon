@@ -5,6 +5,7 @@ No installed agent runs; fixtures are disposable repositories under a private
 temporary directory. Nothing here writes to a repository through the runtime.
 """
 import base64
+import json
 import os
 from pathlib import Path
 import tempfile
@@ -178,6 +179,34 @@ class FilesTests(unittest.TestCase):
         self.assertNotIn('base64', huge)
         (self.repo / 'docs').mkdir()
         self.assertEqual(self.read(root, 'docs')['kind'], 'dir')
+
+    def serialized(self, reply):
+        return len(json.dumps(reply, ensure_ascii=False, separators=(',', ':')).encode())
+
+    def test_replies_stay_under_the_apps_frame_limit(self):
+        root = self.project_root()
+        frame = 8 * 1024 * 1024
+        # Control bytes escape to six bytes each, invalid UTF-8 to three.
+        (self.repo / 'controls.txt').write_bytes(b'\x01' * (2 * 1024 * 1024 + 10))
+        controls = self.read(root, 'controls.txt')
+        self.assertEqual((controls['kind'], controls['truncated']), ('text', True))
+        self.assertLess(self.serialized(controls), frame)
+        self.assertLessEqual(len(json.dumps(controls['content'])), 6 * 1024 * 1024)
+        (self.repo / 'latin1-large.txt').write_bytes(b'\xe9' * (2 * 1024 * 1024 + 10))
+        latin = self.read(root, 'latin1-large.txt')
+        self.assertEqual((latin['kind'], latin['truncated'], latin['lossy']), ('text', True, True))
+        self.assertLess(self.serialized(latin), frame)
+        (self.repo / 'late-nul.txt').write_bytes(b'a' * 9000 + b'\0' + b'b' * 10)
+        self.assertEqual(self.read(root, 'late-nul.txt')['kind'], 'binary', 'a NUL after the first 8 KiB')
+        # 2,000 entries whose long names and folders are control characters.
+        folder = Path(*(['\x01' * 200] * 3))
+        (self.repo / folder).mkdir(parents=True)
+        for number in range(2000):
+            (self.repo / folder / (f'{number:04}' + '\x02' * 196)).write_text('')
+        listing = self.listing(root, str(folder))
+        self.assertTrue(listing['truncated'])
+        self.assertLess(len(listing['entries']), 2000)
+        self.assertLess(self.serialized(listing), frame)
 
     def test_links_fifos_and_deleted_files_are_never_followed_or_opened(self):
         root = self.project_root()

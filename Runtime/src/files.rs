@@ -26,8 +26,14 @@ const CHILDREN_LIMIT: usize = 100_000;
 /// Text returned by `files.read`, and the image size returned as base64.
 const TEXT_LIMIT: usize = 2 * 1024 * 1024;
 const IMAGE_LIMIT: usize = 4 * 1024 * 1024;
-/// A NUL in the first 8 KiB makes a file binary, as Git decides.
-const SNIFF: usize = 8 * 1024;
+/// The app refuses a reply line over 8 MiB (`LineFramer`) and disconnects,
+/// so a reply's variable part, as JSON, stays under this budget: escaping
+/// can make a control byte six bytes (`\u0001`) and invalid UTF-8 three.
+const REPLY_BUDGET: usize = 6 * 1024 * 1024;
+/// Fixed fields of one listing entry beyond its id, name and path, as JSON.
+const ENTRY_OVERHEAD: usize = 160;
+// An image's base64 (4/3 of its bytes) fits the budget.
+const _: () = assert!(IMAGE_LIMIT.div_ceil(3) * 4 < REPLY_BUDGET);
 const LIST_SECONDS: u64 = 10;
 const STATUS_SECONDS: u64 = 8;
 const IMAGE_EXTENSIONS: [&str; 9] = [
@@ -413,8 +419,18 @@ pub fn list(root: Root, dir_id: &str, limit: usize, include_ignored: bool) -> Re
             .cmp(&(b.kind != "dir"))
             .then_with(|| a.raw.cmp(&b.raw))
     });
-    let truncated = overflow || entries.len() > limit;
+    let mut truncated = overflow || entries.len() > limit;
     entries.truncate(limit);
+    // Names with control characters grow sixfold as JSON: stop at the budget.
+    let mut total = 0usize;
+    if let Some(fits) = entries.iter().position(|entry| {
+        total +=
+            json_len(&entry.id) + json_len(&entry.name) + json_len(&entry.path) + ENTRY_OVERHEAD;
+        total > REPLY_BUDGET
+    }) {
+        entries.truncate(fits);
+        truncated = true;
+    }
     if !entries.is_empty() {
         if let Some(statuses) = statuses(&root) {
             let changed_folders: BTreeSet<&[u8]> = statuses
@@ -470,6 +486,35 @@ fn cut_text(bytes: &mut Vec<u8>, limit: usize) {
             bytes.truncate(start - 1);
         }
     }
+}
+
+/// The length of `c` inside a JSON string as serde_json writes it.
+fn json_char_len(c: char) -> usize {
+    match c {
+        '"' | '\\' | '\n' | '\r' | '\t' | '\u{8}' | '\u{c}' => 2,
+        c if (c as u32) < 0x20 => 6,
+        c => c.len_utf8(),
+    }
+}
+
+/// The length of `text` as a JSON string, quotes included.
+fn json_len(text: &str) -> usize {
+    2 + text.chars().map(json_char_len).sum::<usize>()
+}
+
+/// Cuts `text` so it is at most `budget` bytes as a JSON string, back to the
+/// last line end within it (or a whole character); true when it was cut.
+fn fit_json(text: &mut String, budget: usize) -> bool {
+    let mut total = 2;
+    let Some((end, _)) = text.char_indices().find(|(_, c)| {
+        total += json_char_len(*c);
+        total > budget
+    }) else {
+        return false;
+    };
+    let cut = text[..end].rfind('\n').map_or(end, |line| line + 1);
+    text.truncate(cut);
+    true
 }
 
 fn line_count(text: &str) -> usize {
@@ -556,18 +601,20 @@ fn read_at(root: &Path, id: &str, raw: &[u8]) -> Result<Value> {
     }
     let mut bytes = Vec::new();
     file.take(TEXT_LIMIT as u64 + 1).read_to_end(&mut bytes)?;
-    if bytes[..bytes.len().min(SNIFF)].contains(&0) {
+    // Any NUL in what was read makes the file binary.
+    if bytes.contains(&0) {
         reply["kind"] = json!("binary");
         return Ok(reply);
     }
-    let truncated = bytes.len() > TEXT_LIMIT;
+    let mut truncated = bytes.len() > TEXT_LIMIT;
     if truncated {
         cut_text(&mut bytes, TEXT_LIMIT);
     }
-    let (text, lossy) = match String::from_utf8(bytes) {
+    let (mut text, lossy) = match String::from_utf8(bytes) {
         Ok(text) => (text, false),
         Err(error) => (String::from_utf8_lossy(error.as_bytes()).into_owned(), true),
     };
+    truncated |= fit_json(&mut text, REPLY_BUDGET);
     reply["kind"] = json!("text");
     reply["truncated"] = json!(truncated);
     reply["lossy"] = json!(lossy);
@@ -674,6 +721,30 @@ mod tests {
         assert!(link.get("content").is_none());
         let missing = read_at(&root, &id("gone"), b"gone").unwrap_err();
         assert_eq!(missing.to_string(), NOT_FOUND);
+    }
+
+    #[test]
+    fn text_is_cut_to_its_json_size() {
+        let mut short = "a\u{1}\"".to_owned();
+        assert!(!fit_json(&mut short, 2 + 1 + 6 + 2));
+        assert_eq!(
+            json_len(&short),
+            serde_json::to_string(&short).unwrap().len()
+        );
+        let mut controls = "\u{1}".repeat(10) + "\n" + &"\u{1}".repeat(10);
+        assert_eq!(
+            json_len(&controls),
+            serde_json::to_string(&controls).unwrap().len()
+        );
+        assert!(fit_json(&mut controls, 100));
+        assert_eq!(controls, "\u{1}".repeat(10) + "\n");
+        let mut no_lines = "é\u{1}".repeat(100);
+        assert!(fit_json(&mut no_lines, 50));
+        assert!(json_len(&no_lines) <= 50);
+        assert_eq!(
+            json_len(&no_lines),
+            serde_json::to_string(&no_lines).unwrap().len()
+        );
     }
 
     #[test]
