@@ -462,6 +462,39 @@ private extension Optional {
     try check(header.redComponent > 0.8 && header.blueComponent < 0.5, "the header above the viewer was painted over: \(header)")
 }
 
+/// Wrapping displays (a width-tracking text view re-wrapped on every clip resize and the
+/// first display never finished), and column 1 sits clear of the gutter, wrapped or not.
+@MainActor private func displaysAndShowsColumnOne() throws {
+    let deadline = DispatchWorkItem {
+        FileHandle.standardError.write(Data("FAIL displaying the viewer didn't finish in 20 s\n".utf8))
+        exit(1)
+    }
+    DispatchQueue.global().asyncAfter(deadline: .now() + 20, execute: deadline)
+    defer { deadline.cancel() }
+    let text = (1...14).map { "let line\($0) = \"" + String(repeating: "x", count: $0 * 9) + "\"" }.joined(separator: "\n") + "\n"
+    for wraps in [true, false] {
+        // Hosted as the app hosts it, so SwiftUI sizes and resizes the scroll view.
+        let host = NSHostingView(rootView: VStack(spacing: 0) {
+            Color.red.frame(height: 200)
+            FileTextViewer(text: text, fontSize: 12, wraps: wraps, position: .zero, onScroll: { _ in })
+        }.frame(width: 500))
+        let shown = window(host, width: 500, height: 700)
+        defer { shown.close() }
+        settle(host)
+        host.setNeedsDisplay(host.bounds)
+        shown.display()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        let scroll = try find(FileTextScrollView.self, in: host).unwrap("no viewer")
+        let manager = try scroll.textView.layoutManager.unwrap("no layout manager")
+        let glyph = manager.boundingRect(forGlyphRange: NSRange(location: 0, length: 1), in: try scroll.textView.textContainer.unwrap("no container"))
+        let origin = scroll.textView.textContainerOrigin
+        let first = scroll.textView.convert(NSPoint(x: glyph.minX + origin.x, y: glyph.minY + origin.y), to: scroll)
+        try check(first.x >= scroll.ruler.frame.maxX - 0.5,
+                  "column 1 is under the gutter (character at \(first.x), gutter ends at \(scroll.ruler.frame.maxX), wraps \(wraps))")
+    }
+    print("PASS the viewer displays with wrapping on and off, and column 1 is clear of the gutter")
+}
+
 @main struct FileViewerFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -472,6 +505,7 @@ private extension Optional {
             try statusFromChanges()
             try hostedViewer()
             try drawsInsideItself()
+            try displaysAndShowsColumnOne()
             try filesModel()
             try await scheduling()
         } catch {

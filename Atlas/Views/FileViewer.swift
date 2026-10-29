@@ -361,7 +361,9 @@ final class FileTextScrollView: NSScrollView {
         if wraps {
             hasHorizontalScroller = false
             textView.isHorizontallyResizable = false
-            textView.autoresizingMask = [.width]
+            // Not autoresized: a width-tracking text view re-wrapped on every clip
+            // resize and the first display never finished. layout() sets the width.
+            textView.autoresizingMask = []
             container.widthTracksTextView = true
             textView.setFrameSize(NSSize(width: textWidth, height: textView.frame.height))
             container.containerSize = NSSize(width: max(1, textWidth - 2 * textView.textContainerInset.width),
@@ -389,7 +391,10 @@ final class FileTextScrollView: NSScrollView {
                 manager.ensureLayout(forBoundingRect: NSRect(origin: desiredPosition, size: contentSize), in: container)
             }
             textView.sizeToFit()
-            contentView.scroll(to: desiredPosition)
+            // Positions are kept from the text's start; the clip view's start is left of
+            // and above it by the gutter's inset, so restoring .zero shows column 1.
+            let insets = contentView.contentInsets
+            contentView.scroll(to: NSPoint(x: desiredPosition.x - insets.left, y: desiredPosition.y - insets.top))
             pendingRestore = false
         }
         reflectScrolledClipView(contentView)
@@ -404,7 +409,9 @@ final class FileTextScrollView: NSScrollView {
 
     func savePosition() {
         guard !restoring, !pendingRestore else { return }
-        desiredPosition = contentView.bounds.origin
+        let insets = contentView.contentInsets
+        let origin = contentView.bounds.origin
+        desiredPosition = CGPoint(x: origin.x + insets.left, y: origin.y + insets.top)
         onScroll?(desiredPosition)
     }
 }
