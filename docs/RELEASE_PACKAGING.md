@@ -124,9 +124,12 @@ quit, which asks Keep Noon Running / Stop Tasks and Quit while tasks run.
 
 ### Signing key (once, by the user)
 
-Until the key exists, `SUPublicEDKey` is `NOON_SPARKLE_PUBLIC_KEY_PLACEHOLDER`:
-the updater never starts (Check for Updates… is disabled, nothing is
-fetched), and `scripts/make-appcast.sh` refuses. Sparkle's tools are in any
+The user created it on October 28, 2026; its public key,
+`M2pV0HiympRsKCQpFaDJPtuqA6XUmdopNti4DU+U04w=`, is `SUPublicEDKey` in
+`Atlas/Info.plist`. Without a real key (the old placeholder,
+`NOON_SPARKLE_PUBLIC_KEY_PLACEHOLDER`) the updater never starts (Check for
+Updates… is disabled, nothing is fetched), a Developer ID build fails, and
+`scripts/make-appcast.sh` refuses. Sparkle's tools are in any
 Noon build's derived data, at
 `<derived data>/SourcePackages/artifacts/sparkle/Sparkle/bin`; find them with
 `find build ~/Library/Developer/Xcode/DerivedData -path '*/artifacts/sparkle/Sparkle/bin/generate_keys'`.
