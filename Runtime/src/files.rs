@@ -299,7 +299,15 @@ fn statuses(root: &Root) -> Option<BTreeMap<Vec<u8>, String>> {
 }
 
 /// `files.list`: the entries one level under `dir_id` ("" for the root).
-pub fn list(root: Root, dir_id: &str, limit: usize, include_ignored: bool) -> Result<Value> {
+/// With `with_status` false the task's review isn't run, so no entry carries
+/// `status` (the app takes the letters from the Changes it already polls).
+pub fn list(
+    root: Root,
+    dir_id: &str,
+    limit: usize,
+    include_ignored: bool,
+    with_status: bool,
+) -> Result<Value> {
     if limit == 0 || limit > LIST_LIMIT {
         bail!("limit must be between 1 and {LIST_LIMIT}");
     }
@@ -431,7 +439,7 @@ pub fn list(root: Root, dir_id: &str, limit: usize, include_ignored: bool) -> Re
         entries.truncate(fits);
         truncated = true;
     }
-    if !entries.is_empty() {
+    if with_status && !entries.is_empty() {
         if let Some(statuses) = statuses(&root) {
             let changed_folders: BTreeSet<&[u8]> = statuses
                 .keys()

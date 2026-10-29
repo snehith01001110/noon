@@ -147,6 +147,38 @@ class FilesTests(unittest.TestCase):
         self.assertEqual(self.read(self.project_root(), 'README.md')['content'], 'fixture\n')
         self.client.call('files.list', dict(root={'session': 'missing'}, dir=''), error=True)
 
+    def test_listing_without_status_skips_the_review(self):
+        session, _ = self.launch('sleep 120')
+        running = self.wait_state(session['id'], {'running'})
+        workspace = Path(running['workspace'])
+        root = {'session': session['id']}
+        (workspace / 'README.md').write_text('changed\n')
+        (workspace / 'sub').mkdir()
+        (workspace / 'sub/c.txt').write_text('c\n')
+        # Untracked files elsewhere: the review reads them all, a listing of `sub` doesn't.
+        bulk = workspace / 'bulk'
+        bulk.mkdir()
+        for index in range(3000):
+            (bulk / f'{index}.txt').write_text(f'{index}\n')
+        plain = self.listing(root, status=False)
+        self.assertEqual({e['name'] for e in plain['entries']}, {'bulk', 'sub', 'README.md'})
+        self.assertFalse([e for e in plain['entries'] if 'status' in e], 'status: false still carried statuses')
+        self.assertFalse([e for e in self.listing(root, 'sub', status=False)['entries'] if 'status' in e])
+        # The default (older apps) still carries them.
+        self.assertEqual({e['name']: e.get('status') for e in self.listing(root)['entries']}['README.md'], ' M')
+
+        def timed(**options):
+            times = []
+            for _ in range(3):
+                start = time.monotonic()
+                self.listing(root, 'sub', **options)
+                times.append(time.monotonic() - start)
+            return sorted(times)[1]
+        without, with_status = timed(status=False), timed()
+        self.assertLess(without, 2.0)
+        self.assertLess(without, with_status, f'skipping the review was not faster ({without:.3f} s vs {with_status:.3f} s)')
+        self.listing(root, status='no', error=True)
+
     def test_read_reports_text_binary_lossy_images_and_truncation(self):
         root = self.project_root()
         (self.repo / 'lines.txt').write_text('one\ntwo\nthree')

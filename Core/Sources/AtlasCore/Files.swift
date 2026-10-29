@@ -133,9 +133,45 @@ public enum LineHighlight: String, Sendable, Equatable {
     case added, modified
 }
 
+/// The `git status --short` letters of a task's changed files, and "M" on every
+/// folder above one, by Files ID: what the Files tab shows beside its rows. Built
+/// once per Changes result (the one the app polls for the selected task), so
+/// listing folders never runs a review of its own.
+public struct FileStatuses: Equatable, Sendable {
+    public private(set) var byID: [String: String] = [:]
+    public static let empty = FileStatuses()
+    public init() { }
+
+    /// Like the runtime's statuses: a file only committed on the task's branch has no
+    /// letters, and a tracked change wins over an untracked file at the same path.
+    public init(changes: WorkspaceChanges?) {
+        guard let changes else { return }
+        var files: [String: String] = [:]
+        var folders: Set<String> = []
+        for file in changes.files {
+            let letters = file.shortStatus
+            guard !letters.trimmingCharacters(in: .whitespaces).isEmpty else { continue }
+            let untracked = file.id.hasPrefix("untracked:")
+            let encoded = untracked ? String(file.id.dropFirst("untracked:".count)) : file.id
+            guard let raw = FilesNavigation.rawPath(fileID: encoded) else { continue }
+            let id = FilesNavigation.fileID(rawPath: raw)
+            if untracked { if files[id] == nil { files[id] = letters } } else { files[id] = letters }
+            for (index, byte) in raw.enumerated() where byte == UInt8(ascii: "/") && index > 0 {
+                folders.insert(FilesNavigation.fileID(rawPath: Array(raw[..<index])))
+            }
+        }
+        for folder in folders where files[folder] == nil { files[folder] = "M" }
+        byID = files
+    }
+
+    public func status(of entry: FileEntry) -> String? { byID[entry.id] ?? entry.status }
+}
+
 /// One visible row of the Files tab's tree.
 public struct FileTreeRow: Identifiable, Equatable, Sendable {
     public let entry: FileEntry
+    /// The entry's `git status --short` letters, from the task's Changes.
+    public var status: String? = nil
     public let depth: Int
     /// A folder whose children are shown below it.
     public let expanded: Bool
@@ -148,7 +184,8 @@ public enum FileTree {
     /// The rows to draw: the root listing ("") with each expanded, loaded folder's
     /// children under it. With a filter, every loaded entry whose name contains it
     /// (ignoring case), by path, flat.
-    public static func rows(listings: [String: FileListing], expanded: Set<String>, filter: String = "") -> [FileTreeRow] {
+    public static func rows(listings: [String: FileListing], expanded: Set<String>, filter: String = "",
+                            statuses: FileStatuses = .empty) -> [FileTreeRow] {
         let query = filter.trimmingCharacters(in: .whitespacesAndNewlines)
         if !query.isEmpty {
             var seen: Set<String> = []
@@ -159,14 +196,14 @@ public enum FileTree {
                 }
             }
             return matches.sorted { $0.path == $1.path ? $0.id < $1.id : $0.path < $1.path }
-                .map { FileTreeRow(entry: $0, depth: 0, expanded: false, showsPath: true) }
+                .map { FileTreeRow(entry: $0, status: statuses.status(of: $0), depth: 0, expanded: false, showsPath: true) }
         }
         var rows: [FileTreeRow] = []
         func append(_ dir: String, depth: Int) {
             guard depth < 64, let listing = listings[dir] else { return }
             for entry in listing.entries {
                 let open = entry.isDirectory && expanded.contains(entry.id)
-                rows.append(FileTreeRow(entry: entry, depth: depth, expanded: open, showsPath: false))
+                rows.append(FileTreeRow(entry: entry, status: statuses.status(of: entry), depth: depth, expanded: open, showsPath: false))
                 if open { append(entry.id, depth: depth + 1) }
             }
         }

@@ -67,10 +67,7 @@ struct RuntimeInspectionLoader: InspectionLoading {
         case .architecture:
             throw RuntimeFailure("Architecture reads are handled separately.")
         case .fileList(let id, let dirID, let includeIgnored):
-            method = "files.list"
-            var fields: [String: JSONValue] = ["root": .object(["session": .string(id)]), "dir": .string(dirID)]
-            if includeIgnored { fields["include_ignored"] = .bool(true) }
-            params = .object(fields)
+            method = "files.list"; params = Self.fileListParams(sessionID: id, dirID: dirID, includeIgnored: includeIgnored)
         case .file(let id, let fileID):
             method = "files.read"; params = .object(["root": .object(["session": .string(id)]), "id": .string(fileID)])
         case .files(let page):
@@ -90,6 +87,16 @@ struct RuntimeInspectionLoader: InspectionLoading {
             effective = .object(fields)
         }
         return try await client.request(method, params: effective, timeout: 25)
+    }
+
+    /// A folder of a task's workspace, without the runtime's review (`status: false`):
+    /// the letters come from the Changes the app already polls, so polling more
+    /// folders never runs more reviews.
+    static func fileListParams(sessionID: String, dirID: String, includeIgnored: Bool) -> JSONValue {
+        var fields: [String: JSONValue] = ["root": .object(["session": .string(sessionID)]), "dir": .string(dirID),
+                                           "status": .bool(false)]
+        if includeIgnored { fields["include_ignored"] = .bool(true) }
+        return .object(fields)
     }
 
     /// Reads the headers and, when the preferred publication changed, fetches and

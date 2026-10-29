@@ -143,9 +143,33 @@ final class FileTextView: NSTextView {
         }
     }
 
+    /// How many lines' bands the last draw looked up (fixtures).
+    private(set) var highlightLookups = 0
+
+    /// The 1-based lines with glyphs in `rect` (this view's coordinates); laying out
+    /// only that part of the text.
+    func lines(in rect: NSRect) -> ClosedRange<Int>? {
+        guard let manager = layoutManager, let container = textContainer else { return nil }
+        let origin = textContainerOrigin
+        let band = NSRect(x: 0, y: rect.minY - origin.y, width: max(1, bounds.width), height: rect.height)
+        let glyphs = manager.glyphRange(forBoundingRect: band, in: container)
+        guard glyphs.length > 0 else { return string.isEmpty ? 1...1 : nil }
+        let first = lineNumber(atCharacter: manager.characterIndexForGlyph(at: glyphs.location))
+        let last = lineNumber(atCharacter: manager.characterIndexForGlyph(at: NSMaxRange(glyphs) - 1))
+        return first...max(first, last)
+    }
+
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        for (line, highlight) in highlightedLines {
+        highlightLookups = 0
+        // Only the lines being drawn: looking up a band lays its text out, and a
+        // file can have tens of thousands of highlighted lines.
+        guard !highlightedLines.isEmpty, let visible = lines(in: rect) else { return }
+        let candidates: [(Int, LineHighlight)] = visible.count <= highlightedLines.count
+            ? visible.compactMap { line in highlightedLines[line].map { (line, $0) } }
+            : highlightedLines.filter { visible.contains($0.key) }.map { ($0.key, $0.value) }
+        for (line, highlight) in candidates {
+            highlightLookups += 1
             guard let band = highlightRect(line: line), band.intersects(rect) else { continue }
             Self.color(highlight).withAlphaComponent(0.16).setFill()
             band.fill()

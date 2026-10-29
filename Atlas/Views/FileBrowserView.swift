@@ -20,7 +20,11 @@ struct FileBrowserView: View {
     private var session: SessionRecord? { store.liveSessions.first { $0.id == sessionID } }
     private var expanded: Set<String> { store.workspace.state.expandedDirsBySessionID[sessionID] ?? [] }
     private var selectedID: String? { store.workspace.state.selectedPathBySessionID[sessionID] }
-    private var rows: [FileTreeRow] { FileTree.rows(listings: snapshot.loadedListings, expanded: expanded, filter: filter) }
+    /// Status letters from the task's Changes (polled every 3 s for the selected task).
+    private var statuses: FileStatuses { store.sessionReviews.snapshot(sessionID: sessionID).fileStatuses }
+    private var rows: [FileTreeRow] {
+        FileTree.rows(listings: snapshot.loadedListings, expanded: expanded, filter: filter, statuses: statuses)
+    }
     private var content: FileContent? {
         guard let content = snapshot.content, content.id == selectedID, snapshot.requestedFileID == selectedID else { return nil }
         return content
@@ -102,7 +106,7 @@ struct FileBrowserView: View {
                 Text(row.showsPath ? entry.path : entry.name).font(.system(size: 11, design: .monospaced))
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                if let status = entry.status {
+                if let status = row.status {
                     Text(status).font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .foregroundStyle(AtlasTheme.statusColor(status))
                 }
@@ -133,7 +137,7 @@ struct FileBrowserView: View {
     private func accessibilityLabel(_ row: FileTreeRow) -> String {
         var parts = [row.showsPath ? row.entry.path : row.entry.name]
         if row.entry.isDirectory { parts.append(row.expanded ? "folder, expanded" : "folder") }
-        if let status = row.entry.status { parts.append("status \(status)") }
+        if let status = row.status { parts.append("status \(status)") }
         if row.entry.ignored { parts.append("ignored") }
         return parts.joined(separator: ", ")
     }
@@ -294,7 +298,7 @@ struct FileBrowserView: View {
                 .toggleStyle(.button).controlSize(.small).help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
                 .disabled(content?.kind != .text)
             Spacer(minLength: 0)
-            if changesFileID != nil || (selectedEntry?.status != nil && selectedEntry?.isDirectory == false) {
+            if changesFileID != nil {
                 Button("Show Changes") {
                     if let changesFileID { store.workspace.setSelectedFile(changesFileID, sessionID: sessionID) }
                     store.workspace.setDetailTab(.changes, sessionID: sessionID)

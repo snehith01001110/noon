@@ -141,6 +141,42 @@ private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
     print("PASS highlighted lines tint their whole band (wrapped fragments too) and no other line")
 }
 
+/// Drawing looks up only the lines it draws: 30,000 highlighted lines in a 32,000-line
+/// file draw at the end of the document at once (all of them were laid out before).
+@MainActor private func manyHighlights() throws {
+    for wraps in [false, true] {
+        let scroll = FileTextScrollView()
+        let host = window(scroll, width: 600, height: 600)
+        defer { host.close() }
+        let text = (1...32_000).map { "line \($0) " + String(repeating: "x", count: $0 % 7 == 0 ? 140 : 50) }.joined(separator: "\n")
+        var lines: [Int: LineHighlight] = [:]
+        for line in 1...30_000 { lines[line] = line.isMultiple(of: 2) ? .added : .modified }
+        scroll.configure(text: text, fontSize: 12, wraps: wraps, highlightedLines: lines, position: .zero, onScroll: { _ in })
+        scroll.layoutSubtreeIfNeeded()
+        let view = scroll.textView
+        view.scrollRangeToVisible(NSRange(location: view.lineStarts[29_990], length: 0))
+        scroll.layoutSubtreeIfNeeded()
+        let visible = view.visibleRect
+        let rep = try view.bitmapImageRepForCachingDisplay(in: visible).unwrap("no bitmap")
+        let start = ContinuousClock.now
+        view.cacheDisplay(in: visible, to: rep)
+        let elapsed = ContinuousClock.now - start
+        let shown = try view.lines(in: visible).unwrap("no visible lines")
+        try check(shown.contains(29_991) && shown.count < 120, "visible lines \(shown) (wraps \(wraps))")
+        try check(view.highlightLookups > 0 && view.highlightLookups <= shown.count,
+                  "drawing looked up \(view.highlightLookups) bands for \(shown.count) visible lines (wraps \(wraps))")
+        try check(elapsed < .seconds(2), "drawing 30,000 highlighted lines took \(elapsed) (wraps \(wraps))")
+        // The band drawn there is the visible line's tint.
+        let band = try view.highlightRect(line: shown.lowerBound + 1).unwrap("no band")
+        let scale = CGFloat(rep.pixelsWide) / visible.width
+        let pixel = rep.colorAt(x: Int((visible.width - 4) * scale), y: Int((band.midY - visible.minY) * scale))!.usingColorSpace(.sRGB)!
+        let tint = (shown.lowerBound + 1).isMultiple(of: 2)
+        try check(tint ? pixel.greenComponent > pixel.redComponent : pixel.redComponent > pixel.blueComponent,
+                  "the visible highlighted line isn't tinted: \(pixel)")
+    }
+    print("PASS 30,000 highlighted lines draw at the end of a 32,000-line file looking up only visible lines, wrapped or not")
+}
+
 /// The SwiftUI viewer: an image builds an NSImageView; ⌘F opens the find bar only while
 /// the text has focus.
 @MainActor private func hostedViewer() throws {
@@ -271,6 +307,32 @@ private func session(_ id: String) throws -> SessionRecord {
     }
 }
 
+/// Folder listings never ask the runtime for its review; the rows' letters come from
+/// the task's Changes, already polled every 3 s.
+@MainActor private func statusFromChanges() throws {
+    let params = RuntimeInspectionLoader.fileListParams(sessionID: "s", dirID: id("src"), includeIgnored: true)
+    try check(params["status"] == .bool(false) && params["include_ignored"] == .bool(true) && params["dir"] == .string(id("src"))
+              && params["root"]["session"] == .string("s"), "files.list params: \(params)")
+    try check(RuntimeInspectionLoader.fileListParams(sessionID: "s", dirID: "", includeIgnored: false)["include_ignored"] == .null,
+              "include_ignored sent when off")
+    let reviews = SessionReviewModel()
+    let changes = try JSONValue.object([
+        "session_id": .string("s"), "base_commit": .string("b"), "head_commit": .string("h"), "observed_at": .number(1),
+        "files": .array([
+            .object(["id": .string(id("src/a.txt")), "path": .string("src/a.txt"), "status": .string("M"), "binary": .bool(false),
+                     "worktree_status": .string("M")]),
+            .object(["id": .string("untracked:" + id("new.txt")), "path": .string("new.txt"), "status": .string("?"), "binary": .bool(false)]),
+        ]),
+    ]).decode(WorkspaceChanges.self)
+    try reviews.publishChanges(changes, sessionID: "s")
+    let entry = { (path: String, dir: Bool) in FileEntry(id: id(path), name: path, path: path, kind: dir ? .dir : .file) }
+    let listings = ["": FileListing(rootPath: "/ws", dir: "", entries: [entry("src", true), entry("new.txt", false), entry("same.txt", false)]),
+                    id("src"): FileListing(rootPath: "/ws", dir: id("src"), entries: [entry("src/a.txt", false)])]
+    let rows = FileTree.rows(listings: listings, expanded: [id("src")], statuses: reviews.snapshot(sessionID: "s").fileStatuses)
+    try check(rows.map(\.status) == ["M", " M", "??", nil], "rows' letters: \(rows.map(\.status))")
+    print("PASS Files rows take their status letters from the task's Changes; listings ask for status: false")
+}
+
 /// Files reads run only while a task's Files tab is shown, at their intervals.
 @MainActor private func scheduling() async throws {
     let isFiles: (InspectionKey) -> Bool = {
@@ -358,6 +420,8 @@ private extension Optional {
         do {
             try gutter()
             try highlights()
+            try manyHighlights()
+            try statusFromChanges()
             try hostedViewer()
             try filesModel()
             try await scheduling()

@@ -1587,6 +1587,12 @@ impl Server {
             limit: Option<usize>,
             #[serde(default)]
             include_ignored: bool,
+            /// Off: skip the review that supplies `status` (FV2's app).
+            #[serde(default = "status_default")]
+            status: bool,
+        }
+        fn status_default() -> bool {
+            true
         }
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -1631,7 +1637,7 @@ impl Server {
             let limit = p.limit.unwrap_or(crate::files::LIST_LIMIT);
             let root = resolve(self, p.root)?;
             self.queue_inspection(id, move || {
-                crate::files::list(root, &p.dir, limit, p.include_ignored)
+                crate::files::list(root, &p.dir, limit, p.include_ignored, p.status)
             })
         } else {
             let p: FilesRead = serde_json::from_value(request.params.clone())?;

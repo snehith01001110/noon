@@ -14,8 +14,13 @@ struct ReviewFileKey: Hashable {
 
 struct SessionReviewSnapshot {
     var changes: WorkspaceChanges? {
-        didSet { changedPaths = changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? [] }
+        didSet {
+            changedPaths = changes?.files.compactMap { ArchitectureOverlaySession.path(fileID: $0.id) } ?? []
+            fileStatuses = FileStatuses(changes: changes)
+        }
     }
+    /// The Files tab's status letters, from this Changes result (FV2).
+    private(set) var fileStatuses = FileStatuses.empty
     /// The changed files' raw paths, decoded once per new Changes result: the map
     /// reads them on every redraw (PF4).
     private(set) var changedPaths: [[UInt8]] = []

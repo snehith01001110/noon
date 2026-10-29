@@ -187,3 +187,41 @@ private func entry(_ path: String, dir: Bool = false) -> FileEntry {
         try await client.shutdown()
     }
 }
+
+@Test func statusLettersComeFromTheTasksChanges() throws {
+    func file(_ fileID: String, _ status: String, index: String? = nil, worktree: String? = nil, head: String? = nil) -> JSONValue {
+        var fields: [String: JSONValue] = ["id": .string(fileID), "path": .string("x"), "status": .string(status), "binary": .bool(false)]
+        if let index { fields["index_status"] = .string(index) }
+        if let worktree { fields["worktree_status"] = .string(worktree) }
+        if let head { fields["head_status"] = .string(head) }
+        return .object(fields)
+    }
+    let changes = try JSONValue.object([
+        "session_id": .string("s"), "base_commit": .string("b"), "head_commit": .string("h"), "observed_at": .number(1),
+        "files": .array([
+            file(id("README.md"), "M", worktree: "M"),
+            file(id("src/app/new.swift"), "A", index: "A"),
+            file("untracked:" + id("notes.txt"), "?"),
+            file(id("committed.txt"), "M", head: "M"),
+            // A staged deletion and an untracked file at one path: the tracked change wins.
+            file("untracked:" + id("swap.txt"), "?"), file(id("swap.txt"), "D", index: "D"),
+            file(id("conflict.txt"), "U"),
+        ]),
+    ]).decode(WorkspaceChanges.self)
+    let statuses = FileStatuses(changes: changes)
+    #expect(statuses.byID[id("README.md")] == " M")
+    #expect(statuses.byID[id("src/app/new.swift")] == "A ")
+    #expect(statuses.byID[id("notes.txt")] == "??")
+    #expect(statuses.byID[id("committed.txt")] == nil, "only committed on the branch: no letters")
+    #expect(statuses.byID[id("swap.txt")] == "D ")
+    #expect(statuses.byID[id("conflict.txt")] == "UU")
+    #expect(statuses.byID[id("src")] == "M" && statuses.byID[id("src/app")] == "M", "folders above a change are marked")
+    #expect(FileStatuses(changes: nil) == .empty)
+    let listings = [
+        "": listing("", [entry("src", dir: true), entry("README.md"), entry("committed.txt")]),
+        id("src"): listing(id("src"), [entry("src/app", dir: true)]),
+    ]
+    let rows = FileTree.rows(listings: listings, expanded: [id("src")], statuses: statuses)
+    #expect(rows.map(\.status) == ["M", "M", " M", nil])
+    #expect(FileTree.rows(listings: listings, expanded: [], filter: "readme", statuses: statuses).first?.status == " M")
+}
