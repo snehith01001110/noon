@@ -196,13 +196,10 @@ to pre-SM12) opens intact, embedded checks pass; notarized (Accepted),
 stapled, Gatekeeper "Notarized Developer ID" on the extracted copy. Final
 `build/RC9/final/Noon.zip`, SHA-256
 `ae1be8e8bedc7dc2825b9d96c6d679debdd1f7812aec8f4138f400a9a3fee79b`.
-Publishing state: the private repository `snehith01001110/noon-releases`
-(renamed from atlas-releases) holds the draft release `v0.1.0` "Noon 0.1.0"
-with that ZIP (downloaded back, identical). thenoonlight.com is Noon's page
-(live; `/atlas` redirects there; the site's other projects were taken down
+RC10 replaced it before publication (Next). thenoonlight.com is Noon's
+page (`/atlas` redirects there; the site's other projects were taken down
 at the user's request, tag `archive/before-noon` keeps them; the user's
-uncommitted `universe/` work stays untracked on disk). Its Download button
-works once the release is public.
+uncommitted `universe/` work stays untracked on disk).
 
 **LF2, Workspace Cleanup with Git LFS (October 21; `9879ca8`):** a
 workspace in a Git LFS repository could never be freed (any filter
