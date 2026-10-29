@@ -514,8 +514,23 @@ worktree in `~/Developer`, one fresh review, then `main`:
   git; an LFS pointer's tints on its content; on an old runtime a project
   click shows "Files unavailable". Visual checks pending (checklist FV3
   items). Logs `build/FV3/`.
-- Next: **GP1** (runtime stage/discard/commit in a task), GP2 (commit UI),
-  GP3–GP4 (repository status; fetch/pull/push/switch), GP5 docs, then
+- **GP1 runtime commit: done** (`57faa7e`, `684a27c`). `session.git.stage`,
+  `.discard`, `.commit` (`workspace_commit_v1`; PROTOCOL "Committing in a
+  task (GP1)"): Git as the user (merge's environment plus the login
+  environment), each write on its own worker, one per task, refused while
+  the agent works, during merges/cleanup, with `index.lock`, unresolved
+  conflicts or a missing identity; discard never removes folders or link
+  targets and keeps a path whose on-disk name differs in case
+  (`case_conflict`); commit 300 s, hooks stopped INT → TERM → KILL; a
+  commit made despite a hook timeout is reported as made. Rust 408 + 1,
+  fmt, clippy, `test_workspace_commit.py` 15 (in `verify.sh`), runtime
+  70, integration 43, files 9, cleanup commit 9 (exit 0); review: a
+  blocker (discard overwrote a file differing only in case) and two
+  majors (commit outcome misreported; SIGTERM could strand pre-commit's
+  stash) repaired, confirmed PASS. Minor follow-up: a file whose name is
+  stored decomposed (NFD) can't be staged or discarded (fails safe).
+  Logs `build/GP1/`.
+- Next: **GP2** (commit UI), GP3–GP4 (repository status; fetch/pull/push/switch), GP5 docs, then
   0.1.1.
 
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
