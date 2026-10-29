@@ -19,6 +19,7 @@ mod database;
 mod files;
 mod git_activity;
 mod git_ops;
+mod git_panel;
 mod go_index;
 mod graph;
 mod graph_cache;

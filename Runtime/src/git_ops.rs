@@ -32,7 +32,7 @@ pub const PATHS_LIMIT: usize = 2000;
 /// fit one with room for JSON escaping (as a task's instructions do).
 pub const MESSAGE_LIMIT: usize = crate::protocol::INSTRUCTIONS_LIMIT;
 /// The output tail a reply carries.
-const OUTPUT_LIMIT: usize = 64 * 1024;
+pub(crate) const OUTPUT_LIMIT: usize = 64 * 1024;
 /// How long a stage or discard may run (filters such as Git LFS's).
 const DEADLINE: Duration = Duration::from_secs(60);
 /// How long a commit may run: hook frameworks' first runs install their
@@ -44,11 +44,11 @@ const COMMIT_DEADLINE: Duration = crate::merge::DEADLINE;
 /// SIGTERM, then SIGKILL, each after its grace if anything of the group is
 /// still running.
 #[derive(Clone, Copy)]
-struct Stop {
-    interrupt: Duration,
-    terminate: Duration,
+pub(crate) struct Stop {
+    pub(crate) interrupt: Duration,
+    pub(crate) terminate: Duration,
 }
-const STOP: Stop = Stop {
+pub(crate) const STOP: Stop = Stop {
     interrupt: Duration::from_secs(5),
     terminate: Duration::from_secs(2),
 };
@@ -104,7 +104,7 @@ fn login_value(name: &str) -> Option<String> {
 
 /// A variable as the user's Git sees it: inherited `GIT_*` variables are
 /// removed, so those come from the login environment only.
-fn user_variable(name: &str) -> Option<String> {
+pub(crate) fn user_variable(name: &str) -> Option<String> {
     if REDIRECTING.contains(&name) {
         return None;
     }
@@ -300,13 +300,13 @@ pub fn run(job: Job) -> Result<Value> {
     }
 }
 
-fn index_lock(reader: &GitReader) -> Result<Option<PathBuf>> {
+pub(crate) fn index_lock(reader: &GitReader) -> Result<Option<PathBuf>> {
     let index = reader.text(&["rev-parse", "--path-format=absolute", "--git-path", "index"])?;
     let lock = PathBuf::from(format!("{index}.lock"));
     Ok(lock.symlink_metadata().is_ok().then_some(lock))
 }
 
-fn index_locked(lock: &Path) -> Value {
+pub(crate) fn index_locked(lock: &Path) -> Value {
     refused(
         "index_locked",
         format!(
@@ -943,15 +943,15 @@ fn commit(
     Ok(reply)
 }
 
-struct Ran {
-    status: Option<ExitStatus>,
-    timed_out: bool,
-    cancelled: bool,
-    output: String,
-    truncated: bool,
+pub(crate) struct Ran {
+    pub(crate) status: Option<ExitStatus>,
+    pub(crate) timed_out: bool,
+    pub(crate) cancelled: bool,
+    pub(crate) output: String,
+    pub(crate) truncated: bool,
 }
 impl Ran {
-    fn success(&self) -> bool {
+    pub(crate) fn success(&self) -> bool {
         !self.timed_out && !self.cancelled && self.status.is_some_and(|s| s.success())
     }
     /// The reply for a failed stage, or None when it succeeded.
@@ -985,26 +985,64 @@ impl Ran {
 
 /// The last `OUTPUT_LIMIT` bytes of combined output.
 #[derive(Default)]
-struct Tail {
+pub(crate) struct Tail {
     bytes: VecDeque<u8>,
     total: usize,
+}
+impl Tail {
+    /// The kept output as text, and whether earlier output was dropped.
+    pub(crate) fn text(&self) -> (String, bool) {
+        let bytes: Vec<u8> = self.bytes.iter().copied().collect();
+        (
+            String::from_utf8_lossy(&bytes).into_owned(),
+            self.total > OUTPUT_LIMIT,
+        )
+    }
+    /// Adds a line of Noon's own (a step's heading) to the output.
+    pub(crate) fn note(&mut self, line: &str) {
+        self.push(line.as_bytes());
+    }
+    fn push(&mut self, bytes: &[u8]) {
+        self.total += bytes.len();
+        self.bytes.extend(bytes);
+        let excess = self.bytes.len().saturating_sub(OUTPUT_LIMIT);
+        self.bytes.drain(..excess);
+    }
 }
 
 /// Runs `command` (in a process group of its own) with combined, bounded
 /// output. At the deadline, or when `cancel` is set, its group is stopped as
 /// `stop` says: SIGINT, then SIGTERM and SIGKILL only while anything of the
 /// group is still running, so a hook that cleans up on Ctrl-C can finish.
-fn execute(
+pub(crate) fn execute(
+    command: Command,
+    deadline: Duration,
+    cancel: &AtomicBool,
+    stop: Stop,
+) -> Result<Ran> {
+    execute_into(
+        command,
+        deadline,
+        cancel,
+        stop,
+        Arc::new(Mutex::new(Tail::default())),
+    )
+}
+
+/// `execute`, adding the output to `tail` as it arrives (GP3: a running
+/// repository operation's output is read while it runs). The reply's output is
+/// all of `tail`'s.
+pub(crate) fn execute_into(
     mut command: Command,
     deadline: Duration,
     cancel: &AtomicBool,
     stop: Stop,
+    tail: Arc<Mutex<Tail>>,
 ) -> Result<Ran> {
     let (mut reader, writer) = std::io::pipe()?;
     command.stdout(writer.try_clone()?).stderr(writer);
     let mut child = command.spawn().context("could not start /usr/bin/git")?;
     drop(command);
-    let tail = Arc::new(Mutex::new(Tail::default()));
     let sink = Arc::clone(&tail);
     let reading = std::thread::spawn(move || {
         let mut buffer = [0u8; 8192];
@@ -1012,11 +1050,9 @@ fn execute(
             if n == 0 {
                 break;
             }
-            let mut tail = sink.lock().unwrap_or_else(|e| e.into_inner());
-            tail.total += n;
-            tail.bytes.extend(&buffer[..n]);
-            let excess = tail.bytes.len().saturating_sub(OUTPUT_LIMIT);
-            tail.bytes.drain(..excess);
+            sink.lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(&buffer[..n]);
         }
     });
     let group = -(child.id() as i32);
@@ -1071,14 +1107,13 @@ fn execute(
     while !reading.is_finished() && Instant::now() < grace {
         std::thread::sleep(Duration::from_millis(10));
     }
-    let tail = tail.lock().unwrap_or_else(|e| e.into_inner());
-    let bytes: Vec<u8> = tail.bytes.iter().copied().collect();
+    let (output, truncated) = tail.lock().unwrap_or_else(|e| e.into_inner()).text();
     Ok(Ran {
         status,
         timed_out,
         cancelled,
-        output: String::from_utf8_lossy(&bytes).into_owned(),
-        truncated: tail.total > OUTPUT_LIMIT,
+        output,
+        truncated,
     })
 }
 

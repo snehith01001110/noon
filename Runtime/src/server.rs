@@ -56,6 +56,16 @@ enum Message {
     Architecture(crate::architecture::jobs::Completion),
     /// A task's Git write (GP1) finished: its session and reply.
     GitWrite(String, Response),
+    /// A project's repository operation (GP3): `operate`'s reply once its
+    /// checks are done (Some), or the operation ended (None).
+    Repository(String, Option<Response>),
+}
+/// A project's running or last repository operation (GP3).
+struct RepositoryOperation {
+    record: Arc<std::sync::Mutex<crate::git_panel::Record>>,
+    cancel: Arc<AtomicBool>,
+    /// Some while it runs.
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 /// A Git write running in a task's workspace (GP1).
 struct GitWrite {
@@ -125,6 +135,9 @@ struct Server {
     merging: bool,
     /// Stage, discard or commit in a task's workspace, one per task (GP1).
     git_writes: HashMap<String, GitWrite>,
+    /// Fetch, pull, push or switch in a project's checkout, one per project
+    /// at a time; the last one stays for `project.repository.operation` (GP3).
+    repository_operations: HashMap<String, RepositoryOperation>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
     architecture: crate::architecture::jobs::Jobs,
     /// Terminal output not yet stored, per session, with when it began
@@ -153,7 +166,9 @@ impl Server {
             | "session.input"
             | "session.resize"
             | "session.interrupt"
-            | "session.integration.status" => {}
+            | "session.integration.status"
+            | "project.repository.operation"
+            | "project.repository.cancel" => {}
             _ => self.flush_all_output()?,
         }
         if request.version != protocol::VERSION {
@@ -165,7 +180,7 @@ impl Server {
         protocol::nonempty(&request.id, "request id", 128)?;
         match request.method.as_str() {
             "hello" => Ok(
-                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","workspace_commit_v1",crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
+                json!({"protocol_version":1,"runtime_version":env!("CARGO_PKG_VERSION"),"capabilities":["isolated_workspaces","pty","resize","interrupt","durable_sessions","crash_recovery","workspace_review","project_map","project_graph","project_graph_generations","project_graph_configuration","project_graph_declared_roles_v1","project_graph_scope_coverage_v1","activity_stream_v1","claude_activity_v1","git_activity_v1","integration_preflight_v1","integration_merge_v1","workspace_inspection_v1","workspace_reconciliation_v1","workspace_legacy_adoption_v1","workspace_incomplete_annotation_v1","workspace_cleanup_preview_v1","workspace_cleanup_v1","workspace_cleanup_v2","workspace_cleanup_finish_v1","session_delete_v1","atlas_erase_v1","architecture_map_v1","architecture_settings_v1","tools_check_v1","session_resume_v1","files_v1","workspace_commit_v1",crate::git_panel::PANEL_CAPABILITY,crate::git_panel::OPERATIONS_CAPABILITY,crate::task_context::CAPABILITY],"max_sessions":MAX_RUNNING}),
             ),
             "snapshot" => self.db.snapshot(),
             "activity.read" => {
@@ -319,6 +334,9 @@ impl Server {
             }
             "project.remove" => {
                 let id = field(&request.params, "id")?;
+                if self.repository_operating(id, false) {
+                    bail!("A fetch, pull, push or switch is running in this project; remove it after it finishes");
+                }
                 for pending in self.reconciling.values() {
                     if self.db.session(pending)?.project_id == id {
                         bail!(
@@ -561,6 +579,10 @@ impl Server {
                     || self.merging
                     || !self.reconciling.is_empty()
                     || !self.git_writes.is_empty()
+                    || self
+                        .repository_operations
+                        .values()
+                        .any(|o| o.thread.is_some())
                 {
                     bail!("Stop running tasks and wait for workspace operations before removing Noon's data");
                 }
@@ -663,6 +685,29 @@ impl Server {
                 let p: Status = serde_json::from_value(request.params.clone())?;
                 crate::merge::row(&self.db.0, &p.request_id)?.context("unknown merge request")
             }
+            "project.repository.operation" | "project.repository.cancel" => {
+                #[derive(Deserialize)]
+                #[serde(deny_unknown_fields)]
+                struct Project {
+                    id: String,
+                }
+                let p: Project = serde_json::from_value(request.params.clone())?;
+                self.known_project(&p.id)?;
+                let operation = self.repository_operations.get(&p.id);
+                if request.method == "project.repository.cancel" {
+                    let running = operation.filter(|o| o.thread.is_some());
+                    if let Some(operation) = running {
+                        operation.cancel.store(true, Ordering::SeqCst);
+                    }
+                    return Ok(json!({"cancelled":running.is_some()}));
+                }
+                Ok(operation.map_or(Value::Null, |o| {
+                    o.record
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .to_json(false)
+                }))
+            }
             "legacy.import" => self.import_legacy(&request.params),
             _ => bail!("unknown method: {}", request.method),
         }
@@ -685,6 +730,9 @@ impl Server {
         }
         if self.git_writing(&request.id) {
             bail!("A Git change is running in this task's workspace; merge after it finishes");
+        }
+        if self.repository_operating(&session.project_id, true) {
+            bail!("A pull, push or switch is running in this project; merge after it finishes");
         }
         if !self.reconciling.is_empty() {
             bail!("Workspace reconciliation is in progress; merge after it finishes");
@@ -819,6 +867,109 @@ impl Server {
     fn git_writing(&self, id: &str) -> bool {
         self.git_writes.contains_key(id)
     }
+    /// Whether a repository operation (GP3) runs in this project; with
+    /// `merge_conflicts`, only one that can't run beside a merge (any but fetch).
+    fn repository_operating(&self, project: &str, merge_conflicts: bool) -> bool {
+        self.repository_operations.get(project).is_some_and(|o| {
+            o.thread.is_some()
+                && (!merge_conflicts
+                    || o.record
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .kind
+                        .conflicts_with_merge())
+        })
+    }
+    /// GP3: `project.repository.operate`. Checks what the control loop knows
+    /// (another operation, merges, workspace cleanup) and refuses at once, or
+    /// starts the operation on a worker of its own, which replies once Git's
+    /// state is checked (`started` or `refused`) and runs on.
+    fn repository_operate(&mut self, request: &Request) -> Result<Option<Value>> {
+        if request.version != protocol::VERSION {
+            bail!("unsupported protocol version");
+        }
+        protocol::nonempty(&request.id, "request id", 128)?;
+        let (project, kind) = crate::git_panel::parse_operate(&request.params)?;
+        self.db.require_visible_project(&project)?;
+        let kind = match kind {
+            Ok(kind) => kind,
+            Err(refusal) => return Ok(Some(refusal)),
+        };
+        let refused =
+            |reason: &str, detail: &str| Ok(Some(crate::git_panel::refused(reason, detail)));
+        if self.repository_operating(&project, false) {
+            return refused(
+                "busy",
+                "Another fetch, pull, push or switch is running in this project; wait for it or cancel it",
+            );
+        }
+        if self.merging && kind.conflicts_with_merge() {
+            return refused(
+                "merging",
+                "A merge is in progress; try again when it finishes",
+            );
+        }
+        for pending in self.reconciling.values() {
+            if self.db.session(pending)?.project_id == project {
+                return refused(
+                    "workspace_operation",
+                    "A workspace cleanup or recovery is running in this project; try again when it finishes",
+                );
+            }
+        }
+        let (root, common): (String, String) = self.db.0.query_row(
+            "SELECT path,common_dir FROM projects WHERE id=?1",
+            [&project],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let record = Arc::new(std::sync::Mutex::new(crate::git_panel::Record::new(kind)));
+        let cancel = Arc::new(AtomicBool::new(false));
+        let job = crate::git_panel::Job {
+            root: PathBuf::from(root),
+            common: PathBuf::from(common),
+            record: Arc::clone(&record),
+            cancel: Arc::clone(&cancel),
+        };
+        let tx = self.tx.clone();
+        let reply_id = request.id.clone();
+        let project_id = project.clone();
+        let thread = std::thread::Builder::new()
+            .name("atlas-repository".into())
+            .spawn(move || {
+                let replied = std::cell::Cell::new(false);
+                let started = |result: Result<Value>| {
+                    replied.set(true);
+                    let _ = tx.send(Message::Repository(
+                        project_id.clone(),
+                        Some(Response::new(reply_id.clone(), result)),
+                    ));
+                };
+                let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    crate::git_panel::run(job, started)
+                }));
+                if outcome.is_err() && !replied.get() {
+                    let _ = tx.send(Message::Repository(
+                        project_id.clone(),
+                        Some(Response::new(
+                            reply_id.clone(),
+                            Err(anyhow::anyhow!(
+                                "The repository operation ended unexpectedly"
+                            )),
+                        )),
+                    ));
+                }
+                let _ = tx.send(Message::Repository(project_id, None));
+            })?;
+        self.repository_operations.insert(
+            project,
+            RepositoryOperation {
+                record,
+                cancel,
+                thread: Some(thread),
+            },
+        );
+        Ok(None)
+    }
     /// At shutdown: asks running Git writes to stop (SIGINT first, so Git
     /// removes its lock files and hook frameworks put set-aside changes back)
     /// and waits for them, at most 10 s. A worker still running after
@@ -827,15 +978,30 @@ impl Server {
         for write in self.git_writes.values() {
             write.cancel.store(true, Ordering::SeqCst);
         }
+        // Repository operations (GP3) are stopped the same way.
+        for operation in self.repository_operations.values() {
+            operation.cancel.store(true, Ordering::SeqCst);
+        }
         // A hook gets 5 s to clean up on SIGINT, then 2 s on SIGTERM.
         let deadline = Instant::now() + Duration::from_secs(10);
-        while self.git_writes.values().any(|w| !w.thread.is_finished()) && Instant::now() < deadline
-        {
+        let running = |server: &Self| {
+            server.git_writes.values().any(|w| !w.thread.is_finished())
+                || server
+                    .repository_operations
+                    .values()
+                    .any(|o| o.thread.as_ref().is_some_and(|t| !t.is_finished()))
+        };
+        while running(self) && Instant::now() < deadline {
             std::thread::sleep(Duration::from_millis(10));
         }
         for (_, write) in self.git_writes.drain() {
             if write.thread.is_finished() {
                 let _ = write.thread.join();
+            }
+        }
+        for operation in self.repository_operations.values_mut() {
+            if operation.thread.as_ref().is_some_and(|t| t.is_finished()) {
+                let _ = operation.thread.take().map(|t| t.join());
             }
         }
     }
@@ -1376,6 +1542,7 @@ impl Server {
             if self.merging
                 || self.git_writing(&id)
                 || self.reconciling.values().any(|pending| pending == &id)
+                || self.repository_operating(&session.project_id, false)
             {
                 bail!("Merge or workspace operation in progress; refresh after it finishes");
             }
@@ -1436,6 +1603,7 @@ impl Server {
                     .reconciling
                     .values()
                     .any(|pending| pending == &params.id)
+                || self.repository_operating(&session.project_id, false)
             {
                 bail!("Merge or workspace operation in progress; refresh after it finishes");
             }
@@ -1532,8 +1700,9 @@ impl Server {
             if self.merging
                 || self.git_writing(&params.id)
                 || self.reconciling.values().any(|id| *id == params.id)
+                || self.repository_operating(&session.project_id, false)
             {
-                bail!("A merge, recovery or reconciliation is already in progress; retry after it finishes");
+                bail!("A merge, recovery, reconciliation or repository operation is in progress; retry after it finishes");
             }
             let repository =
                 crate::repository_identity::load_record(&self.db.0, &session.project_id)?;
@@ -1677,6 +1846,40 @@ impl Server {
         }
         if request.method == "files.list" || request.method == "files.read" {
             return self.inspect_files(request);
+        }
+        if request.method == "project.repository.status" {
+            #[derive(Deserialize)]
+            #[serde(deny_unknown_fields)]
+            struct Status {
+                id: String,
+            }
+            let p: Status = serde_json::from_value(request.params.clone())?;
+            self.db.require_visible_project(&p.id)?;
+            let (root, common): (String, String) = self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [&p.id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            let sessions: std::collections::HashSet<String> = self
+                .db
+                .sessions()?
+                .into_iter()
+                .filter(|s| s.project_id == p.id)
+                .map(|s| s.id)
+                .collect();
+            let operation = self
+                .repository_operations
+                .get(&p.id)
+                .map_or(Value::Null, |o| {
+                    o.record
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .to_json(true)
+                });
+            let id = request.id.clone();
+            return self.queue_inspection(id, move || {
+                crate::git_panel::status(Path::new(&root), Path::new(&common), &sessions, operation)
+            });
         }
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -2378,6 +2581,7 @@ pub fn run() -> Result<()> {
         reconciling: HashMap::new(),
         merging: false,
         git_writes: HashMap::new(),
+        repository_operations: HashMap::new(),
         pending_output: HashMap::new(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
@@ -2439,9 +2643,18 @@ pub fn run() -> Result<()> {
                         | "project.graph.evidence"
                         | "files.list"
                         | "files.read"
+                        | "project.repository.status"
                 ) {
                     if let Err(error) = server.inspect(&request) {
                         responses.try_send(Response::new(request.id, Err(error)))?;
+                    }
+                } else if request.method == "project.repository.operate" {
+                    match server.repository_operate(&request) {
+                        Ok(None) => {}
+                        result => responses.try_send(Response::new(
+                            request.id,
+                            result.map(|reply| reply.unwrap_or_default()),
+                        ))?,
                     }
                 } else if request.method.starts_with("session.git.") {
                     match server.git_write(&request) {
@@ -2476,6 +2689,18 @@ pub fn run() -> Result<()> {
                 responses
                     .try_send(response)
                     .context("client is not consuming responses; shutting down")?;
+            }
+            Ok(Message::Repository(_, Some(response))) => {
+                responses
+                    .try_send(response)
+                    .context("client is not consuming responses; shutting down")?;
+            }
+            Ok(Message::Repository(project, None)) => {
+                if let Some(operation) = server.repository_operations.get_mut(&project) {
+                    if let Some(thread) = operation.thread.take() {
+                        let _ = thread.join();
+                    }
+                }
             }
             Ok(Message::Architecture(completion)) => server.architecture.complete(completion),
             Ok(Message::Inspection(key, response)) => {

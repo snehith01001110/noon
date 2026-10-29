@@ -21,6 +21,7 @@ python3 scripts/test_workspace_watch.py
 python3 scripts/test_integration.py
 python3 scripts/test_files.py
 python3 scripts/test_workspace_commit.py
+python3 scripts/test_repository.py
 python3 scripts/test_repository_identity.py
 python3 scripts/test_operation_lock.py
 python3 scripts/test_workspace_ownership.py

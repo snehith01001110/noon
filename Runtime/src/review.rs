@@ -616,9 +616,25 @@ impl GitReader {
         Ok(bytes)
     }
     pub fn status_bytes(&self, args: &[&str], limit: usize) -> Result<(bool, Vec<u8>, bool)> {
+        self.os_status_bytes(args, limit)
+    }
+    /// `status_bytes` with arguments that need not be UTF-8 (raw ref names).
+    pub fn os_status_bytes<S: AsRef<OsStr>>(
+        &self,
+        args: &[S],
+        limit: usize,
+    ) -> Result<(bool, Vec<u8>, bool)> {
         let (code, (bytes, truncated)) =
             self.execute(args, limit, true, self.preserve_config, None)?;
         Ok((code == 1, bytes, truncated))
+    }
+    /// `bytes` with arguments that need not be UTF-8 (raw ref names).
+    pub fn os_bytes<S: AsRef<OsStr>>(&self, args: &[S]) -> Result<Vec<u8>> {
+        let (bytes, truncated) = self.command(args, LIST_LIMIT, false)?;
+        if truncated {
+            bail!("Repository listing exceeds 4 MiB");
+        }
+        Ok(bytes)
     }
     fn command<S: AsRef<OsStr>>(
         &self,
