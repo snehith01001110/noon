@@ -91,8 +91,7 @@ Local `main` contains:
   agents.
 - **Cleanup:** full-trace cleanup (CL0–CL7), including Remove All Atlas Data.
 - **iso-code from the ISO repository (IS1–IS3, IS5):** Atlas pins ISO commit
-  `f93cdd1` (branch `owned-worktrees-0.2.0`, tag `v0.2.0`, pushed October 16
-  at the user's request) with default features off; the vendored copy is
+  `f93cdd1` (tag `v0.2.0`, on ISO's `main` since October 29) with default features off; the vendored copy is
   gone. ISO 296 tests; Atlas Rust 368 + 1 locked and offline; ten
   ISO-touching suites; Debug build; fresh review PASS (`build/IS2/`). About 13
   ISO error messages were reworded (for example "Owned worktree branch
@@ -655,11 +654,6 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 - **Back up Noon's update key** (created October 28) with
   `generate_keys --account dev.thenoonlight.atlas -x <file>`, kept
   offline; losing it means installed copies can't be updated.
-- **ISO repository:** fast-forward ISO's `main` to `owned-worktrees-0.2.0`
-  (7 commits, checked October 29) so the commit Atlas pins stays reachable
-  if the branch is ever deleted; the classifier blocks agents from pushing
-  it: `cd ~/Documents/ISO && git switch main && git merge --ff-only
-  owned-worktrees-0.2.0 && git push origin main`.
 - **Two tigermonkey workspaces hold real work** (`2d8221f5`: an unmerged
   commit; `2ea34982`: uncommitted edits). They stay until the user decides.
 - **Interrupted RG5 task:** Atlas workspace `ce8dcbb0` (`rg5-filter-note`)
