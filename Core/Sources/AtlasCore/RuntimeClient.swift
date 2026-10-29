@@ -27,6 +27,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var architectureSettingsAvailable = false
     private var taskContextAvailable = false
     private var toolsCheckAvailable = false
+    private var filesAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -49,7 +50,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private static let inspectionMethods: Set<String> = [
         "project.map", "project.graph", "project.graph.files", "project.graph.evidence",
         "session.changes", "session.diff", "session.integration.preflight",
-        "project.architecture.evidence",
+        "project.architecture.evidence", "files.list", "files.read",
     ]
     private var inspectionRequests: [String: InspectionRequest] = [:]
     // In-memory architecture reads (SM05): the same local-only timeout and duplicate
@@ -375,6 +376,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 graphVersion = version
                 taskContextAvailable = false
                 toolsCheckAvailable = false
+                filesAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -385,6 +387,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 fullCleanupAvailable = advertised.contains("workspace_cleanup_v2")
                 cleanupFinishAvailable = advertised.contains("workspace_cleanup_finish_v1")
                 taskDeletionAvailable = advertised.contains("session_delete_v1")
+                filesAvailable = advertised.contains("files_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -526,6 +529,12 @@ public final class RuntimeClient: @unchecked Sendable {
     public func supportsArchitectureSettings() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: architectureSettingsAvailable) }
+        }
+    }
+    /// `files.list` and `files.read` (FV1): the Files tab.
+    public func supportsFiles() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: filesAvailable) }
         }
     }
     public func supportsArchitectureMap() async -> Bool {

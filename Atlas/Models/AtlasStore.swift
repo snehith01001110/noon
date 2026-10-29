@@ -70,6 +70,8 @@ final class AtlasStore: ObservableObject {
     let workspace = WorkspaceModel()
     let terminalRegistry = TerminalRegistry()
     let sessionReviews = SessionReviewModel()
+    /// Each task's Files tab: listings and the open file (FV2).
+    let workspaceFiles = FilesModel()
     let workspaceRecovery = WorkspaceRecoveryModel()
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
@@ -112,10 +114,12 @@ final class AtlasStore: ObservableObject {
     private var architectureObservation: AnyCancellable?
     /// Projects mapped automatically this session because they had no map yet.
     private var autoMapped: Set<String> = []
-    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true)
+    lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true,
+                                                 files: workspaceFiles)
     private var workspaceObservation: AnyCancellable?
     private var inspectionObservation: AnyCancellable?
     private var reviewObservation: AnyCancellable?
+    private var filesObservation: AnyCancellable?
     private var recoveryObservation: AnyCancellable?
     private var paneObservation: AnyCancellable?
     private var activationObservation: AnyCancellable?
@@ -146,6 +150,13 @@ final class AtlasStore: ObservableObject {
     private static func storedFontSize() -> Double {
         let stored = UserDefaults.standard.double(forKey: "atlas.terminalFontSize.v1")
         return stored == 0 ? defaultFontSize : min(24, max(10, stored))
+    }
+    /// The Files tab's "Show Ignored Files", for every task; remembered.
+    func setShowsIgnoredFiles(_ shows: Bool) {
+        guard workspaceFiles.showsIgnored != shows else { return }
+        workspaceFiles.showsIgnored = shows
+        UserDefaults.standard.set(shows, forKey: "atlas.filesShowIgnored")
+        inspections.syncSelection()
     }
     func changeTextSize(by step: Double) { terminalFontSize = min(24, max(10, terminalFontSize + step)) }
     /// Map commands from the menu bar, carried out by the canvas.
@@ -202,6 +213,8 @@ final class AtlasStore: ObservableObject {
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")
+        filesObservation = workspaceFiles.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         recoveryObservation = workspaceRecovery.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         mapObservation = architectureMap.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         architectureObservation = inspections.$architecture.sink { [weak self] states in self?.architectureChanged(states) }
@@ -1064,6 +1077,7 @@ final class AtlasStore: ObservableObject {
         catch { runtimeError = error.localizedDescription }
         terminalRegistry.dispose()
         sessionReviews.reconcile(sessionIDs: [])
+        workspaceFiles.reconcile(sessionIDs: [])
     }
 
     /// The last step of Remove All Atlas Data (CL6), after the runtime removed

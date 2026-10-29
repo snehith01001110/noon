@@ -167,6 +167,27 @@ you recheck. Tick items off here, or tell an agent which ones passed.
 
 ## Changes and merging
 
+- [ ] **Files tab (FV2):** with a task selected, ⌘3 (or Files beside
+  Changes, or Browse Files in the task's ⋯ menu) shows its workspace.
+  - Folders open on click and with → / ←; ↑ / ↓ move between rows and open
+    files; changed files show their `git status` letters in the Changes
+    colors; "Show Ignored Files" (⋯ under the list) lists ignored files
+    dimmed; the filter field narrows the loaded names.
+  - A text file shows line numbers that stay on their lines with Wrap on and
+    off (Wrap is remembered after a relaunch); text selects and copies; ⌘F
+    with the file focused opens the find bar above it, and ⌘F elsewhere still
+    opens Find in Workspace…; the text size follows ⌘= / ⌘−.
+  - While an agent edits the open file, it updates within about 3 seconds
+    and keeps its scroll position; a new file appears in the list within
+    about 5 seconds.
+  - A PNG shows scaled down to fit (never enlarged); a binary file says
+    "Binary file · <size>" with Open in…; a file over 2 MiB says only its
+    first 2 MiB are shown; a link says where it points.
+  - Open in ▸ lists your installed editors (VS Code, Cursor, Zed, Xcode,
+    Sublime Text, BBEdit, Nova, TextEdit) and Default App; the button opens
+    the last one chosen. Reveal in Finder, Copy Path and, for a changed file,
+    Show Changes (opens its diff) work.
+  - A narrow inspector puts the list above the file.
 - [ ] **Git LFS files (LF1):** in a disposable repository with Git LFS
   installed and a few LFS files, start a task and `touch` an LFS file in its
   workspace (or run `git lfs pull` there): Changes doesn't list it. Edit one

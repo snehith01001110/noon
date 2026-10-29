@@ -125,13 +125,7 @@ struct SessionChangesContent: View {
         .accessibilityAddTraits(file?.id == item.id ? .isSelected : [])
     }
 
-    private func statusColor(_ code: String) -> Color {
-        if code.contains("U") { return AtlasTheme.amber }
-        if code.contains("?") { return AtlasTheme.muted }
-        if code.contains("A") { return AtlasTheme.success }
-        if code.contains("D") { return .red }
-        return AtlasTheme.text
-    }
+    private func statusColor(_ code: String) -> Color { AtlasTheme.statusColor(code) }
 
     private var preview: some View {
         VStack(alignment: .leading, spacing: 10) {

@@ -15,6 +15,14 @@ enum AtlasTheme {
     static let accent = blue
     static let purple = Color(red: 0.68, green: 0.58, blue: 0.91)
     static let danger = Color(red: 0.96, green: 0.47, blue: 0.51)
+    /// A `git status --short` code's color, in Changes and Files.
+    static func statusColor(_ code: String) -> Color {
+        if code.contains("U") { return amber }
+        if code.contains("?") { return muted }
+        if code.contains("A") { return success }
+        if code.contains("D") { return .red }
+        return text
+    }
 
     /// Agent colors, from the Noonlight theme's terminal palette: yellow, blue, green,
     /// purple, orange, aqua. Its red is left to errors. An agent's color only marks it

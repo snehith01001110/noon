@@ -259,3 +259,34 @@ public enum WorkspaceCleanupText {
         }
     }
 }
+
+/// The Files tab's sentences (FV2).
+public enum FilesText {
+    public static let emptyFolder = "This folder is empty."
+    public static let tooLargeText = "This file is larger than 2 MiB; the first 2 MiB are shown."
+    public static let tooLargeImage = "This image is larger than 4 MiB, too large to show here."
+    public static let other = "Not a regular file"
+    public static let folder = "This is a folder."
+    public static let lossy = "Some bytes aren’t valid UTF-8 and are shown as �."
+    public static let notFound = "This file no longer exists. It may have been moved or deleted; refresh the list."
+    public static let folderNotFound = "This folder no longer exists. Refresh the list."
+    public static let noFile = "Choose a file to view it."
+    public static let unavailable = "This copy of Noon’s task service can’t browse files. Reinstall Noon from the download."
+
+    public static func size(_ bytes: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
+    }
+    public static func binary(size bytes: Int64?) -> String {
+        bytes.map { "Binary file · \(size($0))" } ?? "Binary file"
+    }
+    public static func symlink(target: String) -> String { "Link to \(target)" }
+    public static func truncatedListing(_ count: Int) -> String {
+        "Showing the first \(count) \(count == 1 ? "entry" : "entries")"
+    }
+    /// A `files.list`/`files.read` failure in plain words; other failures go through `AtlasIssue`.
+    public static func error(_ detail: String) -> String {
+        if detail.contains("File not found") { return notFound }
+        if detail.contains("Folder not found") { return folderNotFound }
+        return AtlasIssue(detail).message
+    }
+}

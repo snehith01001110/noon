@@ -85,6 +85,9 @@ struct AtlasWorkspaceActions {
     let hasSession: Bool
     let showTerminal: () -> Void
     let showChanges: () -> Void
+    /// The runtime lists workspace files (FV2's Files tab).
+    let filesAvailable: Bool
+    let showFiles: () -> Void
     let showAttention: () -> Void
     let toggleDetails: () -> Void
     let focusMap: () -> Void
@@ -148,6 +151,8 @@ struct AtlasWorkspaceCommands: Commands {
                 .keyboardShortcut("1", modifiers: .command).disabled(actions?.hasSession != true)
             Button("Task Changes") { actions?.showChanges() }
                 .keyboardShortcut("2", modifiers: .command).disabled(actions?.hasSession != true)
+            Button("Task Files") { actions?.showFiles() }
+                .keyboardShortcut("3", modifiers: .command).disabled(actions?.hasSession != true || actions?.filesAvailable != true)
             Button("Next Task") { actions?.selectAdjacentTask(1) }
                 .keyboardShortcut(.downArrow, modifiers: [.command, .option]).disabled(actions?.hasTasks != true)
             Button("Previous Task") { actions?.selectAdjacentTask(-1) }

@@ -26,6 +26,10 @@ enum InspectionKey: Hashable, Sendable {
     /// The project's architecture headers and job; the loader also fetches and
     /// validates a changed publication into `ArchitectureSnapshots`.
     case architecture(String)
+    /// One folder of a task's workspace (`files.list`, FV1); `dirID` "" is the root.
+    case fileList(sessionID: String, dirID: String, includeIgnored: Bool)
+    /// One file of a task's workspace (`files.read`, FV1).
+    case file(sessionID: String, fileID: String)
 }
 
 protocol InspectionLoading: Sendable {
@@ -62,6 +66,13 @@ struct RuntimeInspectionLoader: InspectionLoading {
             params = .object(fields)
         case .architecture:
             throw RuntimeFailure("Architecture reads are handled separately.")
+        case .fileList(let id, let dirID, let includeIgnored):
+            method = "files.list"
+            var fields: [String: JSONValue] = ["root": .object(["session": .string(id)]), "dir": .string(dirID)]
+            if includeIgnored { fields["include_ignored"] = .bool(true) }
+            params = .object(fields)
+        case .file(let id, let fileID):
+            method = "files.read"; params = .object(["root": .object(["session": .string(id)]), "id": .string(fileID)])
         case .files(let page):
             method = "project.graph.files"
             var fields: [String: JSONValue] = ["id": .string(page.projectID), "revision": .string(page.revision),
@@ -103,17 +114,23 @@ struct InspectionReply: Sendable {
     let cost: Int
     let changes: Result<WorkspaceChanges, any Error>?
     let diff: Result<FileDiff, any Error>?
+    var fileList: Result<FileListing, any Error>? = nil
+    var file: Result<FileContent, any Error>? = nil
 
     static func prepare(_ key: InspectionKey, _ json: JSONValue) async throws -> InspectionReply {
         try await Task.detached(priority: .userInitiated) {
             let cost = try JSONEncoder().encode(json).count * 3
             var changes: Result<WorkspaceChanges, any Error>?, diff: Result<FileDiff, any Error>?
+            var fileList: Result<FileListing, any Error>?, file: Result<FileContent, any Error>?
             switch key {
             case .changes: changes = Result { try json.decode(WorkspaceChanges.self) }
             case .diff: diff = Result { try json.decode(FileDiff.self) }
+            // A 2 MiB file decodes in milliseconds; never on the main actor.
+            case .fileList: fileList = Result { try json.decode(FileListing.self) }
+            case .file: file = Result { try json.decode(FileContent.self) }
             default: break
             }
-            return InspectionReply(json: json, cost: cost, changes: changes, diff: diff)
+            return InspectionReply(json: json, cost: cost, changes: changes, diff: diff, fileList: fileList, file: file)
         }.value
     }
 }

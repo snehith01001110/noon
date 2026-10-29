@@ -3,7 +3,8 @@ import Testing
 @testable import AtlasCore
 
 private let inspectionMethods = ["project.map", "project.graph", "project.graph.files", "project.graph.evidence",
-                                 "session.changes", "session.diff", "session.integration.preflight"]
+                                 "session.changes", "session.diff", "session.integration.preflight",
+                                 "files.list", "files.read"]
 
 private func withInspectionFixture(_ body: (RuntimeClient) async throws -> Void) async throws {
     let directory = atlasFixtureDirectory.appendingPathComponent(UUID().uuidString)
@@ -15,7 +16,8 @@ private func withInspectionFixture(_ body: (RuntimeClient) async throws -> Void)
     import json, os, sys
     held, count, released = [], 0, False
     methods = {'project.map', 'project.graph', 'project.graph.files', 'project.graph.evidence',
-               'session.changes', 'session.diff', 'session.integration.preflight'}
+               'session.changes', 'session.diff', 'session.integration.preflight',
+               'files.list', 'files.read'}
     def send(request):
         print(json.dumps({'version': 1, 'id': request['id'], 'result': {'pid': os.getpid(), 'inspection_count': count}}), flush=True)
     for line in sys.stdin:

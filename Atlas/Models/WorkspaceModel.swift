@@ -183,6 +183,31 @@ final class WorkspaceModel: ObservableObject {
         }
         onPresentationChange?()
     }
+    /// The Files tab's open file (FV2). Revealing it expands the folders above it.
+    func setSelectedPath(_ fileID: String?, sessionID: String, reveal: Bool = false) {
+        if state.selectedPathBySessionID[sessionID] != fileID { state.selectedPathBySessionID[sessionID] = fileID }
+        if reveal, let fileID {
+            let parents = Set(FilesNavigation.parentDirIDs(of: fileID))
+            let expanded = state.expandedDirsBySessionID[sessionID] ?? []
+            if !parents.isSubset(of: expanded) { state.expandedDirsBySessionID[sessionID] = expanded.union(parents) }
+        }
+        onPresentationChange?()
+    }
+    func setDirectoryExpanded(_ dirID: String, expanded: Bool, sessionID: String) {
+        var dirs = state.expandedDirsBySessionID[sessionID] ?? []
+        guard dirs.contains(dirID) != expanded else { return }
+        if expanded { dirs.insert(dirID) } else {
+            // Collapsing a folder collapses what's inside it too.
+            let prefix = FilesNavigation.rawPath(fileID: dirID).map { $0 + [UInt8(ascii: "/")] }
+            dirs = dirs.filter { id in
+                guard id != dirID else { return false }
+                guard let prefix, let raw = FilesNavigation.rawPath(fileID: id) else { return true }
+                return !raw.starts(with: prefix)
+            }
+        }
+        state.expandedDirsBySessionID[sessionID] = dirs.isEmpty ? nil : dirs
+        onPresentationChange?()
+    }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
         state.viewportByScope[scope] = viewport.normalized
         pendingSave?.cancel()

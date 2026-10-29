@@ -97,6 +97,18 @@ final class InspectionCoordinator: ObservableObject {
     }
     let queue: InspectionQueue
     let reviews: SessionReviewModel
+    /// The Files tab's listings and open file (FV2).
+    let files: FilesModel
+    /// The runtime lists and reads workspace files (`files_v1`).
+    @Published private(set) var filesAvailable = false
+    /// The task whose Files tab is on screen: its expanded folders ("" first) and open file.
+    private struct FilesSelection: Equatable {
+        let sessionID: String
+        let dirIDs: Set<String>
+        let fileID: String?
+        let includeIgnored: Bool
+    }
+    private var selectedFiles: FilesSelection?
     private let workspace: WorkspaceModel
     private var projectIDs: [String] = []
     private var sessions: [SessionRecord] = []
@@ -127,8 +139,9 @@ final class InspectionCoordinator: ObservableObject {
          graphByteLimit: Int = 16 * 1024 * 1024, reviewByteLimit: Int = 16 * 1024 * 1024,
          membershipByteLimit: Int = 24 * 1024 * 1024, projectMembershipByteLimit: Int = 8 * 1024 * 1024,
          activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false,
-         legacyGraphsOnDemand: Bool = false) {
+         legacyGraphsOnDemand: Bool = false, files: FilesModel? = nil, filesAvailable: Bool = false) {
         self.workspace = workspace; self.reviews = reviews
+        self.files = files ?? FilesModel(); self.filesAvailable = filesAvailable
         graphDemand = legacyGraphsOnDemand ? [:] : nil
         self.integrationAvailable = integrationAvailable
         self.architectureAvailable = architectureAvailable
@@ -169,6 +182,7 @@ final class InspectionCoordinator: ObservableObject {
             if await client.supportsIntegrationPreflight() { self?.integrationAvailable = true }
             if await client.supportsArchitectureMap() { self?.architectureAvailable = true }
             if await client.supportsArchitectureSettings() { self?.architectureSettingsAvailable = true }
+            if await client.supportsFiles() { self?.filesAvailable = true; self?.syncSelection() }
             while !Task.isCancelled {
                 self?.tick()
                 await self?.pollActivity()
@@ -305,6 +319,7 @@ final class InspectionCoordinator: ObservableObject {
         if finalRefreshIDs.count > maximumCachedSessions { finalRefreshIDs = Set(finalRefreshIDs.sorted().prefix(maximumCachedSessions)) }
         self.projectIDs = projectIDs.sorted(); self.sessions = sessions
         reviews.reconcile(sessionIDs: Set(sessions.map(\.id)))
+        files.reconcile(sessionIDs: Set(sessions.map(\.id)))
         if graphs.keys.contains(where: { !projectIDs.contains($0) }) {
             graphs = graphs.filter { projectIDs.contains($0.key) }
         }
@@ -354,6 +369,21 @@ final class InspectionCoordinator: ObservableObject {
             }
             if let nextDiff { reviews.prepareDiff(sessionID: nextDiff.sessionID, fileID: nextDiff.fileID) }
         }
+        let nextFiles: FilesSelection?
+        if filesAvailable, let id = selectedSessionID, workspace.state.detailTabBySessionID[id] == .files {
+            nextFiles = FilesSelection(sessionID: id, dirIDs: Set([""]).union(workspace.state.expandedDirsBySessionID[id] ?? []),
+                                       fileID: workspace.state.selectedPathBySessionID[id], includeIgnored: files.showsIgnored)
+        } else { nextFiles = nil }
+        if selectedFiles != nextFiles {
+            selectedFiles = nextFiles
+            queue.invalidate { !filesKeyWanted($0) }
+        }
+        // Both are no-ops when nothing changed; repeated here so a snapshot evicted or
+        // reconciled away still knows which file it shows.
+        if let nextFiles {
+            files.prepareFile(sessionID: nextFiles.sessionID, fileID: nextFiles.fileID)
+            files.retainListings(sessionID: nextFiles.sessionID, dirIDs: nextFiles.dirIDs)
+        }
         let ordered = sessions.filter { $0.state != .preparing && ($0.state.isActive || $0.attention || $0.id == selectedSessionID || finalRefreshIDs.contains($0.id)) }.sorted {
             let left = preference($0), right = preference($1)
             return left == right ? ($0.createdAt == $1.createdAt ? $0.id < $1.id : $0.createdAt < $1.createdAt) : left < right
@@ -371,6 +401,7 @@ final class InspectionCoordinator: ObservableObject {
             case .evidence(let page): !evidenceMatches(page)
             case .files(let page): !knownProjects.contains(page.projectID) || graphs[page.projectID]?.snapshot?.revision != page.revision
             case .architecture(let id): !knownProjects.contains(id)
+            case .fileList, .file: !filesKeyWanted($0)
             }
         }
         finishedAt = finishedAt.filter {
@@ -381,6 +412,7 @@ final class InspectionCoordinator: ObservableObject {
             case .evidence, .integration: false
             case .files(let page): graphs[page.projectID]?.snapshot?.revision == page.revision
             case .architecture(let id): knownProjects.contains(id)
+            case .fileList, .file: filesKeyWanted($0.key)
             }
         }
         recency = recency.filter {
@@ -390,6 +422,7 @@ final class InspectionCoordinator: ObservableObject {
             case .diff, .integration: false
             case .files, .evidence: false
             case .architecture(let id): knownProjects.contains(id)
+            case .fileList, .file: false
             }
         }
         syncEvidence()
@@ -413,6 +446,31 @@ final class InspectionCoordinator: ObservableObject {
             queue.enqueue(.diff(sessionID: sessionID, fileID: selectedDiff.fileID), projectID: session.projectID, priority: .selected, force: true)
         }
     }
+    /// The Files tab's Refresh: every shown folder and the open file, now.
+    func refreshFiles(sessionID: String) {
+        guard let selection = selectedFiles, selection.sessionID == sessionID,
+              let session = sessions.first(where: { $0.id == sessionID }), session.state != .preparing else { return }
+        for dir in selection.dirIDs.sorted() {
+            queue.enqueue(.fileList(sessionID: sessionID, dirID: dir, includeIgnored: selection.includeIgnored),
+                          projectID: session.projectID, priority: .selected, force: true)
+        }
+        if let fileID = selection.fileID {
+            queue.enqueue(.file(sessionID: sessionID, fileID: fileID), projectID: session.projectID, priority: .selected, force: true)
+        }
+    }
+    /// Whether a Files read still matches what the Files tab shows.
+    private func filesKeyWanted(_ key: InspectionKey) -> Bool {
+        switch key {
+        case .fileList(let id, let dir, let ignored):
+            guard let selection = selectedFiles else { return false }
+            return selection.sessionID == id && selection.dirIDs.contains(dir) && selection.includeIgnored == ignored
+        case .file(let id, let fileID):
+            return selectedFiles?.sessionID == id && selectedFiles?.fileID == fileID
+        default: return true
+        }
+    }
+    /// Whether the Files tab's reads are scheduled (fixtures).
+    var showsFiles: Bool { selectedFiles != nil }
     /// On request, or once per (HEAD, target) pair from `scheduleMergeCheck`. Each check may
     /// add unreachable objects to the repository, so it never runs on an interval.
     func checkIntegration(sessionID: String) {
@@ -453,6 +511,19 @@ final class InspectionCoordinator: ObservableObject {
         if let file = selectedDiff, presented, workspace.detailsVisible, let session = sessions.first(where: { $0.id == file.sessionID }),
            session.state != .preparing {
             schedule(.diff(sessionID: file.sessionID, fileID: file.fileID), projectID: session.projectID, priority: .selected, interval: 3, now: now)
+        }
+        // The Files tab: shown folders every 5 s, the open file every 3 s, so an
+        // agent's edits appear by themselves, like Changes.
+        if let selection = selectedFiles, presented, workspace.detailsVisible,
+           let session = sessions.first(where: { $0.id == selection.sessionID }), session.state != .preparing {
+            for dir in selection.dirIDs.sorted() {
+                schedule(.fileList(sessionID: selection.sessionID, dirID: dir, includeIgnored: selection.includeIgnored),
+                         projectID: session.projectID, priority: .selected, interval: 5, now: now)
+            }
+            if let fileID = selection.fileID {
+                schedule(.file(sessionID: selection.sessionID, fileID: fileID), projectID: session.projectID,
+                         priority: .selected, interval: 3, now: now)
+            }
         }
         if presented { scheduleMergeCheck(now: now) }
         if let id = focusedProjectID, projectIDs.contains(id) {
@@ -523,6 +594,11 @@ final class InspectionCoordinator: ObservableObject {
         case .changes(let id): missingSelected = priority == .selected && reviews.snapshot(sessionID: id).changes == nil && reviews.snapshot(sessionID: id).changesError == nil
         case .diff(let id, _): missingSelected = reviews.snapshot(sessionID: id).diff == nil && reviews.snapshot(sessionID: id).diffError == nil
         case .files, .evidence, .integration: missingSelected = false
+        case .fileList(let id, let dir, let ignored):
+            let snapshot = files.snapshot(sessionID: id)
+            missingSelected = snapshot.listingErrors[dir] == nil && snapshot.listings[dir]?.includeIgnored != ignored
+        case .file(let id, _):
+            missingSelected = files.snapshot(sessionID: id).content == nil && files.snapshot(sessionID: id).contentError == nil
         case .architecture(let id): missingSelected = priority == .selected && architecture[id]?.read == nil && architecture[id]?.error == nil
         }
         guard missingSelected || now.timeIntervalSince(finishedAt[key] ?? .distantPast) >= interval else { return }
@@ -567,7 +643,7 @@ final class InspectionCoordinator: ObservableObject {
         finishedAt[key] = Date(); serial += 1
         switch key {
         case .diff(let id, _), .integration(let id): recency[.changes(id)] = serial
-        case .files, .evidence: break
+        case .files, .evidence, .fileList, .file: break
         default: recency[key] = serial
         }
         do {
@@ -621,6 +697,23 @@ final class InspectionCoordinator: ObservableObject {
                 try publishEvidence(json.decode(GraphEvidencePage.self), key: key, cost: cost)
             case .files(let key):
                 try publishPage(json.decode(GraphFilesPage.self), key: key, cost: cost)
+            case .fileList(let id, let dir, let ignored):
+                guard filesKeyWanted(key) else { break }
+                let value = try reply.fileList?.get() ?? json.decode(FileListing.self)
+                // Only the decoded listing is kept, not the reply.
+                let stored = cost / 3
+                guard stored + reviewCost(id, excludingListing: dir) <= reviewByteLimit - min(12288, reviewByteLimit / 8) else {
+                    throw RuntimeFailure("This folder has too many files to list here.")
+                }
+                try files.publishListing(value, sessionID: id, dirID: dir, includeIgnored: ignored, cost: stored)
+            case .file(let id, let fileID):
+                guard filesKeyWanted(key) else { break }
+                let value = try reply.file?.get() ?? json.decode(FileContent.self)
+                let stored = cost / 3
+                guard stored + reviewCost(id, excludingFile: true) <= reviewByteLimit - min(12288, reviewByteLimit / 8) else {
+                    throw RuntimeFailure("This file is too large to show here. Open it in an editor.")
+                }
+                try files.publishFile(value, sessionID: id, fileID: fileID, cost: stored)
             case .architecture(let id):
                 let read = try ArchitectureRead(json)
                 let previous = architecture[id]
@@ -812,7 +905,21 @@ final class InspectionCoordinator: ObservableObject {
             memberships[page.projectID] = membership
         case .architecture(let id):
             architecture[id, default: ArchitectureProjectState()].error = message
+        case .fileList(let id, let dir, _):
+            if filesKeyWanted(key) { files.failListing(sessionID: id, dirID: dir, error: RuntimeFailure(message)) }
+        case .file(let id, let fileID):
+            if filesKeyWanted(key) { files.failFile(sessionID: id, fileID: fileID, error: RuntimeFailure(message)) }
         }
+    }
+
+    /// A task's review and Files data against the review byte limit, leaving out what
+    /// a new reply would replace.
+    private func reviewCost(_ sessionID: String, excludingListing dir: String? = nil, excludingFile: Bool = false) -> Int {
+        let review = reviews.snapshot(sessionID: sessionID), snapshot = files.snapshot(sessionID: sessionID)
+        var total = review.changesCost + review.diffCost + snapshot.estimatedCost
+        if let dir { total -= snapshot.listings[dir]?.cost ?? 0 }
+        if excludingFile { total -= snapshot.contentCost }
+        return total
     }
 
     private func preference(_ session: SessionRecord) -> Int {
@@ -836,8 +943,16 @@ final class InspectionCoordinator: ObservableObject {
             let leftOrder = recency[.changes(left)] ?? 0, rightOrder = recency[.changes(right)] ?? 0
             return leftOrder == rightOrder ? left < right : leftOrder < rightOrder
         }
+        // Files data of tasks whose Files tab isn't shown goes first, then reviews.
+        let shownFiles = selectedFiles?.sessionID
+        for id in files.snapshots.keys.sorted() where id != shownFiles {
+            guard files.snapshots.count > 1 || reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost })
+                    + files.snapshots.values.reduce(0, { $0 + $1.estimatedCost }) > reviewByteLimit else { break }
+            files.evictSnapshot(sessionID: id)
+        }
         for id in reviewOrder where reviews.snapshots.count > maximumCachedSessions ||
-            reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost }) > reviewByteLimit {
+            reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost })
+                + files.snapshots.values.reduce(0, { $0 + $1.estimatedCost }) > reviewByteLimit {
             reviews.evictSnapshot(sessionID: id)
         }
         for id in memberships.keys.sorted(by: {

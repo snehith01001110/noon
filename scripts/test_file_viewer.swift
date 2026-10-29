@@ -1,0 +1,369 @@
+import AppKit
+import AtlasCore
+import Combine
+import SwiftUI
+
+// FV2: the Files tab's viewer and data, off screen (no window is shown). The gutter's
+// numbers, wrapping, line tints, images, ⌘F, late replies and when Files reads run.
+
+private struct FixtureFailure: Error, CustomStringConvertible {
+    let message: String
+    var description: String { message }
+}
+private func check(_ value: @autoclosure () throws -> Bool, _ message: String) throws {
+    if try !value() { throw FixtureFailure(message: message) }
+}
+private func id(_ path: String) -> String { Data(path.utf8).base64EncodedString() }
+
+private func window(_ view: NSView, width: CGFloat = 600, height: CGFloat = 900) -> NSWindow {
+    let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled, .resizable],
+                          backing: .buffered, defer: false)
+    window.isReleasedWhenClosed = false
+    window.contentView = view
+    view.frame = NSRect(x: 0, y: 0, width: width, height: height)
+    window.contentView!.layoutSubtreeIfNeeded()
+    return window
+}
+@MainActor private func settle(_ view: NSView) {
+    view.layoutSubtreeIfNeeded()
+    RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+    view.layoutSubtreeIfNeeded()
+}
+private func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+    if let match = view as? T { return match }
+    return view.subviews.lazy.compactMap { find(type, in: $0) }.first
+}
+
+@MainActor private func layOut(_ scroll: FileTextScrollView) {
+    if let manager = scroll.textView.layoutManager, let container = scroll.textView.textContainer {
+        manager.ensureLayout(for: container)
+    }
+    scroll.textView.sizeToFit()
+    scroll.layoutSubtreeIfNeeded()
+    scroll.layout()
+}
+
+@MainActor private func lineFragments(_ text: FileTextView) -> Int {
+    guard let manager = text.layoutManager else { return 0 }
+    var count = 0
+    manager.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: manager.numberOfGlyphs)) { _, _, _, _, _ in count += 1 }
+    return count
+}
+
+/// The gutter numbers each line once, with wrapping on and off.
+@MainActor private func gutter() throws {
+    let scroll = FileTextScrollView()
+    let host = window(scroll)
+    defer { host.close() }
+    let ten = (1...10).map { "line \($0)" }.joined(separator: "\n") + "\n"
+    scroll.configure(text: ten, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    var labels = scroll.ruler.labels(in: scroll.ruler.bounds)
+    try check(labels.map(\.number) == Array(1...10), "gutter drew \(labels.map(\.number)) for 10 lines")
+    try check(scroll.textView.lineStarts.count == 10, "a trailing newline made an extra line")
+    // Numbers sit at their lines, in order down the gutter.
+    let ys = labels.map(\.rect.midY)
+    try check(ys == ys.sorted() || ys == ys.sorted(by: >), "gutter numbers out of order")
+    try check(scroll.ruler.ruleThickness >= 20, "gutter too narrow: \(scroll.ruler.ruleThickness)")
+
+    let long = String(repeating: "wrap me ", count: 60)
+    let five = ["one", long, "three", "", "five"].joined(separator: "\n")
+    scroll.configure(text: five, fontSize: 12, wraps: true, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    let wrappedFragments = lineFragments(scroll.textView)
+    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
+    try check(wrappedFragments > 5, "the long line didn't wrap (\(wrappedFragments) fragments)")
+    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "wrapped gutter drew \(labels.map(\.number))")
+    try check(scroll.textView.frame.width <= scroll.textWidth + 1, "wrapped text is wider than the view")
+    let rebuilds = scroll.rebuildCount
+    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    labels = scroll.ruler.labels(in: scroll.ruler.bounds)
+    try check(lineFragments(scroll.textView) == 5, "unwrapped text still wraps")
+    try check(labels.map(\.number) == [1, 2, 3, 4, 5], "unwrapped gutter drew \(labels.map(\.number))")
+    try check(scroll.textView.frame.width > scroll.textWidth, "unwrapped long line doesn't scroll sideways")
+    try check(scroll.rebuildCount == rebuilds, "toggling wrap rebuilt the text")
+    scroll.configure(text: five, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    try check(scroll.rebuildCount == rebuilds, "an unchanged update rebuilt the text")
+    scroll.configure(text: five, fontSize: 14, wraps: false, position: .zero, onScroll: { _ in })
+    try check(scroll.rebuildCount == rebuilds + 1, "a new font size didn't rebuild the text")
+    // Line breaks the layout manager uses: CRLF is one, a lone CR is one.
+    try check(FileTextView.lineStarts("a\r\nb\rc\nd") == [0, 3, 5, 7], "line starts: \(FileTextView.lineStarts("a\r\nb\rc\nd"))")
+    try check(FileTextView.lineStarts("") == [0] && FileTextView.lineStarts("x\n") == [0], "empty or newline-ended text")
+    scroll.configure(text: "", fontSize: 12, wraps: false, position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1], "an empty file shows line 1")
+    print("PASS the gutter numbers each line once, wrapped or not, and text is rebuilt only for new content or font")
+}
+
+/// Highlighted lines are tinted across their whole band, wrapped fragments included.
+@MainActor private func highlights() throws {
+    let scroll = FileTextScrollView()
+    let host = window(scroll)
+    defer { host.close() }
+    let long = String(repeating: "wide ", count: 80)
+    let text = ["first", "second", "third", long, "fifth"].joined(separator: "\n")
+    scroll.configure(text: text, fontSize: 12, wraps: true, highlightedLines: [2: .added, 4: .modified], position: .zero, onScroll: { _ in })
+    layOut(scroll)
+    let view = scroll.textView, manager = view.layoutManager!
+    let origin = view.textContainerOrigin
+    func fragment(line: Int) -> NSRect {
+        let start = view.lineStarts[line - 1]
+        return manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: start), effectiveRange: nil)
+            .offsetBy(dx: 0, dy: origin.y)
+    }
+    let second = try view.highlightRect(line: 2).unwrap("line 2 has no band")
+    try check(abs(second.minY - fragment(line: 2).minY) < 0.5 && abs(second.height - fragment(line: 2).height) < 0.5,
+              "line 2's band \(second) isn't its fragment \(fragment(line: 2))")
+    try check(second.width == view.bounds.width, "the band doesn't span the view")
+    let fourth = try view.highlightRect(line: 4).unwrap("line 4 has no band")
+    try check(abs(fourth.minY - fragment(line: 4).minY) < 0.5 && fourth.height > fragment(line: 4).height * 1.5,
+              "the wrapped line's band \(fourth) doesn't cover its fragments")
+    try check(view.highlightRect(line: 6) == nil && view.highlightRect(line: 0) == nil, "a line past the end has a band")
+    // The pixels: green on line 2, amber on line 4, nothing on line 3.
+    view.frame.size.height = max(view.frame.height, fourth.maxY + 20)
+    let rect = view.bounds
+    let rep = try view.bitmapImageRepForCachingDisplay(in: rect).unwrap("no bitmap")
+    view.cacheDisplay(in: rect, to: rep)
+    let scale = CGFloat(rep.pixelsWide) / rect.width
+    func color(atLine band: NSRect) -> NSColor {
+        let x = Int((rect.width - 4) * scale), y = Int(band.midY * scale)
+        return rep.colorAt(x: x, y: y)!.usingColorSpace(.sRGB)!
+    }
+    let green = color(atLine: second), amber = color(atLine: fourth), plain = color(atLine: try view.highlightRect(line: 3).unwrap("line 3"))
+    try check(green.greenComponent > plain.greenComponent + 0.02 && green.greenComponent > green.redComponent,
+              "line 2 isn't tinted green: \(green) vs \(plain)")
+    try check(amber.redComponent > plain.redComponent + 0.02 && amber.redComponent > amber.blueComponent,
+              "line 4 isn't tinted amber: \(amber) vs \(plain)")
+    let background = NSColor(AtlasTheme.background).usingColorSpace(.sRGB)!
+    try check(abs(plain.redComponent - background.redComponent) < 0.03 && abs(plain.greenComponent - background.greenComponent) < 0.03,
+              "an unhighlighted line is tinted: \(plain)")
+    print("PASS highlighted lines tint their whole band (wrapped fragments too) and no other line")
+}
+
+/// The SwiftUI viewer: an image builds an NSImageView; ⌘F opens the find bar only while
+/// the text has focus.
+@MainActor private func hostedViewer() throws {
+    let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 3, pixelsHigh: 2, bitsPerSample: 8, samplesPerPixel: 4,
+                               hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+    let png = rep.representation(using: .png, properties: [:])!
+    let image = FileContent(id: id("a.png"), path: "a.png", size: Int64(png.count), kind: .image, observedAt: 1, base64: png.base64EncodedString())
+    let imageHost = NSHostingView(rootView: FileContentView(content: image, fontSize: 12, wraps: false, position: .zero,
+                                                            onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 400, height: 300))
+    let imageWindow = window(imageHost, width: 400, height: 300)
+    settle(imageHost)
+    let imageView = try find(FileImageView.self, in: imageHost).unwrap("no image view for an image file")
+    try check(imageView.image?.size == NSSize(width: 3, height: 2) && imageView.imageScaling == .scaleProportionallyDown,
+              "the image view didn't show the image scaled down only")
+    try check(find(FileTextView.self, in: imageHost) == nil, "an image built a text view")
+    imageWindow.close()
+
+    let binary = FileContent(id: id("b.bin"), path: "b.bin", size: 4096, kind: .binary, observedAt: 1)
+    let binaryHost = NSHostingView(rootView: FileContentView(content: binary, fontSize: 12, wraps: false, position: .zero,
+                                                             onScroll: { _ in }, openTitle: "Open", open: {}).frame(width: 400, height: 300))
+    let binaryWindow = window(binaryHost, width: 400, height: 300)
+    settle(binaryHost)
+    try check(find(FileTextView.self, in: binaryHost) == nil && find(FileImageView.self, in: binaryHost) == nil, "a binary file built a viewer")
+    binaryWindow.close()
+
+    let text = FileContent(id: id("t.txt"), path: "t.txt", size: 12, kind: .text, observedAt: 1, content: "alpha\nbeta\ngamma\n", lineCount: 3)
+    let textHost = NSHostingView(rootView: VStack {
+        TextField("Elsewhere", text: .constant(""))
+        FileContentView(content: text, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in }, openTitle: "Open", open: {})
+    }.frame(width: 500, height: 400))
+    let textWindow = window(textHost, width: 500, height: 400)
+    defer { textWindow.close() }
+    settle(textHost)
+    let textView = try find(FileTextView.self, in: textHost).unwrap("no text view for a text file")
+    let scroll = try (textView.enclosingScrollView as? FileTextScrollView).unwrap("text view outside its scroll view")
+    try check(scroll.ruler.labels(in: scroll.ruler.bounds).map(\.number) == [1, 2, 3], "hosted gutter")
+    let commandF = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command, timestamp: 0, windowNumber: textWindow.windowNumber,
+                                    context: nil, characters: "f", charactersIgnoringModifiers: "f", isARepeat: false, keyCode: 3)!
+    textWindow.makeFirstResponder(nil)
+    try check(!textWindow.performKeyEquivalent(with: commandF) && !scroll.isFindBarVisible,
+              "⌘F was taken by the viewer without focus (Find in Workspace must get it)")
+    try check(textWindow.makeFirstResponder(textView), "text view refused focus")
+    try check(textWindow.performKeyEquivalent(with: commandF), "⌘F in the focused viewer wasn't handled")
+    try check(scroll.isFindBarVisible && textView.usesFindBar && textView.isIncrementalSearchingEnabled, "⌘F didn't show the find bar")
+    try check(!textView.isEditable && textView.isSelectable, "the viewer is editable")
+    print("PASS an image builds an NSImageView, a binary file no viewer, and ⌘F opens the find bar only while the text has focus")
+}
+
+/// Late and stale replies never replace what is shown; unchanged ones publish nothing.
+@MainActor private func filesModel() throws {
+    let model = FilesModel()
+    var publishes = 0
+    let observation = model.objectWillChange.sink { _ in publishes += 1 }
+    defer { observation.cancel() }
+    let newer = FileListing(rootPath: "/ws", dir: "", entries: [FileEntry(id: id("new.txt"), name: "new.txt", path: "new.txt", kind: .file)], observedAt: 20)
+    let older = FileListing(rootPath: "/ws", dir: "", entries: [FileEntry(id: id("old.txt"), name: "old.txt", path: "old.txt", kind: .file)], observedAt: 10)
+    try check(try model.publishListing(newer, sessionID: "s", dirID: "", includeIgnored: false), "newer listing dropped")
+    try check(try !model.publishListing(older, sessionID: "s", dirID: "", includeIgnored: false), "late listing accepted")
+    try check(model.snapshot(sessionID: "s").listings[""]?.listing.entries.first?.name == "new.txt", "late listing replaced the newer one")
+    let before = publishes
+    let same = FileListing(rootPath: "/ws", dir: "", entries: newer.entries, observedAt: 30)
+    try check(try model.publishListing(same, sessionID: "s", dirID: "", includeIgnored: false), "unchanged listing refused")
+    try check(publishes == before, "an unchanged listing published")
+    // Older than the unchanged poll: still late.
+    try check(try !model.publishListing(FileListing(rootPath: "/ws", dir: "", entries: [], observedAt: 25), sessionID: "s", dirID: "", includeIgnored: false),
+              "a reply older than the last poll was accepted")
+    do { _ = try model.publishListing(newer, sessionID: "s", dirID: id("src"), includeIgnored: false); throw FixtureFailure(message: "listing for another folder accepted") }
+    catch is RuntimeFailure {}
+
+    let a = FileContent(id: id("a.txt"), path: "a.txt", size: 1, kind: .text, observedAt: 50, content: "A", lineCount: 1)
+    let b = FileContent(id: id("b.txt"), path: "b.txt", size: 1, kind: .text, observedAt: 40, content: "B", lineCount: 1)
+    model.prepareFile(sessionID: "s", fileID: id("a.txt"))
+    try check(try model.publishFile(a, sessionID: "s", fileID: id("a.txt")), "open file dropped")
+    model.prepareFile(sessionID: "s", fileID: id("b.txt"))
+    try check(model.snapshot(sessionID: "s").content == nil, "the previous file stayed shown after choosing another")
+    try check(try !model.publishFile(a, sessionID: "s", fileID: id("a.txt")), "a reply for the file no longer open was shown")
+    try check(try model.publishFile(b, sessionID: "s", fileID: id("b.txt")), "the open file dropped")
+    let stale = FileContent(id: id("b.txt"), path: "b.txt", size: 2, kind: .text, observedAt: 30, content: "B0", lineCount: 1)
+    try check(try !model.publishFile(stale, sessionID: "s", fileID: id("b.txt")) && model.snapshot(sessionID: "s").content?.content == "B",
+              "an older read of the open file replaced a newer one")
+    let count = publishes
+    try model.publishFile(FileContent(id: id("b.txt"), path: "b.txt", size: 1, kind: .text, observedAt: 60, content: "B", lineCount: 1),
+                          sessionID: "s", fileID: id("b.txt"))
+    try check(publishes == count, "an unchanged file published")
+    model.setScrollPosition(CGPoint(x: 3, y: 40), for: ReviewFileKey(sessionID: "s", fileID: id("b.txt")))
+    model.reconcile(sessionIDs: [])
+    try check(model.snapshots.isEmpty && model.scrollPosition(for: ReviewFileKey(sessionID: "s", fileID: id("b.txt"))) == .zero,
+              "a removed task's Files data stayed")
+    print("PASS late, stale and other files' replies are dropped and unchanged replies publish nothing")
+}
+
+private actor FixtureLoader: InspectionLoading {
+    var history: [InspectionKey] = []
+    func clear() { history.removeAll() }
+    func stats() -> [InspectionKey] { history }
+    func inspect(_ key: InspectionKey) async throws -> JSONValue {
+        history.append(key)
+        await Task.yield()
+        switch key {
+        case .changes(let id):
+            return .object(["session_id": .string(id), "base_commit": .string("b"), "head_commit": .string("h"),
+                            "observed_at": .number(1), "files": .array([])])
+        case .fileList(_, let dir, _):
+            let child = dir.isEmpty ? "src" : String(decoding: Data(base64Encoded: dir)!, as: UTF8.self) + "/a.txt"
+            return .object(["root_path": .string("/fixture/s0"), "dir": .string(dir), "truncated": .bool(false),
+                            "observed_at": .number(Double(history.count)), "entries": .array([
+                .object(["id": .string(id(child)), "name": .string(child), "path": .string(child),
+                         "kind": .string(dir.isEmpty ? "dir" : "file"), "size": .null, "tracked": .bool(true), "ignored": .bool(false)])])])
+        case .file(_, let fileID):
+            return .object(["id": .string(fileID), "path": .string("src/a.txt"), "size": .number(4), "kind": .string("text"),
+                            "truncated": .bool(false), "lossy": .bool(false), "observed_at": .number(Double(history.count)),
+                            "content": .string("abc\n"), "line_count": .number(1)])
+        default: return .null
+        }
+    }
+}
+private func session(_ id: String) throws -> SessionRecord {
+    try JSONValue.object(["id": .string(id), "project_id": .string("p"), "title": .string("Task"), "provider": .string("Shell"),
+                          "program": .string("/bin/sh"), "args": .array([]), "workspace": .string("/fixture/\(id)"),
+                          "branch": .string("atlas/\(id)"), "state": .string("running"), "created_at": .number(1),
+                          "attention": .bool(false)]).decode(SessionRecord.self)
+}
+@MainActor private func idle(_ queue: InspectionQueue) async throws {
+    let deadline = ContinuousClock.now.advanced(by: .seconds(4))
+    while queue.inFlightCount > 0 || queue.pendingCount > 0 {
+        if ContinuousClock.now > deadline { throw FixtureFailure(message: "queue did not drain") }
+        try await Task.sleep(for: .milliseconds(5))
+    }
+}
+
+/// Files reads run only while a task's Files tab is shown, at their intervals.
+@MainActor private func scheduling() async throws {
+    let isFiles: (InspectionKey) -> Bool = {
+        switch $0 { case .fileList, .file: true; default: false }
+    }
+    for available in [false, true] {
+        let loader = FixtureLoader(), workspace = WorkspaceModel(), reviews = SessionReviewModel(), files = FilesModel()
+        let coordinator = InspectionCoordinator(workspace: workspace, reviews: reviews, loader: loader, files: files, filesAvailable: available)
+        workspace.onPresentationChange = { coordinator.syncSelection() }
+        let sessions = [try session("s0"), try session("s1")]
+        workspace.update(projectIDs: ["p"], sessions: sessions); coordinator.update(projectIDs: ["p"], sessions: sessions)
+        workspace.select(.session("s0")); workspace.setDetailTab(.changes, sessionID: "s0")
+        let start = Date()
+        for step in 0..<4 { coordinator.tick(now: start.addingTimeInterval(Double(step) * 6)); try await idle(coordinator.queue) }
+        let onChanges = await loader.stats()
+        try check(!onChanges.contains(where: isFiles), "Files reads ran on the Changes tab")
+        workspace.setDetailTab(.files, sessionID: "s0")
+        try await idle(coordinator.queue)
+        coordinator.tick(); try await idle(coordinator.queue)
+        let history = await loader.stats()
+        if !available {
+            try check(!history.contains(where: isFiles) && !coordinator.showsFiles, "Files reads ran without files_v1")
+            continue
+        }
+        try check(history.contains(.fileList(sessionID: "s0", dirID: "", includeIgnored: false)), "the root wasn't listed on the Files tab")
+        try check(files.snapshot(sessionID: "s0").listings[""]?.listing.entries.first?.name == "src", "the root listing wasn't published")
+        // Expanding a folder lists it; opening a file reads it.
+        workspace.setDirectoryExpanded(id("src"), expanded: true, sessionID: "s0")
+        workspace.setSelectedPath(id("src/a.txt"), sessionID: "s0")
+        try await idle(coordinator.queue)
+        coordinator.tick(); try await idle(coordinator.queue)
+        var keys = await loader.stats()
+        try check(keys.contains(.fileList(sessionID: "s0", dirID: id("src"), includeIgnored: false)), "an expanded folder wasn't listed")
+        try check(keys.contains(.file(sessionID: "s0", fileID: id("src/a.txt"))), "the open file wasn't read")
+        try check(files.snapshot(sessionID: "s0").content?.content == "abc\n", "the open file wasn't published")
+        // The file every 3 s, folders every 5 s.
+        await loader.clear()
+        let now = Date()
+        coordinator.tick(now: now.addingTimeInterval(3.5)); try await idle(coordinator.queue)
+        keys = await loader.stats()
+        try check(keys.filter(isFiles) == [.file(sessionID: "s0", fileID: id("src/a.txt"))], "at 3.5 s: \(keys.filter(isFiles))")
+        await loader.clear()
+        coordinator.tick(now: now.addingTimeInterval(9)); try await idle(coordinator.queue)
+        keys = await loader.stats()
+        try check(Set(keys.filter(isFiles)) == [.file(sessionID: "s0", fileID: id("src/a.txt")),
+                                               .fileList(sessionID: "s0", dirID: "", includeIgnored: false),
+                                               .fileList(sessionID: "s0", dirID: id("src"), includeIgnored: false)], "at 9 s: \(keys.filter(isFiles))")
+        // Show ignored files: listed again with include_ignored.
+        files.showsIgnored = true; coordinator.syncSelection(); try await idle(coordinator.queue)
+        keys = await loader.stats()
+        try check(keys.contains(.fileList(sessionID: "s0", dirID: "", includeIgnored: true)), "Show Ignored Files didn't list again")
+        try check(files.snapshot(sessionID: "s0").listings[""]?.includeIgnored == true, "the ignored listing wasn't published")
+        // Collapsing drops the folder's listing; leaving the tab stops the reads.
+        workspace.setDirectoryExpanded(id("src"), expanded: false, sessionID: "s0")
+        try check(files.snapshot(sessionID: "s0").listings[id("src")] == nil, "a collapsed folder's listing was kept")
+        workspace.setDetailTab(.terminal, sessionID: "s0")
+        try await idle(coordinator.queue)
+        await loader.clear()
+        for step in 1...4 { coordinator.tick(now: now.addingTimeInterval(9 + Double(step) * 6)); try await idle(coordinator.queue) }
+        let onTerminal = await loader.stats()
+        try check(!onTerminal.contains(where: isFiles) && !coordinator.showsFiles, "Files reads continued on the Terminal tab")
+        // Another task's Files tab reads its own workspace; a removed task's data goes.
+        workspace.select(.session("s1")); workspace.setDetailTab(.files, sessionID: "s1")
+        try await idle(coordinator.queue)
+        keys = await loader.stats()
+        try check(keys.contains(.fileList(sessionID: "s1", dirID: "", includeIgnored: true)) && !keys.contains(where: {
+            if case .fileList("s0", _, _) = $0 { return true }; if case .file("s0", _) = $0 { return true }; return false
+        }), "switching tasks read the wrong workspace")
+        workspace.update(projectIDs: ["p"], sessions: [sessions[1]]); coordinator.update(projectIDs: ["p"], sessions: [sessions[1]])
+        try check(files.snapshots["s0"] == nil && workspace.state.selectedPathBySessionID["s0"] == nil, "a removed task's Files data stayed")
+    }
+    print("PASS Files reads run only on a shown Files tab (folders every 5 s, the file every 3 s), with files_v1 only")
+}
+
+private extension Optional {
+    func unwrap(_ message: String) throws -> Wrapped {
+        guard let self else { throw FixtureFailure(message: message) }
+        return self
+    }
+}
+
+@main struct FileViewerFixture {
+    @MainActor static func main() async {
+        _ = NSApplication.shared
+        do {
+            try gutter()
+            try highlights()
+            try hostedViewer()
+            try filesModel()
+            try await scheduling()
+        } catch {
+            FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
+            exit(1)
+        }
+    }
+}

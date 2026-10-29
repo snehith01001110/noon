@@ -32,7 +32,7 @@ public enum WorkspaceSelection: Hashable, Sendable {
 }
 
 public enum SessionDetailTab: String, Codable, Sendable {
-    case terminal, changes
+    case terminal, changes, files
 }
 
 /// x/y are the world origin of the viewport; scale converts world units to view points.
@@ -52,6 +52,10 @@ public struct WorkspaceState: Equatable, Sendable {
     public var selection: WorkspaceSelection = .none
     public var detailTabBySessionID: [String: SessionDetailTab] = [:]
     public var selectedFileBySessionID: [String: String] = [:]
+    /// The Files tab's open file per task: a `files.read` ID (FV2).
+    public var selectedPathBySessionID: [String: String] = [:]
+    /// The Files tab's expanded folders per task, by `files.list` ID ("" is the root).
+    public var expandedDirsBySessionID: [String: Set<String>] = [:]
     public var viewportByScope: [CanvasScope: WorkspaceViewport] = [:]
 
     public init() { }
@@ -72,6 +76,8 @@ public struct WorkspaceState: Equatable, Sendable {
         }
         detailTabBySessionID = detailTabBySessionID.filter { sessionIDs.contains($0.key) }
         selectedFileBySessionID = selectedFileBySessionID.filter { sessionIDs.contains($0.key) }
+        selectedPathBySessionID = selectedPathBySessionID.filter { sessionIDs.contains($0.key) }
+        expandedDirsBySessionID = expandedDirsBySessionID.filter { sessionIDs.contains($0.key) }
         viewportByScope = viewportByScope.filter {
             if case .project(let id) = $0.key { return projectIDs.contains(id) }
             return true

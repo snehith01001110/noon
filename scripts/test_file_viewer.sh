@@ -1,0 +1,16 @@
+#!/bin/bash
+# FV2: the Files tab's viewer (gutter, wrapping, line tints, images, ⌘F) and its
+# data (late replies, when Files reads run), off screen.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+task_directory=$(mktemp -d "${TMPDIR:-/tmp}/atlas-file-viewer.XXXXXX")
+trap 'rm -rf "$task_directory"' EXIT
+swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-name AtlasCore \
+    Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
+    -o "$task_directory/libAtlasCore.dylib"
+swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
+    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift \
+    Atlas/Models/SessionReviewModel.swift Atlas/Models/FilesModel.swift Atlas/Models/InspectionQueue.swift \
+    Atlas/Models/InspectionCoordinator.swift Atlas/Views/AtlasTheme.swift Atlas/Views/FileViewer.swift \
+    scripts/test_file_viewer.swift -o "$task_directory/file-viewer-fixture"
+"$task_directory/file-viewer-fixture"

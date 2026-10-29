@@ -82,6 +82,8 @@ struct ContentView: View {
             hasSession: store.selectedLiveSessionID != nil,
             showTerminal: { if let id = store.selectedLiveSessionID { store.focusTerminal(sessionID: id) } },
             showChanges: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.changes, sessionID: id) } },
+            filesAvailable: store.inspections.filesAvailable,
+            showFiles: { if let id = store.selectedLiveSessionID { store.workspace.select(.session(id)); store.workspace.setDetailTab(.files, sessionID: id) } },
             showAttention: { store.showAttention = true },
             toggleDetails: store.workspace.toggleDetails, focusMap: store.workspace.focusMap,
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,

@@ -11,7 +11,11 @@ struct SessionInspector: View {
     let sessionID: String
 
     private var session: SessionRecord? { store.liveSessions.first { $0.id == sessionID } }
-    private var tab: SessionDetailTab { store.workspace.state.detailTabBySessionID[sessionID] ?? .terminal }
+    private var tab: SessionDetailTab {
+        let tab = store.workspace.state.detailTabBySessionID[sessionID] ?? .terminal
+        // A runtime that can't list files has no Files tab.
+        return tab == .files && !store.inspections.filesAvailable ? .terminal : tab
+    }
     private var changedCount: Int? { store.sessionReviews.snapshot(sessionID: sessionID).changes?.listedCount }
 
     var body: some View {
@@ -30,6 +34,9 @@ struct SessionInspector: View {
                             .id(sessionID).frame(maxWidth: .infinity, maxHeight: .infinity)
                             .padding(8).background(AtlasTheme.background)
                     } else { ProgressView("Connecting…").frame(maxWidth: .infinity, maxHeight: .infinity) }
+                } else if tab == .files {
+                    FileBrowserView(sessionID: sessionID, files: store.workspaceFiles).id(sessionID)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
                     SessionChangesContent(sessionID: sessionID, review: store.sessionReviews).id(sessionID)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -78,6 +85,7 @@ struct SessionInspector: View {
         HStack(spacing: 2) {
             tabButton("Terminal", symbol: "terminal", value: .terminal, shortcut: "⌘1")
             tabButton("Changes", symbol: "plusminus", value: .changes, count: changedCount, shortcut: "⌘2")
+            if store.inspections.filesAvailable { tabButton("Files", symbol: "folder", value: .files, shortcut: "⌘3") }
             Spacer(minLength: 6)
             Text("\(store.projectName(for: session)) · \(session.provider)")
                 .font(.system(size: 11)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.middle)
@@ -195,6 +203,8 @@ struct SessionInspector: View {
         Menu {
             Text(session.branch)
             Button("Open Workspace in Finder") { NSWorkspace.shared.open(URL(fileURLWithPath: session.workspace)) }
+            Button("Browse Files") { store.workspace.select(.session(sessionID)); store.workspace.setDetailTab(.files, sessionID: sessionID) }
+                .disabled(!store.inspections.filesAvailable || session.state == .preparing)
             Button("Copy Branch Name") { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(session.branch, forType: .string) }
             Button("Rename Agent…") { store.agentRenameRequest = sessionID }.disabled(store.agent(sessionID) == nil)
             Button("Locate on Map") { store.locateAgent(session) }
