@@ -7,6 +7,7 @@ HTTP server stand in for remotes needing credentials).
 import http.server
 import json
 import os
+import signal
 from pathlib import Path
 import subprocess
 import tempfile
@@ -100,7 +101,7 @@ class RepositoryTests(unittest.TestCase):
         deadline = time.monotonic() + seconds
         while time.monotonic() < deadline:
             record = client.call('project.repository.operation', {'id': project or self.project})
-            if record['state'] != 'running':
+            if record is not None and record['state'] not in ('running', 'running_detached'):
                 return record
             time.sleep(.05)
         self.fail(f'operation still running: {record}')
@@ -462,6 +463,105 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(self.git('rev-parse', 'HEAD'), theirs)
         self.assertEqual(self.git('status', '--porcelain'), '')
         self.assertEqual((self.repo / 'f3.dat').read_text(), 'slow 3\n')
+
+    def slow_pull_started(self, count):
+        """A pull whose merge checks out `count` slow-smudged files, started and
+        in its update step. Returns the commit it moves to."""
+        self.slow_filter(self.repo)
+        self.ogit('pull', '-q', '--ff-only')
+        self.slow_files(self.other, self.ogit, count=count)
+        self.ogit('push', '-q', 'origin', 'HEAD:main')
+        reply = self.operate('pull')
+        self.assertEqual(reply['result'], 'started', reply)
+        deadline = time.monotonic() + 15
+        while '$ git merge' not in self.client.call('project.repository.operation', {'id': self.project})['output']:
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.02)
+        return self.ogit('rev-parse', 'HEAD'), reply['operation_id']
+
+    def merge_processes(self):
+        out = subprocess.run(['/usr/bin/pgrep', '-f', 'merge --ff-only --no-autostash --no-edit --no-progress'],
+                             capture_output=True).stdout.split()
+        return [int(pid) for pid in out]
+
+    def markers(self):
+        return sorted(p.name for p in (self.directory / 'repository-operations').glob('*.json'))
+
+    def restart(self):
+        self.client = runtime.Client(self.directory)
+        self.client.call('hello')
+
+    def test_git_finishes_an_update_after_shutdown_and_the_next_runtime_reports_it(self):
+        theirs, operation_id = self.slow_pull_started(20)
+        started = time.monotonic()
+        self.assertEqual(self.client.call('shutdown', timeout=30), {'stopped': True})
+        self.client.process.stdin.close()
+        self.client.process.wait(timeout=30)
+        self.assertLess(time.monotonic() - started, 16, 'one bounded wait')
+        self.client.close()
+        self.assertTrue(self.merge_processes(), 'the update outlasts the runtime')
+        self.assertEqual(self.markers(), [f'{self.project}.json'])
+        # A runtime started meanwhile says Git is finishing, and keeps the project busy.
+        self.restart()
+        record = self.client.call('project.repository.operation', {'id': self.project})
+        self.assertEqual(record['operation_id'], operation_id)
+        seen = set()
+        deadline = time.monotonic() + 60
+        while record['state'] in ('running', 'running_detached'):
+            seen.add(record['state'])
+            if record['state'] == 'running_detached' and 'busy' not in seen:
+                reply = self.operate('fetch')
+                self.assertEqual((reply['result'], reply['reason']), ('refused', 'busy'), reply)
+                self.assertEqual(self.client.call('project.repository.cancel', {'id': self.project}), {'cancelled': False})
+                seen.add('busy')
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.1)
+            record = self.client.call('project.repository.operation', {'id': self.project})
+        self.assertIn('running_detached', seen)
+        self.assertEqual((record['state'], record['reason']), ('succeeded', 'finished_after_restart'), record)
+        self.assertEqual(self.status()['operation']['state'], 'succeeded')
+        self.assertIn('$ git merge', record['output'])
+        self.assertEqual(self.git('rev-parse', 'HEAD'), theirs)
+        self.assertEqual(self.git('status', '--porcelain'), '', 'fully updated, nothing left over')
+        self.assertEqual((self.repo / 'f19.dat').read_text(), 'slow 19\n')
+        self.assertEqual(self.markers(), [], 'a success leaves no marker')
+
+    def test_an_update_stopped_while_the_runtime_was_gone_is_reported_after_restart(self):
+        theirs, operation_id = self.slow_pull_started(20)
+        head = self.git('rev-parse', 'HEAD')
+        time.sleep(3)
+        # The runtime dies outright, then its Git is stopped (as a crash or a
+        # forced quit would leave things).
+        self.client.process.kill()
+        self.client.process.wait(timeout=10)
+        self.client.close()
+        pids = self.merge_processes()
+        self.assertTrue(pids)
+        for pid in pids:
+            try:
+                os.killpg(os.getpgid(pid), signal.SIGINT)
+            except ProcessLookupError:
+                pass
+        deadline = time.monotonic() + 15
+        while self.merge_processes():
+            self.assertLess(time.monotonic(), deadline)
+            time.sleep(.1)
+        self.restart()
+        record = self.wait()
+        self.assertEqual(record['operation_id'], operation_id)
+        self.assertEqual((record['state'], record['reason']), ('failed', 'interrupted_update'), record)
+        self.assertIn(f'git merge --ff-only {theirs}', record['detail'])
+        self.assertTrue(record['paths'], record)
+        self.assertTrue(set(record['paths']) <= {'.gitattributes'} | {f'f{i}.dat' for i in range(20)}, record)
+        self.assertEqual(self.git('rev-parse', 'HEAD'), head)
+        # Kept across restarts until the project's next operation.
+        self.client.close()
+        self.restart()
+        again = self.client.call('project.repository.operation', {'id': self.project})
+        self.assertEqual((again['operation_id'], again['reason']), (operation_id, 'interrupted_update'))
+        self.assertEqual(self.status()['operation']['reason'], 'interrupted_update')
+        self.assertEqual(self.run_operation('fetch')['state'], 'succeeded')
+        self.assertEqual(self.markers(), [])
 
     def test_a_slow_operation_is_stopped_at_its_deadline(self):
         env = dict(os.environ, ATLAS_TEST_REPOSITORY_DEADLINE_MS='1500')

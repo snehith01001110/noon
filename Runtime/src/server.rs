@@ -138,6 +138,8 @@ struct Server {
     /// Fetch, pull, push or switch in a project's checkout, one per project
     /// at a time; the last one stays for `project.repository.operation` (GP3).
     repository_operations: HashMap<String, RepositoryOperation>,
+    /// When shutdown stops waiting for Git writes and repository operations.
+    stop_deadline: Option<Instant>,
     /// Architecture analysis workers (SM04); unadvertised until SM05.
     architecture: crate::architecture::jobs::Jobs,
     /// Terminal output not yet stored, per session, with when it began
@@ -880,6 +882,67 @@ impl Server {
                         .conflicts_with_merge())
         })
     }
+    /// GP3: at start, each project's update marker becomes its last operation:
+    /// a stored outcome as is, an unknown one through `git_panel::recover` on
+    /// a worker (the project is busy meanwhile).
+    fn restore_repository_operations(&mut self) {
+        let folder = crate::git_panel::markers_folder(&self.dir);
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("json") {
+                continue;
+            }
+            let Some(marker) = crate::git_panel::read_marker(&path) else {
+                continue;
+            };
+            let project = marker.project_id.clone();
+            let Ok((root, common)) = self.db.0.query_row(
+                "SELECT path,common_dir FROM projects WHERE id=?1",
+                [&project],
+                |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+            ) else {
+                continue;
+            };
+            let record = Arc::new(std::sync::Mutex::new(crate::git_panel::record_from_marker(
+                &folder, &marker,
+            )));
+            let cancel = Arc::new(AtomicBool::new(false));
+            let thread = if marker.report.is_none() {
+                let job = crate::git_panel::Job {
+                    root: PathBuf::from(root),
+                    common: PathBuf::from(common),
+                    project: project.clone(),
+                    data: folder.clone(),
+                    record: Arc::clone(&record),
+                    cancel: Arc::clone(&cancel),
+                };
+                let tx = self.tx.clone();
+                let project_id = project.clone();
+                std::thread::Builder::new()
+                    .name("atlas-repository-recovery".into())
+                    .spawn(move || {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                            crate::git_panel::recover(job, marker)
+                        }));
+                        let _ = tx.send(Message::Repository(project_id, None));
+                    })
+                    .ok()
+            } else {
+                None
+            };
+            self.repository_operations.insert(
+                project,
+                RepositoryOperation {
+                    record,
+                    cancel,
+                    thread,
+                },
+            );
+        }
+    }
     /// GP3: `project.repository.operate`. Checks what the control loop knows
     /// (another operation, merges, workspace cleanup) and refuses at once, or
     /// starts the operation on a worker of its own, which replies once Git's
@@ -924,9 +987,15 @@ impl Server {
         )?;
         let record = Arc::new(std::sync::Mutex::new(crate::git_panel::Record::new(kind)));
         let cancel = Arc::new(AtomicBool::new(false));
+        // The project's previous update marker and output (a reported
+        // failure kept across restarts) give way to this operation.
+        let data = crate::git_panel::markers_folder(&self.dir);
+        crate::git_panel::forget(&data, &project);
         let job = crate::git_panel::Job {
             root: PathBuf::from(root),
             common: PathBuf::from(common),
+            project: project.clone(),
+            data,
             record: Arc::clone(&record),
             cancel: Arc::clone(&cancel),
         };
@@ -982,8 +1051,11 @@ impl Server {
         for operation in self.repository_operations.values() {
             operation.cancel.store(true, Ordering::SeqCst);
         }
-        // A hook gets 5 s to clean up on SIGINT, then 2 s on SIGTERM.
-        let deadline = Instant::now() + Duration::from_secs(10);
+        // A hook gets 5 s to clean up on SIGINT, then 2 s on SIGTERM. Shutdown
+        // reaches here more than once; the wait is counted from the first.
+        let deadline = *self
+            .stop_deadline
+            .get_or_insert_with(|| Instant::now() + Duration::from_secs(10));
         let running = |server: &Self| {
             server.git_writes.values().any(|w| !w.thread.is_finished())
                 || server
@@ -2582,6 +2654,7 @@ pub fn run() -> Result<()> {
         merging: false,
         git_writes: HashMap::new(),
         repository_operations: HashMap::new(),
+        stop_deadline: None,
         pending_output: HashMap::new(),
         architecture: crate::architecture::jobs::Jobs::new(&dir_for_architecture, {
             let tx = tx_for_architecture;
@@ -2600,6 +2673,9 @@ pub fn run() -> Result<()> {
     crate::architecture::jobs::sweep(&server.dir, &visible);
     // Publications from earlier runs come back off the control loop.
     server.architecture.restore();
+    // GP3: updates a previous runtime left (it exited during a pull's merge
+    // or a switch) are reported.
+    server.restore_repository_operations();
     // Classify merges left unfinished by a previous runtime before accepting new ones.
     let pending = crate::merge::pending(&server.db.0)?;
     if !pending.is_empty() {

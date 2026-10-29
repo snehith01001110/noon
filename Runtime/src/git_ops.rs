@@ -1026,6 +1026,7 @@ pub(crate) fn execute(
         cancel,
         stop,
         Arc::new(Mutex::new(Tail::default())),
+        None,
     )
 }
 
@@ -1038,23 +1039,67 @@ pub(crate) fn execute_into(
     cancel: &AtomicBool,
     stop: Stop,
     tail: Arc<Mutex<Tail>>,
+    log: Option<&Path>,
 ) -> Result<Ran> {
-    let (mut reader, writer) = std::io::pipe()?;
-    command.stdout(writer.try_clone()?).stderr(writer);
-    let mut child = command.spawn().context("could not start /usr/bin/git")?;
-    drop(command);
     let sink = Arc::clone(&tail);
-    let reading = std::thread::spawn(move || {
-        let mut buffer = [0u8; 8192];
-        while let Ok(n) = reader.read(&mut buffer) {
-            if n == 0 {
-                break;
-            }
-            sink.lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(&buffer[..n]);
+    // Set once the command's group has ended: a log file has no end of its own.
+    let ended = Arc::new(AtomicBool::new(false));
+    let reading = match log {
+        None => {
+            let (mut reader, writer) = std::io::pipe()?;
+            command.stdout(writer.try_clone()?).stderr(writer);
+            std::thread::spawn(move || {
+                let mut buffer = [0u8; 8192];
+                while let Ok(n) = reader.read(&mut buffer) {
+                    if n == 0 {
+                        break;
+                    }
+                    sink.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push(&buffer[..n]);
+                }
+            })
         }
-    });
+        Some(path) => {
+            // GP3: output that outlives the runtime. A pipe's reader goes away
+            // when the runtime exits and Git, still writing, would die of
+            // SIGPIPE halfway through updating the checkout's files.
+            use std::os::unix::fs::OpenOptionsExt;
+            let file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .mode(0o600)
+                .open(path)
+                .with_context(|| format!("could not open {}", path.display()))?;
+            let mut reader = std::fs::File::open(path)?;
+            std::io::Seek::seek(&mut reader, std::io::SeekFrom::End(0))?;
+            command.stdout(file.try_clone()?).stderr(file);
+            let ended = Arc::clone(&ended);
+            std::thread::spawn(move || {
+                let mut buffer = [0u8; 8192];
+                loop {
+                    let finished = ended.load(Ordering::SeqCst);
+                    match reader.read(&mut buffer) {
+                        Ok(0) | Err(_) if finished => break,
+                        Ok(0) | Err(_) => std::thread::sleep(Duration::from_millis(50)),
+                        Ok(n) => sink
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .push(&buffer[..n]),
+                    }
+                }
+            })
+        }
+    };
+    let spawned = command.spawn();
+    drop(command);
+    let mut child = match spawned {
+        Ok(child) => child,
+        Err(error) => {
+            ended.store(true, Ordering::SeqCst);
+            return Err(anyhow::Error::from(error).context("could not start /usr/bin/git"));
+        }
+    };
     let group = -(child.id() as i32);
     let end = Instant::now() + deadline;
     // The last signal sent to the group and when.
@@ -1069,6 +1114,7 @@ pub(crate) fn execute_into(
                 Err(error) => {
                     unsafe { libc::kill(group, libc::SIGKILL) };
                     let _ = child.wait();
+                    ended.store(true, Ordering::SeqCst);
                     return Err(error.into());
                 }
             }
@@ -1103,6 +1149,7 @@ pub(crate) fn execute_into(
         }
         std::thread::sleep(Duration::from_millis(20));
     }
+    ended.store(true, Ordering::SeqCst);
     let grace = Instant::now() + OUTPUT_GRACE;
     while !reading.is_finished() && Instant::now() < grace {
         std::thread::sleep(Duration::from_millis(10));

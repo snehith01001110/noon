@@ -13,7 +13,7 @@ use crate::{
     review::{self, GitReader},
 };
 use anyhow::{bail, Context, Result};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -826,6 +826,10 @@ impl Record {
 pub struct Job {
     pub root: PathBuf,
     pub common: PathBuf,
+    /// The project, and the folder (`<data>/repository-operations`) holding
+    /// its update marker and the update step's output.
+    pub project: String,
+    pub data: PathBuf,
     pub record: Arc<Mutex<Record>>,
     /// Set by `project.repository.cancel` (only while the record is
     /// `cancellable`; see `cancel`) and at shutdown.
@@ -945,6 +949,26 @@ pub fn run(job: Job, started: impl FnOnce(Result<Value>)) {
         Outcome::new(state, reason, format!("{error:#}"), Value::Null)
     });
     finish(&job.record, outcome, exit_code);
+    settle(&job);
+}
+
+/// After an operation's outcome is recorded: its update marker (if the update
+/// step began) goes once the update succeeded; otherwise the record is kept
+/// in it, so a failure (an interrupted update above all) is still reported
+/// after a restart, until the project's next operation.
+fn settle(job: &Job) {
+    let path = marker_path(&job.data, &job.project);
+    let Some(mut marker) = read_marker(&path) else {
+        return;
+    };
+    let record = lock(&job.record);
+    if record.state == "succeeded" {
+        let _ = std::fs::remove_file(&path);
+    } else {
+        marker.report = Some(record.to_json(true));
+        drop(record);
+        let _ = write_marker(&path, &marker);
+    }
 }
 
 fn lock(record: &Mutex<Record>) -> std::sync::MutexGuard<'_, Record> {
@@ -1250,6 +1274,277 @@ fn unsuccessful(ran: &git_ops::Ran, limit: Duration, changed: Value) -> Outcome 
     Outcome::new("failed", reason, detail, changed)
 }
 
+/// Written before an update step (a pull's merge, a switch) starts and kept
+/// until its outcome is known, so a runtime that exits meanwhile (Git goes on
+/// and finishes, or is stopped) can say what happened when it starts again.
+#[derive(Serialize, Deserialize, Clone)]
+pub struct Marker {
+    pub project_id: String,
+    pub operation_id: String,
+    pub operation: String,
+    /// The switch's branch.
+    pub branch: Option<String>,
+    pub command: Option<String>,
+    pub started_at: i64,
+    /// When the update step started (Unix ms) and its deadline.
+    pub step_started_at: i64,
+    pub deadline_ms: u64,
+    /// The commit the update moves HEAD to.
+    pub target: String,
+    pub head_before: String,
+    /// Untracked files before the step, base64 of their raw paths.
+    pub untracked_before: Vec<String>,
+    /// The outcome once known, when it wasn't a success.
+    #[serde(default)]
+    pub report: Option<Value>,
+}
+
+/// The folder holding update markers and update output, under the data folder.
+pub fn markers_folder(data: &Path) -> PathBuf {
+    data.join("repository-operations")
+}
+
+fn file_stem(project: &str) -> String {
+    if !project.is_empty()
+        && project.len() <= 128
+        && project
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+    {
+        project.to_owned()
+    } else {
+        use sha2::{Digest, Sha256};
+        format!("{:x}", Sha256::digest(project.as_bytes()))
+    }
+}
+
+pub fn marker_path(folder: &Path, project: &str) -> PathBuf {
+    folder.join(format!("{}.json", file_stem(project)))
+}
+
+pub fn log_path(folder: &Path, project: &str) -> PathBuf {
+    folder.join(format!("{}.log", file_stem(project)))
+}
+
+pub fn read_marker(path: &Path) -> Option<Marker> {
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+/// Writes the marker whole (a temporary file renamed over it), 0600, in a
+/// 0700 folder.
+fn write_marker(path: &Path, marker: &Marker) -> Result<()> {
+    use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+    let folder = path.parent().context("marker folder")?;
+    std::fs::DirBuilder::new()
+        .recursive(true)
+        .mode(0o700)
+        .create(folder)?;
+    let temporary = path.with_extension("json.tmp");
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(&temporary)?;
+    std::io::Write::write_all(&mut file, &serde_json::to_vec(marker)?)?;
+    file.sync_all()?;
+    std::fs::rename(&temporary, path)?;
+    Ok(())
+}
+
+/// Forgets a project's marker and update output (its next operation starts).
+pub fn forget(folder: &Path, project: &str) {
+    let _ = std::fs::remove_file(marker_path(folder, project));
+    let _ = std::fs::remove_file(log_path(folder, project));
+}
+
+/// The last `OUTPUT_LIMIT` bytes of a project's update output.
+fn log_tail(folder: &Path, project: &str) -> Tail {
+    let mut tail = Tail::default();
+    if let Ok(bytes) = std::fs::read(log_path(folder, project)) {
+        tail.note(&String::from_utf8_lossy(&bytes));
+    }
+    tail
+}
+
+fn state_name(state: &str) -> &'static str {
+    match state {
+        "succeeded" => "succeeded",
+        "cancelled" => "cancelled",
+        "refused" => "refused",
+        _ => "failed",
+    }
+}
+
+fn kind_of(operation: &str, branch: Option<String>) -> Kind {
+    match (operation, branch) {
+        ("switch", Some(branch)) => Kind::Switch(branch),
+        ("fetch", _) => Kind::Fetch,
+        ("push", _) => Kind::Push,
+        _ => Kind::Pull,
+    }
+}
+
+/// A record for a marker found when the runtime starts: its stored outcome,
+/// or, while the update's outcome is unknown, `running` until `recover`
+/// finds it out.
+pub fn record_from_marker(folder: &Path, marker: &Marker) -> Record {
+    let mut record = Record::new(kind_of(&marker.operation, marker.branch.clone()));
+    record.operation_id = marker.operation_id.clone();
+    record.started_at = marker.started_at;
+    record.command = marker.command.clone();
+    record.cancellable = false;
+    record.output = Arc::new(Mutex::new(log_tail(folder, &marker.project_id)));
+    if let Some(report) = &marker.report {
+        record.state = state_name(report["state"].as_str().unwrap_or("failed"));
+        record.finished_at = report["finished_at"].as_i64();
+        record.exit_code = report["exit_code"].as_i64().map(|c| c as i32);
+        record.reason = report["reason"].as_str().map(str::to_owned);
+        record.detail = report["detail"].as_str().map(str::to_owned);
+        record.changed = Some(report["changed"].clone()).filter(|c| !c.is_null());
+        record.paths = report["paths"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| p.as_str().map(str::to_owned))
+            .collect();
+    }
+    record
+}
+
+/// For a marker without an outcome, found when the runtime starts: waits while
+/// Git (left running by the previous runtime) still holds the index lock,
+/// showing `running_detached`, then reads the checkout and records the
+/// outcome: `succeeded` if the update completed, `failed`/`interrupted_update`
+/// if it was left partly done, `cancelled` if nothing changed.
+pub fn recover(job: Job, marker: Marker) {
+    let limit = marker.step_started_at + marker.deadline_ms as i64 + 60_000;
+    loop {
+        if job.cancel.load(Ordering::SeqCst) {
+            // Shutting down: the marker stays for the next start.
+            return;
+        }
+        let locked = GitReader::until(&job.root, Instant::now() + Duration::from_secs(10))
+            .and_then(|reader| git_ops::index_lock(&reader))
+            .ok()
+            .flatten()
+            .is_some();
+        if !locked || crate::protocol::now() > limit {
+            break;
+        }
+        {
+            let mut record = lock(&job.record);
+            record.state = "running_detached";
+            record.detail =
+                Some("Git is finishing the update it started before Noon quit; wait for it".into());
+        }
+        std::thread::sleep(Duration::from_millis(250));
+    }
+    let outcome = evaluate_marker(&job.root, &marker).unwrap_or_else(|error| {
+        Outcome::new("failed", "git_failed", format!("{error:#}"), Value::Null)
+    });
+    lock(&job.record).output = Arc::new(Mutex::new(log_tail(&job.data, &marker.project_id)));
+    finish(&job.record, outcome, None);
+    settle(&job);
+}
+
+fn evaluate_marker(root: &Path, marker: &Marker) -> Result<Outcome> {
+    use base64::Engine;
+    let reader = GitReader::until(root, Instant::now() + Duration::from_secs(30))?;
+    let head = resolve(&reader, b"HEAD")?;
+    let changed = json!({
+        "head_before": marker.head_before,
+        "head_after": head,
+    });
+    let (complete, finish) = match &marker.branch {
+        Some(branch) if marker.operation == "switch" => {
+            let on_branch = reader
+                .text(&["symbolic-ref", "-q", "HEAD"])
+                .is_ok_and(|h| h == format!("refs/heads/{branch}"));
+            (
+                on_branch && head.as_deref() == Some(marker.target.as_str()),
+                format!("git switch {branch}"),
+            )
+        }
+        _ => (
+            head.as_deref() == Some(marker.target.as_str()),
+            format!("git merge --ff-only {}", marker.target),
+        ),
+    };
+    if complete {
+        return Ok(Outcome::new(
+            "succeeded",
+            "finished_after_restart",
+            "Noon quit during the update; Git finished it",
+            changed,
+        ));
+    }
+    let before: HashSet<Vec<u8>> = marker
+        .untracked_before
+        .iter()
+        .filter_map(|p| base64::engine::general_purpose::STANDARD.decode(p).ok())
+        .collect();
+    if let Some(outcome) = interrupted_update(root, &before, &finish, &changed)? {
+        return Ok(outcome);
+    }
+    if head.as_deref() == Some(marker.head_before.as_str()) {
+        return Ok(Outcome::new(
+            "cancelled",
+            "cancelled",
+            "Noon quit before the update ran; nothing was changed",
+            changed,
+        ));
+    }
+    Ok(Outcome::new(
+        "failed",
+        "unexpected_head",
+        "Noon quit during the update and HEAD has since moved elsewhere; check the project's history",
+        changed,
+    ))
+}
+
+/// Writes the update marker, then enters the update step (`begin_update`):
+/// false when cancelled first (the marker is removed again).
+fn begin_marked_update(
+    job: &Job,
+    target: &str,
+    head_before: &str,
+    untracked_before: &HashSet<Vec<u8>>,
+    limit: Duration,
+) -> Result<bool> {
+    use base64::Engine;
+    let path = marker_path(&job.data, &job.project);
+    let marker = {
+        let record = lock(&job.record);
+        Marker {
+            project_id: job.project.clone(),
+            operation_id: record.operation_id.clone(),
+            operation: record.kind.name().into(),
+            branch: match &record.kind {
+                Kind::Switch(branch) => Some(branch.clone()),
+                _ => None,
+            },
+            command: record.command.clone(),
+            started_at: record.started_at,
+            step_started_at: crate::protocol::now(),
+            deadline_ms: limit.as_millis() as u64,
+            target: target.to_owned(),
+            head_before: head_before.to_owned(),
+            untracked_before: untracked_before
+                .iter()
+                .map(|p| base64::engine::general_purpose::STANDARD.encode(p))
+                .collect(),
+            report: None,
+        }
+    };
+    write_marker(&path, &marker).context("could not record the update before starting it")?;
+    if !begin_update(job) {
+        let _ = std::fs::remove_file(&path);
+        return Ok(false);
+    }
+    Ok(true)
+}
+
 /// Untracked or ignored files the step from `from` to `to` would write over,
 /// or ignored folders (and their contents) it would replace with a file:
 /// Git overwrites ignored files unless told not to (`--no-overwrite-ignore`,
@@ -1353,20 +1648,39 @@ fn operate(
     // The update step's own flag, never set: once it starts, Git finishes it
     // (or its deadline stops it), so the checkout isn't left half-updated.
     let never = AtomicBool::new(false);
+    // Its output goes to a file, not a pipe: a pipe would close with the
+    // runtime and stop Git (SIGPIPE) halfway through updating the files.
+    let update_log = log_path(&job.data, &job.project);
     let run = |args: Vec<&OsStr>,
                limit: Duration,
                exit: &mut Option<i32>,
                updating: bool|
      -> Result<git_ops::Ran> {
+        let heading = format!(
+            "$ git {}\n",
+            args.iter()
+                .map(|a| a.to_string_lossy())
+                .collect::<Vec<_>>()
+                .join(" ")
+        );
         tail.lock()
             .unwrap_or_else(|e| e.into_inner())
-            .note(&format!(
-                "$ git {}\n",
-                args.iter()
-                    .map(|a| a.to_string_lossy())
-                    .collect::<Vec<_>>()
-                    .join(" ")
-            ));
+            .note(&heading);
+        if updating {
+            // The heading goes in the update's output file too, so a later
+            // runtime shows it.
+            use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
+            let _ = std::fs::DirBuilder::new()
+                .recursive(true)
+                .mode(0o700)
+                .create(&job.data);
+            let mut log = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .mode(0o600)
+                .open(&update_log)?;
+            std::io::Write::write_all(&mut log, heading.as_bytes())?;
+        }
         let mut command = network_git(&root, before.batch_ssh);
         command.args(args);
         let ran = git_ops::execute_into(
@@ -1375,6 +1689,7 @@ fn operate(
             if updating { &never } else { &job.cancel },
             git_ops::STOP,
             Arc::clone(&tail),
+            updating.then_some(update_log.as_path()),
         )?;
         *exit = ran.status.and_then(|s| s.code());
         Ok(ran)
@@ -1485,7 +1800,7 @@ fn operate(
                 return Ok(would_overwrite(paths, changes(&reader)?));
             }
             let untracked_before = untracked_paths(&reader)?;
-            if !begin_update(job) {
+            if !begin_marked_update(job, &target, &head, &untracked_before, network)? {
                 return Ok(Outcome::new(
                     "cancelled",
                     "cancelled",
@@ -1499,6 +1814,7 @@ fn operate(
                     OsStr::new("--ff-only"),
                     OsStr::new("--no-autostash"),
                     OsStr::new("--no-edit"),
+                    OsStr::new("--no-progress"),
                     OsStr::new("--no-overwrite-ignore"),
                     OsStr::new(target.as_str()),
                 ],
@@ -1616,7 +1932,16 @@ fn operate(
                 ));
             }
             let untracked_before = untracked_paths(reader)?;
-            if !begin_update(job) {
+            let mut target_ref = b"refs/heads/".to_vec();
+            target_ref.extend_from_slice(target.as_bytes());
+            let target_commit = resolve(reader, &target_ref)?.context("the branch is gone")?;
+            if !begin_marked_update(
+                job,
+                &target_commit,
+                head_before.as_deref().unwrap_or_default(),
+                &untracked_before,
+                limit,
+            )? {
                 return Ok(Outcome::new(
                     "cancelled",
                     "cancelled",
@@ -1628,6 +1953,7 @@ fn operate(
                 vec![
                     OsStr::new("switch"),
                     OsStr::new("--no-guess"),
+                    OsStr::new("--no-progress"),
                     OsStr::new("--no-overwrite-ignore"),
                     OsStr::new(target.as_str()),
                 ],
@@ -1891,6 +2217,8 @@ garbage\n",
         let job = Job {
             root: root.to_owned(),
             common,
+            project: "unit-test".into(),
+            data: root.join(".git").join("gp3-test-markers"),
             record: Arc::clone(&record),
             cancel: Arc::new(AtomicBool::new(false)),
         };
