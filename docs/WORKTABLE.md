@@ -486,6 +486,19 @@ worktree in `~/Developer`, one fresh review, then `main`:
   majors (each folder poll ran a full review; highlight bands laid out
   off-screen text, 31 s for 30k lines) repaired, confirmed PASS (12 ms).
   Visual check pending (checklist "Files tab (FV2)"). Logs `build/FV2/`.
+- **Files viewer fixes (October 29, the user's report):** the Files tab
+  showed a blank window with only line numbers. Since macOS 14 views
+  aren't clipped by default and the gutter filled its whole dirty rect,
+  painting over the window (`b39186d`: gutter, text and scroll view clip;
+  the gutter fills only itself). Its review found two FV2 majors, fixed in
+  `899e186`: Wrap hung the app (a width-autoresizing text view re-wrapped
+  on every clip resize) and the gutter hid column 1 (positions now kept
+  from the text's start); then two minors in `dda4eca` (the find bar's
+  inset isn't saved; files open at the top). `test_file_viewer.sh` 8
+  (hosted display with a watchdog, column 1, pixel checks; each fails on
+  the code before its fix except dda4eca's, which only the reviewer's
+  probe reproduces), Debug build (exit 0); review PASS on each. The
+  vertical restore drifts about 27 pt (known, older).
 - Next: **FV3** (Changes Diff|File, map links,
   project inspector), GP1–GP4 (commit in a task; repository status,
   fetch/pull/push/switch), GP5 docs, then 0.1.1.
