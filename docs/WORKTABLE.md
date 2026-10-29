@@ -545,8 +545,30 @@ worktree in `~/Developer`, one fresh review, then `main`:
   commit past the app's 330 s timeout no longer blocks quit; the commit
   block can flash for one frame on task switch. Visual check pending
   (checklist "Committing in a task (GP2)"). Logs `build/GP2/`.
-- Next: **GP3** (runtime repository status and fetch/pull/push/switch),
-  GP4 (the Repository pane), GP5 docs, then 0.1.1.
+- **GP3 runtime repository: done** (`bcbc71e`, `18cba68`, `b0b22f9`).
+  `project.repository.status` (branch, upstream ahead/behind, redacted
+  remotes, dirty counts, 60 commits, branches with task ids, last fetch;
+  ≤1 MiB) and `.operate` fetch/pull/push/switch, `.operation`, `.cancel`
+  (`repository_panel_v1`, `repository_operations_v1`; PROTOCOL "Your
+  repository (GP3)"). Pull = fetch + `merge --ff-only
+  --no-overwrite-ignore` after F1's `untracked_in_target` check (never
+  merges/rebases/stashes); push = `refs/heads/<branch>:<upstream>` only,
+  never forced or tags, confirmed; switch = existing exact name, clean
+  tree, not held by a task. No password prompts (askpass off, ssh
+  BatchMode unless the user set an ssh command). The update step can't be
+  cancelled once started, writes to a log file so Git finishes if Noon
+  quits, and a marker reports the outcome after a restart
+  (`running_detached`, `finished_after_restart`, `interrupted_update`).
+  Shutdown waits once (≤10 s). Rust 416 + 1, fmt, clippy,
+  `test_repository.py` 17 (in `verify.sh`), runtime 70, integration 43,
+  workspace commit 15, files 9 (exit 0); review: a blocker (pull/switch
+  overwrote ignored files such as `.env`) and two majors (a cancelled or
+  quit update left a half-updated tree reported as unchanged) repaired
+  over two rounds, confirmed PASS. Follow-up (minor): a marker evaluated
+  after the user kept working in Terminal could suggest a restore command
+  that discards their edits; check `unexpected_head` first. Logs
+  `build/GP3/`.
+- Next: **GP4** (the Repository pane), GP5 docs, then 0.1.1.
 
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
