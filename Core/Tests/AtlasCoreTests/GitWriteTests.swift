@@ -303,3 +303,37 @@ private func recorded(_ url: URL) throws -> [JSONValue] {
         #expect(!FileManager.default.fileExists(atPath: log.path))
     }
 }
+
+@Test func commitPlanSummaryMatchesTheSingleQuestions() {
+    let sets: [[ChangedFile]] = [
+        [file("s.txt", status: "M", index: "M"), file("u.txt", status: "M", worktree: "M"), file("n.txt", status: "?")],
+        [file("u.txt", status: "M", worktree: "M")],
+        [file("c.txt", status: "U", index: "U", worktree: "U")],
+        [file("old.txt", status: "M", head: "M")],
+        [],
+    ]
+    for files in sets {
+        let work = changes(files, ahead: 1)
+        let summary = CommitPlan.Summary(work)
+        #expect(summary.uncommitted == CommitPlan.hasUncommitted(work))
+        #expect(summary.staged == CommitPlan.hasStaged(work))
+        #expect(summary.stageAllIDs == CommitPlan.stageAllIDs(work))
+        #expect(summary.unmerged == work.sections.contains { $0.kind == .unmerged })
+    }
+    let legacy = WorkspaceChanges(sessionID: "s", baseCommit: "b", headCommit: "h",
+                                  files: [ChangedFile(id: id("x"), path: "x", status: "M", additions: 1, deletions: 0, binary: false)], observedAt: 1)
+    #expect(!CommitPlan.Summary(legacy).uncommitted)
+}
+
+@Test func quittingDuringAGitWriteAsksFirst() throws {
+    #expect(GitWriteText.quitAlert([]) == nil)
+    let commit = try #require(GitWriteText.quitAlert([GitWriteInProgress(title: "Fix the parser", committing: true)]))
+    #expect(commit.title == "A commit is running in “Fix the parser”")
+    #expect(commit.detail.contains("stops its hooks") && commit.detail.contains("set aside"))
+    let stage = try #require(GitWriteText.quitAlert([GitWriteInProgress(title: "Docs", committing: false)]))
+    #expect(stage.title == "A Git change is running in “Docs”" && !stage.detail.contains("hooks"))
+    let two = try #require(GitWriteText.quitAlert([GitWriteInProgress(title: "A", committing: false),
+                                                    GitWriteInProgress(title: "B", committing: true)]))
+    #expect(two.title == "2 Git changes are running in your tasks" && two.detail.contains("hooks"))
+    #expect(GitWriteText.quitWait == "Wait" && GitWriteText.quitAnyway == "Quit Anyway")
+}

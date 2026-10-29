@@ -211,6 +211,17 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
+        // A stage, discard or commit runs on its own, often in an ended task: quitting
+        // would interrupt its hooks and its outcome would never show (GP2). This is also
+        // the path of Sparkle's Install and Relaunch.
+        if let warning = GitWriteText.quitAlert(store.gitWritesInProgress) {
+            let alert = NSAlert()
+            alert.messageText = warning.title
+            alert.informativeText = warning.detail
+            alert.addButton(withTitle: GitWriteText.quitWait)
+            alert.addButton(withTitle: GitWriteText.quitAnyway)
+            if alert.runModal() == .alertFirstButtonReturn { return .terminateCancel }
+        }
         if store.activeSessionCount > 0 {
             let alert = NSAlert()
             alert.messageText = "Keep your tasks running?"

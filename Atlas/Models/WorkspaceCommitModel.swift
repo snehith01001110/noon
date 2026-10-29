@@ -22,11 +22,16 @@ import Foundation
     struct Banner: Equatable {
         enum Tone: Equatable { case success, notice, failure }
         let tone: Tone
-        /// The headline, then details (a warning, files left alone).
-        let lines: [String]
-        let output: String?
-        let outputTruncated: Bool
+        let headline: String
+        /// A warning, or where a stopped hook framework keeps set-aside changes.
+        var details: [String] = []
+        /// Files left alone, one line each ("Kept Readme.md: …").
+        var paths: [String] = []
+        var output: String? = nil
+        var outputTruncated = false
         var outputTitle = "Git output"
+        /// Every line, in order.
+        var lines: [String] { [headline] + details + paths }
     }
 
     /// The runtime offers `workspace_commit_v1`.
@@ -83,15 +88,21 @@ import Foundation
     func dismissBanner(_ sessionID: String) { banners[sessionID] = nil }
 
     /// Commit runs only with something staged, an accepted message, and no other write.
-    func canCommit(sessionID: String, changes: WorkspaceChanges, message: String) -> Bool {
-        available && activities[sessionID] == nil && CommitPlan.hasStaged(changes)
-            && GitWriteLimits.messageAccepted(message)
+    func canCommit(sessionID: String, hasStaged: Bool, message: String) -> Bool {
+        available && activities[sessionID] == nil && hasStaged && GitWriteLimits.messageAccepted(message)
+    }
+    /// The writes still running, by task: quitting interrupts them (`applicationShouldTerminate` asks first).
+    var running: [(sessionID: String, activity: Activity)] {
+        activities.sorted { $0.key < $1.key }.map { ($0.key, $0.value) }
     }
 
     // MARK: Writes
 
     func stageAll(sessionID: String, changes: WorkspaceChanges) {
         stage(sessionID: sessionID, fileIDs: CommitPlan.stageAllIDs(changes), unstage: false)
+    }
+    func stageAll(sessionID: String, fileIDs: [String]) {
+        stage(sessionID: sessionID, fileIDs: fileIDs, unstage: false)
     }
 
     /// Stages or unstages files, in requests of at most 2,000 paths.
@@ -111,8 +122,8 @@ import Foundation
             }
             // A clean stage needs no sentence: the lists move.
             guard !skipped.isEmpty else { return nil }
-            return Banner(tone: .notice, lines: [GitWriteText.staged(changed, unstage: unstage)]
-                            + GitWriteText.pathLines("Skipped", skipped), output: nil, outputTruncated: false)
+            return Banner(tone: .notice, headline: GitWriteText.staged(changed, unstage: unstage),
+                          paths: GitWriteText.pathLines("Skipped", skipped))
         }
     }
 
@@ -134,9 +145,8 @@ import Foundation
                 kept += result.kept
                 if let more = result.output, !more.isEmpty { output = (output.map { $0 + "\n" } ?? "") + more; truncated = truncated || result.outputTruncated }
             }
-            return Banner(tone: kept.isEmpty ? .success : .notice,
-                          lines: [GitWriteText.discarded(restored: restored, removed: removed)] + GitWriteText.pathLines("Kept", kept),
-                          output: output, outputTruncated: truncated)
+            return Banner(tone: kept.isEmpty ? .success : .notice, headline: GitWriteText.discarded(restored: restored, removed: removed),
+                          paths: GitWriteText.pathLines("Kept", kept), output: output, outputTruncated: truncated)
         }
     }
 
@@ -157,8 +167,8 @@ import Foundation
                 self.revisions[sessionID, default: 0] += 1
             }
             let warning = GitWriteText.warningText(result.warning)
-            return Banner(tone: warning == nil ? .success : .notice,
-                          lines: [GitWriteText.committed(result)] + (warning.map { [$0] } ?? []),
+            return Banner(tone: warning == nil ? .success : .notice, headline: GitWriteText.committed(result),
+                          details: warning.map { [$0] } ?? [],
                           output: warning == nil ? nil : result.output, outputTruncated: result.outputTruncated,
                           outputTitle: "Hook output")
         }
@@ -178,14 +188,14 @@ import Foundation
     }
 
     private static func failure(_ result: GitWriteResult, outputTitle: String = "Git output") -> Banner {
-        Banner(tone: .failure, lines: [GitWriteText.reasonText(reason: result.reason, detail: result.detail)]
-                + (GitWriteText.extraDetail(reason: result.reason, detail: result.detail).map { [$0] } ?? []),
+        Banner(tone: .failure, headline: GitWriteText.reasonText(reason: result.reason, detail: result.detail),
+               details: GitWriteText.extraDetail(reason: result.reason, detail: result.detail).map { [$0] } ?? [],
                output: result.output?.isEmpty == false ? result.output : nil, outputTruncated: result.outputTruncated,
                outputTitle: outputTitle)
     }
     private static func failure(_ error: any Error, partial: Bool) -> Banner {
         let message = AtlasIssue(error.localizedDescription).message
-        return Banner(tone: .failure, lines: [message] + (partial ? ["Some files were changed before this; Changes shows where they stand."] : []),
-                      output: nil, outputTruncated: false)
+        return Banner(tone: .failure, headline: message,
+                      details: partial ? ["Some files were changed before this; Changes shows where they stand."] : [])
     }
 }

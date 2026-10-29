@@ -403,6 +403,25 @@ public enum GitWriteText {
         }
     }
 
+    /// Asked before quitting while a Git write runs: quitting interrupts it (its hooks get
+    /// Ctrl-C), and its outcome would never be shown. Nil when nothing runs.
+    public static func quitAlert(_ writes: [GitWriteInProgress]) -> (title: String, detail: String)? {
+        guard let first = writes.first else { return nil }
+        let committing = writes.contains(where: \.committing)
+        let title: String
+        if writes.count == 1 {
+            title = first.committing ? "A commit is running in “\(first.title)”" : "A Git change is running in “\(first.title)”"
+        } else {
+            title = "\(writes.count) Git changes are running in your tasks"
+        }
+        let detail = committing
+            ? "Quitting stops its hooks, as Ctrl-C would, and the commit may not be made. A hook framework (pre-commit, lint-staged) can leave your unstaged changes set aside. Wait until it finishes, then quit."
+            : "Quitting stops Git partway. Wait until it finishes, then quit."
+        return (title, detail)
+    }
+    public static let quitWait = "Wait"
+    public static let quitAnyway = "Quit Anyway"
+
     /// The discard confirmation: what is lost, for these files.
     public static func discardTitle(paths: [String]) -> String {
         paths.count == 1 ? "Discard changes to \(paths[0])?" : "Discard changes to \(paths.count) files?"

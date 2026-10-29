@@ -234,11 +234,17 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     Noon (terminals, other tasks, the map) stays responsive.
   - Success shows "Committed <7 letters> · <first line> (<n> files)",
     clears the field, moves the files to the branch's commits and offers
-    Merge… after its check. A failing hook shows its sentence and a "Hook
-    output" disclosure; Skip hooks then commits. With no `user.email` set,
-    the sentence says which `git config` to run.
+    Merge… after its check. A failing hook shows its sentence and "Show
+    Hook Output…", which opens the output in a popover with Copy All; Skip
+    hooks then commits. With no `user.email` set, the sentence says which
+    `git config` to run.
   - The controls fit a narrow inspector (about 340 pt) and a wide one
-    without clipping; a long message grows the field to four lines.
+    without clipping; a long message grows the field to four lines. In a
+    short window (720 pt tall) a long result scrolls inside its block
+    (at most 200 pt) and the file list and preview stay visible.
+  - Quitting (⌘Q, the menu bar's Quit Noon, or an update's Install and
+    Relaunch) while a commit runs asks "A commit is running in …" with
+    Wait / Quit Anyway; Wait keeps Noon open.
 - [ ] **Git LFS files (LF1):** in a disposable repository with Git LFS
   installed and a few LFS files, start a task and `touch` an LFS file in its
   workspace (or run `git lfs pull` there): Changes doesn't list it. Edit one

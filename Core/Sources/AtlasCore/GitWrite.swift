@@ -160,3 +160,29 @@ public enum CommitPlan {
         session.isWorking || session.state == .preparing || session.state == .stopping
     }
 }
+
+extension CommitPlan {
+    /// What the commit controls need from a task's Changes, from one pass over its
+    /// `git status` lists (each `sections` read sorts every file again).
+    public struct Summary: Equatable, Sendable {
+        public let uncommitted: Bool
+        public let staged: Bool
+        public let unmerged: Bool
+        /// Stage All's file IDs: every unstaged and untracked file.
+        public let stageAllIDs: [String]
+        public init(_ changes: WorkspaceChanges) {
+            let sections = changes.sections
+            uncommitted = changes.hasStatusDetail && sections.contains { $0.kind != .committed }
+            staged = sections.contains { $0.kind == .staged }
+            unmerged = sections.contains { $0.kind == .unmerged }
+            stageAllIDs = sections.filter { $0.kind == .unstaged || $0.kind == .untracked }.flatMap { $0.files.map(\.id) }
+        }
+    }
+}
+
+/// A Git write running in a task's workspace when Noon is asked to quit.
+public struct GitWriteInProgress: Equatable, Sendable {
+    public let title: String
+    public let committing: Bool
+    public init(title: String, committing: Bool) { self.title = title; self.committing = committing }
+}

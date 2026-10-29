@@ -42,7 +42,10 @@ struct SessionChangesContent: View {
         VStack(alignment: .leading, spacing: 12) {
             status
             if let changes {
+                // First claim on the height (up to its 200 pt cap, then it scrolls), after
+                // the minimums of the file list and preview below.
                 CommitControls(sessionID: sessionID, session: session, changes: changes, model: commits)
+                    .layoutPriority(2)
                 if changes.files.isEmpty {
                     Spacer()
                 } else {
@@ -53,12 +56,7 @@ struct SessionChangesContent: View {
                         }.frame(minWidth: 660)
                         // Narrow: the same lazy list above the preview (a menu of every file
                         // was rebuilt on each redraw, 70 ms at 2,000 files).
-                        VStack(alignment: .leading, spacing: 12) {
-                            fileList(changes).frame(maxWidth: .infinity, minHeight: 60, idealHeight: 180, maxHeight: 200)
-                                .fixedSize(horizontal: false, vertical: true)
-                            Divider()
-                            preview.frame(maxWidth: .infinity, maxHeight: .infinity)
-                        }
+                        NarrowChangesStack(list: fileList(changes), preview: preview)
                     }
                 }
             } else if snapshot.changesError == nil {

@@ -89,7 +89,7 @@ private actor FakeWriter: WorkspaceGitWriting {
     let unstaged = try changes([file("u.txt", status: "M", worktree: "M")])
 
     // Without the capability nothing runs.
-    try check(!commits.available && !commits.canCommit(sessionID: "s", changes: staged, message: "Fix"), "available before connecting")
+    try check(!commits.available && !commits.canCommit(sessionID: "s", hasStaged: CommitPlan.hasStaged(staged), message: "Fix"), "available before connecting")
     commits.stageAll(sessionID: "s", changes: unstaged)
     recorded = await writer.calls
     try check(commits.activity("s") == nil && recorded.isEmpty, "a write ran without the capability")
@@ -98,10 +98,10 @@ private actor FakeWriter: WorkspaceGitWriting {
     commits.connect(writer: writer, available: true)
 
     // Commit needs something staged and a message.
-    try check(commits.canCommit(sessionID: "s", changes: staged, message: "Fix"), "Commit disabled with a staged file and a message")
-    try check(!commits.canCommit(sessionID: "s", changes: unstaged, message: "Fix"), "Commit enabled with nothing staged")
-    try check(!commits.canCommit(sessionID: "s", changes: staged, message: "  \n"), "Commit enabled with a blank message")
-    try check(!commits.canCommit(sessionID: "s", changes: staged, message: String(repeating: "x", count: 32 * 1024 + 1)), "Commit enabled past 32 KiB")
+    try check(commits.canCommit(sessionID: "s", hasStaged: CommitPlan.hasStaged(staged), message: "Fix"), "Commit disabled with a staged file and a message")
+    try check(!commits.canCommit(sessionID: "s", hasStaged: CommitPlan.hasStaged(unstaged), message: "Fix"), "Commit enabled with nothing staged")
+    try check(!commits.canCommit(sessionID: "s", hasStaged: CommitPlan.hasStaged(staged), message: "  \n"), "Commit enabled with a blank message")
+    try check(!commits.canCommit(sessionID: "s", hasStaged: CommitPlan.hasStaged(staged), message: String(repeating: "x", count: 32 * 1024 + 1)), "Commit enabled past 32 KiB")
 
     // Stage All: unstaged and untracked files, in requests of at most 2,000.
     let many = try changes((0..<4500).map { file("f\($0)", status: "M", worktree: "M") } + [file("s.txt", status: "M", index: "M")])
@@ -136,7 +136,7 @@ private actor FakeWriter: WorkspaceGitWriting {
     refreshed.removeAll()
     commits.commit(sessionID: "s", message: "Fix the parser")
     try check(commits.activity("s") == .committing, "no progress while committing")
-    try check(!commits.canCommit(sessionID: "s", changes: staged, message: "Fix the parser"), "Commit enabled while committing")
+    try check(!commits.canCommit(sessionID: "s", hasStaged: CommitPlan.hasStaged(staged), message: "Fix the parser"), "Commit enabled while committing")
     commits.stage(sessionID: "s", fileIDs: [id("x")], unstage: false)
     // The main thread keeps running while the commit waits for its hooks.
     var ticks = 0
@@ -222,23 +222,31 @@ extension Optional {
     ((view as? T).map { [$0] } ?? []) + view.subviews.flatMap { all(type, in: $0) }
 }
 
-/// The controls' size at a width, and the text fields drawn.
+/// The controls at a width: `size` is the shown block (width: what its content needs,
+/// height: as laid out, capped), `content` the unscrolled content's natural size, and
+/// the text fields drawn.
 @MainActor private func hosted(_ session: SessionRecord?, _ changes: WorkspaceChanges, _ model: WorkspaceCommitModel,
-                               width: CGFloat) -> (size: CGSize, fields: [NSTextField], host: NSHostingView<AnyView>, window: NSWindow) {
+                               width: CGFloat) -> (size: CGSize, content: CGSize, fields: [NSTextField], host: NSHostingView<AnyView>, window: NSWindow) {
     let root = AnyView(CommitControls(sessionID: "s", session: session, changes: changes, model: model)
         .frame(width: width, alignment: .topLeading).fixedSize(horizontal: false, vertical: true))
-    let controller = NSHostingController(rootView: AnyView(CommitControls(sessionID: "s", session: session, changes: changes, model: model)))
-    let size = controller.sizeThatFits(in: CGSize(width: width, height: 10_000))
+    let panel = NSHostingController(rootView: CommitPanel(sessionID: "s", session: session, summary: CommitPlan.Summary(changes),
+        activity: model.activity("s"), banner: model.banner("s"), revision: model.revision("s"), model: model))
+    let content = panel.sizeThatFits(in: CGSize(width: width, height: 10_000))
     let host = NSHostingView(rootView: root)
     let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: 400), styleMask: [.titled],
                           backing: .buffered, defer: false)
     window.isReleasedWhenClosed = false
     window.contentView = host
     host.frame = NSRect(x: 0, y: 0, width: width, height: 400)
-    host.layoutSubtreeIfNeeded()
-    RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-    host.layoutSubtreeIfNeeded()
-    return (size, all(NSTextField.self, in: host).filter(\.isEditable), host, window)
+    for _ in 0..<4 {
+        host.layoutSubtreeIfNeeded()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.03))
+    }
+    let shown = host.fittingSize
+    // Nothing shown at all: no content to measure.
+    let visible = shown.height >= 1
+    return (CGSize(width: visible ? content.width : 0, height: shown.height), content,
+            all(NSTextField.self, in: host).filter(\.isEditable), host, window)
 }
 
 @MainActor private func layout() async throws {
@@ -322,12 +330,168 @@ extension Optional {
     print("PASS commit controls: shown for uncommitted files, hidden while working and without the capability, no overflow at 340/500/900 pt")
 }
 
+
+/// Runs the main run loop briefly (not callable from async code directly).
+@MainActor private func spin(_ seconds: TimeInterval) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+
+/// A plain view the pane probe finds by type, to read the preview's frame.
+private final class PreviewMarker: NSView {}
+private struct Marker: NSViewRepresentable {
+    func makeNSView(context: Context) -> PreviewMarker { PreviewMarker() }
+    func updateNSView(_ view: PreviewMarker, context: Context) {}
+}
+
+/// Long banners stay short: a 2,000-character headline, many kept paths and a long
+/// detail make a block of at most `maximumHeight`, its content bounded too.
+@MainActor private func heightLimits() async throws {
+    let writer = FakeWriter()
+    let commits = WorkspaceCommitModel()
+    commits.connect(writer: writer, available: true)
+    let work = try changes([file("s.txt", status: "M", index: "M"), file("u.txt", status: "M", worktree: "M")])
+    let stopped = try session()
+    let longPath = String(repeating: "very-long-folder/", count: 40) + "File.swift"
+    let kept = (0..<9).map { #"{"path":"\#(longPath)\#($0)","reason":"case_conflict"}"# }.joined(separator: ",")
+    let cases: [(String, GitWriteResult?, (any Error)?)] = [
+        ("long headline", nil, RuntimeFailure(String(repeating: "word ", count: 400))),
+        ("kept paths", result(#"{"result":"ok","restored":["a"],"removed":[],"kept":[\#(kept)]}"#), nil),
+        ("hook timeout", result(#"{"result":"failed","reason":"hook_timeout","detail":"\#(String(repeating: "The commit was stopped; look for pre-commit's patch. ", count: 20))","output":"\#(String(repeating: "x\\n", count: 20000))","output_truncated":true}"#), nil),
+    ]
+    for (name, reply, error) in cases {
+        await writer.script(reply.map { [$0] } ?? [], error: error)
+        if name == "kept paths" { commits.discard(sessionID: "s", fileIDs: [id("a")]) }
+        else { commits.commit(sessionID: "s", message: "Fix") }
+        try await settled(commits)
+        try check(commits.banner("s") != nil, "\(name): no banner")
+        for width in [CGFloat(340), 500] {
+            let shown = hosted(stopped, work, commits, width: width)
+            defer { shown.window.close() }
+            try check(shown.size.height <= CommitControls.maximumHeight + 0.5, "\(name): block \(shown.size.height) pt tall at \(width) pt")
+            try check(shown.content.height < 330, "\(name): content \(shown.content.height) pt tall at \(width) pt")
+            try check(shown.content.width <= width + 0.5, "\(name): content \(shown.content.width) pt wide at \(width) pt")
+            // The output is behind a button, never laid out in the pane.
+            try check(all(NSTextView.self, in: shown.host).allSatisfy { $0.string.count < 1000 }, "\(name): output laid out inline")
+        }
+    }
+    print("PASS long banners: the block stays within \(Int(CommitControls.maximumHeight)) pt and scrolls; output opens in a popover")
+}
+
+/// The narrow Changes column in a short pane (the 720 pt window's ≈520 pt): status,
+/// controls with an expanded failure banner, the real list/preview stack. Nothing passes
+/// the pane, and the preview keeps its minimum.
+@MainActor private func paneFits() async throws {
+    let writer = FakeWriter()
+    let commits = WorkspaceCommitModel()
+    commits.connect(writer: writer, available: true)
+    let work = try changes([file("s.txt", status: "M", index: "M"), file("u.txt", status: "M", worktree: "M"),
+                            file("c.txt", status: "U", index: "U", worktree: "U")])
+    let stopped = try session()
+    commits.setMessage(String(repeating: "A long commit message line ", count: 30), sessionID: "s")
+    await writer.script([result(#"{"result":"failed","reason":"hook_timeout","detail":"\#(String(repeating: "Stopped; look for pre-commit's patch. ", count: 12))","output":"\#(String(repeating: "lint error\\n", count: 3000))","output_truncated":true}"#)])
+    commits.commit(sessionID: "s", message: commits.message("s"))
+    try await settled(commits)
+    for (width, height) in [(CGFloat(340), CGFloat(520)), (420, 520), (420, 560), (600, 480)] {
+        let column = VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("On branch atlas/s"); Text("Your branch is ahead of 'main' by 1 commit.")
+            }.font(.system(size: 12))
+            CommitControls(sessionID: "s", session: stopped, changes: work, model: commits).layoutPriority(2)
+            NarrowChangesStack(list: ScrollView { LazyVStack(alignment: .leading) { ForEach(0..<60, id: \.self) { Text("M  file\($0).swift") } } },
+                               preview: Marker())
+        }.padding(16).frame(width: width, height: height)
+        let host = NSHostingView(rootView: column)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: width, height: height), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = host
+        host.frame = NSRect(x: 0, y: 0, width: width, height: height)
+        defer { window.close() }
+        for _ in 0..<5 { host.layoutSubtreeIfNeeded(); spin(0.03) }
+        let needed = NSHostingController(rootView: column).sizeThatFits(in: CGSize(width: width, height: height))
+        try check(needed.height <= height + 0.5, "the column needs \(needed.height) pt in a \(height) pt pane")
+        let preview = try all(PreviewMarker.self, in: host).first.unwrap("no preview")
+        let frame = preview.convert(preview.bounds, to: host)
+        try check(frame.height >= NarrowChangesStack<EmptyView, EmptyView>.previewMinimumHeight - 0.5,
+                  "the preview is \(frame.height) pt tall in a \(width)×\(height) pane")
+        // Scrolled content is larger than its clip by design; everything else stays inside.
+        func scrolled(_ view: NSView) -> Bool {
+            var parent = view.superview
+            while let next = parent { if next is NSClipView { return true }; parent = next.superview }
+            return false
+        }
+        for view in all(NSView.self, in: host) where view !== host && !view.isHidden && !scrolled(view) {
+            let box = view.convert(view.bounds, to: host)
+            try check(box.minY >= -0.5 && box.maxY <= height + 0.5 && box.minX >= -0.5 && box.maxX <= width + 0.5,
+                      "\(type(of: view)) at \(box) passes the \(width)×\(height) pane")
+        }
+        print("  \(Int(width))×\(Int(height)): preview \(Int(frame.height)) pt")
+    }
+    commits.setMessage("", sessionID: "s")
+    print("PASS a short pane holds the controls, a long failure banner, the list and the preview's minimum")
+}
+
+/// Typing in the message redraws only the form: the banner (with 64 KiB of output
+/// behind its button) isn't evaluated again, and a keystroke stays well under a frame.
+@MainActor private func typing() async throws {
+    let writer = FakeWriter()
+    let commits = WorkspaceCommitModel()
+    commits.connect(writer: writer, available: true)
+    let work = try changes([file("s.txt", status: "M", index: "M")])
+    let output = String(repeating: "src/file.ts:12:5  error  Unexpected any  no-explicit-any\n", count: 1150)
+    await writer.script([GitWriteResult(outcome: .failed, reason: "hook_failed", detail: "x", output: output, outputTruncated: true)])
+    commits.commit(sessionID: "s", message: "Fix")
+    try await settled(commits)
+    let shown = hosted(try session(), work, commits, width: 500)
+    defer { shown.window.close() }
+    let field = try shown.fields.first.unwrap("no message field")
+    try check(shown.window.makeFirstResponder(field), "the field didn't take focus")
+    let editor = try (shown.window.fieldEditor(true, for: field) as? NSTextView).unwrap("no field editor")
+    let before = CommitBannerView.evaluations
+    try check(before > 0, "the banner's evaluations aren't counted (build with -D DEBUG)")
+    var total: Duration = .zero
+    for character in "Fix the parser" {
+        let start = ContinuousClock.now
+        editor.insertText(String(character), replacementRange: editor.selectedRange())
+        shown.host.layoutSubtreeIfNeeded()
+        spin(0.001)
+        shown.host.layoutSubtreeIfNeeded()
+        total += ContinuousClock.now - start
+    }
+    try check(commits.message("s") == "FixFix the parser" || commits.message("s") == "Fix the parser" || commits.message("s").hasSuffix("Fix the parser"),
+              "typing didn't reach the draft: \(commits.message("s"))")
+    try check(CommitBannerView.evaluations == before, "typing evaluated the banner \(CommitBannerView.evaluations - before) times")
+    let average = total / 14
+    try check(average < .milliseconds(16), "a keystroke took \(average) on average")
+    print("PASS typing redraws only the form (banner evaluated 0 times, \(average) per keystroke)")
+}
+
+/// Quitting during a write asks first, naming the task; nothing running, nothing asked.
+@MainActor private func quitting() async throws {
+    let writer = FakeWriter()
+    let commits = WorkspaceCommitModel()
+    commits.connect(writer: writer, available: true)
+    try check(commits.running.isEmpty, "a write runs before any started")
+    await writer.script([], hold: true)
+    commits.commit(sessionID: "s", message: "Fix")
+    let running = commits.running
+    try check(running.count == 1 && running[0].sessionID == "s" && running[0].activity == .committing, "running \(running)")
+    let alert = try GitWriteText.quitAlert(running.map { GitWriteInProgress(title: "Fix the parser", committing: $0.activity == .committing) })
+        .unwrap("no quit alert while committing")
+    try check(alert.title == "A commit is running in “Fix the parser”" && alert.detail.contains("stops its hooks"), "quit alert \(alert)")
+    await writer.release()
+    try await settled(commits)
+    try check(commits.running.isEmpty && GitWriteText.quitAlert([]) == nil, "a finished write still asks before quitting")
+    print("PASS quitting during a commit asks first")
+}
+
 @main struct CommitControlsFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
         do {
             try await model()
             try await layout()
+            try await heightLimits()
+            try await paneFits()
+            try await typing()
+            try await quitting()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

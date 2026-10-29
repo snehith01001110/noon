@@ -12,9 +12,10 @@ import Sparkle
 /// Installing never stops tasks behind the user's back: Sparkle asks before
 /// installing (no `SUAutomaticallyUpdate`), and its Install and Relaunch quits
 /// Noon with a standard quit request (`NSRunningApplication.terminate`), which
-/// reaches `applicationShouldTerminate`. With tasks running, that asks Keep
-/// Noon Running / Stop Tasks and Quit; keeping Noon running cancels the quit,
-/// and Sparkle's installer waits for Noon's next quit (which asks again).
+/// reaches `applicationShouldTerminate`. While a commit (or another Git write)
+/// runs, that asks Wait / Quit Anyway; with tasks running, Keep Noon Running /
+/// Stop Tasks and Quit. Waiting or keeping Noon running cancels the quit, and
+/// Sparkle's installer waits for Noon's next quit (which asks again).
 @MainActor
 final class AppUpdater: ObservableObject {
     @Published private(set) var canCheckForUpdates = false

@@ -75,6 +75,13 @@ final class AtlasStore: ObservableObject {
     /// Stage, discard and commit in a task's Changes (GP2). Not forwarded to the store's
     /// observers: Changes observes it directly, so a commit's progress redraws only that.
     let workspaceCommits = WorkspaceCommitModel()
+    /// Git writes still running, named by their tasks, for the quit check.
+    var gitWritesInProgress: [GitWriteInProgress] {
+        workspaceCommits.running.map { write in
+            GitWriteInProgress(title: liveSessions.first { $0.id == write.sessionID }?.headline ?? "a task",
+                               committing: write.activity == .committing)
+        }
+    }
     let workspaceRecovery = WorkspaceRecoveryModel()
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
