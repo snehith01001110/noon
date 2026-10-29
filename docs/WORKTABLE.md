@@ -449,7 +449,7 @@ majors:
 - **U1, updates: done** (`6c6deeb`, `3bebf89`). Sparkle 2.9.2 (SwiftPM,
   pinned as Pixel Pane), started only in a Release build with the
   production bundle id, no `ATLAS_TEST_DATA_DIR` and a real 32-byte
-  SUPublicEDKey (a placeholder until the user creates the key); feed
+  SUPublicEDKey (the user's key since October 28, `d054465`); feed
   `noon-releases/releases/latest/download/appcast.xml`, daily checks, no
   silent install, Check for Updates… after About; installing goes through
   Noon's quit confirmation, so running tasks are never stopped silently.
@@ -457,21 +457,31 @@ majors:
   refuses a distribution build with the placeholder key;
   `scripts/make-appcast.sh` signs and verifies the appcast. Core 318,
   notices, `test_make_appcast.sh` 11/11, Debug and Release builds; review:
-  one major (the placeholder could ship) repaired, confirmed PASS. Not yet
-  run with the real Developer ID identity or a real update (RC10). Every
+  one major (the placeholder could ship) repaired, confirmed PASS. Signed
+  with the real Developer ID in RC10; not yet run through a real update. Every
   release must raise `CURRENT_PROJECT_VERSION` (Sparkle compares it). An
   ad hoc Release copy can't load Sparkle (different team); don't use one
   for hands-on checks.
 
 Before publishing:
 
-1. **RC10** from the result, once the user has created Noon's update key
-   (Waiting on the user) and its public key replaces the placeholder in
-   `Atlas/Info.plist`: `candidate.sh` (a Developer ID build now refuses the
-   placeholder; inspect SUPublicEDKey and `codesign -dvv` all five Sparkle
-   items, RELEASE_PACKAGING "Updates"), full regression, then notarization
-   (upload on the user's instruction), then `scripts/make-appcast.sh` for
-   the release's `appcast.xml`.
+1. **RC10, built and passing; notarization waits on the user's "go"**
+   (`build/RC10`, from `d054465` in `atlas-rc3`, October 28). Developer
+   ID, all three executables and the five Sparkle items (Downloader.xpc,
+   Installer.xpc, Autoupdate, Updater.app, the framework) timestamped with
+   the hardened runtime; SUPublicEDKey is the user's (32 bytes, matches
+   the source); help identical; every regular file in the ZIP extract
+   identical (76) and modes and links identical (149; `diff -r` warns of
+   the framework's symlink loops, harmlessly); data from ten older
+   runtimes (RC9 back to pre-SM12) opens intact; embedded checks pass.
+   Signed ZIP `Noon-0.1.0-arm64-signed-d054465.zip`, SHA-256
+   `c597052ae3e59c44acbc5a636d69f2f73c943d97ccf002f23e82f1dfa84ba50c`.
+   Full regression on `d054465`: exit 0, 2452 s (`build/RC10/verify.log`).
+   Next: `build/RC10/notarize.sh` (upload on the user's instruction), then
+   `scripts/make-appcast.sh` for the release's `appcast.xml`, replace the
+   draft release's `Noon.zip`, fill the SHA in `build/RC10/release-notes.md`
+   (drafted: updates now described) and on thenoonlight.com (README's
+   three places).
 
 Then:
 2. **User acceptance** on the newest notarized ZIP: the first real Claude
@@ -635,11 +645,10 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
   then add a project and run a task.
 - **Install and upgrade** of the final artifact, keeping project and task
   history.
-- **Noon's update key (U1):** run Sparkle's `generate_keys --account
-  dev.thenoonlight.atlas` (in any Noon build's
-  `DerivedData/SourcePackages/artifacts/sparkle/Sparkle/bin/`), back it up
-  with `-x <file>` kept offline, and give the printed public key to the
-  agent for `Atlas/Info.plist`. Agents can't write the keychain.
+- **RC10 notarization** ("go"; see Next).
+- **Back up Noon's update key** (created October 28) with
+  `generate_keys --account dev.thenoonlight.atlas -x <file>`, kept
+  offline; losing it means installed copies can't be updated.
 - **Publication** instruction ("publish"; see Next).
 - **GitHub tidy-up (October 27):** deleting stale remote branches was
   blocked by the permission classifier: `atlas`'s `claude/am-sprint`
