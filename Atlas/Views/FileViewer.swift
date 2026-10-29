@@ -215,6 +215,9 @@ final class LineNumberRuler: NSRulerView {
         super.init(scrollView: textView.enclosingScrollView, orientation: .verticalRuler)
         clientView = textView
         ruleThickness = 36
+        // Since macOS 14 a view isn't clipped by default and may be asked to draw a
+        // rect past its edges; the gutter's fill then covered the whole window.
+        clipsToBounds = true
     }
     required init(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -258,7 +261,7 @@ final class LineNumberRuler: NSRulerView {
 
     override func drawHashMarksAndLabels(in rect: NSRect) {
         NSColor(AtlasTheme.sidebar).setFill()
-        rect.fill()
+        rect.intersection(bounds).fill()
         guard let textView else { return }
         let style = NSMutableParagraphStyle()
         style.alignment = .right
@@ -298,6 +301,8 @@ final class FileTextScrollView: NSScrollView {
         textView = FileTextView(frame: .zero, textContainer: container)
         ruler = LineNumberRuler(textView: textView)
         super.init(frame: .zero)
+        clipsToBounds = true
+        textView.clipsToBounds = true
         hasVerticalScroller = true; hasHorizontalScroller = true; autohidesScrollers = true
         drawsBackground = true; backgroundColor = NSColor(AtlasTheme.background)
         textView.isEditable = false; textView.isSelectable = true; textView.isRichText = false

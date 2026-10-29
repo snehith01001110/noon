@@ -414,6 +414,54 @@ private extension Optional {
     }
 }
 
+/// The viewer draws only inside itself (macOS 14+ doesn't clip views by default, and a
+/// window redraw can hand a view a rect past its edges): a full-window redraw leaves
+/// the views around it, here a red header and a blue map, their own colour.
+@MainActor private func drawsInsideItself() throws {
+    let text = (1...14).map { "let line\($0) = \"" + String(repeating: "x", count: $0 * 9) + "\"" }.joined(separator: "\n") + "\n"
+    let fields: [String: Any] = ["id": id("x.swift"), "path": "x.swift", "size": text.utf8.count, "kind": "text", "content": text,
+                                 "truncated": false, "lossy": false, "line_count": 14, "observed_at": 1]
+    let content = try JSONDecoder().decode(FileContent.self, from: JSONSerialization.data(withJSONObject: fields))
+    let root = HStack(spacing: 0) {
+        Color.blue.frame(width: 300)
+        VStack(spacing: 0) {
+            Color.red.frame(height: 200)
+            FileContentView(content: content, fontSize: 12, wraps: false, position: .zero, onScroll: { _ in },
+                            openTitle: "Open", open: {})
+        }.frame(width: 500)
+    }
+    let host = NSHostingView(rootView: root)
+    let shown = window(host, width: 800, height: 700)
+    defer { shown.close() }
+    settle(host)
+    let ruler = try find(NSRulerView.self, in: host).unwrap("no gutter")
+    try check(ruler.clipsToBounds, "the gutter isn't clipped to its bounds")
+    // What a full-window redraw can ask of the gutter: its fill stays inside it.
+    let canvas = NSImage(size: host.bounds.size)
+    canvas.lockFocus()
+    NSColor.white.setFill(); host.bounds.fill()
+    let origin = ruler.convert(NSPoint.zero, to: host)
+    let shift = NSAffineTransform(); shift.translateX(by: origin.x, yBy: origin.y); shift.concat()
+    if let context = NSGraphicsContext.current { context.saveGraphicsState(); defer { context.restoreGraphicsState() }
+        NSBezierPath(rect: ruler.bounds).setClip()  // AppKit's clip for a clipsToBounds view
+        if !ruler.clipsToBounds { NSBezierPath(rect: ruler.convert(host.bounds, from: host)).setClip() }
+        ruler.drawHashMarksAndLabels(in: ruler.convert(host.bounds, from: host))
+    }
+    canvas.unlockFocus()
+    let drawn = try NSBitmapImageRep(data: try canvas.tiffRepresentation.unwrap("no image")).unwrap("no bitmap")
+    let outside = try drawn.colorAt(x: 10, y: 10).unwrap("no pixel").usingColorSpace(.sRGB).unwrap("no sRGB")
+    try check(outside.redComponent > 0.95 && outside.blueComponent > 0.95, "the gutter painted outside itself: \(outside)")
+    let rep = try host.bitmapImageRepForCachingDisplay(in: host.bounds).unwrap("no bitmap")
+    host.cacheDisplay(in: host.bounds, to: rep)
+    let scale = CGFloat(rep.pixelsWide) / host.bounds.width
+    func pixel(_ x: CGFloat, _ y: CGFloat) throws -> NSColor {
+        try rep.colorAt(x: Int(x * scale), y: Int(y * scale)).unwrap("no pixel").usingColorSpace(.sRGB).unwrap("no sRGB")
+    }
+    let map = try pixel(150, 350), header = try pixel(550, 100)
+    try check(map.blueComponent > 0.8 && map.redComponent < 0.5, "the map beside the viewer was painted over: \(map)")
+    try check(header.redComponent > 0.8 && header.blueComponent < 0.5, "the header above the viewer was painted over: \(header)")
+}
+
 @main struct FileViewerFixture {
     @MainActor static func main() async {
         _ = NSApplication.shared
@@ -423,6 +471,7 @@ private extension Optional {
             try manyHighlights()
             try statusFromChanges()
             try hostedViewer()
+            try drawsInsideItself()
             try filesModel()
             try await scheduling()
         } catch {
