@@ -473,8 +473,20 @@ worktree in `~/Developer`, one fresh review, then `main`:
   (exit 0); review: one major (a control-byte file or listing could exceed
   the app's 8 MiB frame and drop the connection) repaired, confirmed PASS.
   Logs `build/FV1/`.
-- Next: **FV2** the Files tab (task tab, viewer with line numbers, find,
-  wrap, images, Open in editor), then FV3 (Changes Diff|File, map links,
+- **FV2 Files tab: done** (`82f7059`, `d5d31e1`). Task tab Files (⌘3,
+  hidden without `files_v1`): lazy folder tree (filter, Show Ignored Files,
+  arrow keys), read-only viewer (`FileViewer`: line numbers, wrap, ⌘F find
+  bar while focused, images, empty states, `highlightedLines` for FV3),
+  Open in (`EditorLauncher`, remembered), Reveal in Finder, Copy Path, Show
+  Changes. Polls folders 5 s and the open file 3 s only while shown; status
+  letters come from the task's Changes (`FileStatuses`), listings send
+  `status: false` (new `files.list` param). Core 327, `test_file_viewer.sh`
+  7 (in `verify.sh`), session inspector, inspection coordinator, graph
+  shell, `test_files.py` 9, Rust 401 + 1, Debug build (exit 0); review: two
+  majors (each folder poll ran a full review; highlight bands laid out
+  off-screen text, 31 s for 30k lines) repaired, confirmed PASS (12 ms).
+  Visual check pending (checklist "Files tab (FV2)"). Logs `build/FV2/`.
+- Next: **FV3** (Changes Diff|File, map links,
   project inspector), GP1–GP4 (commit in a task; repository status,
   fetch/pull/push/switch), GP5 docs, then 0.1.1.
 
