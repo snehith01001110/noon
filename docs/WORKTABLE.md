@@ -75,7 +75,7 @@ the runtime suite (70) and every step from `test_workspace_ownership` on
 `79b9e02` (1982 s, Core 314, Terminal 37), architecture refresh 8 on
 `062d345`, Debug build. Each new test fails on the build before its fix.
 Logs: `build/ReleaseReview/` (the `c234018` regression and audit in the
-main checkout, the rest in `atlas-rg6`). Models: Claude Fable 5.1, then
+main checkout, the rest in `build/FromWorktrees/atlas-rg6/ReleaseReview/`). Models: Claude Fable 5.1, then
 Claude Opus 5.5 (xhigh) from `508098e`.
 
 Local `main` contains:
@@ -184,11 +184,11 @@ codebase name. Kept so data and integrations carry over: bundle id
 `Atlas-Source` merge trailers; saved errors starting "Atlas " still count.
 Review: two majors ("tha Noon" from the phrase fix; the scheme still named
 Atlas.app) repaired and confirmed. Full regression on `eb2b11a`: exit 0,
-2621 s (`build/RenameNoon/` in `atlas-rg6`). One `cargo test` run of five
+2621 s (`build/FromWorktrees/atlas-rg6/RenameNoon/`). One `cargo test` run of five
 had one failure, the known occasional unnamed one.
 
 **Release candidate 9, notarized** (`build/RC9`, October 27; RC8 is
-superseded): Noon.app built from `eb2b11a` in `atlas-rc3`, Developer ID,
+superseded): Noon.app built from `eb2b11a`, Developer ID,
 all three executables timestamped with the hardened runtime, help
 identical, ZIP extracts identical, data from nine older runtimes (RC8 back
 to pre-SM12) opens intact, embedded checks pass; notarized (Accepted),
@@ -210,7 +210,7 @@ or `lfs_checking` (hashing stops 5 s before the deadline and continues next
 check). The app explains both new reasons. Rust 394 + 1, clippy, cleanup
 preview 30, commit 9, full 15, deletion boundary 4, runtime 67, git
 activity 21, integration 41, Core 313, Debug build (exit 0); review PASS
-(`build/LF2/` in `atlas-rg6`). Hands-on check with real Git LFS pending
+(`build/FromWorktrees/atlas-rg6/LF2/`). Hands-on check with real Git LFS pending
 (checklist "Cleanup with Git LFS").
 
 **Sprint AM, agents on the map for any repository (October 16): done.**
@@ -326,7 +326,7 @@ user guide and DEVELOPMENT say so, including that a workspace's
 uncommitted changes aren't backed up. New `DataFolderBackupTests` (also
 with `ATLAS_TEST_TMPDIR` in a backed-up folder: `tmutil` reports the four
 [Excluded], the data folder [Included]), Core 299 (15 skipped), Debug
-build; review PASS (`build/RG6/` in the `atlas-rg6` worktree). Pending:
+build; review PASS (`build/FromWorktrees/atlas-rg6/RG6/`). Pending:
 `tmutil isexcluded` on the real data folder's four folders once the user
 runs this build from Play (it was [Included], 28 GB).
 
@@ -368,8 +368,8 @@ show as changed when they aren't." Only listed files are checked (no
 `ls-files` of the whole repository per refresh); untracked files aren't.
 Carried over, at the user's request, from the interrupted Atlas task in
 workspace `ce8dcbb0` (left untouched). Rust 386 + 1, clippy, runtime suite
-60, Core 300, Debug build; review PASS (`build/RG5/` in the `atlas-rg6`
-worktree). Visual check pending (checklist "Git filter note").
+60, Core 300, Debug build; review PASS (`build/FromWorktrees/atlas-rg6/RG5/`).
+Visual check pending (checklist "Git filter note").
 
 **LF1, Changes checks Git LFS files (October 19; `32bbf3e` + review
 notes):** an LFS file whose working-tree content matches its pointer's
@@ -480,7 +480,7 @@ PASS).
 
 **Next release:** raise `CURRENT_PROJECT_VERSION` (Sparkle compares it;
 0.1.0 is build 1) and `MARKETING_VERSION`, build a candidate from
-`build/RC10/candidate.sh` (add RC10's runtime to the upgrade probe),
+`build/RC10/candidate.sh` with `ATLAS_SOURCE` set to a temporary worktree at the candidate commit (`git worktree add ~/Developer/atlas-rc <commit>`, removed afterwards; add RC10's runtime to the upgrade probe),
 regression, notarize, `scripts/make-appcast.sh` (its appcast holds one
 item, the new one), then a new GitHub release with `Noon.zip` and
 `appcast.xml` as its only assets, and the site's version and checksum
@@ -539,7 +539,7 @@ checkout starts (review: it had counted the wait, killing a queued
 checkout partway; repaired). (2) The limit of 8
 running tasks is now 20 (a project holds 20 workspaces), refused with a
 plain sentence. `verify.sh` runs the load test at 10 agents against its
-targets. Logs: `build/PF1/` in the `atlas-rg6` worktree. Review: two
+targets. Logs: `build/FromWorktrees/atlas-rg6/PF1/`. Review: two
 majors (a queued checkout could be killed partway; "typing" timed only the
 request) repaired in `25a2380` and confirmed (9 tasks with 6 s checkouts:
 7 run, 2 fail cleanly at the lock, none killed partway); `d37bb17` makes the
@@ -574,7 +574,7 @@ should leave a log line and, from Play, a sample.
 terminals must keep reading output: their emulator answers the agent's
 terminal queries (`send` replies while detached), so pausing would stall a
 hidden agent and later type stale replies into it. Measured off-screen
-(`build/PF3/probe-hidden-cost.swift` in `atlas-rg6`): parsing costs about
+(`build/FromWorktrees/atlas-rg6/PF3/probe-hidden-cost.swift`): parsing costs about
 31 ms per MB on the main thread, batching a page into one feed changes
 nothing (0.355 vs 0.354 s for 10 MB), and a detached view's display work is
 about 4 ms per 10 MB. Realistic agents (tens of KB/s each) cost about 3% of
@@ -620,7 +620,7 @@ major (a save accepted after the shutdown flush could land in the folder
 being deleted) repaired.
 
 **PF7, per-tick work (October 20):** measured each suspect off-screen
-(`build/PF7/` in `atlas-rg6`). The shared-file check that
+(`build/FromWorktrees/atlas-rg6/PF7/`). The shared-file check that
 `rebuildAttributions` runs after nearly every inspection result and each
 refresh cost 27 ms (Release) / 34 ms (Debug) for 20 agents × 1,000 changed
 files, almost always on unchanged data: it now returns at once when its

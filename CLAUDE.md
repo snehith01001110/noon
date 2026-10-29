@@ -27,7 +27,9 @@ built; Xcode builds it into `/Users/nayak/Developer/atlas-play/build/XcodePlay`.
 ## Other folders
 
 The user keeps `~/Documents` uncluttered (October 29): its only Atlas folder
-is this checkout. Extra worktrees go in `~/Developer`, never `~/Documents`:
-`atlas-play` (above), `atlas-rc3` (the source of release candidates) and
-`atlas-rg6` (regressions and reviews), all detached at `main` when idle.
-Old design mockups and research notes are in `~/Developer/atlas-archive`.
+is this checkout, and the only standing worktree is `~/Developer/atlas-play`
+(above). Other checkouts (a release candidate's source, a regression or
+review) are temporary worktrees in `~/Developer`, removed when done, with
+their logs kept in this checkout's `build/<Task>/`. Logs of the former
+`atlas-rc3` and `atlas-rg6` worktrees are in `build/FromWorktrees/`. Old
+design mockups and research notes are in `~/Developer/atlas-archive`.
