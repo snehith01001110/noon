@@ -294,3 +294,129 @@ public enum FilesText {
         return AtlasIssue(detail).message
     }
 }
+
+/// Committing in a task's Changes (GP2): the reasons Git writes are refused or fail,
+/// and the result banner's sentences.
+public enum GitWriteText {
+    public static let agentWorking = "The agent is working; ask it to commit, or wait until it stops."
+    public static let preparing = "The task's workspace is still being prepared."
+    public static let committing = "Committing… (hooks are running)"
+    public static let skipHooksHelp = "Commits with --no-verify: pre-commit and commit-msg hooks don't run. prepare-commit-msg and post-commit still do."
+    public static let messageTooLong = "The message is longer than 32 KiB."
+    public static let unmergedNote = "Resolve unmerged paths in a terminal, or ask the agent; Noon doesn't stage or discard them."
+
+    /// The sentence for a refused or failed Git write. A reason this app doesn't know
+    /// shows the runtime's own detail, or a general sentence.
+    public static func reasonText(reason: String?, detail: String?) -> String {
+        switch reason {
+        case "agent_working": return "The agent is working, or the task is starting or stopping. Wait until it finishes its turn, or stop the task."
+        case "merging": return "A merge or workspace operation is running in this project. Try again when it finishes."
+        case "workspace_unavailable": return "This task's workspace was never created, or it was cleaned up."
+        case "index_locked": return "Another Git process is using this workspace (its index.lock exists). Try again when it finishes; Noon never removes the lock."
+        case "path_invalid": return "A file's path can't be used. Refresh Changes and try again."
+        case "unmerged": return "The workspace has unresolved conflicts. Resolve them in a terminal, or ask the agent, before committing."
+        case "nothing_staged": return "Nothing is staged. Stage files, then commit."
+        case "identity_missing": return "Git doesn't know who you are. In Terminal, run git config --global user.name \"Your Name\" and git config --global user.email \"you@example.com\", then commit again."
+        case "hook_failed": return "A commit hook failed, so nothing was committed. Its output is below; fix the problem, or commit with Skip hooks."
+        case "signing_failed": return "Git couldn't sign the commit (commit.gpgsign is set), so nothing was committed. Check your signing key or agent."
+        case "commit_failed": return "Git couldn't make the commit. Its output is below."
+        case "hook_timeout": return "A commit hook ran for over 5 minutes and was stopped, so nothing was committed."
+        case "timeout": return "Git didn't finish within a minute and was stopped."
+        case "git_failed": return "Git refused the change. Its output is below."
+        case "cancelled": return "Noon was shutting down, so the change was stopped."
+        case "case_conflict": return "A file's name on disk differs in letter case from the one listed, so Noon left it alone."
+        default:
+            if let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty {
+                return detail.hasSuffix(".") ? detail : detail + "."
+            }
+            return "The Git change didn't complete."
+        }
+    }
+
+    /// The runtime's own detail, when it adds what the sentence can't: where a stopped
+    /// hook framework keeps set-aside changes, or that HEAD moved somewhere unexpected.
+    public static func extraDetail(reason: String?, detail: String?) -> String? {
+        guard let detail = detail?.trimmingCharacters(in: .whitespacesAndNewlines), !detail.isEmpty else { return nil }
+        switch reason {
+        case "hook_timeout", "cancelled": return detail
+        case "commit_failed" where detail.hasPrefix("HEAD moved"): return detail
+        default: return nil
+        }
+    }
+
+    /// Why one file was left alone by a stage (`skipped`) or discard (`kept`).
+    public static func pathReason(_ reason: String) -> String {
+        switch reason {
+        case "case_conflict": "its name on disk differs in case"
+        case "missing": "it no longer exists"
+        case "ignored": "Git ignores it"
+        case "parent_link": "a folder in its path is a link"
+        case "parent_not_folder": "a folder in its path is a file"
+        case "folder": "it's a folder; discard its files one by one"
+        case "submodule": "it's a submodule"
+        case "not_changed": "it isn't a change Noon can discard"
+        case "not_a_file": "it isn't a regular file"
+        case "unremovable": "it couldn't be removed"
+        case "git_failed": "Git refused"
+        case "index_locked": "another Git process holds the index"
+        case "timeout": "Git didn't finish in time"
+        case "cancelled": "Noon was shutting down"
+        default: reason.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
+    /// "Kept Readme.md: its name on disk differs in case", one line per path (at most
+    /// `limit`, then a count of the rest).
+    public static func pathLines(_ verb: String, _ items: [GitWriteResult.PathReason], limit: Int = 5) -> [String] {
+        var lines = items.prefix(limit).map { "\(verb) \($0.path): \(pathReason($0.reason))" }
+        if items.count > limit { lines.append("…and \(items.count - limit) more") }
+        return lines
+    }
+
+    /// The sentence after a commit: "Committed 9c2e1f4 · Fix the parser", plus the
+    /// warning when a hook after the commit overran or Git exited non-zero.
+    public static func committed(_ result: GitWriteResult) -> String {
+        let short = String((result.commit ?? "").prefix(7))
+        let summary = (result.summary ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        var line = "Committed \(short)" + (summary.isEmpty ? "" : " · \(summary)")
+        if let files = result.filesChanged { line += " (\(files) file\(files == 1 ? "" : "s"))" }
+        return line
+    }
+    public static func warningText(_ warning: String?) -> String? {
+        switch warning {
+        case nil: nil
+        case "hook_timeout": "A hook that runs after the commit (post-commit) didn't finish within 5 minutes and was stopped."
+        case "cancelled": "Noon shut down while a hook that runs after the commit was still running."
+        case "exit_status": "Git reported an error after committing; see its output."
+        default: "Git reported a problem after committing; see its output."
+        }
+    }
+    public static func staged(_ count: Int, unstage: Bool) -> String {
+        "\(unstage ? "Unstaged" : "Staged") \(count) file\(count == 1 ? "" : "s")."
+    }
+    public static func discarded(restored: Int, removed: Int) -> String {
+        switch (restored, removed) {
+        case (0, 0): "Nothing was discarded."
+        case (_, 0): "Restored \(restored) file\(restored == 1 ? "" : "s") to the last commit."
+        case (0, _): "Deleted \(removed) untracked file\(removed == 1 ? "" : "s")."
+        default: "Restored \(restored) file\(restored == 1 ? "" : "s") and deleted \(removed) untracked file\(removed == 1 ? "" : "s")."
+        }
+    }
+
+    /// The discard confirmation: what is lost, for these files.
+    public static func discardTitle(paths: [String]) -> String {
+        paths.count == 1 ? "Discard changes to \(paths[0])?" : "Discard changes to \(paths.count) files?"
+    }
+    public static func discardMessage(paths: [String], untracked: Int) -> String {
+        let listed = paths.prefix(8).joined(separator: "\n") + (paths.count > 8 ? "\n…and \(paths.count - 8) more" : "")
+        let what: String
+        if untracked == paths.count {
+            what = paths.count == 1 ? "This untracked file is deleted permanently." : "These untracked files are deleted permanently."
+        } else if untracked == 0 {
+            what = "Tracked files return to the last commit; their staged and unstaged changes are lost."
+        } else {
+            what = "Untracked files are deleted permanently. Tracked files return to the last commit; their staged and unstaged changes are lost."
+        }
+        return (paths.count == 1 ? "" : listed + "\n\n") + what + " This can't be undone."
+    }
+}

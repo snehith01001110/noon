@@ -9,7 +9,11 @@ struct SessionChangesContent: View {
     @EnvironmentObject private var store: AtlasStore
     let sessionID: String
     @ObservedObject var review: SessionReviewModel
+    /// Stage, discard and commit (GP2).
+    @ObservedObject var commits: WorkspaceCommitModel
     @AppStorage("atlas.fileViewerWraps") private var wraps = false
+    /// The files a Discard… waits to have confirmed.
+    @State private var discarding: DiscardRequest?
 
     private var snapshot: SessionReviewSnapshot { review.snapshot(sessionID: sessionID) }
     private var changes: WorkspaceChanges? { snapshot.changes?.sessionID == sessionID ? snapshot.changes : nil }
@@ -38,6 +42,7 @@ struct SessionChangesContent: View {
         VStack(alignment: .leading, spacing: 12) {
             status
             if let changes {
+                CommitControls(sessionID: sessionID, session: session, changes: changes, model: commits)
                 if changes.files.isEmpty {
                     Spacer()
                 } else {
@@ -60,6 +65,23 @@ struct SessionChangesContent: View {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else { Spacer() }
         }.padding(16)
+        .alert(discarding.map { GitWriteText.discardTitle(paths: $0.paths) } ?? "", isPresented: Binding(
+            get: { discarding != nil }, set: { if !$0 { discarding = nil } }), presenting: discarding) { request in
+            Button("Discard", role: .destructive) { commits.discard(sessionID: sessionID, fileIDs: request.ids) }
+            Button("Cancel", role: .cancel) {}
+        } message: { request in
+            Text(GitWriteText.discardMessage(paths: request.paths, untracked: request.deletes))
+        }
+    }
+
+    /// Stage, unstage and discard need `workspace_commit_v1`, an agent that isn't
+    /// working, and no other write running in this task.
+    private var writable: Bool {
+        commits.available && commits.activity(sessionID) == nil && session.map { !CommitPlan.blockedByAgent($0) } == true
+    }
+    private func requestDiscard(_ items: [ChangedFile]) {
+        discarding = DiscardRequest(ids: items.map(\.id), paths: items.map(\.path),
+                                    deletes: items.filter(CommitPlan.discardDeletes).count)
     }
 
     // MARK: `git status`
@@ -101,49 +123,64 @@ struct SessionChangesContent: View {
                     }
                     .foregroundStyle(AtlasTheme.muted).padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 4)
                     .accessibilityAddTraits(.isHeader)
-                    ForEach(section.files) { item in row(item, code: section.committed ? (item.headStatus ?? " ") : item.shortStatus) }
+                    ForEach(section.files) { item in
+                        row(item, code: section.committed ? (item.headStatus ?? " ") : item.shortStatus, kind: section.kind)
+                    }
                 }
             }
         }
     }
 
     /// One file as `git status --short` prints it: the status code, the path, `+n −m`.
-    private func row(_ item: ChangedFile, code: String) -> some View {
+    private func row(_ item: ChangedFile, code: String, kind: WorkspaceChanges.Section.Kind) -> some View {
         let partners = store.inspections.overlapPartners[sessionID]?[item.id] ?? []
-        return Button { store.workspace.setSelectedFile(item.id, sessionID: sessionID) } label: {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(code.padding(toLength: 2, withPad: " ", startingAt: 0))
-                    .font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(statusColor(code))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
-                    if !partners.isEmpty {
-                        Text("also changed by \(store.agentNames(partners))").font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(1)
+        let action = commits.available ? CommitPlan.rowAction(kind) : nil
+        return HStack(spacing: 4) {
+            Button { store.workspace.setSelectedFile(item.id, sessionID: sessionID) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Text(code.padding(toLength: 2, withPad: " ", startingAt: 0))
+                        .font(.system(size: 11, weight: .semibold, design: .monospaced)).foregroundStyle(statusColor(code))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(item.path).font(.system(size: 11, design: .monospaced)).lineLimit(1).truncationMode(.middle)
+                        if !partners.isEmpty {
+                            Text("also changed by \(store.agentNames(partners))").font(.system(size: 10)).foregroundStyle(AtlasTheme.amber).lineLimit(1)
+                        }
+                    }
+                    Spacer(minLength: 4)
+                    if item.binary { Text("binary").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted) }
+                    else if let added = item.additions, let deleted = item.deletions {
+                        HStack(spacing: 4) {
+                            Text("+\(added)").foregroundStyle(AtlasTheme.success)
+                            Text("−\(deleted)").foregroundStyle(.red)
+                        }.font(.system(size: 10, design: .monospaced))
                     }
                 }
-                Spacer(minLength: 4)
-                if item.binary { Text("binary").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted) }
-                else if let added = item.additions, let deleted = item.deletions {
-                    HStack(spacing: 4) {
-                        Text("+\(added)").foregroundStyle(AtlasTheme.success)
-                        Text("−\(deleted)").foregroundStyle(.red)
-                    }.font(.system(size: 10, design: .monospaced))
+                .padding(.leading, 8).padding(.vertical, 5)
+                .contentShape(Rectangle())
+            }.buttonStyle(.plain)
+            .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
+                + (partners.isEmpty ? "" : ", also changed by \(store.agentNames(partners))"))
+            .accessibilityAddTraits(file?.id == item.id ? .isSelected : [])
+            // Stage or unstage in place (GP2); Discard… is in the menu.
+            if let action {
+                Button { commits.stage(sessionID: sessionID, fileIDs: [item.id], unstage: action == .unstage) } label: {
+                    Image(systemName: action == .stage ? "plus.circle" : "minus.circle")
                 }
+                .buttonStyle(.borderless).controlSize(.small).disabled(!writable)
+                .help(action == .stage ? "Stage this file (git add)" : "Unstage this file (git reset)")
+                .accessibilityLabel(action == .stage ? "Stage \(item.path)" : "Unstage \(item.path)")
             }
-            .padding(.horizontal, 8).padding(.vertical, 5)
-            .background(file?.id == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 4))
-            .contentShape(Rectangle())
-        }.buttonStyle(.plain)
-        .contextMenu { rowMenu(item) }
-        .accessibilityLabel("\(item.path), \(item.statusLabel)\(item.binary ? ", binary" : "")"
-            + (partners.isEmpty ? "" : ", also changed by \(store.agentNames(partners))"))
-        .accessibilityAddTraits(file?.id == item.id ? .isSelected : [])
+        }
+        .padding(.trailing, 8)
+        .background(file?.id == item.id ? AtlasTheme.raised : .clear, in: RoundedRectangle(cornerRadius: 4))
+        .contextMenu { rowMenu(item, kind: kind) }
     }
 
     private func statusColor(_ code: String) -> Color { AtlasTheme.statusColor(code) }
 
     /// View File (the Files tab at it), Open in Editor, Reveal in Finder, Copy Path. A
     /// file deleted in the workspace can only have its path copied.
-    @ViewBuilder private func rowMenu(_ item: ChangedFile) -> some View {
+    @ViewBuilder private func rowMenu(_ item: ChangedFile, kind: WorkspaceChanges.Section.Kind) -> some View {
         let exists = FilesNavigation.existsInWorkingTree(item)
         let raw = FilesNavigation.rawPath(fileID: FilesNavigation.fileID(changesID: item.id))
         Button("View File", systemImage: "doc.text.magnifyingglass") {
@@ -155,6 +192,18 @@ struct SessionChangesContent: View {
         Button("Reveal in Finder", systemImage: "folder") { if let url = url(item) { FileActions.reveal(url) } }
             .disabled(!exists)
         Button("Copy Path", systemImage: "doc.on.doc") { if let url = url(item) { FileActions.copyPath(url) } }
+        // Stage, unstage and discard (GP2): only while the agent isn't working.
+        if commits.available, CommitPlan.rowAction(kind) != nil || CommitPlan.canDiscard(kind) {
+            Divider()
+            if let action = CommitPlan.rowAction(kind) {
+                Button(action == .stage ? "Stage" : "Unstage", systemImage: action == .stage ? "plus.circle" : "minus.circle") {
+                    commits.stage(sessionID: sessionID, fileIDs: [item.id], unstage: action == .unstage)
+                }.disabled(!writable)
+            }
+            if CommitPlan.canDiscard(kind) {
+                Button("Discard…", systemImage: "trash", role: .destructive) { requestDiscard([item]) }.disabled(!writable)
+            }
+        }
     }
 
     /// Diff | File (FV3), remembered for every task. A deleted file has only its diff.
@@ -458,4 +507,12 @@ private struct MergeConfirmationSheet: View {
             Text(value).textSelection(.enabled).lineLimit(2).truncationMode(.middle)
         }
     }
+}
+
+/// Files a Discard… names, waiting for the alert's confirmation.
+private struct DiscardRequest {
+    let ids: [String]
+    let paths: [String]
+    /// How many are deleted (untracked, or only added).
+    let deletes: Int
 }

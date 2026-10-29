@@ -28,6 +28,7 @@ public final class RuntimeClient: @unchecked Sendable {
     private var taskContextAvailable = false
     private var toolsCheckAvailable = false
     private var filesAvailable = false
+    private var workspaceCommitAvailable = false
     // Keep the wire slot even after an advisory timeout. A late response releases
     // it; polling cannot pile up requests behind a delayed observation read.
     private var activityRequestID: String?
@@ -62,6 +63,13 @@ public final class RuntimeClient: @unchecked Sendable {
         "project.architecture.settings",
     ]
     private var architectureRequests: [String: InspectionRequest] = [:]
+    // Git writes in a task's workspace (GP1): a commit's hooks may run for minutes,
+    // so these have their own lane. Their timeout is local and never disconnects (the
+    // runtime replies when the write ends, on a worker of its own), and one per task
+    // keeps its slot until the wire reply, so a timed-out write is never repeated
+    // while it may still be running.
+    private static let gitWriteMethods: Set<String> = ["session.git.stage", "session.git.discard", "session.git.commit"]
+    private var gitWriteRequests: [String: String] = [:]
     // Task launches: a slow `session.start` fails locally and keeps its wire slot
     // until the reply; it never stops the runtime and every other session with it.
     // Keyed by draft (or session) so a repeated click cannot start a second agent.
@@ -153,6 +161,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 workspaceRequestSessions.removeValue(forKey: response.id)
                 inspectionRequests.removeValue(forKey: response.id)
                 architectureRequests.removeValue(forKey: response.id)
+                gitWriteRequests.removeValue(forKey: response.id)
                 let launch = launchRequests.removeValue(forKey: response.id) != nil
                 pollRequests.removeValue(forKey: response.id)
                 controlRequests.removeValue(forKey: response.id)
@@ -176,6 +185,7 @@ public final class RuntimeClient: @unchecked Sendable {
         workspaceRequestSessions.removeAll()
         inspectionRequests.removeAll()
         architectureRequests.removeAll()
+        gitWriteRequests.removeAll()
         launchRequests.removeAll()
         pollRequests.removeAll()
         controlRequests.removeAll()
@@ -197,6 +207,7 @@ public final class RuntimeClient: @unchecked Sendable {
         let admittedWorkspace = workspaceOperation != nil || cleanupPreview || cleanupCommit || cleanupFinish
         let admittedInspection = Self.inspectionMethods.contains(method)
         let admittedArchitecture = Self.architectureMethods.contains(method)
+        let gitWriteSession = Self.gitWriteMethods.contains(method) ? (params["id"].string ?? "") : nil
         let launchKey = method == "session.start" ? (params["draft_id"].string ?? params["id"].string ?? "") : nil
         let pollKey: String? = switch method {
         case "snapshot": method
@@ -206,8 +217,8 @@ public final class RuntimeClient: @unchecked Sendable {
         }
         // Inspections, map reads, workspace operations and activity have their own
         // lanes and timeouts; the handshake must answer or the runtime failed to start.
-        let watched = !(admittedWorkspace || admittedInspection || admittedArchitecture || method == "activity.read" || method == "hello")
-        if admittedWorkspace || admittedInspection || admittedArchitecture || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
+        let watched = !(admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil || method == "activity.read" || method == "hello")
+        if admittedWorkspace || admittedInspection || admittedArchitecture || gitWriteSession != nil || launchKey != nil || pollKey != nil, (!timeout.isFinite || timeout <= 0) {
             throw RuntimeFailure("\(admittedWorkspace ? "Workspace" : launchKey != nil ? "Launch" : "Inspection") request timeout must be finite and positive.")
         }
         let id = UUID().uuidString
@@ -260,6 +271,14 @@ public final class RuntimeClient: @unchecked Sendable {
                         continuation.resume(throwing: RuntimeFailure("Two tasks are still starting. Wait for them before starting another; terminal controls remain available.")); return
                     }
                 }
+                if let gitWriteSession {
+                    guard workspaceCommitAvailable else {
+                        continuation.resume(throwing: RuntimeFailure("This copy of Noon’s task service can’t commit in a task. Reinstall Noon from the download.", code: "not_sent")); return
+                    }
+                    guard !gitWriteRequests.values.contains(gitWriteSession) else {
+                        continuation.resume(throwing: RuntimeFailure("A Git change is still running in this task’s workspace. Wait for it to finish.", code: "not_sent")); return
+                    }
+                }
                 var workspaceSession: String?
                 if admittedWorkspace {
                     // Version 2 commits and target-less previews need full-trace cleanup.
@@ -293,7 +312,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 }
                 // Timed-out requests still on the wire count toward the bound.
                 var outstanding = Set(workspaceRequestSessions.keys).union(inspectionRequests.keys).union(architectureRequests.keys)
-                    .union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
+                    .union(gitWriteRequests.keys).union(launchRequests.keys).union(pollRequests.keys).union(controlRequests.keys)
                 if let activityRequestID { outstanding.insert(activityRequestID) }
                 let expired = outstanding.filter { pending[$0] == nil }.count
                 guard pending.count + expired < 32 else { continuation.resume(throwing: RuntimeFailure("Too many pending runtime requests", code: "pending")); return }
@@ -303,6 +322,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 if admittedInspection, let inspection { inspectionRequests[id] = inspection }
                 if admittedArchitecture, let inspection { architectureRequests[id] = inspection }
                 if let launchKey { launchRequests[id] = launchKey }
+                if let gitWriteSession { gitWriteRequests[id] = gitWriteSession }
                 if let pollKey { pollRequests[id] = (pollKey, Date()) }
                 if watched { controlRequests[id] = Date() }
                 writes.async { [self] in
@@ -319,6 +339,11 @@ public final class RuntimeClient: @unchecked Sendable {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Starting the task is taking longer than expected. It will appear in Tasks when ready, or Noon will say why it couldn’t start.", code: "local_timeout"))
                     } else if pollKey != nil {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Runtime request '\(method)' timed out; waiting for its response.", code: "local_timeout"))
+                    } else if gitWriteSession != nil {
+                        let message = method == "session.git.commit"
+                            ? "The commit is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
+                            : "The Git change is taking longer than expected; its outcome is uncertain. Changes will show it once Git finishes."
+                        pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure(message, code: "local_timeout"))
                     } else if admittedArchitecture {
                         pending.removeValue(forKey: id)?.resume(throwing: RuntimeFailure("Architecture map request '\(method)' timed out; waiting for its response. Terminal controls remain available."))
                     } else if admittedWorkspace {
@@ -377,6 +402,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 taskContextAvailable = false
                 toolsCheckAvailable = false
                 filesAvailable = false
+                workspaceCommitAvailable = false
                 let advertised: Set<String>
                 if case .array(let capabilities) = hello["capabilities"] {
                     advertised = Set(capabilities.compactMap(\.string))
@@ -388,6 +414,7 @@ public final class RuntimeClient: @unchecked Sendable {
                 cleanupFinishAvailable = advertised.contains("workspace_cleanup_finish_v1")
                 taskDeletionAvailable = advertised.contains("session_delete_v1")
                 filesAvailable = advertised.contains("files_v1")
+                workspaceCommitAvailable = advertised.contains("workspace_commit_v1")
                 if case .array(let capabilities) = hello["capabilities"] {
                     activityAvailable = capabilities.contains(.string("activity_stream_v1"))
                     integrationPreflightAvailable = capabilities.contains(.string("integration_preflight_v1"))
@@ -537,6 +564,12 @@ public final class RuntimeClient: @unchecked Sendable {
             queue.async { [self] in continuation.resume(returning: filesAvailable) }
         }
     }
+    /// `session.git.stage`, `discard` and `commit` (GP1): Changes' commit controls.
+    public func supportsWorkspaceCommit() async -> Bool {
+        await withCheckedContinuation { continuation in
+            queue.async { [self] in continuation.resume(returning: workspaceCommitAvailable) }
+        }
+    }
     public func supportsArchitectureMap() async -> Bool {
         await withCheckedContinuation { continuation in
             queue.async { [self] in continuation.resume(returning: architectureMapAvailable) }
@@ -560,6 +593,30 @@ public final class RuntimeClient: @unchecked Sendable {
         try await request("session.integration.status", params: .object(["request_id": .string(requestID)]), timeout: 10)
             .decode(IntegrationAttempt.self)
     }
+    // MARK: Git writes in a task's workspace (GP1)
+
+    /// Stages (`git add -A`) or unstages (`git reset`) up to 2,000 file IDs; split
+    /// larger selections with `GitWriteLimits.batches`.
+    public func stage(sessionID: String, fileIDs: [String], unstage: Bool,
+                      timeout: TimeInterval) async throws -> GitWriteResult {
+        try await request("session.git.stage", params: .object([
+            "id": .string(sessionID), "paths": .array(fileIDs.map(JSONValue.string)), "unstage": .bool(unstage),
+        ]), timeout: timeout).decode(GitWriteResult.self)
+    }
+    /// Restores tracked files from HEAD and deletes untracked ones, once confirmed.
+    public func discard(sessionID: String, fileIDs: [String],
+                        timeout: TimeInterval) async throws -> GitWriteResult {
+        try await request("session.git.discard", params: .object([
+            "id": .string(sessionID), "paths": .array(fileIDs.map(JSONValue.string)), "confirmed": .bool(true),
+        ]), timeout: timeout).decode(GitWriteResult.self)
+    }
+    /// `git commit -m <message> [--no-verify]` of what is staged, with the user's hooks.
+    public func commit(sessionID: String, message: String, skipHooks: Bool,
+                       timeout: TimeInterval) async throws -> GitWriteResult {
+        try await request("session.git.commit", params: .object([
+            "id": .string(sessionID), "message": .string(message), "skip_hooks": .bool(skipHooks),
+        ]), timeout: timeout).decode(GitWriteResult.self)
+    }
     public func snapshot() async throws -> RuntimeSnapshot { try await request("snapshot").decode(RuntimeSnapshot.self) }
     public func supportsActivity() async -> Bool {
         await withCheckedContinuation { continuation in
@@ -580,5 +637,16 @@ public final class RuntimeClient: @unchecked Sendable {
     deinit {
         try? input.fileHandleForWriting.close()
         if process.isRunning { process.terminate() }
+    }
+}
+extension RuntimeClient: WorkspaceGitWriting {
+    public func stage(sessionID: String, fileIDs: [String], unstage: Bool) async throws -> GitWriteResult {
+        try await stage(sessionID: sessionID, fileIDs: fileIDs, unstage: unstage, timeout: GitWriteLimits.stageTimeout)
+    }
+    public func discard(sessionID: String, fileIDs: [String]) async throws -> GitWriteResult {
+        try await discard(sessionID: sessionID, fileIDs: fileIDs, timeout: GitWriteLimits.stageTimeout)
+    }
+    public func commit(sessionID: String, message: String, skipHooks: Bool) async throws -> GitWriteResult {
+        try await commit(sessionID: sessionID, message: message, skipHooks: skipHooks, timeout: GitWriteLimits.commitTimeout)
     }
 }

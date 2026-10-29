@@ -72,6 +72,9 @@ final class AtlasStore: ObservableObject {
     let sessionReviews = SessionReviewModel()
     /// Each task's Files tab: listings and the open file (FV2).
     let workspaceFiles = FilesModel()
+    /// Stage, discard and commit in a task's Changes (GP2). Not forwarded to the store's
+    /// observers: Changes observes it directly, so a commit's progress redraws only that.
+    let workspaceCommits = WorkspaceCommitModel()
     let workspaceRecovery = WorkspaceRecoveryModel()
     /// The systems map (SM08): navigation and laid-out scenes per project.
     let architectureMap = ArchitectureMapController()
@@ -216,6 +219,8 @@ final class AtlasStore: ObservableObject {
         // A window that can become main and is on screen (not the menu bar extra).
         inspections.isPresented = { NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && $0.occlusionState.contains(.visible) } }
         terminalRegistry.onError = { [weak self] in self?.runtimeError = $0 }
+        // After any write, Changes reads the workspace again; Merge follows through its check.
+        workspaceCommits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -351,8 +356,10 @@ final class AtlasStore: ObservableObject {
                 do { if importPreferences { try await self.importLegacy(using: client) } }
                 catch { self.runtimeError = error.localizedDescription }
                 let merge = await client.supportsIntegrationMerge(), context = await client.supportsTaskContext()
+                let commits = await client.supportsWorkspaceCommit()
                 guard current() else { return }
                 self.mergeAvailable = merge
+                self.workspaceCommits.connect(writer: client, available: commits)
                 self.taskContextAvailable = context
                 self.runtimeReady = true
                 self.connecting = false
@@ -372,10 +379,11 @@ final class AtlasStore: ObservableObject {
                 }
             } catch is CancellationError {
                 guard generation == self.connectionGeneration else { return }
-                self.workspaceRecovery.disconnect(); self.connecting = false
+                self.workspaceRecovery.disconnect(); self.workspaceCommits.disconnect(); self.connecting = false
             } catch {
                 guard generation == self.connectionGeneration else { return }
                 self.workspaceRecovery.disconnect()
+                self.workspaceCommits.disconnect()
                 self.connecting = false
                 self.reconnecting = false
                 if !self.shuttingDown { self.runtimeReady = false; self.runtimeError = error.localizedDescription }
@@ -439,6 +447,7 @@ final class AtlasStore: ObservableObject {
         workspace.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
         reconcileAgents(sessions)
         inspections.update(projectIDs: Set(records.map { $0.id.uuidString.lowercased() }), sessions: sessions)
+        workspaceCommits.reconcile(sessionIDs: Set(sessions.map(\.id)))
         workspaceRecovery.update(sessions: sessions)
         workspaceRecovery.select(sessionID: workspace.state.selection.sessionID)
         if let activityRecovery { inspections.completeActivityRecovery(token: activityRecovery) }
@@ -1082,6 +1091,7 @@ final class AtlasStore: ObservableObject {
         shuttingDown = true; runtimeReady = false; polling?.cancel()
         inspections.shutdown()
         workspaceRecovery.disconnect()
+        workspaceCommits.disconnect()
         do { try await client?.shutdown() }
         catch { runtimeError = error.localizedDescription }
         terminalRegistry.dispose()

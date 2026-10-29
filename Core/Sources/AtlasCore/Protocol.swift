@@ -281,6 +281,9 @@ public struct WorkspaceChanges: Decodable, Sendable {
         public let files: [ChangedFile]
         /// Which column's letter to show: `shortStatus` for the working tree, `headStatus` for commits.
         public let committed: Bool
+        /// Which `git status` list this is, for the actions its files offer (GP2).
+        public var kind: Kind = .changes
+        public enum Kind: Sendable { case changes, unmerged, staged, unstaged, untracked, committed }
     }
     /// The file list in `git status` order, then what the branch's commits changed. Without
     /// status detail (an older runtime), one section with every change since the task began.
@@ -296,13 +299,13 @@ public struct WorkspaceChanges: Decodable, Sendable {
         // The runtime lists commits against the merge base with the target, so these are
         // what it lacks; with nothing ahead there's nothing to list.
         let committed = ahead == 0 ? [] : files.filter { $0.headStatus != nil }
-        if !unmerged.isEmpty { result.append(Section(title: "Unmerged paths", files: unmerged, committed: false)) }
-        if !staged.isEmpty { result.append(Section(title: "Changes to be committed", files: staged, committed: false)) }
-        if !unstaged.isEmpty { result.append(Section(title: "Changes not staged for commit", files: unstaged, committed: false)) }
-        if !untracked.isEmpty { result.append(Section(title: "Untracked files", files: untracked, committed: false)) }
+        if !unmerged.isEmpty { result.append(Section(title: "Unmerged paths", files: unmerged, committed: false, kind: .unmerged)) }
+        if !staged.isEmpty { result.append(Section(title: "Changes to be committed", files: staged, committed: false, kind: .staged)) }
+        if !unstaged.isEmpty { result.append(Section(title: "Changes not staged for commit", files: unstaged, committed: false, kind: .unstaged)) }
+        if !untracked.isEmpty { result.append(Section(title: "Untracked files", files: untracked, committed: false, kind: .untracked)) }
         // git status's own words: "Your branch is ahead of 'main' by …".
         if !committed.isEmpty {
-            result.append(Section(title: targetName.map { "Ahead of '\($0)'" } ?? "Committed", files: committed, committed: true))
+            result.append(Section(title: targetName.map { "Ahead of '\($0)'" } ?? "Committed", files: committed, committed: true, kind: .committed))
         }
         return result
     }

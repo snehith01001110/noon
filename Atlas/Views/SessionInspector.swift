@@ -38,7 +38,7 @@ struct SessionInspector: View {
                     FileBrowserView(root: .session(sessionID), files: store.workspaceFiles).id(sessionID)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 } else {
-                    SessionChangesContent(sessionID: sessionID, review: store.sessionReviews).id(sessionID)
+                    SessionChangesContent(sessionID: sessionID, review: store.sessionReviews, commits: store.workspaceCommits).id(sessionID)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                 }
                 Rectangle().fill(AtlasTheme.line).frame(height: 1)

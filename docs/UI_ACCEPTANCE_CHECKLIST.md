@@ -215,6 +215,30 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   Files, open the same. The Files tab browses the project's own checkout
   (no status letters) like a task's; removing the project closes it, and
   selecting a task shows the task again.
+- [ ] **Committing in a task (GP2):** in a disposable repository, run a
+  task that edits two files and creates one, then let it finish its turn
+  (or stop it). Changes shows a message field, Stage All, Skip hooks and
+  Commit under the status lines.
+  - While the agent is working (or the task is starting or stopping), only
+    the muted line "The agent is working; ask it to commit, or wait until
+    it stops." shows, and the rows' Stage/Discard are disabled.
+  - Each unstaged or untracked row has a ⊕ button (Stage) and each staged
+    row a ⊖ (Unstage); right-click offers the same and Discard….
+    Discard… names the file and says untracked files are deleted permanently and
+    tracked ones return to the last commit; Cancel changes nothing.
+  - Commit stays disabled until something is staged and a message is
+    typed; ⌘↩ in the field commits (the composer's ⌘↩ still starts a
+    task).
+    While a slow pre-commit hook runs (for example `sleep 20`), "Committing…
+    (hooks are running)" shows, the buttons are disabled, and the rest of
+    Noon (terminals, other tasks, the map) stays responsive.
+  - Success shows "Committed <7 letters> · <first line> (<n> files)",
+    clears the field, moves the files to the branch's commits and offers
+    Merge… after its check. A failing hook shows its sentence and a "Hook
+    output" disclosure; Skip hooks then commits. With no `user.email` set,
+    the sentence says which `git config` to run.
+  - The controls fit a narrow inspector (about 340 pt) and a wide one
+    without clipping; a long message grows the field to four lines.
 - [ ] **Git LFS files (LF1):** in a disposable repository with Git LFS
   installed and a few LFS files, start a task and `touch` an LFS file in its
   workspace (or run `git lfs pull` there): Changes doesn't list it. Edit one
