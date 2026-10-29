@@ -493,13 +493,13 @@ Open:
    Code and Codex tasks and the checklist (below), and the first real
    update once 0.1.1 exists. Installing Noon.app beside an old Atlas.app
    gives two apps with one bundle id: remove Atlas.app first.
-2. **Homebrew tap:** `thenoonlight/tools/homebrew-noon` is ready (cask
-   `brew style` clean, SHA RC10's, `auto_updates true`, public README);
-   creating the public repository `snehith01001110/homebrew-noon` was
-   blocked by the permission classifier and waits on the user (its README
-   lists the steps; push with `git subtree split --prefix
-   tools/homebrew-noon`), then add the `brew install --cask
-   snehith01001110/noon/noon` line to the page.
+2. Done October 29 at the user's instruction: the Homebrew tap
+   `snehith01001110/homebrew-noon` is public (`brew audit --cask --online
+   --strict` exit 0; `brew fetch` checks RC10's SHA), the page shows
+   `brew install --cask snehith01001110/noon/noon`, and the old remote
+   branches are deleted (theNoonLight's 19, the 7 unmerged tagged
+   `archive/<name>`; `atlas`'s `claude/am-sprint`). Each release also
+   updates the cask (thenoonlight README).
 
 Minor findings of the final review (follow-ups): the "Checking finished
 workspaces…" sheet can fail to appear when a SwiftUI alert is still
@@ -655,11 +655,6 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 - **Back up Noon's update key** (created October 28) with
   `generate_keys --account dev.thenoonlight.atlas -x <file>`, kept
   offline; losing it means installed copies can't be updated.
-- **GitHub tidy-up:** the classifier blocks agents from deleting remote
-  branches even on the user's instruction, so the user runs the deletes:
-  theNoonLight's 19 non-main branches (the 7 unmerged ones are tagged
-  `archive/<name>` on GitHub, October 29) and `atlas`'s merged
-  `claude/am-sprint`. The `noon-releases` license fix is on GitHub.
 - **ISO repository:** merge `owned-worktrees-0.2.0` into ISO's `main` (merge
   commit or fast-forward, not squash) so the commit Atlas pins stays
   reachable if the branch is ever deleted.
