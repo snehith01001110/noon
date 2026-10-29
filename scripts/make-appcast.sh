@@ -119,7 +119,10 @@ build="$(read_key CFBundleVersion)"
 minimum_os="$(read_key LSMinimumSystemVersion)"
 if [[ "$allow_unsigned" == 0 ]]; then
   codesign --verify --deep --strict "$app" || fail "the app's code signature doesn't verify"
-  codesign -dvv "$app" 2>&1 | grep -q '^Authority=Developer ID Application:' || fail "the app isn't signed with Developer ID"
+  # Read codesign's whole output first: under pipefail, grep -q exiting at its
+  # first match can end codesign with SIGPIPE and fail a correctly signed app.
+  signing="$(codesign -dvv "$app" 2>&1)" || fail "the app's signature can't be read"
+  grep -q '^Authority=Developer ID Application:' <<<"$signing" || fail "the app isn't signed with Developer ID"
   xcrun stapler validate "$app" >/dev/null || fail "the app has no notarization ticket stapled (notarize, staple, then zip again)"
 else
   echo "warning: --allow-unsigned: code signature and staple not checked (test ZIPs only)" >&2
