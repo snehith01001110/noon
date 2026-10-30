@@ -720,7 +720,26 @@ worktree with one fresh review:
   (pathological inputs bounded at 2.2 s; 180k fuzz inputs well formed).
   For HL1: request highlights only when the digest changed; one
   `files.highlight` in flight, lowest priority. Logs `build/HL0/`.
-- Next: **HL1** (app colouring), then FC1 (document tabs in the center), WB2 (Explorer; Repository with
+- **HL1 done** (`6242d9c`, `f7f7e39`, `648a37e`): document tabs coloured
+  from the runtime's spans (palette `AtlasTheme.syntax`, contrast ≥ 5.4;
+  layout-manager temporary attributes, applied lazily to visible text;
+  spans in a gap buffer shifted on edits; re-highlight 0.5 s after typing
+  at idle priority within the queue headroom; spans requested only on the
+  first read or a changed digest). A line stays plain when > 10,000 units
+  or > 120 coloured spans (> 40 unwrapped): AppKit's cost follows colour
+  runs. Ranges clamped to composed characters. Core 432,
+  `test_file_viewer.sh` (colourComposedCharacters, colourLineLimits, 2 MiB
+  timing), workbench, entity files, Debug build (exit 0); review: one
+  major (minified one-line files stalled every keystroke) then two in the
+  first fix's windowing (wrong colours at emoji edges; 2× cost with many
+  long lines) repaired, confirmed PASS (0 wrong colours over 600 random
+  edits; every timing under a 16 ms frame; a dense minified screen +12.6
+  ms per keystroke). Minors: a line an edit brings under a limit stays
+  plain until the re-highlight (~0.5 s); spans held twice; a file changed
+  elsewhere shows plain for one read round trip. Visual check pending
+  (checklist "Syntax colours (HL1)"). Logs `build/HL1/`.
+- Next: **FC1** (file cards inside a leaf folder on the map), the last
+  workbench ticket (document tabs in the center), WB2 (Explorer; Repository with
   nothing selected), WB3 (map → files, ⌘P), ED0–ED1 (editing), HL0–HL1
   (colouring), FC1 (file cards in a folder).
 
