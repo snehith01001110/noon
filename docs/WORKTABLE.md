@@ -765,6 +765,32 @@ WB1 (document tabs in the center), WB2 (Explorer; Repository with nothing
 selected), WB3 (map → files, ⌘P), ED1 (editing), HL1 (colouring), FC1
 (file cards in a folder).
 
+**Noon's brand (the user's request, October 30): done locally, the site not
+pushed.** [Brand guide](BRAND.md). The noonlight theme everywhere and a new
+logo: the word, with the sun inside its first n (the user's choice, over the
+mark beside the word, which read "n noon", and a word without a sun). The mark
+alone is for small squares; the site's hero and link card show the logo alone.
+`scripts/render-brand.swift` draws every logo file. Amber is selected, primary
+and waiting; Working moved to aqua; agents are aqua, pink, green, orange, cream,
+teal. `AtlasProminentButtonStyle` and `AtlasSegmentedControl` give dark text on
+amber (system controls draw white, 2.2:1, and the prominent button goes grey
+when inactive); system controls tint with `controlTint`, `#a88754`. Comments and
+ANSI bright black use the dim foreground (the theme's are 4.3 and 3.0:1). The
+site is committed on local `main` of `thenoonlight`; pushing publishes it
+(waits on the user), and it then shows the new logo before an app release does.
+RC11 was built before this and keeps the old look. Debug build, ten UI suites
+(`test_file_viewer` now checks theme contrast), Terminal 38 (exit 0); review:
+four majors (selected terminal text black on brown, the letter under a block
+caret, white on amber in two pickers and one sheet button), then one in the
+repair (VoiceOver heard every segment as the group), all repaired and confirmed
+PASS, the last by reading the tree from a separate process. No suite covers
+that: SwiftUI builds the tree only for a real accessibility client, which needs
+a second process and trust. Minors: icon-mode tabs differ 4 pt in height; a
+click that opens a sheet can leave the button's hover colour until the pointer
+moves; Agent 4's orange sits near amber; OSC 112 resets the caret to SwiftTerm's
+colour; the app icon is still a PNG set, not an Icon Composer file. Visual check
+pending (checklist "Noon's look"). Logs `build/Brand/`. Model: Claude Opus 5.5.
+
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
 (`build/RC10`, from `d054465`). RC10: Developer ID, all three executables
@@ -942,6 +968,8 @@ Note: Play builds Debug, where the app and AtlasCore are unoptimized
 
 ## Waiting on the user
 
+- **Noon's brand:** the look in the app (press Play; checklist "Noon's look")
+  and "push" for the site's new logo.
 - **The first real task with each provider.** No authenticated Claude Code
   or Codex task has ever run through Atlas; all provider evidence is from
   fixtures and a stand-in model. Run one of each in a disposable repository
