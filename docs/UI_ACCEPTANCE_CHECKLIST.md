@@ -454,7 +454,7 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     or while the project has uncommitted changes. A row's context menu has the
     same actions plus Copy Branch Name and Copy Commit; with keyboard
     navigation on, Tab shows them too. History (60 commits: subject, then
-    short sha, author, relative time and up to two ref pills, no `origin/HEAD`;
+    short sha, author, relative time and up to three ref pills, no `origin/HEAD`;
     clicking a row copies the full sha and shows "Copied"), Remotes (URLs
     without passwords).
   - Pull… and Push… open a sheet with the exact command (`git push origin

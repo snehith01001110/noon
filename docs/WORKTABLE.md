@@ -792,6 +792,27 @@ moves; Agent 4's orange sits near amber; OSC 112 resets the caret to SwiftTerm's
 colour; the app icon is still a PNG set, not an Icon Composer file. Visual check
 pending (checklist "Noon's look"). Logs `build/Brand/`. Model: Claude Opus 5.5.
 
+**Repository pane rework (the user's report, October 30; `04d8650`, `1fa56b2`):**
+Show Task on a removed task's branch opened the details and the next snapshot
+closed them (the task is archived, the branch stays, and reconcile clears an
+archived selection): those rows no longer offer it. The pane was crowded, so
+row actions show under the pointer or with keyboard focus (and in the context
+menu and VoiceOver actions); branches group as yours, Tasks, and a collapsed
+Removed tasks; Fetch, Pull and Push are one bar, amber for the action the status
+calls for; counts show only when non-zero; a success is one row. Debug build,
+`test_repository_pane`, Core 445 with 16 runtime-backed tests skipped (no
+runtime in that worktree; no protocol or runtime change). Review: two majors
+(at opacity 0 a view leaves the key loop, so Tab skipped the actions; VoiceOver
+lost the sync state and Switch…'s disabled reason), repaired, confirmed PASS by
+`selectNextKeyView` and a separate accessibility client. Neither is in a suite;
+SwiftUI's buttons aren't `NSButton`s off screen, and its accessibility tree
+needs a client process. Minors: a resting row's 0.01 layer differs by 5/255;
+VoiceOver gets no full `atlas/` name or upstream; a checked-out removed task
+doesn't say removed. Real Push over HTTPS from this pane worked on October 30
+(`d507ff6`, the user's); Fetch, Pull, SSH and Git LFS still pending. Visual check
+pending (checklist "Repository pane (GP4)"). Logs `build/RepoPane/`. Model: Claude
+Opus 5.5.
+
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
 (`build/RC10`, from `d054465`). RC10: Developer ID, all three executables
