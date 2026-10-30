@@ -108,6 +108,7 @@ final class AtlasStore: ObservableObject {
     /// shows another one.
     func locateAgent(_ session: SessionRecord) {
         if !workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection) { workspace.restoreWorkspace() }
+        workspace.workbench.activate(.map)
         let serial = (mapLocateRequest?.serial ?? 0) + 1
         if case .project(let shown) = workspace.state.canvasScope, shown != session.projectID {
             workspace.focus(.project(session.projectID))
@@ -134,6 +135,7 @@ final class AtlasStore: ObservableObject {
     lazy var inspections = InspectionCoordinator(workspace: workspace, reviews: sessionReviews, legacyGraphsOnDemand: true,
                                                  files: workspaceFiles)
     private var workspaceObservation: AnyCancellable?
+    private var workbenchObservation: AnyCancellable?
     private var inspectionObservation: AnyCancellable?
     private var reviewObservation: AnyCancellable?
     private var filesObservation: AnyCancellable?
@@ -237,6 +239,7 @@ final class AtlasStore: ObservableObject {
         workspaceCommits.onWrite = { [weak self] in self?.inspections.refreshReview(sessionID: $0) }
         terminalRegistry.fontSize = CGFloat(terminalFontSize)
         workspaceObservation = workspace.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        workbenchObservation = workspace.workbench.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         inspectionObservation = inspections.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         reviewObservation = sessionReviews.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
         workspaceFiles.showsIgnored = UserDefaults.standard.bool(forKey: "atlas.filesShowIgnored")

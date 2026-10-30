@@ -1,0 +1,217 @@
+import AppKit
+import AtlasCore
+import SwiftUI
+
+// WB1: the window's center. A tab bar (the map pinned first, then the open files) over
+// a stack that keeps the map mounted (so its feed of agent activity keeps the Tasks
+// list live) and shows the active file above it. Nothing here reads the store: the
+// app's `WorkbenchDocumentArea` (DocumentView.swift) fills it in.
+
+/// One tab as the bar draws it.
+struct DocumentTabItem: Identifiable, Equatable {
+    let document: WorkbenchDocument
+    let title: WorkbenchTabTitle
+    /// The full path and which task or project it belongs to.
+    let tooltip: String
+    var id: WorkbenchDocument { document }
+}
+
+/// The tab bar: Map (not closable) on the left, outside the scrolling part, then the
+/// files in order. A file tab shows its name (and, when another open file has the same
+/// name, the folders that tell them apart), closes from its × (shown on hover and on
+/// the active tab), a middle click or its menu. One fixed height; many tabs scroll.
+struct DocumentTabBar: View {
+    static let height: CGFloat = 30
+    let tabs: [DocumentTabItem]
+    let active: WorkbenchDocument
+    let activate: (WorkbenchDocument) -> Void
+    let close: (WorkbenchDocument) -> Void
+    let closeOthers: (WorkbenchDocument) -> Void
+
+    var body: some View {
+        HStack(spacing: 0) {
+            mapTab
+            Rectangle().fill(AtlasTheme.line).frame(width: 1)
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 0) {
+                        ForEach(tabs) { tab in
+                            DocumentTabView(tab: tab, active: tab.document == active, activate: { activate(tab.document) },
+                                            close: { close(tab.document) }, closeOthers: { closeOthers(tab.document) },
+                                            hasOthers: tabs.count > 1)
+                                .id(tab.document)
+                            Rectangle().fill(AtlasTheme.line).frame(width: 1)
+                        }
+                    }
+                }
+                .onChange(of: active, initial: true) { _, active in
+                    guard active.isFile else { return }
+                    withAnimation(nil) { proxy.scrollTo(active) }
+                }
+            }
+        }
+        .frame(height: Self.height)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AtlasTheme.sidebar)
+        .overlay(alignment: .bottom) { Rectangle().fill(AtlasTheme.line).frame(height: 1) }
+        .clipped()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Open documents")
+    }
+
+    private var mapTab: some View {
+        let selected = active == .map
+        return Button { activate(.map) } label: {
+            Label("Map", systemImage: "map")
+                .font(.system(size: 12, weight: selected ? .semibold : .regular))
+                .labelStyle(.titleAndIcon)
+                .foregroundStyle(selected ? AtlasTheme.text : AtlasTheme.muted)
+                .padding(.horizontal, 12)
+                .frame(maxHeight: .infinity)
+                .background(selected ? AtlasTheme.background : Color.clear)
+                .overlay(alignment: .top) { if selected { Rectangle().fill(AtlasTheme.accent).frame(height: 2) } }
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .fixedSize(horizontal: true, vertical: false)
+        .help("The systems map")
+        .accessibilityLabel("Map")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+private struct DocumentTabView: View {
+    static let minimumWidth: CGFloat = 80
+    static let maximumWidth: CGFloat = 220
+    let tab: DocumentTabItem
+    let active: Bool
+    let activate: () -> Void
+    let close: () -> Void
+    let closeOthers: () -> Void
+    let hasOthers: Bool
+    @State private var hovered = false
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Button(action: activate) {
+                HStack(spacing: 5) {
+                    Image(systemName: "doc.text").font(.system(size: 10)).foregroundStyle(AtlasTheme.muted)
+                    Text(tab.title.name).font(.system(size: 12, weight: active ? .semibold : .regular))
+                        .foregroundStyle(active ? AtlasTheme.text : AtlasTheme.muted)
+                        .lineLimit(1).truncationMode(.middle)
+                        .layoutPriority(1)
+                    if let qualifier = tab.title.qualifier {
+                        Text(qualifier).font(.system(size: 11)).foregroundStyle(AtlasTheme.muted.opacity(0.8))
+                            .lineLimit(1).truncationMode(.head)
+                    }
+                }
+                .frame(maxHeight: .infinity)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(tab.title.qualifier.map { "\(tab.title.name), \($0)" } ?? tab.title.name)
+            .accessibilityAddTraits(active ? .isSelected : [])
+            Button(action: close) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+                    .frame(width: 16, height: 16)
+                    .background(hovered ? AtlasTheme.raised : Color.clear, in: RoundedRectangle(cornerRadius: 3))
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(AtlasTheme.muted)
+            .opacity(active || hovered ? 1 : 0)
+            .help("Close (⌘W)")
+            .accessibilityLabel("Close \(tab.title.name)")
+        }
+        .padding(.leading, 10).padding(.trailing, 6)
+        .frame(minWidth: Self.minimumWidth, maxWidth: Self.maximumWidth, maxHeight: .infinity)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(active ? AtlasTheme.background : Color.clear)
+        .overlay(alignment: .top) { if active { Rectangle().fill(AtlasTheme.accent).frame(height: 2) } }
+        .overlay { MiddleClickCatcher(action: close) }
+        .onHover { hovered = $0 }
+        .help(tab.tooltip)
+        .contextMenu {
+            Button("Close Tab", action: close)
+            Button("Close Other Tabs", action: closeOthers).disabled(!hasOthers)
+        }
+    }
+}
+
+/// Catches a middle click (button 3) over a view and lets every other click through
+/// to the views below it. Draws nothing and clips to its bounds.
+struct MiddleClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+    func makeNSView(context: Context) -> MiddleClickView {
+        let view = MiddleClickView(); view.action = action; return view
+    }
+    func updateNSView(_ view: MiddleClickView, context: Context) { view.action = action }
+
+    final class MiddleClickView: NSView {
+        var action: (() -> Void)?
+        override init(frame: NSRect) { super.init(frame: frame); clipsToBounds = true }
+        required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            switch NSApp.currentEvent?.type {
+            case .otherMouseDown, .otherMouseUp, .otherMouseDragged: super.hitTest(point)
+            default: nil
+            }
+        }
+        override func otherMouseDown(with event: NSEvent) {}
+        override func otherMouseUp(with event: NSEvent) {
+            guard event.buttonNumber == 2, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
+            action?()
+        }
+    }
+}
+
+/// The center's stack: the map, always mounted (hidden behind a file: invisible, no
+/// hit testing, out of accessibility), and the active file over it. A file's view is
+/// made per document, so switching tabs starts each from its own state.
+struct DocumentDeck<Map: View, Document: View>: View {
+    let active: WorkbenchDocument
+    @ViewBuilder let map: (_ hidden: Bool) -> Map
+    @ViewBuilder let document: (FilesRoot, String) -> Document
+
+    var body: some View {
+        let showsMap = active == .map
+        ZStack {
+            map(!showsMap)
+                .opacity(showsMap ? 1 : 0)
+                .allowsHitTesting(showsMap)
+                .accessibilityHidden(!showsMap)
+            if case .file(let root, let fileID) = active {
+                document(root, fileID)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .background(AtlasTheme.background)
+                    .id(active)
+            }
+        }
+        .clipped()
+    }
+}
+
+/// The map's drawing: one canvas redrawn each frame of a camera move. While hidden
+/// behind a file it draws nothing and its timeline stays paused (WB1).
+struct MapDrawingLayer: View {
+    let hidden: Bool
+    let animating: Bool
+    let draw: (inout GraphicsContext, Date) -> Void
+    #if DEBUG
+    /// Canvas passes that drew (fixtures).
+    nonisolated(unsafe) static var drawPasses = 0
+    #endif
+
+    var body: some View {
+        TimelineView(.animation(paused: !animating || hidden)) { timeline in
+            Canvas { context, _ in
+                guard !hidden else { return }
+                #if DEBUG
+                Self.drawPasses += 1
+                #endif
+                draw(&context, timeline.date)
+            }
+        }
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}

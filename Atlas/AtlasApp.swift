@@ -111,6 +111,17 @@ struct AtlasWorkspaceActions {
     /// Opens the next (1) or previous (-1) task in the Tasks list's order.
     let hasTasks: Bool
     let selectAdjacentTask: (Int) -> Void
+    /// The document area (WB1): shown (not under Focus Details), a file tab active,
+    /// more than the map open.
+    let documentsVisible: Bool
+    let activeFileTab: Bool
+    let hasOtherTabs: Bool
+    let closeTab: () -> Void
+    let nextTab: () -> Void
+    let previousTab: () -> Void
+    /// ⌘W closes the active file tab; on the map it closes the window, as before.
+    var closesTab: Bool { documentsVisible && activeFileTab }
+    var switchesTabs: Bool { documentsVisible && hasOtherTabs }
 }
 
 private struct AtlasWorkspaceActionsKey: FocusedValueKey {
@@ -125,6 +136,20 @@ extension FocusedValues {
 struct AtlasWorkspaceCommands: Commands {
     @FocusedValue(\.atlasWorkspaceActions) private var actions
     var body: some Commands {
+        // Replaces the window's Close (⌘W): it closes a file tab when one is active (WB1).
+        CommandGroup(replacing: .saveItem) {
+            Button(actions?.closesTab == true ? "Close Tab" : "Close") {
+                // Only from the main window itself: a sheet or panel closes as before.
+                if let actions, actions.closesTab, let key = NSApp.keyWindow, key.isMainWindow, key.attachedSheet == nil {
+                    actions.closeTab()
+                } else { NSApp.keyWindow?.performClose(nil) }
+            }
+            .keyboardShortcut("w", modifiers: .command)
+            Divider()
+            // Editing comes later (ED1): present so the shortcuts are known, never enabled.
+            Button("Save") {}.keyboardShortcut("s", modifiers: .command).disabled(true)
+            Button("Save All") {}.keyboardShortcut("s", modifiers: [.command, .option]).disabled(true)
+        }
         CommandGroup(after: .sidebar) {
             Button(actions?.navigatorVisible == true ? "Hide Project Navigator" : "Show Project Navigator") { actions?.toggleNavigator() }
                 .keyboardShortcut("0", modifiers: .command).disabled(actions == nil)
@@ -139,6 +164,12 @@ struct AtlasWorkspaceCommands: Commands {
                 .keyboardShortcut(.return, modifiers: [.command, .shift]).disabled(actions?.hasInspector != true)
             Button("Restore Workspace") { actions?.restoreWorkspace() }.disabled(actions == nil || actions?.focusMode == .workspace)
             Button("Reset Layout") { actions?.resetLayout() }.disabled(actions == nil)
+            Divider()
+            // ⌃Tab and ⌃⇧Tab do the same (the delegate's key monitor).
+            Button("Show Next Tab") { actions?.nextTab() }
+                .keyboardShortcut("]", modifiers: [.command, .shift]).disabled(actions?.switchesTabs != true)
+            Button("Show Previous Tab") { actions?.previousTab() }
+                .keyboardShortcut("[", modifiers: [.command, .shift]).disabled(actions?.switchesTabs != true)
             Divider()
             Button("Back") { actions?.mapBack() }
                 .keyboardShortcut("[", modifiers: .command).disabled(actions?.canGoBack != true || actions?.mapVisible != true)
@@ -209,11 +240,32 @@ final class AtlasApplicationDelegate: NSObject, NSApplicationDelegate {
         // Bigger Text also answers ⌘+ as typed (⌘⇧=, or the keypad +); the menu item
         // can hold only one key equivalent.
         textSizeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
-            let modifiers = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.shift, .numericPad, .function])
+            let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask).subtracting([.numericPad, .function, .capsLock])
+            // Document tabs (WB1): ⌃Tab / ⌃⇧Tab, and ⇧⌘] / ⇧⌘[ by key position (the
+            // menu items show them; a shifted bracket is another character on some layouts).
+            let next: Bool? = switch (event.keyCode, flags) {
+            case (48, .control), (30, [.command, .shift]): true
+            case (48, [.control, .shift]), (33, [.command, .shift]): false
+            default: nil
+            }
+            if let next {
+                let handled = MainActor.assumeIsolated { self?.switchDocumentTab(next: next, in: event.window) ?? false }
+                return handled ? nil : event
+            }
+            let modifiers = flags.subtracting([.shift])
             guard modifiers == .command, event.charactersIgnoringModifiers == "+" else { return event }
             MainActor.assumeIsolated { self?.store?.changeTextSize(by: 1) }
             return nil
         }
+    }
+    /// Switches document tabs from the main window (not a sheet or panel) while the
+    /// document area shows more than the map.
+    private func switchDocumentTab(next: Bool, in window: NSWindow?) -> Bool {
+        guard let store, let window, window.isMainWindow, window.canBecomeMain, window.attachedSheet == nil,
+              store.workspace.panes.mapVisible(hasSelection: store.workspace.hasDetailSelection),
+              store.workspace.workbench.state.documents.count > 1 else { return false }
+        if next { store.workspace.workbench.activateNext() } else { store.workspace.workbench.activatePrevious() }
+        return true
     }
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }

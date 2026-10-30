@@ -111,6 +111,11 @@ final class InspectionCoordinator: ObservableObject {
         let includeIgnored: Bool
     }
     private var selectedFiles: FilesSelection?
+    /// The document area's active file (WB1): read every 3 s while the center shows,
+    /// whatever the details pane shows. Inactive tabs aren't read.
+    private var activeDocument: FilesKey?
+    /// What the document area's files may hold together (inactive ones go first).
+    let documentByteLimit: Int
     /// Each project's repository status and operations (GP4). Views observe it
     /// directly, so an operation's polls redraw only the pane and the navigator's ⇡⇣.
     let repository: RepositoryModel
@@ -153,8 +158,10 @@ final class InspectionCoordinator: ObservableObject {
          membershipByteLimit: Int = 24 * 1024 * 1024, projectMembershipByteLimit: Int = 8 * 1024 * 1024,
          activityLoader: (any ActivityLoading)? = nil, integrationAvailable: Bool = false, architectureAvailable: Bool = false,
          legacyGraphsOnDemand: Bool = false, files: FilesModel? = nil, filesAvailable: Bool = false,
-         repository: RepositoryModel? = nil, repositoryByteLimit: Int = 8 * 1024 * 1024) {
+         repository: RepositoryModel? = nil, repositoryByteLimit: Int = 8 * 1024 * 1024,
+         documentByteLimit: Int = 16 * 1024 * 1024) {
         self.workspace = workspace; self.reviews = reviews
+        self.documentByteLimit = documentByteLimit
         self.files = files ?? FilesModel(); self.filesAvailable = filesAvailable
         self.repository = repository ?? RepositoryModel(); self.repositoryByteLimit = repositoryByteLimit
         graphDemand = legacyGraphsOnDemand ? [:] : nil
@@ -388,10 +395,12 @@ final class InspectionCoordinator: ObservableObject {
             if let nextDiff { reviews.prepareDiff(sessionID: nextDiff.sessionID, fileID: nextDiff.fileID) }
         }
         let nextFiles = wantedFiles()
-        if selectedFiles != nextFiles {
-            selectedFiles = nextFiles
+        let nextDocument = filesAvailable ? workspace.workbench.activeFile : nil
+        if selectedFiles != nextFiles || activeDocument != nextDocument {
+            selectedFiles = nextFiles; activeDocument = nextDocument
             queue.invalidate { !filesKeyWanted($0) }
         }
+        files.retainDocuments(workspace.workbench.retainedFiles)
         let nextRepository = wantedRepository()
         if shownRepository != nextRepository.shown || backgroundRepositories != nextRepository.background {
             shownRepository = nextRepository.shown; backgroundRepositories = nextRepository.background
@@ -554,10 +563,18 @@ final class InspectionCoordinator: ObservableObject {
             guard let selection = selectedFiles else { return false }
             return selection.root == root && selection.dirIDs.contains(dir) && selection.includeIgnored == ignored
         case .file(let root, let fileID):
-            return selectedFiles?.root == root && selectedFiles?.fileID == fileID
+            return tabWantsFile(root, fileID) || activeDocument == FilesKey(root: root, id: fileID)
         default: return true
         }
     }
+    /// A Files tab or Changes' File mode shows this file.
+    private func tabWantsFile(_ root: FilesRoot, _ fileID: String) -> Bool {
+        selectedFiles?.root == root && selectedFiles?.fileID == fileID
+    }
+    /// Whether the window's center (the document area) shows: not under Focus Details.
+    private var documentAreaVisible: Bool { workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection) }
+    /// The document whose file is read every 3 s (fixtures).
+    var shownDocument: FilesKey? { activeDocument }
     /// Whether Files reads are scheduled, and for which root and file (fixtures).
     var showsFiles: Bool { selectedFiles != nil }
     var shownFilesRoot: FilesRoot? { selectedFiles?.root }
@@ -613,6 +630,10 @@ final class InspectionCoordinator: ObservableObject {
             if let fileID = selection.fileID {
                 schedule(.file(root: selection.root, fileID: fileID), projectID: projectID, priority: .selected, interval: 3, now: now)
             }
+        }
+        // The active document every 3 s while the center shows it (WB1).
+        if let document = activeDocument, presented, documentAreaVisible, let projectID = queueProjectID(document.root) {
+            schedule(.file(root: document.root, fileID: document.id), projectID: projectID, priority: .selected, interval: 3, now: now)
         }
         if presented { scheduleMergeCheck(now: now) }
         // The Repository tab every 5 s while shown; the navigator's ⇡⇣ of the selected
@@ -698,8 +719,12 @@ final class InspectionCoordinator: ObservableObject {
         case .fileList(let root, let dir, let ignored):
             let snapshot = files.snapshot(root)
             missingSelected = snapshot.listingErrors[dir] == nil && snapshot.listings[dir]?.includeIgnored != ignored
-        case .file(let root, _):
-            missingSelected = files.snapshot(root).content == nil && files.snapshot(root).contentError == nil
+        case .file(let root, let fileID):
+            let document = FilesKey(root: root, id: fileID)
+            let documentMissing = activeDocument == document && files.document(document).content == nil && files.document(document).error == nil
+            // A Files tab's own file, as before; it can't make a document's reads repeat.
+            let tabMissing = tabWantsFile(root, fileID) && files.snapshot(root).content == nil && files.snapshot(root).contentError == nil
+            missingSelected = documentMissing || tabMissing
         case .repository(let id):
             missingSelected = priority == .selected && repository.snapshot(id).status == nil && repository.snapshot(id).error == nil
         case .architecture(let id): missingSelected = priority == .selected && architecture[id]?.read == nil && architecture[id]?.error == nil
@@ -816,10 +841,20 @@ final class InspectionCoordinator: ObservableObject {
                 guard filesKeyWanted(key) else { break }
                 let value = try reply.file?.get() ?? json.decode(FileContent.self)
                 let stored = cost / 3
-                guard stored + filesCost(root, excludingFile: true) <= reviewByteLimit - min(12288, reviewByteLimit / 8) else {
-                    throw RuntimeFailure("This file is too large to show here. Open it in an editor.")
+                let tooLarge = RuntimeFailure("This file is too large to show here. Open it in an editor.")
+                // One read serves the active document and a Files tab showing the same file.
+                let document = FilesKey(root: root, id: fileID)
+                if activeDocument == document {
+                    // The active one may push others out (`trimCaches`), never itself.
+                    if stored <= documentByteLimit - min(12288, documentByteLimit / 8) {
+                        try files.publishDocument(value, key: document, cost: stored)
+                    } else { files.failDocument(key: document, error: tooLarge) }
                 }
-                try files.publishFile(value, root: root, fileID: fileID, cost: stored)
+                if tabWantsFile(root, fileID) {
+                    if stored + filesCost(root, excludingFile: true) <= reviewByteLimit - min(12288, reviewByteLimit / 8) {
+                        try files.publishFile(value, root: root, fileID: fileID, cost: stored)
+                    } else { files.failFile(root: root, fileID: fileID, error: tooLarge) }
+                }
             case .repository(let id):
                 guard projectIDs.contains(id) else { break }
                 let value = try reply.repository?.get() ?? json.decode(RepositoryStatus.self)
@@ -1023,7 +1058,8 @@ final class InspectionCoordinator: ObservableObject {
         case .fileList(let root, let dir, _):
             if filesKeyWanted(key) { files.failListing(root: root, dirID: dir, error: RuntimeFailure(message)) }
         case .file(let root, let fileID):
-            if filesKeyWanted(key) { files.failFile(root: root, fileID: fileID, error: RuntimeFailure(message)) }
+            if tabWantsFile(root, fileID) { files.failFile(root: root, fileID: fileID, error: RuntimeFailure(message)) }
+            if activeDocument == FilesKey(root: root, id: fileID) { files.failDocument(key: FilesKey(root: root, id: fileID), error: RuntimeFailure(message)) }
         case .repository(let id):
             if projectIDs.contains(id) { repository.failStatus(projectID: id, error: message) }
         }
@@ -1067,9 +1103,17 @@ final class InspectionCoordinator: ObservableObject {
             guard repository.snapshots.count > 8 || repository.statusCost > repositoryByteLimit else { break }
             repository.evictStatus(id)
         }
-        // Files data of roots not shown goes first, then reviews.
+        // The document area's inactive files past its budget, least recent first; the
+        // active one stays (WB1).
+        var keptDocuments = workspace.workbench.retainedFiles
+        while files.documentCost > documentByteLimit, keptDocuments.count > 1 {
+            keptDocuments.removeLast()
+            files.retainDocuments(keptDocuments)
+        }
+        // Files data of roots not shown goes first, then reviews; never the shown Files
+        // tab's root or the active document's.
         let shownFiles = selectedFiles?.root
-        for root in files.snapshots.keys.sorted(by: { $0.description < $1.description }) where root != shownFiles {
+        for root in files.snapshots.keys.sorted(by: { $0.description < $1.description }) where root != shownFiles && root != activeDocument?.root {
             guard files.snapshots.count > 1 || reviews.snapshots.values.reduce(0, { $0 + $1.estimatedCost })
                     + files.snapshots.values.reduce(0, { $0 + $1.estimatedCost }) > reviewByteLimit else { break }
             files.evictSnapshot(root)

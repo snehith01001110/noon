@@ -77,7 +77,8 @@ schema fails closed and is never replaced with an empty store.
   (`claude --resume <id>`, `codex resume --last`), after proving the
   workspace identity again.
 - **Agent identities** ("Agent N", color, custom name) are app-side, in
-  `agent-identities-v1.json`.
+  `agent-identities-v1.json`. Open document tabs are app-side too, in
+  `workbench-v1.json` (by root and file ID, never file content).
 
 ## Workspaces
 
@@ -162,6 +163,18 @@ checkout on the inspection lane, read-only: ids are the raw path bytes in
 base64, links are never followed, `.git` is refused, and replies stay under
 6 MiB serialized. The app's Files tab and the Changes File mode poll only
 while shown; status letters come from the task's Changes.
+
+The window's center is a document area (WB1): a tab bar (the map pinned
+first, then at most 20 open files) over a stack that keeps the map canvas
+mounted, hidden behind the active file. Hidden, the canvas draws nothing,
+takes no input and drops its event monitor, but keeps feeding agent activity
+to the Tasks list. Every "open this file" link opens a document tab
+(`WorkspaceModel.showFile`). The tabs and the active one are app-side state
+(`WorkbenchState`, saved in `workbench-v1.json` through the presentation
+writer; an unreadable file gives defaults and waits for Reset Layout). Only
+the active document is read (`files.read` every 3 s while the center shows,
+whatever the details pane shows); the 8 most recently active keep their
+content, others are read again when activated.
 
 `session.git.stage`, `.discard` and `.commit` (GP1) and
 `project.repository.operate` (GP3: fetch, pull, push, switch) write as the

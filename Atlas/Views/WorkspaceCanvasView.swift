@@ -48,6 +48,10 @@ struct WorkspaceCanvasView: View {
     @State private var agentCardHovered = false
     @State private var agentCardTask: Task<Void, Never>?
     @Binding var collapsed: Set<String>
+    /// Behind a file's tab (WB1): still mounted, so its agent feed keeps the Tasks list
+    /// live, but it draws nothing, takes no pointer or keyboard input and holds no
+    /// event monitor (its gesture surface would take the file's scroll events).
+    var hidden = false
 
     private var map: ArchitectureMapController { store.architectureMap }
     private var scope: CanvasScope { store.workspace.state.canvasScope }
@@ -352,16 +356,15 @@ struct WorkspaceCanvasView: View {
                 ?? layout.visibleWorldBounds(viewSize: viewSize)
             let highlight = self.hoverHighlight
             ZStack(alignment: .topLeading) {
-                TimelineView(.animation(paused: camera == nil)) { timeline in
-                    let now = camera?.viewport(at: timeline.date, viewSize: viewSize) ?? layout
-                    Canvas { context, _ in
-                        for block in blocks {
-                            drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil, in: &context)
-                        }
+                MapDrawingLayer(hidden: hidden, animating: camera != nil) { context, date in
+                    let now = camera?.viewport(at: date, viewSize: viewSize) ?? layout
+                    for block in blocks {
+                        drawBlock(block, viewport: now, highlight: highlight?.projectID == block.projectID ? highlight?.highlight : nil, in: &context)
                     }
-                }.allowsHitTesting(false).accessibilityHidden(true)
+                }
                 // The welcome scrolls; the map's gesture surface would take its scroll events.
-                if !showingWelcome {
+                // Hidden behind a file, its event monitor would take the file's.
+                if !showingWelcome && !hidden {
                 CanvasInputSurface(onPan: { delta in setViewport(viewport.panned(by: delta)) },
                                    onZoom: { factor, cursor in setViewport(viewport.zoom(to: viewport.scale * factor, anchoredAt: cursor)) },
                                    onClick: { point in click(point, blocks: blocks) },
@@ -373,6 +376,8 @@ struct WorkspaceCanvasView: View {
                                    focusRequest: store.mapKeyFocusRequest)
                     .frame(width: geometry.size.width, height: geometry.size.height)
                 }
+                // Hidden: no cards, tokens or headers to keep up to date on every change.
+                if !hidden {
                 ZStack(alignment: .topLeading) {
                 ForEach(blocks, id: \.projectID) { block in
                     if let laidOut = block.laidOut {
@@ -471,16 +476,17 @@ struct WorkspaceCanvasView: View {
                             }))
                     }
                 }
+                }
                 // Hover cards, above everything they describe. A connection's card is display
                 // only; an agent's has buttons and stays while the pointer is on it.
-                if let card = edgeCard, let active = activeHover, active.projectID == card.projectID, active.hit == .edge(card.edgeID) {
+                if !hidden, let card = edgeCard, let active = activeHover, active.projectID == card.projectID, active.hit == .edge(card.edgeID) {
                     MapEdgeHoverCard(summary: card.summary)
                         .modifier(MapHoverPlacement(anchor: CGRect(x: card.point.x - 4, y: card.point.y - 14, width: 8, height: 28),
                                                     width: MapEdgeHoverCard.width, canvas: geometry.size))
                         .allowsHitTesting(false)
                 }
                 // A camera move closes it: it would stay behind while its token moves.
-                if camera == nil, let id = agentCard, let token = agents.tokens.first(where: { $0.session.id == id }) {
+                if !hidden, camera == nil, let id = agentCard, let token = agents.tokens.first(where: { $0.session.id == id }) {
                     let rect = token.placed.rect, origin = layout.viewPoint(from: rect.origin)
                     AgentHoverCard(session: token.session, touch: token.presence?.touch, place: token.place,
                                    open: { openTask(token.session) }, showChanges: { showChanges(token.session) })
@@ -518,6 +524,12 @@ struct WorkspaceCanvasView: View {
             .contentShape(Rectangle())
             .coordinateSpace(name: "atlasGraphCanvas")
             .clipped()
+            .onChange(of: hidden) { _, hidden in
+                // A file covers the map: nothing stays hovered under it.
+                guard hidden else { return }
+                hover = nil; edgeCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
+                agentCardHovered = false; agentCardTask?.cancel()
+            }
             .onChange(of: store.mapBackRequest) { _, _ in back() }
             .onChange(of: store.mapOpenRequest) { _, _ in enterSelected() }
             .onChange(of: store.mapFitRequest) { _, _ in fit() }

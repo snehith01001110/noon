@@ -200,14 +200,38 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     says there's no file to show.
   - A diff over 256 KiB, or a binary file, offers View File (File mode;
     an image shows as an image) instead of "Open the workspace".
-  - Right-clicking a changed file offers View File (the Files tab at that
-    file, its folders opened), Open in Editor (the editor last chosen in
+  - Right-clicking a changed file offers View File (a document tab at that
+    file in the center, WB1), Open in Editor (the editor last chosen in
     Open in ▸), Reveal in Finder and Copy Path; a deleted file offers only
     Copy Path.
-- [ ] **File links (FV3):** on the map, the agent card's "Also changed by
-  …" file names are links: each opens that task's Files tab at the file. In
-  a system's or connection's Evidence, Open File opens the project's Files
-  at that file.
+- [ ] **File links (FV3, WB1):** on the map, the agent card's "Also changed
+  by …" file names are links: each opens that file of that task in a
+  document tab. In a system's or connection's Evidence, Open File opens the
+  project's file in a document tab.
+- [ ] **Document tabs (WB1):** the center has a tab bar: Map first (no
+  close button), then each opened file. Visual check pending.
+  - View File, a hover card's file link and Open File each open a tab and
+    show it; the selection and the details pane's tab stay as they were;
+    from Focus Details the center comes back to show it.
+  - The map behind a file tab keeps its place, zoom and open system when its
+    tab is chosen again; the Tasks list stays live (agents' Working, the
+    map tokens) while a file is shown; scrolling, clicking and the mouse's
+    back button over a file never move the map.
+  - A file tab updates within about 3 seconds while an agent edits it, with
+    the details pane hidden too; Show Changes on a changed task file shows
+    its diff in the details.
+  - ⌘W closes the active file tab (the most recently used one comes back);
+    on the map ⌘W closes the window as before. ⇧⌘] / ⇧⌘[ and ⌃Tab /
+    ⌃⇧Tab move between tabs; a middle click and the tab's menu (Close Tab,
+    Close Other Tabs) close tabs. File → Save and Save All show but stay
+    disabled. ⌘[ is still the map's Back; ⇧⌘W still hides the details.
+  - ⌘F in a focused file opens its find bar; elsewhere Find in Workspace….
+  - Two `index.ts` files show their folders (…/app, …/lib); the tooltip
+    names the path and the task (agent) or project.
+  - With 20 tabs open at the minimum window (1120 × 720) the bar stays one
+    row and scrolls; a 21st file closes the least recently used tab.
+  - Quit and reopen: the same tabs and the active one come back; removing
+    a task or project closes its tabs.
 - [ ] **Project Files (FV3):** clicking a project's name in the navigator
   focuses the map on it, as before, and shows the project in the details
   (name, folder, Reveal in Finder, its Repository and Files tabs; GP4); the

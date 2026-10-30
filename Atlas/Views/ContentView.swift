@@ -37,10 +37,11 @@ struct ContentView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if store.workspace.layoutError != nil || store.workspace.presentationError != nil {
+            if store.workspace.layoutError != nil || store.workspace.presentationError != nil || store.workspace.workbench.storageError != nil {
                 VStack(alignment: .leading, spacing: 4) {
                     if let error = store.workspace.layoutError { Text(error) }
                     if let error = store.workspace.presentationError { Text(error) }
+                    if let error = store.workspace.workbench.storageError { Text(error) }
                     Button("Reset Layout") { store.workspace.resetLayout() }
                 }.font(.caption).foregroundStyle(AtlasTheme.amber).padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading).background(AtlasTheme.sidebar)
@@ -55,8 +56,9 @@ struct ContentView: View {
                                     reversed: false, defaultWidth: 256, setWidth: store.workspace.setNavigatorWidth)
                     }
                     if paneState.mapVisible(hasSelection: hasDetail) {
-                        WorkspaceCanvasView(collapsed: $collapsed).frame(width: widths.map)
-                            .frame(maxHeight: .infinity)
+                        // The document area (WB1): the map's tab and the open files.
+                        WorkbenchDocumentArea(workbench: store.workspace.workbench, collapsed: $collapsed)
+                            .frame(width: widths.map).frame(maxHeight: .infinity).clipped()
                     }
                     if store.workspace.detailsVisible {
                         if paneState.mapVisible(hasSelection: hasDetail) {
@@ -93,11 +95,16 @@ struct ContentView: View {
             focusDetails: store.workspace.focusDetails, restoreWorkspace: store.workspace.restoreWorkspace,
             resetLayout: store.workspace.resetLayout,
             canGoBack: mapProjectForBack.flatMap { store.architectureMap.navigation[$0]?.canGoBack } == true,
-            mapVisible: paneState.mapVisible(hasSelection: hasDetail),
+            mapVisible: paneState.mapVisible(hasSelection: hasDetail) && store.workspace.workbench.active == .map,
             mapBack: { store.mapBackRequest += 1 }, fitMap: { store.mapFitRequest += 1 },
             canOpenSystem: canOpenSelectedSystem, openSystem: { store.mapOpenRequest += 1 },
             changeTextSize: store.changeTextSize(by:), resetTextSize: { store.terminalFontSize = AtlasStore.defaultFontSize },
-            hasTasks: !taskSessions.isEmpty, selectAdjacentTask: selectAdjacentTask))
+            hasTasks: !taskSessions.isEmpty, selectAdjacentTask: selectAdjacentTask,
+            documentsVisible: paneState.mapVisible(hasSelection: hasDetail),
+            activeFileTab: store.workspace.workbench.active.isFile,
+            hasOtherTabs: store.workspace.workbench.state.documents.count > 1,
+            closeTab: store.workspace.workbench.closeActive,
+            nextTab: store.workspace.workbench.activateNext, previousTab: store.workspace.workbench.activatePrevious))
         .onChange(of: store.workspace.layoutResetRevision) { _, _ in collapsed.removeAll() }
         // A task started from New Task (More Options…) with the composer's prompt clears it,
         // so Return can't start the same task twice. Read here only in this action, so the

@@ -55,6 +55,14 @@ final class WorkspaceModel: ObservableObject {
     private var savedPresentation: WorkspacePresentationPreferences?
     private var savedLayout: WorkspaceLayoutPreferences?
     var onPresentationChange: (() -> Void)?
+    /// The document area's tabs (WB1): saved beside the presentation file through the
+    /// same writer, reconciled with the snapshot like the selection.
+    let workbench: WorkbenchModel
+
+    init() {
+        workbench = WorkbenchModel(saves: saves)
+        workbench.onChange = { [weak self] in self?.onPresentationChange?() }
+    }
 
     func configureLayoutStorage(dataDirectory: URL, legacyPanePreferences: WorkspacePresentationPreferences? = nil) {
         pendingSave?.cancel(); pendingSave = nil
@@ -83,6 +91,7 @@ final class WorkspaceModel: ObservableObject {
             presentationWritesBlocked = true
             presentationError = error.localizedDescription
         }
+        workbench.configure(dataDirectory: dataDirectory)
     }
 
     var selectedSession: SessionRecord? { WorkspaceQueries.selectedSession(state.selection, in: sessions) }
@@ -110,6 +119,11 @@ final class WorkspaceModel: ObservableObject {
     func select(_ selection: WorkspaceSelection) {
         state.selection = selection
         selectionRevision &+= 1
+        // A system or connection is shown on the map: bring its tab forward.
+        switch selection {
+        case .area, .dependency, .declaredRelationship, .entity, .mapEdge: workbench.activate(.map)
+        case .session, .project, .none: break
+        }
         switch selection {
         case .area(let project, let area): lastSelectedArea = GraphNodeID(projectID: project, areaID: area)
         case .dependency(let project, _):
@@ -174,6 +188,7 @@ final class WorkspaceModel: ObservableObject {
         state.viewportByScope.removeAll()
         layoutWritesBlocked = false; presentationWritesBlocked = false
         persistLayout(); persistPresentation()
+        workbench.allowReplacingSaved()
         layoutResetRevision += 1
     }
     func setDetailTab(_ tab: SessionDetailTab, sessionID: String) { state.detailTabBySessionID[sessionID] = tab; onPresentationChange?() }
@@ -227,22 +242,18 @@ final class WorkspaceModel: ObservableObject {
         state.setExpandedDirs(dirs, root: root)
         onPresentationChange?()
     }
-    /// Opens a Files tab at a file (FV3): selects the task or project, shows its Files,
-    /// opens the file and expands the folders above it. Every "show this file" link
-    /// (Changes' View File, the map's hover card and evidence) comes here.
+    /// Opens a file in a document tab in the window's center and activates it (WB1).
+    /// Every "show this file" link (Changes' View File, the map's hover card and
+    /// evidence) comes here. The selection and the inspector's tab stay; the inspector's
+    /// Files tree of that root, if shown, marks the file and expands the folders above
+    /// it. Focus Details gives the center back so the tab shows.
     func showFile(sessionID: String, path: [UInt8]) { showFile(root: .session(sessionID), path: path) }
     func showFile(projectID: String, path: [UInt8]) { showFile(root: .project(projectID), path: path) }
     func showFile(root: FilesRoot, path: [UInt8]) {
         guard !path.isEmpty, path.first != UInt8(ascii: "/"), !path.contains(0) else { return }
         let fileID = FilesNavigation.fileID(rawPath: path)
-        switch root {
-        case .session(let id):
-            state.detailTabBySessionID[id] = .files
-            select(.session(id))
-        case .project(let id):
-            state.detailTabByProjectID[id] = .files
-            select(.project(id))
-        }
+        if !panes.mapVisible(hasSelection: hasDetailSelection) { panes.restore() }
+        workbench.open(.file(root, fileID: fileID))
         setSelectedPath(fileID, root: root, reveal: true)
     }
     func setViewport(_ viewport: WorkspaceViewport, scope: CanvasScope) {
@@ -291,8 +302,10 @@ final class WorkspaceModel: ObservableObject {
         if let focus = lastSelectedArea, !projectIDs.contains(focus.projectID) { lastSelectedArea = nil }
         let previous = state
         var nextState = state
-        nextState.reconcile(projectIDs: projectIDs, sessionIDs: Set(sessions.filter { !$0.isArchived }.map(\.id)))
+        let sessionIDs = Set(sessions.filter { !$0.isArchived }.map(\.id))
+        nextState.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs)
         if nextState != state { state = nextState }
+        workbench.reconcile(projectIDs: projectIDs, sessionIDs: sessionIDs)
         var nextPanes = panes
         nextPanes.reconcile(hasSelection: hasDetailSelection)
         if nextPanes != panes { panes = nextPanes }

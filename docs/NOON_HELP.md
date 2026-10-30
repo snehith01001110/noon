@@ -97,6 +97,15 @@ Workspace Cleanup or when you remove a merged task.
 
 ## Browsing files
 
+- **Files open in tabs in the middle of the window,** beside the map: View
+  File in Changes, a file name in an agent's hover card on the map, and Open
+  File under a system's sources each open the file in a tab and show it
+  (Map is always the first tab). A tab updates by itself while an agent
+  edits its file. ⌘W closes the tab (on the map it closes the window);
+  ⇧⌘] and ⇧⌘[ (or ⌃Tab and ⌃⇧Tab) move between tabs, and a middle click
+  closes one. Files with the same name show the folder that tells them
+  apart; point at a tab for its full path and task or project. Open tabs
+  come back when you open Noon again.
 - **A task's Files tab** (⌘3) shows its workspace's folders and opens any
   file read-only, with line numbers, ⌘F to find, and Wrap. Pictures show as
   pictures. Files the agent changed carry their `git status` letters, and an
@@ -110,8 +119,7 @@ Workspace Cleanup or when you remove a merged task.
   Right-click a changed file to view it, open it in your editor, reveal it
   or copy its path.
 - **A project's files:** click the project's name in the sidebar, then its
-  **Files** tab. A file name in an agent's hover card on the map, or Open
-  File under a system's sources, opens that file.
+  **Files** tab.
 - Noon shows text files up to 2 MiB (the first 2 MiB of a larger one) and
   pictures up to 4 MiB; other files open in another app.
 

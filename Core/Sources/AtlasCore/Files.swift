@@ -25,6 +25,35 @@ public enum FilesRoot: Hashable, Sendable, CustomStringConvertible {
         case .project(let id): "project:\(id)"
         }
     }
+    /// The root `description` names, or nil for anything else (an empty or overlong
+    /// ID, another kind). Saved state (`workbench-v1.json`) keys roots this way.
+    public init?(storageKey: String) {
+        guard storageKey.utf8.count <= 512, !storageKey.utf8.contains(0) else { return nil }
+        if storageKey.hasPrefix("session:") {
+            let id = String(storageKey.dropFirst("session:".count))
+            guard !id.isEmpty else { return nil }
+            self = .session(id)
+        } else if storageKey.hasPrefix("project:") {
+            let id = String(storageKey.dropFirst("project:".count))
+            guard !id.isEmpty else { return nil }
+            self = .project(id)
+        } else { return nil }
+    }
+}
+
+/// Encoded as its `description` ("session:<id>", "project:<id>"): one stable string.
+extension FilesRoot: Codable {
+    public init(from decoder: any Decoder) throws {
+        let text = try decoder.singleValueContainer().decode(String.self)
+        guard let root = FilesRoot(storageKey: text) else {
+            throw DecodingError.dataCorrupted(.init(codingPath: decoder.codingPath, debugDescription: "Not a files root"))
+        }
+        self = root
+    }
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.singleValueContainer()
+        try container.encode(description)
+    }
 }
 
 /// Changes' preview of the selected file (FV3): its diff, or the working-tree file

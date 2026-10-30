@@ -524,27 +524,45 @@ private func changed(_ path: String, status: String, worktree: String? = nil) ->
     print("PASS a project's Files lists with root: {project}, keeps its data under the project, and drops it with the project")
 }
 
-/// `showFile` selects the task or project, shows Files, opens the file and expands
-/// the folders above it; a bad path does nothing.
+/// `showFile` opens the file in a document tab in the center and activates it (WB1),
+/// keeps the selection and the inspector's tab, marks the file in that root's Files
+/// tree with its folders expanded, gives the center back from Focus Details, and does
+/// nothing for a bad path.
 @MainActor private func showFileLinks() throws {
     let workspace = WorkspaceModel()
     let sessions = [try session("s0")]
     workspace.update(projectIDs: ["p"], sessions: sessions)
+    workspace.setDetailTab(.changes, sessionID: "s0"); workspace.select(.session("s0"))
     workspace.showFile(sessionID: "s0", path: Array("src/deep/a.txt".utf8))
-    try check(workspace.state.selection == .session("s0") && workspace.state.detailTabBySessionID["s0"] == .files,
-              "showFile didn't open the task's Files tab")
-    try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "showFile didn't open the file")
+    let taskFile = WorkbenchDocument.file(.session("s0"), fileID: id("src/deep/a.txt"))
+    try check(workspace.workbench.active == taskFile && workspace.workbench.state.files == [taskFile], "showFile didn't open a document tab")
+    try check(workspace.state.selection == .session("s0") && workspace.state.detailTabBySessionID["s0"] == .changes,
+              "showFile changed the selection or the inspector's tab")
+    try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "showFile didn't mark the file in the Files tree")
     try check(workspace.state.expandedDirs(.session("s0")).isSuperset(of: [id("src"), id("src/deep")]), "showFile didn't expand its folders")
-    try check(workspace.detailsVisible, "showFile didn't show the details")
     workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
-    try check(workspace.state.selection == .project("p") && workspace.state.selectedPath(.project("p")) == id("lib/b.swift")
-              && workspace.state.expandedDirs(.project("p")) == [id("lib")], "showFile didn't open the project's Files at the file")
-    try check(workspace.state.selectedPath(.session("s0")) == id("src/deep/a.txt"), "the project's file replaced the task's")
+    let projectFile = WorkbenchDocument.file(.project("p"), fileID: id("lib/b.swift"))
+    try check(workspace.workbench.active == projectFile && workspace.workbench.state.files == [taskFile, projectFile],
+              "showFile didn't open the project's file beside the task's")
+    try check(workspace.state.selectedPath(.project("p")) == id("lib/b.swift") && workspace.state.expandedDirs(.project("p")) == [id("lib")],
+              "the project's Files tree doesn't mark the file")
+    // Again: activates the open tab, opens nothing new.
+    workspace.showFile(sessionID: "s0", path: Array("src/deep/a.txt".utf8))
+    try check(workspace.workbench.active == taskFile && workspace.workbench.state.files.count == 2, "showFile opened a file twice")
+    // Focus Details hides the center: a link brings it back so the tab shows.
+    workspace.focusDetails()
+    try check(!workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection), "Focus Details kept the center")
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    try check(workspace.panes.mapVisible(hasSelection: workspace.hasDetailSelection) && workspace.workbench.active == projectFile,
+              "showFile under Focus Details didn't show the document")
     for bad in [Array("/etc/passwd".utf8), [], [0x61, 0, 0x62]] {
         workspace.showFile(sessionID: "s0", path: bad)
-        try check(workspace.state.selection == .project("p"), "showFile acted on an invalid path")
+        try check(workspace.workbench.active == projectFile && workspace.workbench.state.files.count == 2, "showFile acted on an invalid path")
     }
-    print("PASS showFile selects, shows Files, opens the file and expands its folders, for tasks and projects")
+    // A system selected elsewhere (Find, the inspector) brings the map's tab forward.
+    workspace.select(.entity(projectID: "p", entityID: "e"))
+    try check(workspace.workbench.active == .map && workspace.workbench.state.files.count == 2, "a map selection didn't show the map")
+    print("PASS showFile opens a document tab (selection and inspector tab kept, the Files tree marks it), for tasks and projects")
 }
 
 /// A 30,000-line diff's tints are parsed off the main actor, once per diff.

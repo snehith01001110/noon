@@ -35,6 +35,13 @@ struct FilesKey: Hashable {
     let id: String
 }
 
+/// One open document's file (WB1): its last read, or why it couldn't be read.
+struct DocumentContent: Equatable {
+    var content: FileContent?
+    var error: String?
+    var cost = 0
+}
+
 /// App-owned presentation data for the Files tabs (a task's, a project's) and Changes'
 /// File mode, by root. Replies arrive in any order: one
 /// observed before what is shown is dropped (a late reply from an older read), a
@@ -51,8 +58,42 @@ final class FilesModel: ObservableObject {
     private var fileObserved: [FilesKey: Int64] = [:]
     private var scrollPositions: [FilesKey: CGPoint] = [:]
     private var scrollOrder: [FilesKey] = []
+    /// The document area's files (WB1), by root and file: the active one and the most
+    /// recently active others (`retainDocuments`), apart from the Files tabs' one open
+    /// file per root. Replies follow the same rules as `publishFile`.
+    @Published private(set) var documents: [FilesKey: DocumentContent] = [:]
+    private var documentObserved: [FilesKey: Int64] = [:]
 
     func snapshot(_ root: FilesRoot) -> FilesSnapshot { snapshots[root] ?? FilesSnapshot() }
+    func document(_ key: FilesKey) -> DocumentContent { documents[key] ?? DocumentContent() }
+    var documentCost: Int { documents.values.reduce(0) { $0 + $1.cost + ($1.error?.utf8.count ?? 0) * 3 } }
+
+    /// Keeps the content of these documents only (most recent first): a closed one, or
+    /// one past the most recent few, is read again when it's activated.
+    func retainDocuments(_ keys: [FilesKey]) {
+        let kept = Set(keys)
+        guard documents.keys.contains(where: { !kept.contains($0) }) || documentObserved.keys.contains(where: { !kept.contains($0) }) else { return }
+        if documents.keys.contains(where: { !kept.contains($0) }) { documents = documents.filter { kept.contains($0.key) } }
+        documentObserved = documentObserved.filter { kept.contains($0.key) }
+    }
+    /// Publishes a document's file (the caller checks it's still open). Returns false
+    /// when dropped as older than the read shown. An unchanged read publishes nothing.
+    @discardableResult
+    func publishDocument(_ value: FileContent, key: FilesKey, cost: Int = 0) throws -> Bool {
+        guard value.id == key.id else { throw RuntimeFailure("File read returned a different file.") }
+        if let seen = documentObserved[key], value.observedAt < seen { return false }
+        documentObserved[key] = value.observedAt
+        let current = document(key)
+        if current.error == nil, current.content?.sameContent(as: value) == true { return true }
+        documents[key] = DocumentContent(content: value, error: nil, cost: cost)
+        return true
+    }
+    func failDocument(key: FilesKey, error: any Error) {
+        var record = document(key)
+        guard record.error != error.localizedDescription else { return }
+        record.error = error.localizedDescription
+        documents[key] = record
+    }
 
     func scrollPosition(for key: FilesKey) -> CGPoint { scrollPositions[key] ?? .zero }
     func setScrollPosition(_ position: CGPoint, for key: FilesKey) {
@@ -145,6 +186,8 @@ final class FilesModel: ObservableObject {
             case .project(let id): projectIDs.contains(id)
             }
         }
+        if documents.keys.contains(where: { !kept($0.root) }) { documents = documents.filter { kept($0.key.root) } }
+        documentObserved = documentObserved.filter { kept($0.key.root) }
         guard snapshots.keys.contains(where: { !kept($0) }) || listingObserved.keys.contains(where: { !kept($0.root) }) ||
                 fileObserved.keys.contains(where: { !kept($0.root) }) || scrollPositions.keys.contains(where: { !kept($0.root) }) else { return }
         if snapshots.keys.contains(where: { !kept($0) }) { snapshots = snapshots.filter { kept($0.key) } }

@@ -14,19 +14,10 @@ struct FileBrowserView: View {
     /// The row the arrow keys move; clicking a row moves it too.
     @State private var cursor: String?
     @FocusState private var treeFocused: Bool
-    @AppStorage("atlas.fileViewerWraps") private var wraps = false
-    @State private var editors: [EditorOption] = []
 
     private var snapshot: FilesSnapshot { files.snapshot(root) }
     private var sessionID: String? { root.sessionID }
     private var session: SessionRecord? { sessionID.flatMap { id in store.liveSessions.first { $0.id == id } } }
-    /// The folder on disk before the first listing names it.
-    private var fallbackRootPath: String? {
-        switch root {
-        case .session: session?.workspace
-        case .project(let id): store.projects.first { $0.id.uuidString.lowercased() == id }?.path
-        }
-    }
     private var expanded: Set<String> { store.workspace.state.expandedDirs(root) }
     private var selectedID: String? { store.workspace.state.selectedPath(root) }
     /// Status letters from the task's Changes (polled every 3 s for the selected task);
@@ -40,14 +31,6 @@ struct FileBrowserView: View {
         return content
     }
     private var selectedEntry: FileEntry? { selectedID.flatMap { FileTree.entry($0, in: snapshot.loadedListings) } }
-    private var selectedURL: URL? {
-        guard let selectedID, let rootPath = snapshot.rootPath ?? fallbackRootPath else { return nil }
-        return FilesNavigation.url(rootPath: rootPath, fileID: selectedID)
-    }
-    private var changesFileID: String? {
-        guard let sessionID, let selectedID else { return nil }
-        return FilesNavigation.changesFileID(for: selectedID, in: store.sessionReviews.snapshot(sessionID: sessionID).changes)
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -69,7 +52,6 @@ struct FileBrowserView: View {
                 }
             }
         }
-        .onAppear { editors = FileActions.launcher.candidates() }
     }
 
     // MARK: The tree
@@ -255,68 +237,9 @@ struct FileBrowserView: View {
     // MARK: The viewer
 
     private var viewer: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            if let selectedID {
-                Text(content?.path ?? selectedEntry?.path ?? FilesNavigation.rawPath(fileID: selectedID).map { String(decoding: $0, as: UTF8.self) } ?? "")
-                    .font(.system(.caption, design: .monospaced)).lineLimit(1).truncationMode(.middle).textSelection(.enabled)
-                toolbar
-                if let content {
-                    let key = FilesKey(root: root, id: content.id)
-                    FileContentView(content: content, fontSize: CGFloat(store.terminalFontSize - 1), wraps: wraps,
-                                    position: files.scrollPosition(for: key), onScroll: { files.setScrollPosition($0, for: key) },
-                                    openTitle: "Open in \(primaryEditor.name)", open: { open(with: primaryEditor) })
-                        .id(key)
-                } else if let error = snapshot.contentError, snapshot.requestedFileID == selectedID {
-                    Label(FilesText.error(error), systemImage: "exclamationmark.triangle").font(.caption)
-                        .foregroundStyle(AtlasTheme.amber).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                } else {
-                    ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
-                }
-            } else {
-                EmptyState(icon: "doc.text.magnifyingglass", title: "No file open", detail: FilesText.noFile)
-            }
-        }
-        .padding(12).background(AtlasTheme.background)
-    }
-
-    private var primaryEditor: EditorOption { editors.first ?? EditorLauncher.defaultApp }
-
-    private var toolbar: some View {
-        HStack(spacing: 8) {
-            Menu {
-                ForEach(editors) { option in
-                    Button(option.name) { open(with: option) }
-                }
-            } label: {
-                Label("Open in \(primaryEditor.name)", systemImage: "arrow.up.forward.app")
-            } primaryAction: { open(with: primaryEditor) }
-                .menuStyle(.button).controlSize(.small).fixedSize()
-                .help("Open this file in \(primaryEditor.name); the arrow chooses another app")
-            Button { if let selectedURL { FileActions.reveal(selectedURL) } } label: {
-                Label("Reveal in Finder", systemImage: "folder")
-            }.controlSize(.small).help("Show this file in the Finder")
-            Button { if let selectedURL { FileActions.copyPath(selectedURL) } } label: { Label("Copy Path", systemImage: "doc.on.doc") }
-                .controlSize(.small).help("Copy this file’s full path")
-            Toggle(isOn: $wraps) { Label("Wrap", systemImage: "text.word.spacing") }
-                .toggleStyle(.button).controlSize(.small).help(wraps ? "Don’t wrap long lines" : "Wrap long lines")
-                .disabled(content?.kind != .text)
-            Spacer(minLength: 0)
-            if let sessionID, let changesFileID {
-                Button("Show Changes") {
-                    store.workspace.setSelectedFile(changesFileID, sessionID: sessionID)
-                    store.workspace.setDetailTab(.changes, sessionID: sessionID)
-                }.controlSize(.small).help("Show this file’s diff in Changes")
-            }
-        }
-        .labelStyle(.titleAndIcon)
-        .disabled(selectedURL == nil)
-    }
-
-    private func open(with option: EditorOption) {
-        guard let url = selectedURL else { return }
-        FileActions.open(url, with: option, store: store)
-        editors = FileActions.launcher.candidates()
+        FileViewerPane(root: root, fileID: selectedID, content: content,
+                       error: snapshot.requestedFileID == selectedID ? snapshot.contentError : nil,
+                       entryPath: selectedEntry?.path, files: files)
     }
 }
 

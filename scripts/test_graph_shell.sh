@@ -7,7 +7,7 @@ swiftc -swift-version 6 -parse-as-library -emit-library -emit-module -module-nam
     Core/Sources/AtlasCore/*.swift -emit-module-path "$task_directory/AtlasCore.swiftmodule" \
     -o "$task_directory/libAtlasCore.dylib"
 swiftc -swift-version 6 -parse-as-library -I "$task_directory" -L "$task_directory" -lAtlasCore \
-    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift \
+    -Xlinker -rpath -Xlinker "$task_directory" Atlas/Models/WorkspaceModel.swift Atlas/Models/WorkbenchModel.swift \
     Atlas/Models/SessionReviewModel.swift Atlas/Models/FilesModel.swift \
     Atlas/Models/InspectionQueue.swift Atlas/Models/InspectionCoordinator.swift Atlas/Models/RepositoryModel.swift \
     scripts/test_graph_shell.swift scripts/test_refresh_publications.swift -o "$task_directory/graph-shell-fixture"
