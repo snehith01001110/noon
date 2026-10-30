@@ -132,8 +132,9 @@ Workspace Cleanup or when you remove a merged task.
   it (a Worker, an app) owns on the map. The list is read when you select
   the system and isn't refreshed by itself: select it again for a fresh one.
 - **File cards:** a folder with no systems inside it opens like any system
-  (double-click, its chevron, Return), and shows its files as small cards,
-  up to 120, then "and N more" (click it for the full list). Click a file
+  (double-click, its chevron, Return), and shows its files as small cards
+  in name order, up to 120 (in a big folder, the first by name among the
+  first 200 listed), then "and N more" (click it for the full list). Click a file
   card for its details; double-click or Return opens it in a tab. An
   agent's token stands on the card of the file it last read or edited.
   Back (⌘[) returns to the folder's card.

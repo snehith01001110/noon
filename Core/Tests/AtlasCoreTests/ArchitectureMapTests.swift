@@ -261,6 +261,8 @@ private final class CountingEngine: SceneLayoutEngine, @unchecked Sendable {
     // SM12: a selected map entity is also preselected as a system.
     #expect(TaskCreationContext.resolve(selection: .entity(projectID: "p", entityID: "e"), canvasScope: .allProjects) == TaskCreationContext(projectID: "p", entityID: "e"))
     #expect(TaskCreationContext.resolve(selection: .mapEdge(projectID: "q", edgeID: "x"), canvasScope: .project("p")) == TaskCreationContext(projectID: "q"))
+    #expect(TaskCreationContext.resolve(selection: .file(projectID: "p", entityID: "folder", path: Array("a/b.swift".utf8)), canvasScope: .allProjects)
+            == TaskCreationContext(projectID: "p", entityID: "folder"), "a file card scopes a task to its folder (FC1)")
 }
 
 @Test func storedGeometryOfProjectsNoLongerInAtlasIsPruned() throws {

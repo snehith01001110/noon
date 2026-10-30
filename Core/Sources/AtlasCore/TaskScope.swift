@@ -57,7 +57,8 @@ public struct TaskCreationContext: Equatable, Sendable {
             return Self(projectID: project, areaID: area)
         }
         switch selection {
-        case .entity(let project, let entity): return Self(projectID: project, entityID: entity)
+        // A file card (FC1) scopes a task to the folder it was shown in.
+        case .entity(let project, let entity), .file(let project, let entity, _): return Self(projectID: project, entityID: entity)
         case .mapEdge(let project, _), .project(let project): return Self(projectID: project)
         default: break
         }

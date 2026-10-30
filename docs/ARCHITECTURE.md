@@ -211,13 +211,20 @@ The map ends at files (FC1): a source group with files and no scene
 children opens like any card, onto a focus scene of its box alone (and its
 ports). File cards are an app-side layer, not scene nodes: the scene, its
 fixtures and both layout engines are untouched; after layout the controller
-grows the lone box to `ArchitectureFileGrid.groupSize(fileCount:)` (what lies
-right of or below its middle moves with it, so ports and edges stay
-attached), reads the folder's first page (`EntityFilesRequest`, the same
+gives the lone box `ArchitectureFileGrid.groupSize(fileCount:)`
+(`ArchitectureFileGrid.fit`): first the engine's layout grown in place (space
+opened at the box's right and bottom edges; nodes wholly right or below
+move, each edge's ends move with what they attach to, bent segments get an
+elbow), accepted only if `SceneValidator` passes and no edge or label crosses
+the grown box; otherwise the box with its boundary systems in columns beside
+it (straight edges, labels in the gap), checked the same way; otherwise the
+engine's layout unchanged (cards shrink into the box). Over the 4,690 leaf
+folders of the AM6 corpus: ELK 4,680 grown and 10 in columns, native 4,544
+and 146, none unchanged. It then reads the folder's first page (`EntityFilesRequest`, the same
 `.entityFiles` job as the inspector's when both want it, within the queue
 headroom; again only for a new publication or a reopening) and lays out at
-most 120 cards plus an "and N more" card in a deterministic grid inside the
-box (`ArchitectureFileGrid`, pure). The canvas draws them like cards (not
+most 120 cards (the first by name among the first page's 200 files) plus an
+"and N more" card in a deterministic grid inside the box (`ArchitectureFileGrid`, pure). The canvas draws them like cards (not
 while a file's tab hides the map), its input surface hit-tests them (click
 selects `.file(projectID:entityID:path:)`, double-click and Return open the
 document), and an agent whose newest touch is a drawn file stands on its

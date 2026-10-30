@@ -27,6 +27,9 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
         public let file: File
         /// In the scene's coordinates (the folder's frame's).
         public let rect: SceneRect
+        /// For a name another card shares (files in different subfolders): the subfolder,
+        /// relative to the folder all shown files share, shown dimmed beside the name.
+        public var subfolder: String? = nil
     }
     /// The "and N more" card. `count` is nil when the listing says more follow without
     /// saying how many.
@@ -76,9 +79,10 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
         let placed = Self.place(slots: slots, in: Self.content(of: frame))
         scale = placed.scale
         var cells = [Cell](), byPath = [[UInt8]: Int]()
+        let subfolders = Self.subfolders(shown)
         for (index, file) in shown.enumerated() {
             byPath[file.rawPath] = cells.count
-            cells.append(Cell(file: file, rect: placed.rects[index]))
+            cells.append(Cell(file: file, rect: placed.rects[index], subfolder: subfolders[file.rawPath]))
         }
         self.cells = cells
         self.byPath = byPath
@@ -95,6 +99,26 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
             files.append(File(id: entry.id, path: entry.path, rawPath: raw, name: name, source: entry.source, kind: entry.kind))
         }
         return ordered(files)
+    }
+
+    /// Where same-named files differ: each one's folder relative to the folder all the
+    /// files share (that folder's own name for a file directly in it).
+    static func subfolders(_ files: [File]) -> [[UInt8]: String] {
+        let counts = Dictionary(files.map { ($0.name, 1) }, uniquingKeysWith: +)
+        let repeated = files.filter { counts[$0.name, default: 0] > 1 }
+        guard !repeated.isEmpty else { return [:] }
+        func folder(_ path: String) -> [Substring] { Array(path.split(separator: "/").dropLast()) }
+        var common = folder(files[0].path)
+        for file in files.dropFirst() {
+            let parts = folder(file.path)
+            common = Array(zip(common, parts).prefix { $0 == $1 }.map(\.0))
+        }
+        var result = [[UInt8]: String]()
+        for file in repeated {
+            let relative = folder(file.path).dropFirst(common.count)
+            result[file.rawPath] = relative.isEmpty ? String(common.last ?? ".") : relative.joined(separator: "/")
+        }
+        return result
     }
 
     static func ordered(_ files: [File]) -> [File] {
@@ -201,35 +225,219 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
         entity.kind == .sourceGroup && (entity.fileCount ?? 0) > 0
     }
 
-    /// A lone folder's laid-out scene with its box grown to `groupSize(fileCount:)`.
-    /// Whatever lies right of the box's middle (east ports, their edges and labels)
-    /// moves right by the growth, and whatever lies below its middle moves down, so
-    /// ports stay on its sides and edges stay attached. Other scenes are returned as they are.
+    /// How a lone folder's box was given room for its files (`fitting`).
+    public enum Fit: String, Sendable {
+        /// Already big enough, or not a lone folder's scene.
+        case unchanged
+        /// The engine's layout with the box grown in place.
+        case grown
+        /// The engine's layout couldn't grow cleanly: the box with its boundary systems
+        /// in columns beside it (`columns`).
+        case columns
+        /// Neither passed its checks: the engine's layout as it was (the cards shrink
+        /// into the box).
+        case engine
+    }
+
+    /// A lone folder's laid-out scene with its box at least `groupSize(fileCount:)`.
+    /// Other scenes are returned as they are.
     public static func fitting(_ laidOut: ArchitectureLaidOutScene, fileCount: Int) -> ArchitectureLaidOutScene {
+        fit(laidOut, fileCount: fileCount).laidOut
+    }
+
+    /// `fitting`, and which way it went. First the engine's layout with the box grown in
+    /// place (`grownInPlace`); if that fails the scene validator, or an edge or label
+    /// would cross the grown box, the box with its boundary systems in columns
+    /// (`columns`); if that fails too, the engine's layout unchanged. Never an edge
+    /// detached from what it connects or drawn over the file cards.
+    public static func fit(_ laidOut: ArchitectureLaidOutScene, fileCount: Int) -> (laidOut: ArchitectureLaidOutScene, fit: Fit) {
         guard let groupNode = laidOut.scene.group?.nodeID, laidOut.scene.cards.isEmpty,
-              let index = laidOut.geometry.nodes.firstIndex(where: { $0.id == groupNode }) else { return laidOut }
-        let old = laidOut.geometry.nodes[index].frame
+              let old = laidOut.frames[groupNode] else { return (laidOut, .unchanged) }
         let target = groupSize(fileCount: fileCount)
-        let dx = max(0, target.width - old.width), dy = max(0, target.height - old.height)
-        guard dx > 0 || dy > 0 else { return laidOut }
-        let midX = old.x + old.width / 2, midY = old.y + old.height / 2
-        func moved(_ p: GraphPoint) -> GraphPoint { GraphPoint(x: p.x > midX ? p.x + dx : p.x, y: p.y > midY ? p.y + dy : p.y) }
-        func moved(_ r: SceneRect) -> SceneRect {
-            let c = moved(GraphPoint(x: r.x + r.width / 2, y: r.y + r.height / 2))
-            return SceneRect(x: c.x - r.width / 2, y: c.y - r.height / 2, width: r.width, height: r.height)
+        guard old.width < target.width || old.height < target.height else { return (laidOut, .unchanged) }
+        let input = laidOut.scene.input
+        func accepted(_ geometry: SceneGeometry?) -> ArchitectureLaidOutScene? {
+            guard let geometry, let box = geometry.nodes.first(where: { $0.id == groupNode })?.frame,
+                  box.width >= target.width, box.height >= target.height,
+                  (try? SceneValidator.validate(geometry, for: input)) != nil, clear(geometry, of: box) else { return nil }
+            return ArchitectureLaidOutScene(scene: laidOut.scene, geometry: geometry)
         }
-        var geometry = laidOut.geometry
-        geometry.nodes = geometry.nodes.enumerated().map { offset, node in
-            if offset == index {
-                return SceneNodeFrame(id: node.id, frame: SceneRect(x: old.x, y: old.y, width: old.width + dx, height: old.height + dy),
-                                      ports: node.ports.map { ScenePortFrame(id: $0.id, frame: moved($0.frame)) })
+        if let grown = accepted(grownInPlace(laidOut.geometry, input: input, group: groupNode, to: target)) { return (grown, .grown) }
+        if let columns = accepted(columns(input, group: groupNode, viewKey: laidOut.geometry.viewKey, size: target)) { return (columns, .columns) }
+        return (laidOut, .engine)
+    }
+
+    /// No edge passes through the box's inside (past its ports' band) and no label lies
+    /// on the box: the file cards are never crossed.
+    static func clear(_ geometry: SceneGeometry, of box: SceneRect) -> Bool {
+        let inner = box.insetBy(SceneBinTable.portSize.width + 1)
+        for route in geometry.edges {
+            if let label = route.label, label.intersects(box) { return false }
+            for section in route.sections {
+                for (a, b) in zip(section, section.dropFirst()) where crosses(a, b, inner) { return false }
             }
-            return SceneNodeFrame(id: node.id, frame: moved(node.frame), ports: node.ports.map { ScenePortFrame(id: $0.id, frame: moved($0.frame)) })
         }
-        geometry.edges = geometry.edges.map { route in
-            SceneEdgeRoute(id: route.id, sections: route.sections.map { $0.map(moved) }, label: route.label.map(moved))
+        return true
+    }
+
+    /// Whether the segment a–b passes through the open rectangle (Liang–Barsky).
+    static func crosses(_ a: GraphPoint, _ b: GraphPoint, _ r: SceneRect) -> Bool {
+        guard r.width > 0, r.height > 0 else { return false }
+        var t0 = 0.0, t1 = 1.0
+        let dx = b.x - a.x, dy = b.y - a.y
+        for (p, q) in [(-dx, a.x - r.minX), (dx, r.maxX - a.x), (-dy, a.y - r.minY), (dy, r.maxY - a.y)] {
+            if p == 0 {
+                if q <= 0 { return false }
+            } else {
+                let t = q / p
+                if p < 0 { if t > t0 { t0 = t } } else if t < t1 { t1 = t }
+                if t0 >= t1 { return false }
+            }
         }
+        return t1 - t0 > 1e-9
+    }
+
+    /// The engine's layout with the box grown right and down by what it lacks. Space is
+    /// opened at the box's right and bottom edges: a node (or label, or bend) wholly
+    /// right of the old box moves right, one wholly below it moves down, so nothing
+    /// enters the box and nodes in its column or row aren't dragged sideways. The box's
+    /// own ports move with the side they're on. Each edge's ends move with the node or
+    /// port they attach to, and a segment the move bent gets an elbow so it stays
+    /// orthogonal. Edges that ran where the box now is fail `clear` (the caller falls back).
+    static func grownInPlace(_ original: SceneGeometry, input: SceneLayoutInput, group: String, to target: GraphSize) -> SceneGeometry? {
+        guard let index = original.nodes.firstIndex(where: { $0.id == group }) else { return nil }
+        let old = original.nodes[index].frame
+        let dx = max(0, target.width - old.width), dy = max(0, target.height - old.height)
+        let band = SceneBinTable.portSize.width + 1
+        func shift(_ r: SceneRect) -> GraphPoint {
+            GraphPoint(x: r.minX >= old.maxX ? dx : 0, y: r.minY >= old.maxY ? dy : 0)
+        }
+        func portShift(_ r: SceneRect) -> GraphPoint {
+            let c = GraphPoint(x: r.x + r.width / 2, y: r.y + r.height / 2)
+            return GraphPoint(x: c.x >= old.maxX - band ? dx : 0, y: c.y >= old.maxY - band ? dy : 0)
+        }
+        func pointShift(_ p: GraphPoint) -> GraphPoint {
+            GraphPoint(x: p.x >= old.maxX - band ? dx : 0, y: p.y >= old.maxY - band ? dy : 0)
+        }
+        func moved(_ r: SceneRect, _ d: GraphPoint) -> SceneRect { SceneRect(x: r.x + d.x, y: r.y + d.y, width: r.width, height: r.height) }
+        func moved(_ p: GraphPoint, _ d: GraphPoint) -> GraphPoint { GraphPoint(x: p.x + d.x, y: p.y + d.y) }
+
+        var nodeShift = [String: GraphPoint](), portMove = [String: GraphPoint]()
+        var geometry = original
+        geometry.nodes = original.nodes.enumerated().map { offset, node in
+            if offset == index {
+                let ports = node.ports.map { port -> ScenePortFrame in
+                    let d = portShift(port.frame); portMove[port.id] = d
+                    return ScenePortFrame(id: port.id, frame: moved(port.frame, d))
+                }
+                nodeShift[node.id] = GraphPoint(x: 0, y: 0)
+                return SceneNodeFrame(id: node.id, frame: SceneRect(x: old.x, y: old.y, width: old.width + dx, height: old.height + dy), ports: ports)
+            }
+            let d = shift(node.frame); nodeShift[node.id] = d
+            return SceneNodeFrame(id: node.id, frame: moved(node.frame, d),
+                                  ports: node.ports.map { port in portMove[port.id] = d; return ScenePortFrame(id: port.id, frame: moved(port.frame, d)) })
+        }
+        let specs = Dictionary(input.edges.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var edges = [SceneEdgeRoute]()
+        for route in original.edges {
+            guard let spec = specs[route.id], route.sections.count == 1, let section = route.sections.first, section.count >= 2,
+                  let start = spec.sourcePort.flatMap({ portMove[$0] }) ?? nodeShift[spec.source],
+                  let end = spec.targetPort.flatMap({ portMove[$0] }) ?? nodeShift[spec.target] else { return nil }
+            var points = section.enumerated().map { offset, p in
+                moved(p, offset == 0 ? start : offset == section.count - 1 ? end : pointShift(p))
+            }
+            // Keep each segment as it was drawn: one that was horizontal (or vertical) and
+            // no longer is gets an elbow halfway.
+            var repaired = [points[0]]
+            for k in 1..<points.count {
+                let a = section[k - 1], b = section[k], p = repaired[repaired.count - 1], q = points[k]
+                if a.y == b.y, p.y != q.y {
+                    let mx = SceneOrder.quantize((p.x + q.x) / 2)
+                    repaired += [GraphPoint(x: mx, y: p.y), GraphPoint(x: mx, y: q.y)]
+                } else if a.x == b.x, p.x != q.x {
+                    let my = SceneOrder.quantize((p.y + q.y) / 2)
+                    repaired += [GraphPoint(x: p.x, y: my), GraphPoint(x: q.x, y: my)]
+                }
+                repaired.append(q)
+            }
+            points = repaired
+            guard points.count <= SceneLayoutLimits.maxPointsPerSection else { return nil }
+            edges.append(SceneEdgeRoute(id: route.id, sections: [points], label: route.label.map { moved($0, shift($0)) }))
+        }
+        geometry.edges = edges
         geometry.width += dx; geometry.height += dy
-        return ArchitectureLaidOutScene(scene: laidOut.scene, geometry: geometry.quantized())
+        return geometry.quantized()
+    }
+
+    /// The fallback: the box at its full size with each boundary system in a column
+    /// beside the side its port is on (west, else east), in input order, one row per
+    /// system, its port level with it and every edge a straight line from the port to
+    /// the system, labels stacked in the gap. Nil for anything but a lone box with
+    /// boundary systems.
+    static func columns(_ input: SceneLayoutInput, group: String, viewKey: SceneViewKey, size: GraphSize) -> SceneGeometry? {
+        guard let box = input.nodes.first(where: { $0.id == group }), box.kind == .group, box.children.isEmpty else { return nil }
+        let others = input.nodes.filter { $0.id != group }
+        guard others.allSatisfy({ $0.kind == .port && $0.sizeBin != nil && $0.ports.isEmpty }) else { return nil }
+        let node = SceneBinTable.size(.port), port = SceneBinTable.portSize
+        let margin = 24.0, rowGap = 16.0, labelHeight = SceneBinTable.size(.l80).height, labelGap = 4.0
+        let gutter = SceneBinTable.size(.l160).width + 2 * 24
+        // Each system's edges, each through one of the box's ports.
+        var edgesOf = [String: [SceneEdge]](), portOf = [String: String]()
+        for edge in input.edges {
+            let (other, boxPort): (String, String?) = edge.source == group ? (edge.target, edge.sourcePort) : (edge.source, edge.targetPort)
+            guard edge.source == group || edge.target == group, other != group, let boxPort,
+                  box.ports.contains(where: { $0.id == boxPort }), portOf[other].map({ $0 == boxPort }) ?? true else { return nil }
+            edgesOf[other, default: []].append(edge); portOf[other] = boxPort
+        }
+        let sides = Dictionary(box.ports.map { ($0.id, $0.side ?? .east) }, uniquingKeysWith: { a, _ in a })
+        // Every port of the box belongs to exactly one system.
+        guard Set(portOf.values).count == portOf.count, Set(portOf.values) == Set(box.ports.map(\.id)) else { return nil }
+        let west = others.filter { portOf[$0.id].flatMap { sides[$0] } == .west }
+        let east = others.filter { portOf[$0.id].flatMap { sides[$0] } != .west }
+        guard others.allSatisfy({ portOf[$0.id] != nil }) else { return nil }
+        // A row: the system, the line level with its middle, its first label above the
+        // line and any others stacked below it.
+        func rowHeight(_ id: String) -> Double {
+            let labels = Double(edgesOf[id]?.filter { $0.labelBin != nil }.count ?? 0)
+            return max(node.height, node.height / 2 + labelGap / 2 + max(0, labels - 1) * (labelHeight + labelGap))
+        }
+        let top = margin + SceneBinTable.groupHeader + SceneBinTable.groupPadding
+        func stack(_ column: [SceneNode]) -> Double { column.reduce(0) { $0 + rowHeight($1.id) + rowGap } }
+        let boxX = margin + (west.isEmpty ? 0 : node.width + gutter)
+        let boxHeight = max(size.height, top - margin + max(stack(west), stack(east)) + SceneBinTable.groupPadding)
+        let frame = SceneRect(x: boxX, y: margin, width: size.width, height: boxHeight)
+        var nodes = [SceneNodeFrame](), ports = [ScenePortFrame](), routes = [SceneEdgeRoute]()
+        for (column, onWest) in [(west, true), (east, false)] {
+            var y = top
+            for system in column {
+                let rect = SceneRect(x: onWest ? margin : frame.maxX + gutter, y: y, width: node.width, height: node.height)
+                nodes.append(SceneNodeFrame(id: system.id, frame: rect))
+                let level = y + node.height / 2
+                let boxPort = portOf[system.id]!
+                let portX = onWest ? frame.minX : frame.maxX
+                ports.append(ScenePortFrame(id: boxPort, frame: SceneRect(x: portX - port.width / 2, y: level - port.height / 2,
+                                                                         width: port.width, height: port.height)))
+                let atBox = GraphPoint(x: portX, y: level), atSystem = GraphPoint(x: onWest ? rect.maxX : rect.minX, y: level)
+                var labels = 0
+                for edge in edgesOf[system.id] ?? [] {
+                    let points = edge.source == group ? [atBox, atSystem] : [atSystem, atBox]
+                    var label: SceneRect?
+                    if let bin = edge.labelBin {
+                        let s = SceneBinTable.size(bin)
+                        let x = (onWest ? rect.maxX : frame.maxX) + (gutter - s.width) / 2
+                        let y = labels == 0 ? level - s.height - labelGap / 2 : level + labelGap / 2 + Double(labels - 1) * (labelHeight + labelGap)
+                        label = SceneRect(x: x, y: y, width: s.width, height: s.height)
+                        labels += 1
+                    }
+                    routes.append(SceneEdgeRoute(id: edge.id, sections: [points], label: label))
+                }
+                y += rowHeight(system.id) + rowGap
+            }
+        }
+        nodes.append(SceneNodeFrame(id: group, frame: frame, ports: ports))
+        let right = east.isEmpty ? frame.maxX : frame.maxX + gutter + node.width
+        let bottom = max(frame.maxY, nodes.map(\.frame.maxY).max() ?? 0, routes.compactMap(\.label?.maxY).max() ?? 0)
+        return SceneGeometry(viewKey: viewKey, width: right + margin, height: bottom + margin, nodes: nodes, edges: routes)
+            .quantized().canonicalized()
     }
 }

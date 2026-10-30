@@ -766,7 +766,7 @@ struct WorkspaceCanvasView: View {
                 let rect = block.world(cell.rect)
                 if rect.intersects(world) {
                     let selection = map.selection(forFile: (block.projectID, block.laidOut?.scene.group?.entityID ?? "", .file(cell.file)))
-                    ArchitectureFileCardView(file: cell.file, scale: scale, selected: selectedPath == cell.file.rawPath,
+                    ArchitectureFileCardView(file: cell.file, subfolder: cell.subfolder, scale: scale, selected: selectedPath == cell.file.rawPath,
                                              hovered: hoveredFile == "\(block.projectID)|\(cell.file.id)",
                                              select: { store.workspace.select(selection) },
                                              open: { if case .file(let project, _, let path) = selection { store.workspace.showFile(projectID: project, path: path) } })

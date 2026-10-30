@@ -13,6 +13,8 @@ import SwiftUI
 /// the file (not a source file). Drawn at its displayed size, like system cards.
 struct ArchitectureFileCardView: View, @MainActor Equatable {
     let file: ArchitectureFileGrid.File
+    /// Shown dimmed after the name when another card has the same name.
+    var subfolder: String? = nil
     let scale: Double
     let selected: Bool
     let hovered: Bool
@@ -21,7 +23,7 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
     var open: () -> Void = {}
 
     static func == (a: Self, b: Self) -> Bool {
-        a.file == b.file && a.scale == b.scale && a.selected == b.selected && a.hovered == b.hovered
+        a.file == b.file && a.subfolder == b.subfolder && a.scale == b.scale && a.selected == b.selected && a.hovered == b.hovered
     }
     #if DEBUG
     /// Bodies evaluated, for the off-screen probe (`scripts/test_file_cards.sh`).
@@ -37,7 +39,10 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
             Image(systemName: FileIcon.cardSymbol(name: file.name, kind: file.kind)).font(.system(size: 11 * scale))
                 .foregroundStyle(AtlasTheme.muted).accessibilityHidden(true)
             Text(file.name).font(.system(size: 12 * scale, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                .foregroundStyle(file.source ? AtlasTheme.text : AtlasTheme.muted)
+                .foregroundStyle(file.source ? AtlasTheme.text : AtlasTheme.muted).layoutPriority(1)
+            if let subfolder {
+                Text(subfolder).font(.system(size: 10 * scale)).foregroundStyle(AtlasTheme.muted).lineLimit(1).truncationMode(.head)
+            }
         }
         .padding(.horizontal, 8 * scale)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -46,7 +51,7 @@ struct ArchitectureFileCardView: View, @MainActor Equatable {
                               lineWidth: (selected ? 2 : hovered ? 1.5 : 1) * min(scale, 1)))
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(file.source ? file.name : "\(file.name), not a source file")
+        .accessibilityLabel((subfolder.map { "\(file.name) in \($0)" } ?? file.name) + (file.source ? "" : ", not a source file"))
         .accessibilityHint(file.path)
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
         .accessibilityAction { select() }

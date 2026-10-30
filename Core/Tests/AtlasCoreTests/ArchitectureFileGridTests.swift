@@ -138,7 +138,9 @@ private func leafFolders(_ projection: ArchitectureProjection) -> [(entity: Arch
             try SceneValidator.validate(geometry, for: validated)
             let laidOut = ArchitectureLaidOutScene(scene: scene, geometry: geometry)
             let count = Int(entity.fileCount ?? 0)
-            let grown = ArchitectureFileGrid.fitting(laidOut, fileCount: count)
+            let (grown, how) = ArchitectureFileGrid.fit(laidOut, fileCount: count)
+            #expect(how == .grown || how == .columns || how == .unchanged, "\(name) \(entity.name): \(how)")
+            try SceneValidator.validate(grown.geometry, for: scene.input)
             let groupID = try #require(scene.group).nodeID
             let group = try #require(grown.frames[groupID])
             let needed = ArchitectureFileGrid.groupSize(fileCount: count)
@@ -162,7 +164,7 @@ private func leafFolders(_ projection: ArchitectureProjection) -> [(entity: Arch
             // Edges still end where they did relative to the ports they leave.
             let oldPorts = Dictionary(uniqueKeysWithValues: (laidOut.geometry.nodes.first { $0.id == scene.group?.nodeID }?.ports ?? []).map { ($0.id, $0.frame) })
             let (dx, dy) = (group.width - old.width, group.height - old.height)
-            for port in groupNode.ports {
+            for port in groupNode.ports where how == .grown {
                 let before = try #require(oldPorts[port.id])
                 #expect(port.frame.x == before.x || port.frame.x == before.x + dx)
                 #expect(port.frame.y == before.y || port.frame.y == before.y + dy)
@@ -170,7 +172,7 @@ private func leafFolders(_ projection: ArchitectureProjection) -> [(entity: Arch
             // An edge that ended on one of the box's ports still ends on it.
             func touches(_ p: GraphPoint, _ r: SceneRect) -> Bool { p.x >= r.minX - 1 && p.x <= r.maxX + 1 && p.y >= r.minY - 1 && p.y <= r.maxY + 1 }
             let newPorts = Dictionary(uniqueKeysWithValues: groupNode.ports.map { ($0.id, $0.frame) })
-            for (before, after) in zip(laidOut.geometry.edges, grown.geometry.edges) {
+            for (before, after) in zip(laidOut.geometry.edges, grown.geometry.edges) where how == .grown {
                 for (a, b) in zip(before.sections, after.sections) {
                     for (p, q) in [(a.first, b.first), (a.last, b.last)] {
                         guard let p, let q else { continue }
@@ -197,4 +199,73 @@ private func leafFolders(_ projection: ArchitectureProjection) -> [(entity: Arch
     #expect(ArchitectureFileGrid.folder(overview, projection: projection) == nil)
     let withCards = try #require(overview.cards.first { !$0.previews.isEmpty })
     #expect(ArchitectureFileGrid.folder(projection.scene(ArchitectureSceneRequest(focus: withCards.entityID)), projection: projection) == nil)
+}
+
+/// A lone box with one port on its east side and one boundary system, as an engine
+/// placed them: the input, and the geometry with the system at `system`, its edge
+/// leaving the port along `route` (ending on the system's outline).
+private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLayoutInput, SceneGeometry) {
+    let input = SceneLayoutInput(options: SceneLayoutOptions(profile: .focus, direction: .right), nodes: [
+        SceneNode(id: "box", kind: .group, ports: [ScenePort(id: "box-port", side: .east)]),
+        SceneNode(id: "system", kind: .port, sizeBin: .port),
+    ], edges: [SceneEdge(id: "edge", source: "box", target: "system", sourcePort: "box-port", labelBin: .l80)]).canonicalized()
+    let key = try NativeSceneLayout.layout(input).viewKey
+    let box = SceneRect(x: 16, y: 16, width: 48, height: 80)
+    let label = SceneRect(x: route[route.count - 2].x + 4, y: route[route.count - 2].y - 24, width: 80, height: 18)
+    let geometry = SceneGeometry(viewKey: key, width: 400, height: 320, nodes: [
+        SceneNodeFrame(id: "box", frame: box, ports: [ScenePortFrame(id: "box-port", frame: SceneRect(x: 60, y: 52, width: 8, height: 8))]),
+        SceneNodeFrame(id: "system", frame: system),
+    ], edges: [SceneEdgeRoute(id: "edge", sections: [route], label: label)])
+    try SceneValidator.validate(geometry, for: input)
+    return (input, geometry)
+}
+
+/// The review's case: a boundary system below the box, straddling its middle and its
+/// right edge (native stacks systems in the box's column). Growing in place keeps the
+/// edge attached (the validator passes) but the elbow would cross the grown box, so
+/// the fallback puts the system in a column beside the box; that validates, and no
+/// edge or label crosses the box.
+@Test func growingTheBoxNeverDetachesOrCrossesEdges() throws {
+    let target = ArchitectureFileGrid.groupSize(fileCount: 60)
+    let (input, below) = try loneBox(system: SceneRect(x: 30, y: 200, width: 160, height: 40),
+                                     route: [GraphPoint(x: 64, y: 56), GraphPoint(x: 80, y: 56), GraphPoint(x: 80, y: 200)])
+    let grown = try #require(ArchitectureFileGrid.grownInPlace(below, input: input, group: "box", to: target))
+    try SceneValidator.validate(grown, for: input)
+    let box = try #require(grown.nodes.first { $0.id == "box" }).frame
+    #expect(box.width == target.width && box.height == target.height)
+    #expect(try #require(grown.nodes.first { $0.id == "system" }).frame.x == 30, "a system in the box's column isn't dragged sideways")
+    #expect(!ArchitectureFileGrid.clear(grown, of: box), "its edge would run through the grown box")
+    let columns = try #require(ArchitectureFileGrid.columns(input, group: "box", viewKey: below.viewKey, size: target))
+    try SceneValidator.validate(columns, for: input)
+    let columnBox = try #require(columns.nodes.first { $0.id == "box" }).frame
+    #expect(columnBox.width >= target.width && columnBox.height >= target.height && ArchitectureFileGrid.clear(columns, of: columnBox))
+    let system = try #require(columns.nodes.first { $0.id == "system" }).frame
+    #expect(system.minX >= columnBox.maxX, "an east port's system sits right of the box")
+
+    // A system right of the box straddling its middle row: grown in place, its
+    // edge still ends on it, and the box is clear.
+    let (input2, right) = try loneBox(system: SceneRect(x: 200, y: 40, width: 160, height: 40),
+                                      route: [GraphPoint(x: 64, y: 56), GraphPoint(x: 200, y: 56)])
+    let grown2 = try #require(ArchitectureFileGrid.grownInPlace(right, input: input2, group: "box", to: target))
+    try SceneValidator.validate(grown2, for: input2)
+    let box2 = try #require(grown2.nodes.first { $0.id == "box" }).frame
+    #expect(ArchitectureFileGrid.clear(grown2, of: box2))
+    let moved = try #require(grown2.nodes.first { $0.id == "system" }).frame
+    #expect(moved.x == 200 + (target.width - 48) && moved.y == 40, "moved right only")
+    #expect(grown2.edges[0].sections[0].last == GraphPoint(x: moved.x, y: 56))
+
+    // Segment tests: through, beside, touching an edge.
+    let r = SceneRect(x: 0, y: 0, width: 10, height: 10)
+    #expect(ArchitectureFileGrid.crosses(GraphPoint(x: -5, y: 5), GraphPoint(x: 15, y: 5), r))
+    #expect(!ArchitectureFileGrid.crosses(GraphPoint(x: -5, y: 12), GraphPoint(x: 15, y: 12), r))
+    #expect(!ArchitectureFileGrid.crosses(GraphPoint(x: 10, y: -5), GraphPoint(x: 10, y: 15), r))
+}
+
+@Test func sameNamedFilesShowTheirSubfolder() {
+    let files = ["web/src/index.ts", "web/src/api/index.ts", "web/src/app.ts", "web/src/ui/forms/index.ts"].map { file($0) }
+    let grid = ArchitectureFileGrid(frame: SceneRect(x: 0, y: 0, width: 800, height: 400), files: files, total: 4)
+    let byPath = Dictionary(uniqueKeysWithValues: grid.cells.map { ($0.file.path, $0.subfolder) })
+    #expect(byPath["web/src/app.ts"]! == nil, "a unique name shows no folder")
+    #expect(byPath["web/src/api/index.ts"]! == "api" && byPath["web/src/ui/forms/index.ts"]! == "ui/forms")
+    #expect(byPath["web/src/index.ts"]! == "src", "directly in the shared folder: its name")
 }

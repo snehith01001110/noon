@@ -356,8 +356,13 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     System). The zoom glides into the folder, whose box fills with one card
     per file: icon, name, sorted by name; non-source files dimmed. "Listing
     files…" shows briefly first.
-  - A folder with more than 120 files: 120 cards and "and N more"; clicking
-    it selects the folder, whose details list every file.
+  - A folder with more than 120 files: 120 cards (the first by name among
+    the first 200 listed) and "and N more"; clicking it selects the folder,
+    whose details list every file. Two files with the same name in
+    different subfolders show their subfolder, dimmed, after the name.
+  - A folder connected to other systems: its connections still end on those
+    systems' cards and its port after opening (never cut, never across the
+    file cards); some folders show those systems in a column beside the box.
   - Hover a file card: its outline lights; click it: its details show (name,
     path, "In <folder>", Open, Reveal in Explorer, Open in <editor>, Copy
     Path, Agents here). Double-click or Return opens the file in a tab beside
