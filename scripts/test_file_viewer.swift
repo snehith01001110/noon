@@ -1255,7 +1255,7 @@ private func colourPalette() throws {
     try check(colour(editor, of: "func") == palette(.keyword), "a later line lost its colour after an edit")
     render(editor)
     try check(colour(editor, of: "lzet") == nil && colour(editor, of: "\"é😀\"") == palette(.string), "an edited span stayed coloured, or its neighbour lost colour")
-    try check(editor.scroll.textView.colourApplications - applied <= 3, "an edit coloured more than its line: \(editor.scroll.textView.colourApplications - applied)")
+    try check(editor.scroll.textView.colourApplications - applied <= 3, "an edit recoloured more than the runs at it: \(editor.scroll.textView.colourApplications - applied)")
     // A multibyte insertion before a span on the next line: the span moves by 2 bytes, 1 unit.
     let line2 = (editor.text as NSString).range(of: "func").location
     editor.type("é", at: line2)
@@ -1275,7 +1275,7 @@ private func colourPalette() throws {
     let buffer = editor.model.buffer!
     try check(buffer.byteIndex?.byteLength == editor.text.utf8.count, "the byte index drifted from the text")
     try check(!buffer.spansAreCurrent && model.isDirty, "edited spans count as current")
-    print("PASS a read's spans colour the right characters (BOM, é, emoji, CRLF) as temporary attributes only; edits move them, touched spans go plain, only the edited line is redone")
+    print("PASS a read's spans colour the right characters (BOM, é, emoji, CRLF) as temporary attributes only; edits move them, touched spans go plain, only the runs at the edit are redone")
 }
 
 /// Only the text being drawn is coloured: a 20,000-line file colours the screen, then
@@ -1645,57 +1645,220 @@ private func denseSpans(_ text: String, limit: Int = 100_000) -> [HighlightSpan]
                   "a 200 KB line with colours on: draw \(colouredDraw), key \(colouredKeys.average) (worst \(colouredKeys.worst)) vs plain \(plainKeys.average), wraps \(wraps)")
         report.append("wraps \(wraps): draw \(colouredDraw) (plain \(plainDraw)), key \(colouredKeys.average) worst \(colouredKeys.worst) (plain \(plainKeys.average)), first colouring \(first.passes) passes \(first.time)")
     }
-    // Under the limit: a 9,000-unit dense line is coloured; typing in it stays cheap.
-    var long = ""
-    while (long as NSString).length < 9_000 { long += "a.b(c,\"d\",1);" }
-    let editor = EditorHarness(fileRead(Data((long + "\n").utf8), path: "b.js", observedAt: 1))
+    print("PASS a 200 KB line stays plain (lines over \(FileTextView.longestColouredLine) units, or \(FileTextView.mostSpansPerLine) spans (\(FileTextView.mostSpansPerUnwrappedLine) unwrapped)), the lines beside it are coloured; " + report.joined(separator: "; "))
+}
+
+/// Costs in a view of 60 lines of `length` units (about 27 on screen), coloured minus
+/// plain: a keystroke redrawing the edited line (as AppKit does), a keystroke redrawing
+/// the whole screen, and a sideways step (a screen to the right, drawn). The colouring
+/// passes run until they find nothing and are counted.
+private struct LineCosts {
+    var key: Duration, fullKey: Duration, step: Duration, coloured: Bool
+    var summary: String { "key +\(key.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1)))) (whole screen +\(fullKey.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))))), step +\(step.formatted(.units(allowed: [.milliseconds], fractionalPart: .show(length: 1))))" }
+}
+@MainActor private func linesCost(length: Int, wraps: Bool, dense: Bool = true) throws -> LineCosts {
+    let clock = ContinuousClock()
+    var line = ""
+    while (line as NSString).length < length { line += dense ? "a.b(c,\"d\",1);" : "let value = compute(input, factor) + other(\"text\", 42); " }
+    line = String(line.prefix(length))
+    let text = (0..<60).map { _ in line }.joined(separator: "\n") + "\n"
+    let editor = EditorHarness(fileRead(Data(text.utf8), path: "c.js", observedAt: 1), wraps: wraps)
     defer { editor.close() }
     let view = editor.scroll.textView
-    render(editor)
-    view.setSelectedRange(NSRange(location: 4_000, length: 0))
-    var plainType: Duration = .zero, plainDraw: Duration = .zero
-    for _ in 0..<10 { plainType += clock.measure { editor.type("x") }; plainDraw += clock.measure { render(editor) } }
-    editor.model.load(fileRead(Data(editor.text.utf8), path: "b.js", observedAt: 2)); editor.update()
-    long = String(editor.text.dropLast())
-    editor.model.receive(highlightedRead(long + "\n", path: "b.js", observedAt: 3, spans: denseSpans(long + "\n")), highlighted: true)
-    editor.update(); render(editor)
-    try check(colour(editor, at: 0) == palette(.keyword), "a 9,000-unit line wasn't coloured")
-    view.setSelectedRange(NSRange(location: 4_000, length: 0))
-    var worst: Duration = .zero, total: Duration = .zero, typing: Duration = .zero, colouring: Duration = .zero, drawing: Duration = .zero
-    for _ in 0..<20 {
-        let a = clock.measure { editor.type("x") }
-        let b = clock.measure { view.applyColours(in: view.colourRect) }
-        let c = clock.measure { render(editor) }
-        typing += a; colouring += b; drawing += c
-        worst = max(worst, a + b + c); total += a + b + c
-    }
-    try check(total / 20 < .milliseconds(16), "a keystroke in a 9,000-unit coloured line took \(total / 20) (worst \(worst))")
-    // Unwrapped, it is coloured around what shows (not along the whole line), and
-    // scrolling sideways through it keeps its colour runs few.
-    func runs() -> Int {
-        var count = 0, index = 0, range = NSRange(location: 0, length: 0)
-        let length = (editor.text as NSString).length
-        while index < length {
-            if view.layoutManager!.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: &range) != nil { count += 1 }
-            index = max(NSMaxRange(range), index + 1)
+    func colourAll() {
+        for _ in 0..<64 {
+            let before = view.colouredUnits, count = view.coloured.count
+            view.applyColours(in: view.colourRect)
+            if view.colouredUnits == before, view.coloured.count == count { break }
         }
-        return count
     }
-    func shownCharacter() -> Int {
-        let rect = view.visibleRect, origin = view.textContainerOrigin
-        let glyph = view.layoutManager!.glyphIndex(for: NSPoint(x: rect.midX - origin.x, y: 8), in: view.textContainer!)
-        return view.layoutManager!.characterIndexForGlyph(at: glyph)
+    func drawLine() {
+        let line = view.lineNumber(atCharacter: view.selectedRange().location)
+        guard let band = view.highlightRect(line: line)?.intersection(view.visibleRect), !band.isEmpty,
+              let rep = view.bitmapImageRepForCachingDisplay(in: band) else { return }
+        view.cacheDisplay(in: band, to: rep)
     }
-    try check(view.coloured.contains(shownCharacter()) && view.coloured.count < 1_000 && colour(editor, at: 8_800) == nil,
-              "the long line isn't coloured around what shows: \(Array(view.coloured.rangeView)) at \(shownCharacter())")
-    for x in stride(from: 0.0, through: Double(view.frame.width), by: Double(view.visibleRect.width)) {
-        view.scroll(NSPoint(x: x, y: 0)); render(editor)
-        try check(view.coloured.contains(shownCharacter()), "scrolled sideways to \(x), the text shown isn't coloured")
+    func measure() -> (key: Duration, fullKey: Duration, step: Duration) {
+        view.scroll(.zero); colourAll(); render(editor)
+        view.setSelectedRange(NSRange(location: 40, length: 0))
+        var keys: Duration = .zero, fullKeys: Duration = .zero, steps: Duration = .zero
+        var a: Duration = .zero, b: Duration = .zero, c: Duration = .zero
+        for _ in 0..<8 { a += clock.measure { editor.type("x") }; b += clock.measure { colourAll() }; c += clock.measure { drawLine() } }
+        keys = a + b + c
+        for _ in 0..<8 { fullKeys += clock.measure { editor.type("x"); colourAll(); render(editor) } }
+        let width = view.visibleRect.width
+        for step in 1...8 {
+            steps += clock.measure { view.scroll(NSPoint(x: CGFloat(step % 4) * width, y: view.visibleRect.minY)); colourAll(); render(editor) }
+        }
+        return (keys / 8, fullKeys / 8, steps / 8)
     }
-    let runsAfterScrolling = runs()
-    try check(runsAfterScrolling < 1_500, "scrolling sideways left \(runsAfterScrolling) colour runs on one line")
-    report.append("9,000-unit line coloured around the view: key \(total / 20) worst \(worst) (typing \(typing / 20), colouring \(colouring / 20), drawing \(drawing / 20)); \(runsAfterScrolling) runs after scrolling it sideways")
-    print("PASS a 200 KB line stays plain (lines over \(FileTextView.longestColouredLine) units), the lines beside it are coloured; " + report.joined(separator: "; "))
+    /// Some text in view of a line not typed into is coloured.
+    func shownColoured() -> Bool {
+        let lines = editor.model.buffer!.lines
+        let shown = view.layoutManager!.characterRange(forGlyphRange: view.layoutManager!.glyphRange(forBoundingRect: view.visibleRect, in: view.textContainer!), actualGlyphRange: nil)
+        let from = max(shown.location, lines.starts.count > 2 ? min(lines.starts[2], NSMaxRange(shown) - 1) : shown.location)
+        // Line 3 when it shows (lines 1 and 2 were typed into), else what shows.
+        let start = from < NSMaxRange(shown) - 1 ? from : shown.location
+        return (start..<min(start + 30, NSMaxRange(shown))).contains { colour(editor, at: $0) != nil }
+    }
+    render(editor)
+    let plain = measure()
+    let now = editor.text
+    editor.model.load(fileRead(Data(now.utf8), path: "c.js", observedAt: 2)); editor.update()
+    editor.model.receive(highlightedRead(now, path: "c.js", observedAt: 3, spans: dense ? denseSpans(now) : toySpans(now)), highlighted: true); editor.update()
+    // Laid out again as the plain text was (the reload dropped its layout).
+    layOut(editor.scroll)
+    let coloured = measure()
+    view.scroll(.zero); colourAll(); render(editor)
+    return LineCosts(key: coloured.key - plain.key, fullKey: coloured.fullKey - plain.fullKey, step: coloured.step - plain.step,
+                     coloured: shownColoured())
+}
+
+/// Lines with more coloured spans than `mostSpansPerLine` (`mostSpansPerUnwrappedLine`
+/// unwrapped) stay plain: AppKit's cost follows the colour runs it re-typesets and
+/// draws. A screen of lines just under the limits, wrapped or not, takes a sideways step
+/// within 4 ms of plain and a keystroke within 4 ms (code) or 5 ms (minified); a screen
+/// of 3,000- and 9,000-unit minified lines stays plain, within 4 ms. A whole-screen
+/// redraw per keystroke (AppKit redraws the edited line) is reported, not bounded.
+@MainActor private func colourLineLimits() throws {
+    let bound: Duration = .milliseconds(4)
+    var report: [String] = []
+    // Lines just under each limit. Dense: a coloured span every 3 units; code: 5 per 57.
+    for wraps in [false, true] {
+        let limit = wraps ? FileTextView.mostSpansPerLine : FileTextView.mostSpansPerUnwrappedLine
+        for (name, length, dense) in [("minified", limit * 3 - 6, true), ("code", limit * 57 / 5 - 30, false)] {
+            let cost = try linesCost(length: length, wraps: wraps, dense: dense)
+            try check(cost.coloured, "\(name) \(length)-unit lines under the limit weren't coloured (wraps \(wraps))")
+            // The first redraw of a line after an edit re-typesets each colour run on
+            // it: minified text, changing colour every character or two, costs about
+            // 4.5 ms more at these limits (2 ms for a 30-character line); code less.
+            try check(cost.key < (dense ? bound + .milliseconds(1) : bound) && cost.step < bound,
+                      "\(name) \(length)-unit lines, wraps \(wraps): \(cost.summary)")
+            report.append("\(name) \(length) units \(wraps ? "wrapped" : "unwrapped"), coloured: \(cost.summary)")
+        }
+    }
+    // A screen of 3,000- and 9,000-unit minified lines: plain, so within 4 ms.
+    for length in [3_000, 9_000] {
+        for wraps in [false, true] {
+            let cost = try linesCost(length: length, wraps: wraps)
+            try check(!cost.coloured, "minified \(length)-unit lines, wraps \(wraps), were coloured")
+            try check(cost.key < bound && cost.step < bound, "minified \(length)-unit lines, wraps \(wraps): \(cost.summary)")
+            report.append("minified \(length) units \(wraps ? "wrapped" : "unwrapped"), plain: \(cost.summary)")
+        }
+    }
+    print("PASS lines over \(FileTextView.mostSpansPerLine) coloured spans (\(FileTextView.mostSpansPerUnwrappedLine) unwrapped) stay plain; screens of lines just under the limits, and of 3,000–9,000-unit minified lines, stay close to plain: " + report.joined(separator: "; "))
+}
+
+/// Emoji, a skin tone, combining accents and CRLF, at 4 Ki-unit chunk edges and where
+/// scrolling and edits start ranges: every temporary colour is the span's at that
+/// character (worked out here from the bytes, independently), and no coloured run starts
+/// or ends inside a surrogate pair.
+@MainActor private func colourComposedCharacters() throws {
+    // Lines of 4,000–5,000 units with few spans (wrapped, chunks split them while they
+    // stay under the span limit), lines of about 1,000 (coloured unwrapped too), and
+    // short dense ones.
+    var lines: [String] = []
+    let plainPieces = ["é", "😀", "👍🏽", "e\u{301}", "ab", " ", "漢"]
+    let spanPieces = ["let ", "\"s😀\"", " 12 ", "f(", "\"👍🏽é\""]
+    var seed: UInt64 = 5
+    func next(_ bound: Int) -> Int { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Int((seed >> 33) % UInt64(bound)) }
+    for index in 0..<15 {
+        var line = ""
+        let target = [40, 1_000, 4_000 + next(1_000)][index % 3]
+        let rate = index % 3 == 0 ? 2 : 60
+        while (line as NSString).length < target {
+            line += next(rate) == 0 ? spanPieces[next(spanPieces.count)] : plainPieces[next(plainPieces.count)]
+        }
+        lines.append(line + (index % 2 == 0 ? " // c 👍🏽\r\n" : "\n"))
+    }
+    // First, a line whose 4,096th unit is an emoji's first half: the first chunk of a
+    // range starting at the top ends inside the pair unless it is widened.
+    var edge = "let "
+    while (edge as NSString).length < 4_095 { edge += (edge as NSString).length % 7 == 0 ? "é" : "ab" }
+    edge = String((edge as NSString).substring(to: 4_095))
+    lines.insert(edge + "😀\"after\" 12 let z\n", at: 0)
+    let text = lines.joined()
+    var failures: [String] = []
+    var checkedLines: [Bool: Int] = [:]
+    for wraps in [true, false] {
+        let editor = EditorHarness(fileRead(Data(text.utf8), path: "d.swift", observedAt: 1), wraps: wraps)
+        defer { editor.close() }
+        let view = editor.scroll.textView
+        editor.model.receive(highlightedRead(text, path: "d.swift", observedAt: 2), highlighted: true)
+        editor.update()
+        /// The colour each unit should have, from the buffer's spans and the text's bytes.
+        func verify(_ stage: String) {
+            let string = editor.text, units = Array(string.utf16)
+            var expected = [NSColor?](repeating: nil, count: units.count)
+            let spans = editor.model.buffer!.spans.spans
+            var byte = 0, unit = 0, next = 0
+            for scalar in string.unicodeScalars {
+                while next < spans.count, spans[next].end <= byte { next += 1 }
+                let width = scalar.utf16.count
+                if next < spans.count, spans[next].start <= byte {
+                    for offset in 0..<width { expected[unit + offset] = palette(spans[next].kind) }
+                }
+                byte += scalar.utf8.count; unit += width
+            }
+            let manager = view.layoutManager!
+            for range in view.coloured.rangeView {
+                var index = range.lowerBound
+                while index < range.upperBound {
+                    var run = NSRange(location: 0, length: 0)
+                    let got = manager.temporaryAttribute(.foregroundColor, atCharacterIndex: index, effectiveRange: &run) as? NSColor
+                    if got != nil {
+                        if (0xDC00...0xDFFF).contains(units[run.location]) || (0xD800...0xDBFF).contains(units[NSMaxRange(run) - 1]) {
+                            failures.append("\(stage): a run \(run) splits a surrogate pair")
+                        }
+                    }
+                    let end = min(range.upperBound, max(index + 1, NSMaxRange(run)))
+                    // Lines left plain on purpose have no colours and no expectation.
+                    for at in index..<end where got != expected[at] && got != nil { failures.append("\(stage): unit \(at) is \(String(describing: got)), not \(String(describing: expected[at]))"); break }
+                    index = end
+                }
+            }
+            // Coloured lines show their spans' colours (not left plain); lines over the
+            // limits are plain on purpose.
+            let buffer = editor.model.buffer!
+            let limit = wraps ? FileTextView.mostSpansPerLine : FileTextView.mostSpansPerUnwrappedLine
+            var missing = 0, colouredLines = Set<Int>()
+            for range in view.coloured.rangeView {
+                for at in range where expected[at] != nil && manager.temporaryAttribute(.foregroundColor, atCharacterIndex: at, effectiveRange: nil) == nil {
+                    let line = view.lineNumber(atCharacter: at)
+                    guard let extent = view.characterRange(ofLine: line), extent.length <= FileTextView.longestColouredLine,
+                          let lower = buffer.byteOffset(ofUnit: extent.location), let upper = buffer.byteOffset(ofUnit: NSMaxRange(extent)),
+                          buffer.spans.count(overlapping: lower, upper, limit: limit + 1, where: { palette($0) != nil }) <= limit else { continue }
+                    missing += 1
+                }
+                for at in Swift.stride(from: range.lowerBound, to: range.upperBound, by: 64)
+                    where manager.temporaryAttribute(.foregroundColor, atCharacterIndex: at, effectiveRange: nil) != nil {
+                    colouredLines.insert(view.lineNumber(atCharacter: at))
+                }
+            }
+            if missing > 0 { failures.append("\(stage): \(missing) units left plain in coloured lines") }
+            checkedLines[wraps, default: 0] = max(checkedLines[wraps, default: 0], colouredLines.count)
+        }
+        if wraps {
+            // Colour the whole first line at once (a tall rect from the top).
+            view.applyColours(in: NSRect(x: 0, y: 0, width: view.bounds.width, height: 2_000))
+            verify("first chunk, wraps \(wraps)")
+        }
+        render(editor); verify("open, wraps \(wraps)")
+        // Scroll through, then edit at chunk edges and inside pairs' neighbours.
+        let height = view.visibleRect.height
+        var y: CGFloat = 0
+        while y < view.frame.height { view.scroll(NSPoint(x: 0, y: y)); render(editor); y += height }
+        verify("scrolled, wraps \(wraps)")
+        for location in [4_095, 4_096, 4_097, 8_191, 12_000, 20_000] where location < (editor.text as NSString).length {
+            let safe = (editor.text as NSString).rangeOfComposedCharacterSequence(at: location).location
+            editor.type("😀é", at: safe)
+            view.scrollRangeToVisible(NSRange(location: safe, length: 0)); render(editor)
+        }
+        verify("edited, wraps \(wraps)")
+    }
+    try check(failures.isEmpty, "composed characters: \(failures.prefix(5))")
+    try check(checkedLines[true, default: 0] >= 5 && checkedLines[false, default: 0] >= 3, "too few coloured lines were checked: \(checkedLines)")
+    print("PASS colours match the spans at every character with emoji, skin tones, combining accents and CRLF across chunk edges, scrolling and edits, wrapped or not; no run splits a surrogate pair")
 }
 
 @main struct FileViewerFixture {
@@ -1726,6 +1889,8 @@ private func denseSpans(_ text: String, limit: Int = 100_000) -> [HighlightSpan]
             try await colourPriority()
             try colourCost()
             try colourLongLines()
+            try colourLineLimits()
+            try colourComposedCharacters()
         } catch {
             FileHandle.standardError.write(Data("FAIL \(error)\n".utf8))
             exit(1)

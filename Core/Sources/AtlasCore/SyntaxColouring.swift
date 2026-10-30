@@ -221,6 +221,20 @@ public struct SyntaxSpanStore: Sendable {
         }
     }
 
+    /// How many spans holding bytes in `lower..<upper` satisfy `counted`, stopping at
+    /// `limit` (so a dense line costs at most `limit` steps past its first span).
+    public func count(overlapping lower: Int, _ upper: Int, limit: Int, where counted: (HighlightClass) -> Bool) -> Int {
+        guard lower < upper, limit > 0 else { return 0 }
+        var index = firstEnding(after: lower), found = 0
+        while index < entries.count, found < limit {
+            let spanStart = start(index)
+            guard spanStart < upper else { break }
+            if end(index) > spanStart, counted(entries[index].kind) { found += 1 }
+            index += 1
+        }
+        return found
+    }
+
     /// Every span still holding bytes (tests).
     public var spans: [HighlightSpan] {
         var result: [HighlightSpan] = []

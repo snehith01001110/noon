@@ -337,10 +337,14 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - Scroll quickly through a 400 KiB file: colours are there as lines appear,
     no stutter. A file over 512 KiB, or a 2 MiB one, opens without colours
     and without delay.
-  - A minified file (for example `lodash.min.js`, one long line): the long
-    line shows plain, wrapped or not, and typing in it is as fast as in a
-    plain file. With Wrap off, a line of a few thousand characters is
-    coloured where you look; scroll sideways along it: colours keep up.
+  - A minified file (for example `lodash.min.js`, one long line, or a bundle
+    of many long lines): the long lines show plain, wrapped or not, and
+    typing and scrolling sideways are as fast as in a plain file. Ordinary
+    code lines, even a few hundred characters long, are coloured; a very
+    dense long line (more than 40 coloured pieces with Wrap off, 120 with
+    it) stays plain. Emoji, accented letters and Windows line endings in a
+    long coloured line: the colours sit on the right characters after
+    scrolling and typing.
   - Another program changes the open file (no unsaved text in Noon): the tab
     follows and is coloured again within a few seconds.
   - With several agents working, Changes keep updating while you type in a

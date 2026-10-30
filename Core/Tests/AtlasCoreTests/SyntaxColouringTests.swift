@@ -159,3 +159,14 @@ private func mapped(_ text: String, _ spans: [HighlightSpan], range: NSRange? = 
     let ok = (text as NSString).range(of: " ok")
     #expect(mapped(text, spans, range: NSRange(location: ok.location, length: 3)) == ["comment: ok"])
 }
+
+@Test func spanCountStopsAtItsLimit() {
+    var store = SyntaxSpanStore((0..<50).map { HighlightSpan(start: $0 * 3, end: $0 * 3 + 2, kind: $0 % 2 == 0 ? .keyword : .variable) })
+    #expect(store.count(overlapping: 0, 150, limit: 100) { _ in true } == 50)
+    #expect(store.count(overlapping: 0, 150, limit: 100) { $0 == .keyword } == 25)
+    #expect(store.count(overlapping: 0, 150, limit: 10) { _ in true } == 10)
+    // A range's spans only; dropped ones don't count.
+    #expect(store.count(overlapping: 30, 60, limit: 100) { _ in true } == 10)
+    store.apply(ByteEdit(location: 31, removed: 0, inserted: 1))
+    #expect(store.count(overlapping: 30, 61, limit: 100) { _ in true } == 9)
+}

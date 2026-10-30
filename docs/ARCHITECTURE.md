@@ -290,12 +290,15 @@ pre-fixing range); an edit shifts later spans by its byte delta and drops
 the ones it touches. `FileTextView` turns them into layout-manager temporary
 colours only for the text about to be drawn (`viewWillDraw`, and `draw` as a
 fallback), mapping bytes to UTF-16 per 4 Ki-unit chunk (ASCII directly),
-within a per-pass budget, and recolours only the edited lines; nothing goes
-into the storage or its undo. A line over 10,000 UTF-16 units stays plain
-(`longestColouredLine`), and without wrapping a line over 1,000 is coloured
-only a screen's width either side of the view (`windowedLine`): AppKit draws
-an unwrapped line as one fragment, and each colour run on it costs every
-draw and keystroke. About 0.5 s after the last keystroke the
+within a per-pass budget, every range widened to whole composed characters
+so a byte count never splits a surrogate pair. After an edit only the edited
+text and the colour runs touching it are recoloured (the layout manager
+moves the rest with the text); nothing goes into the storage or its undo. A
+line stays plain when it is over 10,000 UTF-16 units (`longestColouredLine`)
+or holds more than 120 coloured spans, 40 without wrapping
+(`mostSpansPerLine`, `mostSpansPerUnwrappedLine`): after an edit AppKit
+re-typesets every colour run it redraws, an unwrapped line is one fragment
+drawn whole, and the cost follows the runs, not the length. About 0.5 s after the last keystroke the
 coordinator sends one `files.highlight` for the buffer (at most one queued
 or in flight, at the queue's new `idle` priority behind every other read and
 outside its headroom); a reply for an older edit version is dropped.

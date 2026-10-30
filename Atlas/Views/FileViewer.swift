@@ -239,14 +239,18 @@ final class FileTextView: NSTextView {
     static let colourUnitsPerPass = 65_536
     static let colourSpansPerPass = 6_000
     /// A line longer than this (UTF-16 units) stays plain, as VS Code's
-    /// `maxTokenizationLineLength`: a minified file's one line would otherwise be
-    /// coloured whole on each draw and keystroke (without wrapping a line is one
-    /// fragment, drawn whole), and tens of thousands of colour runs make every draw slow.
+    /// `maxTokenizationLineLength` (a minified file's one line).
     static let longestColouredLine = 10_000
-    /// Without wrapping, a line longer than this is coloured only around what shows
-    /// (a screen's width either side): AppKit draws a line's whole fragment, and each
-    /// colour run on it costs every draw and keystroke.
-    static let windowedLine = 1_000
+    /// A line with more coloured spans than this stays plain too: after an edit AppKit
+    /// lays its line out again and re-typesets every colour run it draws, and the cost
+    /// follows the runs, not the length (minified code changes colour every character or
+    /// two, ordinary code every few words). Wrapped, an edited line redraws the part of
+    /// it on screen; unwrapped, a line is one fragment, drawn whole wherever the view
+    /// is, so its limit is lower. Measured in test_file_viewer (`colourLineLimits`):
+    /// with lines just under these, a keystroke costs at most about 4.5 ms more than
+    /// plain (less for ordinary code) and a sideways step under 4 ms.
+    static let mostSpansPerLine = 120
+    static let mostSpansPerUnwrappedLine = 40
     /// Spans applied and units coloured, in total (fixtures).
     private(set) var colourApplications = 0
     private(set) var colouredUnits = 0
@@ -262,22 +266,45 @@ final class FileTextView: NSTextView {
         needsDisplay = true
     }
 
-    /// After an edit (the buffer's spans already moved): ranges after it keep their
-    /// colours (the layout manager moves temporary attributes with the text); the edited
-    /// lines are coloured again from the moved spans, so text the edit touched is plain.
+    /// After an edit (the buffer's spans already moved): text around it keeps its
+    /// colours (the layout manager moves temporary attributes with the text). Only the
+    /// edited text and the colour runs touching it are coloured again from the moved
+    /// spans, so a span the edit touched goes plain and inserted text takes no colour
+    /// from its neighbour; recolouring the whole line made AppKit redraw every run on it.
     func coloursEdited(_ range: NSRange, changeInLength delta: Int) {
         guard !coloured.isEmpty else { return }
         let oldEnd = NSMaxRange(range) - delta
         if oldEnd > range.location { coloured.remove(integersIn: range.location..<oldEnd) }
         coloured.shift(startingAt: max(range.location, oldEnd), by: delta)
+        // Within the edited lines.
         let lines = buffer.lines
         let first = lines.lineNumber(atCharacter: range.location), last = lines.lineNumber(atCharacter: NSMaxRange(range))
-        let lower = lines.starts[first - 1], upper = last < lines.starts.count ? lines.starts[last] : buffer.length
+        let lineStart = lines.starts[first - 1], lineEnd = last < lines.starts.count ? lines.starts[last] : buffer.length
+        var lower = range.location, upper = NSMaxRange(range)
+        // The layout manager hears of the edit after the storage's delegate: its
+        // temporary attributes are still where the old text had them.
+        let oldLength = buffer.length - delta
+        func moved(_ offset: Int) -> Int {
+            offset <= range.location ? offset : offset >= oldEnd ? offset + delta : NSMaxRange(range)
+        }
+        if hasTemporaryColours, let manager = layoutManager, oldLength > 0 {
+            let within = NSRange(location: 0, length: oldLength)
+            for probe in [range.location - 1, range.location, oldEnd] where probe >= 0 && probe < oldLength {
+                var run = NSRange(location: 0, length: 0)
+                if manager.temporaryAttribute(.foregroundColor, atCharacterIndex: probe, longestEffectiveRange: &run, in: within) != nil {
+                    lower = min(lower, moved(run.location)); upper = max(upper, moved(NSMaxRange(run)))
+                }
+            }
+        }
+        lower = max(lower, lineStart); upper = min(upper, lineEnd)
         if upper > lower { coloured.remove(integersIn: lower..<upper) }
+        else if range.location < buffer.length { coloured.remove(range.location) }
     }
 
     /// Colours the text in `rect` (this view's coordinates) that isn't yet, within the
-    /// per-pass budget; lines over `longestColouredLine` stay plain.
+    /// per-pass budget; lines over `longestColouredLine`, or with more coloured spans
+    /// than `mostSpansPerLine` (`mostSpansPerUnwrappedLine` unwrapped), stay plain. Every range coloured starts and ends between
+    /// composed characters, so a byte count never splits a surrogate pair.
     func applyColours(in rect: NSRect) {
         guard !buffer.spans.isEmpty, buffer.length > 0, let manager = layoutManager, let container = textContainer,
               !rect.isEmpty else { return }
@@ -287,7 +314,7 @@ final class FileTextView: NSTextView {
         guard glyphs.length > 0 else { return }
         let characters = manager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
         guard characters.length > 0 else { return }
-        var missing = wantedColours(characters, band: band, manager: manager, container: container)
+        var missing = IndexSet(integersIn: characters.location..<NSMaxRange(characters))
         missing.subtract(coloured)
         guard !missing.isEmpty else { return }
         let text = buffer.storage.string as NSString
@@ -295,29 +322,45 @@ final class FileTextView: NSTextView {
         let palette = AtlasTheme.syntaxColors
         var units = 0, applied = 0, unfinished = false
         let lines = buffer.lines
+        let mostSpans = container.widthTracksTextView ? Self.mostSpansPerLine : Self.mostSpansPerUnwrappedLine
+        // The last line found short enough (its spans counted once per pass).
+        var acceptedLine = -1
         passes: for range in missing.rangeView {
-            var start = range.lowerBound
+            // From the start of the composed character holding it.
+            var start = text.rangeOfComposedCharacterSequence(at: range.lowerBound).location
             // The byte offset of `start`, looked up after a skipped line.
             var byte: Int?
             while start < range.upperBound {
                 let line = lines.lineNumber(atCharacter: start)
                 let lineStart = lines.starts[line - 1]
                 let lineEnd = line < lines.starts.count ? lines.starts[line] : buffer.length
-                if lineEnd - lineStart > Self.longestColouredLine {
-                    // Too long to colour: plain, and not visited again until edited.
-                    let skipped = NSRange(location: start, length: min(range.upperBound, lineEnd) - start)
-                    if hasTemporaryColours { manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: skipped) }
-                    coloured.insert(integersIn: start..<NSMaxRange(skipped))
-                    start = NSMaxRange(skipped); byte = nil
+                var plain = lineEnd - lineStart > Self.longestColouredLine
+                // A line long enough to hold too many spans is counted (once per pass).
+                if !plain, lineStart != acceptedLine, lineEnd - lineStart > mostSpans {
+                    if let lower = buffer.byteOffset(ofUnit: lineStart), let upper = buffer.byteOffset(ofUnit: lineEnd) {
+                        plain = spans.count(overlapping: lower, upper, limit: mostSpans + 1) {
+                            palette[AtlasTheme.syntaxIndex($0)] != nil
+                        } > mostSpans
+                    }
+                    if !plain { acceptedLine = lineStart }
+                }
+                if plain {
+                    // Too long or dense to colour: the whole line plain (an edit may just
+                    // have made it so), not visited again until edited.
+                    let line = NSRange(location: lineStart, length: lineEnd - lineStart)
+                    if hasTemporaryColours { manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: line) }
+                    coloured.insert(integersIn: lineStart..<lineEnd)
+                    start = max(start, min(range.upperBound, lineEnd)); byte = nil
+                    if start < lineEnd { start = lineEnd }
                     continue
                 }
                 guard units < Self.colourUnitsPerPass, applied < Self.colourSpansPerPass else { unfinished = true; break passes }
                 if byte == nil { byte = buffer.byteOffset(ofUnit: start) }
                 guard let chunkByte = byte else { return }
-                // Up to 4 Ki units, within this line (a long line after it is skipped).
+                // Up to 4 Ki units, within this line (a long line after it is skipped),
+                // ending after a whole composed character (never inside a surrogate pair).
                 var end = min(range.upperBound, lineEnd, start + 4096)
-                // Never between a surrogate pair's halves.
-                if end < min(range.upperBound, lineEnd), (0xD800...0xDBFF).contains(text.character(at: end - 1)) { end += 1 }
+                if end < lineEnd { end = min(lineEnd, max(end, NSMaxRange(text.rangeOfComposedCharacterSequence(at: end - 1)))) }
                 let chunk = NSRange(location: start, length: end - start)
                 if hasTemporaryColours { manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: chunk) }
                 byte = SyntaxSpanMapping.ranges(in: text, range: chunk, byteStart: chunkByte, spans: spans) { part, kind in
@@ -342,66 +385,6 @@ final class FileTextView: NSTextView {
         }
     }
 
-    /// The characters of `characters` (what `band` shows) to colour: everything, except
-    /// that an unwrapped line over `windowedLine` units is coloured only around the part
-    /// in view. A line coloured far wider than that (scrolled through sideways) starts
-    /// over, so its colour runs stay few.
-    private func wantedColours(_ characters: NSRange, band: NSRect, manager: NSLayoutManager,
-                               container: NSTextContainer) -> IndexSet {
-        let end = NSMaxRange(characters)
-        guard !container.widthTracksTextView else { return IndexSet(integersIn: characters.location..<end) }
-        let lines = buffer.lines
-        var wanted = IndexSet()
-        var line = lines.lineNumber(atCharacter: characters.location)
-        while true {
-            let lineStart = lines.starts[line - 1]
-            let lineEnd = line < lines.starts.count ? lines.starts[line] : buffer.length
-            let lower = max(lineStart, characters.location), upper = min(lineEnd, end)
-            let length = lineEnd - lineStart
-            if lower < upper {
-                if length > Self.windowedLine, length <= Self.longestColouredLine {
-                    let window = horizontalWindow(lineStart: lineStart, length: length, band: band, manager: manager, container: container)
-                    let from = max(lower, window.lowerBound), to = min(upper, window.upperBound)
-                    // Sideways scrolling coloured much more of it: start the line over.
-                    if coloured.count(in: lineStart..<lineEnd) > 4 * max(1, to - from) {
-                        manager.removeTemporaryAttribute(.foregroundColor, forCharacterRange: NSRange(location: lineStart, length: length))
-                        coloured.remove(integersIn: lineStart..<lineEnd)
-                    }
-                    if from < to { wanted.insert(integersIn: from..<to) }
-                } else {
-                    wanted.insert(integersIn: lower..<upper)
-                }
-            }
-            guard lineEnd < end, line < lines.starts.count else { break }
-            line += 1
-        }
-        return wanted
-    }
-
-    /// Each long unwrapped line's characters around the view, until the text, font or
-    /// view moves: finding them walks the line's glyphs (about 1 ms for 9,000), and every
-    /// drawing pass asks.
-    private var windowCache: [Int: (length: Int, minX: CGFloat, maxX: CGFloat, window: Range<Int>)] = [:]
-    private var windowCacheKey: (version: Int, fontSize: CGFloat) = (-1, 0)
-    private func horizontalWindow(lineStart: Int, length: Int, band: NSRect, manager: NSLayoutManager,
-                                  container: NSTextContainer) -> Range<Int> {
-        if windowCacheKey.version != buffer.editVersion || windowCacheKey.fontSize != buffer.font.pointSize {
-            windowCache = [:]; windowCacheKey = (buffer.editVersion, buffer.font.pointSize)
-        }
-        if let cached = windowCache[lineStart], cached.length == length, cached.minX == band.minX, cached.maxX == band.maxX {
-            return cached.window
-        }
-        let fragment = manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: lineStart), effectiveRange: nil)
-        let margin = max(band.width, 200)
-        let left = manager.glyphIndex(for: NSPoint(x: max(0, band.minX - margin), y: fragment.midY), in: container)
-        let right = manager.glyphIndex(for: NSPoint(x: band.maxX + margin, y: fragment.midY), in: container)
-        let from = max(lineStart, manager.characterIndexForGlyph(at: left))
-        let to = max(from, min(lineStart + length, manager.characterIndexForGlyph(at: right) + 1))
-        if windowCache.count > 64 { windowCache = [:] }
-        windowCache[lineStart] = (length, band.minX, band.maxX, from..<to)
-        return from..<to
-    }
-
     /// What the next drawing will show: the visible text and what AppKit prepared
     /// around it for scrolling (at most a screen above and below).
     var colourRect: NSRect {
@@ -417,8 +400,8 @@ final class FileTextView: NSTextView {
     }
 
     override func draw(_ dirtyRect: NSRect) {
-        // Usually done in viewWillDraw (for the same rect, so nothing is looked up
-        // again); a tile drawn without it is coloured here.
+        // Usually done in viewWillDraw (for the same rect); a tile drawn without it is
+        // coloured here.
         if !buffer.spans.isEmpty {
             let rect = colourRect
             applyColours(in: rect.contains(dirtyRect) ? rect : dirtyRect)
