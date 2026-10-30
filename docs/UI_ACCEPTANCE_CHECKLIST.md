@@ -216,7 +216,10 @@ you recheck. Tick items off here, or tell an agent which ones passed.
   - The map behind a file tab keeps its place, zoom and open system when its
     tab is chosen again; the Tasks list stays live (agents' Working, the
     map tokens) while a file is shown; scrolling, clicking and the mouse's
-    back button over a file never move the map.
+    back button over a file never move the map. With a file tab active,
+    the inspector's Open <system>, a Find result, a system row in the
+    navigator, Locate on Map and View → Back / Fit Map show the Map tab and
+    act there; an open Outline hides with the map and comes back with it.
   - A file tab updates within about 3 seconds while an agent edits it, with
     the details pane hidden too; Show Changes on a changed task file shows
     its diff in the details.
@@ -224,7 +227,8 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     on the map ⌘W closes the window as before. ⇧⌘] / ⇧⌘[ and ⌃Tab /
     ⌃⇧Tab move between tabs; a middle click and the tab's menu (Close Tab,
     Close Other Tabs) close tabs. File → Save and Save All show but stay
-    disabled. ⌘[ is still the map's Back; ⇧⌘W still hides the details.
+    disabled; Close All (⌥⌘W) closes the window. ⌘[ is still the map's
+    Back; ⇧⌘W still hides the details.
   - ⌘F in a focused file opens its find bar; elsewhere Find in Workspace….
   - Two `index.ts` files show their folders (…/app, …/lib); the tooltip
     names the path and the task (agent) or project.

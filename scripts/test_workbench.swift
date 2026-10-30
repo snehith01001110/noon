@@ -275,6 +275,39 @@ private func session(_ id: String) throws -> SessionRecord {
     print("PASS documents share a budget: the least recently active go first, never the active one; one too large says so")
 }
 
+/// Every map request made outside the canvas (the inspector's Open, the outline's
+/// Show on Map, Back, Fit, Open Selected System) and a system selected elsewhere
+/// (Find, the navigator) bring the Map tab forward before the canvas acts, so it never
+/// navigates hidden behind a file.
+@MainActor private func mapRequests() throws {
+    let workspace = WorkspaceModel()
+    workspace.update(projectIDs: ["p"], sessions: [try session("s0")])
+    var syncs = 0
+    workspace.onPresentationChange = { syncs += 1 }
+    let requests: [(WorkspaceModel.MapRequest, (WorkspaceModel.MapRequests) -> Int)] =
+        [(.navigated, { $0.navigated }), (.back, { $0.back }), (.fit, { $0.fit }), (.open, { $0.open })]
+    for (request, count) in requests {
+        workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+        try check(workspace.workbench.active == doc("lib/b.swift", .project("p")), "the file tab isn't active")
+        let before = count(workspace.mapRequests)
+        var activeWhenRequested: WorkbenchDocument?
+        let observation = workspace.$mapRequests.dropFirst().sink { _ in activeWhenRequested = workspace.workbench.active }
+        workspace.requestMap(request)
+        observation.cancel()
+        try check(count(workspace.mapRequests) == before + 1, "\(request) wasn't requested")
+        try check(workspace.workbench.active == .map && activeWhenRequested == .map, "\(request) didn't show the map first: \(String(describing: activeWhenRequested))")
+        try check(workspace.workbench.state.files == [doc("lib/b.swift", .project("p"))], "\(request) closed the file tab")
+    }
+    try check(syncs > 0, "showing the map didn't reach the coordinator")
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    workspace.select(.entity(projectID: "p", entityID: "e"))
+    try check(workspace.workbench.active == .map, "a system selected elsewhere didn't show the map")
+    workspace.showFile(projectID: "p", path: Array("lib/b.swift".utf8))
+    workspace.select(.session("s0"))
+    try check(workspace.workbench.active == doc("lib/b.swift", .project("p")), "selecting a task hid the file")
+    print("PASS every map request (Open, Show on Map, Back, Fit, Open Selected System) and a system selected elsewhere show the Map tab first; a task selection keeps the file")
+}
+
 // MARK: The hidden map
 
 @MainActor private final class FakeStore: ObservableObject { @Published var revision = 0 }
@@ -409,6 +442,7 @@ private struct DeckHost: View {
             try tabBar()
             try await reads()
             try await budget()
+            try mapRequests()
             try hiddenMap()
             try saving()
         } catch {

@@ -185,14 +185,8 @@ final class AtlasStore: ObservableObject {
         inspections.syncSelection()
     }
     func changeTextSize(by step: Double) { terminalFontSize = min(24, max(10, terminalFontSize + step)) }
-    /// Map commands from the menu bar, carried out by the canvas.
-    @Published var mapBackRequest = 0
-    @Published var mapFitRequest = 0
-    /// Navigation done outside the canvas (the inspector's "Open …"): the canvas fits
-    /// the next scene once it is laid out, as its own navigation does.
-    @Published var mapNavigatedRequest = 0
-    /// View → Open Selected System.
-    @Published var mapOpenRequest = 0
+    // Map commands (Back, Fit, Open Selected System) and navigation done outside the
+    // canvas are `WorkspaceModel.requestMap`: each brings the Map tab forward (WB1).
     /// A card was clicked: the canvas takes keyboard input, so Return, the arrows,
     /// + / − and F act on the map instead of the previously focused field.
     @Published var mapKeyFocusRequest = 0

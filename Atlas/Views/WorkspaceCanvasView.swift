@@ -331,7 +331,9 @@ struct WorkspaceCanvasView: View {
     var body: some View {
         HStack(spacing: 0) {
             canvas
-            if showOutline {
+            // Behind a file the outline goes too (its list would keep keyboard focus);
+            // it comes back with the map.
+            if showOutline && !hidden {
                 // Beside the canvas, outside its gesture surface, so the list scrolls.
                 ArchitectureOutlinePanel(projectIDs: order, close: { showOutline = false })
                     .frame(width: 300).frame(maxHeight: .infinity).background(AtlasTheme.sidebar)
@@ -530,10 +532,10 @@ struct WorkspaceCanvasView: View {
                 hover = nil; edgeCard = nil; edgeCardTask?.cancel(); agentCard = nil; hoveredToken = nil
                 agentCardHovered = false; agentCardTask?.cancel()
             }
-            .onChange(of: store.mapBackRequest) { _, _ in back() }
-            .onChange(of: store.mapOpenRequest) { _, _ in enterSelected() }
-            .onChange(of: store.mapFitRequest) { _, _ in fit() }
-            .onChange(of: store.mapNavigatedRequest) { _, _ in navigated() }
+            .onChange(of: store.workspace.mapRequests.back) { _, _ in back() }
+            .onChange(of: store.workspace.mapRequests.open) { _, _ in enterSelected() }
+            .onChange(of: store.workspace.mapRequests.fit) { _, _ in fit() }
+            .onChange(of: store.workspace.mapRequests.navigated) { _, _ in navigated() }
             .onChange(of: store.workspace.projectRemovalRevision) { _, _ in fit() }
             .onChange(of: agents.spots) { old, new in
                 trace(from: old, to: new)

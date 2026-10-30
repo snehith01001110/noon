@@ -145,6 +145,13 @@ struct AtlasWorkspaceCommands: Commands {
                 } else { NSApp.keyWindow?.performClose(nil) }
             }
             .keyboardShortcut("w", modifiers: .command)
+            // The standard Close All, which replacing the group removed.
+            Button("Close All") {
+                for window in NSApp.windows where window.isVisible && window.styleMask.contains(.closable) && window.sheetParent == nil {
+                    window.performClose(nil)
+                }
+            }
+            .keyboardShortcut("w", modifiers: [.command, .option])
             Divider()
             // Editing comes later (ED1): present so the shortcuts are known, never enabled.
             Button("Save") {}.keyboardShortcut("s", modifiers: .command).disabled(true)

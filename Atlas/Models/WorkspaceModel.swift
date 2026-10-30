@@ -98,6 +98,28 @@ final class WorkspaceModel: ObservableObject {
     var dockSessions: [SessionRecord] { WorkspaceQueries.dockSessions(in: sessions) }
     var historySessions: [SessionRecord] { WorkspaceQueries.historySessions(in: sessions) }
 
+    /// Map commands from the menu bar (Back, Fit, Open Selected System) and navigation
+    /// done outside the canvas (the inspector's "Open …", the outline's Show on Map),
+    /// carried out by the canvas; each counts its requests.
+    enum MapRequest { case back, fit, open, navigated }
+    struct MapRequests: Equatable {
+        var back = 0, fit = 0, open = 0
+        /// The canvas fits the next scene once it is laid out, as its own navigation does.
+        var navigated = 0
+    }
+    @Published private(set) var mapRequests = MapRequests()
+    /// Every map request shows the map first (WB1): behind a file's tab the canvas
+    /// would navigate where nobody sees it.
+    func requestMap(_ request: MapRequest) {
+        workbench.activate(.map)
+        switch request {
+        case .back: mapRequests.back &+= 1
+        case .fit: mapRequests.fit &+= 1
+        case .open: mapRequests.open &+= 1
+        case .navigated: mapRequests.navigated &+= 1
+        }
+    }
+
     @Published private(set) var focusRevision = 0
     func focus(_ scope: CanvasScope) {
         // Scope navigation is an explicit request to frame that project/overview.
