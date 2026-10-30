@@ -262,9 +262,38 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
                   (try? SceneValidator.validate(geometry, for: input)) != nil, clear(geometry, of: box) else { return nil }
             return ArchitectureLaidOutScene(scene: laidOut.scene, geometry: geometry)
         }
-        if let grown = accepted(grownInPlace(laidOut.geometry, input: input, group: groupNode, to: target)) { return (grown, .grown) }
+        let growth = max(0, target.width - old.width) + max(0, target.height - old.height)
+        if let grown = grownInPlace(laidOut.geometry, input: input, group: groupNode, to: target),
+           keepsRoutes(laidOut.geometry, grown, growth: growth), let accepted = accepted(grown) { return (accepted, .grown) }
         if let columns = accepted(columns(input, group: groupNode, viewKey: laidOut.geometry.viewKey, size: target)) { return (columns, .columns) }
         return (laidOut, .engine)
+    }
+
+    /// Growing in place kept every edge's shape: no edge turns back on itself where it
+    /// didn't, and none got longer than the growth itself (dx + dy).
+    static func keepsRoutes(_ before: SceneGeometry, _ after: SceneGeometry, growth: Double) -> Bool {
+        let old = Dictionary(before.edges.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for route in after.edges {
+            guard let was = old[route.id] else { return false }
+            let a = route.sections.flatMap { $0 }, b = was.sections.flatMap { $0 }
+            if reversals(a) > reversals(b) || length(a) > length(b) + growth + 1 { return false }
+        }
+        return true
+    }
+    /// Turns back: a segment followed, past one perpendicular segment, by one along the
+    /// same axis the other way.
+    static func reversals(_ points: [GraphPoint]) -> Int {
+        var steps = [(axis: Int, sign: Bool)]()
+        for (a, b) in zip(points, points.dropFirst()) where a != b {
+            if a.y == b.y { steps.append((0, b.x > a.x)) } else if a.x == b.x { steps.append((1, b.y > a.y)) } else { steps.append((2, true)) }
+        }
+        guard steps.count >= 3 else { return 0 }
+        return (0..<(steps.count - 2)).filter { i in
+            steps[i].axis < 2 && steps[i].axis == steps[i + 2].axis && steps[i + 1].axis != steps[i].axis && steps[i].sign != steps[i + 2].sign
+        }.count
+    }
+    static func length(_ points: [GraphPoint]) -> Double {
+        zip(points, points.dropFirst()).reduce(0) { $0 + abs($1.1.x - $1.0.x) + abs($1.1.y - $1.0.y) }
     }
 
     /// No edge passes through the box's inside (past its ports' band) and no label lies
@@ -298,26 +327,31 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
     }
 
     /// The engine's layout with the box grown right and down by what it lacks. Space is
-    /// opened at the box's right and bottom edges: a node (or label, or bend) wholly
-    /// right of the old box moves right, one wholly below it moves down, so nothing
-    /// enters the box and nodes in its column or row aren't dragged sideways. The box's
-    /// own ports move with the side they're on. Each edge's ends move with the node or
-    /// port they attach to, and a segment the move bent gets an elbow so it stays
-    /// orthogonal. Edges that ran where the box now is fail `clear` (the caller falls back).
+    /// opened at the box's right and bottom edges: a node, label or middle bend wholly
+    /// right of the old box moves right (only), else one wholly below it moves down, so
+    /// nothing enters the box and nodes in its column or row aren't dragged sideways.
+    /// The box's own ports move with the side they're on. Each edge's ends move with the
+    /// node or port they attach to, and the bend next to an end moves with it across
+    /// their segment, so that segment keeps its direction; any other segment the move
+    /// bent gets an elbow halfway. `fit` rejects the result if an edge turns back, grows
+    /// by more than the box did, or runs where the box now is.
     static func grownInPlace(_ original: SceneGeometry, input: SceneLayoutInput, group: String, to target: GraphSize) -> SceneGeometry? {
         guard let index = original.nodes.firstIndex(where: { $0.id == group }) else { return nil }
         let old = original.nodes[index].frame
         let dx = max(0, target.width - old.width), dy = max(0, target.height - old.height)
         let band = SceneBinTable.portSize.width + 1
+        // Wholly right of the old box: right only (that already clears the box); else
+        // wholly below it: down only. A column of systems beside the box stays a column.
         func shift(_ r: SceneRect) -> GraphPoint {
-            GraphPoint(x: r.minX >= old.maxX ? dx : 0, y: r.minY >= old.maxY ? dy : 0)
+            r.minX >= old.maxX ? GraphPoint(x: dx, y: 0) : r.minY >= old.maxY ? GraphPoint(x: 0, y: dy) : GraphPoint(x: 0, y: 0)
         }
         func portShift(_ r: SceneRect) -> GraphPoint {
             let c = GraphPoint(x: r.x + r.width / 2, y: r.y + r.height / 2)
             return GraphPoint(x: c.x >= old.maxX - band ? dx : 0, y: c.y >= old.maxY - band ? dy : 0)
         }
+        // A bend between others moves by the same cut as the nodes.
         func pointShift(_ p: GraphPoint) -> GraphPoint {
-            GraphPoint(x: p.x >= old.maxX - band ? dx : 0, y: p.y >= old.maxY - band ? dy : 0)
+            p.x >= old.maxX ? GraphPoint(x: dx, y: 0) : p.y >= old.maxY ? GraphPoint(x: 0, y: dy) : GraphPoint(x: 0, y: 0)
         }
         func moved(_ r: SceneRect, _ d: GraphPoint) -> SceneRect { SceneRect(x: r.x + d.x, y: r.y + d.y, width: r.width, height: r.height) }
         func moved(_ p: GraphPoint, _ d: GraphPoint) -> GraphPoint { GraphPoint(x: p.x + d.x, y: p.y + d.y) }
@@ -343,9 +377,15 @@ public struct ArchitectureFileGrid: Equatable, Sendable {
             guard let spec = specs[route.id], route.sections.count == 1, let section = route.sections.first, section.count >= 2,
                   let start = spec.sourcePort.flatMap({ portMove[$0] }) ?? nodeShift[spec.source],
                   let end = spec.targetPort.flatMap({ portMove[$0] }) ?? nodeShift[spec.target] else { return nil }
-            var points = section.enumerated().map { offset, p in
-                moved(p, offset == 0 ? start : offset == section.count - 1 ? end : pointShift(p))
+            var shifts = section.enumerated().map { offset, p in offset == 0 ? start : offset == section.count - 1 ? end : pointShift(p) }
+            // The bend next to an end moves with that end across the segment between them,
+            // so the segment keeps its direction instead of looping out and back.
+            let last = section.count - 1
+            if last >= 2 {
+                if section[0].y == section[1].y { shifts[1].y = start.y } else if section[0].x == section[1].x { shifts[1].x = start.x }
+                if section[last].y == section[last - 1].y { shifts[last - 1].y = end.y } else if section[last].x == section[last - 1].x { shifts[last - 1].x = end.x }
             }
+            var points = zip(section, shifts).map { moved($0, $1) }
             // Keep each segment as it was drawn: one that was horizontal (or vertical) and
             // no longer is gets an elbow halfway.
             var repaired = [points[0]]

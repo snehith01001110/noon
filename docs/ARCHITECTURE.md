@@ -213,14 +213,16 @@ ports). File cards are an app-side layer, not scene nodes: the scene, its
 fixtures and both layout engines are untouched; after layout the controller
 gives the lone box `ArchitectureFileGrid.groupSize(fileCount:)`
 (`ArchitectureFileGrid.fit`): first the engine's layout grown in place (space
-opened at the box's right and bottom edges; nodes wholly right or below
-move, each edge's ends move with what they attach to, bent segments get an
-elbow), accepted only if `SceneValidator` passes and no edge or label crosses
-the grown box; otherwise the box with its boundary systems in columns beside
+opened at the box's right and bottom edges; a node wholly right of the box
+moves right only, else one wholly below it moves down; each edge's ends move
+with what they attach to and the bend next to an end moves with it across
+their segment, other bent segments get an elbow), accepted only if
+`SceneValidator` passes, no edge or label crosses the grown box, and no edge
+turns back or grows by more than the box did; otherwise the box with its boundary systems in columns beside
 it (straight edges, labels in the gap), checked the same way; otherwise the
 engine's layout unchanged (cards shrink into the box). Over the 4,690 leaf
-folders of the AM6 corpus: ELK 4,680 grown and 10 in columns, native 4,544
-and 146, none unchanged. It then reads the folder's first page (`EntityFilesRequest`, the same
+folders of the AM6 corpus: ELK 4,679 grown and 11 in columns, native 4,544
+and 146, none unchanged, and no edge given a U-turn. It then reads the folder's first page (`EntityFilesRequest`, the same
 `.entityFiles` job as the inspector's when both want it, within the queue
 headroom; again only for a new publication or a reopening) and lays out at
 most 120 cards (the first by name among the first page's 200 files) plus an

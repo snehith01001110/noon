@@ -269,3 +269,41 @@ private func loneBox(system: SceneRect, route: [GraphPoint]) throws -> (SceneLay
     #expect(byPath["web/src/api/index.ts"]! == "api" && byPath["web/src/ui/forms/index.ts"]! == "ui/forms")
     #expect(byPath["web/src/index.ts"]! == "src", "directly in the shared folder: its name")
 }
+
+/// The second review's case (ELK calcom `conferencing`): a system right of the box that
+/// reaches below the box's bottom, its edge leaving the port, turning down and running
+/// along to it. Growing moves the system right only, and the edge keeps its shape (no
+/// loop down and back, its label beside it); a system wholly right of and below the box
+/// moves right only too, so a column stays a column. A route that turns back, or grows
+/// by more than the box, is refused.
+@Test func growingTheBoxKeepsEdgesShape() throws {
+    let target = ArchitectureFileGrid.groupSize(fileCount: 40)
+    let dx = target.width - 48
+    let (input, geometry) = try loneBox(system: SceneRect(x: 200, y: 86, width: 160, height: 40),
+                                        route: [GraphPoint(x: 64, y: 56), GraphPoint(x: 80, y: 56), GraphPoint(x: 80, y: 106), GraphPoint(x: 200, y: 106)])
+    let grown = try #require(ArchitectureFileGrid.grownInPlace(geometry, input: input, group: "box", to: target))
+    try SceneValidator.validate(grown, for: input)
+    #expect(try #require(grown.nodes.first { $0.id == "system" }).frame == SceneRect(x: 200 + dx, y: 86, width: 160, height: 40))
+    #expect(grown.edges[0].sections[0] == [GraphPoint(x: 64 + dx, y: 56), GraphPoint(x: 80 + dx, y: 56), GraphPoint(x: 80 + dx, y: 106), GraphPoint(x: 200 + dx, y: 106)])
+    #expect(grown.edges[0].label == geometry.edges[0].label.map { SceneRect(x: $0.x + dx, y: $0.y, width: $0.width, height: $0.height) })
+    let growth = dx + target.height - 80
+    #expect(ArchitectureFileGrid.keepsRoutes(geometry, grown, growth: growth))
+
+    let (input2, belowRight) = try loneBox(system: SceneRect(x: 200, y: 150, width: 160, height: 40),
+                                           route: [GraphPoint(x: 64, y: 56), GraphPoint(x: 80, y: 56), GraphPoint(x: 80, y: 170), GraphPoint(x: 200, y: 170)])
+    let grown2 = try #require(ArchitectureFileGrid.grownInPlace(belowRight, input: input2, group: "box", to: target))
+    try SceneValidator.validate(grown2, for: input2)
+    #expect(try #require(grown2.nodes.first { $0.id == "system" }).frame.y == 150, "right of the box: moved right only")
+    #expect(ArchitectureFileGrid.reversals(grown2.edges[0].sections[0]) == 0 && ArchitectureFileGrid.keepsRoutes(belowRight, grown2, growth: growth))
+
+    // The backstop: the old code's loop down and back is refused.
+    var looped = grown
+    looped.edges[0].sections[0] = [GraphPoint(x: 64 + dx, y: 56), GraphPoint(x: 80 + dx, y: 56), GraphPoint(x: 80 + dx, y: 324),
+                                   GraphPoint(x: 140 + dx, y: 324), GraphPoint(x: 140 + dx, y: 106), GraphPoint(x: 200 + dx, y: 106)]
+    #expect(ArchitectureFileGrid.reversals(looped.edges[0].sections[0]) == 1)
+    #expect(!ArchitectureFileGrid.keepsRoutes(geometry, looped, growth: growth))
+    var longer = grown
+    longer.edges[0].sections[0] = [GraphPoint(x: 64 + dx, y: 56), GraphPoint(x: 80 + dx, y: 56), GraphPoint(x: 80 + dx, y: 600),
+                                   GraphPoint(x: 90 + dx, y: 600), GraphPoint(x: 90 + dx, y: 106), GraphPoint(x: 200 + dx, y: 106)]
+    #expect(!ArchitectureFileGrid.keepsRoutes(geometry, longer, growth: 10), "longer than the growth")
+}
