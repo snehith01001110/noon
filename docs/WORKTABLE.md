@@ -590,9 +590,21 @@ worktree in `~/Developer`, one fresh review, then `main`:
   Changes, Your repository: fetch, pull, push; privacy updated (which
   operations run hooks; Merge never pushes). ARCHITECTURE "Files and Git".
   `verify.sh` runs `test_commit_controls.sh` (missing since GP2).
-- Next: **0.1.1** (version 0.1.1, build 2): candidate from `main`, full
-  regression, notarization on the user's "go", appcast, release on
-  "publish".
+- **RC11 (0.1.1, build 2), built and passing; notarization waits on the
+  user's "go"** (`build/RC11`, from `31f01a9` in a temporary worktree
+  `~/Developer/atlas-rc`). Developer ID, SUPublicEDKey the user's, help
+  identical, every file in the ZIP identical (76), data from eleven older
+  runtimes (RC10 back to pre-SM12) opens, embedded checks pass. Signed ZIP
+  `Noon-0.1.1-arm64-signed-31f01a9.zip`, SHA-256 `02fa4e57…9135`. Full
+  regression exit 0, 2604 s (`build/RC11/verify.log`). Earlier attempts
+  (`first-attempt/`, `second-attempt/`): the first found GP3's dropped
+  "already" in a workspace refusal (fixed `31f01a9`); the second hit the
+  known load-related flake `merge::tests::hanging_hook_hits_the_deadline_
+  and_is_restored` right after the build (5/5 alone, 3/3 full runs).
+  Next: `build/RC11/notarize.sh` on "go", `make-appcast.sh`, a new release
+  `v0.1.1` with `Noon.zip` + `appcast.xml` and `build/RC11/release-notes.md`
+  on "publish", the site's version and checksum, the Homebrew cask (README
+  steps), then remove `~/Developer/atlas-rc`.
 
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10
