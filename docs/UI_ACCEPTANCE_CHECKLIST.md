@@ -26,7 +26,9 @@ you recheck. Tick items off here, or tell an agent which ones passed.
     text, in an inactive window too. New Task doesn't sit in a glass pill.
   - The sidebar's Projects | Tasks | Explorer and Changes' Diff | File show
     dark text on amber, keep working by keyboard, and icons appear on a narrow
-    sidebar. A selected row in the map's outline is readable.
+    sidebar. With VoiceOver on, each tab is read by its own name. A deleted
+    file's Diff | File tooltip still says why File is off. A selected row in
+    the map's outline is readable.
   - A working agent reads aqua and one waiting for you reads amber, side by side.
   - A terminal, an editor tab and a diff use the theme's colours; the caret is
     amber, the letter under a block caret is readable, and selected text is

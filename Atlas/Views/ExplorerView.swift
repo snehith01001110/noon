@@ -274,7 +274,6 @@ struct NavigatorTabPicker: View {
             picker(titles: true)
             picker(titles: false)
         }
-        .accessibilityValue(runningTasks > 0 ? "\(runningTasks) running" : "")
     }
 
     private func picker(titles: Bool) -> some View {
@@ -282,7 +281,7 @@ struct NavigatorTabPicker: View {
             .init(value: WorkspaceNavigatorTab.projects, title: "Projects", symbol: "folder"),
             .init(value: .agents, title: runningTasks > 0 ? "Tasks \(runningTasks)" : "Tasks", symbol: "terminal"),
             .init(value: .explorer, title: "Explorer", symbol: "doc.on.doc"),
-        ], selection: Binding(get: { tab }, set: select), showsTitles: titles)
-        .fixedSize().accessibilityLabel("Sidebar")
+        ], selection: Binding(get: { tab }, set: select), label: "Sidebar", showsTitles: titles)
+        .fixedSize()
     }
 }

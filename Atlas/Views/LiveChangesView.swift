@@ -213,11 +213,11 @@ struct SessionChangesContent: View {
             let available = canShowFile(file)
             AtlasSegmentedControl(segments: [.init(value: ChangesPreviewMode.diff, title: "Diff"), .init(value: .file, title: "File")],
                                   selection: Binding(get: { showsFile ? ChangesPreviewMode.file : .diff },
-                                                     set: { store.setChangesPreviewMode($0) }), small: true)
+                                                     set: { store.setChangesPreviewMode($0) }),
+                                  label: "Preview as diff or file",
+                                  hint: available ? FilesText.fileModeHelp : FilesText.deletedNoFile, small: true)
             .fixedSize()
             .disabled(!available)
-            .help(available ? FilesText.fileModeHelp : FilesText.deletedNoFile)
-            .accessibilityLabel("Preview as diff or file")
         }
     }
 

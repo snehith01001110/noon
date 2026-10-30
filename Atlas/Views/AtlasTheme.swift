@@ -233,6 +233,11 @@ struct AtlasSegmentedControl<Value: Hashable>: View {
     }
     let segments: [Segment]
     @Binding var selection: Value
+    /// What the group is, for VoiceOver. Set here, not on the view: outside the group it
+    /// would replace every segment's own name.
+    let label: String
+    /// A tooltip and spoken hint for every segment; without one, an icon's tooltip is its title.
+    var hint: String? = nil
     var showsTitles = true
     var small = false
     @Environment(\.isEnabled) private var isEnabled
@@ -252,14 +257,17 @@ struct AtlasSegmentedControl<Value: Hashable>: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help(showsTitles ? "" : segment.title)
+                .help(hint ?? (showsTitles ? "" : segment.title))
                 .accessibilityLabel(segment.title)
+                .accessibilityHint(hint ?? "")
                 .accessibilityAddTraits(selected ? .isSelected : [])
             }
         }
         .padding(2)
         .background(AtlasTheme.raised, in: RoundedRectangle(cornerRadius: 7))
         .opacity(isEnabled ? 1 : 0.5)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
     }
 }
 

@@ -598,6 +598,12 @@ struct TerminalPresentationTests {
     }
     #expect(contrast(TerminalPresentation.selectionForeground, TerminalPresentation.selectionBackground) >= 4.5)
     #expect(contrast(TerminalPresentation.caretTextColor, TerminalPresentation.caretColor) >= 4.5)
+    // A real terminal gets them, or the contrast above means nothing.
+    let view = TerminalPresentation(sessionID: "a", state: .running, transport: FixtureTransport(), onError: { _ in }, onIdle: {}).terminalView
+    #expect(view.selectedTextForegroundColor == TerminalPresentation.selectionForeground)
+    #expect(view.selectedTextBackgroundColor == TerminalPresentation.selectionBackground)
+    #expect(view.caretColor == TerminalPresentation.caretColor)
+    #expect(view.caretTextColor == TerminalPresentation.caretTextColor)
     let background = luminance(TerminalPresentation.backgroundColor)
     // Black (0) is meant to sit on the background; every other color carries text.
     for (index, value) in TerminalPresentation.ansiColors.enumerated().dropFirst() {

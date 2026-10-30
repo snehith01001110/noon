@@ -206,7 +206,6 @@ try write(faviconSVG(), brand.appendingPathComponent("noon-favicon.svg"))
 if CommandLine.arguments.count > 2 {
     let site = URL(fileURLWithPath: CommandLine.arguments[2])
     try write(renderIcon(pixels: 208), site.appendingPathComponent("icon.png"))
-    try write(renderIcon(pixels: 512), site.appendingPathComponent("tools/icon-512.png"))
     try write(renderIcon(pixels: 64, bleed: true), site.appendingPathComponent("favicon.png"))
     try write(faviconSVG(), site.appendingPathComponent("favicon.svg"))
     try write(Word.svg(paper, sun: amber), site.appendingPathComponent("logo.svg"))
