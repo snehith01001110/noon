@@ -755,7 +755,9 @@ worktree with one fresh review:
   confirmed PASS. Visual check pending (checklist "File cards (FC1)").
   Logs `build/FC1/`.
 
-**The workbench plan is complete** (WB0–WB3, ED0–ED1, HL0–HL1, FC1). No
+**The workbench plan is complete** (WB0–WB3, ED0–ED1, HL0–HL1, FC1).
+Full regression of `main` after it (`0d63948`, October 30): `verify.sh`
+exit 0, 2823 s (`build/WorkbenchRegression/`). No
 release is scheduled: the user decides (0.1.1 / RC11 still waits for
 "go"/"publish"; a new candidate would come from `main`). Waiting on the
 user: the visual and hands-on checks of every workbench checklist item. (document tabs in the center), WB2 (Explorer; Repository with
