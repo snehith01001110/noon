@@ -568,7 +568,31 @@ worktree in `~/Developer`, one fresh review, then `main`:
   after the user kept working in Terminal could suggest a restore command
   that discards their edits; check `unexpected_head` first. Logs
   `build/GP3/`.
-- Next: **GP4** (the Repository pane), GP5 docs, then 0.1.1.
+- **GP4 Repository pane: done** (`884330d`, `e64bdab`, `fdc60ae`). A
+  project's Repository tab (default when supported; ⇧⌘R): branch, ⇡/⇣,
+  last fetch, dirty summary, Fetch · Pull · Push with confirmation sheets
+  showing the exact command, Cancel while cancellable, `running_detached`,
+  a bounded result banner, Branches with Switch… and task chips, History
+  (60), Remotes; ⇡/⇣ in the sidebar; Push after Merge; quit asks while an
+  operation runs. Pull and Push are bound to what the sheet showed
+  (`repository_operations_v2`: expected branch, head, upstream; a push
+  sends exactly the shown commit). An operation lost in a runtime restart
+  ends as `unknown`. Part A: after a restart a moved HEAD is reported
+  first. Rust 416 + 1, `test_repository.py` 19, Core 381,
+  `test_repository_pane.sh` (in `verify.sh`), commit controls, file
+  viewer, session inspector, graph shell, inspection coordinator, Debug
+  build (exit 0); review: two majors (a lost operation kept the project
+  busy; the confirmation wasn't bound to the pushed branch) repaired,
+  confirmed PASS. Pending: visual check and a hands-on Fetch/Pull/Push
+  against the user's real remote over SSH and HTTPS, and with Git LFS
+  (checklist "Repository pane (GP4)"). Logs `build/GP4/`.
+- **GP5 docs: done** (`c802f59`). NOON_HELP: Browsing files, Committing in
+  Changes, Your repository: fetch, pull, push; privacy updated (which
+  operations run hooks; Merge never pushes). ARCHITECTURE "Files and Git".
+  `verify.sh` runs `test_commit_controls.sh` (missing since GP2).
+- Next: **0.1.1** (version 0.1.1, build 2): candidate from `main`, full
+  regression, notarization on the user's "go", appcast, release on
+  "publish".
 
 **Noon 0.1.0 is published (October 29, on the user's "publish"):**
 `noon-releases` is public and release `v0.1.0` is out, holding RC10

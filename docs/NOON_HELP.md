@@ -188,7 +188,9 @@ project too.
   have uncommitted changes: commit or stash them first.
 - **Push** sends only the branch you're on, to its upstream (or to `origin`
   as a new branch). It never force-pushes and never sends tags. Noon shows
-  the exact command and asks first. Your pre-push hooks run.
+  the exact command and asks first, and pushes exactly the commit it showed:
+  if the branch moved or you switched branches since, nothing is pushed.
+  Pull is checked the same way. Your pre-push hooks run.
 - **Switch…** moves your project folder to another existing branch. It's
   refused while tracked files have uncommitted changes, and for a branch a
   task's workspace is using.
